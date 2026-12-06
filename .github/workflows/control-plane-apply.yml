@@ -158,7 +158,7 @@ jobs:
           for rule in reviewers:
               for item in rule.get("reviewers") or []:
                   reviewer=item.get("reviewer") or {}
-                  if reviewer.get("type")=="User" and isinstance(reviewer.get("id"),int):
+                  if reviewer.get("type") in {"User","Team"} and isinstance(reviewer.get("id"),int):
                       ids.add(reviewer["id"])
           if 6056661 not in ids:
               raise SystemExit("the repository owner is not a required Environment reviewer")
@@ -436,6 +436,7 @@ jobs:
           import json, os
           from pathlib import Path
           from gateway.control_plane import parse_request, build_preview
+          import subprocess
           policy=json.loads(Path(".github/control-plane-policy.json").read_text(encoding="utf-8"))
           actor=int(os.environ["EXPECTED_ACTOR_ID"])
           if actor not in policy["trusted_actor_ids"]:
@@ -467,6 +468,53 @@ jobs:
           set -euo pipefail
           test "$METADATA_ADMIN_GATE_SENTINEL" = "metadata-admin-v1"
           test -n "$METADATA_ADMIN_APP_PRIVATE_KEY"
+
+      - name: Mint read-only App token for metadata Environment verification
+        id: metadata-read-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.METADATA_ADMIN_APP_ID || '6081322' }}
+          private-key: ${{ secrets.METADATA_ADMIN_APP_PRIVATE_KEY }}
+          owner: mojtaba-arvin
+          repositories: github-agent-gateway
+          permission-administration: read
+          permission-contents: read
+
+      - name: Require independent owner approval and main-only deployment
+        env:
+          GH_TOKEN: ${{ steps.metadata-read-token.outputs.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/environments/metadata-admin" > metadata-environment.json
+          python - <<'PY'
+          import json
+          env=json.load(open("metadata-environment.json",encoding="utf-8"))
+          rules=env.get("protection_rules") or []
+          reviewers=[rule for rule in rules if rule.get("type")=="required_reviewers"]
+          if not reviewers:
+              raise SystemExit("metadata-admin Environment has no required-reviewer rule")
+          if not any(rule.get("prevent_self_review") is True for rule in reviewers):
+              raise SystemExit("metadata-admin Prevent self-review is not enabled")
+          reviewer_ids=set()
+          for rule in reviewers:
+              for item in rule.get("reviewers") or []:
+                  reviewer=item.get("reviewer") or {}
+                  if reviewer.get("type")=="User" and isinstance(reviewer.get("id"),int):
+                      reviewer_ids.add(reviewer["id"])
+          if not reviewer_ids or reviewer_ids == {6056661} or 6056661 in reviewer_ids and len(reviewer_ids)==1:
+              raise SystemExit("metadata-admin requires a reviewer identity distinct from the connected owner actor")
+          policy=env.get("deployment_branch_policy") or {}
+          if policy.get("protected_branches") or not policy.get("custom_branch_policies"):
+              raise SystemExit("metadata-admin must be restricted to an explicit main deployment branch policy")
+          PY
+          gh api "repos/$GITHUB_REPOSITORY/environments/metadata-admin/deployment-branch-policies" > metadata-branch-policies.json
+          python - <<'PY'
+          import json
+          policies=json.load(open("metadata-branch-policies.json",encoding="utf-8")).get("branch_policies",[])
+          if len(policies)!=1 or policies[0].get("name")!="main":
+              raise SystemExit("metadata-admin must allow only main")
+          PY
 
       - name: Mint one-repository metadata-only App token
         id: metadata-token
