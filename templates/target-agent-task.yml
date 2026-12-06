@@ -72,6 +72,7 @@ jobs:
           GATEWAY_TASK_BODY_JSON: ${{ toJSON(github.event.comment.body || github.event.issue.body) }}
           GATEWAY_ACTOR_ID: ${{ github.actor_id }}
           GATEWAY_POLICY_PATH: policy/.github/agent-policy.json
+          GITHUB_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
@@ -80,7 +81,9 @@ jobs:
           task_ref="$(python -c 'import json,sys; print(json.loads(sys.argv[1])["ref"])' "$output")"
           # A full SHA is not sufficient: only commits already merged into the
           # protected default branch may execute repository-owned code.
-          git -C policy fetch --no-tags origin "$task_ref"
+          auth_header="$(python -c 'import base64,os; print(base64.b64encode(("x-access-token:"+os.environ["GITHUB_TOKEN"]).encode()).decode())')"
+          git -C policy -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth_header}" fetch --no-tags origin "$task_ref"
+          unset auth_header GITHUB_TOKEN
           git -C policy merge-base --is-ancestor "$task_ref" HEAD || {
             echo "task ref is not an ancestor of the protected default branch" >&2
             exit 1
