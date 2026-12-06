@@ -121,7 +121,7 @@ def parse_branch_delete_request(body: str) -> BranchDeleteRequest:
         raise TaskError("invalid branch-delete request_id")
     if not isinstance(branch, str) or not BRANCH_RE.fullmatch(branch):
         raise TaskError("invalid branch name")
-    if branch.startswith("/") or branch.endswith("/") or ".." in branch or "//" in branch or "@{" in branch or branch.endswith(".lock"):
+    if branch.startswith("/") or branch.startswith("refs/") or branch.endswith("/") or ".." in branch or "//" in branch or "@{" in branch or branch.endswith(".lock"):
         raise TaskError("invalid branch ref")
     if not isinstance(expected_sha, str) or not SHA_RE.fullmatch(expected_sha):
         raise TaskError("expected_sha must be a full lowercase commit SHA")
