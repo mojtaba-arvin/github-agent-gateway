@@ -3,6 +3,7 @@ import json, unittest
 from datetime import datetime, timedelta, timezone
 from gateway.core import Command, CommandError, authorize, effective_priority, idempotency_marker, select_next, stale_claimed, transition, validate_payload
 from gateway.redaction import redact
+from gateway.scheduler import IssueQueue
 NOW = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
 
 def data(**changes):
@@ -52,6 +53,21 @@ class SchedulerTests(unittest.TestCase):
         marker=idempotency_marker("private-key")
         self.assertEqual(marker,idempotency_marker("private-key"))
         self.assertNotIn("private-key",marker)
+
+class IssueQueueTests(unittest.TestCase):
+    def test_selects_highest_effective_priority_from_open_queued_records(self):
+        low=data(request_id="request-0002",priority="P3")
+        high=data(request_id="request-0003",priority="P1")
+        records=[
+            {"issue_number":2,"state":"open","gateway_state":"queued","command":low},
+            {"issue_number":3,"state":"open","gateway_state":"queued","command":high},
+            {"issue_number":4,"state":"closed","gateway_state":"queued","command":data(request_id="request-0004",priority="P0")},
+            {"issue_number":5,"state":"open","gateway_state":"running","command":data(request_id="request-0005",priority="P0")}
+        ]
+        selected=IssueQueue().choose(records,NOW)
+        self.assertEqual(selected["issue_number"],3)
+    def test_ignores_malformed_queue_records(self):
+        self.assertIsNone(IssueQueue().choose([{"state":"open","gateway_state":"queued","command":"{}"}],NOW))
 
 class RedactionTests(unittest.TestCase):
     def test_redacts_secrets(self):
