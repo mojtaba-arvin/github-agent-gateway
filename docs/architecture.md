@@ -1,8 +1,8 @@
 # GitHub Agent Gateway architecture
 
-## Design decision: repository-local execution only
+## Design decision: three explicit execution paths
 
-The gateway is a public validator library and workflow template. It does not use `mojtaba-arvin/commands` or any other private repository at runtime. There is no private inbox, central scheduler, central secret, GitHub App token broker, external runner, MCP server, API gateway, hosted service, or permanent worker.
+The Gateway is a public validator library and workflow collection. It does not use `mojtaba-arvin/commands` as a runtime dependency. It has no arbitrary API proxy, generic shell endpoint, external runner, MCP server, or permanent worker. A separate protected control-plane workflow uses the owner's GitHub App for a strict allowlist of administrative operations; it is not part of task-v1.
 
 Every target repository is an independent security and execution boundary. When opted in, its protected default branch contains:
 - `.github/agent-policy.json`: trusted numeric actor IDs, enabled task types, and the pinned gateway SHA.
@@ -12,8 +12,9 @@ Every target repository is an independent security and execution boundary. When 
 ## Choose the right path
 
 1. **Supported GitHub API operation:** ChatGPT uses its connected GitHub integration directly. No Actions run is required.
-2. **Git/shell/build/test operation:** if the target repository has opted in and Actions are enabled, create a marked Issue or comment in that same repository. Its own workflow validates and runs the task.
-3. **Actions disabled:** connector-direct API operations may remain available, but repository execution is unavailable. The gateway never relays work through another repository.
+2. **Unsupported privileged operation:** submit a strict `agent-admin:v1` request to the Gateway. The control-plane workflow validates the owner actor, produces a digest-bound preview, dispatches an apply workflow as `github-actions[bot]`, waits for the protected `github-admin` Environment approval, and mints a one-repository scoped App token only after approval. The first rollout only seeds the clean template repository.
+3. **Git/shell/build/test operation:** if the target repository has opted in and Actions are enabled, create a marked Issue or comment in that same repository. Its own workflow validates and runs the task.
+4. **Actions disabled:** connector-direct API operations and the Gateway control plane may remain available independently, but target repository execution is unavailable. The gateway never relays task-v1 through another repository.
 
 ## Request lifecycle
 
@@ -52,4 +53,7 @@ ChatGPT's existing GitHub integration performs direct API operations under its c
 
 ## Privileged capability boundary
 
-The public Gateway currently has no Metadata Admin Executor or Release Executor. These are not aliases for the read-only task runner and must not be added to task-v1. The future design requires separate fixed request schemas, validators and workflows, digest-bound human approval through a protected GitHub Environment, a reviewer identity distinct from the Agent's connected identity, credentials available only after approval, protected tags, and read-back verification. Until those components and negative tests exist and the target Environment settings are independently verified, report `RELEASE_NOT_IMPLEMENTED` / `METADATA_ADMIN_NOT_IMPLEMENTED`; do not infer availability from GitHub App permissions or generic task execution.
+The Gateway has a separate seed-repository executor. It does not yet have a general Metadata Admin Executor or Release Executor. These are not aliases for the read-only task runner and must not be added to task-v1. The future design requires separate fixed request schemas, validators and workflows, digest-bound human approval through a protected GitHub Environment, a reviewer identity distinct from the Agent's connected identity, credentials available only after approval, protected tags, and read-back verification. Until those components and negative tests exist and the target Environment settings are independently verified, report `RELEASE_NOT_IMPLEMENTED` / `METADATA_ADMIN_NOT_IMPLEMENTED`; do not infer availability from GitHub App permissions or generic task execution.
+
+
+See [control-plane-architecture.md](control-plane-architecture.md) and [control-plane-provisioning.md](control-plane-provisioning.md) for the owner-App workflow and its activation requirements.
