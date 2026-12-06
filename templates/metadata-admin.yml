@@ -9,7 +9,7 @@ permissions:
   contents: read
   issues: read
 concurrency:
-  group: metadata-admin-\${{ github.repository }}-\${{ github.event.issue.number }}
+  group: metadata-admin-${{ github.repository }}-${{ github.event.issue.number }}
   cancel-in-progress: false
 
 jobs:
@@ -28,23 +28,23 @@ jobs:
       contents: read
       issues: read
     outputs:
-      digest: \${{ steps.preview.outputs.digest }}
-      request_b64: \${{ steps.preview.outputs.request_b64 }}
-      request_id: \${{ steps.preview.outputs.request_id }}
-      event_id: \${{ steps.context.outputs.event_id }}
+      digest: ${{ steps.preview.outputs.digest }}
+      request_b64: ${{ steps.preview.outputs.request_b64 }}
+      request_id: ${{ steps.preview.outputs.request_id }}
+      event_id: ${{ steps.context.outputs.event_id }}
     steps:
       - name: Check out protected default-branch policy
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          repository: \${{ github.repository }}
-          ref: \${{ github.event.repository.default_branch }}
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.repository.default_branch }}
           path: policy
           persist-credentials: false
 
       - name: Resolve immutable Gateway revision and authorize request actor
         id: gateway
         env:
-          GITHUB_ACTOR_ID: \${{ github.actor_id }}
+          GITHUB_ACTOR_ID: ${{ github.actor_id }}
         shell: bash
         run: |
           set -euo pipefail
@@ -59,23 +59,23 @@ jobs:
           if not isinstance(actors, list) or int(os.environ["GITHUB_ACTOR_ID"]) not in actors:
               raise SystemExit("request actor is not trusted by repository policy")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"ref={ref}\\n")
+              output.write(f"ref={ref}\n")
           PY
 
       - name: Check out the pinned Gateway
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: mojtaba-arvin/github-agent-gateway
-          ref: \${{ steps.gateway.outputs.ref }}
+          ref: ${{ steps.gateway.outputs.ref }}
           path: gateway-src
           persist-credentials: false
 
       - name: Resolve event identity and reject completed replay
         id: context
         env:
-          GH_TOKEN: \${{ github.token }}
-          ISSUE_NUMBER: \${{ github.event.issue.number }}
-          EVENT_ID: \${{ github.event.comment.id || github.event.issue.id }}
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          EVENT_ID: ${{ github.event.comment.id || github.event.issue.id }}
         shell: bash
         run: |
           set -euo pipefail
@@ -88,15 +88,15 @@ jobs:
 
       - name: Read current repository metadata
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: gh api "repos/$GITHUB_REPOSITORY" --jq '{description: .description, topics: (.topics | sort)}' > current.json
 
       - name: Generate read-only preview and canonical digest
         id: preview
         env:
-          GATEWAY_REQUEST_BODY_JSON: \${{ toJSON(github.event.comment.body || github.event.issue.body) }}
+          GATEWAY_REQUEST_BODY_JSON: ${{ toJSON(github.event.comment.body || github.event.issue.body) }}
           GATEWAY_CURRENT_METADATA_PATH: current.json
-          GITHUB_REPOSITORY: \${{ github.repository }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
           PYTHONPATH: gateway-src
         shell: bash
         run: |
@@ -107,15 +107,15 @@ jobs:
           import json, os, sys
           result = json.loads(sys.argv[1])
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"digest={result['digest']}\\n")
-              output.write(f"request_b64={result['request_b64']}\\n")
-              output.write(f"request_id={result['preview']['request_id']}\\n")
+              output.write(f"digest={result['digest']}\n")
+              output.write(f"request_b64={result['request_b64']}\n")
+              output.write(f"request_id={result['preview']['request_id']}\n")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-              summary.write("# Metadata change preview\\n\\n")
-              summary.write(f"Repository: {result['preview']['repository']}\\n\\n")
-              summary.write(f"Request ID: {result['preview']['request_id']}\\n\\n")
-              summary.write(f"Digest: {result['digest']}\\n\\n")
-              summary.write(json.dumps(result['preview'], indent=2, ensure_ascii=False) + "\\n")
+              summary.write("# Metadata change preview\n\n")
+              summary.write(f"Repository: {result['preview']['repository']}\n\n")
+              summary.write(f"Request ID: {result['preview']['request_id']}\n\n")
+              summary.write(f"Digest: {result['digest']}\n\n")
+              summary.write(json.dumps(result['preview'], indent=2, ensure_ascii=False) + "\n")
           PY
 
   apply:
@@ -126,18 +126,18 @@ jobs:
     timeout-minutes: 10
     environment:
       name: metadata-admin
-      url: \${{ github.server_url }}/\${{ github.repository }}/actions/runs/\${{ github.run_id }}
+      url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     permissions:
       contents: read
       issues: read
     outputs:
-      digest: \${{ steps.verify.outputs.digest }}
+      digest: ${{ steps.verify.outputs.digest }}
     steps:
       - name: Check out protected default-branch policy
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          repository: \${{ github.repository }}
-          ref: \${{ github.event.repository.default_branch }}
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.repository.default_branch }}
           path: policy
           persist-credentials: false
 
@@ -154,32 +154,32 @@ jobs:
           if not isinstance(ref, str) or not re.fullmatch(r"[0-9a-f]{40}", ref):
               raise SystemExit("gateway_ref must be a reviewed immutable SHA")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"ref={ref}\\n")
+              output.write(f"ref={ref}\n")
           PY
 
       - name: Check out the pinned Gateway
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: mojtaba-arvin/github-agent-gateway
-          ref: \${{ steps.gateway.outputs.ref }}
+          ref: ${{ steps.gateway.outputs.ref }}
           path: gateway-src
           persist-credentials: false
 
       - name: Fail closed if owner provisioning is incomplete
         env:
-          METADATA_ADMIN_GATE_SENTINEL: \${{ secrets.METADATA_ADMIN_GATE_SENTINEL }}
+          METADATA_ADMIN_GATE_SENTINEL: ${{ secrets.METADATA_ADMIN_GATE_SENTINEL }}
         run: test "$METADATA_ADMIN_GATE_SENTINEL" = "metadata-admin-v1"
 
       - name: Re-fetch and compare the original request body
         env:
-          GH_TOKEN: \${{ github.token }}
-          ISSUE_NUMBER: \${{ github.event.issue.number }}
-          COMMENT_ID: \${{ github.event.comment.id }}
-          PREVIEW_REQUEST_B64: \${{ needs.preview.outputs.request_b64 }}
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+          PREVIEW_REQUEST_B64: ${{ needs.preview.outputs.request_b64 }}
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -n "\${COMMENT_ID:-}" ]]; then
+          if [[ -n "${COMMENT_ID:-}" ]]; then
             gh api "repos/$GITHUB_REPOSITORY/issues/comments/$COMMENT_ID" --jq .body > request-live.txt
           else
             gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" --jq .body > request-live.txt
@@ -189,7 +189,7 @@ jobs:
           from pathlib import Path
           expected = base64.b64decode(os.environ["PREVIEW_REQUEST_B64"])
           actual = Path("request-live.txt").read_bytes()
-          if actual.endswith(b"\\n"):
+          if actual.endswith(b"\n"):
               actual = actual[:-1]
           if actual != expected:
               raise SystemExit("request body changed after preview; a new request and approval are required")
@@ -198,11 +198,11 @@ jobs:
       - name: Re-read current metadata and revalidate the approved digest
         id: apply_payload
         env:
-          GH_TOKEN: \${{ github.token }}
-          GATEWAY_REQUEST_BODY_JSON: \${{ toJSON(github.event.comment.body || github.event.issue.body) }}
+          GH_TOKEN: ${{ github.token }}
+          GATEWAY_REQUEST_BODY_JSON: ${{ toJSON(github.event.comment.body || github.event.issue.body) }}
           GATEWAY_CURRENT_METADATA_PATH: current.json
-          GATEWAY_EXPECTED_DIGEST: \${{ needs.preview.outputs.digest }}
-          GITHUB_REPOSITORY: \${{ github.repository }}
+          GATEWAY_EXPECTED_DIGEST: ${{ needs.preview.outputs.digest }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
           PYTHONPATH: gateway-src
         run: |
           set -euo pipefail
@@ -217,26 +217,26 @@ jobs:
           if payloads["topics_present"]:
               Path("topics-payload.json").write_text(json.dumps(payloads["topics_payload"], ensure_ascii=False), encoding="utf-8")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"description_present={str(payloads['description_present']).lower()}\\n")
-              output.write(f"topics_present={str(payloads['topics_present']).lower()}\\n")
+              output.write(f"description_present={str(payloads['description_present']).lower()}\n")
+              output.write(f"topics_present={str(payloads['topics_present']).lower()}\n")
           PY
 
       - name: Mint one-repository metadata App token after Environment approval
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
-          client-id: \${{ vars.METADATA_ADMIN_APP_ID }}
-          private-key: \${{ secrets.METADATA_ADMIN_APP_PRIVATE_KEY }}
-          owner: \${{ github.repository_owner }}
-          repositories: \${{ github.event.repository.name }}
+          client-id: ${{ vars.METADATA_ADMIN_APP_ID }}
+          private-key: ${{ secrets.METADATA_ADMIN_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
           permission-administration: write
 
       - name: Apply only the fixed Description and Topics endpoints
         env:
-          GH_TOKEN: \${{ steps.app-token.outputs.token }}
-          GITHUB_REPOSITORY: \${{ github.repository }}
-          DESCRIPTION_PRESENT: \${{ steps.apply_payload.outputs.description_present }}
-          TOPICS_PRESENT: \${{ steps.apply_payload.outputs.topics_present }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          DESCRIPTION_PRESENT: ${{ steps.apply_payload.outputs.description_present }}
+          TOPICS_PRESENT: ${{ steps.apply_payload.outputs.topics_present }}
         shell: bash
         run: |
           set -euo pipefail
@@ -250,12 +250,12 @@ jobs:
       - name: Read back exact metadata values
         id: verify
         env:
-          GH_TOKEN: \${{ steps.app-token.outputs.token }}
-          GATEWAY_REQUEST_BODY_JSON: \${{ toJSON(github.event.comment.body || github.event.issue.body) }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GATEWAY_REQUEST_BODY_JSON: ${{ toJSON(github.event.comment.body || github.event.issue.body) }}
           GATEWAY_CURRENT_METADATA_PATH: current.json
           GATEWAY_AFTER_METADATA_PATH: after.json
-          GATEWAY_EXPECTED_DIGEST: \${{ needs.preview.outputs.digest }}
-          GITHUB_REPOSITORY: \${{ github.repository }}
+          GATEWAY_EXPECTED_DIGEST: ${{ needs.preview.outputs.digest }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
           PYTHONPATH: gateway-src
         run: |
           set -euo pipefail
@@ -266,7 +266,7 @@ jobs:
           with open("verified.json", encoding="utf-8") as handle:
               result = json.load(handle)
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write("digest=" + result["digest"] + "\\n")
+              output.write("digest=" + result["digest"] + "\n")
           PY
 
   audit:
@@ -279,15 +279,15 @@ jobs:
     steps:
       - name: Record completed metadata event and digest
         env:
-          GH_TOKEN: \${{ github.token }}
-          ISSUE_NUMBER: \${{ github.event.issue.number }}
-          EVENT_ID: \${{ needs.preview.outputs.event_id }}
-          REQUEST_ID: \${{ needs.preview.outputs.request_id }}
-          DIGEST: \${{ needs.apply.outputs.digest }}
-          RUN_ID: \${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          EVENT_ID: ${{ needs.preview.outputs.event_id }}
+          REQUEST_ID: ${{ needs.preview.outputs.request_id }}
+          DIGEST: ${{ needs.apply.outputs.digest }}
+          RUN_ID: ${{ github.run_id }}
         shell: bash
         run: |
           set -euo pipefail
           body="<!-- gateway-metadata-audit:v1 event_id=$EVENT_ID request_id=$REQUEST_ID digest=$DIGEST -->"
-          body="$body"$'\\n\\n'"Metadata update verified. Digest: $DIGEST. Workflow run: $RUN_ID."
+          body="$body"$'\n\n'"Metadata update verified. Digest: $DIGEST. Workflow run: $RUN_ID."
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$body" >/dev/null
