@@ -7,7 +7,7 @@ import os
 import sys
 from pathlib import Path
 
-from .task import Task, TaskError, validate_policy
+from .task import Task, TaskError, strict_json_loads, validate_policy
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -20,10 +20,10 @@ def main(argv: list[str] | None = None) -> int:
             raise TaskError("authenticated actor ID must be a positive integer")
         if not args.task_body_json:
             raise TaskError("task body is required")
-        body = json.loads(args.task_body_json)
+        body = strict_json_loads(args.task_body_json)
         if not isinstance(body, str):
             raise TaskError("task body binding must be a JSON string")
-        policy = json.loads(Path(args.policy).read_text(encoding="utf-8"))
+        policy = strict_json_loads(Path(args.policy).read_text(encoding="utf-8"))
         task = Task.parse(body)
         gateway_ref = validate_policy(policy, actor_id=int(args.actor_id), task=task)
         print(json.dumps({
