@@ -1,0 +1,180 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GitHub Agent Gateway Control Plane Request v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "request_id",
+    "operation"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "request_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$"
+    },
+    "operation": {
+      "enum": [
+        "repository.publish_template_seed",
+        "repository.create_from_template",
+        "repository.update_metadata"
+      ]
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$"
+    },
+    "description": {
+      "type": ["string", "null"],
+      "maxLength": 350
+    },
+    "visibility": {
+      "enum": [
+        "public",
+        "private"
+      ]
+    },
+    "license": {
+      "const": "MIT"
+    },
+    "repository": {
+      "type": "string",
+      "pattern": "^mojtaba-arvin/[A-Za-z0-9_.-]+$"
+    },
+    "topics": {
+      "type": "array",
+      "maxItems": 20,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$"
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "const": "repository.publish_template_seed"
+          }
+        },
+        "required": [
+          "operation"
+        ]
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "name"
+              ]
+            },
+            {
+              "required": [
+                "repository"
+              ]
+            },
+            {
+              "required": [
+                "topics"
+              ]
+            },
+            {
+              "required": [
+                "visibility"
+              ]
+            },
+            {
+              "required": [
+                "license"
+              ]
+            },
+            {
+              "required": [
+                "description"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "const": "repository.create_from_template"
+          }
+        },
+        "required": [
+          "operation"
+        ]
+      },
+      "then": {
+        "required": [
+          "name",
+          "description",
+          "visibility",
+          "license"
+        ],
+        "not": {
+          "required": [
+            "repository"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "const": "repository.update_metadata"
+          }
+        },
+        "required": [
+          "operation"
+        ]
+      },
+      "then": {
+        "required": [
+          "repository"
+        ],
+        "anyOf": [
+          {
+            "required": [
+              "description"
+            ]
+          },
+          {
+            "required": [
+              "topics"
+            ]
+          }
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "name"
+              ]
+            },
+            {
+              "required": [
+                "visibility"
+              ]
+            },
+            {
+              "required": [
+                "license"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

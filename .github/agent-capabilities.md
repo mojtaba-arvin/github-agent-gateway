@@ -28,3 +28,10 @@ A target repository must independently add its policy, workflow, and fixed scrip
 - No execution when Actions are disabled in the target repository.
 - Matching public Issue/comment events can start a read-only validation run before actor authorization; unauthorized actors cannot reach task execution.
 - Task scripts are repository code executed at the requested immutable SHA without secrets. Protect them and make them idempotent.
+
+## Privileged GitHub control plane
+
+- State: `PREPARED_NOT_APPLIED` until the owner configures the `github-admin` Environment and its App ID/private-key values, required reviewer, Prevent self-review, and main-only deployment branch policy.
+- Initial executable operation: one-time public MIT template seed only.
+- General metadata updates and repository creation from the resulting template are not yet enabled.
+- Task-v1 remains read-only and never receives App credentials.

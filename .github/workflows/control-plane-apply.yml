@@ -1,0 +1,362 @@
+name: Gateway privileged control-plane apply
+
+on:
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: Source issue number
+        required: true
+        type: string
+      event_id:
+        description: Source issue/comment ID
+        required: true
+        type: string
+      event_type:
+        description: Source event type
+        required: true
+        type: choice
+        options: [issues, issue_comment]
+      request_id:
+        description: Validated request ID
+        required: true
+        type: string
+      digest:
+        description: Preview digest
+        required: true
+        type: string
+      actor_id:
+        description: Original numeric actor ID
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gateway-admin-template-seed
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    if: github.actor == 'github-actions[bot]' && github.actor_id == '41898282'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: github-admin
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check out protected Gateway source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Re-fetch and validate the original request
+        id: request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+          EVENT_ID: ${{ inputs.event_id }}
+          EVENT_TYPE: ${{ inputs.event_type }}
+          EXPECTED_REQUEST_ID: ${{ inputs.request_id }}
+          EXPECTED_ACTOR_ID: ${{ inputs.actor_id }}
+          EXPECTED_DIGEST: ${{ inputs.digest }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_TYPE" == "issues" ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" > source-event.json
+            python - <<'PY'
+          import json, os
+          event=json.load(open("source-event.json", encoding="utf-8"))
+          if "pull_request" in event or str(event["id"]) != os.environ["EVENT_ID"]:
+              raise SystemExit("source issue identity mismatch or PR issue")
+          if str(event["user"]["id"]) != os.environ["EXPECTED_ACTOR_ID"]:
+              raise SystemExit("source actor mismatch")
+          open("request.txt","w",encoding="utf-8").write(event["body"] or "")
+          PY
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/comments/$EVENT_ID" > source-event.json
+            python - <<'PY'
+          import json, os
+          event=json.load(open("source-event.json", encoding="utf-8"))
+          if str(event["id"]) != os.environ["EVENT_ID"] or str(event["user"]["id"]) != os.environ["EXPECTED_ACTOR_ID"]:
+              raise SystemExit("source comment identity mismatch")
+          if not event["issue_url"].endswith("/issues/"+os.environ["ISSUE_NUMBER"]):
+              raise SystemExit("source comment belongs to another issue")
+          open("request.txt","w",encoding="utf-8").write(event["body"] or "")
+          PY
+          gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" > parent-issue.json
+          python - <<'PY'
+          import json
+          issue=json.load(open("parent-issue.json",encoding="utf-8"))
+          if "pull_request" in issue or issue.get("state") != "open":
+              raise SystemExit("source comment is not on an open non-PR issue")
+          PY
+          fi
+          python - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          from gateway.control_plane import parse_request, build_preview
+          policy=json.loads(Path(".github/control-plane-policy.json").read_text(encoding="utf-8"))
+          request=parse_request(Path("request.txt").read_text(encoding="utf-8"))
+          if int(os.environ["EXPECTED_ACTOR_ID"]) not in policy["trusted_actor_ids"]:
+              raise SystemExit("dispatch does not bind to the trusted owner actor")
+          if request.operation != "repository.publish_template_seed":
+              raise SystemExit("unsupported operation for this apply workflow")
+          if request.request_id != os.environ["EXPECTED_REQUEST_ID"]:
+              raise SystemExit("request ID mismatch")
+          result=build_preview(request,event_id=os.environ["EVENT_ID"],
+              actor_id=int(os.environ["EXPECTED_ACTOR_ID"]),before_state={"target_exists":False})
+          if result["digest"] != os.environ["EXPECTED_DIGEST"]:
+              raise SystemExit("request changed after preview or digest mismatch")
+          with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as out:
+              out.write(f"request_id={request.request_id}\n")
+          PY
+
+      - name: Mint read-only App token for Environment and installation verification
+        id: app-read-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: mojtaba-arvin
+          repositories: github-agent-gateway
+          permission-administration: read
+          permission-contents: read
+
+      - name: Fail closed unless Environment approval controls are configured
+        env:
+          GH_TOKEN: ${{ steps.app-read-token.outputs.token }}
+          GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/environments/github-admin" > environment.json
+          python - <<'PY'
+          import json
+          env=json.load(open("environment.json",encoding="utf-8"))
+          rules=env.get("protection_rules") or []
+          reviewers=[r for r in rules if r.get("type")=="required_reviewers"]
+          if not reviewers:
+              raise SystemExit("github-admin Environment has no required-reviewer rule")
+          if not any(r.get("prevent_self_review") is True for r in reviewers):
+              raise SystemExit("Prevent self-review is not enabled")
+          ids=set()
+          for rule in reviewers:
+              for item in rule.get("reviewers") or []:
+                  reviewer=item.get("reviewer") or {}
+                  if reviewer.get("type")=="User" and isinstance(reviewer.get("id"),int):
+                      ids.add(reviewer["id"])
+          if 6056661 not in ids:
+              raise SystemExit("the repository owner is not a required Environment reviewer")
+          policy=env.get("deployment_branch_policy") or {}
+          if policy.get("protected_branches") or not policy.get("custom_branch_policies"):
+              raise SystemExit("Environment must be restricted to the explicit main branch policy")
+          PY
+          gh api "repos/$GITHUB_REPOSITORY/installation" > installation.json
+          python - <<'PY'
+          import json, os
+          app=json.load(open("installation.json",encoding="utf-8"))
+          expected=int(os.environ["GATEWAY_APP_ID"])
+          if app.get("app_id") != expected:
+              raise SystemExit("the configured GitHub App is not the installation on this Gateway repository")
+          PY
+          gh api "repos/$GITHUB_REPOSITORY/environments/github-admin/deployment-branch-policies" > branch-policies.json
+          python - <<'PY'
+          import json
+          policies=json.load(open("branch-policies.json",encoding="utf-8")).get("branch_policies", [])
+          if len(policies) != 1 or policies[0].get("name") != "main":
+              raise SystemExit("github-admin must allow only the main deployment branch")
+          PY
+ 
+      - name: Mint one-repository App token for the seed operation
+        id: source-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: mojtaba-arvin
+          repositories: github-agent-gateway
+          permission-administration: write
+          permission-contents: read
+
+      - name: Capture current Gateway template flag
+        id: source-state
+        env:
+          GH_TOKEN: ${{ steps.source-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          value="$(gh api "repos/$GITHUB_REPOSITORY" --jq '.is_template')"
+          echo "was_template=$value" >> "$GITHUB_OUTPUT"
+
+      - name: Refuse to overwrite an existing template repository
+        run: |
+          set -euo pipefail
+          code="$(curl -sS -o /dev/null -w '%{http_code}' https://api.github.com/repos/mojtaba-arvin/github-project-template)"
+          if [[ "$code" != "404" ]]; then
+            echo "Refusing to overwrite github-project-template (HTTP $code)." >&2
+            exit 1
+          fi
+
+      - name: Temporarily enable Gateway as a template source
+        env:
+          GH_TOKEN: ${{ steps.source-token.outputs.token }}
+        run: gh api --method PATCH "repos/$GITHUB_REPOSITORY" -F is_template=true >/dev/null
+
+      - name: Create the clean template repository from the public Gateway seed
+        env:
+          GH_TOKEN: ${{ steps.source-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          gh api --method POST "repos/$GITHUB_REPOSITORY/generate" --input - <<'JSON'
+          {
+            "owner": "mojtaba-arvin",
+            "name": "github-project-template",
+            "description": "Reusable, public-safe GitHub project template and bootstrap manifest.",
+            "private": false,
+            "include_all_branches": false
+          }
+          JSON
+
+      - name: Mint read-only App token for the private commands payload
+        id: commands-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: mojtaba-arvin
+          repositories: commands
+          permission-contents: read
+
+      - name: Check out the pinned private commands payload
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: mojtaba-arvin/commands
+          ref: 25ec1d693b8c925dcb2f510def1c7b6362da51be
+          token: ${{ steps.commands-token.outputs.token }}
+          path: commands
+          persist-credentials: false
+
+      - name: Mint a one-repository write token for the new template
+        id: target-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: mojtaba-arvin
+          repositories: github-project-template
+          permission-administration: write
+          permission-contents: write
+
+      - name: Check out the generated template repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: mojtaba-arvin/github-project-template
+          ref: main
+          token: ${{ steps.target-token.outputs.token }}
+          path: target
+          persist-credentials: true
+
+      - name: Replace Gateway seed contents with the allowlisted clean template
+        working-directory: target
+        env:
+          COMMANDS_SHA: 25ec1d693b8c925dcb2f510def1c7b6362da51be
+          GATEWAY_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf -- {} +
+          cp -R ../commands/templates/github-project-template/. .
+          cat > LICENSE <<'LICENSE'
+          MIT License
+
+          Copyright (c) 2026 Mojtaba Arvin
+
+          Permission is hereby granted, free of charge, to any person obtaining a copy
+          of this software and associated documentation files (the "Software"), to deal
+          in the Software without restriction, including without limitation the rights
+          to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+          copies of the Software, and to permit persons to whom the Software is
+          furnished to do so, subject to the following conditions:
+
+          The above copyright notice and this permission notice shall be included in all
+          copies or substantial portions of the Software.
+
+          THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+          IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+          FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+          AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+          LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+          OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+          SOFTWARE.
+          LICENSE
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          path=Path("bootstrap-manifest.yaml")
+          text=path.read_text(encoding="utf-8")
+          replacements = [
+              ("  repository: mojtaba-arvin/github-project-template\n  release: UNPINNED\n  source_commit: UNPINNED",
+               f"  repository: mojtaba-arvin/github-project-template\n  release: seed\n  source_commit: {os.environ['COMMANDS_SHA']}"),
+              ("  repository: mojtaba-arvin/commands\n  release: UNPINNED\n  source_commit: UNPINNED",
+               f"  repository: mojtaba-arvin/commands\n  release: UNRELEASED\n  source_commit: {os.environ['COMMANDS_SHA']}"),
+              ("  repository: mojtaba-arvin/github-agent-gateway\n  release: UNPINNED\n  source_commit: UNPINNED",
+               f"  repository: mojtaba-arvin/github-agent-gateway\n  release: UNRELEASED\n  source_commit: {os.environ['GATEWAY_SHA']}"),
+          ]
+          for old,new in replacements:
+              if old not in text:
+                  raise SystemExit("template manifest did not match the reviewed seed contract")
+              text=text.replace(old,new,1)
+          if "UNPINNED" in text:
+              raise SystemExit("unresolved template source pin")
+          path.write_text(text,encoding="utf-8")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "chore(template): publish clean project template"
+          git push origin HEAD:main
+
+      - name: Enable GitHub Template Repository and verify exact payload
+        env:
+          GH_TOKEN: ${{ steps.target-token.outputs.token }}
+        working-directory: target
+        run: |
+          set -euo pipefail
+          gh api --method PATCH repos/mojtaba-arvin/github-project-template -F is_template=true >/dev/null
+          gh api repos/mojtaba-arvin/github-project-template > repository.json
+          python - <<'PY'
+          import json
+          repo=json.load(open("repository.json",encoding="utf-8"))
+          if repo.get("visibility") != "public" or repo.get("is_template") is not True:
+              raise SystemExit("repository visibility or Template Repository read-back failed")
+          if (repo.get("license") or {}).get("spdx_id") != "MIT":
+              raise SystemExit("GitHub did not detect the expected MIT license")
+          PY
+          for path in README.md AGENTS.md CONTRIBUTING.md SECURITY.md .gitignore LICENSE bootstrap-manifest.yaml docs/architecture.md .github/PULL_REQUEST_TEMPLATE.md .github/ISSUE_TEMPLATE/bug_report.yml .github/ISSUE_TEMPLATE/feature_request.yml; do
+            local_sha="$(git rev-parse "HEAD:$path")"
+            remote_sha="$(gh api "repos/mojtaba-arvin/github-project-template/contents/$path?ref=main" --jq .sha)"
+            test "$local_sha" = "$remote_sha"
+          done
+          test -z "$(git ls-tree -r --name-only HEAD | grep -E '^(gateway/|schemas/|tests/|templates/target-agent-task.yml)' || true)"
+          echo "APPLIED_VERIFIED: https://github.com/mojtaba-arvin/github-project-template" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Restore original Gateway template flag
+        if: always() && steps.source-token.outcome == 'success' && steps.source-state.outputs.was_template != ''
+        env:
+          GH_TOKEN: ${{ steps.source-token.outputs.token }}
+          WAS_TEMPLATE: ${{ steps.source-state.outputs.was_template }}
+        run: gh api --method PATCH "repos/$GITHUB_REPOSITORY" -F "is_template=$WAS_TEMPLATE" >/dev/null
+
+      - name: Record sanitized completion audit
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          DIGEST: ${{ inputs.digest }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          body="gateway-admin-audit:v1 request_id=$REQUEST_ID digest=$DIGEST"
+          body="$body"$'\n\n'"Created and verified https://github.com/mojtaba-arvin/github-project-template. Workflow run: $RUN_ID."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$body"
