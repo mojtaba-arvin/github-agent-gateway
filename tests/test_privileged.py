@@ -3,9 +3,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import unittest
+from unittest.mock import patch
+from urllib.error import HTTPError
 
 from gateway.privileged import (
     derive_python_release_facts,
+    pypi_registry_state,
     metadata_preview,
     parse_metadata_request,
     parse_release_request,
@@ -135,6 +138,34 @@ class ReleaseRequestTests(unittest.TestCase):
         with self.assertRaises(TaskError):
             derive_python_release_facts('[project]\nname="x"\nversion="1.0.0"\n', "## [Unreleased]", b"lock")
 
+    def test_pypi_registry_rejects_existing_version_and_downgrade(self):
+        class Response:
+            def __init__(self, payload=b"{}"):
+                self.status = 200
+                self.payload = payload
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self):
+                return self.payload
+
+        with patch("gateway.privileged.urlopen", return_value=Response()):
+            with self.assertRaises(TaskError):
+                pypi_registry_state("sample-package", "1.2.3")
+
+        not_found = HTTPError("https://pypi.org/pypi/sample-package/1.2.3/json", 404, "missing", {}, None)
+        latest_payload = json.dumps({"info": {"version": "1.4.0"}}).encode()
+        with patch("gateway.privileged.urlopen", side_effect=[not_found, Response(latest_payload)]):
+            self.assertEqual(
+                pypi_registry_state("sample-package", "1.5.0"),
+                {"status": "not_published", "latest_version": "1.4.0"},
+            )
+
+        with patch("gateway.privileged.urlopen", side_effect=[not_found, Response(latest_payload)]):
+            with self.assertRaises(TaskError):
+                pypi_registry_state("sample-package", "1.3.0")
+
     def test_release_digest_requires_current_main_registry_absence_and_exact_quality_sha(self):
         request = parse_release_request(marked(
             "agent-release:v1",
@@ -145,10 +176,10 @@ class ReleaseRequestTests(unittest.TestCase):
             "## [1.5.0] - 2026-12-06\n",
             b"lock",
         )
-        evidence = {"head_sha": SHA, "conclusion": "success", "run_id": 123, "workflow_id": 456}
+        evidence = {"head_sha": SHA, "conclusion": "success", "run_id": 123, "workflow_id": 456, "check_name": "PR gate", "check_run_id": 789}
         preview = release_preview_digest(
             "owner/repo", "main", SHA, request, facts,
-            registry_state="not_published", quality_evidence=evidence,
+            registry_state={"status": "not_published", "latest_version": "1.4.2"}, quality_evidence=evidence,
         )
         self.assertEqual(len(preview["digest"]), 64)
         with self.assertRaises(TaskError):
@@ -159,12 +190,12 @@ class ReleaseRequestTests(unittest.TestCase):
         with self.assertRaises(TaskError):
             release_preview_digest(
                 "owner/repo", "main", SHA, request, facts,
-                registry_state="published", quality_evidence=evidence,
+                registry_state={"status": "published", "latest_version": "1.5.0"}, quality_evidence=evidence,
             )
         with self.assertRaises(TaskError):
             release_preview_digest(
                 "owner/repo", "main", SHA, request, facts,
-                registry_state="not_published",
+                registry_state={"status": "not_published", "latest_version": "1.4.2"},
                 quality_evidence={**evidence, "head_sha": "f" * 40},
             )
 
