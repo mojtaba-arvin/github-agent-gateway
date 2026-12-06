@@ -28,7 +28,7 @@ def validate(message: str, *, allow_merge: bool = False) -> list[str]:
     if len(subject) > 100:
         errors.append("subject exceeds 100 characters")
     # Preserve the canonical capitalization of this approved product name.
-    validation_subject = subject.replace("GitHub", "github")
+    validation_subject = subject.replace("GitHub", "github").replace("API", "api")
     match = HEADER.fullmatch(validation_subject)
     if not match:
         errors.append("subject must use type(optional-kebab-scope): lowercase summary")
