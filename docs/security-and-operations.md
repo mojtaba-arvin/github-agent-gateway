@@ -22,7 +22,7 @@ The public gateway repository's own Actions workflows do not execute code from t
 
 - `gateway_ref` must be a full lowercase 40-character commit SHA in this public gateway repository.
 - Task `ref` must be a full lowercase 40-character commit SHA in the same target repository.
-- The task script is loaded from the requested target commit, not from the default branch. That commit must contain the fixed script path.
+- The task script is loaded from the requested target commit only after the validation job fetches the SHA and proves it is an ancestor of the current protected default-branch HEAD. A syntactically valid SHA from an unmerged branch, pull request, or fork is rejected.
 - The task request cannot choose a script path, shell command, URL, API endpoint, workflow, repository, or credential.
 
 ## Secrets and permissions
@@ -35,12 +35,12 @@ A read-only `GITHUB_TOKEN` still represents repository access. Do not print it o
 
 ## Executable code risk
 
-The task job executes repository-owned shell code at the requested SHA. A trusted actor can therefore request execution of code at any commit in the target repository, including code not yet merged to the default branch.
+The task job executes repository-owned shell code at the requested SHA. A trusted actor can request execution only at a commit already merged into the current protected default branch. The workflow rechecks ancestry at request time, so a stale or unmerged ref fails closed.
 
 Before allowing this:
 - Protect `.github/workflows/agent-task.yml`, `.github/agent-policy.json`, and `.github/agent-tasks/` with PR governance.
 - Restrict `trusted_actor_ids` to numeric identities that should be able to request code execution.
-- Consider allowing only commits already merged to the default branch if that is your required trust model. The current schema validates a SHA but does not enforce ancestry or merged status.
+- The workflow enforces merged-commit ancestry; do not remove the `git merge-base --is-ancestor` guard or reduce the default-branch checkout to shallow history.
 - Never expose production credentials, private data, deployment environments, or write tokens to the task job.
 
 ## Public repository resource-use risk
