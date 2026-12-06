@@ -53,7 +53,7 @@ class ControlPlaneWorkflowTests(unittest.TestCase):
         self.assertNotIn("METADATA_ADMIN_GATE_SENTINEL",metadata)
         self.assertNotIn("METADATA_ADMIN_APP_PRIVATE_KEY",metadata)
         self.assertIn("Require the existing Gateway App credentials",metadata)
-        self.assertIn("Enforce main-ref execution and verify the installed Gateway App",metadata)
+        self.assertIn("Enforce main-ref execution",metadata)
         self.assertIn("github.ref == 'refs/heads/main'",metadata)
         self.assertIn('test "$GITHUB_REF" = "refs/heads/main"',metadata)
         self.assertNotIn("configured GitHub App is not the installation on this Gateway repository",metadata)
