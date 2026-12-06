@@ -19,8 +19,8 @@ RELEASE_MARKER = "agent-release:v1"
 POLICY_VERSION = "privileged-policy-v1"
 TOPIC_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$")
 SEMVER_RE = re.compile(
-    r"^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)"
-    r"(?:-([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?$"
+    r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
+    r"(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$"
 )
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 
@@ -57,7 +57,7 @@ def _parse_marked_object(body: str, marker: str, *, max_bytes: int = 8192) -> di
     if not lines or lines[0].strip() != marker:
         raise TaskError(f"missing exact {marker} marker")
     try:
-        payload = strict_json_loads("\\n".join(lines[1:]).strip())
+        payload = strict_json_loads("\n".join(lines[1:]).strip())
     except (json.JSONDecodeError, TypeError) as exc:
         raise TaskError("request payload must be valid JSON without duplicate keys") from exc
     if not isinstance(payload, dict):
@@ -161,7 +161,7 @@ def derive_python_release_facts(pyproject_text: str, changelog_text: str, lock_b
         raise TaskError("python-pypi profile requires a static package name and SemVer version")
     if not isinstance(changelog_text, str):
         raise TaskError("CHANGELOG.md must be UTF-8 text")
-    if not re.search(rf"^## \\[{re.escape(version)}\\](?:\\s+-\\s+.+)?$", changelog_text, re.MULTILINE):
+    if not re.search(rf"^## \[{re.escape(version)}\](?:\s+-\s+.+)?$", changelog_text, re.MULTILINE):
         raise TaskError("CHANGELOG.md must contain an exact heading for the package version")
     if not isinstance(lock_bytes, bytes) or not lock_bytes:
         raise TaskError("uv.lock must be a non-empty file")
