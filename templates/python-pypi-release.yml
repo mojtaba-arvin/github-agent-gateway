@@ -141,13 +141,30 @@ jobs:
         working-directory: target
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
+      - name: Parse the fixed release request identity
+        id: request
+        working-directory: target
+        env:
+          GATEWAY_REQUEST_BODY_JSON: ${{ toJSON(github.event.comment.body || github.event.issue.body) }}
+          PYTHONPATH: ../gateway-src
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os
+          from gateway.privileged import parse_release_request
+          body=json.loads(os.environ["GATEWAY_REQUEST_BODY_JSON"])
+          request=parse_release_request(body)
+          with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as output:
+              output.write(f"request_id={request.request_id}\n")
+          PY
+
       - name: Dispatch full exact-head release qualification
         id: qualification
         working-directory: target
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ steps.source.outputs.sha }}
-          REQUEST_ID: ${{ steps.context.outputs.request_id }}
+          REQUEST_ID: ${{ steps.request.outputs.request_id }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         shell: bash
         run: |
