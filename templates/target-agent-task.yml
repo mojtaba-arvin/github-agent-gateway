@@ -70,7 +70,7 @@ jobs:
           set -euo pipefail
           output="$(PYTHONPATH=gateway-src python -m gateway.cli)"
           echo "$output"
-          python -c 'import json,os,sys; d=json.loads(sys.argv[1]); f=open(os.environ["GITHUB_OUTPUT"],"a"); [f.write(f"{k}={d[v]}\\n") for k,v in (("task_type","task_type"),("task_ref","ref"),("request_id","request_id"))]; f.close()' "$output"
+          python -c 'import json,os,sys; d=json.loads(sys.argv[1]); f=open(os.environ["GITHUB_OUTPUT"],"a"); [f.write(f"{k}={d[v]}\n") for k,v in (("task_type","task_type"),("task_ref","ref"),("request_id","request_id"))]; f.close()' "$output"
 
   execute:
     name: Run repository-owned task script
