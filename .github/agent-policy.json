@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "gateway_ref": "4a119bb16160fc4dd9fd56f979f935a2a699052c",
+  "gateway_ref": "7ec1764c7411556eb9bfc3d9dda11d6e9268b55b",
   "trusted_actor_ids": [6056661],
   "enabled_task_types": ["test", "build", "inspect", "cleanup-branches"]
 }
