@@ -5,6 +5,7 @@ merge_sha="2d14c99280178b6e37e43b39b655e79e1ec1341d"
 declare -A refs=(
   ["chore/issue-1-establish-repository-governance"]="b03845613ac5556c5f570eb081ebcdb8dff31f57:2"
   ["chore/issue-1-enforce-repository-policies"]="01053d33bf80d7607d8f181c3ecec5c3e1745a0e:3"
+  ["feat/issue-11-gateway-branch-cleanup-task"]="d47b62392c2b28dbe1f4eac1b8a7372505bf4c79:11"
 )
 fail() { echo "REFUSING CLEANUP: $*" >&2; exit 1; }
 [[ "${GH_REPO:-}" == "$repo" && -n "${GH_TOKEN:-}" ]] || fail "wrong repository or missing token"
