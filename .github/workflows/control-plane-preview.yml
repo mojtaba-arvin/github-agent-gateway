@@ -58,6 +58,7 @@ jobs:
           print(f"request_id={request.request_id}")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write(f"request_id={request.request_id}\n")
+              out.write(f"operation={request.operation}\n")
           PY
 
       - name: Verify the seed target is absent
@@ -67,6 +68,20 @@ jobs:
           code="$(curl -sS -o /dev/null -w '%{http_code}' https://api.github.com/repos/mojtaba-arvin/github-project-template)"
           if [[ "$code" != "404" ]]; then
             echo "Refusing seed: target lookup returned HTTP $code (expected 404)." >&2
+            exit 1
+          fi
+
+      - name: Reject completed metadata request replay
+        if: steps.request.outputs.operation == 'repository.update_metadata'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          REQUEST_ID: ${{ steps.request.outputs.request_id }}
+        run: |
+          set -euo pipefail
+          comments=$(gh api --paginate repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments?per_page=100 --jq '.[].body')
+          if grep -Fq request_id=$REQUEST_ID <<< $comments; then
+            echo metadata-request-already-completed >&2
             exit 1
           fi
 
