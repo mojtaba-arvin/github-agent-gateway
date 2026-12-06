@@ -63,6 +63,7 @@ class ReleaseWorkflowSecurityTests(unittest.TestCase):
     def test_release_app_token_is_narrow_and_created_after_approval(self):
         self.assertIn("RELEASE_GATE_SENTINEL", self.workflow)
         self.assertIn("permission-contents: write", self.workflow)
+        self.assertIn("permission-metadata: read", self.workflow)
         self.assertIn("actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc", self.workflow)
         self.assertLess(self.workflow.index("RELEASE_GATE_SENTINEL"), self.workflow.index("Mint one-repository Release App token"))
         self.assertNotIn("permission-administration: write", self.workflow)
