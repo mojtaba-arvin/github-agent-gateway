@@ -24,7 +24,7 @@ class BranchNameTests(unittest.TestCase):
             "master", "develop", "agent/issue-1-agent-task", "feature/issue-1-new-feature",
             "feat/no-issue-marker", "feat/issue-x-no-number", "feat/issue-1-", "Feat/issue-1-uppercase",
             "feat/issue-1/extra/path", "feat/issue-1-add__tests", "feat/issue-1--double",
-            "feat/issue-1-add-task\\n",
+            "feat/issue-1-add-task\n",
         ]
         for branch in invalid:
             with self.subTest(branch=branch):
@@ -53,7 +53,7 @@ class CommitMessageTests(unittest.TestCase):
             "docs: explain runner setup",
             "test(api): cover permission denial",
             "revert(router): restore legacy dispatch",
-            "feat(api)!: remove the legacy endpoint\\n\\nBREAKING CHANGE: clients must use the v2 endpoint",
+            "feat(api)!: remove the legacy endpoint\n\nBREAKING CHANGE: clients must use the v2 endpoint",
             "Merge branch 'main' into feat/issue-1-work",
         ]
         for message in valid:
@@ -65,7 +65,7 @@ class CommitMessageTests(unittest.TestCase):
             "", "updates", "feat: Add uppercase summary", "feat: add period.",
             "unknown(api): add a feature", "feat(BadScope): add route",
             "feat(api)!: remove route", "feat: work", "feat(api): " + "x" * 101,
-            "feat(api): remove route\\n\\nBREAKING CHANGE:",
+            "feat(api): remove route\n\nBREAKING CHANGE:",
         ]
         for message in invalid:
             with self.subTest(message=message):
