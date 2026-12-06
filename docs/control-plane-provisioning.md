@@ -31,11 +31,11 @@ In mojtaba-arvin/github-agent-gateway:
 3. Add a required reviewer: the owner account (numeric user ID 6056661).
 4. Enable Prevent self-review.
 5. Restrict deployment branches to a custom branch policy containing only main.
-6. Add Environment variable GATEWAY_APP_ID with the numeric ID of the existing GitHub App.
-7. Add Environment secret GATEWAY_APP_PRIVATE_KEY with the App's private key PEM.
+6. The non-secret App ID is maintained once in `.github/control-plane-policy.json` (`app_id: 6081322`); do not duplicate it in Environment variables.
+7. Add Environment secret `GATEWAY_APP_PRIVATE_KEY` with the App's private key PEM.
 8. Save the Environment.
 
-The workflow checks the Environment's required reviewer, Prevent self-review, exact main-only branch policy, and App installation ID before minting any write-capable token. If any check fails, it stops before the write token is created.
+The workflow reads the App ID from the protected policy file and checks the Environment's required reviewer, Prevent self-review, exact main-only branch policy, and App installation ID before minting any write-capable token. If any check fails, it stops before the write token is created.
 
 ## Run the one-time seed request
 
