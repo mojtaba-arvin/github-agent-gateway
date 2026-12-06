@@ -121,7 +121,8 @@ def metadata_preview(
     if len(before_topics) > 20 or len(set(before_topics)) != len(before_topics):
         raise TaskError("current repository topics are invalid")
     after_description = request.description if request.description_present else before_description
-    after_topics = list(request.topics or ()) if request.topics_present else list(before_topics)
+    before_topics = sorted(before_topics)
+    after_topics = sorted(request.topics or ()) if request.topics_present else list(before_topics)
     preview = {
         "policy_version": policy_version,
         "request_id": request.request_id,
