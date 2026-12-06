@@ -43,6 +43,13 @@ class ControlPlaneTests(unittest.TestCase):
         self.assertNotEqual(base["digest"],build_preview(req,event_id="987654321",actor_id=6056661,before_state=before)["digest"])
         self.assertNotEqual(base["digest"],build_preview(req,event_id="123456789",actor_id=6056661,before_state={"description":"other","topics":["old"]})["digest"])
 
+    def test_metadata_preview_preserves_unrequested_fields(self):
+        req=parse_request(body({"schema_version":1,"request_id":"meta-20261206-003","operation":"repository.update_metadata",
+                                "repository":"mojtaba-arvin/github-agent-gateway","description":"new description"}))
+        result=build_preview(req,event_id="123456789",actor_id=6056661,
+                             before_state={"description":"old description","topics":["existing-topic"]})
+        self.assertEqual(result["preview"]["after"],{"description":"new description","topics":["existing-topic"]})
+
     def test_create_preview_requires_verified_absence(self):
         req=parse_request(body({"schema_version":1,"request_id":"create-20261206-002","operation":"repository.create_from_template",
                                 "name":"example","description":"Example","visibility":"public","license":"MIT"}))
