@@ -64,3 +64,12 @@ If this is unacceptable:
 ## When Actions are disabled
 
 No workflow can execute in a repository with Actions disabled. This gateway does not enable Actions, use a private repository as a relay, or dispatch work to another repository. ChatGPT may still perform supported API operations through its connected GitHub integration, subject to permissions.
+
+
+## Privileged operations are not implemented
+
+The standard Gateway is deliberately limited to `inspect`, `test`, and `build`. It cannot update repository Description/Topics, create or move tags, create GitHub Releases, publish packages, deploy production workloads, or perform arbitrary GitHub writes. The task-v1 workflow must remain read-only and secret-free.
+
+Any future metadata or release capability must be implemented as a separate fixed-function workflow, not as another task-v1 type. Before it can be enabled, the public Gateway must contain a strict request schema and validator, a protected-default-branch workflow, an exact preview/digest contract, a dedicated GitHub Actions Environment with required reviewers and Prevent self-review, an owner-controlled reviewer identity unavailable to the Agent, no bypass actor, post-approval-only credentials, adversarial negative tests, and exact before/after or publication read-back. If the owner cannot configure an independent reviewer or GitHub cannot enforce the environment controls for the repository's plan/visibility, the capability remains blocked.
+
+GitHub Environment protection rules and environment secrets are enforced by GitHub before the protected job starts; environment secrets are unavailable until the required rules pass. The repository owner must configure and independently verify those settings. A workflow file cannot self-configure or prove its own Environment reviewer policy. See [GitHub's deployment environment documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments).
