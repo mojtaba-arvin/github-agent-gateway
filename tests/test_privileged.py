@@ -126,6 +126,7 @@ class ReleaseRequestTests(unittest.TestCase):
             '[project]\nname = "django-api-versioning"\nversion = "1.5.0"\n',
             "# Changelog\n\n## [1.5.0] - 2026-12-06\n",
             b"version = 1\n",
+            PUBLISH_WORKFLOW,
         )
         self.assertEqual(facts.package_name, "django-api-versioning")
         self.assertEqual(facts.version, "1.5.0")
