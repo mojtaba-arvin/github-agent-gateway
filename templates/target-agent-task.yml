@@ -1,39 +1,96 @@
-# Copy this workflow only into repositories that need Git, shell, build, or test execution.
-# Never pass the central GitHub App token to this workflow.
+# Copy this workflow to .github/workflows/agent-task.yml in a target repository.
+# Pin gateway_ref in .github/agent-policy.json to a reviewed immutable gateway commit.
 name: Agent task
 on:
-  repository_dispatch:
-    types: [agent-task]
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+
 permissions:
   contents: read
+
 concurrency:
-  group: agent-task-${{ github.repository }}
+  group: agent-task-${{ github.repository }}-${{ github.event.issue.number }}-${{ github.event.comment.id || github.event.issue.id }}
   cancel-in-progress: false
+
 jobs:
-  task:
-    if: github.event.client_payload.schema_version == 1
+  validate:
+    name: Authenticate and validate task
+    if: >-
+      github.event.issue.pull_request == null &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      (
+        (github.event_name == 'issues' && github.event.action == 'opened' && contains(github.event.issue.body, 'agent-task:v1')) ||
+        (github.event_name == 'issue_comment' && github.event.action == 'created' && contains(github.event.comment.body, 'agent-task:v1'))
+      )
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      task_type: ${{ steps.validate.outputs.task_type }}
+      task_ref: ${{ steps.validate.outputs.task_ref }}
+      request_id: ${{ steps.validate.outputs.request_id }}
+    steps:
+      - name: Read policy from the target repository default branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.repository.default_branch }}
+          path: policy
+          persist-credentials: false
+      - name: Resolve immutable gateway revision from repository policy
+        id: gateway
+        run: |
+          python - <<'PY'
+          import json, re
+          from pathlib import Path
+          policy = json.loads(Path("policy/.github/agent-policy.json").read_text(encoding="utf-8"))
+          ref = policy.get("gateway_ref")
+          if not isinstance(ref, str) or not re.fullmatch(r"[0-9a-f]{40}", ref):
+              raise SystemExit("gateway_ref must be a reviewed immutable 40-character commit SHA")
+          with open("$GITHUB_OUTPUT", "a", encoding="utf-8") as output:
+              output.write(f"ref={ref}\\n")
+          PY
+      - name: Checkout the pinned public gateway
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: mojtaba-arvin/github-agent-gateway
+          ref: ${{ steps.gateway.outputs.ref }}
+          path: gateway-src
+          persist-credentials: false
+      - name: Validate authenticated actor and task envelope
+        id: validate
+        env:
+          GATEWAY_TASK_BODY_JSON: ${{ toJSON(github.event.comment.body || github.event.issue.body) }}
+          GATEWAY_ACTOR_ID: ${{ github.actor_id }}
+          GATEWAY_POLICY_PATH: policy/.github/agent-policy.json
+        run: |
+          set -euo pipefail
+          output="$(PYTHONPATH=gateway-src python -m gateway.cli)"
+          echo "$output"
+          python -c 'import json,os,sys; d=json.loads(sys.argv[1]); f=open(os.environ["GITHUB_OUTPUT"],"a"); [f.write(f"{k}={d[v]}\\n") for k,v in (("task_type","task_type"),("task_ref","ref"),("request_id","request_id"))]; f.close()' "$output"
+
+  execute:
+    name: Run repository-owned task script
+    needs: validate
+    if: needs.validate.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - name: Validate bounded task envelope
-        env:
-          TASK: ${{ toJSON(github.event.client_payload) }}
-        run: |
-          python - <<'PY'
-          import json, os
-          task = json.loads(os.environ["TASK"])
-          required = {"schema_version", "request_id", "task_type", "ref"}
-          if set(task) - (required | {"inputs"}) or not required.issubset(task):
-              raise SystemExit("invalid task envelope")
-          if task["schema_version"] != 1 or task["task_type"] not in {"test", "build", "inspect"}:
-              raise SystemExit("unsupported task")
-          if not isinstance(task["ref"], str) or not task["ref"]:
-              raise SystemExit("missing immutable task ref")
-          PY
-      - name: Checkout requested immutable ref
+      - name: Checkout requested immutable target commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ github.event.client_payload.ref }}
+          ref: ${{ needs.validate.outputs.task_ref }}
           persist-credentials: false
-      # Add fixed repository-specific build/test steps. Never execute arbitrary payload strings.
+      - name: Execute the fixed task-type script
+        env:
+          TASK_TYPE: ${{ needs.validate.outputs.task_type }}
+          REQUEST_ID: ${{ needs.validate.outputs.request_id }}
+        run: |
+          set -euo pipefail
+          script=".github/agent-tasks/${TASK_TYPE}.sh"
+          test -f "$script" || { echo "Missing repository-owned task script: $script"; exit 1; }
+          echo "Executing ${TASK_TYPE} task ${REQUEST_ID} at ${GITHUB_SHA}" >> "$GITHUB_STEP_SUMMARY"
+          bash "$script"
