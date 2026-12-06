@@ -1,23 +1,33 @@
 # github-agent-gateway
 
-A GitHub-native control plane for GenAI assistants with limited GitHub connectors.
+A public, GitHub-native task-validation library and workflow template for GenAI assistants with limited GitHub connectors.
 
-The repository provides the reusable implementation layer. The privileged command inbox, policy values, GitHub App credentials, ingress, scheduler, and audit records belong in the private `mojtaba-arvin/commands` control repository. This public repository must never be used as a privileged command inbox.
+**No private control repository is required or used.** There is no central inbox, scheduler, token broker, App private key, hosted service, MCP server, or external runner.
+
+## Operating model
+
+1. ChatGPT uses its connected GitHub integration directly for supported repository operations: Issues, comments, branches, files, commits, and pull requests. These API operations do not consume Actions runners.
+2. When a task needs Git checkout, shell, build, or tests, ChatGPT creates a marked task Issue or comment in the target repository.
+3. The target repository's own workflow authenticates the event actor using GitHub's immutable numeric `github.actor_id`, checks a policy file on the protected default branch, and validates the strict task envelope.
+4. The workflow checks out this public gateway at a reviewed immutable commit SHA, then runs one fixed repository-owned script for the selected task type.
+5. The target workflow uses only its own read-only `GITHUB_TOKEN`. It receives no central App token, PAT, or other secret.
+
+Each target repository owns its own authorization policy, task scripts, Actions runs, and audit trail. See [target repository setup](docs/target-repository-setup.md).
 
 ## Current implementation
 
-- Strict version-1 command envelope and JSON Schema.
-- Numeric actor identity checks and default-deny repository/operation allowlists.
-- Operation-specific payload validation.
-- Priority selection P0-P3 with aging, state-transition rules, lease-expiry detection, and idempotency markers.
-- Allowlisted GitHub REST executor; no arbitrary URL, GraphQL, shell, or workflow-name input.
-- Reusable GitHub Actions workflow for private control-plane callers.
-- Least-privilege target task workflow template that does not receive central credentials.
-- Architecture and private control-repository integration contract.
+- Strict task-v1 parser: exact fields, bounded payload, allowlisted task types, and full immutable commit SHA.
+- Per-target-repository actor/task allowlist validation.
+- Target workflow template triggered by trusted Issue creation or Issue comments (never pull-request comments).
+- Fixed script paths; no arbitrary shell command, workflow name, URL, or token is accepted from task text.
+- Unit tests for malformed requests, spoofed/unauthorized actors, policy errors, and task-type restrictions.
 
-## Important deployment boundary
+## Execution boundaries
 
-This repository is an implementation package, not yet a complete end-to-end installation. The private inbox Issue adapter, ingress workflow, durable scheduler orchestration, GitHub App token minting, audit persistence, and recovery workflow must be installed in the private `commands` repository before describing the system as operational. See [private control repository setup](docs/private-control-repository-setup.md).
+- GitHub Actions in this public repository run only this repository's own policy CI.
+- GitHub Actions for actual target work run only in the target repository, if that repository has Actions enabled.
+- If Actions are disabled in a target repository, direct GitHub API operations remain available through the connector, but checkout/build/test automation cannot run there.
+- No cross-repository scheduler, durable global queue, priority/preemption, or exactly-once claim is made. Each task is an independently auditable GitHub event and workflow run.
 
 ## Development
 
@@ -27,8 +37,6 @@ Python 3.12+; standard library only.
 python3 -m unittest discover -s tests -v
 python3 -m gateway.cli --help
 ```
-
-See [architecture](docs/architecture.md) and [command contract](docs/command-contract.md).
 
 ## Repository governance
 
