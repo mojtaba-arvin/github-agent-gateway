@@ -226,11 +226,9 @@ jobs:
           WORKFLOW_B64: ${{ needs.preview.outputs.workflow_b64 }}
           INPUTS_B64: ${{ needs.preview.outputs.inputs_b64 }}
           DEFAULT_BRANCH_HEAD: ${{ needs.preview.outputs.default_branch_head }}
+          PYTHONPATH: gateway-src
         run: |
           set -euo pipefail
-          git clone --quiet --filter=blob:none --no-checkout "https://github.com/$GITHUB_REPOSITORY.git" source
-          cd source
-          git checkout --quiet "$GITHUB_SHA"
           python - <<'PY'
           import base64, json, os, subprocess, urllib.parse
           from pathlib import Path
@@ -378,11 +376,9 @@ jobs:
           BRANCH: ${{ needs.preview.outputs.branch }}
           EXPECTED_SHA: ${{ needs.preview.outputs.expected_sha }}
           DEFAULT_BRANCH_HEAD: ${{ needs.preview.outputs.default_branch_head }}
+          PYTHONPATH: gateway-src
         run: |
           set -euo pipefail
-          git clone --quiet --filter=blob:none --no-checkout "https://github.com/$GITHUB_REPOSITORY.git" source
-          cd source
-          git checkout --quiet "$GITHUB_SHA"
           python - <<'PY'
           import base64, json, os, subprocess, urllib.parse
           from pathlib import Path
