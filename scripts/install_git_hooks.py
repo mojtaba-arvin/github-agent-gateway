@@ -2,8 +2,8 @@
 """Install the repository's advisory commit-msg hook without overwriting user hooks."""
 from __future__ import annotations
 
-import os
 import stat
+import subprocess
 from pathlib import Path
 
 HOOK = """#!/bin/sh
@@ -15,10 +15,16 @@ python3 "$repo_root/scripts/check_commit_message.py" --file "$1"
 
 def main() -> int:
     root = Path(__file__).resolve().parents[1]
-    git_dir = Path(os.popen("git -C " + str(root) + " rev-parse --git-dir").read().strip())
-    if not git_dir.is_absolute():
-        git_dir = root / git_dir
-    hooks = git_dir / "hooks"
+    result = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--git-path", "hooks"],
+        check=False, capture_output=True, text=True,
+    )
+    if result.returncode:
+        print("Run this installer from a Git working tree.", flush=True)
+        return 2
+    hooks = Path(result.stdout.strip())
+    if not hooks.is_absolute():
+        hooks = root / hooks
     hooks.mkdir(parents=True, exist_ok=True)
     target = hooks / "commit-msg"
     if target.exists():
