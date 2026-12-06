@@ -26,6 +26,8 @@ class GuardedBranchCleanupTests(unittest.TestCase):
         self.assertIn("protected", script)
         self.assertIn("gh pr list", script)
         self.assertIn("VERIFIED ABSENT", script)
+        self.assertIn('state_reason")=="completed"', script)
+        self.assertIn('pulls/68', script)
 
     def test_task_v1_remains_read_only_and_separate(self):
         workflow = (ROOT / ".github/workflows/agent-task.yml").read_text(encoding="utf-8")
