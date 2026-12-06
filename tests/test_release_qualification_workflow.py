@@ -39,6 +39,8 @@ class PythonReleaseQualificationTests(unittest.TestCase):
         self.assertIn("uses: ./.github/workflows/agent-tooling.yml", qualification)
         self.assertIn("uses: ./.github/workflows/openapi-contract.yml", qualification)
         self.assertIn("name: PR gate", qualification)
+        self.assertNotIn("contents: write", qualification)
+        self.assertNotIn("secrets.RELEASE_APP_PRIVATE_KEY", qualification)
         self.assertIn("no release may proceed", qualification)
 
 
