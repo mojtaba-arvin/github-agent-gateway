@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "gateway_ref": "REPLACE_WITH_REVIEWED_40_CHARACTER_GATEWAY_COMMIT_SHA",
+  "trusted_actor_ids": [],
+  "enabled_task_types": ["test", "build", "inspect"]
+}

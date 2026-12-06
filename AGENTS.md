@@ -2,22 +2,23 @@
 
 ## Repository contribution contract
 
-- Read `docs/branch-naming-policy.md`, `docs/commit-message-policy.md`, and `.github/REPOSITORY-GOVERNANCE.md` before creating branches, commits, or pull requests.
-- Every human-authored task branch must be linked to a real open Issue in this repository and match exactly `^(main|(feat|fix|test|docs|refactor|perf|ci|build|chore|audit|quality)/issue-[0-9]+-[a-z0-9]+(-[a-z0-9]+)*)# Agent guidance
-
-## Repository contribution contract
-
-- Read `docs/branch-naming-policy.md`, `docs/commit-message-policy.md`, and `.github/REPOSITORY-GOVERNANCE.md` before creating branches, commits, or pull requests.
-. Validate it with `python3 scripts/check_branch_name.py <branch>` before creating/pushing it.
-- Validate each commit message with `python3 scripts/check_commit_message.py --file <message-file>`. Install the local hook with `python3 scripts/install_git_hooks.py`.
-- Open a pull request against `main`; include `Closes #NUMBER` in its body. The PR workflow validates the branch name, PR title, every PR commit subject, and policy tests.
+- Read docs/branch-naming-policy.md, docs/commit-message-policy.md, and .github/REPOSITORY-GOVERNANCE.md before creating branches, commits, or pull requests.
+- Every human-authored task branch must be linked to a real open Issue in this repository and match the canonical pattern in docs/branch-naming-policy.md. Validate it with python3 scripts/check_branch_name.py <branch> before creating/pushing it.
+- Validate each commit message with python3 scripts/check_commit_message.py --file <message-file>. Install the local hook with python3 scripts/install_git_hooks.py.
+- Open a pull request against main; include Closes #NUMBER in its body. The PR workflow validates the branch name, PR title, every PR commit subject, and policy tests.
 - Do not rewrite shared or merged history, force-push, bypass rulesets, weaken checks, or fabricate review/CI evidence.
 - Keep documentation and code in English.
 
-## GitHub operations and credentials
+## Gateway architecture
 
-Prefer the active GitHub connector for operations it supports. For operations requiring additional GitHub App permissions or an ephemeral Git/shell runner, discover and use the central GitHub App installation-token provider only when it is actually connected to a trusted runner. Never expose the private key/token, ask for a per-repository PAT, or infer runner availability from App installation. If the provider is unavailable, continue with supported connector operations and report only the exact blocked capability. Use the narrowest available operation and preserve exact repository, ref, SHA, PR, check, and run identifiers. Use normal GitHub API merge operations only after all required checks pass.
+- This public repository contains reusable task validation code and templates. It is not a command inbox or a central control plane.
+- Do not use the private `commands` repository or any other private repository for inbox, scheduling, credentials, or execution.
+- ChatGPT should use its connected GitHub integration directly for supported API operations.
+- Tasks requiring Git checkout, shell, build, or tests run only in the target repository's own GitHub Actions workflow, when Actions are enabled there.
+- Target repositories own their own protected actor policy, task scripts, audit records, and Actions runs.
+- The task envelope accepts only a fixed task type and immutable commit SHA. Never accept arbitrary shell, URL, workflow, token, or API endpoint input.
+- Workflows use read-only target-repository `GITHUB_TOKEN`; never request or pass central App keys, installation tokens, or PATs.
+- Public Issues/comments are untrusted input. Authorization must compare the authenticated numeric `github.actor_id` to policy on the protected default branch.
+- Do not use `pull_request_target`, execute untrusted code with secrets, or weaken repository policy.
 
-The account owner has confirmed that GitHub App ID `6081322` is installed for `mojtaba-arvin` with All repositories selected. This is owner-confirmed, not a live verification of private-key availability, token minting, or runner injection. The App-backed Agent Runner is currently `PLANNED_NOT_CONNECTED`; do not assume the App automatically expands the active ChatGPT GitHub connector. Never request or store per-repository PATs or App private keys. Never place tokens or private keys in repository files, workflow logs, artifacts, or chat.
-
-See `.github/agent-capabilities.md` for actual connector capabilities and limitations.
+See docs/architecture.md, docs/target-repository-setup.md, and .github/agent-capabilities.md.
