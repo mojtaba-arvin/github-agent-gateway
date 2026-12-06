@@ -156,9 +156,6 @@ jobs:
     if: needs.preview.outputs.operation == 'workflow.dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment:
-      name: github-admin
-      url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     permissions:
       contents: read
       issues: write
@@ -255,9 +252,38 @@ jobs:
       name: github-admin
       url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     permissions:
+      actions: read
       contents: write
       issues: write
     steps:
+      - name: Verify independent github-admin Environment approval controls
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTER_ID: ${{ github.actor_id }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/environments/github-admin" > environment.json
+          python - <<'PY'
+          import json, os, subprocess
+          env=json.load(open("environment.json",encoding="utf-8"))
+          rules=env.get("protection_rules") or []
+          required=[rule for rule in rules if rule.get("type")=="required_reviewers"]
+          if not required or not any(rule.get("prevent_self_review") is True for rule in required):
+              raise SystemExit("github-admin requires reviewers and Prevent self-review")
+          reviewers={item.get("reviewer",{}).get("id") for rule in required for item in rule.get("reviewers") or []}
+          reviewers={value for value in reviewers if isinstance(value,int)}
+          if not reviewers or int(os.environ["REQUESTER_ID"]) in reviewers:
+              raise SystemExit("branch deletion requires an independent Environment reviewer identity")
+          policy=env.get("deployment_branch_policy") or {}
+          if policy.get("protected_branches") or not policy.get("custom_branch_policies"):
+              raise SystemExit("github-admin must restrict deployments to the protected default branch")
+          raw=subprocess.check_output(["gh","api",f"repos/{os.environ['GITHUB_REPOSITORY']}/environments/github-admin/deployment-branch-policies"],text=True)
+          branches=json.loads(raw).get("branch_policies",[])
+          if len(branches)!=1 or branches[0].get("name")!=os.environ["DEFAULT_BRANCH"]:
+              raise SystemExit("github-admin must allow only the protected default branch")
+          PY
+
       - name: Revalidate exact branch state and delete one ref
         env:
           GH_TOKEN: ${{ github.token }}
