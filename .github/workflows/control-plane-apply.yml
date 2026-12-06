@@ -32,6 +32,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: gateway-admin-template-seed
+  cancel-in-progress: false
+
 jobs:
   apply:
     if: github.actor == 'github-actions[bot]' && github.actor_id == '41898282'
@@ -95,8 +99,9 @@ jobs:
           import hashlib, json, os
           from pathlib import Path
           from gateway.control_plane import parse_request, build_preview
+          policy=json.loads(Path(".github/control-plane-policy.json").read_text(encoding="utf-8"))
           request=parse_request(Path("request.txt").read_text(encoding="utf-8"))
-          if os.environ["EXPECTED_ACTOR_ID"] != "6056661":
+          if int(os.environ["EXPECTED_ACTOR_ID"]) not in policy["trusted_actor_ids"]:
               raise SystemExit("dispatch does not bind to the trusted owner actor")
           if request.operation != "repository.publish_template_seed":
               raise SystemExit("unsupported operation for this apply workflow")
