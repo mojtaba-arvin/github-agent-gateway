@@ -34,6 +34,9 @@ class CanonicalContractTests(unittest.TestCase):
         self.assertIn('git -C policy merge-base --is-ancestor "$task_ref" HEAD', workflow)
         self.assertIn("persist-credentials: false", workflow)
         self.assertIn("github.event.issue.pull_request == null", workflow)
+        self.assertIn("contains(fromJSON", workflow)
+        self.assertIn("inspect", workflow)
+        self.assertIn("build", workflow)
 
 
 if __name__ == "__main__":
