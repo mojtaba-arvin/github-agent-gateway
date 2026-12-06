@@ -19,7 +19,7 @@ agent-task:v1
 The JSON object must contain exactly four fields:
 - `schema_version`: integer `1`.
 - `request_id`: 8–128 characters from letters, digits, dot, underscore, colon, or hyphen.
-- `task_type`: one of `test`, `build`, or `inspect`.
+- `task_type`: one of `test`, `build`, `inspect`, or the narrowly scoped `cleanup-branches` task.
 - `ref`: a full lowercase 40-character Git commit SHA in the same target repository.
 
 Unknown/duplicate fields, branch names, tags, URLs, shell strings, workflow names, actor IDs, and arbitrary payloads are rejected. The request cannot select a repository or script path.
@@ -51,6 +51,6 @@ The workflow checks out the target repository at `ref` and executes the fixed pa
 
 The selected script must exist at the exact requested commit. The task body cannot provide a command, script path, URL, workflow name, token, or API endpoint.
 
-The target workflow uses read-only permissions and passes no secrets to the task script. Scripts should be idempotent because workflow reruns may execute them again.
+The ordinary task job uses read-only permissions. The dedicated `cleanup-branches` job is the only task with `contents: write`; its script is hard-limited to two exact obsolete refs and revalidates their SHAs, PR disposition, protection, and replacement merge before deletion. Scripts should be idempotent because workflow reruns may execute them again.
 
 See [target repository setup](target-repository-setup.md) for installation and [security and operations](security-and-operations.md) for trust boundaries.
