@@ -22,7 +22,7 @@ If Actions are disabled, repository execution is unavailable. Do not use another
 From the root of your checked-out target repository, create a feature branch and run:
 
 ```bash
-GATEWAY_SHA=b79c8b203e750134ee879bcf0986536ae971cdf1
+GATEWAY_SHA=354fb3ceb133764a8842abcb1f9d8f0879bf51f9
 ACTOR_ID="$(gh api user --jq .id)"
 
 mkdir -p .github/workflows
@@ -182,4 +182,4 @@ The gateway repository's own Actions CI tests only this repository's validator a
 
 ## License
 
-MIT.
+MIT
