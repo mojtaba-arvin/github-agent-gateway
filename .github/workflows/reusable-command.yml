@@ -41,7 +41,7 @@ jobs:
       request_id: ${{ steps.validate.outputs.request_id }}
     steps:
       - name: Verify and checkout the exact reusable workflow revision
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: mojtaba-arvin/github-agent-gateway
           ref: ${{ inputs.gateway_ref }}
@@ -78,7 +78,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout the exact reusable workflow revision
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: mojtaba-arvin/github-agent-gateway
           ref: ${{ inputs.gateway_ref }}
