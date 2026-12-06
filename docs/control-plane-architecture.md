@@ -17,7 +17,7 @@ The Gateway must never become an arbitrary GitHub API proxy, GraphQL proxy, shel
 2. repository.create_from_template: create a repository from the verified mojtaba-arvin/github-project-template repository. The request explicitly provides name, description, visibility (public or private), and MIT.
 3. repository.update_metadata: set or clear only the Description and/or replace Topics for a repository owned by mojtaba-arvin.
 
-At this stage, only repository.publish_template_seed is wired to an executable workflow. The parser/schema also define the future create_from_template and update_metadata contracts, but those operations remain unavailable until their dedicated preview/apply paths and end-to-end tests are merged. All other operations fail closed until separately specified, tested, and reviewed. Repository deletion, transfer, visibility changes on existing repositories, collaborator/permission changes, secrets, webhooks, rulesets, branch protection, Actions settings, and releases are not in the initial allowlist.
+The existing control-plane preview/apply workflows execute repository.publish_template_seed and repository.update_metadata. Metadata requests are restricted to this Gateway repository, with independently optional Description and Topics fields. repository.create_from_template remains unavailable until its own preview/apply path and end-to-end tests are merged. All other operations fail closed until separately specified, tested, and reviewed. Repository deletion, transfer, visibility changes on existing repositories, collaborator/permission changes, secrets, webhooks, rulesets, branch protection, Actions settings, and releases are not in the initial allowlist.
 
 ## Request envelope
 
@@ -36,11 +36,11 @@ No request accepts a caller-selected URL, HTTP method, endpoint, API version, sh
 ## Approval lifecycle
 
 1. Preview accepts only a non-PR Issue/comment from the numeric owner actor ID in protected .github/control-plane-policy.json.
-2. Preview validates the strict schema, resolves repository identity from server context, reads current state with a read-only one-repository App installation token, and builds a canonical digest binding event ID, actor ID, request ID, operation, resource, exact before/after state, and policy version.
+2. Preview validates the strict schema, resolves repository identity from server context, reads current state using the read-only workflow token, and builds a canonical digest binding event ID, actor ID, request ID, operation, resource, exact before/after state, and policy version.
 3. Preview publishes a human-readable summary and dispatches apply using its own GITHUB_TOKEN with only actions:write.
 4. Apply accepts dispatch only from github-actions[bot] (numeric actor ID 41898282), so the original requester is not the deployment initiator.
-5. Apply pauses at the dedicated github-admin Environment. Configure required owner reviewers, Prevent self-review, and deployment branches restricted to main.
-6. Only after Environment approval does apply mint a one-repository token with operation-specific permissions.
+5. Seed apply pauses at the dedicated github-admin Environment; metadata apply pauses at the dedicated metadata-admin Environment. Configure required owner reviewers, Prevent self-review, and deployment branches restricted to the protected default branch.
+6. Only after Environment approval does apply mint a one-repository token with operation-specific permissions. Metadata tokens request Administration:write and Metadata:read only.
 7. Apply re-fetches the source Issue/comment, revalidates actor/event/request/digest, re-reads current state, and fails if anything changed.
 8. It executes only the fixed operation implementation, revokes the token when supported, reads the result back, and records a sanitized audit comment.
 
@@ -48,7 +48,7 @@ The preview and apply workflows must be protected by the default branch. Never r
 
 ## Credential handling
 
-The App private key is never passed to task-v1, agent-controlled scripts, artifacts, logs, or repository files. Store App ID as an Environment variable and the private key as an Environment secret in a dedicated protected GitHub Environment. Use the official actions/create-github-app-token action pinned to a reviewed full commit SHA. Each token is scoped to one repository and minimum permissions. Do not store installation tokens.
+The App private key is never passed to task-v1, agent-controlled scripts, artifacts, logs, or repository files. Store the metadata App ID as the non-secret `METADATA_ADMIN_APP_ID` Environment variable (defaults to the bootstrap App ID `6081322`) and the private key as `METADATA_ADMIN_APP_PRIVATE_KEY` in the dedicated protected `metadata-admin` Environment. Use the official actions/create-github-app-token action pinned to a reviewed full commit SHA. Each token is scoped to one repository and minimum permissions. Do not store installation tokens.
 
 For initial operations, verify Administration:write, Contents:read (template generation), and Contents:write only if a workflow must populate the new seed repository. Do not assume the connected GitHub integration is the owner's App.
 
