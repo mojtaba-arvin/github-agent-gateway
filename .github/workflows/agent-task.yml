@@ -55,7 +55,7 @@ jobs:
           if not isinstance(ref, str) or not re.fullmatch(r"[0-9a-f]{40}", ref):
               raise SystemExit("gateway_ref must be a reviewed immutable 40-character commit SHA")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"ref={ref}\\n")
+              output.write(f"ref={ref}\n")
           PY
 
       - name: Checkout the pinned public gateway
@@ -89,9 +89,9 @@ jobs:
           import json, os, sys
           result = json.loads(sys.argv[1])
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"task_type={result['task_type']}\\n")
-              output.write(f"task_ref={result['ref']}\\n")
-              output.write(f"request_id={result['request_id']}\\n")
+              output.write(f"task_type={result['task_type']}\n")
+              output.write(f"task_ref={result['ref']}\n")
+              output.write(f"request_id={result['request_id']}\n")
           PY
 
   execute:
