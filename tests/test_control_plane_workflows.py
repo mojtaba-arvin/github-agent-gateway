@@ -22,6 +22,9 @@ class ControlPlaneWorkflowTests(unittest.TestCase):
         self.assertIn("Prevent self-review is not enabled",workflow)
         self.assertIn("deployment-branch-policies",workflow)
         self.assertIn("GATEWAY_APP_PRIVATE_KEY",workflow)
+        self.assertIn("app-id: ${{ vars.GATEWAY_APP_ID }}",workflow)
+        self.assertNotIn("client-id:",workflow)
+        self.assertEqual(workflow.count("\n        env:\n"), workflow.count("\n      - name:"))
 
     def test_read_only_environment_gate_precedes_write_token(self):
         workflow=(ROOT/".github/workflows/control-plane-apply.yml").read_text()
