@@ -46,7 +46,7 @@ Example policy shape (replace every placeholder before committing):
 {
   "schema_version": 1,
   "gateway_ref": "0d64c2f86c0defed5621f94f7b1477e6fabcc82d",
-  "trusted_actor_ids": [6056661],
+  "trusted_actor_ids": [12345678],
   "enabled_task_types": ["test"]
 }
 ```
