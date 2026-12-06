@@ -246,6 +246,7 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
           permission-administration: write
+          permission-metadata: read
 
       - name: Apply only the fixed Description and Topics endpoints
         env:
