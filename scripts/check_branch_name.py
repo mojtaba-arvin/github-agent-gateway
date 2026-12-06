@@ -31,7 +31,7 @@ def issue_is_real(repository: str, number: str, token: str) -> bool:
     )
     with urllib.request.urlopen(request, timeout=15) as response:
         payload = json.load(response)
-    return "pull_request" not in payload and isinstance(payload.get("title"), str)
+    return "pull_request" not in payload and payload.get("state") == "open" and isinstance(payload.get("title"), str)
 
 
 def main() -> int:
