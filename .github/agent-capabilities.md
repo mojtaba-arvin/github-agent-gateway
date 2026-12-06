@@ -14,7 +14,8 @@ ChatGPT should use its connected GitHub integration directly for supported GitHu
 - Target-local Issue/Issue-comment workflow template: implemented.
 - Fixed task-type allowlist (test, build, inspect): implemented.
 - Target execution: runs only in an opted-in target repository's own Actions workflow.
-- Private control repository, central inbox, global scheduler, App credentials, PATs, external runner, MCP server, and hosted service: not used.
+- Task-v1 does not use a private control repository, central inbox, global scheduler, App credentials, PATs, external runner, MCP server, or hosted service.
+- The separate privileged control-plane workflow uses the owner's App only through the protected github-admin Environment for its fixed allowlist; task-v1 never receives those credentials.
 
 ## Verification status
 
