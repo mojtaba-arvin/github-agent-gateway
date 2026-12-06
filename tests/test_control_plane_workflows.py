@@ -12,13 +12,25 @@ class ControlPlaneWorkflowTests(unittest.TestCase):
         self.assertIn("actions: write",workflow)
         self.assertNotIn("GATEWAY_APP_PRIVATE_KEY",workflow)
         self.assertIn("control-plane-apply.yml/dispatches",workflow)
-        self.assertIn("Only the fixed template-seed operation",workflow)
+        self.assertIn("repository.update_metadata",workflow)
+        self.assertIn("operation:$operation",workflow)
+        self.assertIn("Reject completed metadata request replay",workflow)
+        self.assertNotIn("Only the fixed template-seed operation",workflow)
 
     def test_apply_requires_bot_dispatch_and_protected_environment(self):
         workflow=(ROOT/".github/workflows/control-plane-apply.yml").read_text()
         self.assertIn("github.actor == 'github-actions[bot]'",workflow)
         self.assertIn("github.actor_id == '41898282'",workflow)
         self.assertIn("name: github-admin",workflow)
+        self.assertIn("apply-metadata:",workflow)
+        self.assertIn("name: metadata-admin",workflow)
+        self.assertIn("METADATA_ADMIN_GATE_SENTINEL",workflow)
+        self.assertIn("METADATA_ADMIN_APP_PRIVATE_KEY",workflow)
+        self.assertIn("repository.update_metadata",workflow)
+        self.assertIn("repositories: github-agent-gateway",workflow)
+        self.assertIn("permission-administration: write",workflow)
+        self.assertIn("permission-metadata: read",workflow)
+        self.assertIn("metadata read-back differs from approved after-state",workflow)
         self.assertIn("Prevent self-review is not enabled",workflow)
         self.assertIn("deployment-branch-policies",workflow)
         self.assertIn("GATEWAY_APP_PRIVATE_KEY",workflow)
@@ -45,5 +57,16 @@ class ControlPlaneWorkflowTests(unittest.TestCase):
         self.assertIn('"private": false',workflow)
         self.assertIn("MIT License",workflow)
         self.assertIn("is_template=true",workflow)
+
+    def test_metadata_executor_is_fixed_and_separate_from_seed_executor(self):
+        workflow=(ROOT/".github/workflows/control-plane-apply.yml").read_text()
+        metadata=workflow.split("  apply-metadata:",1)[1]
+        self.assertIn("inputs.operation == 'repository.update_metadata'",metadata)
+        self.assertIn('gh api --method PATCH',metadata)
+        self.assertIn('gh api --method PUT',metadata)
+        self.assertNotIn("curl ",metadata)
+        self.assertNotIn("graphql",metadata.lower())
+        self.assertIn("expected-after.json",metadata)
+        self.assertIn("gateway-admin-audit:v1",metadata)
 
 if __name__=="__main__": unittest.main()
