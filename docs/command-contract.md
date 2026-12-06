@@ -53,4 +53,6 @@ The selected script must exist at the exact requested commit. The task body cann
 
 The ordinary task job uses read-only permissions. The dedicated `cleanup-branches` job is the only task with `contents: write`; its script is hard-limited to two exact obsolete refs and revalidates their SHAs, PR disposition, protection, and replacement merge before deletion. Scripts should be idempotent because workflow reruns may execute them again.
 
+The cleanup task is intentionally not a general branch-management API: its allowlist and expected commit IDs are compiled into the reviewed repository-owned script. A request cannot choose a branch name or SHA to delete.
+
 See [target repository setup](target-repository-setup.md) for installation and [security and operations](security-and-operations.md) for trust boundaries.
