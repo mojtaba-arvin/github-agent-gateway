@@ -21,7 +21,7 @@ If Actions are disabled, repository execution is unavailable. Do not use another
 
 From the root of your checked-out target repository, create a feature branch and run:
 
-\`\`\`bash
+```bash
 GATEWAY_SHA=74fd64c7935105649fbb4bc905e20b0087f9221c
 ACTOR_ID="$(gh api user --jq .id)"
 
@@ -37,19 +37,19 @@ cat > .github/agent-policy.json <<EOF
   "enabled_task_types": ["test"]
 }
 EOF
-\`\`\`
+```
 
-This example trusts the currently authenticated \`gh\` user and enables only \`test\`. Add other verified numeric user IDs to \`trusted_actor_ids\` as needed. Never accept actor IDs from a task request.
+This example trusts the currently authenticated `gh` user and enables only `test`. Add other verified numeric user IDs to `trusted_actor_ids` as needed. Never accept actor IDs from a task request.
 
 ### 2. Add your fixed test script
 
-Create \`.github/agent-tasks/test.sh\`. For a Python project using standard-library \`unittest\`, for example:
+Create `.github/agent-tasks/test.sh`. For a Python project using standard-library `unittest`, for example:
 
-\`\`\`bash
+```bash
 #!/usr/bin/env bash
 set -euo pipefail
 python3 -m unittest discover -s tests -v
-\`\`\`
+```
 
 Replace the example command with your repository's real deterministic test command. Do not enable a task type without its script. Scripts must not need production secrets; requests cannot provide arbitrary commands.
 
@@ -61,7 +61,7 @@ Commit the policy, workflow, and script on your feature branch. Review them as e
 
 After merge, run this from the target repository:
 
-\`\`\`bash
+```bash
 TARGET_REPO="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
 TARGET_SHA="$(gh api "repos/\${TARGET_REPO}/commits/HEAD" --jq .sha)"
 REQUEST_ID="test-$(date -u +%Y%m%dT%H%M%SZ)"
@@ -75,13 +75,13 @@ agent-task:v1
 }
 EOF
 gh issue create --title "Agent task: \${REQUEST_ID}" --body-file /tmp/agent-task-request.txt
-\`\`\`
+```
 
-The issue creator must be in \`trusted_actor_ids\`. The issue body must contain only that envelope—no Markdown fences or extra prose.
+The issue creator must be in `trusted_actor_ids`. The issue body must contain only that envelope—no Markdown fences or extra prose.
 
 ### 5. Verify the run
 
-Open **Actions → Agent task** in the target repository. Confirm validation and execution succeeded, the checked-out SHA equals \`TARGET_SHA\`, the request ID matches, and the script output is correct.
+Open **Actions → Agent task** in the target repository. Confirm validation and execution succeeded, the checked-out SHA equals `TARGET_SHA`, the request ID matches, and the script output is correct.
 
 For the full security model, manual setup, troubleshooting, upgrades, and removal, continue with the [detailed Quick start](docs/quick-start.md) and [Target repository setup guide](docs/target-repository-setup.md).
 
