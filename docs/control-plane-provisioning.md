@@ -49,14 +49,14 @@ The workflow checks the Environment's required reviewer, Prevent self-review, ex
 For a terminal-based setup, run these from a trusted Mac/Linux shell. The PEM is read from the local file and is sent directly to GitHub's Environment-secret API; never print it or put it in a command argument:
 
 ```bash
-gh variable set GATEWAY_APP_ID \\
-  --repo mojtaba-arvin/github-agent-gateway \\
-  --env github-admin \\
+gh variable set GATEWAY_APP_ID \
+  --repo mojtaba-arvin/github-agent-gateway \
+  --env github-admin \
   --body 6081322
 
-gh secret set GATEWAY_APP_PRIVATE_KEY \\
-  --repo mojtaba-arvin/github-agent-gateway \\
-  --env github-admin \\
+gh secret set GATEWAY_APP_PRIVATE_KEY \
+  --repo mojtaba-arvin/github-agent-gateway \
+  --env github-admin \
   < /path/to/github-app-private-key.pem
 ```
 
@@ -68,6 +68,47 @@ gh secret list --repo mojtaba-arvin/github-agent-gateway --env github-admin
 ```
 
 These are **repository Environment** settings. For a personal-account owner such as `mojtaba-arvin`, do not use `gh secret set --org`; the account is not an Organization. The metadata workflow reuses these exact `GATEWAY_APP_ID` and `GATEWAY_APP_PRIVATE_KEY` names. Do not create a second `metadata-admin` Environment or duplicate the private key.
+
+## Submit a repository metadata update
+
+The currently enabled metadata executor is intentionally limited to `mojtaba-arvin/github-agent-gateway`; another repository name is rejected. Create a new Issue with a complete `agent-admin:v1` request. The following copyable example updates both the About description and Topics. Generate a fresh request ID for each distinct operation:
+
+```bash
+REQUEST_ID="metadata-$(date -u +%Y%m%d%H%M%S)"
+cat > /tmp/metadata-request.txt <<EOF
+agent-admin:v1
+{
+  "schema_version": 1,
+  "request_id": "${REQUEST_ID}",
+  "operation": "repository.update_metadata",
+  "repository": "mojtaba-arvin/github-agent-gateway",
+  "description": "A GitHub-native gateway for policy-controlled AI-assisted repository operations, with validated task execution and a protected GitHub App control plane for narrowly scoped administrative actions.",
+  "topics": [
+    "ai-agents",
+    "agent-workflows",
+    "chatgpt",
+    "developer-experience",
+    "genai",
+    "gateway",
+    "github-actions",
+    "github-automation",
+    "repository-automation",
+    "task-validation",
+    "workflow-templates"
+  ]
+}
+EOF
+
+gh issue create \\
+  --repo mojtaba-arvin/github-agent-gateway \\
+  --title "Update Gateway repository description and topics" \\
+  --body-file /tmp/metadata-request.txt
+```
+
+The `Gateway control-plane preview` workflow validates the owner actor and request, reads the current metadata, and publishes a digest-bound preview before dispatching apply as `github-actions[bot]`. Inspect the **Gateway privileged control-plane apply** run and approve its deployment in the protected `github-admin` Environment. After approval, apply re-fetches the source request, verifies the digest and before-state, performs only the requested fixed metadata writes, reads the exact values back, attempts and verifies rollback on failure, and posts a sanitized audit comment. A completed request ID cannot be replayed.
+
+The App private key never belongs in the Issue body or terminal arguments. The ordinary `GITHUB_TOKEN` is not elevated; the short-lived App installation token is minted only after the Environment approval. Supporting metadata updates on additional repositories requires a separately reviewed executor change, not a caller-selected target.
+
 
 ## Run the one-time seed request
 
