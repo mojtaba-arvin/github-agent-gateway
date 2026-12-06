@@ -31,7 +31,7 @@ class RepositoryOperationsTemplateTests(unittest.TestCase):
         self.assertIn("DEFAULT_BRANCH_HEAD", workflow)
         self.assertIn("EXPECTED_DIGEST", workflow)
         self.assertIn("actions/workflows/", workflow)
-        self.assertIn("ref": "default_branch", (ROOT / "templates/repository-operations-policy.example.json").read_text(encoding="utf-8"))
+        self.assertIn('"ref": "default_branch"', (ROOT / "templates/repository-operations-policy.example.json").read_text(encoding="utf-8"))
 
     def test_branch_delete_revalidates_sha_protection_and_open_prs(self):
         workflow = (ROOT / "templates/repository-operations.yml").read_text(encoding="utf-8")
