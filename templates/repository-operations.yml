@@ -111,7 +111,8 @@ jobs:
               encoded=urllib.parse.quote(req.branch,safe="")
               branch=subprocess.check_output(["gh","api",f"repos/{repo}/branches/{encoded}"],text=True)
               branch_data=json.loads(branch)
-              pulls=json.loads(subprocess.check_output(["gh","api","--paginate",f"repos/{repo}/pulls?state=open&per_page=100"],text=True))
+              pages=json.loads(subprocess.check_output(["gh","api","--paginate","--slurp",f"repos/{repo}/pulls?state=open&per_page=100"],text=True))
+              pulls=[p for page in pages for p in page]
               references=[p["number"] for p in pulls if p.get("head",{}).get("ref")==req.branch or p.get("base",{}).get("ref")==req.branch]
               before={"head_sha":branch_data["commit"]["sha"],"protected":branch_data.get("protected") is True,"open_pr_numbers":references}
               if before["head_sha"] != req.expected_sha:
@@ -282,7 +283,8 @@ jobs:
           import urllib.parse
           encoded=urllib.parse.quote(req.branch,safe="")
           branch_data=json.loads(subprocess.check_output(["gh","api",f"repos/{os.environ['GITHUB_REPOSITORY']}/branches/{encoded}"],text=True))
-          pulls=json.loads(subprocess.check_output(["gh","api","--paginate",f"repos/{os.environ['GITHUB_REPOSITORY']}/pulls?state=open&per_page=100"],text=True))
+          pages=json.loads(subprocess.check_output(["gh","api","--paginate","--slurp",f"repos/{os.environ['GITHUB_REPOSITORY']}/pulls?state=open&per_page=100"],text=True))
+          pulls=[p for page in pages for p in page]
           references=[p["number"] for p in pulls if p.get("head",{}).get("ref")==req.branch or p.get("base",{}).get("ref")==req.branch]
           before={"head_sha":branch_data["commit"]["sha"],"protected":branch_data.get("protected") is True,"open_pr_numbers":references}
           if before["head_sha"] != req.expected_sha or before["protected"] or references:
