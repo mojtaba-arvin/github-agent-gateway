@@ -90,6 +90,7 @@ jobs:
         id: preview
         env:
           REQUEST_BODY: ${{ github.event.comment.body || github.event.issue.body }}
+          GH_TOKEN: ${{ github.token }}
           ACTOR_ID: ${{ github.actor_id }}
           EVENT_ID: ${{ github.event.comment.id || github.event.issue.id }}
         run: |
