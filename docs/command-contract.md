@@ -1,8 +1,10 @@
 # Repository-local task contract v1
 
-The gateway validates a task request, not a privileged API command. Ordinary GitHub API operations are performed directly by ChatGPT through its connected GitHub integration.
+The gateway validates a task request, not a privileged GitHub API command. Ordinary GitHub API operations are performed directly by ChatGPT through its connected GitHub integration.
 
-A task request must be the complete body of an Issue or Issue comment and start with this exact marker:
+## Envelope
+
+The complete body of a new Issue or Issue comment must begin with this exact marker, followed by one JSON object and no additional prose:
 
 ```text
 agent-task:v1
@@ -20,8 +22,35 @@ The JSON object must contain exactly four fields:
 - `task_type`: one of `test`, `build`, or `inspect`.
 - `ref`: a full lowercase 40-character Git commit SHA in the same target repository.
 
-Unknown fields, branch names, tags, URLs, shell strings, workflow names, actor IDs, and arbitrary payloads are rejected. The target repository is derived from the authenticated GitHub event, never from task text.
+Unknown/duplicate fields, branch names, tags, URLs, shell strings, workflow names, actor IDs, and arbitrary payloads are rejected. The request cannot select a repository or script path.
 
-The authenticated event actor is `github.actor_id`. The workflow compares it with `trusted_actor_ids` in `.github/agent-policy.json`, fetched from the target repository's default branch. The body itself never grants authorization.
+## Authorization
 
-See [target repository setup](target-repository-setup.md) for the policy file, workflow, and fixed task script layout.
+The authenticated event actor is `github.actor_id`. The workflow compares this numeric ID with `trusted_actor_ids` in `.github/agent-policy.json`, fetched from the target repository's default branch. The body itself never grants authorization.
+
+The policy has exactly these fields:
+
+```json
+{
+  "schema_version": 1,
+  "gateway_ref": "<reviewed 40-character gateway commit SHA>",
+  "trusted_actor_ids": [12345678],
+  "enabled_task_types": ["test"]
+}
+```
+
+The example values must be replaced. Actor IDs must be positive JSON integers, not usernames or quoted strings. Enabled task types must be a non-empty unique subset of the fixed allowlist.
+
+## Execution
+
+The workflow checks out the target repository at `ref` and executes the fixed path:
+
+- `.github/agent-tasks/test.sh`
+- `.github/agent-tasks/build.sh`
+- `.github/agent-tasks/inspect.sh`
+
+The selected script must exist at the exact requested commit. The task body cannot provide a command, script path, URL, workflow name, token, or API endpoint.
+
+The target workflow uses read-only permissions and passes no secrets to the task script. Scripts should be idempotent because workflow reruns may execute them again.
+
+See [target repository setup](target-repository-setup.md) for installation and [security and operations](security-and-operations.md) for trust boundaries.
