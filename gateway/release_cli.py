@@ -22,7 +22,8 @@ def _facts():
     pyproject = (root / "pyproject.toml").read_text(encoding="utf-8")
     changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
     lock_bytes = (root / "uv.lock").read_bytes()
-    return derive_python_release_facts(pyproject, changelog, lock_bytes)
+    publish_workflow_bytes = (root / ".github/workflows/publish.yml").read_bytes()
+    return derive_python_release_facts(pyproject, changelog, lock_bytes, publish_workflow_bytes)
 
 
 def _request():
@@ -66,6 +67,7 @@ def main() -> int:
             "tag": facts.tag,
             "changelog_sha256": facts.changelog_sha256,
             "lock_sha256": facts.lock_sha256,
+            "publish_workflow_sha256": facts.publish_workflow_sha256,
         }
     elif command == "registry":
         facts = _facts()
