@@ -1,0 +1,86 @@
+name: Gateway reusable command executor
+on:
+  workflow_call:
+    inputs:
+      command_json:
+        description: Strict version-1 JSON command from the private inbox
+        required: true
+        type: string
+      trusted_actor_ids_json:
+        description: JSON array of immutable numeric GitHub user IDs
+        required: true
+        type: string
+      allowed_repositories_json:
+        description: JSON array of exact owner/name repository allowlist entries
+        required: true
+        type: string
+      allowed_operations_json:
+        description: JSON array of supported operation identifiers
+        required: true
+        type: string
+    secrets:
+      GATEWAY_TOKEN:
+        description: Short-lived least-privilege GitHub App installation token minted by the private caller
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate and authorize command
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      valid: ${{ steps.validate.outputs.valid }}
+      request_id: ${{ steps.validate.outputs.request_id }}
+    steps:
+      - name: Checkout the exact reusable workflow revision
+        uses: actions/checkout@v4
+        with:
+          repository: mojtaba-arvin/github-agent-gateway
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate schema, authenticated actor, and allowlists
+        id: validate
+        env:
+          GATEWAY_COMMAND_JSON: ${{ inputs.command_json }}
+          GATEWAY_ACTOR_ID: ${{ github.actor_id }}
+          GATEWAY_TRUSTED_ACTOR_IDS: ${{ inputs.trusted_actor_ids_json }}
+          GATEWAY_ALLOWED_REPOSITORIES: ${{ inputs.allowed_repositories_json }}
+          GATEWAY_ALLOWED_OPERATIONS: ${{ inputs.allowed_operations_json }}
+        run: |
+          set -euo pipefail
+          output="$(python -m gateway.cli validate)"
+          echo "$output"
+          echo "valid=true" >> "$GITHUB_OUTPUT"
+          echo "request_id=$(python -c 'import json,sys; print(json.load(sys.stdin)["request_id"])' <<< "$output")" >> "$GITHUB_OUTPUT"
+
+  execute:
+    name: Execute allowlisted GitHub API operation
+    needs: validate
+    if: needs.validate.outputs.valid == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Checkout the exact reusable workflow revision
+        uses: actions/checkout@v4
+        with:
+          repository: mojtaba-arvin/github-agent-gateway
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Execute the allowlisted operation
+        env:
+          GATEWAY_COMMAND_JSON: ${{ inputs.command_json }}
+          GITHUB_TOKEN: ${{ secrets.GATEWAY_TOKEN }}
+        run: python -m gateway.cli execute
