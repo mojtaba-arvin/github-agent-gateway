@@ -83,12 +83,21 @@ jobs:
               raise SystemExit("source comment belongs to another issue")
           open("request.txt","w",encoding="utf-8").write(event["body"] or "")
           PY
+          gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" > parent-issue.json
+          python - <<'PY'
+          import json
+          issue=json.load(open("parent-issue.json",encoding="utf-8"))
+          if "pull_request" in issue or issue.get("state") != "open":
+              raise SystemExit("source comment is not on an open non-PR issue")
+          PY
           fi
           python - <<'PY'
           import hashlib, json, os
           from pathlib import Path
           from gateway.control_plane import parse_request, build_preview
           request=parse_request(Path("request.txt").read_text(encoding="utf-8"))
+          if os.environ["EXPECTED_ACTOR_ID"] != "6056661":
+              raise SystemExit("dispatch does not bind to the trusted owner actor")
           if request.operation != "repository.publish_template_seed":
               raise SystemExit("unsupported operation for this apply workflow")
           if request.request_id != os.environ["EXPECTED_REQUEST_ID"]:
@@ -115,6 +124,7 @@ jobs:
       - name: Fail closed unless Environment approval controls are configured
         env:
           GH_TOKEN: ${{ steps.app-read-token.outputs.token }}
+          GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}
         run: |
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/environments/github-admin" > environment.json
@@ -154,10 +164,7 @@ jobs:
           if len(policies) != 1 or policies[0].get("name") != "main":
               raise SystemExit("github-admin must allow only the main deployment branch")
           PY
-        env:
-          GH_TOKEN: ${{ steps.app-read-token.outputs.token }}
-          GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}
-
+ 
       - name: Mint one-repository App token for the seed operation
         id: source-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
