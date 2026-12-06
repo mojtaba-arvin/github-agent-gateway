@@ -17,7 +17,7 @@ REQUEST_ID = "request-20261206-0001"
 
 
 def marked(marker: str, payload: str) -> str:
-    return marker + "\\n" + payload
+    return marker + "\n" + payload
 
 
 class MetadataRequestTests(unittest.TestCase):
@@ -61,7 +61,7 @@ class MetadataRequestTests(unittest.TestCase):
             {"schema_version": 1, "request_id": REQUEST_ID, "topics": ["trailing-"]},
             {"schema_version": 1, "request_id": REQUEST_ID, "topics": ["x" * 51]},
             {"schema_version": 1, "request_id": REQUEST_ID, "topics": ["x"] * 21},
-            {"schema_version": 1, "request_id": REQUEST_ID, "description": "bad\\nvalue"},
+            {"schema_version": 1, "request_id": REQUEST_ID, "description": "bad\nvalue"},
             {"schema_version": 1, "request_id": REQUEST_ID, "description": "x" * 351},
         ]
         for payload in invalid:
@@ -105,9 +105,9 @@ class ReleaseRequestTests(unittest.TestCase):
 
     def test_python_pypi_facts_derive_version_tag_and_file_digests(self):
         facts = derive_python_release_facts(
-            '[project]\\nname = "django-api-versioning"\\nversion = "1.5.0"\\n',
-            "# Changelog\\n\\n## [1.5.0] - 2026-12-06\\n",
-            b"version = 1\\n",
+            '[project]\nname = "django-api-versioning"\nversion = "1.5.0"\n',
+            "# Changelog\n\n## [1.5.0] - 2026-12-06\n",
+            b"version = 1\n",
         )
         self.assertEqual(facts.package_name, "django-api-versioning")
         self.assertEqual(facts.version, "1.5.0")
@@ -117,9 +117,9 @@ class ReleaseRequestTests(unittest.TestCase):
 
     def test_python_pypi_facts_reject_dynamic_or_unlisted_version(self):
         with self.assertRaises(TaskError):
-            derive_python_release_facts('[project]\\nname="x"\\nversion="1.0"\\n', "## [1.0]", b"lock")
+            derive_python_release_facts('[project]\nname="x"\nversion="1.0"\n', "## [1.0]", b"lock")
         with self.assertRaises(TaskError):
-            derive_python_release_facts('[project]\\nname="x"\\nversion="1.0.0"\\n', "## [Unreleased]", b"lock")
+            derive_python_release_facts('[project]\nname="x"\nversion="1.0.0"\n', "## [Unreleased]", b"lock")
 
     def test_release_digest_requires_current_main_registry_absence_and_exact_quality_sha(self):
         request = parse_release_request(marked(
@@ -127,8 +127,8 @@ class ReleaseRequestTests(unittest.TestCase):
             json.dumps({"schema_version": 1, "request_id": REQUEST_ID, "ref": SHA, "profile": "python-pypi"}),
         ))
         facts = derive_python_release_facts(
-            '[project]\\nname = "django-api-versioning"\\nversion = "1.5.0"\\n',
-            "## [1.5.0] - 2026-12-06\\n",
+            '[project]\nname = "django-api-versioning"\nversion = "1.5.0"\n',
+            "## [1.5.0] - 2026-12-06\n",
             b"lock",
         )
         evidence = {"head_sha": SHA, "conclusion": "success", "run_id": 123, "workflow_id": 456}
