@@ -8,7 +8,7 @@ from typing import Any
 
 REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
-TASK_TYPES = frozenset({"test", "build", "inspect", "cleanup-branches"})
+TASK_TYPES = frozenset({"inspect", "test", "build"})
 MARKER = "agent-task:v1"
 
 class TaskError(ValueError):
@@ -53,7 +53,7 @@ class Task:
             raise TaskError("invalid request_id")
         task_type = payload["task_type"]
         if not isinstance(task_type, str) or task_type not in TASK_TYPES:
-            raise TaskError("task_type must be test, build, inspect, or cleanup-branches")
+            raise TaskError("task_type must be inspect, test, or build")
         ref = payload["ref"]
         if not isinstance(ref, str) or not SHA_RE.fullmatch(ref):
             raise TaskError("ref must be a full lowercase 40-character commit SHA")
