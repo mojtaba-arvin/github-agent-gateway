@@ -27,7 +27,7 @@ Only set status to `AVAILABLE_VERIFIED` after a harmless request has completed s
 
 ## Security boundaries
 
-- This repository's own Actions workflow executes the task; no private control repository or central credential is used.
+- This target repository's own Actions workflow executes the task; no private control repository or central credential is used.
 - Task scripts receive no secrets and have read-only repository permissions.
 - Task scripts execute repository code at the requested SHA. Protect policy, workflow, and scripts with PR governance.
 - Reruns may execute scripts again; scripts must be idempotent.
