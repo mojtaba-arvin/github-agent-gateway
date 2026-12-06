@@ -23,10 +23,10 @@ If Actions are disabled, stop: do not use this repository or another repository 
 
 Choose a reviewed commit from this public repository. Do not put `main`, a branch name, or a tag in the target policy.
 
-Example revision for the initial task-v1 implementation:
+Current reviewed example revision:
 
 ```text
-67d8155716ccaed2136bb896795fc37964dc2ebf
+74fd64c7935105649fbb4bc905e20b0087f9221c
 ```
 
 For later updates, review the new gateway diff and change the pinned SHA through a normal PR in the target repository.
@@ -42,7 +42,7 @@ Copy the public [policy example](../.github/agent-policy.example.json) and [work
 
 
 ```bash
-GATEWAY_SHA=67d8155716ccaed2136bb896795fc37964dc2ebf
+GATEWAY_SHA=74fd64c7935105649fbb4bc905e20b0087f9221c
 mkdir -p .github/workflows
 curl -fsSL "https://raw.githubusercontent.com/mojtaba-arvin/github-agent-gateway/${GATEWAY_SHA}/.github/agent-policy.example.json" -o .github/agent-policy.json
 curl -fsSL "https://raw.githubusercontent.com/mojtaba-arvin/github-agent-gateway/${GATEWAY_SHA}/templates/target-agent-task.yml" -o .github/workflows/agent-task.yml
@@ -50,13 +50,13 @@ curl -fsSL "https://raw.githubusercontent.com/mojtaba-arvin/github-agent-gateway
 
 Then edit `.github/agent-policy.json` to replace the gateway SHA placeholder, numeric actor IDs, and enabled task types. The commands above download public files only; they do not enable Actions or change repository settings.
 
-To look up a GitHub user's numeric ID, use `gh api users/USERNAME --jq .id` or the public GitHub user API. Verify the returned account before adding its numeric ID to the allowlist.
+To look up a GitHub user's numeric ID, use `gh api user --jq .id (current account) or gh api users/USERNAME --jq .id (another account)` or the public GitHub user API. Verify the returned account before adding its numeric ID to the allowlist.
 Example policy shape (replace every placeholder before committing):
 
 ```json
 {
   "schema_version": 1,
-  "gateway_ref": "67d8155716ccaed2136bb896795fc37964dc2ebf",
+  "gateway_ref": "74fd64c7935105649fbb4bc905e20b0087f9221c",
   "trusted_actor_ids": [12345678],
   "enabled_task_types": ["test"]
 }
