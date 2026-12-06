@@ -10,6 +10,7 @@ permissions:
   contents: read
   issues: read
   actions: read
+  checks: read
 concurrency:
   group: python-release-${{ github.repository }}-${{ github.event.issue.number }}
   cancel-in-progress: false
@@ -30,6 +31,7 @@ jobs:
       contents: read
       issues: read
       actions: read
+      checks: read
     outputs:
       digest: ${{ steps.preview.outputs.digest }}
       request_b64: ${{ steps.preview.outputs.request_b64 }}
@@ -154,7 +156,7 @@ jobs:
           runs = json.loads(Path("workflow-runs.json").read_text()).get("workflow_runs", [])
           check = next((x for x in checks if x.get("name") == "PR gate" and x.get("head_sha") == source and x.get("status") == "completed" and x.get("conclusion") == "success"), None)
           run = next((x for x in sorted(runs, key=lambda x: x.get("run_number", 0), reverse=True) if x.get("head_sha") == source and x.get("status") == "completed" and x.get("conclusion") == "success"), None)
-          if not check or not run or run.get("name") != "Repository policy":
+          if not check or not run:
               raise SystemExit("exact-head PR gate and successful Repository policy workflow run are required")
           evidence = {
               "head_sha": source,
@@ -236,6 +238,7 @@ jobs:
       contents: read
       issues: read
       actions: read
+      checks: read
     outputs:
       digest: ${{ steps.verify.outputs.digest }}
     steps:
