@@ -103,6 +103,8 @@ jobs:
                        "inputs_b64":base64.b64encode(json.dumps(req.inputs,sort_keys=True).encode()).decode()}
           elif body.startswith(DELETE_MARKER + "\n"):
               req=parse_branch_delete_request(body)
+              if policy.get("branch_deletion",{}).get("enabled") is not True:
+                  raise SystemExit("branch deletion is not enabled by protected repository policy")
               if req.branch == default_branch:
                   raise SystemExit("default branch cannot be deleted")
               import urllib.parse
@@ -227,9 +229,12 @@ jobs:
     environment:
       name: github-admin
       url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    environment:
+      name: github-admin
+      url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     permissions:
       contents: write
-      issues: read
+      issues: write
     steps:
       - name: Revalidate exact branch state and delete one ref
         env:
@@ -277,7 +282,7 @@ jobs:
           current_default=subprocess.check_output(["gh","api",f"repos/{os.environ['GITHUB_REPOSITORY']}/commits/{default_branch}","--jq",".sha"],text=True).strip()
           if current_default != os.environ["DEFAULT_BRANCH_HEAD"]:
               raise SystemExit("default branch moved after preview")
-          policy_sha=subprocess.check_output(["git","rev-parse","HEAD:.github/agent-policy.json"],text=True).strip()
+          policy_sha=subprocess.check_output(["git","rev-parse","HEAD:.github/repository-operations-policy.json"],text=True).strip()
           import urllib.parse
           encoded=urllib.parse.quote(req.branch,safe="")
           branch_data=json.loads(subprocess.check_output(["gh","api",f"repos/{os.environ['GITHUB_REPOSITORY']}/branches/{encoded}"],text=True))
