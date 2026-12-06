@@ -37,7 +37,7 @@ class RepositoryOperationsTemplateTests(unittest.TestCase):
         workflow = (ROOT / "templates/repository-operations.yml").read_text(encoding="utf-8")
         self.assertIn("req.branch == default_branch", workflow)
         self.assertIn("req.expected_sha", workflow)
-        self.assertIn("branch_data.get("protected") is True", workflow)
+        self.assertIn('branch_data.get("protected") is True', workflow)
         self.assertIn("open_pr_numbers", workflow)
         self.assertIn("git/refs/heads/", workflow)
         self.assertIn("ref still exists after deletion", workflow)
