@@ -1,100 +1,138 @@
 from __future__ import annotations
-import json, unittest
-from unittest.mock import patch
-from datetime import datetime, timedelta, timezone
-from gateway.core import Command, CommandError, authorize, effective_priority, idempotency_marker, select_next, stale_claimed, transition, validate_payload
-from gateway.redaction import redact
-from gateway.scheduler import IssueQueue
-from gateway.github_api import execute
-NOW = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
 
-def data(**changes):
-    value = {"schema_version":1,"request_id":"request-0001","idempotency_key":"idem-key-0001","actor_id":6056661,"repository":"mojtaba-arvin/github-agent-gateway","operation":"issues.create","priority":"P2","payload":{"title":"Test request","body":"safe"},"created_at":(NOW-timedelta(minutes=5)).isoformat()}
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from gateway.task import Task, TaskError, validate_policy
+
+ROOT = Path(__file__).resolve().parents[1]
+SHA = "a" * 40
+GATEWAY_SHA = "b" * 40
+
+def body(task_type="test", ref=SHA, request_id="task-00000001", extra=""):
+    payload = {
+        "schema_version": 1,
+        "request_id": request_id,
+        "task_type": task_type,
+        "ref": ref,
+    }
+    return "agent-task:v1\n" + json.dumps(payload) + extra
+
+def policy(**changes):
+    value = {
+        "schema_version": 1,
+        "gateway_ref": GATEWAY_SHA,
+        "trusted_actor_ids": [6056661],
+        "enabled_task_types": ["test", "build", "inspect"],
+    }
     value.update(changes)
     return value
 
-def command(**changes):
-    return Command.parse(data(**changes))
+class TaskParsingTests(unittest.TestCase):
+    def test_valid_task(self):
+        task = Task.parse(body())
+        self.assertEqual(task.request_id, "task-00000001")
+        self.assertEqual(task.task_type, "test")
+        self.assertEqual(task.ref, SHA)
 
-class ValidationTests(unittest.TestCase):
-    def test_exact_top_level_schema(self):
-        value=data(); value["extra"]=True
-        with self.assertRaises(CommandError): Command.parse(value)
-        value=data(); del value["request_id"]
-        with self.assertRaises(CommandError): Command.parse(value)
-    def test_numeric_actor_id(self):
-        for actor in (True,"6056661",0,-1):
-            with self.subTest(actor=actor), self.assertRaises(CommandError): command(actor_id=actor)
-    def test_default_deny_allowlists(self):
-        c=command()
-        with self.assertRaises(CommandError): authorize(c,actor_ids=[1],repositories=[c.repository])
-        with self.assertRaises(CommandError): authorize(c,actor_ids=[c.actor_id],repositories=["elsewhere/repo"])
-        with self.assertRaises(CommandError): authorize(c,actor_ids=[c.actor_id],repositories=[c.repository],operations=["repository.dispatch"])
-    def test_operation_specific_payload(self):
-        validate_payload(command())
-        with self.assertRaises(CommandError): validate_payload(command(payload={"title":"ok","arbitrary_url":"https://example.invalid"}))
-    def test_timestamp_requires_timezone(self):
-        with self.assertRaises(CommandError): command(created_at="2026-12-06T12:00:00")
+    def test_rejects_missing_marker_and_non_json(self):
+        for value in ("{}", "agent-task:v2\n{}", "agent-task:v1\nnot-json"):
+            with self.subTest(value=value), self.assertRaises(TaskError):
+                Task.parse(value)
 
-class SchedulerTests(unittest.TestCase):
-    def test_priority_then_oldest(self):
-        p2=command(request_id="request-0002",priority="P2")
-        p1=command(request_id="request-0003",priority="P1")
-        self.assertEqual(select_next([p2,p1],NOW).request_id,p1.request_id)
-    def test_aging_promotes_background(self):
-        old=command(request_id="request-0004",priority="P3",created_at=(NOW-timedelta(hours=4)).isoformat())
-        fresh=command(request_id="request-0005",priority="P1",created_at=(NOW-timedelta(minutes=1)).isoformat())
-        self.assertLess(effective_priority(old,NOW),effective_priority(fresh,NOW))
-    def test_state_machine_and_terminal_replay(self):
-        self.assertEqual(transition("queued","claimed"),"claimed")
-        with self.assertRaises(CommandError): transition("succeeded","queued")
-    def test_stale_claim_recovery(self):
-        self.assertTrue(stale_claimed("running",NOW-timedelta(minutes=30),NOW,20))
-        self.assertFalse(stale_claimed("running",NOW-timedelta(minutes=5),NOW,20))
-    def test_idempotency_marker(self):
-        marker=idempotency_marker("private-key")
-        self.assertEqual(marker,idempotency_marker("private-key"))
-        self.assertNotIn("private-key",marker)
+    def test_rejects_unknown_or_missing_fields(self):
+        payload = json.loads(body().split("\n", 1)[1])
+        payload["shell"] = "echo unsafe"
+        with self.assertRaises(TaskError):
+            Task.parse("agent-task:v1\n" + json.dumps(payload))
+        del payload["shell"]
+        del payload["ref"]
+        with self.assertRaises(TaskError):
+            Task.parse("agent-task:v1\n" + json.dumps(payload))
 
-class ExecutorTests(unittest.TestCase):
-    def test_executor_enforces_authenticated_actor_and_allowlists(self):
-        c=command()
-        with patch("gateway.github_api._request") as request:
-            with self.assertRaises(CommandError):
-                execute(c, token="test-token", authenticated_actor_id=1,
-                        actor_ids=[c.actor_id], repositories=[c.repository], operations=["issues.create"])
-            request.assert_not_called()
-    def test_executor_constructs_only_allowlisted_internal_endpoint(self):
-        c=command()
-        with patch("gateway.github_api._request", return_value={"number":77,"html_url":"https://github.com/example/repo/issues/77"}) as request:
-            result=execute(c, token="test-token", authenticated_actor_id=c.actor_id,
-                           actor_ids=[c.actor_id], repositories=[c.repository], operations=["issues.create"])
-        request.assert_called_once_with("test-token","POST",f"/repos/{c.repository}/issues",{"title":"Test request","body":"safe"})
-        self.assertEqual(result["number"],77)
+    def test_rejects_duplicate_json_fields(self):
+        value = '{"schema_version":1,"request_id":"task-00000001","task_type":"test","ref":"' + SHA + '","task_type":"build"}'
+        with self.assertRaises(TaskError):
+            Task.parse("agent-task:v1\n" + value)
 
-class IssueQueueTests(unittest.TestCase):
-    def test_selects_highest_effective_priority_from_open_queued_records(self):
-        low=data(request_id="request-0002",priority="P3")
-        high=data(request_id="request-0003",priority="P1")
-        records=[
-            {"issue_number":2,"state":"open","gateway_state":"queued","command":low},
-            {"issue_number":3,"state":"open","gateway_state":"queued","command":high},
-            {"issue_number":4,"state":"closed","gateway_state":"queued","command":data(request_id="request-0004",priority="P0")},
-            {"issue_number":5,"state":"open","gateway_state":"running","command":data(request_id="request-0005",priority="P0")}
-        ]
-        selected=IssueQueue().choose(records,NOW)
-        self.assertEqual(selected["issue_number"],3)
-    def test_ignores_malformed_or_unlabeled_queue_records(self):
-        records=[
-            {"state":"open","gateway_state":"queued","command":"{}"},
-            {"state":"open","command":data(request_id="request-0006",priority="P0")}
-        ]
-        self.assertIsNone(IssueQueue().choose(records,NOW))
+    def test_rejects_non_allowlisted_task_type_and_non_immutable_ref(self):
+        for task_type, ref in (("deploy", SHA), ("test", "main"), ("test", "A" * 40), ("test", SHA[:39])):
+            with self.subTest(task_type=task_type, ref=ref), self.assertRaises(TaskError):
+                Task.parse(body(task_type=task_type, ref=ref))
 
-class RedactionTests(unittest.TestCase):
-    def test_redacts_secrets(self):
-        value=redact("Authorization: Bearer abcdef ghp_"+"x"*30)
-        self.assertNotIn("abcdef",value)
-        self.assertNotIn("ghp_",value)
+    def test_rejects_oversized_body_and_invalid_request_id(self):
+        with self.assertRaises(TaskError):
+            Task.parse(body() + (" " * 9000))
+        with self.assertRaises(TaskError):
+            Task.parse(body(request_id="short"))
 
-if __name__=="__main__": unittest.main()
+class PolicyTests(unittest.TestCase):
+    def test_authorizes_numeric_event_actor_and_enabled_task_type(self):
+        task = Task.parse(body())
+        self.assertEqual(validate_policy(policy(), actor_id=6056661, task=task), GATEWAY_SHA)
+
+    def test_rejects_untrusted_or_non_numeric_actor_ids(self):
+        task = Task.parse(body())
+        for actor_ids, actor in (([123], 6056661), ([True], 1), ([], 6056661), ([6056661, 6056661], 6056661)):
+            with self.subTest(actor_ids=actor_ids), self.assertRaises(TaskError):
+                validate_policy(policy(trusted_actor_ids=actor_ids), actor_id=actor, task=task)
+
+    def test_rejects_disabled_task_type_and_invalid_gateway_ref(self):
+        task = Task.parse(body(task_type="build"))
+        with self.assertRaises(TaskError):
+            validate_policy(policy(enabled_task_types=["test"]), actor_id=6056661, task=task)
+        with self.assertRaises(TaskError):
+            validate_policy(policy(gateway_ref="main"), actor_id=6056661, task=task)
+
+    def test_rejects_unknown_policy_fields(self):
+        task = Task.parse(body())
+        value = policy()
+        value["allowed_repositories"] = ["owner/repo"]
+        with self.assertRaises(TaskError):
+            validate_policy(value, actor_id=6056661, task=task)
+
+class CliTests(unittest.TestCase):
+    def test_cli_validates_and_emits_only_safe_outputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            policy_path = Path(directory) / "policy.json"
+            policy_path.write_text(json.dumps(policy()), encoding="utf-8")
+            env = dict(os.environ)
+            env.update({
+                "GATEWAY_TASK_BODY_JSON": json.dumps(body()),
+                "GATEWAY_ACTOR_ID": "6056661",
+                "GATEWAY_POLICY_PATH": str(policy_path),
+            })
+            result = subprocess.run(
+                [sys.executable, "-m", "gateway.cli"],
+                cwd=ROOT, env=env, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            output = json.loads(result.stdout)
+            self.assertEqual(output["task_type"], "test")
+            self.assertEqual(output["ref"], SHA)
+            self.assertEqual(output["gateway_ref"], GATEWAY_SHA)
+
+    def test_cli_fails_closed_for_unauthorized_actor(self):
+        with tempfile.TemporaryDirectory() as directory:
+            policy_path = Path(directory) / "policy.json"
+            policy_path.write_text(json.dumps(policy()), encoding="utf-8")
+            env = dict(os.environ)
+            env.update({
+                "GATEWAY_TASK_BODY_JSON": json.dumps(body()),
+                "GATEWAY_ACTOR_ID": "42",
+                "GATEWAY_POLICY_PATH": str(policy_path),
+            })
+            result = subprocess.run(
+                [sys.executable, "-m", "gateway.cli"],
+                cwd=ROOT, env=env, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("not authorized", result.stderr)
+
+if __name__ == "__main__":
+    unittest.main()
