@@ -158,7 +158,7 @@ jobs:
           for rule in reviewers:
               for item in rule.get("reviewers") or []:
                   reviewer=item.get("reviewer") or {}
-                  if reviewer.get("type")=="User" and isinstance(reviewer.get("id"),int):
+                  if reviewer.get("type") in {"User","Team"} and isinstance(reviewer.get("id"),int):
                       ids.add(reviewer["id"])
           if 6056661 not in ids:
               raise SystemExit("the repository owner is not a required Environment reviewer")
