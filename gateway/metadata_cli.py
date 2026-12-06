@@ -35,7 +35,10 @@ def _current() -> dict[str, Any]:
 
 def _preview(body: str, request: Any, current: dict[str, Any]) -> dict[str, Any]:
     repository = os.environ.get("GITHUB_REPOSITORY", "")
-    return metadata_preview(repository, current["description"], current["topics"], request)
+    return metadata_preview(
+        repository, current["description"], current["topics"], request,
+        policy_version=os.environ.get("GATEWAY_POLICY_VERSION", "privileged-policy-v1"),
+    )
 
 
 def main() -> int:
