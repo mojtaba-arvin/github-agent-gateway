@@ -36,12 +36,12 @@ def issue_is_real(repository: str, number: str, token: str) -> bool:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("branch")
+    parser.add_argument("branch", nargs="?", default=os.environ.get("GITHUB_HEAD_REF", ""))
     parser.add_argument("--check-issue", action="store_true")
-    parser.add_argument("--pr-body", default="")
+    parser.add_argument("--pr-body", default=os.environ.get("GITHUB_PR_BODY", ""))
     args = parser.parse_args()
 
-    if not valid_name(args.branch):
+    if not args.branch or not valid_name(args.branch):
         print("Invalid branch name. Use <type>/issue-<number>-<lowercase-kebab-slug>.", file=sys.stderr)
         return 1
     if args.branch == "main" or not args.check_issue:
