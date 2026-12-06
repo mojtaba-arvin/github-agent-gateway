@@ -1,6 +1,6 @@
 # Control-plane owner provisioning
 
-The seed workflow is deliberately inactive until this one-time setup is complete. Never paste the GitHub App private key into ChatGPT, Issues, workflow inputs, or repository files.
+The privileged control-plane workflows are deliberately inactive until their dedicated Environments are provisioned. Never paste the GitHub App private key into ChatGPT, Issues, workflow inputs, or repository files.
 
 ## Existing GitHub App
 
@@ -36,6 +36,20 @@ In mojtaba-arvin/github-agent-gateway:
 8. Save the Environment.
 
 The workflow checks the Environment's required reviewer, Prevent self-review, exact main-only branch policy, and App installation ID before minting any write-capable token. If any check fails, it stops before the write token is created.
+
+## Configure the metadata Environment
+
+In mojtaba-arvin/github-agent-gateway:
+
+1. Open Settings → Environments → New environment.
+2. Name it exactly `metadata-admin`.
+3. Add a required reviewer identity that is independent of the connected agent identity; enable Prevent self-review.
+4. Restrict deployment branches to the protected default branch only.
+5. Add Environment variable `METADATA_ADMIN_APP_ID` with the existing App ID `6081322` (the workflow has the same non-secret fallback).
+6. Add Environment secret `METADATA_ADMIN_APP_PRIVATE_KEY` with the existing App private key PEM.
+7. Add Environment secret `METADATA_ADMIN_GATE_SENTINEL` with exact value `metadata-admin-v1`.
+
+The metadata executor requests a one-repository token for `github-agent-gateway` with Administration:write and Metadata:read only. The installed App may remain installed on the owner's chosen repository set; the minted token is still restricted to this one repository.
 
 ## Run the one-time seed request
 

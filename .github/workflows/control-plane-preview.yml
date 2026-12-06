@@ -49,21 +49,40 @@ jobs:
           if int(os.environ["ACTOR_ID"]) not in policy["trusted_actor_ids"]:
               raise SystemExit("actor is not in the protected control-plane policy")
           request = parse_request(os.environ["REQUEST_BODY"])
-          if request.operation != "repository.publish_template_seed":
-              raise SystemExit("Only the fixed template-seed operation is enabled in this rollout.")
+          if request.operation not in {"repository.publish_template_seed", "repository.update_metadata"}:
+              raise SystemExit("unsupported control-plane operation")
+          if request.operation == "repository.update_metadata" and request.repository != os.environ["GITHUB_REPOSITORY"].lower():
+              raise SystemExit("metadata target must be this Gateway repository")
           if os.environ["ACTOR_ID"] != "6056661":
               raise SystemExit("untrusted numeric actor ID")
           print(f"request_id={request.request_id}")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write(f"request_id={request.request_id}\n")
+              out.write(f"operation={request.operation}\n")
+              out.write(f"operation={request.operation}\n")
           PY
 
       - name: Verify the seed target is absent
+        if: steps.request.outputs.operation == 'repository.publish_template_seed'
         run: |
           set -euo pipefail
           code="$(curl -sS -o /dev/null -w '%{http_code}' https://api.github.com/repos/mojtaba-arvin/github-project-template)"
           if [[ "$code" != "404" ]]; then
             echo "Refusing seed: target lookup returned HTTP $code (expected 404)." >&2
+            exit 1
+          fi
+
+      - name: Reject completed metadata request replay
+        if: steps.request.outputs.operation == 'repository.update_metadata'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          REQUEST_ID: ${{ steps.request.outputs.request_id }}
+        run: |
+          set -euo pipefail
+          comments=$(gh api --paginate repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments?per_page=100 --jq '.[] | select(.user.type == "Bot") | .body')
+          if grep -Fq "gateway-admin-audit:v1 operation=repository.update_metadata request_id=$REQUEST_ID" <<< "$comments"; then
+            echo metadata-request-already-completed >&2
             exit 1
           fi
 
@@ -79,14 +98,21 @@ jobs:
           import json, os
           from gateway.control_plane import parse_request, build_preview
           request = parse_request(os.environ["REQUEST_BODY"])
+          if request.operation == "repository.update_metadata":
+              import subprocess
+              if request.repository != os.environ["GITHUB_REPOSITORY"].lower():
+                  raise SystemExit("metadata target must be this Gateway repository")
+              before_state = json.loads(subprocess.check_output(["gh", "api", f"repos/{request.repository}", "--jq", "{description: .description, topics: (.topics | sort)}"], text=True))
+          else:
+              before_state = {"target_exists": False}
           result = build_preview(request, event_id=os.environ["EVENT_ID"],
-              actor_id=int(os.environ["ACTOR_ID"]), before_state={"target_exists": False})
+              actor_id=int(os.environ["ACTOR_ID"]), before_state=before_state)
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write(f"digest={result['digest']}\n")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-              summary.write("# GitHub template repository creation preview\n\n")
-              summary.write("Target: mojtaba-arvin/github-project-template\n\n")
-              summary.write("Visibility: public\n\nLicense: MIT\n\n")
+              summary.write("# Gateway control-plane preview\n\n")
+              summary.write(f"Operation: {request.operation}\n\n")
+              summary.write(f"Target: {result['preview']['resource']}\n\n")
               summary.write(f"Request ID: {request.request_id}\n\n")
               summary.write(f"Digest: {result['digest']}\n\n")
               summary.write("The apply workflow will require owner approval in the protected github-admin Environment.\n")
@@ -101,15 +127,8 @@ jobs:
           REQUEST_ID: ${{ steps.request.outputs.request_id }}
           DIGEST: ${{ steps.preview.outputs.digest }}
           ACTOR_ID: ${{ github.actor_id }}
+          OPERATION: ${{ steps.request.outputs.operation }}
         run: |
           set -euo pipefail
-          jq -n \
-            --arg ref "main" \
-            --arg issue_number "$ISSUE_NUMBER" \
-            --arg event_id "$EVENT_ID" \
-            --arg event_type "$EVENT_TYPE" \
-            --arg request_id "$REQUEST_ID" \
-            --arg digest "$DIGEST" \
-            --arg actor_id "$ACTOR_ID" \
-            '{ref:$ref,inputs:{issue_number:$issue_number,event_id:$event_id,event_type:$event_type,request_id:$request_id,digest:$digest,actor_id:$actor_id}}' \
+          jq -n --arg ref "main" --arg issue_number "$ISSUE_NUMBER" --arg event_id "$EVENT_ID" --arg event_type "$EVENT_TYPE" --arg request_id "$REQUEST_ID" --arg digest "$DIGEST" --arg actor_id "$ACTOR_ID" --arg operation "$OPERATION" '{ref:$ref,inputs:{issue_number:$issue_number,event_id:$event_id,event_type:$event_type,request_id:$request_id,digest:$digest,actor_id:$actor_id,operation:$operation}}' \\
             | gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/control-plane-apply.yml/dispatches" --input -
