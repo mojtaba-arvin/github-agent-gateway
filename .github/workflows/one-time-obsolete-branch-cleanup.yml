@@ -1,0 +1,55 @@
+name: One-time obsolete branch cleanup
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  issues: read
+
+jobs:
+  delete-obsolete-branch:
+    if: >-
+      github.event.issue.number == 32 &&
+      github.event.issue.pull_request == null &&
+      github.actor_id == '6056661' &&
+      github.event.comment.body == 'gateway-branch-cleanup:v1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify exact target and delete only the superseded ref
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="mojtaba-arvin/github-agent-gateway"
+          branch="feat/issue-27-isolated-privileged-executors"
+          expected="bbd5662a2341ada811ce2ce07ca7f6d72b89df01"
+
+          pr="$(gh api "repos/$repo/pulls/75")"
+          python - "$pr" <<'PY'
+          import json,sys
+          p=json.loads(sys.argv[1])
+          if p.get("state") != "closed" or p.get("merged") is not False or p.get("merged_at") is not None:
+              raise SystemExit("PR #75 is not confirmed closed and unmerged")
+          PY
+
+          branch_json="$(gh api "repos/$repo/branches/feat%2Fissue-27-isolated-privileged-executors")"
+          python - "$branch_json" "$expected" <<'PY'
+          import json,sys
+          b=json.loads(sys.argv[1])
+          if b.get("protected") is not False:
+              raise SystemExit("refusing to delete a protected branch")
+          if b.get("commit",{}).get("sha") != sys.argv[2]:
+              raise SystemExit("branch HEAD changed; refusing deletion")
+          PY
+
+          gh api --method DELETE "repos/$repo/git/refs/heads/feat%2Fissue-27-isolated-privileged-executors"
+
+          if gh api "repos/$repo/branches/feat%2Fissue-27-isolated-privileged-executors" >/dev/null 2>&1; then
+            echo "Branch still exists after deletion" >&2
+            exit 1
+          fi
+          echo "DELETED_AND_VERIFIED: $branch@$expected" >> "$GITHUB_STEP_SUMMARY"
