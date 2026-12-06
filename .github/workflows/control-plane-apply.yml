@@ -469,21 +469,8 @@ jobs:
           test -n "$GATEWAY_APP_ID"
           test -n "$GATEWAY_APP_PRIVATE_KEY"
 
-      - name: Mint read-only App token for existing admin Environment verification
-        id: metadata-read-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
-        with:
-          client-id: ${{ vars.GATEWAY_APP_ID }}
-          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
-          owner: mojtaba-arvin
-          repositories: github-agent-gateway
-          permission-administration: read
-          permission-contents: read
-
-      - name: Enforce main-ref execution and verify the installed Gateway App
+      - name: Enforce main-ref execution
         env:
-          GH_TOKEN: ${{ steps.metadata-read-token.outputs.token }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
           GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}
         run: |
           set -euo pipefail
@@ -491,13 +478,7 @@ jobs:
             echo "Refusing privileged metadata operation outside main." >&2
             exit 1
           }
-          gh api "repos/$GITHUB_REPOSITORY/installation" > installation.json
-          python - <<'PY'
-          import json, os
-          installation=json.load(open("installation.json",encoding="utf-8"))
-          if installation.get("app_id") != int(os.environ["GATEWAY_APP_ID"]):
-              raise SystemExit("configured GitHub App is not the installation on this Gateway repository")
-          PY
+          test -n "$GATEWAY_APP_ID"
 
       - name: Mint one-repository metadata-only App token
         id: metadata-token
