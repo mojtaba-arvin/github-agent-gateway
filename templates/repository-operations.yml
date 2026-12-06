@@ -170,7 +170,7 @@ jobs:
               summary.write("# Repository operation preview\n\n")
               summary.write(f"Operation: {outputs['operation']}\n\nRequest: {outputs['request_id']}\n\n")
               summary.write(f"Target: {repo}\n\nDefault-branch SHA: {default_head}\n\nDigest: {result['digest']}\n\n")
-              summary.write("Apply is blocked until the protected github-admin Environment approves this exact run.\n")
+              summary.write("Branch deletion requires independent github-admin Environment approval; workflow dispatch is allowlist-only and receives Actions:write.\n")
           PY
 
   dispatch:
