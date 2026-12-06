@@ -87,7 +87,7 @@ def parse_workflow_dispatch_request(body: str, policy: dict[str, Any]) -> Workfl
         required = rule.get("required", False)
         if type(required) is not bool:
             raise TaskError("workflow input required flag must be boolean")
-        if required and name not in inputs:
+        if required and name not in inputs and name != request_id_input:
             raise TaskError(f"required workflow input is missing: {name}")
         if name not in inputs:
             continue
