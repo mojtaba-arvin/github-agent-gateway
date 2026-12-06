@@ -122,5 +122,5 @@ Record the run ID, request ID, target SHA, and conclusion in the repository's ca
 - Each request starts its own workflow run; there is no shared queue or priority scheduler.
 - A rerun may execute the script again. Make scripts idempotent.
 - Anyone who can create a matching Issue/comment may cause the read-only validation job to start, even though only allowlisted actor IDs can reach the execution job. Consider repository interaction restrictions and Actions usage monitoring for public repositories.
-- A trusted actor can ask the workflow to run code at any commit in that same repository. Protect the workflow and policy; never expose secrets.
+- A trusted actor can ask the workflow to run code only at a commit already merged into the current protected default branch. The workflow rejects unmerged or stale non-ancestor SHAs. Protect the workflow and policy; never expose secrets.
 - If Actions are disabled, execution is unavailable. Direct GitHub API operations remain separate.
