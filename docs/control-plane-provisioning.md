@@ -99,9 +99,9 @@ agent-admin:v1
 }
 EOF
 
-gh issue create \\
-  --repo mojtaba-arvin/github-agent-gateway \\
-  --title "Update Gateway repository description and topics" \\
+gh issue create \
+  --repo mojtaba-arvin/github-agent-gateway \
+  --title "Update Gateway repository description and topics" \
   --body-file /tmp/metadata-request.txt
 ```
 
