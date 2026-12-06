@@ -95,7 +95,7 @@ jobs:
           grep -Fq "name: Publish to PyPI" .github/workflows/publish.yml
           grep -Fq 'tags:' .github/workflows/publish.yml
           grep -Fq 'id-token: write' .github/workflows/publish.yml
-          grep -Fq 'Trusted Publishing' .github/workflows/publish.yml || true
+          grep -Fq 'pypa/gh-action-pypi-publish' .github/workflows/publish.yml
 
       - name: Resolve event identity and reject completed replay
         id: context
