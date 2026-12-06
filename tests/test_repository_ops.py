@@ -15,9 +15,11 @@ POLICY = {
     "workflows": {
         ".github/workflows/maintenance.yml": {
             "ref": "default_branch",
+            "request_id_input": "gateway_request_id",
             "inputs": {
                 "mode": {"required": True, "pattern": "^(check|repair)$", "max_length": 16},
                 "ticket": {"required": False, "pattern": "^[A-Z]+-[0-9]+$", "max_length": 32},
+                "gateway_request_id": {"required": True, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$", "max_length": 128},
             },
         }
     },
@@ -38,7 +40,7 @@ class WorkflowDispatchRequestTests(unittest.TestCase):
     def test_accepts_only_allowlisted_workflow_and_typed_inputs(self):
         request = parse_workflow_dispatch_request(self.body(), POLICY)
         self.assertEqual(request.workflow, ".github/workflows/maintenance.yml")
-        self.assertEqual(request.inputs, {"mode": "check"})
+        self.assertEqual(request.inputs, {"mode": "check", "gateway_request_id": "dispatch-20261206-01"})
 
     def test_rejects_unknown_workflow_and_arbitrary_ref(self):
         for workflow in [".github/workflows/other.yml", "https://evil.invalid/workflow"]:
