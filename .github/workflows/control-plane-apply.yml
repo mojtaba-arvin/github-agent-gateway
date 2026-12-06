@@ -115,11 +115,17 @@ jobs:
               out.write(f"request_id={request.request_id}\n")
           PY
 
+      - name: Require the existing owner App ID to be configured
+        if: vars.GATEWAY_APP_ID == ''
+        run: |
+          echo "BLOCKED_APP_NOT_CONFIGURED: set the GATEWAY_APP_ID Environment variable in github-admin." >&2
+          exit 1
+
       - name: Mint read-only App token for Environment and installation verification
         id: app-read-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
-          app-id: ${{ vars.GATEWAY_APP_ID }}
+          client-id: ${{ vars.GATEWAY_APP_ID }}
           private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
           owner: mojtaba-arvin
           repositories: github-agent-gateway
@@ -174,7 +180,7 @@ jobs:
         id: source-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
-          app-id: ${{ vars.GATEWAY_APP_ID }}
+          client-id: ${{ vars.GATEWAY_APP_ID }}
           private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
           owner: mojtaba-arvin
           repositories: github-agent-gateway
@@ -223,7 +229,7 @@ jobs:
         id: commands-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
-          app-id: ${{ vars.GATEWAY_APP_ID }}
+          client-id: ${{ vars.GATEWAY_APP_ID }}
           private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
           owner: mojtaba-arvin
           repositories: commands
@@ -242,7 +248,7 @@ jobs:
         id: target-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
-          app-id: ${{ vars.GATEWAY_APP_ID }}
+          client-id: ${{ vars.GATEWAY_APP_ID }}
           private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
           owner: mojtaba-arvin
           repositories: github-project-template
