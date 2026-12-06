@@ -17,7 +17,7 @@ The Gateway must never become an arbitrary GitHub API proxy, GraphQL proxy, shel
 2. repository.create_from_template: create a repository from the verified mojtaba-arvin/github-project-template repository. The request explicitly provides name, description, visibility (public or private), and MIT.
 3. repository.update_metadata: set or clear only the Description and/or replace Topics for a repository owned by mojtaba-arvin.
 
-All other operations fail closed until separately specified, tested, and reviewed. Repository deletion, transfer, visibility changes on existing repositories, collaborator/permission changes, secrets, webhooks, rulesets, branch protection, Actions settings, and releases are not in the initial allowlist.
+At this stage, only repository.publish_template_seed is wired to an executable workflow. The parser/schema also define the future create_from_template and update_metadata contracts, but those operations remain unavailable until their dedicated preview/apply paths and end-to-end tests are merged. All other operations fail closed until separately specified, tested, and reviewed. Repository deletion, transfer, visibility changes on existing repositories, collaborator/permission changes, secrets, webhooks, rulesets, branch protection, Actions settings, and releases are not in the initial allowlist.
 
 ## Request envelope
 
