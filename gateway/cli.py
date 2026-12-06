@@ -16,19 +16,23 @@ def main(argv=None):
     v.add_argument("--allowed-operations", default=os.environ.get("GATEWAY_ALLOWED_OPERATIONS", "[]"))
     e = sub.add_parser("execute")
     e.add_argument("--command", default=os.environ.get("GATEWAY_COMMAND_JSON", ""))
+    e.add_argument("--actor-id", type=int, default=int(os.environ.get("GATEWAY_ACTOR_ID", "0")))
+    e.add_argument("--trusted-actor-ids", default=os.environ.get("GATEWAY_TRUSTED_ACTOR_IDS", "[]"))
+    e.add_argument("--allowed-repositories", default=os.environ.get("GATEWAY_ALLOWED_REPOSITORIES", "[]"))
+    e.add_argument("--allowed-operations", default=os.environ.get("GATEWAY_ALLOWED_OPERATIONS", "[]"))
     args = parser.parse_args(argv)
     try:
         command = Command.parse(args.command)
         validate_payload(command)
+        if command.actor_id != args.actor_id:
+            raise CommandError("command actor_id does not match authenticated workflow actor")
+        actors, repos, ops = json.loads(args.trusted_actor_ids), json.loads(args.allowed_repositories), json.loads(args.allowed_operations)
+        if not all(isinstance(x, int) and not isinstance(x, bool) for x in actors):
+            raise CommandError("trusted actor policy must contain numeric IDs")
+        if not all(isinstance(x, str) for x in repos + ops):
+            raise CommandError("repository and operation policy must contain strings")
+        authorize(command, actor_ids=actors, repositories=repos, operations=ops)
         if args.action == "validate":
-            if command.actor_id != args.actor_id:
-                raise CommandError("command actor_id does not match authenticated workflow actor")
-            actors, repos, ops = json.loads(args.trusted_actor_ids), json.loads(args.allowed_repositories), json.loads(args.allowed_operations)
-            if not all(isinstance(x, int) and not isinstance(x, bool) for x in actors):
-                raise CommandError("trusted actor policy must contain numeric IDs")
-            if not all(isinstance(x, str) for x in repos + ops):
-                raise CommandError("repository and operation policy must contain strings")
-            authorize(command, actor_ids=actors, repositories=repos, operations=ops)
             print(json.dumps({"valid": True, "request_id": command.request_id, "fingerprint": command.fingerprint()}))
             return 0
         print(json.dumps({"success": True, "request_id": command.request_id, "result": execute(command)}, sort_keys=True))
