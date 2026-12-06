@@ -18,7 +18,7 @@ from gateway.task import TaskError
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
 REQUEST_ID = "request-20261206-0001"
-PUBLISH_WORKFLOW = b"name: Publish to PyPI\\ntags:\\nid-token: write\\npypa/gh-action-pypi-publish\\n"
+PUBLISH_WORKFLOW = b"name: Publish to PyPI\\ntags:\\n  - \"v*\"\\nid-token: write\\npypa/gh-action-pypi-publish\\n"
 
 
 def marked(marker: str, payload: str) -> str:
