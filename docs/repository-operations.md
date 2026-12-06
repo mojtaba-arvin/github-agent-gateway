@@ -1,0 +1,84 @@
+# Opt-in repository operations
+
+The ordinary `agent-task:v1` workflow remains read-only. This optional template adds two separately permissioned operations to a target repository:
+
+- allowlisted `workflow_dispatch` using `Actions: write`;
+- deletion of one exact unprotected branch using `Contents: write`.
+
+The template is `templates/repository-operations.yml`. It must be installed through a reviewed PR as `.github/workflows/repository-operations.yml`. It is not part of the ordinary task runner.
+
+## Required protected policy
+
+Copy `templates/repository-operations-policy.example.json` to `.github/repository-operations-policy.json` and edit it through a normal PR. Validate it against `schemas/repository-operations-policy-v1.schema.json`.
+
+Each dispatch allowlist entry names one exact workflow file, requires the protected default branch as the dispatch ref, defines every accepted input, and reserves one required `request_id_input`. The target workflow must declare `workflow_dispatch` and expose that input in its `run-name`, for example:
+
+```yaml
+run-name: Maintenance request ${{ inputs.gateway_request_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Correlation ID supplied by the repository-operations executor
+        required: true
+        type: string
+      mode:
+        required: true
+        type: choice
+        options: [check, repair]
+```
+
+The request cannot select a ref, endpoint, API method, shell command, token, or secret. The executor supplies the default branch and the reserved request ID. Every other input must be explicitly allowlisted and satisfy its length and regular-expression constraints.
+
+Set `branch_deletion.enabled` to `true` only if this repository deliberately enables the branch-delete operation. Otherwise leave it `false`.
+
+## Request formats
+
+Workflow dispatch:
+
+```text
+agent-workflow-dispatch:v1
+{
+  "schema_version": 1,
+  "request_id": "dispatch-20261206-001",
+  "workflow": ".github/workflows/maintenance.yml",
+  "inputs": {
+    "mode": "check"
+  }
+}
+```
+
+Branch deletion:
+
+```text
+agent-branch-delete:v1
+{
+  "schema_version": 1,
+  "request_id": "delete-20261206-001",
+  "branch": "chore/obsolete-task",
+  "expected_sha": "0123456789abcdef0123456789abcdef01234567"
+}
+```
+
+The branch-delete request names one branch and its full expected lowercase commit SHA. The executor rejects the default branch, protected branches, branches used as the head or base of any open PR, invalid refs, stale SHAs, and replayed request IDs. It rechecks these conditions immediately before deletion, serializes delete jobs by branch, deletes only the exact `refs/heads/<branch>` ref, and verifies that the ref is absent afterward.
+
+**GitHub limitation:** the REST delete-ref endpoint does not expose a compare-and-delete SHA precondition. The executor therefore performs a fresh exact-SHA check immediately before deletion and serializes its own requests, but an external push racing in the tiny interval between the final read and DELETE cannot be made atomically impossible through this API. If atomic compare-and-delete is a hard requirement, keep branch deletion disabled.
+
+## Approval and permissions
+
+- Preview has only read permissions and creates a digest over repository, default branch/head, protected policy SHA, request/event/actor identity, exact operation inputs, and current branch/workflow state.
+- Workflow dispatch receives only `Actions: write`; it waits at the protected `github-admin` Environment before dispatch.
+- Branch deletion receives only `Contents: write` and `Issues: write`; it waits at the protected `github-admin` Environment.
+- Each apply job re-fetches the source Issue/comment, verifies the body and digest, re-reads current state, and fails closed on drift.
+- No App key, PAT, installation token, arbitrary GitHub API proxy, force push, branch-protection bypass, bulk deletion, or task-v1 write permission is introduced.
+- The Environment must be configured with the intended reviewer controls and protected-default-branch deployment policy before enabling the template.
+
+A successful workflow-dispatch API response means only that GitHub accepted the dispatch request. It does not mean the dispatched workflow completed successfully. Read back the target workflow run and verify its exact `run-name`/request ID and terminal result separately.
+
+## Rollout
+
+1. Merge and review the Gateway parser, schema, tests, and template.
+2. Install the template and policy through a target-repository PR.
+3. Configure the `github-admin` Environment in that target repository.
+4. Dispatch a harmless workflow whose only effect is a read-only check; verify the exact run.
+5. Keep branch deletion disabled until a disposable-repository test proves the protected path and exact-ref read-back. Enable only on repositories where the owner accepts the REST API's non-atomic delete limitation.
