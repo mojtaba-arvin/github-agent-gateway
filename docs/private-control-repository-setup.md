@@ -18,6 +18,7 @@ jobs:
   execute:
     uses: mojtaba-arvin/github-agent-gateway/.github/workflows/reusable-command.yml@<REVIEWED_IMMUTABLE_COMMIT_SHA>
     with:
+      gateway_ref: <SAME_REVIEWED_IMMUTABLE_COMMIT_SHA>
       command_json: ${{ needs.parse.outputs.command_json }}
       trusted_actor_ids_json: ${{ vars.AGENT_TRUSTED_ACTOR_IDS_JSON }}
       allowed_repositories_json: ${{ vars.AGENT_ALLOWED_REPOSITORIES_JSON }}
