@@ -229,9 +229,6 @@ jobs:
     environment:
       name: github-admin
       url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-    environment:
-      name: github-admin
-      url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     permissions:
       contents: write
       issues: write
