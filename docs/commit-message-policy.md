@@ -20,7 +20,7 @@ The deterministic header grammar is:
 - Header maximum: 100 characters.
 - Avoid vague subjects such as `updates`, `work`, `misc`, `fix stuff`, and `WIP`.
 - Use `!` for a breaking change and include a non-empty `BREAKING CHANGE:` footer explaining the incompatibility and migration impact.
-- A generated Git merge commit beginning with `Merge ` is accepted as a narrowly scoped integration exception. No blanket bot exception is configured.
+- A generated Git merge commit beginning with `Merge ` is accepted only when the GitHub API confirms that the commit has two or more parents. A user-authored single-parent message cannot claim this exception. No blanket bot exception is configured.
 
 Examples:
 - `feat(router): add scoped operation dispatch`
