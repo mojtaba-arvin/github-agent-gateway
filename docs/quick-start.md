@@ -26,7 +26,7 @@ Choose a reviewed commit from this public repository. Do not put `main`, a branc
 Example revision for the initial task-v1 implementation:
 
 ```text
-0aca8de37df5268b8f5d88d409bb078153bea031
+b79c8b203e750134ee879bcf0986536ae971cdf1
 ```
 
 For later updates, review the new gateway diff and change the pinned SHA through a normal PR in the target repository.
@@ -42,7 +42,7 @@ Copy the public [policy example](../.github/agent-policy.example.json) and [work
 
 
 ```bash
-GATEWAY_SHA=0aca8de37df5268b8f5d88d409bb078153bea031
+GATEWAY_SHA=b79c8b203e750134ee879bcf0986536ae971cdf1
 mkdir -p .github/workflows
 curl -fsSL "https://raw.githubusercontent.com/mojtaba-arvin/github-agent-gateway/${GATEWAY_SHA}/.github/agent-policy.example.json" -o .github/agent-policy.json
 curl -fsSL "https://raw.githubusercontent.com/mojtaba-arvin/github-agent-gateway/${GATEWAY_SHA}/templates/target-agent-task.yml" -o .github/workflows/agent-task.yml
@@ -56,7 +56,7 @@ Example policy shape (replace every placeholder before committing):
 ```json
 {
   "schema_version": 1,
-  "gateway_ref": "0aca8de37df5268b8f5d88d409bb078153bea031",
+  "gateway_ref": "b79c8b203e750134ee879bcf0986536ae971cdf1",
   "trusted_actor_ids": [12345678],
   "enabled_task_types": ["test"]
 }
