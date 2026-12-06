@@ -57,7 +57,7 @@ class ReleaseWorkflowSecurityTests(unittest.TestCase):
         self.assertIn("agent-release:v1", self.workflow)
         self.assertIn("github.event.issue.pull_request == null", self.workflow)
         self.assertIn("release-approval", self.workflow)
-        self.assertNotIn("permissions:\\n      contents: write", self.workflow)
+        self.assertNotIn("permissions:\n      contents: write", self.workflow)
 
     def test_release_app_token_is_narrow_and_created_after_approval(self):
         self.assertIn("RELEASE_GATE_SENTINEL", self.workflow)
