@@ -22,6 +22,10 @@ The workflow creates narrowly scoped installation tokens at runtime:
 
 The App must already have these permissions approved on its installation. The workflow never prints or persists the private key or installation tokens.
 
+The App's **Repository permissions → Administration** setting must be **Read and write**, and the existing installation must have accepted that permission update. This is an App-level permission, separate from the workflow's `GITHUB_TOKEN` permission list. If installation-token creation fails with HTTP 422 and `The permissions requested are not granted to this installation`, verify the App permission and approve the pending installation-permission update before retrying.
+
+One-time setup in GitHub: **Settings → Developer settings → GitHub Apps → select the App whose ID is configured as `GATEWAY_APP_ID` → Permissions & events → Repository permissions → Administration: Read and write → Save changes**. Then follow GitHub's prompt to approve the permission update for the existing installation. Do not create a replacement App or rotate the private key solely for this permission change. Keep the existing repository selection; the workflow still mints tokens scoped to `github-agent-gateway` only.
+
 ### Why the ordinary `GITHUB_TOKEN` cannot update repository metadata
 
 GitHub's Actions `GITHUB_TOKEN` permission model does not expose an `administration` permission. Adding `administration: write` under a workflow or job `permissions:` block is not a supported way to grant it. The built-in token therefore cannot authorize the repository metadata endpoints used here:
