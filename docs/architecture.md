@@ -21,7 +21,7 @@ Every target repository is an independent security and execution boundary. When 
 2. GitHub emits an Issue or Issue-comment event. PRs and PR comments are excluded.
 3. The target workflow reads `.github/agent-policy.json` from the target default branch.
 4. The validator uses authenticated `github.actor_id`, not a body-supplied identity, and compares it with `trusted_actor_ids`.
-5. The workflow checks out the public gateway at the exact immutable `gateway_ref` SHA and validates the task envelope.
+5. The workflow checks out the public gateway at the exact immutable `gateway_ref` SHA, validates the task envelope, fetches the target SHA, and proves merged ancestry against the current default-branch HEAD.
 6. A separate job checks out the requested full commit SHA from the same target repository and invokes `.github/agent-tasks/{task_type}.sh`.
 7. The Issue/comment is the request record; the target repository's Actions run and logs are the execution record.
 
@@ -31,7 +31,7 @@ Every target repository is an independent security and execution boundary. When 
 - The workflow itself must exist on the default branch. It ignores PRs and requires the event ref to be that default branch.
 - Gateway and target checkouts use immutable commit SHAs and disable persisted checkout credentials.
 - The task job has only `contents: read`. No App private key, installation token, PAT, environment secret, or central credential is passed to the task script.
-- A task script runs repository code and therefore must be treated as code execution. A trusted actor can ask it to run code at any commit in that same repository. The current schema validates a SHA but does not enforce that the SHA is merged or an ancestor of the default branch.
+- A task script runs repository code and therefore must be treated as code execution. The workflow fetches the requested full SHA and requires it to be an ancestor of the current protected default-branch HEAD before execution. Unmerged PR/fork commits and stale non-ancestor refs are rejected.
 - Protect the policy, workflow, and task scripts with ordinary PR governance. Never expose production credentials, private data, write tokens, or deployment environments to the task job.
 - Do not use `pull_request_target` or execute untrusted PR code with secrets.
 
