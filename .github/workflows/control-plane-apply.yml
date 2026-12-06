@@ -41,7 +41,6 @@ jobs:
       name: github-admin
     permissions:
       contents: read
-      issues: read
       issues: write
     steps:
       - name: Check out protected Gateway source
@@ -148,7 +147,15 @@ jobs:
           if app.get("app_id") != expected:
               raise SystemExit("the configured GitHub App is not the installation on this Gateway repository")
           PY
+          gh api "repos/$GITHUB_REPOSITORY/environments/github-admin/deployment-branch-policies" > branch-policies.json
+          python - <<'PY'
+          import json
+          policies=json.load(open("branch-policies.json",encoding="utf-8")).get("branch_policies", [])
+          if len(policies) != 1 or policies[0].get("name") != "main":
+              raise SystemExit("github-admin must allow only the main deployment branch")
+          PY
         env:
+          GH_TOKEN: ${{ steps.app-read-token.outputs.token }}
           GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}
 
       - name: Mint one-repository App token for the seed operation
