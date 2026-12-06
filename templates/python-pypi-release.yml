@@ -376,6 +376,7 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
+          permission-metadata: read
 
       - name: Create and push only the exact annotated release tag
         working-directory: target
