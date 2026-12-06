@@ -1,0 +1,39 @@
+# Copy this workflow only into repositories that need Git, shell, build, or test execution.
+# Never pass the central GitHub App token to this workflow.
+name: Agent task
+on:
+  repository_dispatch:
+    types: [agent-task]
+permissions:
+  contents: read
+concurrency:
+  group: agent-task-${{ github.repository }}
+  cancel-in-progress: false
+jobs:
+  task:
+    if: github.event.client_payload.schema_version == 1
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Validate bounded task envelope
+        env:
+          TASK: ${{ toJSON(github.event.client_payload) }}
+        run: |
+          python - <<'PY'
+          import json, os
+          task = json.loads(os.environ["TASK"])
+          required = {"schema_version", "request_id", "task_type", "ref"}
+          if set(task) - (required | {"inputs"}) or not required.issubset(task):
+              raise SystemExit("invalid task envelope")
+          if task["schema_version"] != 1 or task["task_type"] not in {"test", "build", "inspect"}:
+              raise SystemExit("unsupported task")
+          if not isinstance(task["ref"], str) or not task["ref"]:
+              raise SystemExit("missing immutable task ref")
+          PY
+      - name: Checkout requested immutable ref
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.client_payload.ref }}
+          persist-credentials: false
+      # Add fixed repository-specific build/test steps. Never execute arbitrary payload strings.
