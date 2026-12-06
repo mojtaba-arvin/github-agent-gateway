@@ -22,11 +22,19 @@ class ControlPlaneWorkflowTests(unittest.TestCase):
         self.assertIn("Prevent self-review is not enabled",workflow)
         self.assertIn("deployment-branch-policies",workflow)
         self.assertIn("GATEWAY_APP_PRIVATE_KEY",workflow)
-        self.assertIn("client-id: ${{ vars.GATEWAY_APP_ID }}",workflow)
+        self.assertIn("client-id: ${{ steps.app-identity.outputs.app_id }}",workflow)
         self.assertNotIn("app-id:",workflow)
-        self.assertIn("BLOCKED_APP_NOT_CONFIGURED",workflow)
+        self.assertIn("Load the non-secret GitHub App ID from protected policy",workflow)
         environment_check=workflow.split("Fail closed unless Environment approval controls are configured",1)[1].split("Mint one-repository App token for the seed operation",1)[0]
         self.assertEqual(environment_check.count("\n        env:\n"),1)
+
+    def test_app_id_is_centralized_in_protected_policy(self):
+        import json
+        policy=json.loads((ROOT/".github/control-plane-policy.json").read_text())
+        self.assertEqual(policy["app_id"],6081322)
+        workflow=(ROOT/".github/workflows/control-plane-apply.yml").read_text()
+        self.assertNotIn("vars.GATEWAY_APP_ID",workflow)
+        self.assertIn("steps.app-identity.outputs.app_id",workflow)
 
     def test_read_only_environment_gate_precedes_write_token(self):
         workflow=(ROOT/".github/workflows/control-plane-apply.yml").read_text()
