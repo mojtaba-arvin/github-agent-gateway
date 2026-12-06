@@ -99,7 +99,7 @@ For the full security model, manual setup, troubleshooting, upgrades, and remova
 
 There are two distinct ways to work with GitHub:
 
-1. **Connector-direct API operations:** ChatGPT uses its connected GitHub integration for supported Issues, comments, files, branches, commits, and pull requests.
+1. **Connector-direct API operations:** ChatGPT uses its connected GitHub integration for supported Issues, comments, labels, files, branches, commits, and pull requests. Issue labels should remain connector-direct; do not add a privileged Gateway executor for an operation the connector already supports.
 2. **Repository execution (task-v1):** when a task needs Git checkout, shell, build, or tests, an opted-in target repository runs a typed task through its own read-only GitHub Actions workflow. It invokes one fixed script owned by that target repository.
 3. **Privileged control plane:** a separate workflow in this Gateway handles only fixed administrative operations unavailable through the connector. It uses the owner's installed GitHub App, digest-bound requests, protected Environment approval, one-repository scoped tokens, and read-back. It never accepts arbitrary endpoints or commands.
 
@@ -113,7 +113,7 @@ The target repository owns its policy, workflow, scripts, request Issues/comment
 - It does not provide a global queue, priority scheduler, preemption, distributed locks, automatic recovery, or exactly-once delivery.
 - It does not bypass branch protection, rulesets, required checks, repository permissions, or disabled Actions.
 - It does not accept arbitrary shell commands, URLs, workflow names, API endpoints, or secrets in task requests.
-- The control plane is not a general administrator API. The initial rollout implements only the one-time clean template-repository seed. Metadata updates, general template-based repository creation, rulesets, branch protection, releases, and package publication remain unavailable until their own fixed executors and end-to-end evidence are merged.
+- The control plane is not a general administrator API. The currently implemented fixed operations are the one-time clean template-repository seed and repository Description/Topics update (the latter is restricted to this Gateway repository). General template-based repository creation, workflow dispatch, branch deletion, release execution, rulesets, and branch-protection changes are not currently available as Gateway operations; each requires its own fixed executor and end-to-end evidence.
 
 ## Prerequisites
 
