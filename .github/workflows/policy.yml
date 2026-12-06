@@ -42,8 +42,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-        run: |
-          python scripts/check_branch_name.py "${{ github.head_ref }}" --check-issue --pr-body "${{ github.event.pull_request.body || '' }}"
+          GITHUB_HEAD_REF: ${{ github.head_ref }}
+          GITHUB_PR_BODY: ${{ github.event.pull_request.body }}
+        run: python scripts/check_branch_name.py --check-issue
 
   commit-messages:
     name: Commit messages
