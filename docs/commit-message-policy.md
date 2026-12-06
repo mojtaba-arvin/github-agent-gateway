@@ -40,6 +40,6 @@ The validator checks syntax, allowed types, scope, length, punctuation, generic 
 
 ## Merge behavior and enforcement boundary
 
-Squash merging is enabled in the repository metadata; therefore the PR title is validated as the final squash subject. The workflow also validates every commit subject in the PR. PR CI runs after a PR exists; GitHub merge protection is effective only if the aggregate `PR gate` is configured as a required check for `main`. That branch-protection/ruleset setting is currently UNVERIFIED because the available GitHub integration cannot inspect or mutate rulesets/classic protection.
+The repository currently allows squash, merge-commit, and rebase merges. Its squash title setting is `COMMIT_OR_PR_TITLE`, and its squash message setting is `COMMIT_MESSAGES`; this policy chooses squash as the intended method and validates the PR title plus every PR commit subject. This is a documented convention, not a restriction on the other enabled merge methods. The live ruleset inventory is empty and `main` reports `protected=false`; the detailed classic branch-protection endpoint returns HTTP 403, so full classic details remain UNVERIFIED. No evidence shows that `PR gate` is required. PR CI validates changes but does not yet prevent an unvalidated merge.
 
 The initial commit subject `Initial commit` is historical default-branch history and is not rewritten. Future changes are governed prospectively.
