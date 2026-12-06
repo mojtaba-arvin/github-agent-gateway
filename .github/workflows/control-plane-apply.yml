@@ -479,7 +479,8 @@ jobs:
           permission-administration: write
           permission-metadata: read
 
-      - name: Apply only requested Description and Topics fields
+      - name: Apply, verify, and roll back metadata atomically on failure
+        id: metadata-write
         env:
           GH_TOKEN: ${{ steps.metadata-token.outputs.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
@@ -488,34 +489,53 @@ jobs:
           python - <<'PY'
           import json, os, subprocess
           from pathlib import Path
-          r=json.loads(Path("request.json").read_text(encoding="utf-8"))
-          if r["description_present"]:
-              Path("description.json").write_text(json.dumps({"description":r["description"]}),encoding="utf-8")
-              subprocess.run(["gh","api","--method","PATCH",f"repos/{os.environ['GITHUB_REPOSITORY']}","--input","description.json"],check=True,stdout=subprocess.DEVNULL)
-          if r["topics_present"]:
-              Path("topics.json").write_text(json.dumps({"names":r["topics"]}),encoding="utf-8")
-              subprocess.run(["gh","api","--method","PUT",f"repos/{os.environ['GITHUB_REPOSITORY']}/topics","--input","topics.json"],check=True,stdout=subprocess.DEVNULL)
+          request=json.loads(Path('request.json').read_text(encoding='utf-8'))
+          before=json.loads(Path('before.json').read_text(encoding='utf-8'))
+          expected=json.loads(Path('expected-after.json').read_text(encoding='utf-8'))
+          repo=os.environ['GITHUB_REPOSITORY']
+          def api(*args):
+              subprocess.run(['gh','api',*args],check=True,stdout=subprocess.DEVNULL)
+          def read_back():
+              raw=subprocess.check_output(['gh','api',f'repos/{repo}','--jq','{description: .description, topics: (.topics | sort)}'],text=True)
+              return json.loads(raw)
+          Path('restore-description.json').write_text(json.dumps({'description':before['description']}),encoding='utf-8')
+          Path('restore-topics.json').write_text(json.dumps({'names':before['topics']}),encoding='utf-8')
+          if request['description_present']:
+              Path('description.json').write_text(json.dumps({'description':request['description']}),encoding='utf-8')
+          if request['topics_present']:
+              Path('topics.json').write_text(json.dumps({'names':request['topics']}),encoding='utf-8')
+          try:
+              if request['description_present']:
+                  api('--method','PATCH',f'repos/{repo}','--input','description.json')
+              if request['topics_present']:
+                  api('--method','PUT',f'repos/{repo}/topics','--input','topics.json')
+              actual=read_back()
+              if actual != expected:
+                  raise RuntimeError('metadata read-back differs from approved after-state')
+          except Exception as original:
+              try:
+                  if request['description_present']:
+                      api('--method','PATCH',f'repos/{repo}','--input','restore-description.json')
+                  if request['topics_present']:
+                      api('--method','PUT',f'repos/{repo}/topics','--input','restore-topics.json')
+                  if read_back() != before:
+                      raise RuntimeError('rollback read-back differs from original metadata')
+              except Exception as rollback:
+                  raise SystemExit(f'metadata apply failed and rollback could not be verified: {rollback}') from original
+              raise
+          print('METADATA_APPLY_AND_READBACK=PASS')
           PY
 
-      - name: Read back exact metadata values and verify approved after-state
+      - name: Record sanitized metadata completion audit
+        if: success()
         env:
-          GH_TOKEN: ${{ steps.metadata-token.outputs.token }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           REQUEST_ID: ${{ inputs.request_id }}
           DIGEST: ${{ inputs.digest }}
           RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY" --jq '{description: .description, topics: (.topics | sort)}' > after.json
-          python - <<'PY'
-          import json
-          from pathlib import Path
-          expected=json.loads(Path("expected-after.json").read_text(encoding="utf-8"))
-          actual=json.loads(Path("after.json").read_text(encoding="utf-8"))
-          if actual!=expected:
-              raise SystemExit("metadata read-back differs from approved after-state")
-          PY
-          body="gateway-admin-audit:v1 operation=repository.update_metadata request_id=$REQUEST_ID digest=$DIGEST"
+          body='gateway-admin-audit:v1 operation=repository.update_metadata request_id='$REQUEST_ID' digest='$DIGEST
           body="$body"$'\n\n'"Description/Topics update verified. Workflow run: $RUN_ID."
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$body" >/dev/null
