@@ -52,6 +52,28 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Read pinned Gateway source revision
+        id: gateway-revision
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, re
+          policy=json.load(open(".github/agent-policy.json",encoding="utf-8"))
+          ref=policy.get("gateway_ref","")
+          if not re.fullmatch(r"[0-9a-f]{40}",ref):
+              raise SystemExit("agent policy must pin a full immutable Gateway SHA")
+          with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as output:
+              output.write(f"ref={ref}\\n")
+          PY
+
+      - name: Check out pinned Gateway operation contracts
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: mojtaba-arvin/github-agent-gateway
+          ref: ${{ steps.gateway-revision.outputs.ref }}
+          path: gateway-src
+          persist-credentials: false
+
       - name: Build a read-only, state-bound preview
         id: preview
         env:
@@ -60,6 +82,7 @@ jobs:
           EVENT_ID: ${{ github.event.comment.id || github.event.issue.id }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: gateway-src
         shell: bash
         run: |
           set -euo pipefail
@@ -161,6 +184,35 @@ jobs:
       issues: write
       actions: write
     steps:
+      - name: Check out protected target source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Read pinned Gateway source revision
+        id: gateway-revision
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, re
+          policy=json.load(open(".github/agent-policy.json",encoding="utf-8"))
+          ref=policy.get("gateway_ref","")
+          if not re.fullmatch(r"[0-9a-f]{40}",ref):
+              raise SystemExit("agent policy must pin a full immutable Gateway SHA")
+          with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as output:
+              output.write(f"ref={ref}\\n")
+          PY
+
+      - name: Check out pinned Gateway operation contracts
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: mojtaba-arvin/github-agent-gateway
+          ref: ${{ steps.gateway-revision.outputs.ref }}
+          path: gateway-src
+          persist-credentials: false
+
       - name: Revalidate request and dispatch exact workflow
         env:
           GH_TOKEN: ${{ github.token }}
@@ -256,6 +308,35 @@ jobs:
       contents: write
       issues: write
     steps:
+      - name: Check out protected target source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Read pinned Gateway source revision
+        id: gateway-revision
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, re
+          policy=json.load(open(".github/agent-policy.json",encoding="utf-8"))
+          ref=policy.get("gateway_ref","")
+          if not re.fullmatch(r"[0-9a-f]{40}",ref):
+              raise SystemExit("agent policy must pin a full immutable Gateway SHA")
+          with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as output:
+              output.write(f"ref={ref}\\n")
+          PY
+
+      - name: Check out pinned Gateway operation contracts
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: mojtaba-arvin/github-agent-gateway
+          ref: ${{ steps.gateway-revision.outputs.ref }}
+          path: gateway-src
+          persist-credentials: false
+
       - name: Verify independent github-admin Environment approval controls
         env:
           GH_TOKEN: ${{ github.token }}
