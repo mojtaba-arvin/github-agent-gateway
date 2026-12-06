@@ -22,6 +22,9 @@ class RepositoryOperationsTemplateTests(unittest.TestCase):
         self.assertIn("contents: write", deletion)
         self.assertIn("environment:", deletion)
         self.assertIn("github-admin", deletion)
+        self.assertIn("Prevent self-review", deletion)
+        self.assertIn("independent Environment reviewer identity", deletion)
+        self.assertNotIn("environment:", dispatch)
 
     def test_dispatch_is_digest_bound_to_default_branch_and_allowlist(self):
         workflow = (ROOT / "templates/repository-operations.yml").read_text(encoding="utf-8")

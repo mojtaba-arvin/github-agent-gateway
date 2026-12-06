@@ -67,8 +67,8 @@ The branch-delete request names one branch and its full expected lowercase commi
 ## Approval and permissions
 
 - Preview has only read permissions and creates a digest over repository, default branch/head, protected policy SHA, request/event/actor identity, exact operation inputs, and current branch/workflow state.
-- Workflow dispatch receives only `Actions: write`; it waits at the protected `github-admin` Environment before dispatch.
-- Branch deletion receives only `Contents: write` and `Issues: write`; it waits at the protected `github-admin` Environment.
+- Workflow dispatch receives only `Actions: write`; it is available only to a trusted actor and only for an explicitly allowlisted workflow/ref/input set. It does not use a privileged Environment because the dispatched workflow itself must be harmless and policy-bounded.
+- Branch deletion receives `Contents: write`, `Issues: write`, and `Actions: read`; it waits at `github-admin` and verifies that the Environment has an independent required reviewer, Prevent self-review, and a deployment branch policy restricted to the protected default branch.
 - Each apply job re-fetches the source Issue/comment, verifies the body and digest, re-reads current state, and fails closed on drift.
 - No App key, PAT, installation token, arbitrary GitHub API proxy, force push, branch-protection bypass, bulk deletion, or task-v1 write permission is introduced.
 - The Environment must be configured with the intended reviewer controls and protected-default-branch deployment policy before enabling the template.
