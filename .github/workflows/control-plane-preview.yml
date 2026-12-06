@@ -110,9 +110,9 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write(f"digest={result['digest']}\n")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-              summary.write("# GitHub template repository creation preview\n\n")
-              summary.write("Target: mojtaba-arvin/github-project-template\n\n")
-              summary.write("Visibility: public\n\nLicense: MIT\n\n")
+              summary.write("# Gateway control-plane preview\n\n")
+              summary.write(f"Operation: {request.operation}\n\n")
+              summary.write(f"Target: {result['preview']['resource']}\n\n")
               summary.write(f"Request ID: {request.request_id}\n\n")
               summary.write(f"Digest: {result['digest']}\n\n")
               summary.write("The apply workflow will require owner approval in the protected github-admin Environment.\n")
