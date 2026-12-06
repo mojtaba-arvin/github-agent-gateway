@@ -1,25 +1,27 @@
-# Command contract v1
+# Repository-local task contract v1
 
-See command-v1.schema.json. The exact top-level fields are required; unknown fields fail closed.
+The gateway validates a task request, not a privileged API command. Ordinary GitHub API operations are performed directly by ChatGPT through its connected GitHub integration.
 
-Example:
+A task request must be the complete body of an Issue or Issue comment and start with this exact marker:
 
-```json
+```text
+agent-task:v1
 {
   "schema_version": 1,
-  "request_id": "req-20261206-000001",
-  "idempotency_key": "idem-20261206-000001",
-  "actor_id": 6056661,
-  "repository": "mojtaba-arvin/example-repo",
-  "operation": "issues.create",
-  "priority": "P1",
-  "payload": {"title": "Investigate deployment", "body": "Created by the authorized agent."},
-  "created_at": "2026-12-06T12:00:00Z"
+  "request_id": "task-20261206-000001",
+  "task_type": "test",
+  "ref": "0123456789abcdef0123456789abcdef01234567"
 }
 ```
 
-Supported operations are deliberately narrow: issues.create, issues.update, issues.comment, issues.add_labels, pull_requests.create, and repository.dispatch. The REST executor constructs endpoints internally; callers cannot supply URLs, HTTP methods, headers, arbitrary GraphQL, shell commands, or workflow names.
+The JSON object must contain exactly four fields:
+- `schema_version`: integer `1`.
+- `request_id`: 8–128 characters from letters, digits, dot, underscore, colon, or hyphen.
+- `task_type`: one of `test`, `build`, or `inspect`.
+- `ref`: a full lowercase 40-character Git commit SHA in the same target repository.
 
-The command actor_id is an assertion, not proof. The private caller must compare it to GitHub's authenticated github.actor_id and the reusable workflow repeats that comparison. Only numeric user IDs in the private allowlist authorize requests.
+Unknown fields, branch names, tags, URLs, shell strings, workflow names, actor IDs, and arbitrary payloads are rejected. The target repository is derived from the authenticated GitHub event, never from task text.
 
-Idempotency keys are stable per logical request. The private inbox stores a SHA-256 marker and operation fingerprint in the audit record. Since GitHub does not provide a cross-resource transaction or compare-and-swap for Issue comments/labels, handlers use at-least-once delivery and read-after-write verification.
+The authenticated event actor is `github.actor_id`. The workflow compares it with `trusted_actor_ids` in `.github/agent-policy.json`, fetched from the target repository's default branch. The body itself never grants authorization.
+
+See [target repository setup](target-repository-setup.md) for the policy file, workflow, and fixed task script layout.
