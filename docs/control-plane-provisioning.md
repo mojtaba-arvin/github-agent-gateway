@@ -69,20 +69,6 @@ gh secret list --repo mojtaba-arvin/github-agent-gateway --env github-admin
 
 These are **repository Environment** settings. For a personal-account owner such as `mojtaba-arvin`, do not use `gh secret set --org`; the account is not an Organization. The metadata workflow reuses these exact `GATEWAY_APP_ID` and `GATEWAY_APP_PRIVATE_KEY` names. Do not create a second `metadata-admin` Environment or duplicate the private key.
 
-## Configure the metadata Environment
-
-In mojtaba-arvin/github-agent-gateway:
-
-1. Open Settings → Environments → New environment.
-2. Name it exactly `metadata-admin`.
-3. Add a required reviewer identity that is independent of the connected agent identity; enable Prevent self-review.
-4. Restrict deployment branches to the protected default branch only.
-5. Add Environment variable `METADATA_ADMIN_APP_ID` with the existing App ID `6081322` (the workflow has the same non-secret fallback).
-6. Add Environment secret `METADATA_ADMIN_APP_PRIVATE_KEY` with the existing App private key PEM.
-7. Add Environment secret `METADATA_ADMIN_GATE_SENTINEL` with exact value `metadata-admin-v1`.
-
-The metadata executor requests a one-repository token for `github-agent-gateway` with Administration:write and Metadata:read only. The installed App may remain installed on the owner's chosen repository set; the minted token is still restricted to this one repository.
-
 ## Run the one-time seed request
 
 After the control-plane workflow PR is merged and the Environment is configured, create a non-PR Issue in github-agent-gateway with this exact body:
