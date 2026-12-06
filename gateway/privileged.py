@@ -180,7 +180,7 @@ def derive_python_release_facts(pyproject_text: str, changelog_text: str, lock_b
         publish_workflow = publish_workflow_bytes.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise TaskError("PyPI publish workflow must be UTF-8 text") from exc
-    required_publish_markers = ("name: Publish to PyPI", "tags:", "id-token: write", "pypa/gh-action-pypi-publish")
+    required_publish_markers = ("name: Publish to PyPI", "tags:", '"v*"', "id-token: write", "pypa/gh-action-pypi-publish")
     if any(marker not in publish_workflow for marker in required_publish_markers):
         raise TaskError("PyPI publish workflow does not satisfy the fixed Trusted Publishing contract")
     return PythonReleaseFacts(
