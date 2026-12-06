@@ -64,7 +64,7 @@ class ControlPlaneWorkflowTests(unittest.TestCase):
         self.assertIn("vars.GATEWAY_APP_ID",metadata)
         self.assertIn("secrets.GATEWAY_APP_PRIVATE_KEY",metadata)
         self.assertIn("repositories: github-agent-gateway",metadata)
-        self.assertIn("permission-administration: read",metadata)
+        self.assertNotIn("permission-administration: read",metadata)
         self.assertIn("permission-administration: write",metadata)
         self.assertIn("permission-metadata: read",metadata)
         self.assertIn("metadata request ID has already been completed",metadata)
