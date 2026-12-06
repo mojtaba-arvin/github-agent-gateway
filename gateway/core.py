@@ -44,7 +44,7 @@ class Command:
         required = {"schema_version", "request_id", "idempotency_key", "actor_id", "repository", "operation", "priority", "payload", "created_at"}
         if set(data) != required:
             raise CommandError(f"command fields must be exactly: {', '.join(sorted(required))}")
-        if data["schema_version"] != 1:
+        if isinstance(data["schema_version"], bool) or data["schema_version"] != 1:
             raise CommandError("unsupported schema_version")
         if not isinstance(data["request_id"], str) or not ID_RE.fullmatch(data["request_id"]):
             raise CommandError("invalid request_id")
@@ -54,12 +54,14 @@ class Command:
             raise CommandError("actor_id must be a positive immutable numeric GitHub user ID")
         if not isinstance(data["repository"], str) or not REPO_RE.fullmatch(data["repository"]):
             raise CommandError("repository must be owner/name")
-        if data["operation"] not in OPERATIONS:
+        if not isinstance(data["operation"], str) or data["operation"] not in OPERATIONS:
             raise CommandError("operation is not in the supported allowlist")
-        if data["priority"] not in PRIORITIES:
+        if not isinstance(data["priority"], str) or data["priority"] not in PRIORITIES:
             raise CommandError("priority must be P0, P1, P2, or P3")
         if not isinstance(data["payload"], dict):
             raise CommandError("payload must be an object")
+        if len(json.dumps(data["payload"], separators=(",", ":"))) > 16384:
+            raise CommandError("payload exceeds the 16 KiB limit")
         if not isinstance(data["created_at"], str):
             raise CommandError("created_at must be an ISO-8601 timestamp")
         try:
