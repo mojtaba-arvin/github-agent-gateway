@@ -22,8 +22,9 @@ class ControlPlaneWorkflowTests(unittest.TestCase):
         self.assertIn("Prevent self-review is not enabled",workflow)
         self.assertIn("deployment-branch-policies",workflow)
         self.assertIn("GATEWAY_APP_PRIVATE_KEY",workflow)
-        self.assertIn("app-id: ${{ vars.GATEWAY_APP_ID }}",workflow)
-        self.assertNotIn("client-id:",workflow)
+        self.assertIn("client-id: ${{ vars.GATEWAY_APP_ID }}",workflow)
+        self.assertNotIn("app-id:",workflow)
+        self.assertIn("BLOCKED_APP_NOT_CONFIGURED",workflow)
         environment_check=workflow.split("Fail closed unless Environment approval controls are configured",1)[1].split("Mint one-repository App token for the seed operation",1)[0]
         self.assertEqual(environment_check.count("\n        env:\n"),1)
 
