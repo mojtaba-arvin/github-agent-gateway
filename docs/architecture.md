@@ -48,3 +48,8 @@ There is no cross-repository dispatch. Target code never runs in this public gat
 ## GitHub identity and credentials
 
 ChatGPT's existing GitHub integration performs direct API operations under its connected identity. Target Actions workflows use the target repository's built-in read-only `GITHUB_TOKEN` permission set. No custom GitHub App private key, installation token, PAT, or central secret is required.
+
+
+## Privileged capability boundary
+
+The public Gateway currently has no Metadata Admin Executor or Release Executor. These are not aliases for the read-only task runner and must not be added to task-v1. The future design requires separate fixed request schemas, validators and workflows, digest-bound human approval through a protected GitHub Environment, a reviewer identity distinct from the Agent's connected identity, credentials available only after approval, protected tags, and read-back verification. Until those components and negative tests exist and the target Environment settings are independently verified, report `RELEASE_NOT_IMPLEMENTED` / `METADATA_ADMIN_NOT_IMPLEMENTED`; do not infer availability from GitHub App permissions or generic task execution.
