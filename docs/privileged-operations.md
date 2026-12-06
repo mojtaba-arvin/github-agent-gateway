@@ -36,7 +36,7 @@ The JSON payload contains exactly:
 
 The request cannot select a repository, package name, version, tag, command, Make target, script path, workflow, URL, API endpoint, token scope, or environment variable. Repository identity comes from workflow context. Package name/version/tag are derived from static `[project]` metadata in `pyproject.toml`; the tag is always `v{version}`. The changelog must contain an exact version heading and `uv.lock` must be present.
 
-The preview digest binds repository, protected default branch, exact current default-branch HEAD, package/version/tag, changelog and lockfile digests, registry state, source-matched quality evidence, request ID, and policy version. The current validator requires the requested SHA to equal the current default-branch HEAD and requires a successful quality run with matching SHA and run/workflow IDs. Registry state must be explicitly `not_published`.
+The preview digest binds repository, protected default branch, exact current default-branch HEAD, package/version/tag, changelog, lockfile, and protected PyPI publish-workflow digests, registry state, source-matched PR-gate evidence, request ID, and policy version. The current validator requires the requested SHA to equal the current default-branch HEAD and requires a successful quality run with matching SHA and run/workflow IDs. Registry state must be explicitly `not_published`.
 
 The eventual executor must use a separate single-repository GitHub App with Contents:write, not the metadata App or ordinary Gateway token. It creates only the exact annotated tag; the repository's existing protected tag-push workflow performs build, Trusted Publishing/OIDC, GitHub Release creation, and publication read-back. If tag protection rejects the App, stop; never add a bypass actor or weaken the ruleset.
 
@@ -49,7 +49,7 @@ Both future executors require:
 - credentials available only after the Environment gate;
 - no bypass actors, no arbitrary API or shell interface, adversarial negative tests, audit and exact read-back.
 
-The metadata request schema, validator, preview/read-back CLI, and gated fixed-operation workflow template now exist, but the template is not installed and its Environment/App configuration is not verified. The release request schema, validator, and digest builder exist, but a release workflow template and end-to-end publish verifier are not yet implemented. Therefore the operational states remain:
+The metadata request schema, validator, preview/read-back CLI, and gated fixed-operation workflow template now exist, but the template is not installed and its Environment/App configuration is not verified. The release request schema, validator, Python/PyPI facts and registry preflight, digest builder, and gated tag/publish workflow template now exist, but the template is not installed and its Environment/Release-App/tag-ruleset configuration is not verified. Therefore the operational states remain:
 - `METADATA_ADMIN_NOT_IMPLEMENTED`
 - `RELEASE_NOT_IMPLEMENTED`
 
