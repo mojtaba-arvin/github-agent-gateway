@@ -31,6 +31,15 @@ class ControlPlaneWorkflowTests(unittest.TestCase):
         self.assertIn("permission-administration: write",workflow)
         self.assertIn("permission-metadata: read",workflow)
         self.assertIn("metadata read-back differs from approved after-state",workflow)
+        self.assertIn("apply-metadata:",workflow)
+        self.assertIn("name: metadata-admin",workflow)
+        self.assertIn("METADATA_ADMIN_GATE_SENTINEL",workflow)
+        self.assertIn("METADATA_ADMIN_APP_PRIVATE_KEY",workflow)
+        self.assertIn("repository.update_metadata",workflow)
+        self.assertIn("repositories: github-agent-gateway",workflow)
+        self.assertIn("permission-administration: write",workflow)
+        self.assertIn("permission-metadata: read",workflow)
+        self.assertIn("metadata read-back differs from approved after-state",workflow)
         self.assertIn("Prevent self-review is not enabled",workflow)
         self.assertIn("deployment-branch-policies",workflow)
         self.assertIn("GATEWAY_APP_PRIVATE_KEY",workflow)
@@ -68,5 +77,17 @@ class ControlPlaneWorkflowTests(unittest.TestCase):
         self.assertNotIn("graphql",metadata.lower())
         self.assertIn("expected-after.json",metadata)
         self.assertIn("gateway-admin-audit:v1",metadata)
+
+    def test_metadata_executor_is_fixed_and_duplicate_workflow_removed(self):
+        workflow=(ROOT/".github/workflows/control-plane-apply.yml").read_text()
+        metadata=workflow.split("  apply-metadata:",1)[1]
+        self.assertIn("inputs.operation == 'repository.update_metadata'",metadata)
+        self.assertIn('"--method","PATCH"',metadata)
+        self.assertIn('"--method","PUT"',metadata)
+        self.assertNotIn("curl ",metadata)
+        self.assertNotIn("graphql",metadata.lower())
+        self.assertIn("expected-after.json",metadata)
+        self.assertIn("gateway-admin-audit:v1",metadata)
+        self.assertFalse((ROOT/".github/workflows/metadata-admin.yml").exists())
 
 if __name__=="__main__": unittest.main()
