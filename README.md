@@ -182,4 +182,4 @@ The gateway repository's own Actions CI tests only this repository's validator a
 
 ## License
 
-MIT
+MIT.
