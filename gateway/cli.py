@@ -48,7 +48,7 @@ def main(argv=None):
         if args.action == "validate":
             print(json.dumps({"valid": True, "request_id": command.request_id, "fingerprint": command.fingerprint()}))
             return 0
-        print(json.dumps({"success": True, "request_id": command.request_id, "result": execute(command)}, sort_keys=True))
+        print(json.dumps({"success": True, "request_id": command.request_id, "result": execute(command, authenticated_actor_id=args.actor_id, actor_ids=actors, repositories=repos, operations=ops)}, sort_keys=True))
         return 0
     except (CommandError, ValueError, TypeError, json.JSONDecodeError) as exc:
         print(redact(str(exc)), file=sys.stderr)
