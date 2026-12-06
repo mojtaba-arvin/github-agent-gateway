@@ -50,7 +50,7 @@ curl -fsSL "https://raw.githubusercontent.com/mojtaba-arvin/github-agent-gateway
 
 Then edit `.github/agent-policy.json` to replace the gateway SHA placeholder, numeric actor IDs, and enabled task types. The commands above download public files only; they do not enable Actions or change repository settings.
 
-To look up a GitHub user's numeric ID, use `gh api user --jq .id (current account) or gh api users/USERNAME --jq .id (another account)` or the public GitHub user API. Verify the returned account before adding its numeric ID to the allowlist.
+To look up your own numeric GitHub user ID, run `gh api user --jq .id`. For another account, run `gh api users/USERNAME --jq .id` and verify the returned account before adding its ID to the allowlist.
 Example policy shape (replace every placeholder before committing):
 
 ```json
