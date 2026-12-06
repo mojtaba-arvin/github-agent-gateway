@@ -1,9 +1,11 @@
 from __future__ import annotations
 import json, unittest
+from unittest.mock import patch
 from datetime import datetime, timedelta, timezone
 from gateway.core import Command, CommandError, authorize, effective_priority, idempotency_marker, select_next, stale_claimed, transition, validate_payload
 from gateway.redaction import redact
 from gateway.scheduler import IssueQueue
+from gateway.github_api import execute
 NOW = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
 
 def data(**changes):
@@ -53,6 +55,22 @@ class SchedulerTests(unittest.TestCase):
         marker=idempotency_marker("private-key")
         self.assertEqual(marker,idempotency_marker("private-key"))
         self.assertNotIn("private-key",marker)
+
+class ExecutorTests(unittest.TestCase):
+    def test_executor_enforces_authenticated_actor_and_allowlists(self):
+        c=command()
+        with patch("gateway.github_api._request") as request:
+            with self.assertRaises(CommandError):
+                execute(c, token="test-token", authenticated_actor_id=1,
+                        actor_ids=[c.actor_id], repositories=[c.repository], operations=["issues.create"])
+            request.assert_not_called()
+    def test_executor_constructs_only_allowlisted_internal_endpoint(self):
+        c=command()
+        with patch("gateway.github_api._request", return_value={"number":77,"html_url":"https://github.com/example/repo/issues/77"}) as request:
+            result=execute(c, token="test-token", authenticated_actor_id=c.actor_id,
+                           actor_ids=[c.actor_id], repositories=[c.repository], operations=["issues.create"])
+        request.assert_called_once_with("test-token","POST",f"/repos/{c.repository}/issues",{"title":"Test request","body":"safe"})
+        self.assertEqual(result["number"],77)
 
 class IssueQueueTests(unittest.TestCase):
     def test_selects_highest_effective_priority_from_open_queued_records(self):
