@@ -24,6 +24,8 @@ class MetadataWorkflowSecurityTests(unittest.TestCase):
         self.assertLess(sentinel, token)
         self.assertLess(token, apply)
         self.assertIn("permission-administration: write", self.workflow)
+        self.assertGreater(self.workflow.index("secrets."), self.workflow.index("environment:"))
+        self.assertIn("METADATA_ADMIN_APP_PRIVATE_KEY", self.workflow)
         self.assertIn("actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc", self.workflow)
 
     def test_only_two_fixed_metadata_write_routes_exist(self):
@@ -40,6 +42,7 @@ class MetadataWorkflowSecurityTests(unittest.TestCase):
         self.assertIn("metadata_cli apply-payload", self.workflow)
         self.assertIn("metadata_cli verify", self.workflow)
         self.assertIn("gateway-metadata-audit:v1", self.workflow)
+        self.assertIn("Reject a previously completed request ID", self.workflow)
 
     def test_every_checkout_disables_persisted_credentials(self):
         self.assertEqual(self.workflow.count("persist-credentials: false"), 4)
