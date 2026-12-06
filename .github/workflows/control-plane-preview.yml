@@ -42,9 +42,12 @@ jobs:
         run: |
           set -euo pipefail
           python - <<'PY'
-          import os
+          import json, os
+          from pathlib import Path
           from gateway.control_plane import parse_request
-          from gateway.task import TaskError
+          policy=json.loads(Path(".github/control-plane-policy.json").read_text(encoding="utf-8"))
+          if int(os.environ["ACTOR_ID"]) not in policy["trusted_actor_ids"]:
+              raise SystemExit("actor is not in the protected control-plane policy")
           request = parse_request(os.environ["REQUEST_BODY"])
           if request.operation != "repository.publish_template_seed":
               raise SystemExit("Only the fixed template-seed operation is enabled in this rollout.")
