@@ -11,6 +11,9 @@ import json
 import re
 import tomllib
 from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote
+from urllib.request import urlopen
 
 from .task import REQUEST_ID_RE, SHA_RE, TaskError, strict_json_loads
 
@@ -162,8 +165,8 @@ def derive_python_release_facts(pyproject_text: str, changelog_text: str, lock_b
         raise TaskError("pyproject.toml must define [project]")
     name = project.get("name")
     version = project.get("version")
-    if not isinstance(name, str) or not name or not isinstance(version, str) or not SEMVER_RE.fullmatch(version):
-        raise TaskError("python-pypi profile requires a static package name and SemVer version")
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,199}", name) or not isinstance(version, str) or not SEMVER_RE.fullmatch(version) or "-" in version:
+        raise TaskError("python-pypi profile requires a static package name and stable SemVer version")
     if not isinstance(changelog_text, str):
         raise TaskError("CHANGELOG.md must be UTF-8 text")
     if not re.search(rf"^## \[{re.escape(version)}\](?:\s+-\s+.+)?$", changelog_text, re.MULTILINE):
@@ -186,7 +189,7 @@ def release_preview_digest(
     request: ReleaseRequest,
     facts: PythonReleaseFacts,
     *,
-    registry_state: str,
+    registry_state: dict[str, Any],
     quality_evidence: dict[str, Any],
     policy_version: str = POLICY_VERSION,
 ) -> dict[str, Any]:
@@ -196,7 +199,7 @@ def release_preview_digest(
         raise TaskError("default branch must be resolved by the server")
     if not SHA_RE.fullmatch(default_branch_head) or request.ref != default_branch_head:
         raise TaskError("release ref must equal the current protected default-branch HEAD")
-    if registry_state != "not_published":
+    if not isinstance(registry_state, dict) or registry_state.get("status") != "not_published":
         raise TaskError("registry must confirm that this package version is not already published")
     if (
         not isinstance(quality_evidence, dict)
@@ -206,6 +209,9 @@ def release_preview_digest(
         or quality_evidence.get("run_id", 0) <= 0
         or type(quality_evidence.get("workflow_id")) is not int
         or quality_evidence.get("workflow_id", 0) <= 0
+        or quality_evidence.get("check_name") != "PR gate"
+        or type(quality_evidence.get("check_run_id")) is not int
+        or quality_evidence.get("check_run_id", 0) <= 0
     ):
         raise TaskError("successful quality evidence for the exact release SHA is required")
     if (
@@ -235,3 +241,47 @@ def release_preview_digest(
     }
     canonical = json.dumps(preview, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return {"preview": preview, "digest": hashlib.sha256(canonical.encode("utf-8")).hexdigest()}
+
+
+def pypi_registry_state(package_name: str, version: str) -> dict[str, Any]:
+    """Fail closed unless PyPI confirms this stable version is absent and newer than latest."""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,199}", package_name):
+        raise TaskError("invalid derived PyPI package name")
+    if not SEMVER_RE.fullmatch(version) or "-" in version:
+        raise TaskError("only stable SemVer releases are supported by python-pypi")
+    package = quote(package_name, safe="")
+    requested = quote(version, safe="")
+    version_url = f"https://pypi.org/pypi/{package}/{requested}/json"
+    try:
+        with urlopen(version_url, timeout=10) as response:
+            if response.status == 200:
+                raise TaskError("this package version is already published on PyPI")
+            raise TaskError("PyPI returned an ambiguous response for the requested version")
+    except HTTPError as exc:
+        if exc.code != 404:
+            raise TaskError(f"PyPI version lookup failed with HTTP {exc.code}") from exc
+    except (URLError, TimeoutError, OSError) as exc:
+        raise TaskError("PyPI version lookup failed; refusing to release") from exc
+
+    latest_version: str | None = None
+    latest_url = f"https://pypi.org/pypi/{package}/json"
+    try:
+        with urlopen(latest_url, timeout=10) as response:
+            if response.status != 200:
+                raise TaskError("PyPI latest-version lookup returned an ambiguous response")
+            latest_data = json.loads(response.read().decode("utf-8"))
+            latest_version = latest_data.get("info", {}).get("version")
+    except HTTPError as exc:
+        if exc.code != 404:
+            raise TaskError(f"PyPI latest-version lookup failed with HTTP {exc.code}") from exc
+    except (URLError, TimeoutError, OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise TaskError("PyPI latest-version lookup failed; refusing to release") from exc
+
+    if latest_version is not None:
+        if not isinstance(latest_version, str) or not SEMVER_RE.fullmatch(latest_version) or "-" in latest_version:
+            raise TaskError("latest PyPI version is not comparable stable SemVer; refusing to release")
+        candidate = tuple(int(part) for part in version.split("."))
+        latest = tuple(int(part) for part in latest_version.split("."))
+        if candidate <= latest:
+            raise TaskError("requested package version is not newer than the latest PyPI version")
+    return {"status": "not_published", "latest_version": latest_version}
