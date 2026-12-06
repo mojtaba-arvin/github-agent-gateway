@@ -60,6 +60,7 @@ class CommitMessageTests(unittest.TestCase):
             "test(api): cover permission denial",
             "revert(router): restore legacy dispatch",
             "feat(api)!: remove the legacy endpoint\n\nBREAKING CHANGE: clients must use the v2 endpoint",
+            "docs(agents): align repository guidance with GitHub-native gateway",
         ]
         for message in valid:
             with self.subTest(message=message):
