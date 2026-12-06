@@ -70,8 +70,8 @@ jobs:
             python - <<'PY'
           import json, os
           event=json.load(open("source-event.json", encoding="utf-8"))
-          if "pull_request" in event or str(event["id"]) != os.environ["EVENT_ID"]:
-              raise SystemExit("source issue identity mismatch or PR issue")
+          if "pull_request" in event or event.get("state") != "open" or str(event["id"]) != os.environ["EVENT_ID"]:
+              raise SystemExit("source issue identity mismatch, closed issue, or PR issue")
           if str(event["user"]["id"]) != os.environ["EXPECTED_ACTOR_ID"]:
               raise SystemExit("source actor mismatch")
           open("request.txt","w",encoding="utf-8").write(event["body"] or "")
@@ -119,7 +119,7 @@ jobs:
         id: app-read-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
-          client-id: ${{ vars.GATEWAY_APP_ID }}
+          app-id: ${{ vars.GATEWAY_APP_ID }}
           private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
           owner: mojtaba-arvin
           repositories: github-agent-gateway
@@ -174,7 +174,7 @@ jobs:
         id: source-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
-          client-id: ${{ vars.GATEWAY_APP_ID }}
+          app-id: ${{ vars.GATEWAY_APP_ID }}
           private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
           owner: mojtaba-arvin
           repositories: github-agent-gateway
@@ -223,7 +223,7 @@ jobs:
         id: commands-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
-          client-id: ${{ vars.GATEWAY_APP_ID }}
+          app-id: ${{ vars.GATEWAY_APP_ID }}
           private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
           owner: mojtaba-arvin
           repositories: commands
@@ -242,7 +242,7 @@ jobs:
         id: target-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
-          client-id: ${{ vars.GATEWAY_APP_ID }}
+          app-id: ${{ vars.GATEWAY_APP_ID }}
           private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
           owner: mojtaba-arvin
           repositories: github-project-template
