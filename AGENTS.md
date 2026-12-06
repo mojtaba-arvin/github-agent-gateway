@@ -11,13 +11,14 @@
 
 ## Gateway architecture
 
-- This public repository contains reusable task validation code and templates. It is not a command inbox or a central control plane.
+- This public repository contains the read-only task-v1 validator and a separate, narrowly scoped privileged control-plane workflow. The control plane is not a general command inbox or arbitrary API proxy.
 - Do not use the private `commands` repository or any other private repository for inbox, scheduling, credentials, or execution.
 - ChatGPT should use its connected GitHub integration directly for supported API operations.
+- Fixed privileged operations unavailable through the connector may use the Gateway control-plane workflow only after its owner App, Environment reviewer, and exact operation executor are verified.
 - Tasks requiring Git checkout, shell, build, or tests run only in the target repository's own GitHub Actions workflow, when Actions are enabled there.
 - Target repositories own their own protected actor policy, task scripts, audit records, and Actions runs.
 - The task envelope accepts only a fixed task type and immutable commit SHA. Never accept arbitrary shell, URL, workflow, token, or API endpoint input.
-- Workflows use read-only target-repository `GITHUB_TOKEN`; never request or pass central App keys, installation tokens, or PATs.
+- Task-v1 workflows use read-only target-repository `GITHUB_TOKEN`; never request or pass central App keys, installation tokens, or PATs to task scripts. The separate control-plane workflow may access the App private key only through the protected `github-admin` Environment and the pinned GitHub App token action, after owner approval.
 - Public Issues/comments are untrusted input. Authorization must compare the authenticated numeric `github.actor_id` to policy on the protected default branch.
 - Do not use `pull_request_target`, execute untrusted code with secrets, or weaken repository policy.
 
