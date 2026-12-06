@@ -51,6 +51,7 @@ class PythonReleaseFacts:
     tag: str
     changelog_sha256: str
     lock_sha256: str
+    publish_workflow_sha256: str
 
 
 def _parse_marked_object(body: str, marker: str, *, max_bytes: int = 8192) -> dict[str, Any]:
@@ -156,7 +157,7 @@ def parse_release_request(body: str) -> ReleaseRequest:
     return ReleaseRequest(request_id=request_id, ref=ref, profile=profile)
 
 
-def derive_python_release_facts(pyproject_text: str, changelog_text: str, lock_bytes: bytes) -> PythonReleaseFacts:
+def derive_python_release_facts(pyproject_text: str, changelog_text: str, lock_bytes: bytes, publish_workflow_bytes: bytes) -> PythonReleaseFacts:
     try:
         project = tomllib.loads(pyproject_text).get("project")
     except (tomllib.TOMLDecodeError, AttributeError) as exc:
@@ -173,12 +174,22 @@ def derive_python_release_facts(pyproject_text: str, changelog_text: str, lock_b
         raise TaskError("CHANGELOG.md must contain an exact heading for the package version")
     if not isinstance(lock_bytes, bytes) or not lock_bytes:
         raise TaskError("uv.lock must be a non-empty file")
+    if not isinstance(publish_workflow_bytes, bytes) or not publish_workflow_bytes:
+        raise TaskError("the canonical PyPI publish workflow must be present")
+    try:
+        publish_workflow = publish_workflow_bytes.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise TaskError("PyPI publish workflow must be UTF-8 text") from exc
+    required_publish_markers = ("name: Publish to PyPI", "tags:", "id-token: write", "pypa/gh-action-pypi-publish")
+    if any(marker not in publish_workflow for marker in required_publish_markers):
+        raise TaskError("PyPI publish workflow does not satisfy the fixed Trusted Publishing contract")
     return PythonReleaseFacts(
         package_name=name,
         version=version,
         tag=f"v{version}",
         changelog_sha256=hashlib.sha256(changelog_text.encode("utf-8")).hexdigest(),
         lock_sha256=hashlib.sha256(lock_bytes).hexdigest(),
+        publish_workflow_sha256=hashlib.sha256(publish_workflow_bytes).hexdigest(),
     )
 
 
@@ -222,7 +233,7 @@ def release_preview_digest(
         or facts.tag != f"v{facts.version}"
     ):
         raise TaskError("derived Python release facts are invalid")
-    if not HEX64_RE.fullmatch(facts.changelog_sha256) or not HEX64_RE.fullmatch(facts.lock_sha256):
+    if not HEX64_RE.fullmatch(facts.changelog_sha256) or not HEX64_RE.fullmatch(facts.lock_sha256) or not HEX64_RE.fullmatch(facts.publish_workflow_sha256):
         raise TaskError("release source digests are invalid")
     preview = {
         "policy_version": policy_version,
@@ -236,6 +247,7 @@ def release_preview_digest(
         "tag": facts.tag,
         "changelog_sha256": facts.changelog_sha256,
         "lock_sha256": facts.lock_sha256,
+        "publish_workflow_sha256": facts.publish_workflow_sha256,
         "registry_state": registry_state,
         "quality_evidence": quality_evidence,
     }
