@@ -236,10 +236,13 @@ jobs:
           body=base64.b64decode(os.environ["REQUEST_B64"]).decode()
           if os.environ["EVENT_TYPE"] == "issues":
               event=json.loads(subprocess.check_output(["gh","api",f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{os.environ['ISSUE_NUMBER']}"],text=True))
-              if event.get("pull_request") or str(event["id"]) != os.environ["EVENT_ID"] or event["state"] != "open":
+              if event.get("pull_request") or str(event["id"]) != os.environ["EVENT_ID"] or event["state"] != "open" or str(event.get("user",{}).get("id")) != os.environ["ACTOR_ID"]:
                   raise SystemExit("source issue identity/state changed")
               live_body=event.get("body") or ""
           else:
+              parent=json.loads(subprocess.check_output(["gh","api","repos/{}/issues/{}".format(os.environ["GITHUB_REPOSITORY"],os.environ["ISSUE_NUMBER"])],text=True))
+              if parent.get("state") != "open" or parent.get("pull_request"):
+                  raise SystemExit("source issue is closed or is a pull request")
               event=json.loads(subprocess.check_output(["gh","api",f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/comments/{os.environ['EVENT_ID']}"],text=True))
               if str(event["user"]["id"]) != os.environ["ACTOR_ID"] or not event["issue_url"].endswith("/issues/"+os.environ["ISSUE_NUMBER"]):
                   raise SystemExit("source comment identity changed")
@@ -386,10 +389,13 @@ jobs:
           body=base64.b64decode(os.environ["REQUEST_B64"]).decode()
           if os.environ["EVENT_TYPE"] == "issues":
               event=json.loads(subprocess.check_output(["gh","api",f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{os.environ['ISSUE_NUMBER']}"],text=True))
-              if event.get("pull_request") or str(event["id"]) != os.environ["EVENT_ID"] or event["state"] != "open":
+              if event.get("pull_request") or str(event["id"]) != os.environ["EVENT_ID"] or event["state"] != "open" or str(event.get("user",{}).get("id")) != os.environ["ACTOR_ID"]:
                   raise SystemExit("source issue identity/state changed")
               live_body=event.get("body") or ""
           else:
+              parent=json.loads(subprocess.check_output(["gh","api","repos/{}/issues/{}".format(os.environ["GITHUB_REPOSITORY"],os.environ["ISSUE_NUMBER"])],text=True))
+              if parent.get("state") != "open" or parent.get("pull_request"):
+                  raise SystemExit("source issue is closed or is a pull request")
               event=json.loads(subprocess.check_output(["gh","api",f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/comments/{os.environ['EVENT_ID']}"],text=True))
               if str(event["user"]["id"]) != os.environ["ACTOR_ID"] or not event["issue_url"].endswith("/issues/"+os.environ["ISSUE_NUMBER"]):
                   raise SystemExit("source comment identity changed")
