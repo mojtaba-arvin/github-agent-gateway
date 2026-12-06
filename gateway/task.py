@@ -14,6 +14,17 @@ MARKER = "agent-task:v1"
 class TaskError(ValueError):
     """Raised when a task request or repository policy is invalid."""
 
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise TaskError(f"duplicate JSON field: {key}")
+        result[key] = value
+    return result
+
+def strict_json_loads(value: str) -> Any:
+    return json.loads(value, object_pairs_hook=_unique_object)
+
 @dataclass(frozen=True)
 class Task:
     request_id: str
@@ -29,7 +40,7 @@ class Task:
             raise TaskError("missing exact agent-task:v1 marker")
         payload_text = "\n".join(lines[1:]).strip()
         try:
-            payload: Any = json.loads(payload_text)
+            payload: Any = strict_json_loads(payload_text)
         except (json.JSONDecodeError, TypeError) as exc:
             raise TaskError("task payload must be valid JSON") from exc
         required = {"schema_version", "request_id", "task_type", "ref"}
