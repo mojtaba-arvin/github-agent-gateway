@@ -21,12 +21,15 @@ status="$(gh api "repos/$repo/compare/$merge_sha...main" --jq .status)"
 [[ "$status" == ahead || "$status" == identical ]] || fail "replacement commit is not in main"
 for branch in "${!refs[@]}"; do
   IFS=: read -r sha prnum <<< "${refs[$branch]}"
-  b="$(gh api "repos/$repo/branches/$branch")"
-  python3 - "$b" "$sha" <<'PY'
+  if b="$(gh api "repos/$repo/branches/$branch" 2>/dev/null)"; then
+    python3 - "$b" "$sha" <<'PY'
 import json,sys
 b=json.loads(sys.argv[1])
 assert b["commit"]["sha"]==sys.argv[2] and b["protected"] is False, "branch SHA/protection changed"
 PY
+  else
+    b=""
+  fi
   p="$(gh api "repos/$repo/pulls/$prnum")"
   python3 - "$p" "$sha" "$branch" <<'PY'
 import json,sys
@@ -35,12 +38,19 @@ assert p["state"]=="closed" and p.get("merged_at") is None, "old PR is not close
 assert p["head"]["sha"]==sys.argv[2] and p["head"]["ref"]==sys.argv[3], "old PR head changed"
 PY
   [[ "$(gh pr list --repo "$repo" --state open --head "mojtaba-arvin:$branch" --json number --jq length)" == 0 ]] || fail "open PR references $branch"
+  if [[ -z "$b" ]]; then
+    echo "ALREADY ABSENT (historical PR/head verified): $branch"
+  fi
 done
 for branch in "${!refs[@]}"; do
-  echo "Deleting $branch"
-  gh api --method DELETE "repos/$repo/git/refs/heads/$branch"
+  if gh api "repos/$repo/branches/$branch" >/dev/null 2>&1; then
+    echo "Deleting $branch"
+    gh api --method DELETE "repos/$repo/git/refs/heads/$branch"
+  else
+    echo "Skipping already-absent ref: $branch"
+  fi
 done
 for branch in "${!refs[@]}"; do
   gh api "repos/$repo/git/ref/heads/$branch" >/dev/null 2>&1 && fail "$branch still exists"
-  echo "VERIFIED DELETED: $branch"
+  echo "VERIFIED ABSENT: $branch"
 done
