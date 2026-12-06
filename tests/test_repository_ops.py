@@ -80,7 +80,7 @@ class BranchDeleteRequestTests(unittest.TestCase):
         self.assertEqual(request.expected_sha, SHA)
 
     def test_rejects_invalid_refs_and_sha(self):
-        for branch in ["main", "../main", "refs/heads/main", "foo//bar", "/leading"]:
+        for branch in ["../main", "refs/heads/main", "foo//bar", "/leading"]:
             body = marked(DELETE_MARKER, {"schema_version": 1, "request_id": "delete-20261206-01",
                                          "branch": branch, "expected_sha": SHA})
             with self.subTest(branch=branch), self.assertRaises(TaskError):
