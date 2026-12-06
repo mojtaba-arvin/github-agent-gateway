@@ -4,8 +4,7 @@
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "schema_version",
-    "workflows"
+    "schema_version"
   ],
   "properties": {
     "schema_version": {
@@ -55,6 +54,18 @@
             "type": "string",
             "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
           }
+        }
+      }
+    },
+    "branch_deletion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
         }
       }
     }
