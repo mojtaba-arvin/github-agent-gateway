@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import unittest
 
 from gateway.privileged import (
@@ -18,6 +19,17 @@ REQUEST_ID = "request-20261206-0001"
 
 def marked(marker: str, payload: str) -> str:
     return marker + "\n" + payload
+
+
+class PrivilegedSchemaTests(unittest.TestCase):
+    def test_metadata_and_release_schemas_reject_unknown_fields(self):
+        root = Path(__file__).resolve().parents[1]
+        metadata = json.loads((root / "schemas/metadata-admin-v1.schema.json").read_text(encoding="utf-8"))
+        release = json.loads((root / "schemas/release-v1.schema.json").read_text(encoding="utf-8"))
+        self.assertFalse(metadata["additionalProperties"])
+        self.assertFalse(release["additionalProperties"])
+        self.assertEqual(metadata["properties"]["schema_version"]["const"], 1)
+        self.assertEqual(release["properties"]["profile"]["const"], "python-pypi")
 
 
 class MetadataRequestTests(unittest.TestCase):
