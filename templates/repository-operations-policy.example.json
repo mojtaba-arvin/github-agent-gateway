@@ -22,5 +22,8 @@
       },
       "request_id_input": "gateway_request_id"
     }
+  },
+  "branch_deletion": {
+    "enabled": false
   }
 }
