@@ -93,6 +93,7 @@ jobs:
           TASK_TYPE: ${{ needs.validate.outputs.task_type }}
           TASK_REF: ${{ needs.validate.outputs.task_ref }}
           REQUEST_ID: ${{ needs.validate.outputs.request_id }}
+        shell: bash
         run: |
           set -euo pipefail
           script=".github/agent-tasks/${TASK_TYPE}.sh"
