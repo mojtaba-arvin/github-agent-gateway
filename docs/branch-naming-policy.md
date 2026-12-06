@@ -24,7 +24,7 @@ Invalid examples:
 
 ## Issue linkage
 
-Create or reuse a real, relevant Issue in this repository before creating the branch. The numeric identifier in the branch must refer to that Issue. PR descriptions must reference the same Issue (prefer `Closes #NUMBER`). The PR CI check verifies that the Issue exists, is not itself a pull request, and is referenced by the PR body.
+Create or reuse a real, relevant **open** Issue in this repository before creating the branch. The numeric identifier in the branch must refer to that open Issue. PR descriptions must reference the same Issue (prefer `Closes #NUMBER`). The PR CI check verifies that the Issue exists, is not itself a pull request, and is referenced by the PR body.
 
 ## Validation
 
