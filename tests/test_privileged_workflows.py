@@ -48,5 +48,38 @@ class MetadataWorkflowSecurityTests(unittest.TestCase):
         self.assertEqual(self.workflow.count("persist-credentials: false"), 4)
 
 
+
+class ReleaseWorkflowSecurityTests(unittest.TestCase):
+    def setUp(self):
+        self.workflow = (ROOT / "templates/python-pypi-release.yml").read_text(encoding="utf-8")
+
+    def test_release_workflow_is_separate_and_pr_excluded(self):
+        self.assertIn("agent-release:v1", self.workflow)
+        self.assertIn("github.event.issue.pull_request == null", self.workflow)
+        self.assertIn("release-approval", self.workflow)
+        self.assertNotIn("permissions:\\n      contents: write", self.workflow)
+
+    def test_release_app_token_is_narrow_and_created_after_approval(self):
+        self.assertIn("RELEASE_GATE_SENTINEL", self.workflow)
+        self.assertIn("permission-contents: write", self.workflow)
+        self.assertIn("actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc", self.workflow)
+        self.assertLess(self.workflow.index("RELEASE_GATE_SENTINEL"), self.workflow.index("Mint one-repository Release App token"))
+        self.assertNotIn("permission-administration: write", self.workflow)
+
+    def test_release_only_pushes_annotated_tag_and_never_bypasses_protection(self):
+        self.assertIn('git tag -a "$TAG" "$SOURCE_SHA"', self.workflow)
+        self.assertIn('refs/tags/$TAG', self.workflow)
+        self.assertNotIn("--force", self.workflow)
+        self.assertNotIn("bypass", self.workflow.lower())
+
+    def test_release_requires_exact_head_evidence_and_publish_readback(self):
+        self.assertIn("PR gate", self.workflow)
+        self.assertIn("verify_release_evidence.py --scope all", self.workflow)
+        self.assertIn("uv lock --check", self.workflow)
+        self.assertIn("Publish to PyPI", self.workflow)
+        self.assertIn("releases/tags/$TAG", self.workflow)
+        self.assertIn("https://pypi.org/pypi/", self.workflow)
+        self.assertIn("GATEWAY_EXPECTED_DIGEST", self.workflow)
+
 if __name__ == "__main__":
     unittest.main()
