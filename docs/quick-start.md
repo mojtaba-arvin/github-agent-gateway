@@ -38,8 +38,19 @@ On the target repository's feature branch, create:
 - `.github/agent-policy.json`
 - `.github/workflows/agent-task.yml`
 
-Copy the public [policy example](../.github/agent-policy.example.json) and [workflow template](../templates/target-agent-task.yml). The policy must contain the reviewed gateway SHA, real numeric actor IDs, and only task types with scripts.
+Copy the public [policy example](../.github/agent-policy.example.json) and [workflow template](../templates/target-agent-task.yml). From a local checkout of the target repository, you can fetch both files at the pinned revision without cloning this gateway repository:
 
+
+```bash
+GATEWAY_SHA=0d64c2f86c0defed5621f94f7b1477e6fabcc82d
+mkdir -p .github/workflows
+curl -fsSL "https://raw.githubusercontent.com/mojtaba-arvin/github-agent-gateway/${GATEWAY_SHA}/.github/agent-policy.example.json" -o .github/agent-policy.json
+curl -fsSL "https://raw.githubusercontent.com/mojtaba-arvin/github-agent-gateway/${GATEWAY_SHA}/templates/target-agent-task.yml" -o .github/workflows/agent-task.yml
+```
+
+Then edit `.github/agent-policy.json` to replace the gateway SHA placeholder, numeric actor IDs, and enabled task types. The commands above download public files only; they do not enable Actions or change repository settings.
+
+To look up a GitHub user's numeric ID, use `gh api users/USERNAME --jq .id` or the public GitHub user API. Verify the returned account before adding its numeric ID to the allowlist.
 Example policy shape (replace every placeholder before committing):
 
 ```json
