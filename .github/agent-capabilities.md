@@ -1,32 +1,57 @@
-# GitHub agent capabilities
+# GitHub agent capabilities and implementation status
 
-## Active integration
+## Active ChatGPT GitHub integration
 
-The current ChatGPT GitHub integration exposes repository metadata and read/write operations for Issues, branches, repository contents, commits, pull requests, reviews, and selected Actions workflow runs/jobs/logs/artifacts. Agents should discover the actual callable GitHub operations at runtime and use them directly when available.
+The current integration exposes repository metadata and read/write operations for Issues, branches, repository contents, commits, pull requests, reviews, and selected Actions workflow runs/jobs/logs/artifacts. Agents must discover callable operations at runtime and use the connector directly when supported; the gateway is not a reason to route ordinary API operations through Actions.
 
-Known integration gaps for this repository bootstrap:
-- Repository metadata and feature flags: READ AVAILABLE. Current live state reports Discussions disabled; repository feature-flag mutation is NOT AVAILABLE through the exposed operations.
-- Ruleset inventory: READ AVAILABLE; the current repository ruleset list is empty. Ruleset mutation is NOT AVAILABLE.
-- Main branch metadata: READ AVAILABLE and currently reports `protected=false`. Detailed classic branch-protection read returns HTTP 403 (`Resource not accessible by integration`); full classic protection details remain UNVERIFIED. Classic protection mutation is NOT AVAILABLE.
-- Actions repository-level default permissions and the separate "allow Actions to create/approve PRs" settings: NOT AVAILABLE through the currently exposed operations.
-- Workflow file state and exact workflow runs/jobs/logs: READ AVAILABLE. The current policy workflow is active and its exact PR-head run can be inspected.
-- Shell, Git checkout, local test execution, and push from an ephemeral runner: NOT CONNECTED in this agent session.
+Known limitations previously observed for this repository:
+- Repository metadata and feature flags: READ AVAILABLE; feature-flag mutation is NOT AVAILABLE through the exposed operations.
+- Ruleset inventory: READ AVAILABLE; ruleset mutation is NOT AVAILABLE.
+- Main branch metadata: READ AVAILABLE and previously reported protected=false. Detailed classic branch-protection read returned HTTP 403; full classic protection remains UNVERIFIED.
+- Actions repository-level default permissions and the separate allow-Actions-to-create/approve-PR settings: NOT AVAILABLE through the exposed operations.
+- Workflow files and exact workflow runs/jobs/logs: READ AVAILABLE.
+- Direct shell/Git checkout/local test execution in the ChatGPT connector: NOT AVAILABLE. GitHub-hosted Actions workflows can provide ephemeral execution when enabled and correctly authorized.
+
+## Gateway implementation status
+
+Implemented in this repository:
+- Strict command v1 parser and JSON Schema.
+- Immutable numeric actor ID comparison and default-deny actor/repository/operation policy.
+- Operation-specific payload validation and size bounds.
+- P0-P3 priority selection with aging, state transition validation, lease-expiry detection, and deterministic idempotency markers.
+- Hard-coded allowlisted GitHub REST executor.
+- Reusable workflow for validated API operations, pinned to an explicit immutable gateway commit.
+- Target task workflow template with no central credentials.
+- Unit tests for the pure command/policy/scheduler primitives.
+
+Not yet implemented end-to-end:
+- Private commands inbox ingress and structured Issue parser.
+- Durable GitHub Issue-backed queue/claim adapter and serialized scheduler orchestration.
+- Central App token minting and exact per-repository permission scoping in commands.
+- Persistent idempotency ledger/read-after-write recovery around every mutation.
+- Audit state/result publisher and stale-run reconciler.
+- Target repository dispatch provisioning and run-result callback.
+- Live integration tests against a disposable test repository.
+
+Do not describe the gateway as operational until the missing private-control-plane pieces and live acceptance tests are complete.
 
 ## Custom GitHub App
 
-The owner confirmed App ID `6081322` is installed for `mojtaba-arvin` with All repositories selected. That is OWNER_CONFIRMED, not a live API verification.
+The owner previously confirmed App ID 6081322 is installed for mojtaba-arvin with All repositories selected. This is OWNER_CONFIRMED, not a live verification of private-key availability, token minting, or effective permissions.
 
 - App registration/installation/scope: OWNER_CONFIRMED
-- Private key available to a trusted secret manager: UNVERIFIED
-- Installation token minted with least-privilege repository scope: UNVERIFIED
-- Agent Runner connected as callable tools: PLANNED_NOT_CONNECTED
+- Private key available as a secret in the private control repository: UNVERIFIED
+- Least-privilege installation token minted for a target repo: UNVERIFIED
+- Central caller workflow wired to this gateway reusable workflow: NOT_CONNECTED
 - Runtime token injection: UNVERIFIED
 
-Do not ask for per-repository PATs or App private keys. Do not place credentials in this repository. The intended provider lives centrally in the private `commands` repository and must be invoked only inside its trusted runtime. The App installation alone does not grant this connector new permissions.
+Never request per-repository PATs or expose App private keys/installation tokens. The App installation alone does not grant this connector new permissions.
 
-## Safe execution order
+## Safety rules
 
-1. Use the active GitHub integration for operations it supports.
-2. Use the central App-backed Agent Runner only after it is actually connected and verified.
-3. For unsupported settings, prepare a guarded owner-run `gh api` command and mark the state UNVERIFIED until read-back confirms it.
-4. Never bypass rulesets, branch protection, required checks, environment approvals, or repository policy.
+1. Use the active GitHub connector for supported API operations.
+2. Use GitHub-hosted Actions only for operations that need a workflow execution context, Git, shell, build, or tests.
+3. Keep the inbox, trusted actor IDs, repository allowlists, and App private key in the private commands repository.
+4. Never treat a public comment as authorization; compare immutable numeric GitHub actor IDs.
+5. Never pass the central App token into a target workflow or untrusted code.
+6. Never bypass rulesets, branch protection, required checks, environment approvals, or repository policy.
