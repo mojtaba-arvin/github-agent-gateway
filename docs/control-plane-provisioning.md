@@ -1,6 +1,6 @@
 # Control-plane owner provisioning
 
-The privileged control-plane workflows are deliberately inactive until their dedicated Environments are provisioned. Never paste the GitHub App private key into ChatGPT, Issues, workflow inputs, or repository files.
+The privileged control-plane workflows run only after the existing `github-admin` Environment is configured and its owner approval gate is satisfied. Never paste the GitHub App private key into ChatGPT, Issues, workflow inputs, or repository files.
 
 ## Existing GitHub App
 
@@ -22,6 +22,15 @@ The workflow creates narrowly scoped installation tokens at runtime:
 
 The App must already have these permissions approved on its installation. The workflow never prints or persists the private key or installation tokens.
 
+### Why the ordinary `GITHUB_TOKEN` cannot update repository metadata
+
+GitHub's Actions `GITHUB_TOKEN` permission model does not expose an `administration` permission. Adding `administration: write` under a workflow or job `permissions:` block is not a supported way to grant it. The built-in token therefore cannot authorize the repository metadata endpoints used here:
+
+- `PATCH /repos/{owner}/{repo}` to change the repository description;
+- `PUT /repos/{owner}/{repo}/topics` to replace repository topics.
+
+Both endpoints require the GitHub App's repository-level **Administration: write** permission. This is why the workflow keeps its ordinary `GITHUB_TOKEN` read-limited for request validation, dispatch, and audit, then—only after the protected Environment gate—mints a short-lived installation token with `permission-administration: write`. That token is restricted to the single `github-agent-gateway` repository. The App's installation permission is the authority; the job's `GITHUB_TOKEN` permissions are not elevated.
+
 ## Configure the GitHub Environment
 
 In mojtaba-arvin/github-agent-gateway:
@@ -36,6 +45,29 @@ In mojtaba-arvin/github-agent-gateway:
 8. Save the Environment.
 
 The workflow checks the Environment's required reviewer, Prevent self-review, exact main-only branch policy, and App installation ID before minting any write-capable token. If any check fails, it stops before the write token is created.
+
+For a terminal-based setup, run these from a trusted Mac/Linux shell. The PEM is read from the local file and is sent directly to GitHub's Environment-secret API; never print it or put it in a command argument:
+
+```bash
+gh variable set GATEWAY_APP_ID \\
+  --repo mojtaba-arvin/github-agent-gateway \\
+  --env github-admin \\
+  --body 6081322
+
+gh secret set GATEWAY_APP_PRIVATE_KEY \\
+  --repo mojtaba-arvin/github-agent-gateway \\
+  --env github-admin \\
+  < /path/to/github-app-private-key.pem
+```
+
+Verify the non-secret variable and secret name (GitHub does not reveal secret values):
+
+```bash
+gh variable list --repo mojtaba-arvin/github-agent-gateway --env github-admin
+gh secret list --repo mojtaba-arvin/github-agent-gateway --env github-admin
+```
+
+These are **repository Environment** settings. For a personal-account owner such as `mojtaba-arvin`, do not use `gh secret set --org`; the account is not an Organization. The metadata workflow reuses these exact `GATEWAY_APP_ID` and `GATEWAY_APP_PRIVATE_KEY` names. Do not create a second `metadata-admin` Environment or duplicate the private key.
 
 ## Configure the metadata Environment
 
