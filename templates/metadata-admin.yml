@@ -96,6 +96,7 @@ jobs:
         env:
           GATEWAY_REQUEST_BODY_JSON: ${{ toJSON(github.event.comment.body || github.event.issue.body) }}
           GATEWAY_CURRENT_METADATA_PATH: current.json
+          GATEWAY_POLICY_VERSION: ${{ steps.gateway.outputs.ref }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           PYTHONPATH: gateway-src
         shell: bash
@@ -201,6 +202,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GATEWAY_REQUEST_BODY_JSON: ${{ toJSON(github.event.comment.body || github.event.issue.body) }}
           GATEWAY_CURRENT_METADATA_PATH: current.json
+          GATEWAY_POLICY_VERSION: ${{ steps.gateway.outputs.ref }}
           GATEWAY_EXPECTED_DIGEST: ${{ needs.preview.outputs.digest }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           PYTHONPATH: gateway-src
@@ -253,6 +255,7 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GATEWAY_REQUEST_BODY_JSON: ${{ toJSON(github.event.comment.body || github.event.issue.body) }}
           GATEWAY_CURRENT_METADATA_PATH: current.json
+          GATEWAY_POLICY_VERSION: ${{ steps.gateway.outputs.ref }}
           GATEWAY_AFTER_METADATA_PATH: after.json
           GATEWAY_EXPECTED_DIGEST: ${{ needs.preview.outputs.digest }}
           GITHUB_REPOSITORY: ${{ github.repository }}
