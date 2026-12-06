@@ -24,6 +24,7 @@ class MetadataWorkflowSecurityTests(unittest.TestCase):
         self.assertLess(sentinel, token)
         self.assertLess(token, apply)
         self.assertIn("permission-administration: write", self.workflow)
+        self.assertIn("permission-metadata: read", self.workflow)
         self.assertGreater(self.workflow.index("secrets."), self.workflow.index("environment:"))
         self.assertIn("METADATA_ADMIN_APP_PRIVATE_KEY", self.workflow)
         self.assertIn("actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc", self.workflow)
