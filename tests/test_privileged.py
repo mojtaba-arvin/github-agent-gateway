@@ -185,7 +185,7 @@ class ReleaseRequestTests(unittest.TestCase):
         with self.assertRaises(TaskError):
             release_preview_digest(
                 "owner/repo", "main", "f" * 40, request, facts,
-                registry_state="not_published", quality_evidence=evidence,
+                registry_state={"status": "not_published", "latest_version": "1.4.2"}, quality_evidence=evidence,
             )
         with self.assertRaises(TaskError):
             release_preview_digest(
