@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "owner": "mojtaba-arvin",
+  "trusted_actor_ids": [
+    6056661
+  ],
+  "seed_target": "mojtaba-arvin/github-project-template",
+  "seed_visibility": "public",
+  "seed_license": "MIT",
+  "commands_source": "mojtaba-arvin/commands",
+  "commands_source_sha": "25ec1d693b8c925dcb2f510def1c7b6362da51be",
+  "admin_environment": "github-admin",
+  "admin_environment_reviewer_id": 6056661,
+  "app_id_variable": "GATEWAY_APP_ID",
+  "app_private_key_secret": "GATEWAY_APP_PRIVATE_KEY"
+}
