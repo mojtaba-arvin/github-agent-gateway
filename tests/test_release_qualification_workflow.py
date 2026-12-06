@@ -22,6 +22,8 @@ class PythonReleaseQualificationTests(unittest.TestCase):
         release = (ROOT / "templates/python-pypi-release.yml").read_text(encoding="utf-8")
         apply = release.split("  apply:", 1)[1]
         self.assertIn("name: release-approval", apply)
+        self.assertIn("independent Environment reviewer identity", apply)
+        self.assertIn("Prevent self-review", apply)
         self.assertIn("QUALIFICATION_RUN_ID", apply)
         self.assertIn("run.get(\"conclusion\") != \"success\"", apply)
         self.assertIn("Mint one-repository Release App token after Environment approval", apply)
