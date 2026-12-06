@@ -137,7 +137,7 @@ class ReleaseRequestTests(unittest.TestCase):
         with self.assertRaises(TaskError):
             derive_python_release_facts('[project]\nname="x"\nversion="1.0"\n', "## [1.0]", b"lock", PUBLISH_WORKFLOW)
         with self.assertRaises(TaskError):
-            derive_python_release_facts('[project]\nname="x"\nversion="1.0.0"\n', "## [Unreleased]", b"lock")
+            derive_python_release_facts('[project]\nname="x"\nversion="1.0.0"\n', "## [Unreleased]", b"lock", PUBLISH_WORKFLOW)
 
     def test_pypi_registry_rejects_existing_version_and_downgrade(self):
         class Response:
