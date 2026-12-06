@@ -80,8 +80,8 @@ jobs:
           REQUEST_ID: ${{ steps.request.outputs.request_id }}
         run: |
           set -euo pipefail
-          comments=$(gh api --paginate repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments?per_page=100 --jq '.[].body')
-          if grep -Fq request_id=$REQUEST_ID <<< $comments; then
+          comments=$(gh api --paginate repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments?per_page=100 --jq '.[] | select(.user.type == "Bot") | .body')
+          if grep -Fq "gateway-admin-audit:v1 operation=repository.update_metadata request_id=$REQUEST_ID" <<< "$comments"; then
             echo metadata-request-already-completed >&2
             exit 1
           fi
