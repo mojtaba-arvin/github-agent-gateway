@@ -18,7 +18,7 @@ class IssueQueue:
         instant = now or datetime.now(timezone.utc)
         candidates: list[tuple[Command, dict[str, Any]]] = []
         for record in records:
-            if record.get("state") != "open" or record.get("gateway_state", "queued") != "queued":
+            if record.get("state") != "open" or record.get("gateway_state") != "queued":
                 continue
             try:
                 command = Command.parse(record["command"])
