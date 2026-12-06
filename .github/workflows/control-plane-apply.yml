@@ -53,6 +53,21 @@ jobs:
           ref: main
           persist-credentials: false
 
+      - name: Load the non-secret GitHub App ID from protected policy
+        id: app-identity
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          policy=json.loads(Path(".github/control-plane-policy.json").read_text(encoding="utf-8"))
+          app_id=policy.get("app_id")
+          if type(app_id) is not int or app_id <= 0:
+              raise SystemExit("protected control-plane policy has no valid numeric app_id")
+          with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as out:
+              out.write(f"app_id={app_id}\\n")
+          PY
+
       - name: Re-fetch and validate the original request
         id: request
         env:
@@ -115,17 +130,11 @@ jobs:
               out.write(f"request_id={request.request_id}\n")
           PY
 
-      - name: Require the existing owner App ID to be configured
-        if: vars.GATEWAY_APP_ID == ''
-        run: |
-          echo "BLOCKED_APP_NOT_CONFIGURED: set the GATEWAY_APP_ID Environment variable in github-admin." >&2
-          exit 1
-
       - name: Mint read-only App token for Environment and installation verification
         id: app-read-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
-          client-id: ${{ vars.GATEWAY_APP_ID }}
+          client-id: ${{ steps.app-identity.outputs.app_id }}
           private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
           owner: mojtaba-arvin
           repositories: github-agent-gateway
@@ -135,7 +144,7 @@ jobs:
       - name: Fail closed unless Environment approval controls are configured
         env:
           GH_TOKEN: ${{ steps.app-read-token.outputs.token }}
-          GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}
+          GATEWAY_APP_ID: ${{ steps.app-identity.outputs.app_id }}
         run: |
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/environments/github-admin" > environment.json
@@ -180,7 +189,7 @@ jobs:
         id: source-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
-          client-id: ${{ vars.GATEWAY_APP_ID }}
+          client-id: ${{ steps.app-identity.outputs.app_id }}
           private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
           owner: mojtaba-arvin
           repositories: github-agent-gateway
@@ -229,7 +238,7 @@ jobs:
         id: commands-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
-          client-id: ${{ vars.GATEWAY_APP_ID }}
+          client-id: ${{ steps.app-identity.outputs.app_id }}
           private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
           owner: mojtaba-arvin
           repositories: commands
@@ -248,7 +257,7 @@ jobs:
         id: target-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
-          client-id: ${{ vars.GATEWAY_APP_ID }}
+          client-id: ${{ steps.app-identity.outputs.app_id }}
           private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
           owner: mojtaba-arvin
           repositories: github-project-template
