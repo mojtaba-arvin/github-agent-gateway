@@ -2,11 +2,11 @@
 
 A small, public, GitHub-native task validator and workflow template for repository-local AI-assisted engineering.
 
-**No private control repository is required.** No central inbox, scheduler, GitHub App key, installation token, PAT, token broker, external runner, MCP server, API gateway, hosted service, or permanent worker is part of this design.
+**No private control repository is required at runtime.** The Gateway separates three paths: connector-direct API work, a read-only repository-local task runner, and a protected GitHub App control-plane workflow for a small allowlist of privileged operations. No arbitrary API proxy, shell endpoint, general-purpose token broker, external runner, MCP server, or permanent worker is provided.
 
 ## Enable it in your repository
 
-**The short version:** this gateway is for repository-owned shell/build/test execution—not ordinary GitHub API work. ChatGPT should use its connected GitHub integration directly for Issues, comments, files, branches, commits, and PRs.
+**The short version:** use the connected GitHub integration for supported Issues, comments, files, branches, commits, and PRs. Use task-v1 only for repository-local inspect/test/build. Use the separate protected control-plane workflow for explicitly allowlisted administrative operations the connector cannot perform; it uses the owner's GitHub App only after Environment approval.
 
 ### Prerequisites
 
@@ -22,7 +22,7 @@ If Actions are disabled, repository execution is unavailable. Do not use another
 From the root of your checked-out target repository, create a feature branch and run:
 
 ```bash
-GATEWAY_SHA=354fb3ceb133764a8842abcb1f9d8f0879bf51f9
+GATEWAY_SHA=b79c8b203e750134ee879bcf0986536ae971cdf1
 ACTOR_ID="$(gh api user --jq .id)"
 
 mkdir -p .github/workflows
@@ -93,13 +93,15 @@ For the full security model, manual setup, troubleshooting, upgrades, and remova
 - Need the security model? Read [Security and operations](docs/security-and-operations.md).
 - Something is not working? See [Troubleshooting](docs/troubleshooting.md).
 - Removing it? Follow [Removal](docs/removal.md).
+- Configuring the privileged App workflow? Follow [Control-plane provisioning](docs/control-plane-provisioning.md).
 
 ## What it does
 
 There are two distinct ways to work with GitHub:
 
-1. **GitHub API operations:** ChatGPT uses its connected GitHub integration directly for supported operations such as reading/updating Issues, comments, files, branches, commits, and pull requests. These operations do not require Actions.
-2. **Repository execution:** when a task needs Git checkout, shell, build, or tests, an opted-in target repository can run a typed task through its own GitHub Actions workflow. The workflow validates the authenticated actor and request using this public gateway, then invokes one fixed script owned by that target repository.
+1. **Connector-direct API operations:** ChatGPT uses its connected GitHub integration for supported Issues, comments, files, branches, commits, and pull requests.
+2. **Repository execution (task-v1):** when a task needs Git checkout, shell, build, or tests, an opted-in target repository runs a typed task through its own read-only GitHub Actions workflow. It invokes one fixed script owned by that target repository.
+3. **Privileged control plane:** a separate workflow in this Gateway handles only fixed administrative operations unavailable through the connector. It uses the owner's installed GitHub App, digest-bound requests, protected Environment approval, one-repository scoped tokens, and read-back. It never accepts arbitrary endpoints or commands.
 
 The target repository owns its policy, workflow, scripts, request Issues/comments, Actions runs, and logs. The gateway is a public library/template, not a central runtime.
 
@@ -111,7 +113,7 @@ The target repository owns its policy, workflow, scripts, request Issues/comment
 - It does not provide a global queue, priority scheduler, preemption, distributed locks, automatic recovery, or exactly-once delivery.
 - It does not bypass branch protection, rulesets, required checks, repository permissions, or disabled Actions.
 - It does not accept arbitrary shell commands, URLs, workflow names, API endpoints, or secrets in task requests.
-- It does not provide privileged metadata administration, tag creation, GitHub Releases, or package publication. Those capabilities require separate protected executors and are not implemented by task-v1.
+- The control plane is not a general administrator API. The initial rollout implements only the one-time clean template-repository seed. Metadata updates, general template-based repository creation, rulesets, branch protection, releases, and package publication remain unavailable until their own fixed executors and end-to-end evidence are merged.
 
 ## Prerequisites
 
@@ -157,9 +159,13 @@ schemas/
   task-v1.schema.json
 gateway/
   task.py
+  control_plane.py
   cli.py
 templates/
   target-agent-task.yml
+.github/workflows/
+  control-plane-preview.yml
+  control-plane-apply.yml
 docs/
   quick-start.md
   target-repository-setup.md

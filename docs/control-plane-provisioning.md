@@ -1,0 +1,55 @@
+# Control-plane owner provisioning
+
+The seed workflow is deliberately inactive until this one-time setup is complete. Never paste the GitHub App private key into ChatGPT, Issues, workflow inputs, or repository files.
+
+## Existing GitHub App
+
+Use the owner's existing GitHub App. Do not create another App merely for this workflow.
+
+Verify that it is installed on the following repositories:
+- mojtaba-arvin/github-agent-gateway
+- mojtaba-arvin/commands
+- newly created repositories (installation selection must include all repositories, or the new repository must be added before the workflow can continue)
+
+Required App repository permissions:
+- Administration: Read and write
+- Contents: Read and write
+
+The workflow creates narrowly scoped installation tokens at runtime:
+- Gateway seed operation: Administration:write + Contents:read on github-agent-gateway.
+- Private payload checkout: Contents:read on commands.
+- New template population: Administration:write + Contents:write on github-project-template.
+
+The App must already have these permissions approved on its installation. The workflow never prints or persists the private key or installation tokens.
+
+## Configure the GitHub Environment
+
+In mojtaba-arvin/github-agent-gateway:
+
+1. Open Settings → Environments → New environment.
+2. Name it exactly github-admin.
+3. Add a required reviewer: the owner account (numeric user ID 6056661).
+4. Enable Prevent self-review.
+5. Restrict deployment branches to a custom branch policy containing only main.
+6. Add Environment variable GATEWAY_APP_ID with the numeric ID of the existing GitHub App.
+7. Add Environment secret GATEWAY_APP_PRIVATE_KEY with the App's private key PEM.
+8. Save the Environment.
+
+The workflow checks the Environment's required reviewer, Prevent self-review, exact main-only branch policy, and App installation ID before minting any write-capable token. If any check fails, it stops before the write token is created.
+
+## Run the one-time seed request
+
+After the control-plane workflow PR is merged and the Environment is configured, create a non-PR Issue in github-agent-gateway with this exact body:
+
+    agent-admin:v1
+    {"schema_version":1,"request_id":"seed-20261206-000001","operation":"repository.publish_template_seed"}
+
+The preview workflow validates the owner actor and request, then dispatches the apply workflow using GITHUB_TOKEN. The apply workflow must appear as initiated by github-actions[bot]; it pauses at the github-admin Environment for owner approval.
+
+Approve only after reviewing the workflow run summary. The executor creates github-project-template as a public MIT Template Repository, copies only the allowlisted clean template payload from the pinned private commands commit, verifies all managed file hashes and repository metadata, and restores the Gateway's original is_template setting.
+
+If the bot dispatch actor is not github-actions[bot], the apply job is skipped before accessing Environment secrets. If App permissions or repository installation scope are insufficient, the workflow fails closed with the exact failing step.
+
+## Recovery
+
+If a run fails after the target repository is created, do not rerun the same request blindly. Inspect the target repository and the run logs. The executor refuses to overwrite an existing target. If Gateway remains marked as a template after an interrupted run, restore its original setting only after confirming the target creation state.
