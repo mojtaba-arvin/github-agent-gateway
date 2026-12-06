@@ -18,6 +18,7 @@ from gateway.task import TaskError
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
 REQUEST_ID = "request-20261206-0001"
+PUBLISH_WORKFLOW = b"name: Publish to PyPI\\ntags:\\nid-token: write\\npypa/gh-action-pypi-publish\\n"
 
 
 def marked(marker: str, payload: str) -> str:
@@ -134,7 +135,7 @@ class ReleaseRequestTests(unittest.TestCase):
 
     def test_python_pypi_facts_reject_dynamic_or_unlisted_version(self):
         with self.assertRaises(TaskError):
-            derive_python_release_facts('[project]\nname="x"\nversion="1.0"\n', "## [1.0]", b"lock")
+            derive_python_release_facts('[project]\nname="x"\nversion="1.0"\n', "## [1.0]", b"lock", PUBLISH_WORKFLOW)
         with self.assertRaises(TaskError):
             derive_python_release_facts('[project]\nname="x"\nversion="1.0.0"\n', "## [Unreleased]", b"lock")
 
@@ -175,6 +176,7 @@ class ReleaseRequestTests(unittest.TestCase):
             '[project]\nname = "django-api-versioning"\nversion = "1.5.0"\n',
             "## [1.5.0] - 2026-12-06\n",
             b"lock",
+            PUBLISH_WORKFLOW,
         )
         evidence = {"head_sha": SHA, "conclusion": "success", "run_id": 123, "workflow_id": 456, "check_name": "PR gate", "check_run_id": 789}
         preview = release_preview_digest(
