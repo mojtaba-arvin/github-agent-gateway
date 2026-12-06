@@ -2,6 +2,10 @@ name: Gateway reusable command executor
 on:
   workflow_call:
     inputs:
+      gateway_ref:
+        description: Full immutable commit SHA of this gateway revision (same SHA used in uses:)
+        required: true
+        type: string
       command_json:
         description: Strict version-1 JSON command from the private inbox
         required: true
@@ -36,12 +40,17 @@ jobs:
       valid: ${{ steps.validate.outputs.valid }}
       request_id: ${{ steps.validate.outputs.request_id }}
     steps:
-      - name: Checkout the exact reusable workflow revision
+      - name: Verify and checkout the exact reusable workflow revision
         uses: actions/checkout@v4
         with:
           repository: mojtaba-arvin/github-agent-gateway
-          ref: ${{ github.workflow_sha }}
+          ref: ${{ inputs.gateway_ref }}
           persist-credentials: false
+      - name: Require immutable gateway ref
+        env:
+          GATEWAY_REF: ${{ inputs.gateway_ref }}
+        run: |
+          [[ "$GATEWAY_REF" =~ ^[0-9a-f]{40}$ ]]
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
