@@ -82,5 +82,9 @@ jobs:
       - name: Execute the allowlisted operation
         env:
           GATEWAY_COMMAND_JSON: ${{ inputs.command_json }}
+          GATEWAY_ACTOR_ID: ${{ github.actor_id }}
+          GATEWAY_TRUSTED_ACTOR_IDS: ${{ inputs.trusted_actor_ids_json }}
+          GATEWAY_ALLOWED_REPOSITORIES: ${{ inputs.allowed_repositories_json }}
+          GATEWAY_ALLOWED_OPERATIONS: ${{ inputs.allowed_operations_json }}
           GITHUB_TOKEN: ${{ secrets.GATEWAY_TOKEN }}
         run: python -m gateway.cli execute
