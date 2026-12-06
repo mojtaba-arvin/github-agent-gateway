@@ -59,6 +59,7 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write(f"request_id={request.request_id}\n")
               out.write(f"operation={request.operation}\n")
+              out.write(f"operation={request.operation}\n")
           PY
 
       - name: Verify the seed target is absent
