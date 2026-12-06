@@ -32,9 +32,9 @@ def _request(token: str, method: str, path: str, payload: dict[str, Any] | None 
 
 def execute(command: Command, token: str | None = None) -> dict[str, Any]:
     validate_payload(command)
-    credential = token or os.environ.get("GITHUB_TOKEN", "")
+    credential = token or os.environ.get("GATEWAY_TOKEN", "")
     if not credential:
-        raise CommandError("GITHUB_TOKEN is required")
+        raise CommandError("GATEWAY_TOKEN is required")
     repo = command.repository
     p = command.payload
     if command.operation == "issues.create":
