@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: mojtaba-arvin/github-agent-gateway
-          ref: 4a119bb16160fc4dd9fd56f979f935a2a699052c
+          ref: 7ec1764c7411556eb9bfc3d9dda11d6e9268b55b
           path: gateway-src
           persist-credentials: false
       - id: validate
