@@ -354,6 +354,10 @@ jobs:
           GATEWAY_DEFAULT_BRANCH_HEAD: ${{ github.sha }}
           GATEWAY_POLICY_VERSION: ${{ steps.gateway.outputs.ref }}
           GATEWAY_EXPECTED_DIGEST: ${{ needs.preview.outputs.digest }}
+          REQUEST_ID: ${{ needs.preview.outputs.request_id }}
+          QUALIFICATION_RUN_ID: ${{ needs.preview.outputs.qualification_run_id }}
+          QUALIFICATION_WORKFLOW_ID: ${{ needs.preview.outputs.qualification_workflow_id }}
+          QUALIFICATION_CHECK_RUN_ID: ${{ needs.preview.outputs.qualification_check_run_id }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           PYTHONPATH: ../gateway-src
         shell: bash
@@ -366,21 +370,29 @@ jobs:
           grep -Fq "name: Publish to PyPI" .github/workflows/publish.yml
           python -m gateway.release_cli facts > release-facts.json
           python -m gateway.release_cli registry > registry-state.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$QUALIFICATION_RUN_ID" > qualification-run.json
           gh api "repos/$GITHUB_REPOSITORY/commits/$(git rev-parse HEAD)/check-runs?per_page=100" > check-runs.json
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$(git rev-parse HEAD)&event=pull_request&per_page=100" > workflow-runs.json
           python - <<'PY'
-          import json
+          import json, os, subprocess
           from pathlib import Path
-          source = Path("release-facts.json")
-          checks = json.loads(Path("check-runs.json").read_text()).get("check_runs", [])
-          runs = json.loads(Path("workflow-runs.json").read_text()).get("workflow_runs", [])
-          head = __import__("subprocess").check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-          check = next((x for x in checks if x.get("name") == "PR gate" and x.get("head_sha") == head and x.get("status") == "completed" and x.get("conclusion") == "success"), None)
-          run = next((x for x in sorted(runs, key=lambda x: x.get("run_number", 0), reverse=True) if x.get("head_sha") == head and x.get("status") == "completed" and x.get("conclusion") == "success"), None)
-          if not check or not run:
-              raise SystemExit("exact-head PR gate and successful workflow run are required")
-          evidence = {"head_sha": head, "conclusion": "success", "run_id": run["id"], "workflow_id": run["workflow_id"], "check_name": "PR gate", "check_run_id": check["id"]}
-          Path("quality-evidence.json").write_text(json.dumps(evidence), encoding="utf-8")
+          run=json.loads(Path("qualification-run.json").read_text())
+          checks=json.loads(Path("check-runs.json").read_text()).get("check_runs",[])
+          head=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+          if (run.get("id") != int(os.environ["QUALIFICATION_RUN_ID"]) or
+              run.get("workflow_id") != int(os.environ["QUALIFICATION_WORKFLOW_ID"]) or
+              run.get("path") != ".github/workflows/release-qualification.yml" or
+              run.get("event") != "workflow_dispatch" or
+              run.get("status") != "completed" or run.get("conclusion") != "success" or
+              run.get("head_sha") != head or os.environ["REQUEST_ID"] not in (run.get("display_title") or "")):
+              raise SystemExit("exact-source release qualification run is stale, mismatched, or unsuccessful")
+          check=next((item for item in checks if item.get("id")==int(os.environ["QUALIFICATION_CHECK_RUN_ID"]) and
+                      item.get("name")=="PR gate" and item.get("head_sha")==head and
+                      item.get("status")=="completed" and item.get("conclusion")=="success"),None)
+          if not check:
+              raise SystemExit("exact-head release qualification PR gate check is missing or unsuccessful")
+          evidence={"head_sha":head,"conclusion":"success","run_id":run["id"],"workflow_id":run["workflow_id"],
+                    "check_name":"PR gate","check_run_id":check["id"]}
+          Path("quality-evidence.json").write_text(json.dumps(evidence),encoding="utf-8")
           PY
           python scripts/verify_release_evidence.py --scope all
           export GATEWAY_REGISTRY_STATE_JSON="$(cat registry-state.json)"
