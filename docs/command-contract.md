@@ -19,7 +19,7 @@ agent-task:v1
 The JSON object must contain exactly four fields:
 - `schema_version`: integer `1`.
 - `request_id`: 8–128 characters from letters, digits, dot, underscore, colon, or hyphen.
-- `task_type`: one of `test`, `build`, `inspect`, or the narrowly scoped `cleanup-branches` task.
+- `task_type`: exactly one of `inspect`, `test`, or `build`.
 - `ref`: a full lowercase 40-character Git commit SHA in the same target repository.
 
 Unknown/duplicate fields, branch names, tags, URLs, shell strings, workflow names, actor IDs, and arbitrary payloads are rejected. The request cannot select a repository or script path.
@@ -43,7 +43,7 @@ The example values must be replaced. Actor IDs must be positive JSON integers, n
 
 ## Execution
 
-The workflow checks out the target repository at `ref` and executes the fixed path:
+The workflow first verifies that `ref` is an ancestor of the current protected default-branch commit. A full SHA that belongs only to an unmerged branch, pull request, or fork is rejected. It then checks out the validated merged commit and executes the fixed path:
 
 - `.github/agent-tasks/test.sh`
 - `.github/agent-tasks/build.sh`
@@ -51,8 +51,6 @@ The workflow checks out the target repository at `ref` and executes the fixed pa
 
 The selected script must exist at the exact requested commit. The task body cannot provide a command, script path, URL, workflow name, token, or API endpoint.
 
-The ordinary task job uses read-only permissions. The dedicated `cleanup-branches` job is the only task with `contents: write`; its script is hard-limited to two exact obsolete refs and revalidates their SHAs, PR disposition, protection, and replacement merge before deletion. Scripts should be idempotent because workflow reruns may execute them again.
-
-The cleanup task is intentionally not a general branch-management API: its allowlist and expected commit IDs are compiled into the reviewed repository-owned script. A request cannot choose a branch name or SHA to delete.
+Every task job uses `contents: read` only and receives no secrets. There is no write-capable task type in task-v1. Operations that modify repository state, create releases, publish packages, or administer repository metadata are outside this contract and require a separately designed privileged workflow with independent approval and adversarial tests. Scripts should be idempotent because workflow reruns may execute them again.
 
 See [target repository setup](target-repository-setup.md) for installation and [security and operations](security-and-operations.md) for trust boundaries.
