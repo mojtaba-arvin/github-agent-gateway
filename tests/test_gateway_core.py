@@ -84,8 +84,12 @@ class IssueQueueTests(unittest.TestCase):
         ]
         selected=IssueQueue().choose(records,NOW)
         self.assertEqual(selected["issue_number"],3)
-    def test_ignores_malformed_queue_records(self):
-        self.assertIsNone(IssueQueue().choose([{"state":"open","gateway_state":"queued","command":"{}"}],NOW))
+    def test_ignores_malformed_or_unlabeled_queue_records(self):
+        records=[
+            {"state":"open","gateway_state":"queued","command":"{}"},
+            {"state":"open","command":data(request_id="request-0006",priority="P0")}
+        ]
+        self.assertIsNone(IssueQueue().choose(records,NOW))
 
 class RedactionTests(unittest.TestCase):
     def test_redacts_secrets(self):
