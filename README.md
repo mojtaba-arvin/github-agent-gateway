@@ -4,6 +4,88 @@ A small, public, GitHub-native task validator and workflow template for reposito
 
 **No private control repository is required.** No central inbox, scheduler, GitHub App key, installation token, PAT, token broker, external runner, MCP server, API gateway, hosted service, or permanent worker is part of this design.
 
+## Enable it in your repository
+
+**The short version:** this gateway is for repository-owned shell/build/test execution—not ordinary GitHub API work. ChatGPT should use its connected GitHub integration directly for Issues, comments, files, branches, commits, and PRs.
+
+### Prerequisites
+
+- GitHub Actions and Issues are enabled in the target repository.
+- You can open a PR and the default branch is protected.
+- You have a fixed, reviewed script for each enabled task type.
+- You know the numeric GitHub user IDs allowed to trigger tasks.
+
+If Actions are disabled, repository execution is unavailable. Do not use another repository as a runner relay.
+
+### 1. Add the policy and workflow
+
+From the root of your checked-out target repository, create a feature branch and run:
+
+```bash
+GATEWAY_SHA=74fd64c7935105649fbb4bc905e20b0087f9221c
+ACTOR_ID="$(gh api user --jq .id)"
+
+mkdir -p .github/workflows
+curl -fsSL "https://raw.githubusercontent.com/mojtaba-arvin/github-agent-gateway/${GATEWAY_SHA}/templates/target-agent-task.yml" \
+  -o .github/workflows/agent-task.yml
+
+cat > .github/agent-policy.json <<EOF
+{
+  "schema_version": 1,
+  "gateway_ref": "${GATEWAY_SHA}",
+  "trusted_actor_ids": [${ACTOR_ID}],
+  "enabled_task_types": ["test"]
+}
+EOF
+```
+
+This example trusts the currently authenticated `gh` user and enables only `test`. Add other verified numeric user IDs to `trusted_actor_ids` as needed. Never accept actor IDs from a task request.
+
+### 2. Add your fixed test script
+
+Create `.github/agent-tasks/test.sh`. For a Python project using standard-library `unittest`, for example:
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+python3 -m unittest discover -s tests -v
+```
+
+Replace the example command with your repository's real deterministic test command. Do not enable a task type without its script. Scripts must not need production secrets; requests cannot provide arbitrary commands.
+
+### 3. Review and merge
+
+Commit the policy, workflow, and script on your feature branch. Review them as executable code and merge through your normal branch protection. Execution happens in **your repository's own GitHub Actions runner**, not in this gateway repository.
+
+### 4. Submit the first test
+
+After merge, run this from the target repository:
+
+```bash
+TARGET_REPO="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
+DEFAULT_BRANCH="$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)"
+TARGET_SHA="$(gh api "repos/${TARGET_REPO}/commits/${DEFAULT_BRANCH}" --jq .sha)"
+REQUEST_ID="test-$(date -u +%Y%m%dT%H%M%SZ)"
+cat > /tmp/agent-task-request.txt <<EOF
+agent-task:v1
+{
+  "schema_version": 1,
+  "request_id": "${REQUEST_ID}",
+  "task_type": "test",
+  "ref": "${TARGET_SHA}"
+}
+EOF
+gh issue create --title "Agent task: ${REQUEST_ID}" --body-file /tmp/agent-task-request.txt
+```
+
+The issue creator must be in `trusted_actor_ids`. The issue body must contain only that envelope—no Markdown fences or extra prose.
+
+### 5. Verify the run
+
+Open **Actions → Agent task** in the target repository. Confirm validation and execution succeeded, the checked-out SHA equals `TARGET_SHA`, the request ID matches, and the script output is correct.
+
+For the full security model, manual setup, troubleshooting, upgrades, and removal, continue with the [detailed Quick start](docs/quick-start.md) and [Target repository setup guide](docs/target-repository-setup.md).
+
 ## Start here
 
 - New to the project? Follow the [Quick start](docs/quick-start.md).
