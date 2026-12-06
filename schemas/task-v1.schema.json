@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mojtaba-arvin/github-agent-gateway/blob/main/schemas/task-v1.schema.json",
+  "title": "Repository-local Agent Task v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "request_id", "task_type", "ref"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "request_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$"},
+    "task_type": {"enum": ["test", "build", "inspect"]},
+    "ref": {"type": "string", "pattern": "^[0-9a-f]{40}$"}
+  }
+}
