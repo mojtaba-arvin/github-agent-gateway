@@ -49,8 +49,9 @@ jobs:
           ref = policy.get("gateway_ref")
           if not isinstance(ref, str) or not re.fullmatch(r"[0-9a-f]{40}", ref):
               raise SystemExit("gateway_ref must be a reviewed immutable 40-character commit SHA")
-          with open("$GITHUB_OUTPUT", "a", encoding="utf-8") as output:
-              output.write(f"ref={ref}\\n")
+          import os
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"ref={ref}\n")
           PY
       - name: Checkout the pinned public gateway
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -87,10 +88,11 @@ jobs:
       - name: Execute the fixed task-type script
         env:
           TASK_TYPE: ${{ needs.validate.outputs.task_type }}
+          TASK_REF: ${{ needs.validate.outputs.task_ref }}
           REQUEST_ID: ${{ needs.validate.outputs.request_id }}
         run: |
           set -euo pipefail
           script=".github/agent-tasks/${TASK_TYPE}.sh"
           test -f "$script" || { echo "Missing repository-owned task script: $script"; exit 1; }
-          echo "Executing ${TASK_TYPE} task ${REQUEST_ID} at ${GITHUB_SHA}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Executing ${TASK_TYPE} task ${REQUEST_ID} at ${TASK_REF}" >> "$GITHUB_STEP_SUMMARY"
           bash "$script"
