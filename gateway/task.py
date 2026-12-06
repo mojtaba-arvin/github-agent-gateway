@@ -74,6 +74,8 @@ def validate_policy(policy: dict[str, Any], *, actor_id: int, task: Task) -> str
         raise TaskError("trusted_actor_ids must be a non-empty array of positive numeric GitHub user IDs")
     if len(set(actors)) != len(actors):
         raise TaskError("trusted_actor_ids must not contain duplicates")
+    if type(actor_id) is not int or actor_id <= 0 or actor_id not in actors:
+        raise TaskError("authenticated GitHub actor is not authorized")
     enabled = policy["enabled_task_types"]
     if not isinstance(enabled, list) or not enabled or any(not isinstance(value, str) or value not in TASK_TYPES for value in enabled):
         raise TaskError("enabled_task_types must be a non-empty subset of the fixed task allowlist")
