@@ -12,5 +12,6 @@
   "admin_environment": "github-admin",
   "admin_environment_reviewer_id": 6056661,
   "app_id_variable": "GATEWAY_APP_ID",
-  "app_private_key_secret": "GATEWAY_APP_PRIVATE_KEY"
+  "app_private_key_secret": "GATEWAY_APP_PRIVATE_KEY",
+  "app_id": 6081322
 }
