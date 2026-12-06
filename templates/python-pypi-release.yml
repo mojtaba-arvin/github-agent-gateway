@@ -130,11 +130,16 @@ jobs:
             exit 1
           fi
 
+      - name: Record checked-out default-branch SHA
+        id: source
+        working-directory: target
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
       - name: Check exact-head PR gate and source-matched quality run
         working-directory: target
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE_SHA: ${{ steps.facts.outputs.source_sha }}
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
         run: |
           set -euo pipefail
           source_sha="$(git rev-parse HEAD)"
@@ -149,8 +154,8 @@ jobs:
           runs = json.loads(Path("workflow-runs.json").read_text()).get("workflow_runs", [])
           check = next((x for x in checks if x.get("name") == "PR gate" and x.get("head_sha") == source and x.get("status") == "completed" and x.get("conclusion") == "success"), None)
           run = next((x for x in sorted(runs, key=lambda x: x.get("run_number", 0), reverse=True) if x.get("head_sha") == source and x.get("status") == "completed" and x.get("conclusion") == "success"), None)
-          if not check or not run:
-              raise SystemExit("exact-head PR gate and successful workflow run are required")
+          if not check or not run or run.get("name") != "Repository policy":
+              raise SystemExit("exact-head PR gate and successful Repository policy workflow run are required")
           evidence = {
               "head_sha": source,
               "conclusion": "success",
@@ -177,9 +182,7 @@ jobs:
           GATEWAY_REQUEST_BODY_JSON: ${{ toJSON(github.event.comment.body || github.event.issue.body) }}
           GATEWAY_RELEASE_ROOT: .
           GATEWAY_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          GATEWAY_DEFAULT_BRANCH_HEAD: ${{ github.sha }}
-          GATEWAY_REGISTRY_STATE_JSON: ${{ hashFiles('target/registry-state.json') }}
-          GATEWAY_QUALITY_EVIDENCE_JSON: ${{ hashFiles('target/quality-evidence.json') }}
+          GATEWAY_DEFAULT_BRANCH_HEAD: ${{ steps.source.outputs.sha }}
           GATEWAY_POLICY_VERSION: ${{ steps.gateway.outputs.ref }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           PYTHONPATH: ../gateway-src
