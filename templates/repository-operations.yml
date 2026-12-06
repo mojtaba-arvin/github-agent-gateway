@@ -224,9 +224,9 @@ jobs:
           payload={"ref":default_branch,"inputs":req.inputs}
           Path("dispatch.json").write_text(json.dumps(payload),encoding="utf-8")
           workflow_id=urllib.parse.quote(workflow,safe="")
-          subprocess.run(["gh","api","--method","POST",f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/workflows/{workflow_id}/dispatches","--input","dispatch.json"],check=True)
           from datetime import datetime, timezone
           started=datetime.now(timezone.utc).isoformat()
+          subprocess.run(["gh","api","--method","POST",f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/workflows/{workflow_id}/dispatches","--input","dispatch.json"],check=True)
           matched=None
           for attempt in range(30):
               listing=json.loads(subprocess.check_output(["gh","api",f"repos/{repo}/actions/runs?event=workflow_dispatch&branch={default_branch}&per_page=100"],text=True))
