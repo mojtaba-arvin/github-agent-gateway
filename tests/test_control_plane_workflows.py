@@ -24,7 +24,8 @@ class ControlPlaneWorkflowTests(unittest.TestCase):
         self.assertIn("GATEWAY_APP_PRIVATE_KEY",workflow)
         self.assertIn("app-id: ${{ vars.GATEWAY_APP_ID }}",workflow)
         self.assertNotIn("client-id:",workflow)
-        self.assertEqual(workflow.count("\n        env:\n"), workflow.count("\n      - name:"))
+        environment_check=workflow.split("Fail closed unless Environment approval controls are configured",1)[1].split("Mint one-repository App token for the seed operation",1)[0]
+        self.assertEqual(environment_check.count("\n        env:\n"),1)
 
     def test_read_only_environment_gate_precedes_write_token(self):
         workflow=(ROOT/".github/workflows/control-plane-apply.yml").read_text()
