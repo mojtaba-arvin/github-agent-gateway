@@ -513,7 +513,7 @@ jobs:
           import json
           policies=json.load(open("metadata-branch-policies.json",encoding="utf-8")).get("branch_policies",[])
           if len(policies)!=1 or policies[0].get("name")!="main":
-              raise SystemExit("metadata-admin must allow only main")
+              raise SystemExit("github-admin must allow only main")
           PY
 
       - name: Mint one-repository metadata-only App token
