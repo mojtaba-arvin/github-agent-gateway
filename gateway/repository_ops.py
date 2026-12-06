@@ -24,6 +24,7 @@ class WorkflowDispatchRequest:
     request_id: str
     workflow: str
     inputs: dict[str, str]
+    request_id_input: str
 
 
 @dataclass(frozen=True)
@@ -68,10 +69,15 @@ def parse_workflow_dispatch_request(body: str, policy: dict[str, Any]) -> Workfl
     if not isinstance(spec, dict) or spec.get("ref") != "default_branch":
         raise TaskError("allowlisted workflow must use the protected default branch")
     definitions = spec.get("inputs")
-    if not isinstance(definitions, dict) or not isinstance(inputs, dict):
+    request_id_input = spec.get("request_id_input")
+    if not isinstance(request_id_input, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,63}", request_id_input):
+        raise TaskError("allowlisted workflow must define a request_id_input for run correlation")
+    if not isinstance(definitions, dict) or request_id_input not in definitions or not isinstance(inputs, dict):
         raise TaskError("workflow inputs and policy definitions must be objects")
-    if set(inputs) - set(definitions):
+    if set(inputs) - (set(definitions) - {request_id_input}):
         raise TaskError("dispatch contains inputs not declared by the allowlist")
+    if request_id_input in inputs:
+        raise TaskError("request_id_input is reserved and supplied by the executor")
     normalized: dict[str, str] = {}
     for name, rule in definitions.items():
         if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,63}", name):
@@ -100,7 +106,8 @@ def parse_workflow_dispatch_request(body: str, policy: dict[str, Any]) -> Workfl
         except re.error as exc:
             raise TaskError("invalid regular expression in workflow input policy") from exc
         normalized[name] = value
-    return WorkflowDispatchRequest(request_id, workflow, normalized)
+    normalized[request_id_input] = request_id
+    return WorkflowDispatchRequest(request_id, workflow, normalized, request_id_input)
 
 
 def parse_branch_delete_request(body: str) -> BranchDeleteRequest:
