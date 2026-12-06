@@ -1,0 +1,462 @@
+# Install only after verifying the release-approval Environment, reviewer identity,
+# single-repository Release App, and protected v* tag ruleset.
+name: Agent Python/PyPI release
+on:
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+permissions:
+  contents: read
+  issues: read
+  actions: read
+concurrency:
+  group: python-release-\${{ github.repository }}-\${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    name: Validate Python release and show digest
+    if: >-
+      github.event.issue.pull_request == null &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      (
+        (github.event_name == 'issues' && github.event.action == 'opened' && contains(github.event.issue.body, 'agent-release:v1')) ||
+        (github.event_name == 'issue_comment' && github.event.action == 'created' && contains(github.event.comment.body, 'agent-release:v1'))
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: read
+      actions: read
+    outputs:
+      digest: \${{ steps.preview.outputs.digest }}
+      request_b64: \${{ steps.preview.outputs.request_b64 }}
+      request_id: \${{ steps.preview.outputs.request_id }}
+      event_id: \${{ steps.context.outputs.event_id }}
+      source_sha: \${{ steps.preview.outputs.source_sha }}
+      tag: \${{ steps.preview.outputs.tag }}
+      package: \${{ steps.preview.outputs.package }}
+      version: \${{ steps.preview.outputs.version }}
+    steps:
+      - name: Check out protected default-branch source and policy
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: \${{ github.repository }}
+          ref: \${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          path: target
+          persist-credentials: false
+
+      - name: Resolve immutable Gateway revision and authorize request actor
+        id: gateway
+        env:
+          GITHUB_ACTOR_ID: \${{ github.actor_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, re, os
+          from pathlib import Path
+          policy = json.loads(Path("target/.github/agent-policy.json").read_text(encoding="utf-8"))
+          ref = policy.get("gateway_ref")
+          if not isinstance(ref, str) or not re.fullmatch(r"[0-9a-f]{40}", ref):
+              raise SystemExit("gateway_ref must be a reviewed immutable SHA")
+          actors = policy.get("trusted_actor_ids")
+          if not isinstance(actors, list) or int(os.environ["GITHUB_ACTOR_ID"]) not in actors:
+              raise SystemExit("request actor is not trusted by repository policy")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"ref={ref}\\n")
+          PY
+
+      - name: Check out the pinned Gateway
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: mojtaba-arvin/github-agent-gateway
+          ref: \${{ steps.gateway.outputs.ref }}
+          path: gateway-src
+          persist-credentials: false
+
+      - name: Set up uv and verify lockfile without changing it
+        uses: astral-sh/setup-uv@066e4c396b7668dc9316a651692a9baad80f5e4e
+        with:
+          version: "0.13.13"
+      - name: Run lockfile preflight
+        working-directory: target
+        run: uv lock --check
+
+      - name: Require the canonical PyPI publish workflow and release-evidence verifier
+        working-directory: target
+        run: |
+          set -euo pipefail
+          test -f .github/workflows/publish.yml
+          test -f scripts/verify_release_evidence.py
+          grep -Fq "name: Publish to PyPI" .github/workflows/publish.yml
+          grep -Fq 'tags:' .github/workflows/publish.yml
+          grep -Fq 'id-token: write' .github/workflows/publish.yml
+          grep -Fq 'Trusted Publishing' .github/workflows/publish.yml || true
+
+      - name: Resolve event identity and reject completed replay
+        id: context
+        env:
+          GH_TOKEN: \${{ github.token }}
+          ISSUE_NUMBER: \${{ github.event.issue.number }}
+          EVENT_ID: \${{ github.event.comment.id || github.event.issue.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          comments="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments?per_page=100" --jq '.[] | select(.user.type == "Bot") | .body')"
+          if grep -Fq "gateway-release-audit:v1 event_id=$EVENT_ID" <<< "$comments"; then
+            echo "This release event has already completed." >&2
+            exit 1
+          fi
+          echo "event_id=$EVENT_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Derive package facts and reject an existing tag
+        id: facts
+        working-directory: target
+        env:
+          GATEWAY_RELEASE_ROOT: .
+          PYTHONPATH: ../gateway-src
+        shell: bash
+        run: |
+          set -euo pipefail
+          facts="$(python -m gateway.release_cli facts)"
+          echo "$facts" > release-facts.json
+          tag="$(python -c 'import json,sys; print(json.loads(sys.argv[1])["tag"])' "$facts")"
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            echo "Release tag already exists; no tag will be moved or overwritten." >&2
+            exit 1
+          fi
+
+      - name: Check exact-head PR gate and source-matched quality run
+        working-directory: target
+        env:
+          GH_TOKEN: \${{ github.token }}
+          SOURCE_SHA: \${{ steps.facts.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          source_sha="$(git rev-parse HEAD)"
+          echo "$source_sha" > source-sha.txt
+          gh api "repos/$GITHUB_REPOSITORY/commits/$source_sha/check-runs?per_page=100" > check-runs.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$source_sha&event=pull_request&per_page=100" > workflow-runs.json
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          source = Path("source-sha.txt").read_text().strip()
+          checks = json.loads(Path("check-runs.json").read_text()).get("check_runs", [])
+          runs = json.loads(Path("workflow-runs.json").read_text()).get("workflow_runs", [])
+          check = next((x for x in checks if x.get("name") == "PR gate" and x.get("head_sha") == source and x.get("status") == "completed" and x.get("conclusion") == "success"), None)
+          run = next((x for x in sorted(runs, key=lambda x: x.get("run_number", 0), reverse=True) if x.get("head_sha") == source and x.get("status") == "completed" and x.get("conclusion") == "success"), None)
+          if not check or not run:
+              raise SystemExit("exact-head PR gate and successful workflow run are required")
+          evidence = {
+              "head_sha": source,
+              "conclusion": "success",
+              "run_id": run["id"],
+              "workflow_id": run["workflow_id"],
+              "check_name": "PR gate",
+              "check_run_id": check["id"],
+          }
+          Path("quality-evidence.json").write_text(json.dumps(evidence), encoding="utf-8")
+          PY
+          python scripts/verify_release_evidence.py --scope all
+
+      - name: Check PyPI registry state
+        working-directory: target
+        env:
+          GATEWAY_RELEASE_ROOT: .
+          PYTHONPATH: ../gateway-src
+        run: python -m gateway.release_cli registry > registry-state.json
+
+      - name: Generate read-only release preview and canonical digest
+        id: preview
+        working-directory: target
+        env:
+          GATEWAY_REQUEST_BODY_JSON: \${{ toJSON(github.event.comment.body || github.event.issue.body) }}
+          GATEWAY_RELEASE_ROOT: .
+          GATEWAY_DEFAULT_BRANCH: \${{ github.event.repository.default_branch }}
+          GATEWAY_DEFAULT_BRANCH_HEAD: \${{ github.sha }}
+          GATEWAY_REGISTRY_STATE_JSON: \${{ hashFiles('target/registry-state.json') }}
+          GATEWAY_QUALITY_EVIDENCE_JSON: \${{ hashFiles('target/quality-evidence.json') }}
+          GATEWAY_POLICY_VERSION: \${{ steps.gateway.outputs.ref }}
+          GITHUB_REPOSITORY: \${{ github.repository }}
+          PYTHONPATH: ../gateway-src
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GATEWAY_REGISTRY_STATE_JSON="$(cat registry-state.json)"
+          export GATEWAY_QUALITY_EVIDENCE_JSON="$(cat quality-evidence.json)"
+          result="$(python -m gateway.release_cli preview)"
+          echo "$result" > release-preview.json
+          python - "$result" <<'PY'
+          import json, os, sys
+          result = json.loads(sys.argv[1])
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"digest={result['digest']}\\n")
+              output.write(f"request_b64={result['request_b64']}\\n")
+              output.write(f"request_id={result['request_id']}\\n")
+              output.write(f"source_sha={result['ref']}\\n")
+              output.write(f"tag={result['tag']}\\n")
+              output.write(f"package={result['package']}\\n")
+              output.write(f"version={result['version']}\\n")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write("# Python/PyPI release preview\\n\\n")
+              summary.write(json.dumps(result['preview'], indent=2, ensure_ascii=False) + "\\n")
+              summary.write("Approval must be for this exact digest and pending deployment.\\n")
+          PY
+
+      - name: Reject a previously completed request ID on this issue
+        env:
+          GH_TOKEN: \${{ github.token }}
+          ISSUE_NUMBER: \${{ github.event.issue.number }}
+          REQUEST_ID: \${{ steps.preview.outputs.request_id }}
+        run: |
+          set -euo pipefail
+          comments="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments?per_page=100" --jq '.[] | select(.user.type == "Bot") | .body')"
+          if grep -Fq "request_id=$REQUEST_ID" <<< "$comments"; then
+            echo "This release request ID has already completed on this issue." >&2
+            exit 1
+          fi
+
+  apply:
+    name: Create approved annotated tag and verify publication
+    needs: preview
+    if: needs.preview.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: release-approval
+      url: \${{ github.server_url }}/\${{ github.repository }}/actions/runs/\${{ github.run_id }}
+    permissions:
+      contents: read
+      issues: read
+      actions: read
+    outputs:
+      digest: \${{ steps.verify.outputs.digest }}
+    steps:
+      - name: Check out protected default-branch source and policy
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: \${{ github.repository }}
+          ref: \${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          path: target
+          persist-credentials: false
+
+      - name: Resolve immutable Gateway revision
+        id: gateway
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, re, os
+          from pathlib import Path
+          policy = json.loads(Path("target/.github/agent-policy.json").read_text(encoding="utf-8"))
+          ref = policy.get("gateway_ref")
+          if not isinstance(ref, str) or not re.fullmatch(r"[0-9a-f]{40}", ref):
+              raise SystemExit("gateway_ref must be a reviewed immutable SHA")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"ref={ref}\\n")
+          PY
+
+      - name: Check out the pinned Gateway
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: mojtaba-arvin/github-agent-gateway
+          ref: \${{ steps.gateway.outputs.ref }}
+          path: gateway-src
+          persist-credentials: false
+
+      - name: Set up uv and recheck lockfile
+        uses: astral-sh/setup-uv@066e4c396b7668dc9316a651692a9baad80f5e4e
+        with:
+          version: "0.13.13"
+      - name: Fail closed if owner provisioning is incomplete
+        env:
+          RELEASE_GATE_SENTINEL: \${{ secrets.RELEASE_GATE_SENTINEL }}
+        run: test "$RELEASE_GATE_SENTINEL" = "python-pypi-release-v1"
+
+      - name: Re-fetch and compare the original request body
+        env:
+          GH_TOKEN: \${{ github.token }}
+          ISSUE_NUMBER: \${{ github.event.issue.number }}
+          COMMENT_ID: \${{ github.event.comment.id }}
+          PREVIEW_REQUEST_B64: \${{ needs.preview.outputs.request_b64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "\${COMMENT_ID:-}" ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/comments/$COMMENT_ID" --jq .body > request-live.txt
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" --jq .body > request-live.txt
+          fi
+          python - <<'PY'
+          import base64, os
+          from pathlib import Path
+          expected = base64.b64decode(os.environ["PREVIEW_REQUEST_B64"])
+          actual = Path("request-live.txt").read_bytes()
+          if actual.endswith(b"\\n"):
+              actual = actual[:-1]
+          if actual != expected:
+              raise SystemExit("request body changed after preview; a new request and approval are required")
+          PY
+
+      - name: Revalidate source, quality evidence, registry and digest
+        id: revalidate
+        working-directory: target
+        env:
+          GH_TOKEN: \${{ github.token }}
+          GATEWAY_REQUEST_BODY_JSON: \${{ toJSON(github.event.comment.body || github.event.issue.body) }}
+          GATEWAY_RELEASE_ROOT: .
+          GATEWAY_DEFAULT_BRANCH: \${{ github.event.repository.default_branch }}
+          GATEWAY_DEFAULT_BRANCH_HEAD: \${{ github.sha }}
+          GATEWAY_POLICY_VERSION: \${{ steps.gateway.outputs.ref }}
+          GATEWAY_EXPECTED_DIGEST: \${{ needs.preview.outputs.digest }}
+          GITHUB_REPOSITORY: \${{ github.repository }}
+          PYTHONPATH: ../gateway-src
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "\${{ needs.preview.outputs.source_sha }}"
+          uv lock --check
+          test -f .github/workflows/publish.yml
+          test -f scripts/verify_release_evidence.py
+          grep -Fq "name: Publish to PyPI" .github/workflows/publish.yml
+          python -m gateway.release_cli facts > release-facts.json
+          python -m gateway.release_cli registry > registry-state.json
+          gh api "repos/$GITHUB_REPOSITORY/commits/$(git rev-parse HEAD)/check-runs?per_page=100" > check-runs.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$(git rev-parse HEAD)&event=pull_request&per_page=100" > workflow-runs.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          source = Path("release-facts.json")
+          checks = json.loads(Path("check-runs.json").read_text()).get("check_runs", [])
+          runs = json.loads(Path("workflow-runs.json").read_text()).get("workflow_runs", [])
+          head = __import__("subprocess").check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          check = next((x for x in checks if x.get("name") == "PR gate" and x.get("head_sha") == head and x.get("status") == "completed" and x.get("conclusion") == "success"), None)
+          run = next((x for x in sorted(runs, key=lambda x: x.get("run_number", 0), reverse=True) if x.get("head_sha") == head and x.get("status") == "completed" and x.get("conclusion") == "success"), None)
+          if not check or not run:
+              raise SystemExit("exact-head PR gate and successful workflow run are required")
+          evidence = {"head_sha": head, "conclusion": "success", "run_id": run["id"], "workflow_id": run["workflow_id"], "check_name": "PR gate", "check_run_id": check["id"]}
+          Path("quality-evidence.json").write_text(json.dumps(evidence), encoding="utf-8")
+          PY
+          python scripts/verify_release_evidence.py --scope all
+          export GATEWAY_REGISTRY_STATE_JSON="$(cat registry-state.json)"
+          export GATEWAY_QUALITY_EVIDENCE_JSON="$(cat quality-evidence.json)"
+          python -m gateway.release_cli verify > verified-preview.json
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          result = json.loads(Path("verified-preview.json").read_text(encoding="utf-8"))
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("tag=" + result["preview"]["tag"] + "\\n")
+              output.write("source_sha=" + result["preview"]["source_sha"] + "\\n")
+          PY
+          tag="$(python -c 'import json; print(json.load(open("verified-preview.json"))["preview"]["tag"])')"
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            echo "Release tag already exists; no tag will be moved or overwritten." >&2
+            exit 1
+          fi
+
+      - name: Mint one-repository Release App token after Environment approval
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: \${{ vars.RELEASE_APP_ID }}
+          private-key: \${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: \${{ github.repository_owner }}
+          repositories: \${{ github.event.repository.name }}
+          permission-contents: write
+
+      - name: Create and push only the exact annotated release tag
+        working-directory: target
+        env:
+          GH_TOKEN: \${{ steps.app-token.outputs.token }}
+          TAG: \${{ steps.revalidate.outputs.tag }}
+          SOURCE_SHA: \${{ steps.revalidate.outputs.source_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git tag -a "$TAG" "$SOURCE_SHA" -m "Release $TAG"
+          auth_header="$(python -c 'import base64,os; print(base64.b64encode(("x-access-token:"+os.environ["GH_TOKEN"]).encode()).decode())')"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth_header" push origin "refs/tags/$TAG"
+          unset auth_header
+
+      - name: Wait for the existing tag-push publisher and verify exact outputs
+        working-directory: target
+        env:
+          GH_TOKEN: \${{ github.token }}
+          TAG: \${{ steps.revalidate.outputs.tag }}
+          SOURCE_SHA: \${{ steps.revalidate.outputs.source_sha }}
+          PACKAGE: \${{ needs.preview.outputs.package }}
+          VERSION: \${{ needs.preview.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          run_json=""
+          for attempt in $(seq 1 90); do
+            all_runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?event=push&per_page=100")"
+            run_json="$(python - "$TAG" "$SOURCE_SHA" "$all_runs" <<'PY'
+          import json, sys
+          tag, source, raw = sys.argv[1:]
+          runs = json.loads(raw).get("workflow_runs", [])
+          matches = [x for x in runs if x.get("name") == "Publish to PyPI" and x.get("head_branch") == tag and x.get("head_sha") == source]
+          if matches:
+              item = sorted(matches, key=lambda x: x.get("run_number", 0), reverse=True)[0]
+              print(json.dumps({"id": item["id"], "status": item["status"], "conclusion": item.get("conclusion")}))
+          PY
+          )"
+            if [[ -n "$run_json" ]]; then
+              status="$(python -c 'import json,sys; print(json.loads(sys.argv[1])["status"])' "$run_json")"
+              if [[ "$status" == completed ]]; then break; fi
+            fi
+            sleep 10
+          done
+          test -n "$run_json" || { echo "Publish to PyPI workflow did not start for the exact tag." >&2; exit 1; }
+          conclusion="$(python -c 'import json,sys; print(json.loads(sys.argv[1])["conclusion"] or "")' "$run_json")"
+          test "$conclusion" = success || { echo "Publish workflow did not complete successfully." >&2; exit 1; }
+          ref_json="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG")"
+          object_type="$(python -c 'import json,sys; print(json.loads(sys.argv[1])["object"]["type"])' "$ref_json")"
+          object_sha="$(python -c 'import json,sys; print(json.loads(sys.argv[1])["object"]["sha"])' "$ref_json")"
+          test "$object_type" = tag || { echo "Release tag is not annotated." >&2; exit 1; }
+          tag_object="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$object_sha")"
+          tag_target="$(python -c 'import json,sys; print(json.loads(sys.argv[1])["object"]["sha"])' "$tag_object")"
+          test "$tag_target" = "$SOURCE_SHA" || { echo "Annotated tag target does not match approved source." >&2; exit 1; }
+          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG")"
+          release_tag="$(python -c 'import json,sys; print(json.loads(sys.argv[1])["tag_name"])' "$release")"
+          test "$release_tag" = "$TAG"
+          python - "$PACKAGE" "$VERSION" <<'PY'
+          import sys
+          from urllib.request import urlopen
+          package, version = sys.argv[1:]
+          url = f"https://pypi.org/pypi/{package}/{version}/json"
+          with urlopen(url, timeout=15) as response:
+              if response.status != 200:
+                  raise SystemExit("published PyPI version is not readable")
+          PY
+
+  audit:
+    name: Record sanitized release audit
+    needs: [preview, apply]
+    if: needs.apply.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Record completed release event and digest
+        env:
+          GH_TOKEN: \${{ github.token }}
+          ISSUE_NUMBER: \${{ github.event.issue.number }}
+          EVENT_ID: \${{ needs.preview.outputs.event_id }}
+          REQUEST_ID: \${{ needs.preview.outputs.request_id }}
+          DIGEST: \${{ needs.preview.outputs.digest }}
+          TAG: \${{ needs.preview.outputs.tag }}
+          RUN_ID: \${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          body="<!-- gateway-release-audit:v1 event_id=$EVENT_ID request_id=$REQUEST_ID digest=$DIGEST tag=$TAG -->"
+          body="$body"$'\\n\\n'"Release verified. Tag: $TAG. Digest: $DIGEST. Workflow run: $RUN_ID."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$body" >/dev/null
