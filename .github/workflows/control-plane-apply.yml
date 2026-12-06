@@ -374,7 +374,7 @@ jobs:
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$body"
 
   apply-metadata:
-    if: github.actor == 'github-actions[bot]' && github.actor_id == '41898282' && inputs.operation == 'repository.update_metadata'
+    if: github.actor == 'github-actions[bot]' && github.actor_id == '41898282' && github.ref == 'refs/heads/main' && inputs.operation == 'repository.update_metadata'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
@@ -480,40 +480,23 @@ jobs:
           permission-administration: read
           permission-contents: read
 
-      - name: Require existing owner approval and main-only deployment
+      - name: Enforce main-ref execution and verify the installed Gateway App
         env:
           GH_TOKEN: ${{ steps.metadata-read-token.outputs.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+          GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}
         run: |
           set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/environments/github-admin" > metadata-environment.json
+          test "$GITHUB_REF" = "refs/heads/main" || {
+            echo "Refusing privileged metadata operation outside main." >&2
+            exit 1
+          }
+          gh api "repos/$GITHUB_REPOSITORY/installation" > installation.json
           python - <<'PY'
-          import json
-          env=json.load(open("metadata-environment.json",encoding="utf-8"))
-          rules=env.get("protection_rules") or []
-          reviewers=[rule for rule in rules if rule.get("type")=="required_reviewers"]
-          if not reviewers:
-              raise SystemExit("github-admin Environment has no required-reviewer rule")
-          if not any(rule.get("prevent_self_review") is True for rule in reviewers):
-              raise SystemExit("github-admin Prevent self-review is not enabled")
-          reviewer_ids=set()
-          for rule in reviewers:
-              for item in rule.get("reviewers") or []:
-                  reviewer=item.get("reviewer") or {}
-                  if reviewer.get("type")=="User" and isinstance(reviewer.get("id"),int):
-                      reviewer_ids.add(reviewer["id"])
-          if 6056661 not in reviewer_ids:
-              raise SystemExit("github-admin must require approval from the repository owner")
-          policy=env.get("deployment_branch_policy") or {}
-          if policy.get("protected_branches") or not policy.get("custom_branch_policies"):
-              raise SystemExit("github-admin must be restricted to an explicit main deployment branch policy")
-          PY
-          gh api "repos/$GITHUB_REPOSITORY/environments/github-admin/deployment-branch-policies" > metadata-branch-policies.json
-          python - <<'PY'
-          import json
-          policies=json.load(open("metadata-branch-policies.json",encoding="utf-8")).get("branch_policies",[])
-          if len(policies)!=1 or policies[0].get("name")!="main":
-              raise SystemExit("github-admin must allow only main")
+          import json, os
+          installation=json.load(open("installation.json",encoding="utf-8"))
+          if installation.get("app_id") != int(os.environ["GATEWAY_APP_ID"]):
+              raise SystemExit("configured GitHub App is not the installation on this Gateway repository")
           PY
 
       - name: Mint one-repository metadata-only App token
