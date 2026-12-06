@@ -104,6 +104,7 @@ jobs:
           import hashlib, json, os
           from pathlib import Path
           from gateway.control_plane import parse_request, build_preview
+          import subprocess
           policy=json.loads(Path(".github/control-plane-policy.json").read_text(encoding="utf-8"))
           request=parse_request(Path("request.txt").read_text(encoding="utf-8"))
           if int(os.environ["EXPECTED_ACTOR_ID"]) not in policy["trusted_actor_ids"]:
@@ -442,6 +443,9 @@ jobs:
           request=parse_request(Path("request.txt").read_text(encoding="utf-8"))
           if request.operation!="repository.update_metadata" or request.repository!=os.environ["GITHUB_REPOSITORY"].lower() or request.request_id!=os.environ["EXPECTED_REQUEST_ID"]:
               raise SystemExit("metadata operation, repository, or request ID mismatch")
+          comments=subprocess.check_output(["gh","api","--paginate","repos/"+os.environ["GITHUB_REPOSITORY"]+"/issues/"+os.environ["ISSUE_NUMBER"]+"/comments?per_page=100","--jq",".[].body"],text=True)
+          if "request_id="+request.request_id in comments:
+              raise SystemExit("metadata request ID has already been completed")
           before=json.loads(Path("before.json").read_text(encoding="utf-8"))
           result=build_preview(request,event_id=os.environ["EVENT_ID"],actor_id=actor,before_state=before)
           if result["digest"]!=os.environ["EXPECTED_DIGEST"]:
