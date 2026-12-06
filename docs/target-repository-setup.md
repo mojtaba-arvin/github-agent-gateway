@@ -88,7 +88,7 @@ python3 -m unittest discover -s tests -v
 
 Replace the example with the correct deterministic command for your repository. Do not add generic placeholder scripts or enable a task type without a real script. The task request cannot choose the command or script path.
 
-**Important:** the workflow checks out the requested `ref` before it looks for the script. That exact commit must contain `.github/agent-tasks/<task-type>.sh`. A commit predating the script will fail.
+**Important:** the validation job first fetches the requested `ref` and verifies `git merge-base --is-ancestor <ref> HEAD` against the full current default-branch history. Only then does the execution job check out the requested commit and look for `.github/agent-tasks/<task-type>.sh`. A commit predating the script or not merged to the default branch fails.
 
 Task scripts run without secrets. Do not make them depend on production credentials, write tokens, private data, or deployment environments.
 
@@ -124,7 +124,7 @@ agent-task:v1
 }
 ```
 
-No Markdown fences, prose, or additional fields. The task ref must exist in the same target repository and contain the selected script. The authenticated event actor must be listed in `trusted_actor_ids`.
+No Markdown fences, prose, or additional fields. The task ref must exist in the same target repository, be an ancestor of the current protected default-branch HEAD, and contain the selected script. Unmerged PR/fork commits and stale non-ancestor SHAs are rejected. The authenticated event actor must be listed in `trusted_actor_ids`.
 
 ChatGPT can create the Issue/comment only if its connected GitHub integration has the necessary write permission. Otherwise, an authorized repository user submits it through GitHub.
 

@@ -24,12 +24,13 @@ Inspect the validation job log. Common causes:
 - `request_id` is too short/long or contains disallowed characters.
 - `task_type` is not exactly `test`, `build`, or `inspect`, or is not enabled by policy.
 - `ref` is a branch/tag/name instead of a full lowercase commit SHA.
+- `ref` is not an ancestor of the current protected default-branch HEAD. Only already-merged commits can execute; merge the change through normal PR governance and submit a new request using its merged SHA.
 
 The body must contain only the marker and JSON payload. Do not include Markdown code fences or explanatory prose.
 
 ## Execution job fails before running the script
 
-- Confirm the requested target SHA exists in the same target repository.
+- Confirm the requested target SHA exists in the same target repository and is an ancestor of the current default branch.
 - Confirm that commit contains `.github/agent-tasks/<task-type>.sh`.
 - Confirm the path is exactly named and the script is valid Bash.
 - Remember the workflow checks out the requested SHA, not the current default branch. A script added after that SHA will not exist in the checked-out tree.
