@@ -36,7 +36,8 @@ class ControlPlaneWorkflowTests(unittest.TestCase):
 
     def test_seed_executor_uses_fixed_repositories_and_pinned_commands(self):
         workflow=(ROOT/".github/workflows/control-plane-apply.yml").read_text()
-        self.assertIn("github-agent-gateway/generate",workflow)
+        self.assertIn('repos/$GITHUB_REPOSITORY/generate',workflow)
+        self.assertIn("repositories: github-agent-gateway",workflow)
         self.assertIn("repositories: commands",workflow)
         self.assertIn("repositories: github-project-template",workflow)
         self.assertIn("25ec1d693b8c925dcb2f510def1c7b6362da51be",workflow)
