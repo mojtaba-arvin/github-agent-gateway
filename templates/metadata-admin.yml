@@ -119,6 +119,20 @@ jobs:
               summary.write(json.dumps(result['preview'], indent=2, ensure_ascii=False) + "\n")
           PY
 
+      - name: Reject a previously completed request ID on this issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          REQUEST_ID: ${{ steps.preview.outputs.request_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          comments="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments?per_page=100" --jq '.[] | select(.user.type == "Bot") | .body')"
+          if grep -Fq "request_id=$REQUEST_ID" <<< "$comments"; then
+            echo "This metadata request ID has already been applied on this issue." >&2
+            exit 1
+          fi
+
   apply:
     name: Apply approved metadata change
     needs: preview
