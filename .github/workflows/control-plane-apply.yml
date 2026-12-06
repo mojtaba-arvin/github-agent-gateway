@@ -28,6 +28,11 @@ on:
         description: Original numeric actor ID
         required: true
         type: string
+      operation:
+        description: Validated fixed control-plane operation
+        required: true
+        type: choice
+        options: [repository.publish_template_seed, repository.update_metadata]
 
 permissions:
   contents: read
@@ -38,7 +43,7 @@ concurrency:
 
 jobs:
   apply:
-    if: github.actor == 'github-actions[bot]' && github.actor_id == '41898282'
+    if: github.actor == 'github-actions[bot]' && github.actor_id == '41898282' && inputs.operation == 'repository.publish_template_seed'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment:
@@ -366,3 +371,147 @@ jobs:
           body="gateway-admin-audit:v1 request_id=$REQUEST_ID digest=$DIGEST"
           body="$body"$'\n\n'"Created and verified https://github.com/mojtaba-arvin/github-project-template. Workflow run: $RUN_ID."
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$body"
+
+  apply-metadata:
+    if: github.actor == 'github-actions[bot]' && github.actor_id == '41898282' && inputs.operation == 'repository.update_metadata'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: metadata-admin
+    permissions:
+      contents: read
+      issues: write
+    concurrency:
+      group: gateway-metadata-${{ github.repository }}-${{ inputs.request_id }}
+      cancel-in-progress: false
+    steps:
+      - name: Check out protected Gateway source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Re-fetch source event and validate owner-bound request
+        id: request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+          EVENT_ID: ${{ inputs.event_id }}
+          EVENT_TYPE: ${{ inputs.event_type }}
+          EXPECTED_REQUEST_ID: ${{ inputs.request_id }}
+          EXPECTED_ACTOR_ID: ${{ inputs.actor_id }}
+          EXPECTED_DIGEST: ${{ inputs.digest }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_TYPE" == issues ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" > source-event.json
+            python - <<'PY'
+          import json, os
+          e=json.load(open("source-event.json",encoding="utf-8"))
+          if "pull_request" in e or e.get("state")!="open" or str(e["id"])!=os.environ["EVENT_ID"] or str(e["user"]["id"])!=os.environ["EXPECTED_ACTOR_ID"]:
+              raise SystemExit("source issue identity/state mismatch")
+          open("request.txt","w",encoding="utf-8").write(e.get("body") or "")
+          PY
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/comments/$EVENT_ID" > source-event.json
+            python - <<'PY'
+          import json, os
+          e=json.load(open("source-event.json",encoding="utf-8"))
+          if str(e["id"])!=os.environ["EVENT_ID"] or str(e["user"]["id"])!=os.environ["EXPECTED_ACTOR_ID"] or not e["issue_url"].endswith("/issues/"+os.environ["ISSUE_NUMBER"]):
+              raise SystemExit("source comment identity mismatch")
+          open("request.txt","w",encoding="utf-8").write(e.get("body") or "")
+          PY
+            gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" > parent-issue.json
+            python - <<'PY'
+          import json
+          e=json.load(open("parent-issue.json",encoding="utf-8"))
+          if "pull_request" in e or e.get("state")!="open":
+              raise SystemExit("source comment is not on an open non-PR issue")
+          PY
+          fi
+          gh api "repos/$GITHUB_REPOSITORY" --jq '{description: .description, topics: (.topics | sort)}' > before.json
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          from gateway.control_plane import parse_request, build_preview
+          policy=json.loads(Path(".github/control-plane-policy.json").read_text(encoding="utf-8"))
+          actor=int(os.environ["EXPECTED_ACTOR_ID"])
+          if actor not in policy["trusted_actor_ids"]:
+              raise SystemExit("source actor is not trusted")
+          request=parse_request(Path("request.txt").read_text(encoding="utf-8"))
+          if request.operation!="repository.update_metadata" or request.repository!=os.environ["GITHUB_REPOSITORY"].lower() or request.request_id!=os.environ["EXPECTED_REQUEST_ID"]:
+              raise SystemExit("metadata operation, repository, or request ID mismatch")
+          before=json.loads(Path("before.json").read_text(encoding="utf-8"))
+          result=build_preview(request,event_id=os.environ["EVENT_ID"],actor_id=actor,before_state=before)
+          if result["digest"]!=os.environ["EXPECTED_DIGEST"]:
+              raise SystemExit("metadata changed or approved digest mismatch")
+          Path("expected-after.json").write_text(json.dumps(result["preview"]["after"],sort_keys=True),encoding="utf-8")
+          Path("request.json").write_text(json.dumps({
+              "description_present":request.description_present,
+              "description":request.description,
+              "topics_present":request.topics_present,
+              "topics":list(request.topics or ()),
+          }),encoding="utf-8")
+          PY
+
+      - name: Require dedicated metadata gate and private key
+        env:
+          METADATA_ADMIN_GATE_SENTINEL: ${{ secrets.METADATA_ADMIN_GATE_SENTINEL }}
+          METADATA_ADMIN_APP_PRIVATE_KEY: ${{ secrets.METADATA_ADMIN_APP_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          test "$METADATA_ADMIN_GATE_SENTINEL" = "metadata-admin-v1"
+          test -n "$METADATA_ADMIN_APP_PRIVATE_KEY"
+
+      - name: Mint one-repository metadata-only App token
+        id: metadata-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.METADATA_ADMIN_APP_ID || '6081322' }}
+          private-key: ${{ secrets.METADATA_ADMIN_APP_PRIVATE_KEY }}
+          owner: mojtaba-arvin
+          repositories: github-agent-gateway
+          permission-administration: write
+          permission-metadata: read
+
+      - name: Apply only requested Description and Topics fields
+        env:
+          GH_TOKEN: ${{ steps.metadata-token.outputs.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+          r=json.loads(Path("request.json").read_text(encoding="utf-8"))
+          if r["description_present"]:
+              Path("description.json").write_text(json.dumps({"description":r["description"]}),encoding="utf-8")
+              subprocess.run(["gh","api","--method","PATCH",f"repos/{os.environ['GITHUB_REPOSITORY']}","--input","description.json"],check=True,stdout=subprocess.DEVNULL)
+          if r["topics_present"]:
+              Path("topics.json").write_text(json.dumps({"names":r["topics"]}),encoding="utf-8")
+              subprocess.run(["gh","api","--method","PUT",f"repos/{os.environ['GITHUB_REPOSITORY']}/topics","--input","topics.json"],check=True,stdout=subprocess.DEVNULL)
+          PY
+
+      - name: Read back exact metadata values and verify approved after-state
+        env:
+          GH_TOKEN: ${{ steps.metadata-token.outputs.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          DIGEST: ${{ inputs.digest }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY" --jq '{description: .description, topics: (.topics | sort)}' > after.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          expected=json.loads(Path("expected-after.json").read_text(encoding="utf-8"))
+          actual=json.loads(Path("after.json").read_text(encoding="utf-8"))
+          if actual!=expected:
+              raise SystemExit("metadata read-back differs from approved after-state")
+          PY
+          body="gateway-admin-audit:v1 operation=repository.update_metadata request_id=$REQUEST_ID digest=$DIGEST"
+          body="$body"$'\n\n'"Description/Topics update verified. Workflow run: $RUN_ID."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$body" >/dev/null
