@@ -22,7 +22,7 @@ If Actions are disabled, repository execution is unavailable. Do not use another
 From the root of your checked-out target repository, create a feature branch and run:
 
 ```bash
-GATEWAY_SHA=0aca8de37df5268b8f5d88d409bb078153bea031
+GATEWAY_SHA=b79c8b203e750134ee879bcf0986536ae971cdf1
 ACTOR_ID="$(gh api user --jq .id)"
 
 mkdir -p .github/workflows
