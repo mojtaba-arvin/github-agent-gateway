@@ -34,6 +34,7 @@ The private workflow must mint SHORT_LIVED_INSTALLATION_TOKEN in a separate priv
 - Only issues.opened and issue_comment.created events in this private repository may enqueue work; verify event type, Issue number, actor ID, and exact command marker before scheduling.
 - A public comment is never sufficient authorization. The private inbox is not exposed to untrusted collaborators.
 - Serialize scheduler claims with concurrency.group agent-gateway-scheduler, cancel-in-progress false, and queue max. A single scheduler scans all queued records and selects the highest effective priority; it must not rely on Actions run arrival order.
+- The private scheduler can checkout this gateway repository at the same immutable SHA and call python -m gateway.cli select with GATEWAY_QUEUE_JSON containing up to 100 normalized records. The CLI returns a base64-encoded selection so command content cannot inject workflow output syntax. Only records explicitly labeled agent:queued are eligible.
 - Use P0/P1/P2/P3 and one-tier aging per 60 minutes. A running job is not preempted.
 - Reconcile expired leases after 20 minutes, but only requeue after checking the idempotency marker and target state.
 - Use workflow_dispatch or repository_dispatch for downstream workflow triggers; do not assume events created with GITHUB_TOKEN trigger arbitrary workflows.
