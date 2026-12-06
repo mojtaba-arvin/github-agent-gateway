@@ -28,7 +28,7 @@ def policy(**changes):
         "schema_version": 1,
         "gateway_ref": GATEWAY_SHA,
         "trusted_actor_ids": [12345678],
-        "enabled_task_types": ["test", "build", "inspect"],
+        "enabled_task_types": ["test", "build", "inspect", "cleanup-branches"],
     }
     value.update(changes)
     return value
@@ -38,6 +38,8 @@ class TaskParsingTests(unittest.TestCase):
         task = Task.parse(body())
         self.assertEqual(task.request_id, "task-00000001")
         self.assertEqual(task.task_type, "test")
+        cleanup = Task.parse(body(task_type="cleanup-branches"))
+        self.assertEqual(cleanup.task_type, "cleanup-branches")
         self.assertEqual(task.ref, SHA)
 
     def test_rejects_missing_marker_and_non_json(self):

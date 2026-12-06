@@ -8,7 +8,7 @@ from typing import Any
 
 REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
-TASK_TYPES = frozenset({"test", "build", "inspect"})
+TASK_TYPES = frozenset({"test", "build", "inspect", "cleanup-branches"})
 MARKER = "agent-task:v1"
 
 class TaskError(ValueError):
@@ -53,7 +53,7 @@ class Task:
             raise TaskError("invalid request_id")
         task_type = payload["task_type"]
         if not isinstance(task_type, str) or task_type not in TASK_TYPES:
-            raise TaskError("task_type must be test, build, or inspect")
+            raise TaskError("task_type must be test, build, inspect, or cleanup-branches")
         ref = payload["ref"]
         if not isinstance(ref, str) or not SHA_RE.fullmatch(ref):
             raise TaskError("ref must be a full lowercase 40-character commit SHA")
@@ -78,7 +78,7 @@ def validate_policy(policy: dict[str, Any], *, actor_id: int, task: Task) -> str
         raise TaskError("authenticated GitHub actor is not authorized")
     enabled = policy["enabled_task_types"]
     if not isinstance(enabled, list) or not enabled or any(not isinstance(value, str) or value not in TASK_TYPES for value in enabled):
-        raise TaskError("enabled_task_types must be a non-empty subset of test, build, inspect")
+        raise TaskError("enabled_task_types must be a non-empty subset of the fixed task allowlist")
     if len(set(enabled)) != len(enabled):
         raise TaskError("enabled_task_types must not contain duplicates")
     if task.task_type not in enabled:

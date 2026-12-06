@@ -1,0 +1,82 @@
+name: Agent task
+on:
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+permissions:
+  contents: read
+concurrency:
+  group: agent-task-${{ github.repository }}-${{ github.event.issue.number }}-${{ github.event.comment.id || github.event.issue.id }}
+  cancel-in-progress: false
+jobs:
+  validate:
+    if: >-
+      github.event.issue.pull_request == null &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      ((github.event_name == 'issues' && github.event.action == 'opened' && contains(github.event.issue.body, 'agent-task:v1')) ||
+       (github.event_name == 'issue_comment' && github.event.action == 'created' && contains(github.event.comment.body, 'agent-task:v1')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      task_type: ${{ steps.validate.outputs.task_type }}
+      task_ref: ${{ steps.validate.outputs.task_ref }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: policy
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: mojtaba-arvin/github-agent-gateway
+          ref: f9581e41d7c16bdda40f58eecd676ccdc7a5900f
+          path: gateway-src
+          persist-credentials: false
+      - id: validate
+        env:
+          GATEWAY_TASK_BODY_JSON: ${{ toJSON(github.event.comment.body || github.event.issue.body) }}
+          GATEWAY_ACTOR_ID: ${{ github.actor_id }}
+          GATEWAY_POLICY_PATH: policy/.github/agent-policy.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$(PYTHONPATH=gateway-src python -m gateway.cli)"
+          echo "$output"
+          python -c 'import json,os,sys; d=json.loads(sys.argv[1]); f=open(os.environ["GITHUB_OUTPUT"],"a"); [f.write(f"{k}={d[v]}\n") for k,v in (("task_type","task_type"),("task_ref","ref"))]; f.close()' "$output"
+  execute-readonly:
+    needs: validate
+    if: needs.validate.result == 'success' && contains(fromJSON('["test","build","inspect"]'), needs.validate.outputs.task_type)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ needs.validate.outputs.task_ref }}
+          persist-credentials: false
+      - env:
+          TASK_TYPE: ${{ needs.validate.outputs.task_type }}
+        shell: bash
+        run: bash ".github/agent-tasks/${TASK_TYPE}.sh"
+  cleanup-branches:
+    needs: validate
+    if: needs.validate.result == 'success' && needs.validate.outputs.task_type == 'cleanup-branches'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ needs.validate.outputs.task_ref }}
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: bash .github/agent-tasks/cleanup-branches.sh
