@@ -49,8 +49,10 @@ jobs:
           if int(os.environ["ACTOR_ID"]) not in policy["trusted_actor_ids"]:
               raise SystemExit("actor is not in the protected control-plane policy")
           request = parse_request(os.environ["REQUEST_BODY"])
-          if request.operation != "repository.publish_template_seed":
-              raise SystemExit("Only the fixed template-seed operation is enabled in this rollout.")
+          if request.operation not in {"repository.publish_template_seed", "repository.update_metadata"}:
+              raise SystemExit("unsupported control-plane operation")
+          if request.operation == "repository.update_metadata" and request.repository != os.environ["GITHUB_REPOSITORY"].lower():
+              raise SystemExit("metadata target must be this Gateway repository")
           if os.environ["ACTOR_ID"] != "6056661":
               raise SystemExit("untrusted numeric actor ID")
           print(f"request_id={request.request_id}")
@@ -59,6 +61,7 @@ jobs:
           PY
 
       - name: Verify the seed target is absent
+        if: steps.request.outputs.operation == 'repository.publish_template_seed'
         run: |
           set -euo pipefail
           code="$(curl -sS -o /dev/null -w '%{http_code}' https://api.github.com/repos/mojtaba-arvin/github-project-template)"
@@ -79,8 +82,15 @@ jobs:
           import json, os
           from gateway.control_plane import parse_request, build_preview
           request = parse_request(os.environ["REQUEST_BODY"])
+          if request.operation == "repository.update_metadata":
+              import subprocess
+              if request.repository != os.environ["GITHUB_REPOSITORY"].lower():
+                  raise SystemExit("metadata target must be this Gateway repository")
+              before_state = json.loads(subprocess.check_output(["gh", "api", f"repos/{request.repository}", "--jq", "{description: .description, topics: (.topics | sort)}"], text=True))
+          else:
+              before_state = {"target_exists": False}
           result = build_preview(request, event_id=os.environ["EVENT_ID"],
-              actor_id=int(os.environ["ACTOR_ID"]), before_state={"target_exists": False})
+              actor_id=int(os.environ["ACTOR_ID"]), before_state=before_state)
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write(f"digest={result['digest']}\n")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
@@ -101,15 +111,8 @@ jobs:
           REQUEST_ID: ${{ steps.request.outputs.request_id }}
           DIGEST: ${{ steps.preview.outputs.digest }}
           ACTOR_ID: ${{ github.actor_id }}
+          OPERATION: ${{ steps.request.outputs.operation }}
         run: |
           set -euo pipefail
-          jq -n \
-            --arg ref "main" \
-            --arg issue_number "$ISSUE_NUMBER" \
-            --arg event_id "$EVENT_ID" \
-            --arg event_type "$EVENT_TYPE" \
-            --arg request_id "$REQUEST_ID" \
-            --arg digest "$DIGEST" \
-            --arg actor_id "$ACTOR_ID" \
-            '{ref:$ref,inputs:{issue_number:$issue_number,event_id:$event_id,event_type:$event_type,request_id:$request_id,digest:$digest,actor_id:$actor_id}}' \
+          jq -n --arg ref "main" --arg issue_number "$ISSUE_NUMBER" --arg event_id "$EVENT_ID" --arg event_type "$EVENT_TYPE" --arg request_id "$REQUEST_ID" --arg digest "$DIGEST" --arg actor_id "$ACTOR_ID" --arg operation "$OPERATION" '{ref:$ref,inputs:{issue_number:$issue_number,event_id:$event_id,event_type:$event_type,request_id:$request_id,digest:$digest,actor_id:$actor_id,operation:$operation}}' \\
             | gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/control-plane-apply.yml/dispatches" --input -
