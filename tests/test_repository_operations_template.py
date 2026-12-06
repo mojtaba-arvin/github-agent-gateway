@@ -44,6 +44,10 @@ class RepositoryOperationsTemplateTests(unittest.TestCase):
         self.assertIn("open_pr_numbers", workflow)
         self.assertIn("git/refs/heads/", workflow)
         self.assertIn("ref still exists after deletion", workflow)
+        self.assertEqual(workflow.count("Check out pinned Gateway operation contracts"), 3)
+        self.assertEqual(workflow.count("PYTHONPATH: gateway-src"), 3)
+        self.assertIn("agent policy must pin a full immutable Gateway SHA", workflow)
+        self.assertIn("source issue is closed or is a pull request", workflow)
 
 
 if __name__ == "__main__":
