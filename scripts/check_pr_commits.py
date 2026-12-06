@@ -59,7 +59,9 @@ def main() -> int:
                 if not isinstance(message, str) or not message:
                     raise ValueError(f"commit {sha} has no message")
                 total += 1
-                for error in validate(message):
+                parents = item.get("parents", [])
+                is_git_merge = message.splitlines()[0].startswith("Merge ") and isinstance(parents, list) and len(parents) >= 2
+                for error in validate(message, allow_merge=is_git_merge):
                     failures.append(f"{sha}: {error}")
             if len(commits) < 100:
                 break
