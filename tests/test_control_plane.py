@@ -9,6 +9,8 @@ class ControlPlaneTests(unittest.TestCase):
     def test_seed_request_is_fixed(self):
         data={"schema_version":1,"request_id":"seed-20261206-001","operation":"repository.publish_template_seed"}
         self.assertEqual(parse_request(body(data)).operation, data["operation"])
+        seed_preview=build_preview(parse_request(body(data)),event_id="123456789",actor_id=6056661,before_state={"target_exists":False})
+        self.assertEqual(seed_preview["preview"]["after"]["description"],"Reusable, public-safe GitHub project template and bootstrap manifest.")
         with self.assertRaises(TaskError): parse_request(body({**data,"name":"other"}))
 
     def test_create_requires_explicit_public_or_private_and_mit(self):
