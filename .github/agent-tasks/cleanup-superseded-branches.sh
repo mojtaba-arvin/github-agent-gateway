@@ -16,8 +16,17 @@ issue="$(gh api "repos/$repo/issues/$issue_number")"
 python3 - "$issue" <<'PY'
 import json,sys
 item=json.loads(sys.argv[1])
-assert item.get("state")=="open" and item.get("title")=="chore: clean up superseded closed-PR branches", "cleanup issue is not the expected open issue"
+assert item.get("state")=="closed" and item.get("state_reason")=="completed", "cleanup issue must be closed as completed by the merged implementation PR"
+assert item.get("title")=="chore: clean up superseded closed-PR branches", "cleanup issue title mismatch"
+assert item.get("closed_by",{}).get("id")==6056661, "cleanup issue was not closed by the owner"
 assert "pull_request" not in item, "cleanup source must be an Issue, not a PR"
+PY
+implementation_pr="$(gh api "repos/$repo/pulls/68")"
+python3 - "$implementation_pr" <<'PY'
+import json,sys
+p=json.loads(sys.argv[1])
+assert p.get("state")=="closed" and p.get("merged_at"), "guarded cleanup implementation PR #68 is not merged"
+assert "Closes #67" in (p.get("body") or ""), "implementation PR does not close the expected cleanup issue"
 PY
 
 comment="$(gh api "repos/$repo/issues/comments/$GITHUB_COMMENT_ID")"
