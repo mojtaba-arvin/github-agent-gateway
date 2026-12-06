@@ -132,6 +132,7 @@ class ReleaseRequestTests(unittest.TestCase):
         self.assertEqual(facts.tag, "v1.5.0")
         self.assertEqual(len(facts.changelog_sha256), 64)
         self.assertEqual(len(facts.lock_sha256), 64)
+        self.assertEqual(len(facts.publish_workflow_sha256), 64)
 
     def test_python_pypi_facts_reject_dynamic_or_unlisted_version(self):
         with self.assertRaises(TaskError):
