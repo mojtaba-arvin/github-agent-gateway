@@ -62,7 +62,10 @@ jobs:
       run_adversarial: true
     secrets: inherit
     permissions:
+      actions: read
+      checks: read
       contents: read
+      pull-requests: read
 
   compatibility:
     name: Full Python/Django compatibility matrix
