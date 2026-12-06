@@ -17,7 +17,7 @@ The `Repository policy` workflow emits:
 - `Commit messages`: PR title and complete paginated commit-subject validation.
 - `PR gate`: aggregate job that fails if any applicable policy job fails, is cancelled, or is skipped.
 
-The aggregate `PR gate` must be required by a ruleset/classic protection targeting `main` before it is treated as merge enforcement. This setting is UNVERIFIED; the active GitHub integration cannot inspect or mutate rulesets/classic protection. Do not claim that GitHub currently blocks unvalidated merges.
+The live ruleset inventory is empty, and the `main` branch metadata currently reports `protected=false`. The detailed classic branch-protection endpoint returned HTTP 403, so its full configuration is UNVERIFIED. No evidence currently shows that `PR gate` is required. The aggregate gate therefore validates PRs but does **not** yet protect merges. The active integration cannot create/update rulesets or classic protection.
 
 ## Security and Actions
 
