@@ -49,7 +49,7 @@ Both future executors require:
 - credentials available only after the Environment gate;
 - no bypass actors, no arbitrary API or shell interface, adversarial negative tests, audit and exact read-back.
 
-The workflow templates and external Environment configuration are not yet implemented or verified. Therefore the operational states remain:
+The metadata request schema, validator, preview/read-back CLI, and gated fixed-operation workflow template now exist, but the template is not installed and its Environment/App configuration is not verified. The release request schema, validator, and digest builder exist, but a release workflow template and end-to-end publish verifier are not yet implemented. Therefore the operational states remain:
 - `METADATA_ADMIN_NOT_IMPLEMENTED`
 - `RELEASE_NOT_IMPLEMENTED`
 
