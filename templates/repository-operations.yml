@@ -196,7 +196,6 @@ jobs:
           policy=json.loads(Path(".github/repository-operations-policy.json").read_text())
           req=parse_workflow_dispatch_request(body,policy)
           workflow=req.workflow
-          current_default=subprocess.check_output(["gh","api",f"repos/{os.environ['GITHUB_REPOSITORY']}/commits/{os.environ['GITHUB_REPOSITORY'].split('/')[1]}", "--jq",".sha"],text=True).strip()
           # Resolve default branch from the repository API, not from caller input.
           repo=json.loads(subprocess.check_output(["gh","api",f"repos/{os.environ['GITHUB_REPOSITORY']}"],text=True))
           default_branch=repo["default_branch"]
