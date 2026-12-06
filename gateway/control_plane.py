@@ -97,7 +97,7 @@ def build_preview(request: Request, *, event_id: str, actor_id: int, before_stat
         if before_state != {"target_exists": False}:
             raise TaskError("creation requires server-verified target absence")
         after = {"name": request.name or "github-project-template", "visibility": request.visibility or "public",
-                 "license": request.license or "MIT", "description": request.description or "Reusable GitHub project template."}
+                 "license": request.license or "MIT", "description": request.description or "Reusable, public-safe GitHub project template and bootstrap manifest."}
         resource = f"{OWNER}/{after['name']}"
     preview = {"policy_version": policy_version, "request_id": request.request_id, "operation": request.operation,
                "event_id": event_id, "actor_id": actor_id, "resource": resource, "before": before_state, "after": after}
