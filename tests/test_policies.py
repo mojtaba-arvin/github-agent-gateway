@@ -54,11 +54,15 @@ class CommitMessageTests(unittest.TestCase):
             "test(api): cover permission denial",
             "revert(router): restore legacy dispatch",
             "feat(api)!: remove the legacy endpoint\n\nBREAKING CHANGE: clients must use the v2 endpoint",
-            "Merge branch 'main' into feat/issue-1-work",
         ]
         for message in valid:
             with self.subTest(message=message):
                 self.assertEqual(validate(message), [])
+
+    def test_merge_exception_requires_merge_commit_metadata(self):
+        message = "Merge branch 'main' into feat/issue-1-work"
+        self.assertTrue(validate(message))
+        self.assertEqual(validate(message, allow_merge=True), [])
 
     def test_invalid_headers_and_footers(self):
         invalid = [
