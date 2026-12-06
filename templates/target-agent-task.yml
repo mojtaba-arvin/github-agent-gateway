@@ -100,7 +100,7 @@ jobs:
   execute:
     name: Run repository-owned task script
     needs: validate
-    if: needs.validate.result == 'success'
+    if: needs.validate.result == 'success' && contains(fromJSON('["inspect","test","build"]'), needs.validate.outputs.task_type)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
