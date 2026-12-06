@@ -47,6 +47,11 @@ class WorkflowDispatchRequestTests(unittest.TestCase):
             with self.subTest(workflow=workflow), self.assertRaises(TaskError):
                 parse_workflow_dispatch_request(self.body(workflow=workflow), POLICY)
 
+    def test_rejects_policy_without_executor_correlation_input(self):
+        policy = {"workflows": {".github/workflows/maintenance.yml": {"ref": "default_branch", "inputs": {"mode": {"required": True}}}}}
+        with self.assertRaises(TaskError):
+            parse_workflow_dispatch_request(self.body(), policy)
+
     def test_rejects_unknown_or_invalid_inputs(self):
         cases = [
             {"mode": "check", "shell": "echo pwned"},
