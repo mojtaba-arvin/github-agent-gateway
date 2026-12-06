@@ -1,50 +1,102 @@
-# github-agent-gateway
+# GitHub Agent Gateway
 
-A public, GitHub-native task-validation library and workflow template for GenAI assistants with limited GitHub connectors.
+A small, public, GitHub-native task validator and workflow template for repository-local AI-assisted engineering.
 
-**No private control repository is required or used.** There is no central inbox, scheduler, token broker, App private key, hosted service, MCP server, or external runner.
+**No private control repository is required.** No central inbox, scheduler, GitHub App key, installation token, PAT, token broker, external runner, MCP server, API gateway, hosted service, or permanent worker is part of this design.
 
-## Operating model
+## Start here
 
-1. ChatGPT uses its connected GitHub integration directly for supported repository operations: Issues, comments, branches, files, commits, and pull requests. These API operations do not consume Actions runners.
-2. When a task needs Git checkout, shell, build, or tests, ChatGPT creates a marked task Issue or comment in the target repository.
-3. The target repository's own workflow authenticates the event actor using GitHub's immutable numeric `github.actor_id`, checks a policy file on the protected default branch, and validates the strict task envelope.
-4. The workflow checks out this public gateway at a reviewed immutable commit SHA, then runs one fixed repository-owned script for the selected task type.
-5. The target workflow uses only its own read-only `GITHUB_TOKEN`. It receives no central App token, PAT, or other secret.
+- New to the project? Follow the [Quick start](docs/quick-start.md).
+- Installing into a target repository? Follow the [Target repository setup guide](docs/target-repository-setup.md).
+- Need the security model? Read [Security and operations](docs/security-and-operations.md).
+- Something is not working? See [Troubleshooting](docs/troubleshooting.md).
+- Removing it? Follow [Removal](docs/removal.md).
 
-Each target repository owns its own authorization policy, task scripts, Actions runs, and audit trail. See [target repository setup](docs/target-repository-setup.md).
+## What it does
 
-## Current implementation
+There are two distinct ways to work with GitHub:
 
-- Strict task-v1 parser: exact fields, bounded payload, allowlisted task types, and full immutable commit SHA.
-- Per-target-repository actor/task allowlist validation.
-- Target workflow template triggered by trusted Issue creation or Issue comments (never pull-request comments).
-- Fixed script paths; no arbitrary shell command, workflow name, URL, or token is accepted from task text.
-- Unit tests for malformed requests, spoofed/unauthorized actors, policy errors, and task-type restrictions.
+1. **GitHub API operations:** ChatGPT uses its connected GitHub integration directly for supported operations such as reading/updating Issues, comments, files, branches, commits, and pull requests. These operations do not require Actions.
+2. **Repository execution:** when a task needs Git checkout, shell, build, or tests, an opted-in target repository can run a typed task through its own GitHub Actions workflow. The workflow validates the authenticated actor and request using this public gateway, then invokes one fixed script owned by that target repository.
 
-## Execution boundaries
+The target repository owns its policy, workflow, scripts, request Issues/comments, Actions runs, and logs. The gateway is a public library/template, not a central runtime.
 
-- GitHub Actions in this public repository run only this repository's own policy CI.
-- GitHub Actions for actual target work run only in the target repository, if that repository has Actions enabled.
-- If Actions are disabled in a target repository, direct GitHub API operations remain available through the connector, but checkout/build/test automation cannot run there.
-- No cross-repository scheduler, durable global queue, priority/preemption, or exactly-once claim is made. Each task is an independently auditable GitHub event and workflow run.
+## What it does not do
 
-## Development
+- It does not expose additional tools directly inside ChatGPT. The connected GitHub integration still determines which API operations ChatGPT can call.
+- It does not execute target code from the gateway repository's Actions.
+- It does not route work through the private `mojtaba-arvin/commands` repository.
+- It does not provide a global queue, priority scheduler, preemption, distributed locks, automatic recovery, or exactly-once delivery.
+- It does not bypass branch protection, rulesets, required checks, repository permissions, or disabled Actions.
+- It does not accept arbitrary shell commands, URLs, workflow names, API endpoints, or secrets in task requests.
 
-Python 3.12+; standard library only.
+## Prerequisites
+
+For direct API work, only a connected GitHub integration with the required repository permission is needed.
+
+For repository execution:
+- GitHub Actions must be enabled in the target repository.
+- The target repository must have Issues enabled and permit the authorized actor to create an Issue or comment.
+- The target default branch must protect the policy and workflow through its normal PR governance.
+- Python 3 must be available on the GitHub-hosted runner (the workflow uses the standard library only).
+- The repository must contain fixed scripts for every enabled task type.
+- The numeric GitHub user ID of each trusted requester must be known and explicitly allowlisted.
+
+If Actions are disabled in a target repository, direct connector API operations may still work, but Git/shell/build/test execution through this gateway is unavailable. There is no private-repository workaround.
+
+## Current task contract
+
+Only three task types are supported: `test`, `build`, and `inspect`.
+
+A request is the complete body of an Issue or Issue comment:
+
+```text
+agent-task:v1
+{
+  "schema_version": 1,
+  "request_id": "task-20261206-000001",
+  "task_type": "test",
+  "ref": "0123456789abcdef0123456789abcdef01234567"
+}
+```
+
+The actor is authenticated from GitHub's event context (`github.actor_id`) and compared with `.github/agent-policy.json`. The request's `ref` must be a full lowercase commit SHA in the same target repository. The task script is loaded from that exact commit, so the commit must contain the selected `.github/agent-tasks/<task-type>.sh` file.
+
+See the [command contract](docs/command-contract.md) for exact validation rules.
+
+## Repository layout
+
+```text
+.github/
+  agent-policy.example.json
+  agent-capabilities.md
+schemas/
+  task-v1.schema.json
+gateway/
+  task.py
+  cli.py
+templates/
+  target-agent-task.yml
+docs/
+  quick-start.md
+  target-repository-setup.md
+  security-and-operations.md
+  troubleshooting.md
+  removal.md
+tests/
+```
+
+## Development and validation
+
+Python 3.12+; standard library only:
 
 ```bash
 python3 -m unittest discover -s tests -v
 python3 -m gateway.cli --help
 ```
 
-## Repository governance
+The gateway repository's own Actions CI tests only this repository's validator and policy. Real task execution occurs only in a target repository that has opted in.
 
-- [Agent instructions](AGENTS.md)
-- [Contributing](CONTRIBUTING.md)
-- [Repository governance](.github/REPOSITORY-GOVERNANCE.md)
-- [Branch naming policy](docs/branch-naming-policy.md)
-- [Commit message policy](docs/commit-message-policy.md)
-- [GitHub agent capabilities](.github/agent-capabilities.md)
+## License
 
-PR-time policy checks do not replace GitHub branch protection. The aggregate `PR gate` must be configured as a required check on `main` before merge enforcement can be claimed.
+MIT.
