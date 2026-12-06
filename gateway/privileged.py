@@ -114,7 +114,11 @@ def metadata_preview(
 ) -> dict[str, Any]:
     if not isinstance(repository, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
         raise TaskError("repository identity must be resolved by the server")
-    if not isinstance(before_topics, list) or any(not isinstance(x, str) for x in before_topics):
+    if before_description is not None and (not isinstance(before_description, str) or len(before_description) > 350):
+        raise TaskError("current repository description is invalid")
+    if not isinstance(before_topics, list) or any(not isinstance(x, str) or not TOPIC_RE.fullmatch(x) for x in before_topics):
+        raise TaskError("current repository topics are invalid")
+    if len(before_topics) > 20 or len(set(before_topics)) != len(before_topics):
         raise TaskError("current repository topics are invalid")
     after_description = request.description if request.description_present else before_description
     after_topics = list(request.topics or ()) if request.topics_present else list(before_topics)
@@ -193,8 +197,24 @@ def release_preview_digest(
         raise TaskError("release ref must equal the current protected default-branch HEAD")
     if registry_state != "not_published":
         raise TaskError("registry must confirm that this package version is not already published")
-    if not isinstance(quality_evidence, dict) or quality_evidence.get("head_sha") != request.ref or quality_evidence.get("conclusion") != "success":
+    if (
+        not isinstance(quality_evidence, dict)
+        or quality_evidence.get("head_sha") != request.ref
+        or quality_evidence.get("conclusion") != "success"
+        or type(quality_evidence.get("run_id")) is not int
+        or quality_evidence.get("run_id", 0) <= 0
+        or type(quality_evidence.get("workflow_id")) is not int
+        or quality_evidence.get("workflow_id", 0) <= 0
+    ):
         raise TaskError("successful quality evidence for the exact release SHA is required")
+    if (
+        not isinstance(facts.package_name, str)
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,199}", facts.package_name)
+        or not isinstance(facts.version, str)
+        or not SEMVER_RE.fullmatch(facts.version)
+        or facts.tag != f"v{facts.version}"
+    ):
+        raise TaskError("derived Python release facts are invalid")
     if not HEX64_RE.fullmatch(facts.changelog_sha256) or not HEX64_RE.fullmatch(facts.lock_sha256):
         raise TaskError("release source digests are invalid")
     preview = {
