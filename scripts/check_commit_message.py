@@ -16,14 +16,14 @@ HEADER = re.compile(
 GENERIC = {"updates", "update", "work", "misc", "fix stuff", "wip", "changes", "various updates"}
 
 
-def validate(message: str) -> list[str]:
+def validate(message: str, *, allow_merge: bool = False) -> list[str]:
     errors: list[str] = []
     normalized = message.replace("\r\n", "\n").strip("\n")
     if not normalized.strip():
         return ["message is empty"]
     lines = normalized.split("\n")
     subject = lines[0]
-    if subject.startswith("Merge "):
+    if subject.startswith("Merge ") and allow_merge:
         return []  # Narrow Git-generated merge-commit exception.
     if len(subject) > 100:
         errors.append("subject exceeds 100 characters")
