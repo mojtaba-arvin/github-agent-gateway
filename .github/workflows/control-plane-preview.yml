@@ -131,5 +131,4 @@ jobs:
           OPERATION: ${{ steps.request.outputs.operation }}
         run: |
           set -euo pipefail
-          jq -n --arg ref "main" --arg issue_number "$ISSUE_NUMBER" --arg event_id "$EVENT_ID" --arg event_type "$EVENT_TYPE" --arg request_id "$REQUEST_ID" --arg digest "$DIGEST" --arg actor_id "$ACTOR_ID" --arg operation "$OPERATION" '{ref:$ref,inputs:{issue_number:$issue_number,event_id:$event_id,event_type:$event_type,request_id:$request_id,digest:$digest,actor_id:$actor_id,operation:$operation}}' \\
-            | gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/control-plane-apply.yml/dispatches" --input -
+          jq -n --arg ref "main" --arg issue_number "$ISSUE_NUMBER" --arg event_id "$EVENT_ID" --arg event_type "$EVENT_TYPE" --arg request_id "$REQUEST_ID" --arg digest "$DIGEST" --arg actor_id "$ACTOR_ID" --arg operation "$OPERATION" '{ref:$ref,inputs:{issue_number:$issue_number,event_id:$event_id,event_type:$event_type,request_id:$request_id,digest:$digest,actor_id:$actor_id,operation:$operation}}' | gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/control-plane-apply.yml/dispatches" --input -
