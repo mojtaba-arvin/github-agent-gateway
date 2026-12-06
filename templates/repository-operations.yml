@@ -88,6 +88,10 @@ jobs:
 
           if body.startswith(DISPATCH_MARKER + "\n"):
               req=parse_workflow_dispatch_request(body,policy)
+              comment_pages=json.loads(subprocess.check_output(["gh","api","--paginate","--slurp","repos/{}/issues/{}/comments?per_page=100".format(repo,os.environ["ISSUE_NUMBER"])],text=True))
+              comments=[comment for page in comment_pages for comment in page]
+              if any("gateway-operation-audit:v1 request_id="+req.request_id in (comment.get("body") or "") for comment in comments):
+                  raise SystemExit("operation request ID was already used")
               workflow_path=req.workflow
               workflow_text=Path(workflow_path).read_text(encoding="utf-8")
               if "workflow_dispatch:" not in workflow_text:
@@ -103,6 +107,10 @@ jobs:
                        "inputs_b64":base64.b64encode(json.dumps(req.inputs,sort_keys=True).encode()).decode()}
           elif body.startswith(DELETE_MARKER + "\n"):
               req=parse_branch_delete_request(body)
+              comment_pages=json.loads(subprocess.check_output(["gh","api","--paginate","--slurp","repos/{}/issues/{}/comments?per_page=100".format(repo,os.environ["ISSUE_NUMBER"])],text=True))
+              comments=[comment for page in comment_pages for comment in page]
+              if any("gateway-operation-audit:v1 request_id="+req.request_id in (comment.get("body") or "") for comment in comments):
+                  raise SystemExit("operation request ID was already used")
               if policy.get("branch_deletion",{}).get("enabled") is not True:
                   raise SystemExit("branch deletion is not enabled by protected repository policy")
               if req.branch == default_branch:
@@ -153,7 +161,7 @@ jobs:
       url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     permissions:
       contents: read
-      issues: read
+      issues: write
       actions: write
     steps:
       - name: Revalidate request and dispatch exact workflow
@@ -217,6 +225,8 @@ jobs:
           Path("dispatch.json").write_text(json.dumps(payload),encoding="utf-8")
           workflow_id=urllib.parse.quote(workflow,safe="")
           subprocess.run(["gh","api","--method","POST",f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/workflows/{workflow_id}/dispatches","--input","dispatch.json"],check=True)
+          audit="gateway-operation-audit:v1 request_id={} operation=workflow.dispatch status=accepted workflow={} ref={}. Dispatch acceptance does not imply completion.".format(req.request_id,workflow,default_branch)
+          subprocess.run(["gh","api","--method","POST","repos/{}/issues/{}/comments".format(os.environ["GITHUB_REPOSITORY"],os.environ["ISSUE_NUMBER"]),"-f","body="+audit],check=True)
           print("Dispatch accepted. Workflow completion is not implied.")
           PY
 
@@ -303,5 +313,7 @@ jobs:
           check=subprocess.run(["gh","api",f"repos/{os.environ['GITHUB_REPOSITORY']}/git/ref/heads/{encoded}"],capture_output=True,text=True)
           if check.returncode == 0:
               raise SystemExit("branch ref still exists after deletion")
+          audit="gateway-operation-audit:v1 request_id={} operation=branch.delete status=verified branch={} expected_sha={}; ref absence confirmed.".format(req.request_id,req.branch,req.expected_sha)
+          subprocess.run(["gh","api","--method","POST","repos/{}/issues/{}/comments".format(os.environ["GITHUB_REPOSITORY"],os.environ["ISSUE_NUMBER"]),"-f","body="+audit],check=True)
           print(f"Deleted exact branch {req.branch} at expected SHA {req.expected_sha}; read-back confirms absence.")
           PY
