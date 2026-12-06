@@ -229,7 +229,7 @@ jobs:
           started=datetime.now(timezone.utc).isoformat()
           matched=None
           for attempt in range(30):
-              listing=json.loads(subprocess.check_output(["gh","api",f"repos/{os.environ[\"GITHUB_REPOSITORY\"]}/actions/runs?event=workflow_dispatch&branch={default_branch}&per_page=100"],text=True))
+              listing=json.loads(subprocess.check_output(["gh","api",f"repos/{repo}/actions/runs?event=workflow_dispatch&branch={default_branch}&per_page=100"],text=True))
               matched=next((run for run in listing.get("workflow_runs",[]) if run.get("path")==workflow and req.request_id in (run.get("display_title") or "") and run.get("created_at","") >= started),None)
               if matched:
                   break
@@ -238,7 +238,6 @@ jobs:
           if not matched:
               raise SystemExit("dispatch was accepted but no exact request-correlated workflow run was read back")
           audit="gateway-operation-audit:v1 request_id={} operation=workflow.dispatch status=run_created run_id={} workflow={} ref={}. Run completion is not implied.".format(req.request_id,matched["id"],workflow,default_branch)
-          subprocess.run(["gh","api","--method","POST","repos/{}/issues/{}/comments".format(os.environ["GITHUB_REPOSITORY"],os.environ["ISSUE_NUMBER"]),"-f","body="+audit],check=True)
           subprocess.run(["gh","api","--method","POST","repos/{}/issues/{}/comments".format(os.environ["GITHUB_REPOSITORY"],os.environ["ISSUE_NUMBER"]),"-f","body="+audit],check=True)
           print("Dispatch accepted. Workflow completion is not implied.")
           PY
