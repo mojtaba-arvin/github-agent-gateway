@@ -90,6 +90,8 @@ class MetadataRequestTests(unittest.TestCase):
         changed = metadata_preview("owner/repo", "different old description", ["old-topic"], request)
         self.assertEqual(first["digest"], same["digest"])
         self.assertNotEqual(first["digest"], changed["digest"])
+        changed_policy = metadata_preview("owner/repo", "old description", ["old-topic"], request, policy_version="another-gateway-sha")
+        self.assertNotEqual(first["digest"], changed_policy["digest"])
 
 
 class ReleaseRequestTests(unittest.TestCase):
