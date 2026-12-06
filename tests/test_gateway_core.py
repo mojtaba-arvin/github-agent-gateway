@@ -27,7 +27,7 @@ def policy(**changes):
     value = {
         "schema_version": 1,
         "gateway_ref": GATEWAY_SHA,
-        "trusted_actor_ids": [6056661],
+        "trusted_actor_ids": [12345678],
         "enabled_task_types": ["test", "build", "inspect"],
     }
     value.update(changes)
@@ -74,27 +74,27 @@ class TaskParsingTests(unittest.TestCase):
 class PolicyTests(unittest.TestCase):
     def test_authorizes_numeric_event_actor_and_enabled_task_type(self):
         task = Task.parse(body())
-        self.assertEqual(validate_policy(policy(), actor_id=6056661, task=task), GATEWAY_SHA)
+        self.assertEqual(validate_policy(policy(), actor_id=12345678, task=task), GATEWAY_SHA)
 
     def test_rejects_untrusted_or_non_numeric_actor_ids(self):
         task = Task.parse(body())
-        for actor_ids, actor in (([123], 6056661), ([True], 1), ([], 6056661), ([6056661, 6056661], 6056661)):
+        for actor_ids, actor in (([123], 12345678), ([True], 1), ([], 12345678), ([12345678, 12345678], 12345678)):
             with self.subTest(actor_ids=actor_ids), self.assertRaises(TaskError):
                 validate_policy(policy(trusted_actor_ids=actor_ids), actor_id=actor, task=task)
 
     def test_rejects_disabled_task_type_and_invalid_gateway_ref(self):
         task = Task.parse(body(task_type="build"))
         with self.assertRaises(TaskError):
-            validate_policy(policy(enabled_task_types=["test"]), actor_id=6056661, task=task)
+            validate_policy(policy(enabled_task_types=["test"]), actor_id=12345678, task=task)
         with self.assertRaises(TaskError):
-            validate_policy(policy(gateway_ref="main"), actor_id=6056661, task=task)
+            validate_policy(policy(gateway_ref="main"), actor_id=12345678, task=task)
 
     def test_rejects_unknown_policy_fields(self):
         task = Task.parse(body())
         value = policy()
         value["allowed_repositories"] = ["owner/repo"]
         with self.assertRaises(TaskError):
-            validate_policy(value, actor_id=6056661, task=task)
+            validate_policy(value, actor_id=12345678, task=task)
 
 class CliTests(unittest.TestCase):
     def test_cli_validates_and_emits_only_safe_outputs(self):
@@ -104,7 +104,7 @@ class CliTests(unittest.TestCase):
             env = dict(os.environ)
             env.update({
                 "GATEWAY_TASK_BODY_JSON": json.dumps(body()),
-                "GATEWAY_ACTOR_ID": "6056661",
+                "GATEWAY_ACTOR_ID": "12345678",
                 "GATEWAY_POLICY_PATH": str(policy_path),
             })
             result = subprocess.run(
