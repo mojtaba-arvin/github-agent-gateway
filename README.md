@@ -26,14 +26,14 @@ GATEWAY_SHA=74fd64c7935105649fbb4bc905e20b0087f9221c
 ACTOR_ID="$(gh api user --jq .id)"
 
 mkdir -p .github/workflows
-curl -fsSL "https://raw.githubusercontent.com/mojtaba-arvin/github-agent-gateway/\${GATEWAY_SHA}/templates/target-agent-task.yml" \\
+curl -fsSL "https://raw.githubusercontent.com/mojtaba-arvin/github-agent-gateway/${GATEWAY_SHA}/templates/target-agent-task.yml" \
   -o .github/workflows/agent-task.yml
 
 cat > .github/agent-policy.json <<EOF
 {
   "schema_version": 1,
-  "gateway_ref": "\${GATEWAY_SHA}",
-  "trusted_actor_ids": [\${ACTOR_ID}],
+  "gateway_ref": "${GATEWAY_SHA}",
+  "trusted_actor_ids": [${ACTOR_ID}],
   "enabled_task_types": ["test"]
 }
 EOF
@@ -63,18 +63,19 @@ After merge, run this from the target repository:
 
 ```bash
 TARGET_REPO="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
-TARGET_SHA="$(gh api "repos/\${TARGET_REPO}/commits/HEAD" --jq .sha)"
+DEFAULT_BRANCH="$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)"
+TARGET_SHA="$(gh api "repos/${TARGET_REPO}/commits/${DEFAULT_BRANCH}" --jq .sha)"
 REQUEST_ID="test-$(date -u +%Y%m%dT%H%M%SZ)"
 cat > /tmp/agent-task-request.txt <<EOF
 agent-task:v1
 {
   "schema_version": 1,
-  "request_id": "\${REQUEST_ID}",
+  "request_id": "${REQUEST_ID}",
   "task_type": "test",
-  "ref": "\${TARGET_SHA}"
+  "ref": "${TARGET_SHA}"
 }
 EOF
-gh issue create --title "Agent task: \${REQUEST_ID}" --body-file /tmp/agent-task-request.txt
+gh issue create --title "Agent task: ${REQUEST_ID}" --body-file /tmp/agent-task-request.txt
 ```
 
 The issue creator must be in `trusted_actor_ids`. The issue body must contain only that envelope—no Markdown fences or extra prose.
