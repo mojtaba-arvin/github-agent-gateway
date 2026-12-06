@@ -88,6 +88,10 @@ def build_preview(request: Request, *, event_id: str, actor_id: int, before_stat
     if request.operation == "repository.update_metadata":
         if set(before_state) != {"description", "topics"} or not isinstance(before_state["topics"], list):
             raise TaskError("metadata before state is invalid")
+        if before_state["description"] is not None and (not isinstance(before_state["description"], str) or len(before_state["description"]) > 350):
+            raise TaskError("metadata before description is invalid")
+        if len(before_state["topics"]) > 20 or any(not isinstance(x, str) or not TOPIC_RE.fullmatch(x) for x in before_state["topics"]):
+            raise TaskError("metadata before topics are invalid")
         after = {
             "description": request.description if request.description_present else before_state["description"],
             "topics": sorted(request.topics or ()) if request.topics_present else sorted(before_state["topics"]),
