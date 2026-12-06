@@ -75,8 +75,11 @@ PY
   [[ "$(gh pr list --repo "$repo" --state open --head "mojtaba-arvin:$branch" --json number --jq length)" == "0" ]] || fail "an open PR still references $branch"
 
   if [[ "$old_pr" == "0" ]]; then
-    [[ "$replacement_pr" == "0" && "$expected_sha" == "$GITHUB_SHA" ]] || fail "invalid accidental-branch guard"
+    [[ "$replacement_pr" == "0" && "$expected_sha" == "5341146785be34cdf140892a7c965c1099321fc3" ]] || fail "invalid accidental-branch guard"
+    accidental_status="$(gh api "repos/$repo/compare/$expected_sha...main" --jq .status)"
+    [[ "$accidental_status" == "ahead" || "$accidental_status" == "identical" ]] || fail "accidental branch base is not reachable from main"
     [[ "$(gh api "repos/$repo/git/ref/heads/$branch" --jq .ref)" == "refs/heads/$branch" ]] || fail "accidental ref identity mismatch"
+    [[ "$(gh pr list --repo "$repo" --state all --head "mojtaba-arvin:$branch" --json number --jq length)" == "0" ]] || fail "accidental branch unexpectedly has a PR"
   else
     old="$(gh api "repos/$repo/pulls/$old_pr")"
     python3 - "$old" "$expected_sha" "$branch" <<'PY'
