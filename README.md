@@ -29,6 +29,7 @@ The target repository owns its policy, workflow, scripts, request Issues/comment
 - It does not provide a global queue, priority scheduler, preemption, distributed locks, automatic recovery, or exactly-once delivery.
 - It does not bypass branch protection, rulesets, required checks, repository permissions, or disabled Actions.
 - It does not accept arbitrary shell commands, URLs, workflow names, API endpoints, or secrets in task requests.
+- It does not provide privileged metadata administration, tag creation, GitHub Releases, or package publication. Those capabilities require separate protected executors and are not implemented by task-v1.
 
 ## Prerequisites
 
