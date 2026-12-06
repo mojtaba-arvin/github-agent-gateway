@@ -5,7 +5,7 @@ The ordinary `agent-task:v1` workflow remains read-only. This optional template 
 - allowlisted `workflow_dispatch` using `Actions: write`;
 - deletion of one exact unprotected branch using `Contents: write`.
 
-The template is `templates/repository-operations.yml`. It must be installed through a reviewed PR as `.github/workflows/repository-operations.yml`. It is not part of the ordinary task runner.
+The template is `templates/repository-operations.yml`. It must be installed through a reviewed PR as `.github/workflows/repository-operations.yml`. It is not part of the ordinary task runner. The target workflow reads the full immutable `gateway_ref` from `.github/agent-policy.json` and checks out that exact Gateway revision for its parser and digest implementation; it never assumes the target repository contains a `gateway` Python package.
 
 ## Required protected policy
 
