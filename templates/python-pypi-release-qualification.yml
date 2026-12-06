@@ -1,0 +1,154 @@
+# Dispatched only by the protected Python/PyPI release preview.
+# Runs the full release-quality matrix on the exact protected default-branch SHA.
+name: Python/PyPI release qualification
+run-name: Release qualification ${{ inputs.gateway_request_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Correlation ID from the protected release request
+        required: true
+        type: string
+      source_sha:
+        description: Exact protected default-branch commit being qualified
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  checks: read
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: release-qualification-${{ github.repository }}-${{ inputs.source_sha }}
+  cancel-in-progress: false
+
+jobs:
+  verify-source:
+    name: Verify release qualification source
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      source_sha: ${{ steps.verify.outputs.source_sha }}
+    steps:
+      - name: Require exact current protected default-branch SHA
+        id: verify
+        env:
+          REQUESTED_SHA: ${{ inputs.source_sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os, re, subprocess
+          requested=os.environ["REQUESTED_SHA"]
+          if not re.fullmatch(r"[0-9a-f]{40}", requested):
+              raise SystemExit("source_sha must be a full lowercase SHA")
+          if requested != os.environ["GITHUB_SHA"]:
+              raise SystemExit("workflow dispatch ref does not equal requested source SHA")
+          current=subprocess.check_output(["gh","api",f"repos/{os.environ['GITHUB_REPOSITORY']}/commits/{os.environ['DEFAULT_BRANCH']}","--jq",".sha"],text=True).strip()
+          if current != requested:
+              raise SystemExit("protected default branch moved; submit a fresh release request")
+          with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as out:
+              out.write(f"source_sha={requested}\n")
+          PY
+
+  unit-and-adversarial:
+    name: Unit, integration, and adversarial tests
+    needs: verify-source
+    uses: ./.github/workflows/tests.yml
+    with:
+      run_adversarial: true
+    secrets: inherit
+    permissions:
+      contents: read
+
+  compatibility:
+    name: Full Python/Django compatibility matrix
+    needs: verify-source
+    uses: ./.github/workflows/compatibility.yml
+    with:
+      scope: full
+    permissions:
+      contents: read
+
+  package:
+    name: Build and verify distributions
+    needs: verify-source
+    uses: ./.github/workflows/package-artifacts.yml
+    permissions:
+      contents: read
+
+  website:
+    name: Website and distribution checks
+    needs: verify-source
+    uses: ./.github/workflows/website-data-preflight.yml
+    permissions:
+      contents: read
+
+  agent-tooling:
+    name: Agent and workflow policy
+    needs: verify-source
+    uses: ./.github/workflows/agent-tooling.yml
+    permissions:
+      contents: read
+
+  openapi:
+    name: Versioned OpenAPI consumer contract
+    needs: verify-source
+    uses: ./.github/workflows/openapi-contract.yml
+    permissions:
+      contents: read
+
+  release-metadata:
+    name: Release metadata and lockfile
+    needs: verify-source
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the exact qualified source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.verify-source.outputs.source_sha }}
+          persist-credentials: false
+      - name: Set up Python and uv
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Install uv
+        run: python -m pip install uv
+      - name: Verify lockfile
+        run: uv lock --check
+
+  gate:
+    name: PR gate
+    if: always()
+    needs:
+      - verify-source
+      - unit-and-adversarial
+      - compatibility
+      - package
+      - website
+      - agent-tooling
+      - openapi
+      - release-metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require exact-source release quality
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, sys
+          needs=json.loads(os.environ["NEEDS_JSON"])
+          failed={name:job["result"] for name,job in needs.items() if job["result"] != "success"}
+          if failed:
+              print(json.dumps(failed,sort_keys=True),file=sys.stderr)
+              raise SystemExit("release qualification failed; no release may proceed")
+          print("Full release qualification passed on the exact protected default-branch SHA.")
+          PY
