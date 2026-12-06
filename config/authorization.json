@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "trusted_actor_ids": [],
+  "allowed_repositories": [],
+  "allowed_operations": ["issues.create", "issues.update", "issues.comment", "issues.add_labels", "pull_requests.create", "repository.dispatch"],
+  "default_deny": true,
+  "actor_identity": "immutable_numeric_github_user_id",
+  "public_comment_is_authorization": false,
+  "note": "Populate trusted actor IDs and repository allowlist only in the private control repository's protected configuration. Do not commit owner IDs or privileged repository lists here."
+}
