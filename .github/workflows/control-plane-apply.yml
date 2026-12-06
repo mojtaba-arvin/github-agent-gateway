@@ -443,8 +443,8 @@ jobs:
           request=parse_request(Path("request.txt").read_text(encoding="utf-8"))
           if request.operation!="repository.update_metadata" or request.repository!=os.environ["GITHUB_REPOSITORY"].lower() or request.request_id!=os.environ["EXPECTED_REQUEST_ID"]:
               raise SystemExit("metadata operation, repository, or request ID mismatch")
-          comments=subprocess.check_output(["gh","api","--paginate","repos/"+os.environ["GITHUB_REPOSITORY"]+"/issues/"+os.environ["ISSUE_NUMBER"]+"/comments?per_page=100","--jq",".[].body"],text=True)
-          if "request_id="+request.request_id in comments:
+          comments=subprocess.check_output(["gh","api","--paginate","repos/"+os.environ["GITHUB_REPOSITORY"]+"/issues/"+os.environ["ISSUE_NUMBER"]+"/comments?per_page=100","--jq",".[] | select(.user.type == \"Bot\") | .body"],text=True)
+          if "gateway-admin-audit:v1 operation=repository.update_metadata request_id="+request.request_id in comments:
               raise SystemExit("metadata request ID has already been completed")
           before=json.loads(Path("before.json").read_text(encoding="utf-8"))
           result=build_preview(request,event_id=os.environ["EVENT_ID"],actor_id=actor,before_state=before)
