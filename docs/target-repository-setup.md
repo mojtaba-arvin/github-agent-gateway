@@ -20,7 +20,7 @@ Review the public gateway commit and pin its full 40-character lowercase SHA. Ne
 Initial task-v1 implementation example:
 
 ```text
-0aca8de37df5268b8f5d88d409bb078153bea031
+b79c8b203e750134ee879bcf0986536ae971cdf1
 ```
 
 When upgrading, review the gateway diff and update the pin through a target-repository PR.
@@ -34,7 +34,7 @@ Example:
 ```json
 {
   "schema_version": 1,
-  "gateway_ref": "0aca8de37df5268b8f5d88d409bb078153bea031",
+  "gateway_ref": "b79c8b203e750134ee879bcf0986536ae971cdf1",
   "trusted_actor_ids": [12345678],
   "enabled_task_types": ["test"]
 }
