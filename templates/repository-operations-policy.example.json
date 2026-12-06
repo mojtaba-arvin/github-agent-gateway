@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "workflows": {
+    ".github/workflows/maintenance.yml": {
+      "ref": "default_branch",
+      "inputs": {
+        "mode": {
+          "required": true,
+          "pattern": "^(check|repair)$",
+          "max_length": 16
+        },
+        "ticket": {
+          "required": false,
+          "pattern": "^[A-Z]+-[0-9]+$",
+          "max_length": 32
+        }
+      }
+    }
+  }
+}
