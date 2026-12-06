@@ -5,7 +5,7 @@ import os
 import urllib.error
 import urllib.request
 from typing import Any
-from .core import Command, CommandError, validate_payload
+from .core import Command, CommandError, authorize, validate_payload
 
 API = "https://api.github.com"
 
@@ -30,8 +30,12 @@ def _request(token: str, method: str, path: str, payload: dict[str, Any] | None 
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
         raise CommandError(f"GitHub API request failed: {type(exc).__name__}") from exc
 
-def execute(command: Command, token: str | None = None) -> dict[str, Any]:
+def execute(command: Command, token: str | None = None, *, authenticated_actor_id: int,
+            actor_ids: list[int], repositories: list[str], operations: list[str]) -> dict[str, Any]:
     validate_payload(command)
+    if command.actor_id != authenticated_actor_id:
+        raise CommandError("command actor_id does not match authenticated workflow actor")
+    authorize(command, actor_ids=actor_ids, repositories=repositories, operations=operations)
     credential = token or os.environ.get("GATEWAY_TOKEN", "")
     if not credential:
         raise CommandError("GATEWAY_TOKEN is required")
