@@ -1,40 +1,40 @@
 # GitHub Agent Gateway architecture
 
-## Repository boundaries
+## Design decision: no central control repository
 
-This repository is the public, versioned implementation package. It is not the privileged inbox. The private mojtaba-arvin/commands repository is the control repository and owns command Issues, trusted actor/repository policy, the GitHub App private-key secret, and ingress/scheduler workflows. The private caller invokes this repository's reusable workflows at an immutable reviewed commit SHA.
+The gateway does not use `mojtaba-arvin/commands` or any other private control repository. It does not depend on private-repository Actions, central secrets, a central Inbox, a global Scheduler, a token broker, or an always-on service.
+
+Every target repository is an independent security and execution boundary. Its own protected default branch contains:
+- `.github/agent-policy.json`: trusted numeric actor IDs, enabled task types, and the pinned gateway SHA.
+- `.github/workflows/agent-task.yml`: the copied workflow template.
+- `.github/agent-tasks/{test,build,inspect}.sh`: fixed, repository-owned task scripts.
 
 ## Request lifecycle
 
-1. An authorized assistant submits a strict JSON command as an Issue in the private inbox. Public Issues/comments are never privileged ingress.
-2. A private ingress workflow reads GitHub's immutable numeric actor ID and parses the JSON envelope. The body is untrusted data.
-3. The private scheduler serializes claims using one Actions concurrency group and selects the highest effective priority from queued records. P0-P3 with aging prevents indefinite starvation.
-4. The private workflow mints a short-lived GitHub App installation token scoped to the exact target repository and minimum permissions, then calls this repository's reusable workflow at a pinned SHA.
-5. The reusable workflow validates the command actor against the authenticated caller actor and checks trusted numeric-ID and repository/operation allowlists.
-6. The executor performs only hard-coded GitHub REST operations. Operations needing Git/shell/build/test use repository.dispatch with a bounded task envelope. The target workflow runs with its own minimal GITHUB_TOKEN; it never receives the central App token.
-7. The private control repository records state, request fingerprint, idempotency marker, timestamps, run URL, result, and redacted errors in the Issue thread/labels.
-8. Reconciliation scans stale claimed/running requests and safely requeues only when the operation's idempotency/read-back guard permits it.
+1. **API-first operations:** ChatGPT uses the connected GitHub integration directly for supported operations such as reading/writing Issues, comments, files, branches, commits, and PRs. These operations do not require Actions.
+2. **Execution request:** for work requiring Git, shell, build, or tests, ChatGPT creates an Issue or adds a comment in the target repository. The body begins with the exact `agent-task:v1` marker and contains the strict task-v1 JSON object.
+3. **Authenticated event:** the target workflow is triggered only by `issues.opened` or `issue_comment.created`. Pull-request comments are excluded. The workflow reads the event's authenticated immutable numeric `github.actor_id`; an actor ID supplied in the body is never accepted.
+4. **Protected policy:** the workflow checks out `.github/agent-policy.json` from the target repository's default branch. The policy must authorize the event actor and task type, and pin the gateway to a full 40-character commit SHA.
+5. **Validation:** the workflow checks out the public gateway at that exact SHA and validates the task envelope. The only task types are `test`, `build`, and `inspect`; the target ref must be a full lowercase commit SHA.
+6. **Execution:** a separate job checks out that SHA from the same target repository and invokes the fixed script `.github/agent-tasks/{task_type}.sh`. Task text cannot provide a shell command, script path, URL, workflow name, or arbitrary API operation.
 
-## Delivery semantics
+## Security boundaries
 
-GitHub Issue labels/comments do not provide compare-and-swap or multi-resource transactions. The implementation therefore promises at-least-once delivery with idempotent handlers and read-after-write verification, not exactly-once execution. A serialized scheduler reduces claim races, but it does not turn GitHub Issues into a transactional database. Every executor must check a stable idempotency marker before mutation and verify the resulting resource after an ambiguous timeout.
+- An Issue or comment is untrusted input. Authorization comes only from the event's authenticated numeric actor ID compared with the policy file on the protected default branch.
+- The workflow itself must exist on the default branch. It ignores PRs and requires the event ref to be that default branch.
+- The gateway and target checkouts use immutable commit SHAs and disable persisted checkout credentials.
+- The task job has only `contents: read`. No App private key, installation token, PAT, environment secret, or central credential is passed to the task script.
+- A task script runs repository code and therefore must be treated as code execution. Keep the workflow and policy protected; do not expose secrets to this job. A trusted actor can ask it to run code at any commit in that same repository.
+- Do not use `pull_request_target` or execute untrusted PR code with secrets.
 
-## Execution classes
+## State, audit, retries, and limits
 
-- Connector-direct: use the assistant's GitHub connector for supported API operations; consumes no Actions runner.
-- Gateway API: reusable workflow performs one allowlisted REST mutation using a short-lived App token.
-- Target execution: repository-local workflow for operations that truly need checkout, shell, build, or tests. Central credentials are never forwarded.
+The Issue/comment is the human-readable request record; the target repository's Actions run and logs are the execution record. A workflow run can be inspected or rerun using GitHub's native UI/API.
 
-## Concurrency and priority
+This is deliberately not a distributed queue. There is no global priority scheduler, lease manager, cross-repository concurrency coordinator, preemption, or automatic stale-run reconciler. Each event starts its own run. Duplicate delivery is not promised to be exactly-once; task scripts should be safe to rerun and should use idempotent operations where possible.
 
-GitHub Actions concurrency has no priority or preemption. The scheduler uses concurrency group agent-gateway-scheduler with queue max and a single active scheduler; it selects priority from the durable queue. P0 > P1 > P2 > P3; every 60 minutes queued work ages up one tier. This prioritizes the next selected command, not a running job, and does not reserve account-wide runner capacity. Heavy target jobs have a separate bounded concurrency group. Do not cancel required CI to make room.
+If Actions are disabled in a target repository, only connector-direct GitHub API operations are available. The gateway does not attempt to enable Actions or route execution through a private repository.
 
-## Trust boundaries
+## GitHub identity and credentials
 
-- Only the private control repository can invoke privileged reusable workflows with the App token.
-- Actor identity is numeric github.actor_id, checked against a centrally configured allowlist.
-- Repository and operation allowlists are default-deny.
-- No arbitrary shell, arbitrary URL, arbitrary GraphQL, or user-selected workflow filename is accepted.
-- Do not use pull_request_target to execute untrusted code with secrets.
-- The target workflow receives only a validated task envelope and its own read-only token.
-- Logs and audit comments are redacted; never print credentials or authorization headers.
+ChatGPT's existing GitHub integration performs direct API operations under its connected identity. Target Actions workflows use the target repository's built-in, read-only `GITHUB_TOKEN` permission set. No custom GitHub App private key or centrally minted token is required by this design.
