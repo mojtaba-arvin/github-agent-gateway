@@ -41,7 +41,7 @@ class ControlPlaneWorkflowTests(unittest.TestCase):
         self.assertIn("repositories: commands",workflow)
         self.assertIn("repositories: github-project-template",workflow)
         self.assertIn("25ec1d693b8c925dcb2f510def1c7b6362da51be",workflow)
-        self.assertIn("private: false",workflow)
+        self.assertIn('"private": false',workflow)
         self.assertIn("MIT License",workflow)
         self.assertIn("is_template=true",workflow)
 
