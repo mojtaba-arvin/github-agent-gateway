@@ -15,7 +15,7 @@ Projects v2 GraphQL accepts either a classic PAT with `project` scope or a GitHu
 - Private key: `GATEWAY_APP_PRIVATE_KEY` in that same Environment.
 - Token: minted at runtime by the pinned `actions/create-github-app-token` action; it expires after one hour.
 - Token repository scope: only `mojtaba-arvin/github-repository-bootstrap`.
-- Token permissions: inherit the App's already-granted installation permissions because Projects v2 authorization is separate from repository Issues permissions. The token is still restricted to the single Bootstrap repository. This avoids accidentally stripping the App's Projects authorization while narrowing repository reach.
+- Token permissions: inherit the App's already-granted installation permissions because Projects v2 authorization is separate from repository Issues permissions. The token must not set an explicit `permissions` subset: doing so can strip the App's Projects authorization. It is still restricted to the single Bootstrap repository, so repository reach remains narrow while the App's granted permissions are preserved.
 - The Project itself is user-owned and is deliberately not linked to the repository; therefore the executor does not request Contents permission.
 - No PAT, `GATEWAY_PROJECTS_TOKEN`, or long-lived Projects credential is required in the target repository.
 
