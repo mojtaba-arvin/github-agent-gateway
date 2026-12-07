@@ -41,6 +41,7 @@ jobs:
           private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
           owner: mojtaba-arvin
           repositories: github-repository-bootstrap
+          permission-issues: read
 
       - name: Validate remote request and source actor
         env:
@@ -71,50 +72,14 @@ jobs:
               json.dump(payload,f,ensure_ascii=False)
           PY
 
-      - name: Inspect installed App permission grant without exposing credentials
-        env:
-          APP_ID: ${{ vars.GATEWAY_APP_ID }}
-          APP_PRIVATE_KEY: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
-        run: |
-          set -euo pipefail
-          python - <<'PY'
-          import base64, json, os, subprocess, tempfile, time, urllib.request
-          def b64(data):
-              return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
-          now=int(time.time())
-          signing_input=b64(json.dumps({"alg":"RS256","typ":"JWT"},separators=(",",":")).encode())+"."+b64(
-              json.dumps({"iat":now-60,"exp":now+540,"iss":os.environ["APP_ID"]},separators=(",",":")).encode())
-          with tempfile.NamedTemporaryFile("w",encoding="utf-8") as key:
-              key.write(os.environ["APP_PRIVATE_KEY"])
-              key.flush()
-              signature=subprocess.run(
-                  ["openssl","dgst","-sha256","-sign",key.name,"-binary"],
-                  input=signing_input.encode(),capture_output=True,check=True).stdout
-          jwt=signing_input+"."+b64(signature)
-          request=urllib.request.Request(
-              "https://api.github.com/repos/mojtaba-arvin/github-repository-bootstrap/installation",
-              headers={"Accept":"application/vnd.github+json","Authorization":"Bearer "+jwt,
-                       "X-GitHub-Api-Version":"2022-11-28"})
-          with urllib.request.urlopen(request,timeout=20) as response:
-              data=json.loads(response.read().decode("utf-8"))
-          safe={
-              "app_id":data.get("app_id"),
-              "target_type":data.get("target_type"),
-              "repository_selection":data.get("repository_selection"),
-              "permissions":data.get("permissions") or {},
-          }
-          print(json.dumps(safe,sort_keys=True))
-          with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as out:
-              out.write("# Installed GitHub App permission grant\n\n")
-              out.write("```json\n"+json.dumps(safe,indent=2,sort_keys=True)+"\n```\n")
-          PY
-
       - name: Exercise GitHub App Projects v2 GraphQL mutations and read-back
         id: provision
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PROJECTS_TOKEN: ${{ secrets.GATEWAY_PROJECTS_TOKEN }}
         run: |
           set -euo pipefail
+          test -n "$PROJECTS_TOKEN" || { echo "BLOCKED_PROJECTS_TOKEN_MISSING: configure the project-only PAT in the Gateway github-admin Environment." >&2; exit 1; }
           python -m gateway.projects_v2_executor --request-file projects-v2-request.json | tee projects-v2-result.json
           python - <<'PY'
           import json, os
