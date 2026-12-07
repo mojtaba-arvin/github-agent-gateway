@@ -57,3 +57,8 @@ The Gateway has a separate seed-repository executor. It does not yet have a gene
 
 
 See [control-plane-architecture.md](control-plane-architecture.md) and [control-plane-provisioning.md](control-plane-provisioning.md) for the owner-App workflow and its activation requirements.
+
+
+## Projects v2 management
+
+A separate opt-in workflow, documented in [Projects v2 operations](projects-v2.md), provisions a user-owned Projects v2 board from a bounded list of open Issues in the invoking repository. It uses a strict typed request, read-only digest-bound preview, bot-triggered handoff, protected owner approval, and a dedicated Projects credential available only to the apply job. The executor runs fixed GraphQL operations only, links the project to the repository, adds missing Issue items, creates Priority/Workstream fields, and verifies read-back. It does not expose a generic GraphQL proxy and does not change task-v1's read-only contract.
