@@ -54,7 +54,7 @@ Every operation has a strict required/optional parameter set in `gateway/api_con
 | GH-005 | `rest.refs.delete` |
 | GH-006 | `rest.labels.*` |
 | GH-007 | `rest.tags.*` |
-| GH-008 | `rest.releases.*` |
+| GH-008 | `rest.releases.*` | Artifact-backed upload uses `rest.releases.asset_upload_from_artifact`; the small inline `asset_upload` path remains limited to 24 KB.
 | GH-009 | `rest.check_runs.list` |
 | GH-010 | `rest.deployments.list`, `rest.deployment_statuses.list` |
 | GH-012 | `rest.repository.metadata.get`, `rest.repository.metadata.update` |
@@ -65,6 +65,12 @@ Every operation has a strict required/optional parameter set in `gateway/api_con
 | GH-018 | `graphql.projects.*` for organization-owned Projects v2 |
 
 The registry is deliberately narrower than GitHub's full REST/GraphQL APIs. It does not accept arbitrary paths, methods, hosts, redirects, authorization headers, or GraphQL documents.
+
+## Large Release Asset uploads
+
+For assets larger than the 24 KB Issue transport limit, use `rest.releases.asset_upload_from_artifact`. The request carries only a successful target workflow run ID, artifact name, relative file path, release ID, content type, asset name, and expected SHA-256. It never carries the binary, an external URL, or credentials.
+
+The Gateway verifies that the run belongs to the exact requested repository and completed successfully; the artifact name resolves uniquely, is unexpired, and is no larger than 100 MB compressed. The runner downloads it with the same single-repository App token (`Actions: read`, `Contents: write`), rejects unsafe paths/symlinks and files larger than 100 MB, checks SHA-256, uploads to the fixed GitHub Release endpoint, and reads back the Release asset metadata. A remote digest is compared when GitHub returns one; otherwise the result explicitly reports that only size/name read-back was available. Temporary extraction files are removed automatically.
 
 ## Safety limits and known constraints
 

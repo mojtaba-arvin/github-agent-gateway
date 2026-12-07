@@ -7,10 +7,14 @@ from __future__ import annotations
 
 import base64
 import fnmatch
+import hashlib
 import json
 import os
 import re
+import subprocess
+import tempfile
 import time
+from pathlib import Path, PurePosixPath
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -94,7 +98,7 @@ class GitHubClient:
         for _ in range(MAX_PAGES):
             page, headers = self.request("GET", next_path)
             if isinstance(page, dict):
-                collection = next((page[k] for k in ("jobs","workflow_runs","check_runs","environments","secrets","variables","milestones","releases","deployments","labels","tags","annotations","assets","rulesets","comments") if isinstance(page.get(k),list)), None)
+                collection = next((page[k] for k in ("jobs","workflow_runs","check_runs","environments","secrets","variables","milestones","releases","deployments","labels","tags","annotations","assets","artifacts","rulesets","comments") if isinstance(page.get(k),list)), None)
                 if collection is None:
                     raise TaskError("expected a paginated GitHub API collection")
                 page = collection
@@ -153,6 +157,65 @@ def _graphql(client: GitHubClient, query: str, variables: dict[str, Any]) -> dic
     if not isinstance(data, dict):
         raise TaskError("GraphQL response omitted data")
     return {"data": data, "errors": errors}
+
+def _artifact_payload(client: GitHubClient, request: GatewayRequest, token: str) -> tuple[bytes, dict[str, Any]]:
+    p=request.params
+    repo=_repo_path(request)
+    run_id=p["artifact_run_id"]
+    run=client.get(f"{repo}/actions/runs/{run_id}")
+    run_repo=(run.get("repository") or {}).get("full_name") if isinstance(run,dict) else None
+    if str(run_repo or "").lower()!=request.repository.lower():
+        raise TaskError("artifact workflow run does not belong to the exact target repository")
+    if run.get("status")!="completed" or run.get("conclusion")!="success":
+        raise TaskError("artifact workflow run must be completed successfully")
+    artifacts=client.paginate(f"{repo}/actions/runs/{run_id}/artifacts")
+    matches=[item for item in artifacts if item.get("name")==p["artifact_name"]]
+    if len(matches)!=1:
+        raise TaskError("the requested artifact name must resolve to exactly one artifact")
+    artifact=matches[0]
+    if artifact.get("expired") is not False:
+        raise TaskError("the requested artifact is expired or its expiry state is unknown")
+    if type(artifact.get("size_in_bytes")) is not int or artifact["size_in_bytes"]<=0 or artifact["size_in_bytes"]>100_000_000:
+        raise TaskError("artifact archive exceeds the 100 MB compressed-size limit")
+    with tempfile.TemporaryDirectory(prefix="gateway-release-artifact-") as temp:
+        root=Path(temp).resolve()
+        env=os.environ.copy()
+        env["GH_TOKEN"]=token
+        env["GH_PROMPT_DISABLED"]="1"
+        command=["gh","run","download",str(run_id),"--repo",request.repository,
+                 "--name",p["artifact_name"],"--dir",str(root)]
+        try:
+            subprocess.run(command,check=True,env=env,stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL,timeout=180)
+        except (OSError,subprocess.SubprocessError) as exc:
+            raise TaskError("the exact target workflow artifact could not be downloaded") from exc
+        relative=PurePosixPath(p["artifact_path"])
+        if relative.is_absolute() or any(part in {"", ".", ".."} for part in relative.parts):
+            raise TaskError("artifact_path is not a safe relative path")
+        candidate=root.joinpath(*relative.parts)
+        current=root
+        for part in relative.parts:
+            current=current/part
+            if current.is_symlink():
+                raise TaskError("artifact paths containing symlinks are not accepted")
+        resolved=candidate.resolve()
+        try:
+            resolved.relative_to(root)
+        except ValueError as exc:
+            raise TaskError("artifact path escapes the extraction directory") from exc
+        if not resolved.is_file():
+            raise TaskError("requested file is missing from the downloaded artifact")
+        size=resolved.stat().st_size
+        if size<=0 or size>100_000_000:
+            raise TaskError("release asset exceeds the 100 MB uncompressed-size limit")
+        raw=resolved.read_bytes()
+        digest=hashlib.sha256(raw).hexdigest()
+        if digest!=p["sha256"]:
+            raise TaskError("release asset SHA-256 does not match the requested digest")
+        return raw, {"artifact_id":artifact.get("id"),"artifact_name":artifact.get("name"),
+                     "workflow_run_id":run_id,"source_sha":run.get("head_sha"),
+                     "size":size,"sha256":digest}
+
 
 def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
     client = GitHubClient(token)
@@ -329,6 +392,29 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
             return _result(op,"ok",result)
         release_id=p["release_id"]
         path=repo+"/releases/"+str(release_id)
+        if op.endswith(".asset_upload_from_artifact"):
+            raw, source = _artifact_payload(client, request, token)
+            release=client.get(path)
+            if not isinstance(release,dict) or release.get("id")!=release_id:
+                raise TaskError("release does not belong to the requested target repository")
+            name=_segment(p["name"],"asset name")
+            if any(item.get("name")==p["name"] for item in (release.get("assets") or [])):
+                raise TaskError("a release asset with this name already exists")
+            query=urllib.parse.urlencode({"name":p["name"]})
+            uploaded,_=client.request("POST",f"/repos/{request.repository}/releases/{release_id}/assets?{query}",
+                host=UPLOAD_API,content_type=p["content_type"],raw=raw)
+            readback=client.get(path)
+            assets=readback.get("assets") or []
+            verified=next((item for item in assets if item.get("name")==p["name"]),None)
+            if not verified or verified.get("size")!=len(raw):
+                raise TaskError("uploaded release asset failed read-after-write verification")
+            remote_digest=verified.get("digest")
+            if remote_digest and remote_digest not in {"sha256:"+source["sha256"],source["sha256"]}:
+                raise TaskError("uploaded release asset digest does not match the source artifact")
+            return _result(op,"ok",{"release_id":release_id,"asset_id":verified.get("id"),
+                "asset_name":verified.get("name"),"size":verified.get("size"),
+                "sha256":source["sha256"],"remote_digest_verified":bool(remote_digest),
+                "source":source})
         if op.endswith(".asset_upload"):
             raw=base64.b64decode(p["content_base64"],validate=True)
             if len(raw)>24_000: raise TaskError("release asset exceeds 24 KB")

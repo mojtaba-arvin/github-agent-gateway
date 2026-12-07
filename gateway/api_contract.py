@@ -62,6 +62,7 @@ OPERATIONS: dict[str, Operation] = {
     "rest.releases.publish": Operation("GH-008", {"contents":"write"}, frozenset({"release_id"}), high_risk=True),
     "rest.releases.delete": Operation("GH-008", {"contents":"write"}, frozenset({"release_id"}), high_risk=True),
     "rest.releases.asset_upload": Operation("GH-008", {"contents":"write"}, frozenset({"release_id","name","content_type","content_base64"}), high_risk=True),
+    "rest.releases.asset_upload_from_artifact": Operation("GH-008", {"actions":"read","contents":"write"}, frozenset({"release_id","name","content_type","artifact_run_id","artifact_name","artifact_path","sha256"}), high_risk=True),
     "rest.check_runs.list": Operation("GH-009", {"checks":"read"}, frozenset({"sha"})),
     "rest.deployments.list": Operation("GH-010", {"deployments":"read"}, frozenset(), frozenset({"ref","environment","task"})),
     "rest.deployment_statuses.list": Operation("GH-010", {"deployments":"read"}, frozenset({"deployment_id"})),
@@ -215,7 +216,15 @@ def parse_request(body: str) -> GatewayRequest:
             raise TaskError("organization must match the target repository owner")
     if "content_base64" in params and (not isinstance(params["content_base64"],str) or len(params["content_base64"]) > 32_000):
         raise TaskError("asset content must be base64 and no larger than 24 KB")
-    for key in ("run_id","release_id","deployment_id","milestone_number","pull_number","line","start_line","ruleset_id","project_number","first"):
+    if operation == "rest.releases.asset_upload_from_artifact":
+        if not isinstance(params["artifact_name"],str) or not params["artifact_name"] or len(params["artifact_name"]) > 128:
+            raise TaskError("invalid artifact_name")
+        artifact_path=params["artifact_path"]
+        if (not isinstance(artifact_path,str) or not artifact_path or len(artifact_path)>512 or artifact_path.startswith("/") or "\\\\" in artifact_path or any(part in {"", ".", ".."} for part in artifact_path.split("/"))):
+            raise TaskError("artifact_path must be a safe relative POSIX path")
+        if not isinstance(params["sha256"],str) or not re.fullmatch(r"[0-9a-f]{64}",params["sha256"]):
+            raise TaskError("sha256 must be a full lowercase SHA-256 digest")
+    for key in ("run_id","artifact_run_id","release_id","deployment_id","milestone_number","pull_number","line","start_line","ruleset_id","project_number","first"):
         if key in params and (type(params[key]) is not int or params[key] <= 0):
             raise TaskError(f"{key} must be a positive integer")
     if "ref" in params and operation == "rest.refs.delete" and (not isinstance(params["ref"],str) or not params["ref"].startswith("heads/") or any(x in params["ref"] for x in ("..","//","~","^",":"))):
