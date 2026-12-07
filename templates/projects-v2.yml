@@ -302,19 +302,17 @@ jobs:
               return result.get("data") or {}
 
           owner=os.environ["PROJECT_OWNER"]
-          repo_owner,repo_name=os.environ["REPOSITORY"].split("/",1)
           title=os.environ["PROJECT_TITLE"]
           request_id=os.environ["REQUEST_ID"]
           preview_digest=os.environ["PREVIEW_DIGEST"]
           description=base64.b64decode(os.environ["PROJECT_DESCRIPTION_B64"]).decode("utf-8")
           issue_nodes=json.loads(base64.b64decode(os.environ["ISSUE_NODES_B64"]))
           ids=graphql(
-              "query($owner:String!,$name:String!){user(login:$owner){id projectsV2(first:100){nodes{id number title url shortDescription}}} repository(owner:$owner,name:$name){id}}",
-              owner=owner,name=repo_name)
-          if not ids.get("user") or not ids.get("repository"):
-              raise SystemExit("Projects owner or target repository is not visible to the Projects token")
+              "query($owner:String!){user(login:$owner){id projectsV2(first:100){nodes{id number title url shortDescription}}}}",
+              owner=owner)
+          if not ids.get("user"):
+              raise SystemExit("Projects owner is not visible to the Projects token")
           user_id=ids["user"]["id"]
-          repository_id=ids["repository"]["id"]
           marker="gateway-request-id:"+request_id+";digest:"+preview_digest
           projects=ids["user"]["projectsV2"]["nodes"]
           pending_prefix=title+" [provisioning "+request_id+" "
@@ -327,8 +325,8 @@ jobs:
               if collision:
                   raise SystemExit("A Project with this title or request ID already exists with different provenance; refusing to adopt it")
               created=graphql(
-                  "mutation($ownerId:ID!,$repositoryId:ID!,$title:String!){createProjectV2(input:{ownerId:$ownerId,repositoryId:$repositoryId,title:$title}){projectV2{id number title url}}}",
-                  ownerId=user_id,repositoryId=repository_id,title=pending_title)
+                  "mutation($ownerId:ID!,$title:String!){createProjectV2(input:{ownerId:$ownerId,title:$title}){projectV2{id number title url}}}",
+                  ownerId=user_id,title=pending_title)
               project=created["createProjectV2"]["projectV2"]
           project_id=project["id"]
           # This second mutation atomically sets the final title, requested description,
@@ -365,15 +363,12 @@ jobs:
                   graphql(query,project=project_id)
 
           verified=graphql(
-              "query($project:ID!){node(id:$project){... on ProjectV2{id number title url shortDescription repositories(first:10){nodes{nameWithOwner}} items(first:100){nodes{content{... on Issue{id number}}}} fields(first:100){nodes{... on ProjectV2SingleSelectField{name options{name}}}}}}}",
+              "query($project:ID!){node(id:$project){... on ProjectV2{id number title url shortDescription items(first:100){nodes{content{... on Issue{id number}}}} fields(first:100){nodes{... on ProjectV2SingleSelectField{name options{name}}}}}}}",
               project=project_id)["node"]
           verified_numbers={node.get("content",{}).get("number") for node in verified["items"]["nodes"] if node.get("content")}
           missing=sorted(set(item["number"] for item in issue_nodes)-verified_numbers)
           if missing:
               raise SystemExit("Project created but item read-back is incomplete; safe to rerun after fixing: "+str(missing))
-          linked_repositories={item["nameWithOwner"].lower() for item in verified["repositories"]["nodes"]}
-          if os.environ["REPOSITORY"].lower() not in linked_repositories:
-              raise SystemExit("Project repository-link read-back failed")
           fields={field["name"]:{option["name"] for option in field.get("options",[])} for field in verified["fields"]["nodes"]}
           for name,options in field_specs.items():
               if name not in fields or not {option[0] for option in options}.issubset(fields[name]):
