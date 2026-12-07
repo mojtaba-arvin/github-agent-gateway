@@ -95,6 +95,29 @@ OPERATIONS: dict[str, Operation] = {
     "graphql.projects.remove_item": Operation("GH-018", {"organization_projects":"write"}, frozenset({"organization","project_id","item_id"}), graphql=True, high_risk=True),
 }
 
+# Capability-to-operation coverage is explicit so a new API family cannot silently
+# disappear from the implementation registry.
+CAPABILITY_TRANSPORTS = {
+    "GH-001": ("workflow.dispatch",),
+    "GH-002": ("workflow.run.get", "workflow.run.cancel"),
+    "GH-003": tuple(name for name in OPERATIONS if name.startswith("rest.")),
+    "GH-004": tuple(name for name in OPERATIONS if name.startswith("graphql.")),
+    "GH-005": ("rest.refs.delete",),
+    "GH-006": ("rest.labels.list", "rest.labels.create", "rest.labels.update", "rest.labels.delete"),
+    "GH-007": ("rest.tags.list", "rest.tags.create", "rest.tags.delete"),
+    "GH-008": tuple(name for name in OPERATIONS if name.startswith("rest.releases.")),
+    "GH-009": ("rest.check_runs.list",),
+    "GH-010": ("rest.deployments.list", "rest.deployment_statuses.list"),
+    "GH-011": ("rest.environments.list",),
+    "GH-012": ("rest.repository.metadata.get", "rest.repository.metadata.update"),
+    "GH-013": ("rest.rulesets.list", "rest.rulesets.get", "rest.branch_protection.get"),
+    "GH-014": ("rest.rulesets.create", "rest.rulesets.update"),
+    "GH-015": tuple(name for name in OPERATIONS if name.startswith("rest.actions.secrets.") or name.startswith("rest.actions.variables.")),
+    "GH-016": ("rest.pull_request.review_comment.create",),
+    "GH-017": tuple(name for name in OPERATIONS if name.startswith("rest.milestones.")),
+    "GH-018": tuple(name for name in OPERATIONS if name.startswith("graphql.projects.")),
+}
+
 @dataclass(frozen=True)
 class GatewayRequest:
     request_id: str
