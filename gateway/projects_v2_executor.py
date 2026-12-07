@@ -165,7 +165,7 @@ def run(payload: dict, token: str, project_token: str) -> dict:
 
     verified = graphql(
         project_token,
-        "query($id:ID!){node(id:$id){... on ProjectV2{id number title url shortDescription items(first:100){nodes{content{... on Issue{number}}}} fields(first:100){nodes{... on ProjectV2Field{name} ... on ProjectV2IterationField{name} ... on ProjectV2SingleSelectField{name options{name}}}}}}}",
+        "query($id:ID!){node(id:$id){... on ProjectV2{id number title url shortDescription items(first:100){nodes{content{... on Issue{number}}}} fields(first:100){nodes{... on ProjectV2Field{name} ... on ProjectV2IterationField{name} ... on ProjectV2MultiSelectField{name} ... on ProjectV2SingleSelectField{name options{name}}}}}}}",
         id=project_id,
     )["node"]
     linked = {item.get("content", {}).get("number") for item in verified["items"]["nodes"] if item.get("content")}
