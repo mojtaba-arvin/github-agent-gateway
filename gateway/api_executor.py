@@ -85,6 +85,11 @@ class GitHubClient:
         next_path = path + separator + "per_page=100"
         for _ in range(MAX_PAGES):
             page, headers = self.request("GET", next_path)
+            if isinstance(page, dict):
+                collection = next((page[k] for k in ("jobs","check_runs","environments","secrets","variables","milestones","releases","deployments","labels","tags","annotations","assets","rulesets","comments") if isinstance(page.get(k),list)), None)
+                if collection is None:
+                    raise TaskError("expected a paginated GitHub API collection")
+                page = collection
             if not isinstance(page, list):
                 raise TaskError("expected a GitHub API collection")
             results.extend(x for x in page if isinstance(x, dict))
@@ -320,8 +325,7 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
 
     if op == "rest.check_runs.list":
         sha=p["sha"]
-        result=client.get(repo+f"/commits/{sha}/check-runs?per_page=100")
-        checks=result.get("check_runs",[])
+        checks=client.paginate(repo+f"/commits/{sha}/check-runs")
         normalized=[]
         for check in checks:
             annotations=client.paginate(repo+f"/check-runs/{check['id']}/annotations")
@@ -338,8 +342,7 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
     if op == "rest.deployment_statuses.list":
         return _result(op,"ok",client.paginate(repo+f"/deployments/{p['deployment_id']}/statuses"))
     if op == "rest.environments.list":
-        result=client.get(repo+"/environments")
-        return _result(op,"ok",result.get("environments",[]),total_count=result.get("total_count"))
+        return _result(op,"ok",client.paginate(repo+"/environments"))
 
     if op == "rest.repository.metadata.get":
         return _result(op,"ok",client.get(repo))
@@ -374,8 +377,7 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
 
     if op.startswith("rest.actions.secrets."):
         if op.endswith(".list"):
-            data=client.get(repo+"/actions/secrets")
-            return _result(op,"ok",data.get("secrets",[]),total_count=data.get("total_count"))
+            return _result(op,"ok",client.paginate(repo+"/actions/secrets"))
         name=_segment(p["name"],"secret name")
         if op.endswith(".get"):
             return _result(op,"ok",client.get(repo+"/actions/secrets/"+name),plaintext_returned=False)
@@ -386,8 +388,7 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
 
     if op.startswith("rest.actions.variables."):
         if op.endswith(".list"):
-            data=client.get(repo+"/actions/variables")
-            return _result(op,"ok",data.get("variables",[]),total_count=data.get("total_count"))
+            return _result(op,"ok",client.paginate(repo+"/actions/variables"))
         name=_segment(p["name"],"variable name")
         path=repo+"/actions/variables/"+name
         if op.endswith(".get"):
