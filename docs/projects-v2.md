@@ -8,33 +8,63 @@ The executor accepts a fixed, typed request. It does not accept GraphQL document
 
 ## Authentication architecture
 
-Projects v2 GraphQL accepts either a classic PAT with `project` scope or a GitHub App installation access token. This implementation reuses the existing Gateway GitHub App:
+This target is a **personal-account-owned Project v2**, not an organization-owned Project. GitHub's permission model distinguishes those resources:
 
-- App ID: `6081322`
-- App ID variable: `GATEWAY_APP_ID` in the Gateway repository's protected `github-admin` Environment.
-- Private key: `GATEWAY_APP_PRIVATE_KEY` in that same Environment.
-- Token: minted at runtime by the pinned `actions/create-github-app-token` action; it expires after one hour.
-- Token repository scope: only `mojtaba-arvin/github-repository-bootstrap`.
-- Token permissions: inherit the App's already-granted installation permissions because Projects v2 authorization is separate from repository Issues permissions. The token must not set an explicit `permissions` subset: doing so can strip the App's Projects authorization. It is still restricted to the single Bootstrap repository, so repository reach remains narrow while the App's granted permissions are preserved.
-- The Project itself is user-owned and is deliberately not linked to the repository; therefore the executor does not request Contents permission.
-- No PAT, `GATEWAY_PROJECTS_TOKEN`, or long-lived Projects credential is required in the target repository.
+- The existing GitHub App (App ID `6081322`) is the primary identity for repository operations. It mints a one-hour installation token scoped to only `mojtaba-arvin/github-repository-bootstrap` with `Issues: read`, used only to fetch and validate the target Issues.
+- The real GraphQL test confirmed that the current App installation cannot create a Project under the personal user owner. The installed permission grant contains repository permissions but no Projects permission. GitHub's App Projects automation guidance specifically describes **Organization Projects** permission for organization-owned boards; it does not grant the App installation token authority to create this personal user-owned Project.
+- For the personal user-owned Project v2 GraphQL mutations, GitHub currently requires a classic PAT with only the `project` scope. This is a deliberately narrow exception to the Gateway's App-first model.
+- Store that PAT only as `GATEWAY_PROJECTS_TOKEN` in the Gateway repository's protected `github-admin` Environment. Never store it in the Bootstrap repository, issue body, workflow input, artifact, or log.
+- Use a short expiration (30 days or less) and rotate/revoke it when expired or no longer needed. The PAT is not used for repository reads or writes; the App installation token performs the Bootstrap Issue reads.
 
-The App private key remains only in the Gateway's protected Environment. The installation token is exposed only to the protected Apply job, is not persisted, and is never written to an Issue, artifact, or log. GitHub documents that installation access tokens work with GraphQL and expire after one hour. Some GraphQL mutations may require additional permissions; the executor tests the exact operations and fails closed on authorization errors.
+The PAT is exposed only to the single protected Apply step that executes Projects GraphQL. Preview receives neither credential. The App private key remains only in the Gateway Environment.
+
+For an organization-owned Project, a separate design may use the App installation token with Organization Projects:write and the appropriate repository read permissions. Do not silently switch project ownership or assume that permission applies to personal Projects.
+
+## Verified App permission evidence
+
+The protected Gateway workflow inspected the App installation metadata using an App JWT. The installed grant was:
+
+```json
+{
+  "actions": "write",
+  "administration": "write",
+  "artifact_metadata": "read",
+  "checks": "read",
+  "contents": "write",
+  "discussions": "write",
+  "issues": "write",
+  "metadata": "read",
+  "pull_requests": "write",
+  "statuses": "read",
+  "workflows": "write"
+}
+```
+
+There is no Projects permission in that installation grant. The real user-owned `createProjectV2` mutation returned a permission denial, even after the App token inherited all installed permissions. Do not describe the personal Project workflow as App-only.
 
 ## Security model
 
 1. A trusted owner posts a fixed `gateway-project-v2-remote:v1` request as a comment on Gateway Issue #109.
 2. The workflow accepts only the owner numeric actor ID, that exact issue, the exact allowlisted Bootstrap repository, and the canonical request ID/title/Issue list for this initial migration.
-3. The workflow pauses at the Gateway repository's protected `github-admin` Environment before minting the App installation token.
-4. After approval, it creates a fresh installation token scoped to the Bootstrap repository and Issues:read.
+3. The workflow pauses at the Gateway repository's protected `github-admin` Environment before minting credentials.
+4. After approval, it creates a fresh one-repository App installation token for Bootstrap Issues:read.
 5. The executor re-fetches every requested target Issue, rejecting pull requests and closed Issues.
-6. Only fixed GraphQL queries/mutations are executed. The project is created private, with a durable request/digest marker. A matching partial project can be resumed; an unrelated title collision is never adopted.
-7. The executor adds missing Issues, creates Priority and Workstream fields when absent, and verifies all nine Issue numbers and field options by reading them back.
-8. The installation token is not emitted in workflow output. The Project URL, digest, and read-back evidence appear in the workflow summary.
+6. Only the Project GraphQL step receives `GATEWAY_PROJECTS_TOKEN`; it is checked for presence but never printed, persisted, or copied into outputs.
+7. Only fixed GraphQL queries/mutations are executed. The project is created private, with a durable request/digest marker. A matching partial project can be resumed; an unrelated title collision is never adopted.
+8. The executor adds missing Issues, creates Priority and Workstream fields when absent, and verifies all Issue numbers and field options by reading them back.
+
+## Required Gateway Environment setup
+
+In `mojtaba-arvin/github-agent-gateway`:
+
+- Keep `GATEWAY_APP_ID` and `GATEWAY_APP_PRIVATE_KEY` as the existing App credentials.
+- Create a classic PAT at https://github.com/settings/tokens/new with **only** the `project` scope and a short expiration.
+- Add the PAT as the `GATEWAY_PROJECTS_TOKEN` secret in the protected `github-admin` Environment. Do not add it to Bootstrap.
+- Keep the Environment's owner approval and `main` deployment restriction.
 
 ## Request format
 
-Post this as a comment on [Gateway Issue #109](https://github.com/mojtaba-arvin/github-agent-gateway/issues/109), not in the Bootstrap repository. The protected Gateway workflow uses the App credentials already held in the Gateway Environment and performs the operation against Bootstrap:
+Post this as a comment on [Gateway Issue #109](https://github.com/mojtaba-arvin/github-agent-gateway/issues/109), not in the Bootstrap repository:
 
 ```text
 gateway-project-v2-remote:v1
@@ -60,11 +90,13 @@ The built-in Status field remains GitHub-managed. The provisioner does not guess
 
 ## Validation
 
-- Unit tests cover strict target/request validation, duplicate/invalid Issue numbers, GraphQL authorization failure, item creation, field creation, and read-back.
-- The real App installation-token run is required before declaring the feature operational.
-- The target repository's local Projects v2 workflow remains disabled and must not be used; it is superseded by this Gateway-hosted execution path.
+- Unit tests cover strict target/request validation, duplicate/invalid Issue numbers, missing project credential, GraphQL authorization failure, item creation, field creation, and read-back.
+- The real App-only attempt is documented and failed specifically at user-owned Project creation; no Project was created.
+- The hybrid App + project-only PAT path must pass the real end-to-end read-back before the capability is declared operational.
+- The target repository's local Projects v2 workflow remains disabled and must not be used.
 
 ## References
 
 - [GitHub: Using the API to manage Projects](https://docs.github.com/en/issues/planning-and-tracking-with-projects/automating-your-project/using-the-api-to-manage-projects)
-- [GitHub: Authenticating as a GitHub App installation](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-as-a-github-app-installation)
+- [GitHub: Automating Projects using Actions](https://docs.github.com/en/issues/planning-and-tracking-with-projects/automating-your-project/automating-projects-using-actions)
+- [GitHub: Choosing permissions for a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app)
