@@ -28,7 +28,7 @@ The provider-neutral Developer Agent document describes requirements, not proof 
 3. Create one Issue in mojtaba-arvin/github-agent-gateway with title `[Gateway Request] <operation> — <owner/repository>` and a body beginning with `gateway-request:v1`, followed by the exact JSON request envelope. Use only operation names and parameters registered in `gateway/api_contract.py`.
 4. Do not include secrets, tokens, passwords, private keys, credentials, or secret workflow inputs in the Issue. Issue bodies are persistent GitHub content. Actions Secrets and Variables management is intentionally outside Gateway Inbox scope.
 5. Read the Gateway Issue comments. `gateway-preview:v1` with `submitted_to_gateway_apply` means the apply workflow was dispatched, not that the operation executed. The apply workflow uses the Gateway repository's own App credentials; no target repository secret or Environment approval is required.
-6. After approval, read the `gateway-result:v1` comment. Verify the operation status and any returned Run ID/URL. For workflow dispatch, verify the target run's actual conclusion before reporting success.
+6. Read the `gateway-result:v1` comment. Verify the operation status and any returned Run ID/URL. For workflow dispatch, verify the target run's actual conclusion before reporting success.
 
 The authenticated GitHub Issue author is checked against the Gateway allowlist. Do not spoof an actor field; the request schema has no actor field. The Gateway derives actor identity from the GitHub event.
 
