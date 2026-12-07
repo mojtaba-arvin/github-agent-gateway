@@ -308,9 +308,9 @@
       ],
       "api_surface": "POST/PUT/DELETE /repos/{owner}/{repo}/rulesets; supported repository settings endpoints",
       "required_behavior": "Create, update, and delete repository rulesets using the caller's complete intended configuration; allow explicit reductions/removal as well as strengthening, then read back the effective configuration.",
-      "safety_constraints": "Administration:write is required. Treat all governance changes as high impact; require explicit operation intent and authorization. Never silently change rulesets or claim a weaker configuration is safer.",
-      "acceptance_criteria": "Create, update a ruleset to a configuration that removes a rule or changes enforcement, delete a disposable ruleset, and verify each resulting state; reject unauthorized operations.",
-      "implementation_notes": "Create/update/delete routes use explicit request payloads and read-after-write verification. The executor does not impose an additive-only policy; all mutations are marked high risk."
+      "safety_constraints": "Administration:write is required. Treat all governance changes as high impact and require a dedicated request from an allowlisted authenticated actor. Never apply implicit, bulk, or unrequested ruleset changes; GitHub's own repository protections and permission checks remain authoritative.",
+      "acceptance_criteria": "Create, update a ruleset to a configuration that removes a rule or changes enforcement, delete a disposable ruleset, and verify each resulting state; reject requests from actors outside the Gateway allowlist.",
+      "implementation_notes": "Create/update/delete routes use explicit request payloads and read-after-write verification. High-impact requests are flagged for explicit intent and are accepted only from allowlisted actors; the request Issue itself is the durable authorization record."
     },
     {
       "id": "GH-016",
