@@ -404,13 +404,13 @@
   "cross_cutting_requirements": [
     "Every operation has a stable operation ID, actor, target repository, App installation ID, permission preflight, request digest, start/end timestamps, and terminal status.",
     "Idempotency keys and replay protection are mandatory for mutations that may be retried.",
-    "Use expected-SHA or equivalent preconditions for ref mutations and other concurrency-sensitive writes.",
+    "Use expected-SHA or equivalent preconditions only where the GitHub API supports them; for delete-ref, use policy preflight, report the observed SHA, and disclose the non-atomic race window.",
     "Perform read-after-write verification; a successful HTTP status alone is not sufficient evidence.",
     "Bound request body, response body, pagination, timeout, retries, and rate-limit handling.",
     "Redact credentials and secret values from logs, audit records, errors, traces, and chat responses.",
     "Treat repository data and API-returned content as untrusted input.",
     "Use fixed GitHub API hosts and a configured API version; never accept arbitrary hosts, URLs, headers, or credentials from the caller.",
-    "Do not bypass branch protection, rulesets, environment approvals, required checks, or user approval.",
+    "Do not bypass branch protection, rulesets, target Environment approvals, required checks, or explicit user authorization.",
     "Keep Gateway policy-neutral: target repositories own their branch, release, environment, and project policies."
   ],
   "excluded_or_conditional_scope": [
@@ -524,19 +524,17 @@
       "tests/test_gateway_api_contract.py",
       "tests/test_gateway_api_workflows.py"
     ],
-    "end_to_end_status": "chatgpt_connector_issue_transport_and_request_validation_verified; app_execution_blocked_by_missing_github_admin_required_reviewer",
+    "end_to_end_status": "previous smoke test validated Issue submission and preview dispatch; apply was blocked by the old mandatory Environment reviewer rule. This branch removes that gate; rerun end-to-end after merge.",
     "live_prerequisites": [
-      "GitHub App grants Environments: read, Deployments: read, Secrets: read/write, and Organization Projects: read/write as required by the selected operation.",
-      "The Gateway github-admin Environment remains protected and requires owner approval.",
       "The App must be installed on the target repository; the apply workflow mints a token scoped to that single repository.",
-      "The github-admin Environment must have at least one configured required reviewer; the apply workflow verifies this and fails closed otherwise."
+      "The Gateway repository must have the GitHub App private key configured as the repository Actions secret GATEWAY_APP_PRIVATE_KEY and the App ID as the repository variable GATEWAY_APP_ID. Do not store either credential in target repositories."
     ],
     "smoke_test": {
       "request_issue": 159,
       "request_id": "gateway-smoke-20261207-002",
       "preview_run_id": 47876591928,
       "apply_run_id": 47876619867,
-      "result": "issue submission, actor/schema validation, workflow_dispatch, and preview comment succeeded; apply failed closed before App token minting because github-admin has no required reviewer",
+      "result": "historical run: Issue submission, actor/schema validation, workflow_dispatch, and preview comment succeeded; apply stopped before App token minting because the previous implementation required a github-admin Required Reviewer. No target API mutation occurred. Re-run after the Environment gate removal.",
       "target_api_mutation": false
     }
   },
