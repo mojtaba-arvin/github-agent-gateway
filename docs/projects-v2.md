@@ -6,6 +6,34 @@ The Projects v2 capability provisions a private, user-owned planning board popul
 
 The executor accepts a fixed, typed request. It does not accept GraphQL documents, API paths, mutation names, arbitrary fields, or shell commands.
 
+## Owner quick start: create a Project from Issues
+
+This is the supported owner-operated path for the **currently deployed** Gateway Projects v2 provisioner. It is intentionally narrow; it is not a public, arbitrary-repository provisioning API.
+
+1. Confirm the target repository and every requested Issue are in scope. The current remote workflow accepts only `mojtaba-arvin/github-repository-bootstrap`, only comments on Gateway Issue [#109](https://github.com/mojtaba-arvin/github-agent-gateway/issues/109), and only the trusted numeric actor ID `6056661` enforced in [the protected workflow](../.github/workflows/projects-v2-app.yml). All requested Issues must be open Issues in that repository (not pull requests).
+2. Configure the credentials described below in this repository's protected `github-admin` Environment. The Gateway App private key and the separate project-only PAT stay here; neither belongs in the target repository or in `mojtaba-arvin/commands`.
+3. Open Gateway Issue #109 and add a **comment** containing the exact request envelope below. Use a unique request ID for each new provisioning request. Do not put the request in the target repository, a pull request, or a workflow input.
+4. Open **Actions → Gateway Projects v2 App provisioning**. Confirm that the run was triggered by the expected owner comment and that the request identifies the intended target repository, title, and Issue numbers. Approve the pending `github-admin` Environment deployment only after that review. The workflow's protected Environment gate is the authorization checkpoint; a comment by itself does not grant the workflow credentials.
+5. Wait for the run to finish with conclusion `success`. Then inspect the completion audit comment on Issue #109 and the workflow summary. Confirm the actual Project URL, private visibility, all requested Issue items, and the Priority/Workstream fields. A queued run, approval, or partial Project creation is not successful completion.
+
+### Exact comment body
+
+Replace the request ID, title, description, and Issue numbers with the values you intend to provision. Keep the marker and JSON keys exact:
+
+```text
+gateway-project-v2-remote:v1
+{
+  "target_repository": "mojtaba-arvin/github-repository-bootstrap",
+  "request_id": "project-YYYYMMDD-unique",
+  "title": "Repository Engineering Lifecycle Manager",
+  "description": "Plan and deliver the repository engineering lifecycle roadmap.",
+  "issue_numbers": [19, 20, 21, 22, 23, 24, 25, 26, 27]
+}
+```
+
+The current deployment is deliberately pinned to the target repository and trusted actor in workflow code. A user of the public Gateway outside that allowlist cannot provision a board merely by changing `target_repository` or `request_id`. Supporting another owner/repository requires a reviewed Gateway change to the authorization and validation contract, workflow conditions, repository-scoped App token, protected Environment, replay protection, and tests. Never accept actor IDs or arbitrary repositories from the comment body.
+
+
 ## Authentication architecture
 
 This target is a **personal-account-owned Project v2**, not an organization-owned Project. GitHub's permission model distinguishes those resources:
