@@ -348,15 +348,13 @@ jobs:
               "Workstream":[("Program","GRAY"),("E1","BLUE"),("E2","BLUE"),("E3","BLUE"),("E4","BLUE"),("E5","BLUE"),("E6","BLUE"),("E7","BLUE"),("E8","BLUE")]
           }
           existing_fields={field["name"] for field in current["fields"]["nodes"]}
-          for field_name,options in field_specs.items():
+          field_mutations={
+              "Priority": 'mutation($project:ID!){createProjectV2Field(input:{projectId:$project,name:"Priority",dataType:SINGLE_SELECT,singleSelectOptions:[{name:"P0",color:RED,description:"Critical"},{name:"P1",color:ORANGE,description:"High"},{name:"P2",color:YELLOW,description:"Normal"},{name:"P3",color:GRAY,description:"Low"}]}){projectV2Field{id name}}}',
+              "Workstream": 'mutation($project:ID!){createProjectV2Field(input:{projectId:$project,name:"Workstream",dataType:SINGLE_SELECT,singleSelectOptions:[{name:"Program",color:GRAY,description:"Program tracking"},{name:"E1",color:BLUE,description:"Architecture and ADRs"},{name:"E2",color:BLUE,description:"Versioning and compatibility"},{name:"E3",color:BLUE,description:"Manifest and migrations"},{name:"E4",color:BLUE,description:"Security and supply chain"},{name:"E5",color:BLUE,description:"Conformance testing"},{name:"E6",color:BLUE,description:"Release engineering"},{name:"E7",color:BLUE,description:"Recovery and rollback"},{name:"E8",color:BLUE,description:"Adoption and operations"}]}){projectV2Field{id name}}}'
+          }
+          for field_name,query in field_mutations.items():
               if field_name not in existing_fields:
-                  option_payload=json.dumps([{"name":name,"color":color,"description":name} for name,color in options],separators=(",",":"))
-                  # GraphQL variables accept JSON strings, but the options variable must be a typed list.
-                  query="mutation($project:ID!,$name:String!,$options:[ProjectV2SingleSelectFieldOptionInput!]!){createProjectV2Field(input:{projectId:$project,name:$name,dataType:SINGLE_SELECT,singleSelectOptions:$options}){projectV2Field{id name}}}"
-                  args=["gh","api","graphql","-f","query="+query,"-f","project="+project_id,"-f","name="+field_name,"-F","options="+option_payload]
-                  response=json.loads(subprocess.check_output(args,text=True))
-                  if response.get("errors"):
-                      raise SystemExit("Project field creation failed: "+json.dumps(response["errors"])[:1000])
+                  graphql(query,project=project_id)
 
           verified=graphql(
               "query($project:ID!){node(id:$project){... on ProjectV2{id number title url shortDescription items(first:100){nodes{content{... on Issue{id number}}}} fields(first:100){nodes{... on ProjectV2SingleSelectField{name options{name}}}}}}}",
