@@ -4,7 +4,7 @@
 
 Provide one reusable GitHub-native execution layer for agents working in multiple repositories. The Gateway GitHub App is the privileged identity; the Gateway repository is the only credential custody and execution boundary for App-backed operations.
 
-The Gateway App private key is stored only in `mojtaba-arvin/github-agent-gateway`. The Issue Inbox reads it from this repository's repository-level Actions secret; it does not require the `github-admin` Environment. Legacy fixed administrative/Projects workflows may still use the existing `github-admin` Environment copy during migration. Keep any retained copies synchronized, and never copy the key into `commands` or a target repository. A target repository must not store any Gateway PAT, App private key, JWT, installation token, or other Gateway secret. Installing the Gateway GitHub App with the necessary approved permissions is the only credential-related target prerequisite.
+The `gateway_app_private_key` (`GATEWAY_APP_PRIVATE_KEY`) is stored only in `mojtaba-arvin/github-agent-gateway`. The Issue Inbox reads it from this repository's repository-level Actions secret; it does not require the `github-admin` Environment. Legacy fixed administrative/Projects workflows may still use the existing `github-admin` Environment copy during migration. Keep any retained copies synchronized. It must never be copied into `commands` or any target repository. A target repository must not store any Gateway PAT, App private key, JWT, installation token, or other Gateway secret. Installing the Gateway GitHub App with the necessary approved permissions is the only credential-related target prerequisite.
 
 ## Ownership boundaries
 
