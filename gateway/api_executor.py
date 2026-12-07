@@ -267,13 +267,14 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
         open_prs = client.paginate(repo + "/pulls?state=open&per_page=100")
         if any((pr.get("head") or {}).get("ref") == branch or (pr.get("base") or {}).get("ref") == branch for pr in open_prs):
             raise TaskError("branch is referenced by an open pull request")
-        # GitHub's delete-ref API has no atomic expected-SHA precondition.
+        # Record the latest observed SHA for audit; GitHub does not offer a conditional delete.
+        latest = client.get(repo + "/git/ref/" + urllib.parse.quote(ref, safe="/"))
         client.request("DELETE", repo + "/git/refs/" + urllib.parse.quote(ref, safe="/"))
         try:
             client.get(repo + "/git/ref/" + urllib.parse.quote(ref, safe="/"))
         except GitHubAPIError as exc:
             if exc.status == 404:
-                return _result(op, "ok", {"deleted_ref": ref, "previous_sha": current.get("object", {}).get("sha"), "atomic_sha_guard": False})
+                return _result(op, "ok", {"deleted_ref": ref, "previous_sha": latest.get("object", {}).get("sha"), "atomic_sha_guard": False})
             raise
         raise TaskError("branch ref still exists after deletion")
 
