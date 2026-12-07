@@ -1,0 +1,103 @@
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from gateway import projects_v2_executor as executor
+
+
+class ProjectsV2ExecutorTests(unittest.TestCase):
+    def write_request(self, payload):
+        handle = tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False)
+        try:
+            json.dump(payload, handle)
+            handle.close()
+            self.addCleanup(Path(handle.name).unlink, missing_ok=True)
+            return handle.name
+        except Exception:
+            handle.close()
+            raise
+
+    def valid_payload(self):
+        return {
+            "target_repository": executor.TARGET_REPOSITORY,
+            "request_id": "project-20261207-bootstrap-01",
+            "title": "Repository Engineering Lifecycle Manager",
+            "description": "Plan and deliver the repository engineering lifecycle roadmap.",
+            "issue_numbers": [19, 20, 21, 22, 23, 24, 25, 26, 27],
+        }
+
+    def test_request_is_strictly_bound_to_bootstrap_and_issue_allowlist(self):
+        payload = self.valid_payload()
+        path = self.write_request(payload)
+        self.assertEqual(executor.load_request(path)["issue_numbers"], list(range(19, 28)))
+        payload["target_repository"] = "attacker/other"
+        path = self.write_request(payload)
+        with self.assertRaisesRegex(SystemExit, "not allowlisted"):
+            executor.load_request(path)
+
+    def test_request_rejects_duplicate_and_invalid_issue_numbers(self):
+        payload = self.valid_payload()
+        payload["issue_numbers"] = [19, 19]
+        with self.assertRaisesRegex(SystemExit, "unique positive"):
+            executor.load_request(self.write_request(payload))
+        payload["issue_numbers"] = [True]
+        with self.assertRaisesRegex(SystemExit, "unique positive"):
+            executor.load_request(self.write_request(payload))
+
+    def test_request_rejects_unknown_fields(self):
+        payload = self.valid_payload()
+        payload["graphql"] = "mutation { deleteProjectV2Item }"
+        with self.assertRaisesRegex(SystemExit, "exactly"):
+            executor.load_request(self.write_request(payload))
+
+    def test_graphql_errors_fail_closed_with_authorization_diagnostic(self):
+        with patch.object(executor, "request_json", return_value={"errors": [{"message": "Resource not accessible"}]}):
+            with self.assertRaisesRegex(SystemExit, "authorization/operation failed"):
+                executor.graphql("token", "query { viewer { login } }")
+
+    def test_full_executor_creates_project_items_fields_and_reads_back(self):
+        payload = self.valid_payload()
+        issue_counter = iter(range(100, 109))
+        calls = []
+
+        def fake_request(url, token, method="GET", payload=None):
+            calls.append((url, method, payload))
+            if "/issues/" in url:
+                n = int(url.rsplit("/", 1)[1])
+                return {"number": n, "node_id": f"ISSUE_NODE_{n}", "state": "open"}
+            return {}
+
+        def fake_graphql(token, query, **variables):
+            calls.append(("graphql", query, variables))
+            if "user(login" in query:
+                return {"user": {"id": "USER_NODE", "projectsV2": {"nodes": []}}}
+            if "createProjectV2(input" in query:
+                return {"createProjectV2": {"projectV2": {"id": "PROJECT_NODE", "url": "https://github.com/users/mojtaba-arvin/projects/9"}}}
+            if "items(first:100)" in query and "fields(first:100)" in query:
+                return {"node": {
+                    "items": {"nodes": [{"content": {"number": n}} for n in range(19, 28)]},
+                    "fields": {"nodes": [
+                        {"name": "Priority", "options": [{"name": x} for x in ["P0", "P1", "P2", "P3"]]},
+                        {"name": "Workstream", "options": [{"name": x} for x in ["Program", "E1", "E2", "E3", "E4", "E5", "E6", "E7", "E8"]]},
+                    ]},
+                    "id": "PROJECT_NODE", "number": 9, "title": payload["title"],
+                    "url": "https://github.com/users/mojtaba-arvin/projects/9",
+                }}
+            return {}
+
+        with patch.object(executor, "request_json", side_effect=fake_request), patch.object(executor, "graphql", side_effect=fake_graphql):
+            result = executor.run(payload, "short-lived-installation-token")
+        self.assertEqual(result["issues"], list(range(19, 28)))
+        self.assertEqual(result["url"], "https://github.com/users/mojtaba-arvin/projects/9")
+        self.assertTrue(any("createProjectV2(input" in c[1] for c in calls if c[0] == "graphql"))
+        self.assertTrue(any("addProjectV2ItemById" in c[1] for c in calls if c[0] == "graphql"))
+        self.assertTrue(any("createProjectV2Field" in c[1] for c in calls if c[0] == "graphql"))
+
+
+if __name__ == "__main__":
+    unittest.main()
