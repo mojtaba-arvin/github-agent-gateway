@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The Gateway App is the privileged GitHub identity for cross-repository API execution. This repository is the only place where the App private key is stored and used. Target repositories install the App but do not store any Gateway credentials.
+The Gateway App is the privileged GitHub identity for cross-repository API execution. The `gateway_app_private_key` is stored only in `mojtaba-arvin/github-agent-gateway`, in its protected `github-admin` Environment. This repository is the only place where the App private key is stored and used. Target repositories install the App but do not store any Gateway credentials.
 
 The Gateway is a transport/security boundary, not a project-policy service. The target repository owns its workflow policy and product rules; Gateway validates request protocol, authenticated actor, target identity, App installation, endpoint permissions, safe payload shape, replay/idempotency, and API results.
 
