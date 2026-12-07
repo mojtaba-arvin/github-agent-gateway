@@ -4,7 +4,7 @@
 
 A target repository that has the Gateway GitHub App installed must not need to configure any additional Gateway PAT, App private key, JWT, installation token, repository secret, or Environment secret.
 
-The only long-lived Gateway App credential is `GATEWAY_APP_PRIVATE_KEY`, stored in this Gateway repository's protected `github-admin` Environment. `GATEWAY_APP_ID` is a non-secret Environment variable. The separate `GATEWAY_PROJECTS_TOKEN` is limited to personal user-owned Projects v2 and is not a general GitHub API credential.
+The only long-lived Gateway App credential is `GATEWAY_APP_PRIVATE_KEY`, stored as a repository-level Actions secret in this Gateway repository. `GATEWAY_APP_ID` is a repository Actions variable. The Issue Inbox executor does not require an Environment or Required Reviewer. The separate `GATEWAY_PROJECTS_TOKEN`, if retained for the legacy personal user-owned Projects v2 workflow, is isolated in that workflow's dedicated Environment and is not a general GitHub API credential.
 
 Never:
 - Copy the App private key or JWT to a target repository.
@@ -14,7 +14,7 @@ Never:
 
 ## Reusable workflow trust boundary
 
-A GitHub reusable workflow runs in the caller's context. Its GitHub context and built-in token are associated with the caller repository. Permissions can be maintained or reduced, not elevated. Secrets must be passed by the caller; a secret stored in this Gateway repository's Environment is not automatically inherited by a caller.
+A GitHub reusable workflow runs in the caller's context. Its GitHub context and built-in token are associated with the caller repository. Permissions can be maintained or reduced, not elevated. Secrets must be passed by the caller; a repository or Environment secret stored in this Gateway repository is not automatically inherited by a caller.
 
 A caller-scoped reusable workflow may use the target's built-in `GITHUB_TOKEN` for operations that token is authorized to perform. It cannot thereby use the Gateway App identity or its broader permissions. The central App-backed execution path requires a separate GitHub-native ingress proven by Issue #132. This constraint is intentional and must remain visible in docs and tests.
 
