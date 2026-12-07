@@ -31,8 +31,6 @@ PERMISSION_INPUTS = {
     "metadata": "metadata",
     "organization_projects": "organization-projects",
     "pull_requests": "pull-requests",
-    "secrets": "secrets",
-    "environments": "environments",
 }
 
 @dataclass(frozen=True)
@@ -54,7 +52,7 @@ OPERATIONS: dict[str, Operation] = {
     "rest.labels.create": Operation("GH-006", {"issues":"write"}, frozenset({"name","color"}), frozenset({"description"})),
     "rest.labels.update": Operation("GH-006", {"issues":"write"}, frozenset({"name"}), frozenset({"new_name","color","description"})),
     "rest.labels.delete": Operation("GH-006", {"issues":"write"}, frozenset({"name"}), high_risk=True),
-    "rest.refs.delete": Operation("GH-005", {"contents":"write","administration":"read"}, frozenset({"ref","expected_sha"}), high_risk=True),
+    "rest.refs.delete": Operation("GH-005", {"contents":"write","administration":"read"}, frozenset({"ref"}), high_risk=True),
     "rest.tags.list": Operation("GH-007", {"contents":"read"}, frozenset()),
     "rest.tags.create": Operation("GH-007", {"contents":"write"}, frozenset({"tag","target_sha","message"}), frozenset({"tagger_name","tagger_email"}), high_risk=True),
     "rest.tags.delete": Operation("GH-007", {"contents":"write"}, frozenset({"tag","expected_sha"}), high_risk=True),
@@ -67,7 +65,6 @@ OPERATIONS: dict[str, Operation] = {
     "rest.check_runs.list": Operation("GH-009", {"checks":"read"}, frozenset({"sha"})),
     "rest.deployments.list": Operation("GH-010", {"deployments":"read"}, frozenset(), frozenset({"ref","environment","task"})),
     "rest.deployment_statuses.list": Operation("GH-010", {"deployments":"read"}, frozenset({"deployment_id"})),
-    "rest.environments.list": Operation("GH-011", {"environments":"read"}, frozenset()),
     "rest.repository.metadata.get": Operation("GH-012", {"metadata":"read"}, frozenset()),
     "rest.repository.metadata.update": Operation("GH-012", {"administration":"write"}, frozenset(), frozenset({"description","topics"}), high_risk=True),
     "rest.rulesets.list": Operation("GH-013", {"administration":"read"}, frozenset()),
@@ -75,14 +72,6 @@ OPERATIONS: dict[str, Operation] = {
     "rest.branch_protection.get": Operation("GH-013", {"administration":"read"}, frozenset({"branch"})),
     "rest.rulesets.create": Operation("GH-014", {"administration":"write"}, frozenset({"ruleset"}), high_risk=True),
     "rest.rulesets.update": Operation("GH-014", {"administration":"write"}, frozenset({"ruleset_id","ruleset"}), high_risk=True),
-    "rest.actions.secrets.list": Operation("GH-015", {"secrets":"read"}, frozenset()),
-    "rest.actions.secrets.get": Operation("GH-015", {"secrets":"read"}, frozenset({"name"})),
-    "rest.actions.secrets.delete": Operation("GH-015", {"secrets":"write"}, frozenset({"name"}), high_risk=True),
-    "rest.actions.variables.list": Operation("GH-015", {"actions":"read"}, frozenset()),
-    "rest.actions.variables.get": Operation("GH-015", {"actions":"read"}, frozenset({"name"})),
-    "rest.actions.variables.create": Operation("GH-015", {"actions":"write"}, frozenset({"name","value"}), high_risk=True),
-    "rest.actions.variables.update": Operation("GH-015", {"actions":"write"}, frozenset({"name","value"}), high_risk=True),
-    "rest.actions.variables.delete": Operation("GH-015", {"actions":"write"}, frozenset({"name"}), high_risk=True),
     "rest.pull_request.review_comment.create": Operation("GH-016", {"pull_requests":"write"}, frozenset({"pull_number","commit_id","path","line","side","body"}), frozenset({"start_line","start_side"})),
     "rest.milestones.list": Operation("GH-017", {"issues":"read"}, frozenset()),
     "rest.milestones.create": Operation("GH-017", {"issues":"write"}, frozenset({"title"}), frozenset({"description","due_on","state"})),
@@ -108,11 +97,9 @@ CAPABILITY_TRANSPORTS = {
     "GH-008": tuple(name for name in OPERATIONS if name.startswith("rest.releases.")),
     "GH-009": ("rest.check_runs.list",),
     "GH-010": ("rest.deployments.list", "rest.deployment_statuses.list"),
-    "GH-011": ("rest.environments.list",),
     "GH-012": ("rest.repository.metadata.get", "rest.repository.metadata.update"),
     "GH-013": ("rest.rulesets.list", "rest.rulesets.get", "rest.branch_protection.get"),
     "GH-014": ("rest.rulesets.create", "rest.rulesets.update"),
-    "GH-015": tuple(name for name in OPERATIONS if name.startswith("rest.actions.secrets.") or name.startswith("rest.actions.variables.")),
     "GH-016": ("rest.pull_request.review_comment.create",),
     "GH-017": tuple(name for name in OPERATIONS if name.startswith("rest.milestones.")),
     "GH-018": tuple(name for name in OPERATIONS if name.startswith("graphql.projects.")),
@@ -204,8 +191,6 @@ def parse_request(body: str) -> GatewayRequest:
             raise TaskError("run_id must be a positive integer")
     if "sha" in params and (not isinstance(params["sha"],str) or not HEX40_RE.fullmatch(params["sha"])):
         raise TaskError("sha must be a full lowercase commit SHA")
-    if "expected_sha" in params and (not isinstance(params["expected_sha"],str) or not HEX40_RE.fullmatch(params["expected_sha"])):
-        raise TaskError("expected_sha must be a full lowercase commit SHA")
     if "target_sha" in params and (not isinstance(params["target_sha"],str) or not HEX40_RE.fullmatch(params["target_sha"])):
         raise TaskError("target_sha must be a full lowercase commit SHA")
     if "color" in params and (not isinstance(params["color"],str) or not COLOR_RE.fullmatch(params["color"])):
@@ -234,8 +219,6 @@ def parse_request(body: str) -> GatewayRequest:
         raise TaskError("ref must be one safe branch ref under heads/")
     if "value" in params and not isinstance(params["value"], (str,dict,list,bool,int,float)):
         raise TaskError("invalid value")
-    if operation.startswith("rest.actions.variables.") and "value" in params and not isinstance(params["value"],str):
-        raise TaskError("Actions variable value must be a string")
     if operation.startswith("graphql.projects.") and repository.split("/",1)[0].lower() != str(params.get("organization","")).lower():
         raise TaskError("organization Projects operations must target the same organization as the repository")
     return GatewayRequest(rid, operation, repository.lower(), params, spec)
