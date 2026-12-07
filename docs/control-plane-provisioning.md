@@ -2,17 +2,18 @@
 
 This document covers credentials held by the Gateway only. Never configure a Gateway credential in `commands`, Bootstrap, or any target repository.
 
-## Existing Gateway Environment
+## Gateway repository credentials
 
-In `mojtaba-arvin/github-agent-gateway`, use the protected Environment named `github-admin`.
+The Issue Inbox App executor uses repository-level configuration in `mojtaba-arvin/github-agent-gateway`; it does not depend on a GitHub Environment or Required Reviewer.
 
 | Name | Type | Purpose |
 |---|---|---|
-| `GATEWAY_APP_ID` | Environment variable | Existing GitHub App numeric ID |
-| `GATEWAY_APP_PRIVATE_KEY` | Environment secret | Signs the App JWT; never exposed to target repositories |
-| `GATEWAY_PROJECTS_TOKEN` | Environment secret | Narrow `project`-scope classic PAT exception for personal user-owned Projects v2 only |
+| `GATEWAY_APP_ID` | Repository Actions variable | Existing GitHub App numeric ID |
+| `GATEWAY_APP_PRIVATE_KEY` | Repository Actions secret | Signs the App JWT; never exposed to target repositories |
 
-The App private key must never be pasted into ChatGPT, Issues/comments, workflow inputs, command arguments, files, artifacts, or logs. GitHub does not reveal a saved secret value; verify only its configured name and Environment.
+The separate `GATEWAY_PROJECTS_TOKEN`, if still needed by the legacy personal Projects v2 workflow, remains isolated to that workflow's dedicated Environment and is not part of Issue Inbox execution.
+
+The App private key must never be pasted into ChatGPT, Issues/comments, workflow inputs, command arguments, files, artifacts, or logs. GitHub does not reveal a saved secret value; verify only its configured name and repository/Environment scope.
 
 ## Existing App grant
 
@@ -42,19 +43,18 @@ The request executor must verify installation coverage at runtime. Do not rely s
 
 ## Terminal verification
 
-These commands verify only the Gateway Environment configuration; they do not reveal secret values:
+These commands verify repository-level Gateway App configuration; they do not reveal secret values:
 
 ```bash
-gh variable list --repo mojtaba-arvin/github-agent-gateway --env github-admin
-gh secret list --repo mojtaba-arvin/github-agent-gateway --env github-admin
+gh variable list --repo mojtaba-arvin/github-agent-gateway
+gh secret list --repo mojtaba-arvin/github-agent-gateway
 ```
 
-If the App ID or private key must be initially configured, use the existing protected Environment:
+If the App ID or private key must be initially configured, configure them at repository scope:
 
 ```bash
 gh variable set GATEWAY_APP_ID \
   --repo mojtaba-arvin/github-agent-gateway \
-  --env github-admin \
   --body 6081322
 
 gh secret set GATEWAY_APP_PRIVATE_KEY \
@@ -63,11 +63,11 @@ gh secret set GATEWAY_APP_PRIVATE_KEY \
   < /path/to/github-app-private-key.pem
 ```
 
-The PEM is read from the file and sent to GitHub; do not put it in a shell argument or print it. Use a trusted local path and protect the file.
+The PEM is read from the file and sent to GitHub; do not put it in a shell argument or print it. Use a trusted local path and protect the file. If the key currently exists only as an Environment secret, GitHub will not return its value; re-upload the original PEM file as the repository secret. Do not copy secret values through Issues or chat.
 
 ## Personal Projects v2 exception
 
-The current private user-owned Projects v2 board is owned by a personal account. The installed GitHub App was tested and denied the personal `createProjectV2` operation; the App grant does not include a usable personal Projects permission for this operation. The existing `GATEWAY_PROJECTS_TOKEN` classic PAT is restricted to the `project` scope and held only in this Gateway Environment for this specific personal Projects workflow.
+The current private user-owned Projects v2 board is owned by a personal account. The installed GitHub App was tested and denied the personal `createProjectV2` operation; the App grant does not include a usable personal Projects permission for this operation. The existing `GATEWAY_PROJECTS_TOKEN` classic PAT is restricted to the `project` scope and held only in its dedicated Gateway Environment for this specific personal Projects workflow.
 
 Do not expand this PAT with repository scopes. Do not use it for REST repository operations or generic GraphQL execution. Organization-owned Projects may have a different GitHub App permission model and must be tested separately.
 
