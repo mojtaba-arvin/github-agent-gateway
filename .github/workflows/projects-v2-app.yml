@@ -41,7 +41,6 @@ jobs:
           private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
           owner: mojtaba-arvin
           repositories: github-repository-bootstrap
-          permission-issues: read
 
       - name: Validate remote request and source actor
         env:
