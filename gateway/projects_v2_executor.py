@@ -87,9 +87,11 @@ def load_request(path: str) -> dict:
     return payload
 
 
-def run(payload: dict, token: str) -> dict:
+def run(payload: dict, token: str, project_token: str) -> dict:
     if not token:
         fail("GitHub App installation token is missing")
+    if not project_token:
+        fail("Project-scoped credential is missing from the protected Gateway environment")
     owner, repo = payload["target_repository"].split("/", 1)
     issue_nodes = []
     for number in payload["issue_numbers"]:
@@ -158,7 +160,7 @@ def run(payload: dict, token: str) -> dict:
     }
     for name, mutation in field_mutations.items():
         if name not in existing_fields:
-            graphql(token, mutation, p=project_id)
+            graphql(project_token, mutation, p=project_id)
 
     verified = graphql(
         token,
