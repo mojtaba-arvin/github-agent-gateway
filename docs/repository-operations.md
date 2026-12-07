@@ -110,6 +110,8 @@ A successful workflow-dispatch API response means only that GitHub accepted the 
 
 ## Connector capability distinction and acceptance evidence
 
+Documentation maintenance is tracked in [#104](https://github.com/mojtaba-arvin/github-agent-gateway/issues/104).
+
 Applying or removing an existing Issue/pull-request label is a connector-direct operation when the connected GitHub integration exposes it. Creating a repository-level label definition is a different API operation and is not exposed by that integration. Use the fixed `label.create` workflow only for the latter; do not route ordinary label application/removal through Gateway.
 
 For a label-only installation, the dedicated workflow is preferred over the combined operations workflow. Verify the exact immutable `GATEWAY_SOURCE_SHA`, protected target policy, and workflow permissions before merge. A smoke test must prove both the read-only preview and create-only apply path, then read the label back and compare the exact requested name, uppercase six-character color, and description. Keep the created smoke-test label unless its separate cleanup is explicitly authorized. A successful smoke test for label creation does not qualify workflow dispatch, branch deletion, App-backed metadata administration, or release publication.
