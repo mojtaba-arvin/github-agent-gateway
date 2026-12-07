@@ -77,7 +77,7 @@ The registry is deliberately narrower than GitHub's full REST/GraphQL APIs. It d
 - Pull request inline review comments are Connector-first. Use the Gateway operation only when the exact requested line/comment form is not supported by the live Connector.
 - Organization Projects v2 operations require the target repository owner to be the same organization. Personal user-owned Projects remain excluded and retain their separate project-only authorization path.
 - The apply workflow does not depend on a GitHub Environment or Required Reviewer. Store `GATEWAY_APP_PRIVATE_KEY` only as a repository Actions secret in this Gateway repository and `GATEWAY_APP_ID` as a repository variable. Restrict write access to this repository and protect the workflow source; target repositories receive only short-lived, repository-scoped App tokens during execution.
-- A successful HTTP response is not enough for success. The executor reads back mutable resources where supported and distinguishes workflow dispatch from the target run's terminal conclusion.
+- High-impact operations are flagged as requiring explicit intent. The Gateway accepts only dedicated request Issues from allowlisted authenticated actors and revalidates the exact Issue body digest before execution; the Issue itself is the durable authorization record, not a blanket Environment reviewer. A successful HTTP response is not enough for success. The executor reads back mutable resources where supported and distinguishes workflow dispatch from the target run's terminal conclusion.
 
 ## GitHub App permissions
 
