@@ -148,5 +148,74 @@ class GatewayTransportSafetyTests(unittest.TestCase):
         }))
         self.assertTrue(update_request.spec.high_risk)
 
+class ArtifactBackedReleaseUploadTests(unittest.TestCase):
+    def _request(self, **overrides):
+        params = {
+            "release_id": 7, "name": "release.tar.gz", "content_type": "application/gzip",
+            "artifact_run_id": 123, "artifact_name": "release-bundle",
+            "artifact_path": "dist/release.tar.gz", "sha256": "b" * 64,
+        }
+        params.update(overrides)
+        return parse_request(body("rest.releases.asset_upload_from_artifact", params))
+
+    def test_artifact_payload_checks_repository_run_and_sha256(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        from gateway.api_executor import _artifact_payload
+        import hashlib
+        payload=b"release artifact"
+        request=self._request(sha256=hashlib.sha256(payload).hexdigest())
+        class Client:
+            def get(self, path):
+                return {"repository":{"full_name":REPOSITORY},"status":"completed",
+                        "conclusion":"success","head_sha":SHA}
+            def paginate(self, path):
+                return [{"id":55,"name":"release-bundle","expired":False,"size_in_bytes":len(payload)}]
+        def download(command, **kwargs):
+            root=Path(command[-1])
+            target=root/"dist"/"release.tar.gz"
+            target.parent.mkdir(parents=True)
+            target.write_bytes(payload)
+        with patch("gateway.api_executor.subprocess.run", side_effect=download):
+            raw, source=_artifact_payload(Client(),request,"app-token")
+        self.assertEqual(raw,payload)
+        self.assertEqual(source["sha256"],hashlib.sha256(payload).hexdigest())
+        self.assertEqual(source["artifact_id"],55)
+
+    def test_artifact_payload_rejects_cross_repository_and_expired_artifact(self):
+        from gateway.api_executor import _artifact_payload, TaskError
+        request=self._request()
+        class CrossRepo:
+            def get(self,path):
+                return {"repository":{"full_name":"other-org/other-repo"},"status":"completed","conclusion":"success"}
+            def paginate(self,path): return []
+        with self.assertRaises(TaskError):
+            _artifact_payload(CrossRepo(),request,"app-token")
+        class Expired:
+            def get(self,path):
+                return {"repository":{"full_name":REPOSITORY},"status":"completed","conclusion":"success"}
+            def paginate(self,path):
+                return [{"id":55,"name":"release-bundle","expired":True,"size_in_bytes":12}]
+        with self.assertRaises(TaskError):
+            _artifact_payload(Expired(),request,"app-token")
+
+    def test_artifact_payload_rejects_checksum_mismatch(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        from gateway.api_executor import _artifact_payload, TaskError
+        request=self._request()
+        class Client:
+            def get(self,path):
+                return {"repository":{"full_name":REPOSITORY},"status":"completed","conclusion":"success"}
+            def paginate(self,path):
+                return [{"id":55,"name":"release-bundle","expired":False,"size_in_bytes":12}]
+        def download(command, **kwargs):
+            target=Path(command[-1])/"dist"/"release.tar.gz"
+            target.parent.mkdir(parents=True)
+            target.write_bytes(b"tampered")
+        with patch("gateway.api_executor.subprocess.run", side_effect=download):
+            with self.assertRaises(TaskError):
+                _artifact_payload(Client(),request,"app-token")
+
 if __name__ == "__main__":
     unittest.main()
