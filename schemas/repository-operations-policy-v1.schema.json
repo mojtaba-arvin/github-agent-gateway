@@ -12,7 +12,6 @@
     },
     "workflows": {
       "type": "object",
-      "minProperties": 1,
       "propertyNames": {
         "pattern": "^\\.github/workflows/[A-Za-z0-9_.-]+\\.ya?ml$"
       },
