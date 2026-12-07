@@ -53,7 +53,7 @@ class CanonicalContractTests(unittest.TestCase):
         self.assertNotIn("actions: write", source)
         self.assertNotIn("pull-requests:", source)
         self.assertEqual(source.count('git -C gateway-src fetch --quiet --depth=1 origin "$GATEWAY_SOURCE_SHA"'), 2)
-        jobs = [line.strip()[:-1] for line in source.splitlines() if line.startswith("  ") and line.endswith(":")]
+        jobs = [line.strip()[:-1] for line in source.split("jobs:\\n", 1)[1].splitlines() if line.startswith("  ") and line.endswith(":")]
         self.assertEqual(jobs, ["preview", "create-label"])
 
     def test_task_workflow_is_read_only_and_requires_merged_ancestry(self):
