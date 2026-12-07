@@ -1,8 +1,9 @@
-"""GitHub App installation-token executor for user-owned Projects v2 boards.
+"""Gateway executor for a bounded personal Projects v2 provisioning request.
 
-This module is invoked only by the Gateway's protected github-admin workflow.
-It accepts a bounded, typed request and uses the short-lived installation token
-provided by actions/create-github-app-token. No PAT or arbitrary GraphQL is used.
+This module runs only in the protected Gateway workflow. The short-lived App
+installation token reads the allowlisted target Issues; the project-only token
+performs fixed GraphQL operations for the personal user-owned Project. Neither
+token is forwarded to the target repository or agent-controlled code.
 """
 from __future__ import annotations
 
@@ -153,7 +154,7 @@ def run(payload: dict, token: str, project_token: str) -> dict:
                 project=project_id, content=issue["node_id"],
             )
 
-    existing_fields = {field["name"] for field in state["fields"]["nodes"]}
+    existing_fields = {field["name"] for field in state["fields"]["nodes"] if field.get("name")}
     field_mutations = {
         "Priority": 'mutation($p:ID!){createProjectV2Field(input:{projectId:$p,name:"Priority",dataType:SINGLE_SELECT,singleSelectOptions:[{name:"P0",color:RED,description:"Critical"},{name:"P1",color:ORANGE,description:"High"},{name:"P2",color:YELLOW,description:"Normal"},{name:"P3",color:GRAY,description:"Low"}]}){projectV2Field{id}}}',
         "Workstream": 'mutation($p:ID!){createProjectV2Field(input:{projectId:$p,name:"Workstream",dataType:SINGLE_SELECT,singleSelectOptions:[{name:"Program",color:GRAY,description:"Program tracking"},{name:"E1",color:BLUE,description:"Architecture and ADRs"},{name:"E2",color:BLUE,description:"Versioning and compatibility"},{name:"E3",color:BLUE,description:"Manifest and migrations"},{name:"E4",color:BLUE,description:"Security and supply chain"},{name:"E5",color:BLUE,description:"Conformance testing"},{name:"E6",color:BLUE,description:"Release engineering"},{name:"E7",color:BLUE,description:"Recovery and rollback"},{name:"E8",color:BLUE,description:"Adoption and operations"}]}){projectV2Field{id}}}',
@@ -171,7 +172,7 @@ def run(payload: dict, token: str, project_token: str) -> dict:
     missing = sorted(set(payload["issue_numbers"]) - linked)
     if missing:
         fail("Project created but read-back is incomplete; missing Issues: " + str(missing))
-    fields = {field["name"]: {option["name"] for option in field.get("options", [])} for field in verified["fields"]["nodes"]}
+    fields = {field["name"]: {option["name"] for option in field.get("options", [])} for field in verified["fields"]["nodes"] if field.get("name")}
     expected = {
         "Priority": {"P0", "P1", "P2", "P3"},
         "Workstream": {"Program", "E1", "E2", "E3", "E4", "E5", "E6", "E7", "E8"},
@@ -179,7 +180,7 @@ def run(payload: dict, token: str, project_token: str) -> dict:
     for name, options in expected.items():
         if name not in fields or not options.issubset(fields[name]):
             fail("Project field read-back failed: " + name)
-    return {"url": verified["url"], "title": verified["title"], "issues": sorted(linked), "digest": digest}
+    return {"url": verified["url"], "title": verified["title"], "issues": sorted(set(payload["issue_numbers"])), "digest": digest}
 
 
 def main() -> None:
