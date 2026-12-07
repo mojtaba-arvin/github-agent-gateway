@@ -111,6 +111,21 @@ class ProjectV2SchemaTests(unittest.TestCase):
 
 
 
+class ProjectV2UserGuideTests(unittest.TestCase):
+    def test_public_docs_explain_exact_remote_trigger_and_current_allowlist(self):
+        root = Path(__file__).resolve().parents[1]
+        docs = (root / "docs/projects-v2.md").read_text(encoding="utf-8")
+        readme = (root / "README.md").read_text(encoding="utf-8")
+        self.assertIn("gateway-project-v2-remote:v1", docs)
+        self.assertIn("Gateway Issue #109", docs)
+        self.assertIn("6056661", docs)
+        self.assertIn("mojtaba-arvin/github-repository-bootstrap", docs)
+        self.assertIn("not a public, arbitrary-repository provisioning API", docs)
+        self.assertIn("github-admin", docs)
+        self.assertIn("docs/projects-v2.md#owner-quick-start-create-a-project-from-issues", readme)
+        self.assertNotIn("agent-project-v2:v1", readme)
+
+
 class ProjectV2LeastPrivilegeTests(unittest.TestCase):
     def test_project_creation_does_not_require_repository_contents_scope(self):
         root = Path(__file__).resolve().parents[1]
