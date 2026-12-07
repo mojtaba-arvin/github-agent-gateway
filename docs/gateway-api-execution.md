@@ -59,7 +59,7 @@ Every operation has a strict required/optional parameter set in `gateway/api_con
 | GH-010 | `rest.deployments.list`, `rest.deployment_statuses.list` |
 | GH-012 | `rest.repository.metadata.get`, `rest.repository.metadata.update` |
 | GH-013 | `rest.rulesets.list`, `rest.rulesets.get`, `rest.branch_protection.get` |
-| GH-014 | `rest.rulesets.create`, `rest.rulesets.update` |
+| GH-014 | `rest.rulesets.create`, `rest.rulesets.update`, `rest.rulesets.delete` |
 | GH-016 | `rest.pull_request.review_comment.create` |
 | GH-017 | `rest.milestones.*` |
 | GH-018 | `graphql.projects.*` for organization-owned Projects v2 |

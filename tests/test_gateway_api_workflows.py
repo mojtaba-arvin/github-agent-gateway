@@ -42,6 +42,8 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("EXPECTED_DIGEST",self.apply)
         self.assertIn("EXPECTED_ACTOR_ID",self.apply)
         self.assertNotIn("required_reviewers",self.apply)
+        self.assertNotIn("approval queue",self.preview)
+        self.assertIn("Record that the request was dispatched",self.preview)
         self.assertNotIn("github-admin",self.apply)
         self.assertIn("actions: read",self.apply)
         self.assertNotIn("search/issues",self.apply)
