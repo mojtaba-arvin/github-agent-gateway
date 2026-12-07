@@ -11,7 +11,7 @@ The Issue Inbox App executor uses repository-level configuration in `mojtaba-arv
 | `GATEWAY_APP_ID` | Repository Actions variable | Existing GitHub App numeric ID |
 | `GATEWAY_APP_PRIVATE_KEY` | Repository Actions secret | Signs the App JWT; never exposed to target repositories |
 
-The separate `GATEWAY_PROJECTS_TOKEN`, if still needed by the legacy personal Projects v2 workflow, remains isolated to the legacy `github-admin` Environment and is not part of Issue Inbox execution. The App private key and App ID do not use that Environment.
+The separate `GATEWAY_PROJECTS_TOKEN`, if still needed by the legacy personal Projects v2 workflow, remains isolated to the legacy `github-admin` Environment and is not part of Issue Inbox execution. The Issue Inbox does not use that Environment. Legacy fixed administrative/Projects workflows may still consume the Environment-scoped App key during migration; keep that value synchronized with the repository-level secret until those workflows are migrated.
 
 The App private key must never be pasted into ChatGPT, Issues/comments, workflow inputs, command arguments, files, artifacts, or logs. GitHub does not reveal a saved secret value; verify only its configured name and repository/Environment scope.
 
