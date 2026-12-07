@@ -72,4 +72,4 @@ Do not expand this PAT with repository scopes. Do not use it for REST repository
 
 ## What the owner needs to do next
 
-No new token or target-side secret is requested at this stage. First complete Issue #132's ingress proof and #137's permission catalog. If implementation demonstrates a missing App permission, the exact App setting and installation-approval steps will be provided then. A target repository must never be asked to add a Gateway secret as a workaround.
+No new token or target-side secret is requested. Verify the live GitHub App grant and installation scope against the enabled Gateway capability before adding permissions. A target repository must never be asked to add a Gateway secret as a workaround.
