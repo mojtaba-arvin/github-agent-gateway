@@ -218,17 +218,18 @@
       "id": "GH-008",
       "name": "GitHub Release lifecycle",
       "priority": "P1",
-      "status": "code_implemented_with_issue_transport_asset_size_limit",
+      "status": "code_implemented_pending_ci_and_e2e",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
+        "actions:read for artifact-backed upload",
         "contents:write"
       ],
       "api_surface": "GET/POST/PATCH/DELETE /repos/{owner}/{repo}/releases; release asset endpoints",
       "required_behavior": "Create, edit, publish, and delete release records; upload small release assets within the Issue Inbox transport limit. Larger binaries must be produced as workflow artifacts and attached by a dedicated bounded workflow path, not pasted into Issue bodies.",
       "safety_constraints": "Publishing is consequential and requires approval policy; do not claim artifact provenance unless verified; never silently replace published release assets.",
       "acceptance_criteria": "Create draft, upload approved asset, verify checksum/source, publish only after approval, and read back release state.",
-      "implementation_notes": "Release assets submitted through the Issue transport are limited to 24 KB."
+      "implementation_notes": "Release assets can be uploaded from a successful same-repository Actions artifact (Actions: read + Contents: write); inline Issue transport remains capped at 24 KB."
     },
     {
       "id": "GH-009",
