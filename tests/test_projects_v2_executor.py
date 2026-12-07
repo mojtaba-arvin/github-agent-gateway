@@ -71,6 +71,7 @@ class ProjectsV2ExecutorTests(unittest.TestCase):
         state_reads = 0
 
         def fake_request(url, token, method="GET", payload=None):
+            self.assertEqual(token, "short-lived-installation-token")
             calls.append((url, method, payload))
             if "/issues/" in url:
                 n = int(url.rsplit("/", 1)[1])
@@ -79,6 +80,7 @@ class ProjectsV2ExecutorTests(unittest.TestCase):
 
         def fake_graphql(token, query, **variables):
             nonlocal state_reads
+            self.assertEqual(token, "project-only-token")
             calls.append(("graphql", query, variables))
             if "user(login" in query:
                 return {"user": {"id": "USER_NODE", "projectsV2": {"nodes": []}}}
