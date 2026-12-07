@@ -187,7 +187,7 @@ def main() -> None:
     parser.add_argument("--request-file", required=True)
     args = parser.parse_args()
     payload = load_request(args.request_file)
-    result = run(payload, os.environ.get("GH_TOKEN", ""))
+    result = run(payload, os.environ.get("GH_TOKEN", ""), os.environ.get("PROJECTS_TOKEN", ""))
     print(json.dumps(result, sort_keys=True))
 
 
