@@ -47,12 +47,12 @@ class Operation:
 # The registry is the only public API surface. Callers never submit an HTTP method,
 # URL, host, arbitrary GraphQL document, Authorization header, or token.
 OPERATIONS: dict[str, Operation] = {
-    "workflow.dispatch": Operation("GH-001", {"actions":"write"}, frozenset({"workflow","ref","inputs"}), frozenset({"request_id_input"})),
+    "workflow.dispatch": Operation("GH-001", {"actions":"write"}, frozenset({"workflow","ref","inputs","request_id_input"})),
     "workflow.run.get": Operation("GH-002", {"actions":"read"}, frozenset({"run_id"})),
     "workflow.run.cancel": Operation("GH-002", {"actions":"write"}, frozenset({"run_id"}), high_risk=True),
     "rest.labels.list": Operation("GH-003", {"issues":"read"}, frozenset()),
     "rest.labels.create": Operation("GH-006", {"issues":"write"}, frozenset({"name","color"}), frozenset({"description"})),
-    "rest.labels.update": Operation("GH-006", {"issues":"write"}, frozenset({"name","new_name"}), frozenset({"color","description"})),
+    "rest.labels.update": Operation("GH-006", {"issues":"write"}, frozenset({"name"}), frozenset({"new_name","color","description"})),
     "rest.labels.delete": Operation("GH-006", {"issues":"write"}, frozenset({"name"}), high_risk=True),
     "rest.refs.delete": Operation("GH-005", {"contents":"write"}, frozenset({"ref","expected_sha"}), high_risk=True),
     "rest.tags.list": Operation("GH-007", {"contents":"read"}, frozenset()),
@@ -76,7 +76,6 @@ OPERATIONS: dict[str, Operation] = {
     "rest.rulesets.create": Operation("GH-014", {"administration":"write"}, frozenset({"ruleset"}), high_risk=True),
     "rest.rulesets.update": Operation("GH-014", {"administration":"write"}, frozenset({"ruleset_id","ruleset"}), high_risk=True),
     "rest.actions.secrets.list": Operation("GH-015", {"secrets":"read"}, frozenset()),
-    "rest.actions.secret.put": Operation("GH-015", {"secrets":"write"}, frozenset({"name","value"}), high_risk=True),
     "rest.actions.secret.delete": Operation("GH-015", {"secrets":"write"}, frozenset({"name"}), high_risk=True),
     "rest.actions.variables.list": Operation("GH-015", {"variables":"read"}, frozenset()),
     "rest.actions.variable.create": Operation("GH-015", {"variables":"write"}, frozenset({"name","value"}), high_risk=True),
@@ -168,7 +167,7 @@ def parse_request(body: str) -> GatewayRequest:
             raise TaskError("workflow must be a filename or numeric workflow ID, not a URL")
         if "ref" in params and (not isinstance(params["ref"], str) or len(params["ref"]) > 255 or params["ref"].startswith("-")):
             raise TaskError("invalid workflow ref")
-        if "inputs" in params and (not isinstance(params["inputs"], dict) or len(params["inputs"]) > 50 or any(not isinstance(k,str) or not isinstance(v,str) or len(v)>1024 for k,v in params["inputs"].items())):
+        if "inputs" in params and (not isinstance(params["inputs"], dict) or len(params["inputs"]) > 50 or any(not isinstance(k,str) or not isinstance(v,str) or len(v)>1024 for k,v in params["inputs"].items()))):
             raise TaskError("workflow inputs must be a bounded string map")
         if "run_id" in params and (type(params["run_id"]) is not int or params["run_id"] <= 0):
             raise TaskError("run_id must be a positive integer")
