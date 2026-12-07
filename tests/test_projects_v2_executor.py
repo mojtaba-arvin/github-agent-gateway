@@ -64,6 +64,7 @@ class ProjectsV2ExecutorTests(unittest.TestCase):
         payload = self.valid_payload()
         issue_counter = iter(range(100, 109))
         calls = []
+        state_reads = 0
 
         def fake_request(url, token, method="GET", payload=None):
             calls.append((url, method, payload))
@@ -73,12 +74,16 @@ class ProjectsV2ExecutorTests(unittest.TestCase):
             return {}
 
         def fake_graphql(token, query, **variables):
+            nonlocal state_reads
             calls.append(("graphql", query, variables))
             if "user(login" in query:
                 return {"user": {"id": "USER_NODE", "projectsV2": {"nodes": []}}}
             if "createProjectV2(input" in query:
                 return {"createProjectV2": {"projectV2": {"id": "PROJECT_NODE", "url": "https://github.com/users/mojtaba-arvin/projects/9"}}}
             if "items(first:100)" in query and "fields(first:100)" in query:
+                state_reads += 1
+                if state_reads == 1:
+                    return {"node": {"items": {"nodes": []}, "fields": {"nodes": []}}}
                 return {"node": {
                     "items": {"nodes": [{"content": {"number": n}} for n in range(19, 28)]},
                     "fields": {"nodes": [
