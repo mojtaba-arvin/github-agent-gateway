@@ -47,7 +47,7 @@ This is a consciously narrow exception to the Gateway's normal App-installation-
 
 1. Merge the Gateway implementation.
 2. Copy `templates/projects-v2.yml` to `.github/workflows/projects-v2.yml`.
-3. Replace `REPLACE_WITH_MERGED_GATEWAY_COMMIT_SHA` with the exact merged Gateway commit SHA.
+3. Replace the single `REPLACE_WITH_MERGED_GATEWAY_COMMIT_SHA` value under `GATEWAY_SOURCE_SHA` with the exact merged Gateway commit SHA. Do not alter the SHA-format validation guards.
 4. Copy `.github/project-v2-policy.example.json` to `.github/project-v2-policy.json`, set `enabled: true`, keep the exact project owner, and review trusted numeric actor IDs.
 5. Configure the `github-admin` Environment with required owner review, Prevent self-review, and a main-only deployment branch policy.
 6. Add `GATEWAY_PROJECTS_TOKEN` as an Environment secret using the least scopes above.
