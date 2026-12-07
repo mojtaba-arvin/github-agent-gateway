@@ -139,7 +139,7 @@ def run(payload: dict, token: str, project_token: str) -> dict:
 
     state = graphql(
         project_token,
-        "query($id:ID!){node(id:$id){... on ProjectV2{items(first:100){nodes{content{... on Issue{number}}}} fields(first:100){nodes{... on ProjectV2Field{name} ... on ProjectV2IterationField{name} ... on ProjectV2SingleSelectField{name options{name}}}}}}}",
+        "query($id:ID!){node(id:$id){... on ProjectV2{items(first:100){nodes{content{... on Issue{number}}}} fields(first:100){nodes{... on ProjectV2Field{name} ... on ProjectV2IterationField{name} ... on ProjectV2MultiSelectField{name} ... on ProjectV2SingleSelectField{name options{name}}}}}}}",
         id=project_id,
     )["node"]
     existing = {
@@ -156,8 +156,8 @@ def run(payload: dict, token: str, project_token: str) -> dict:
 
     existing_fields = {field["name"] for field in state["fields"]["nodes"] if field.get("name")}
     field_mutations = {
-        "Priority": 'mutation($p:ID!){createProjectV2Field(input:{projectId:$p,name:"Priority",dataType:SINGLE_SELECT,singleSelectOptions:[{name:"P0",color:RED,description:"Critical"},{name:"P1",color:ORANGE,description:"High"},{name:"P2",color:YELLOW,description:"Normal"},{name:"P3",color:GRAY,description:"Low"}]}){projectV2Field{id}}}',
-        "Workstream": 'mutation($p:ID!){createProjectV2Field(input:{projectId:$p,name:"Workstream",dataType:SINGLE_SELECT,singleSelectOptions:[{name:"Program",color:GRAY,description:"Program tracking"},{name:"E1",color:BLUE,description:"Architecture and ADRs"},{name:"E2",color:BLUE,description:"Versioning and compatibility"},{name:"E3",color:BLUE,description:"Manifest and migrations"},{name:"E4",color:BLUE,description:"Security and supply chain"},{name:"E5",color:BLUE,description:"Conformance testing"},{name:"E6",color:BLUE,description:"Release engineering"},{name:"E7",color:BLUE,description:"Recovery and rollback"},{name:"E8",color:BLUE,description:"Adoption and operations"}]}){projectV2Field{id}}}',
+        "Priority": 'mutation($p:ID!){createProjectV2Field(input:{projectId:$p,name:"Priority",dataType:SINGLE_SELECT,singleSelectOptions:[{name:"P0",color:RED,description:"Critical"},{name:"P1",color:ORANGE,description:"High"},{name:"P2",color:YELLOW,description:"Normal"},{name:"P3",color:GRAY,description:"Low"}]}){projectV2Field{... on ProjectV2SingleSelectField{id name options{name}}}}}',
+        "Workstream": 'mutation($p:ID!){createProjectV2Field(input:{projectId:$p,name:"Workstream",dataType:SINGLE_SELECT,singleSelectOptions:[{name:"Program",color:GRAY,description:"Program tracking"},{name:"E1",color:BLUE,description:"Architecture and ADRs"},{name:"E2",color:BLUE,description:"Versioning and compatibility"},{name:"E3",color:BLUE,description:"Manifest and migrations"},{name:"E4",color:BLUE,description:"Security and supply chain"},{name:"E5",color:BLUE,description:"Conformance testing"},{name:"E6",color:BLUE,description:"Release engineering"},{name:"E7",color:BLUE,description:"Recovery and rollback"},{name:"E8",color:BLUE,description:"Adoption and operations"}]}){projectV2Field{... on ProjectV2SingleSelectField{id name options{name}}}}}',
     }
     for name, mutation in field_mutations.items():
         if name not in existing_fields:
