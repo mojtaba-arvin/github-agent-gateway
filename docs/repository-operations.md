@@ -81,6 +81,12 @@ agent-label-create:v1
 
 The label operation accepts exactly one label definition. The name is 1-50 characters, the color is six hexadecimal characters without `#`, and the description is at most 100 characters. Only the authenticated trusted actor can request it. The preview binds the repository, default-branch head, policy SHA, source event/actor, request ID, requested values, and existing-label state. Apply re-fetches the source request, rejects replay and state drift, and creates the label only when no case-insensitive name match exists. An existing label is reported as `already_exists_unchanged`; its color and description are never modified. The created label is read back and verified. The apply job has `Issues: write` and `Contents: read` only; no App key, PAT, Actions write, or repository-administration permission is used.
 
+## Label-only installation profile
+
+For a target repository that needs only repository-label creation, prefer `templates/label-create.yml` instead of the general `repository-operations.yml`. The dedicated profile contains only the preview and create-label jobs: preview has exactly `contents: read` and `issues: read`; apply has exactly `contents: read` and `issues: write`. It does not contain workflow dispatch, branch deletion, `actions: write`, `contents: write`, or a privileged Environment. It uses the same strict `agent-label-create:v1` request and immutable validator-source pin.
+
+Use a target policy with `workflows: {}`, `branch_deletion.enabled: false`, and `label_creation.enabled: true`. The empty workflow map is intentional: it does not enable workflow dispatch.
+
 ## Approval and permissions
 
 - Preview has only read permissions and creates a digest over repository, default branch/head, protected policy SHA, request/event/actor identity, exact operation inputs, and current branch/workflow state.

@@ -43,6 +43,19 @@ class CanonicalContractTests(unittest.TestCase):
         self.assertGreaterEqual(workflow.count("PYTHONPATH: gateway-src"), 3)
         self.assertNotIn("ref: main", workflow)
 
+
+    def test_label_only_template_has_exact_minimum_permissions_and_jobs(self):
+        source = (ROOT / "templates/label-create.yml").read_text(encoding="utf-8")
+        self.assertIn("name: Agent label creation", source)
+        self.assertIn("    permissions:\n      contents: read\n      issues: read", source)
+        self.assertIn("    permissions:\n      contents: read\n      issues: write", source)
+        self.assertNotIn("contents: write", source)
+        self.assertNotIn("actions: write", source)
+        self.assertNotIn("pull-requests:", source)
+        self.assertEqual(source.count('git -C gateway-src fetch --quiet --depth=1 origin "$GATEWAY_SOURCE_SHA"'), 2)
+        jobs = [line.strip()[:-1] for line in source.split("jobs:", 1)[1].splitlines() if line.startswith("  ") and not line.startswith("    ") and line.endswith(":")]
+        self.assertEqual(jobs, ["preview", "create-label"])
+
     def test_task_workflow_is_read_only_and_requires_merged_ancestry(self):
         workflow = (ROOT / "templates/target-agent-task.yml").read_text(encoding="utf-8")
         self.assertNotIn("contents: write", workflow)
