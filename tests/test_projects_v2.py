@@ -110,5 +110,19 @@ class ProjectV2SchemaTests(unittest.TestCase):
         self.assertFalse(policy_example["enabled"])
 
 
+
+class ProjectV2LeastPrivilegeTests(unittest.TestCase):
+    def test_project_creation_does_not_require_repository_contents_scope(self):
+        root = Path(__file__).resolve().parents[1]
+        template = (root / "templates/projects-v2.yml").read_text(encoding="utf-8")
+        docs = (root / "docs/projects-v2.md").read_text(encoding="utf-8")
+        self.assertIn("createProjectV2(input:{ownerId:$ownerId,title:$title})", template)
+        self.assertNotIn("repositoryId", template)
+        self.assertNotIn("public_repo", template)
+        self.assertNotIn("with only the `project` and `public_repo` scopes", docs)
+        self.assertIn("only the `project` scope", docs)
+        self.assertIn("not linked to the repository's Projects tab", docs)
+
+
 if __name__ == "__main__":
     unittest.main()
