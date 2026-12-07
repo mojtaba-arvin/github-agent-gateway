@@ -262,6 +262,7 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as out:
               out.write(f"request_id={request.request_id}\n")
               out.write(f"project_title={request.title}\n")
+              out.write(f"description_b64={__import__('base64').b64encode(request.description.encode()).decode()}\n")
               out.write(f"issue_nodes_b64={__import__('base64').b64encode(json.dumps(issue_nodes).encode()).decode()}\n")
           PY
 
@@ -281,7 +282,9 @@ jobs:
           ISSUE_NODES_B64: ${{ steps.verify.outputs.issue_nodes_b64 }}
           PROJECT_OWNER: ${{ github.repository_owner }}
           PROJECT_TITLE: ${{ steps.verify.outputs.project_title }}
+          PROJECT_DESCRIPTION_B64: ${{ steps.verify.outputs.description_b64 }}
           REQUEST_ID: ${{ steps.verify.outputs.request_id }}
+          PREVIEW_DIGEST: ${{ inputs.digest }}
           REPOSITORY: ${{ github.repository }}
         shell: bash
         run: |
@@ -302,6 +305,8 @@ jobs:
           repo_owner,repo_name=os.environ["REPOSITORY"].split("/",1)
           title=os.environ["PROJECT_TITLE"]
           request_id=os.environ["REQUEST_ID"]
+          preview_digest=os.environ["PREVIEW_DIGEST"]
+          description=base64.b64decode(os.environ["PROJECT_DESCRIPTION_B64"]).decode("utf-8")
           issue_nodes=json.loads(base64.b64decode(os.environ["ISSUE_NODES_B64"]))
           ids=graphql(
               "query($owner:String!,$name:String!){user(login:$owner){id projectsV2(first:100){nodes{id number title url shortDescription}}} repository(owner:$owner,name:$name){id}}",
@@ -310,27 +315,28 @@ jobs:
               raise SystemExit("Projects owner or target repository is not visible to the Projects token")
           user_id=ids["user"]["id"]
           repository_id=ids["repository"]["id"]
-          marker="gateway-request-id:"+request_id
+          marker="gateway-request-id:"+request_id+";digest:"+preview_digest
           projects=ids["user"]["projectsV2"]["nodes"]
-          pending_title=title+" [provisioning "+request_id+"]"
+          pending_prefix=title+" [provisioning "+request_id+" "
+          pending_title=pending_prefix+preview_digest[:12]+"]"
           resumable=next((p for p in projects if p.get("shortDescription")==marker or p.get("title")==pending_title),None)
           if resumable:
               project=resumable
           else:
-              collision=next((p for p in projects if p.get("title")==title),None)
+              collision=next((p for p in projects if p.get("title")==title or p.get("title","").startswith(pending_prefix)),None)
               if collision:
-                  raise SystemExit("A Project with this title already exists but is not bound to this request; refusing to adopt it")
+                  raise SystemExit("A Project with this title or request ID already exists with different provenance; refusing to adopt it")
               created=graphql(
                   "mutation($ownerId:ID!,$repositoryId:ID!,$title:String!){createProjectV2(input:{ownerId:$ownerId,repositoryId:$repositoryId,title:$title}){projectV2{id number title url}}}",
                   ownerId=user_id,repositoryId=repository_id,title=pending_title)
               project=created["createProjectV2"]["projectV2"]
           project_id=project["id"]
-          # This second mutation atomically sets the final title and durable request marker.
-          # If the workflow stops after createProjectV2, the temporary title lets a retry resume.
+          # This second mutation atomically sets the final title, requested description,
+          # and durable request+digest marker. A retry can resume from the temporary title.
           graphql(
               "mutation($projectId:ID!,$title:String!,$marker:String!,$readme:String!){updateProjectV2(input:{projectId:$projectId,title:$title,shortDescription:$marker,readme:$readme,public:false}){projectV2{id title shortDescription url}}}",
               projectId=project_id,title=title,marker=marker,
-              readme="Repository engineering lifecycle board. Provisioned by the protected GitHub Agent Gateway.\n\nRequest: "+request_id)
+              readme=description+"\n\nProvisioned by the protected GitHub Agent Gateway.\nRequest: "+request_id+"\nPreview digest: "+preview_digest)
           project["title"]=title
           project["shortDescription"]=marker
 
