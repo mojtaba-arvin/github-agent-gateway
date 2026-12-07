@@ -6,7 +6,7 @@ The ordinary `agent-task:v1` workflow remains read-only. This optional template 
 - creation of one repository Issue label using `Issues: write` (with `Contents: read` only for protected-policy checkout);
 - deletion of one exact unprotected branch using `Contents: write`.
 
-The template is `templates/repository-operations.yml`. It must be installed through a reviewed PR as `.github/workflows/repository-operations.yml`. It is not part of the ordinary task runner.
+The template is `templates/repository-operations.yml`. It must be installed through a reviewed PR as `.github/workflows/repository-operations.yml`. It is not part of the ordinary task runner. Each operation job fetches the public Gateway validator from the immutable `GATEWAY_SOURCE_SHA` pinned in the workflow; no `gateway/` package needs to be copied into the target repository. The fetch uses anonymous HTTPS and verifies the checked-out SHA before importing any validator code. Upgrade the pin only by reviewing the new Gateway source and changing the constant through a normal PR.
 
 ## Required protected policy
 

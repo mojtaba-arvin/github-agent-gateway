@@ -26,6 +26,14 @@ class CanonicalContractTests(unittest.TestCase):
         template = (ROOT / "templates/target-agent-task.yml").read_text(encoding="utf-8")
         self.assertEqual(workflow, template)
 
+
+    def test_repository_operations_template_pins_public_validator_source(self):
+        workflow = (ROOT / "templates/repository-operations.yml").read_text(encoding="utf-8")
+        self.assertIn("GATEWAY_SOURCE_SHA: d3892bb26d1ade4aa2341bf74c5e965799ab0b94", workflow)
+        self.assertEqual(workflow.count('git -C gateway-src fetch --quiet --depth=1 origin "$GATEWAY_SOURCE_SHA"'), 4)
+        self.assertGreaterEqual(workflow.count("PYTHONPATH: gateway-src"), 3)
+        self.assertNotIn("ref: main", workflow)
+
     def test_task_workflow_is_read_only_and_requires_merged_ancestry(self):
         workflow = (ROOT / "templates/target-agent-task.yml").read_text(encoding="utf-8")
         self.assertNotIn("contents: write", workflow)

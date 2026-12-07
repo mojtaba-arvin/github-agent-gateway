@@ -10,6 +10,9 @@ on:
 permissions:
   contents: read
 
+env:
+  GATEWAY_SOURCE_SHA: d3892bb26d1ade4aa2341bf74c5e965799ab0b94
+
 concurrency:
   group: repository-operations-${{ github.repository }}-${{ github.event.issue.number }}
   cancel-in-progress: false
@@ -56,6 +59,16 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Fetch pinned public Gateway validator source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init gateway-src
+          git -C gateway-src remote add origin https://github.com/mojtaba-arvin/github-agent-gateway.git
+          git -C gateway-src fetch --quiet --depth=1 origin "$GATEWAY_SOURCE_SHA"
+          git -C gateway-src checkout --quiet --detach FETCH_HEAD
+          test "$(git -C gateway-src rev-parse HEAD)" = "$GATEWAY_SOURCE_SHA"
+
       - name: Build a read-only, state-bound preview
         id: preview
         env:
@@ -65,6 +78,7 @@ jobs:
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: gateway-src
         shell: bash
         run: |
           set -euo pipefail
@@ -201,11 +215,17 @@ jobs:
           WORKFLOW_B64: ${{ needs.preview.outputs.workflow_b64 }}
           INPUTS_B64: ${{ needs.preview.outputs.inputs_b64 }}
           DEFAULT_BRANCH_HEAD: ${{ needs.preview.outputs.default_branch_head }}
+          PYTHONPATH: gateway-src
         run: |
           set -euo pipefail
           git clone --quiet --filter=blob:none --no-checkout "https://github.com/$GITHUB_REPOSITORY.git" source
           cd source
           git checkout --quiet "$GITHUB_SHA"
+          git init gateway-src
+          git -C gateway-src remote add origin https://github.com/mojtaba-arvin/github-agent-gateway.git
+          git -C gateway-src fetch --quiet --depth=1 origin "$GATEWAY_SOURCE_SHA"
+          git -C gateway-src checkout --quiet --detach FETCH_HEAD
+          test "$(git -C gateway-src rev-parse HEAD)" = "$GATEWAY_SOURCE_SHA"
           python - <<'PY'
           import base64, json, os, subprocess, urllib.parse
           from pathlib import Path
@@ -283,6 +303,16 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
+      - name: Fetch pinned public Gateway validator source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init gateway-src
+          git -C gateway-src remote add origin https://github.com/mojtaba-arvin/github-agent-gateway.git
+          git -C gateway-src fetch --quiet --depth=1 origin "$GATEWAY_SOURCE_SHA"
+          git -C gateway-src checkout --quiet --detach FETCH_HEAD
+          test "$(git -C gateway-src rev-parse HEAD)" = "$GATEWAY_SOURCE_SHA"
+
       - name: Revalidate request and create or verify one label
         env:
           GH_TOKEN: ${{ github.token }}
@@ -294,6 +324,7 @@ jobs:
           EXPECTED_DIGEST: ${{ needs.preview.outputs.digest }}
           REQUEST_B64: ${{ needs.preview.outputs.request_b64 }}
           DEFAULT_BRANCH_HEAD: ${{ needs.preview.outputs.default_branch_head }}
+          PYTHONPATH: gateway-src
         shell: bash
         run: |
           set -euo pipefail
@@ -456,11 +487,17 @@ jobs:
           BRANCH: ${{ needs.preview.outputs.branch }}
           EXPECTED_SHA: ${{ needs.preview.outputs.expected_sha }}
           DEFAULT_BRANCH_HEAD: ${{ needs.preview.outputs.default_branch_head }}
+          PYTHONPATH: gateway-src
         run: |
           set -euo pipefail
           git clone --quiet --filter=blob:none --no-checkout "https://github.com/$GITHUB_REPOSITORY.git" source
           cd source
           git checkout --quiet "$GITHUB_SHA"
+          git init gateway-src
+          git -C gateway-src remote add origin https://github.com/mojtaba-arvin/github-agent-gateway.git
+          git -C gateway-src fetch --quiet --depth=1 origin "$GATEWAY_SOURCE_SHA"
+          git -C gateway-src checkout --quiet --detach FETCH_HEAD
+          test "$(git -C gateway-src rev-parse HEAD)" = "$GATEWAY_SOURCE_SHA"
           python - <<'PY'
           import base64, json, os, subprocess, urllib.parse
           from pathlib import Path
