@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import unittest
+from pathlib import Path
 
 from gateway.projects_v2 import PROJECT_V2_MARKER, parse_project_v2_request, project_preview_digest
 from gateway.task import TaskError
@@ -92,6 +93,21 @@ class ProjectV2DigestTests(unittest.TestCase):
             project_preview_digest(**{**kwargs, "issue_nodes": kwargs["issue_nodes"][:1]})
         with self.assertRaises(TaskError):
             project_preview_digest(**{**kwargs, "issue_nodes": kwargs["issue_nodes"] + [{"number": 21, "node_id": "I_21"}]})
+
+
+
+class ProjectV2SchemaTests(unittest.TestCase):
+    def test_request_and_policy_schemas_are_valid_json_contracts(self):
+        root = Path(__file__).resolve().parents[1]
+        request_schema = json.loads((root / "schemas/projects-v2-request-v1.schema.json").read_text())
+        policy_schema = json.loads((root / "schemas/project-v2-policy-v1.schema.json").read_text())
+        policy_example = json.loads((root / ".github/project-v2-policy.example.json").read_text())
+        self.assertFalse(request_schema["additionalProperties"])
+        self.assertEqual(request_schema["properties"]["operation"]["const"], "project.create_and_populate")
+        self.assertEqual(request_schema["properties"]["issue_numbers"]["maxItems"], 50)
+        self.assertFalse(policy_schema["additionalProperties"])
+        self.assertEqual(policy_example["schema_version"], 1)
+        self.assertFalse(policy_example["enabled"])
 
 
 if __name__ == "__main__":
