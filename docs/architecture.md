@@ -31,7 +31,7 @@ A `workflow_call` reusable workflow executes in the caller repository context. T
 
 Therefore, a reusable workflow called from target repository `x` cannot access the Gateway-only App private key unless the caller passes it—which is forbidden by the target-secret invariant. A reusable workflow can still provide caller-scoped operations using the target's built-in `GITHUB_TOKEN`, but it is not the central Gateway App execution path and cannot claim Gateway App permissions.
 
-Issue #132 must prove the no-target-secret ingress mechanism before the generic privileged API engine is activated. Do not ship a design that quietly requires per-repository secrets.
+The selected no-target-secret ingress is the Gateway-owned Issue Inbox: ChatGPT uses the existing GitHub Connector to create a versioned request Issue in this repository; a Gateway-owned GitHub Actions workflow validates the authenticated Issue event and dispatches the protected App-backed executor. No target repository secret, custom ChatGPT Action, MCP server, or external runtime is required.
 
 ## Execution paths
 
@@ -39,7 +39,8 @@ Issue #132 must prove the no-target-secret ingress mechanism before the generic 
 2. **Target-local task-v1 (legacy):** target repository's Actions workflow validates and runs fixed inspect/test/build scripts with its own read-only `GITHUB_TOKEN`. No Gateway App credentials. Keep read-only.
 3. **Target-local repository operations (legacy):** existing label-create/workflow-dispatch/branch-delete templates use target-scoped `GITHUB_TOKEN` permissions. These are compatibility paths, not central App-backed Gateway operations.
 4. **Gateway App control plane (current, narrow):** protected workflows in this repository use the Gateway App and currently implemented fixed operations. The current Project v2 personal-board path has a separate project-only PAT exception. This is not yet a general-purpose cross-repository REST/GraphQL service.
-5. **Generic API engine (planned):** REST and GraphQL primitives are tracked by #133 and #134, with request/audit contract #135 and migration #136.
+5. **Gateway Issue Inbox (implementation target):** a ChatGPT-neutral request protocol carried through GitHub Issues, with provider-specific ChatGPT instructions under `docs/integrations/chatgpt/`.
+6. **Generic API engine:** constrained REST and registered GraphQL operations share one transport, permission registry, idempotency ledger, audit trail, and read-after-write verification.
 
 ## Credential lifecycle
 
@@ -64,4 +65,4 @@ Issue #132 must prove the no-target-secret ingress mechanism before the generic 
 
 ## Current implementation status
 
-The generic REST executor, generic GraphQL executor, and credential-free cross-repository ingress are **not implemented yet**. Issues #132–#137 track the work. Existing fixed workflows remain transitional and must not be described as the completed architecture.
+The Issue Inbox and the complete 18-capability GitHub App execution contract are being implemented as one consolidated Gateway workstream tracked by Issues #132–#137. Existing fixed workflows remain transitional until their operations are moved onto the shared executor and verified. Do not describe a capability as available before its exact operation has tests and end-to-end evidence.
