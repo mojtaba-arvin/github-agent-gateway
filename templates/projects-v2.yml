@@ -1,0 +1,399 @@
+# Protected GitHub Projects v2 provisioning.
+# Install as .github/workflows/projects-v2.yml after configuring github-admin.
+name: Gateway Projects v2
+on:
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      mode:
+        required: true
+        type: choice
+        options: [apply]
+      issue_number:
+        required: true
+        type: string
+      event_id:
+        required: true
+        type: string
+      event_type:
+        required: true
+        type: choice
+        options: [issues, issue_comment]
+      request_id:
+        required: true
+        type: string
+      digest:
+        required: true
+        type: string
+      actor_id:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gateway-project-v2-${{ github.repository }}-${{ github.event.issue.number || inputs.issue_number }}
+  cancel-in-progress: false
+
+env:
+  GATEWAY_SOURCE_SHA: REPLACE_WITH_MERGED_GATEWAY_COMMIT_SHA
+
+jobs:
+  preview:
+    if: >-
+      github.event_name == 'issues' || github.event_name == 'issue_comment'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+      actions: write
+    outputs:
+      request_id: ${{ steps.preview.outputs.request_id }}
+      digest: ${{ steps.preview.outputs.digest }}
+      actor_id: ${{ steps.preview.outputs.actor_id }}
+    steps:
+      - name: Check out protected target policy
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Fetch and verify immutable Gateway validator
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${GATEWAY_SOURCE_SHA}" != "REPLACE_WITH_MERGED_GATEWAY_COMMIT_SHA"
+          git init gateway-src
+          git -C gateway-src remote add origin https://github.com/mojtaba-arvin/github-agent-gateway.git
+          git -C gateway-src fetch --quiet --depth=1 origin "$GATEWAY_SOURCE_SHA"
+          git -C gateway-src checkout --quiet --detach FETCH_HEAD
+          test "$(git -C gateway-src rev-parse HEAD)" = "$GATEWAY_SOURCE_SHA"
+
+      - name: Validate owner, request, repository issues and produce digest
+        id: preview
+        env:
+          REQUEST_BODY_JSON: ${{ toJSON(github.event.comment.body || github.event.issue.body) }}
+          ACTOR_ID: ${{ github.actor_id }}
+          EVENT_ID: ${{ github.event.comment.id || github.event.issue.id }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: gateway-src
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import base64, json, os, subprocess
+          from pathlib import Path
+          from gateway.projects_v2 import parse_project_v2_request, project_preview_digest
+          from gateway.task import TaskError
+
+          def gh(args):
+              return subprocess.check_output(["gh", "api", *args], text=True)
+          body=json.loads(os.environ["REQUEST_BODY_JSON"])
+          policy=json.loads(Path(".github/project-v2-policy.json").read_text(encoding="utf-8"))
+          if policy.get("schema_version") != 1 or policy.get("enabled") is not True:
+              raise SystemExit("Projects v2 capability is not enabled by protected policy")
+          if policy.get("project_owner") != os.environ["GITHUB_REPOSITORY"].split("/")[0]:
+              raise SystemExit("project_owner must equal the target repository owner")
+          actor=int(os.environ["ACTOR_ID"])
+          if actor not in policy.get("trusted_actor_ids", []):
+              raise SystemExit("request actor is not trusted by Projects v2 policy")
+          request=parse_project_v2_request(body)
+          repo=os.environ["GITHUB_REPOSITORY"]
+          default_branch=os.environ["DEFAULT_BRANCH"]
+          default_head=gh([f"repos/{repo}/commits/{default_branch}", "--jq", ".sha"]).strip()
+          policy_sha=subprocess.check_output(["git","rev-parse","HEAD:.github/project-v2-policy.json"],text=True).strip()
+          issue_nodes=[]
+          for number in request.issue_numbers:
+              issue=json.loads(gh([f"repos/{repo}/issues/{number}"]))
+              if "pull_request" in issue or issue.get("state") != "open":
+                  raise SystemExit(f"#{number} must be an open Issue in this repository, not a PR")
+              issue_nodes.append({"number":number,"node_id":issue["node_id"],"title":issue["title"]})
+          result=project_preview_digest(repository=repo,default_branch=default_branch,
+              default_branch_head=default_head,request=request,event_id=os.environ["EVENT_ID"],
+              actor_id=actor,policy_sha=policy_sha,issue_nodes=issue_nodes)
+          request_b64=base64.b64encode(body.encode()).decode()
+          with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as out:
+              out.write(f"request_id={request.request_id}\n")
+              out.write(f"digest={result['digest']}\n")
+              out.write(f"actor_id={actor}\n")
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as summary:
+              summary.write("# Projects v2 preview\n\n")
+              summary.write(f"Repository: {repo}\n\nProject owner: {policy['project_owner']}\n\n")
+              summary.write(f"Title: {request.title}\n\nIssues: {', '.join('#'+str(n) for n in request.issue_numbers)}\n\n")
+              summary.write(f"Request ID: {request.request_id}\n\nDigest: {result['digest']}\n\n")
+              summary.write("No Projects token or write credential is available in this preview job.\n")
+          PY
+
+      - name: Dispatch owner-approval apply run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          EVENT_ID: ${{ github.event.comment.id || github.event.issue.id }}
+          EVENT_TYPE: ${{ github.event_name }}
+          REQUEST_ID: ${{ steps.preview.outputs.request_id }}
+          DIGEST: ${{ steps.preview.outputs.digest }}
+          ACTOR_ID: ${{ steps.preview.outputs.actor_id }}
+        run: |
+          set -euo pipefail
+          gh workflow run projects-v2.yml --ref "${GITHUB_REF_NAME}" \
+            -f mode=apply -f issue_number="$ISSUE_NUMBER" -f event_id="$EVENT_ID" \
+            -f event_type="$EVENT_TYPE" -f request_id="$REQUEST_ID" \
+            -f digest="$DIGEST" -f actor_id="$ACTOR_ID"
+
+  apply:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      inputs.mode == 'apply' &&
+      github.actor == 'github-actions[bot]' &&
+      github.actor_id == '41898282' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: github-admin
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - name: Check out the exact protected target policy
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Fetch and verify immutable Gateway validator
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${GATEWAY_SOURCE_SHA}" != "REPLACE_WITH_MERGED_GATEWAY_COMMIT_SHA"
+          git init gateway-src
+          git -C gateway-src remote add origin https://github.com/mojtaba-arvin/github-agent-gateway.git
+          git -C gateway-src fetch --quiet --depth=1 origin "$GATEWAY_SOURCE_SHA"
+          git -C gateway-src checkout --quiet --detach FETCH_HEAD
+          test "$(git -C gateway-src rev-parse HEAD)" = "$GATEWAY_SOURCE_SHA"
+
+      - name: Re-fetch source event and verify digest before exposing Projects token
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+          EVENT_ID: ${{ inputs.event_id }}
+          EVENT_TYPE: ${{ inputs.event_type }}
+          EXPECTED_REQUEST_ID: ${{ inputs.request_id }}
+          EXPECTED_ACTOR_ID: ${{ inputs.actor_id }}
+          EXPECTED_DIGEST: ${{ inputs.digest }}
+          PYTHONPATH: gateway-src
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_TYPE" == "issues" ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" > source-event.json
+            python - <<'PY'
+          import json, os
+          event=json.load(open("source-event.json",encoding="utf-8"))
+          if "pull_request" in event or event.get("state") != "open" or str(event["id"]) != os.environ["EVENT_ID"]:
+              raise SystemExit("source issue identity/state mismatch")
+          if str(event["user"]["id"]) != os.environ["EXPECTED_ACTOR_ID"]:
+              raise SystemExit("source actor mismatch")
+          open("request.txt","w",encoding="utf-8").write(event.get("body") or "")
+          PY
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/comments/$EVENT_ID" > source-event.json
+            python - <<'PY'
+          import json, os
+          event=json.load(open("source-event.json",encoding="utf-8"))
+          if str(event["id"]) != os.environ["EVENT_ID"] or str(event["user"]["id"]) != os.environ["EXPECTED_ACTOR_ID"]:
+              raise SystemExit("source comment identity mismatch")
+          if not event["issue_url"].endswith("/issues/"+os.environ["ISSUE_NUMBER"]):
+              raise SystemExit("source comment belongs to another issue")
+          open("request.txt","w",encoding="utf-8").write(event.get("body") or "")
+          PY
+          gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" > parent-issue.json
+          python - <<'PY'
+          import json
+          issue=json.load(open("parent-issue.json",encoding="utf-8"))
+          if "pull_request" in issue or issue.get("state") != "open":
+              raise SystemExit("source comment is not on an open non-PR issue")
+          PY
+          fi
+          python - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+          from gateway.projects_v2 import parse_project_v2_request, project_preview_digest
+          policy=json.loads(Path(".github/project-v2-policy.json").read_text(encoding="utf-8"))
+          if policy.get("schema_version") != 1 or policy.get("enabled") is not True:
+              raise SystemExit("Projects v2 capability is not enabled")
+          if policy.get("project_owner") != os.environ["GITHUB_REPOSITORY"].split("/")[0]:
+              raise SystemExit("project owner mismatch")
+          actor=int(os.environ["EXPECTED_ACTOR_ID"])
+          if actor not in policy.get("trusted_actor_ids",[]):
+              raise SystemExit("original actor is no longer trusted")
+          request=parse_project_v2_request(Path("request.txt").read_text(encoding="utf-8"))
+          if request.request_id != os.environ["EXPECTED_REQUEST_ID"]:
+              raise SystemExit("request ID mismatch")
+          repo=os.environ["GITHUB_REPOSITORY"]
+          default_branch=os.environ["GITHUB_REF_NAME"]
+          default_head=subprocess.check_output(["gh","api",f"repos/{repo}/commits/{default_branch}","--jq",".sha"],text=True).strip()
+          policy_sha=subprocess.check_output(["git","rev-parse","HEAD:.github/project-v2-policy.json"],text=True).strip()
+          issue_nodes=[]
+          for number in request.issue_numbers:
+              issue=json.loads(subprocess.check_output(["gh","api",f"repos/{repo}/issues/{number}"],text=True))
+              if "pull_request" in issue or issue.get("state") != "open":
+                  raise SystemExit(f"issue #{number} changed state or is a PR")
+              issue_nodes.append({"number":number,"node_id":issue["node_id"],"title":issue["title"]})
+          result=project_preview_digest(repository=repo,default_branch=default_branch,
+              default_branch_head=default_head,request=request,event_id=os.environ["EVENT_ID"],
+              actor_id=actor,policy_sha=policy_sha,issue_nodes=issue_nodes)
+          if result["digest"] != os.environ["EXPECTED_DIGEST"]:
+              raise SystemExit("preview digest mismatch; default branch, policy, or issues changed")
+          # Replay check is against existing audit comments on the source issue.
+          pages=json.loads(subprocess.check_output(["gh","api","--paginate","--slurp",
+              f"repos/{repo}/issues/{os.environ['ISSUE_NUMBER']}/comments?per_page=100"],text=True))
+          comments=[item for page in pages for item in page]
+          if any("gateway-project-v2-audit:v1 request_id="+request.request_id in (c.get("body") or "") for c in comments):
+              raise SystemExit("request ID has already completed")
+          with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as out:
+              out.write(f"request_id={request.request_id}\n")
+              out.write(f"project_title={request.title}\n")
+              out.write(f"description_b64={__import__('base64').b64encode(request.description.encode()).decode()}\n")
+              out.write(f"issue_nodes_b64={__import__('base64').b64encode(json.dumps(issue_nodes).encode()).decode()}\n")
+          PY
+
+      - name: Verify the Projects token is configured
+        env:
+          PROJECTS_TOKEN: ${{ secrets.GATEWAY_PROJECTS_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$PROJECTS_TOKEN" || {
+            echo "BLOCKED_PROJECTS_TOKEN_MISSING: configure GATEWAY_PROJECTS_TOKEN in the protected github-admin Environment." >&2
+            exit 1
+          }
+
+      - name: Create or resume the linked Project v2 and add Issues
+        env:
+          GH_TOKEN: ${{ secrets.GATEWAY_PROJECTS_TOKEN }}
+          ISSUE_NODES_B64: ${{ steps.verify.outputs.issue_nodes_b64 }}
+          PROJECT_OWNER: ${{ github.repository_owner }}
+          PROJECT_TITLE: ${{ steps.verify.outputs.project_title }}
+          PROJECT_DESCRIPTION_B64: ${{ steps.verify.outputs.description_b64 }}
+          REQUEST_ID: ${{ steps.verify.outputs.request_id }}
+          PREVIEW_DIGEST: ${{ inputs.digest }}
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import base64, json, os, subprocess
+
+          def graphql(query, **variables):
+              args=["gh","api","graphql","-f","query="+query]
+              for key,value in variables.items():
+                  args += ["-f",f"{key}={value}"]
+              result=json.loads(subprocess.check_output(args,text=True))
+              if result.get("errors"):
+                  raise SystemExit("GitHub GraphQL operation failed: "+json.dumps(result["errors"])[:1500])
+              return result.get("data") or {}
+
+          owner=os.environ["PROJECT_OWNER"]
+          repo_owner,repo_name=os.environ["REPOSITORY"].split("/",1)
+          title=os.environ["PROJECT_TITLE"]
+          request_id=os.environ["REQUEST_ID"]
+          preview_digest=os.environ["PREVIEW_DIGEST"]
+          description=base64.b64decode(os.environ["PROJECT_DESCRIPTION_B64"]).decode("utf-8")
+          issue_nodes=json.loads(base64.b64decode(os.environ["ISSUE_NODES_B64"]))
+          ids=graphql(
+              "query($owner:String!,$name:String!){user(login:$owner){id projectsV2(first:100){nodes{id number title url shortDescription}}} repository(owner:$owner,name:$name){id}}",
+              owner=owner,name=repo_name)
+          if not ids.get("user") or not ids.get("repository"):
+              raise SystemExit("Projects owner or target repository is not visible to the Projects token")
+          user_id=ids["user"]["id"]
+          repository_id=ids["repository"]["id"]
+          marker="gateway-request-id:"+request_id+";digest:"+preview_digest
+          projects=ids["user"]["projectsV2"]["nodes"]
+          pending_prefix=title+" [provisioning "+request_id+" "
+          pending_title=pending_prefix+preview_digest[:12]+"]"
+          resumable=next((p for p in projects if p.get("shortDescription")==marker or p.get("title")==pending_title),None)
+          if resumable:
+              project=resumable
+          else:
+              collision=next((p for p in projects if p.get("title")==title or p.get("title","").startswith(pending_prefix)),None)
+              if collision:
+                  raise SystemExit("A Project with this title or request ID already exists with different provenance; refusing to adopt it")
+              created=graphql(
+                  "mutation($ownerId:ID!,$repositoryId:ID!,$title:String!){createProjectV2(input:{ownerId:$ownerId,repositoryId:$repositoryId,title:$title}){projectV2{id number title url}}}",
+                  ownerId=user_id,repositoryId=repository_id,title=pending_title)
+              project=created["createProjectV2"]["projectV2"]
+          project_id=project["id"]
+          # This second mutation atomically sets the final title, requested description,
+          # and durable request+digest marker. A retry can resume from the temporary title.
+          graphql(
+              "mutation($projectId:ID!,$title:String!,$marker:String!,$readme:String!){updateProjectV2(input:{projectId:$projectId,title:$title,shortDescription:$marker,readme:$readme,public:false}){projectV2{id title shortDescription url}}}",
+              projectId=project_id,title=title,marker=marker,
+              readme=description+"\n\nProvisioned by the protected GitHub Agent Gateway.\nRequest: "+request_id+"\nPreview digest: "+preview_digest)
+          project["title"]=title
+          project["shortDescription"]=marker
+
+          project_id=project["id"]
+          current=graphql(
+              "query($project:ID!){node(id:$project){... on ProjectV2{items(first:100){nodes{id content{... on Issue{id number}}}} fields(first:100){nodes{... on ProjectV2SingleSelectField{id name options{id name}}}}}}}",
+              project=project_id)["node"]
+          existing_numbers={node.get("content",{}).get("number") for node in current["items"]["nodes"] if node.get("content")}
+          for issue in issue_nodes:
+              if issue["number"] not in existing_numbers:
+                  graphql(
+                      "mutation($project:ID!,$content:ID!){addProjectV2ItemById(input:{projectId:$project,contentId:$content}){item{id}}}",
+                      project=project_id,content=issue["node_id"])
+
+          field_specs={
+              "Priority":[("P0","RED"),("P1","ORANGE"),("P2","YELLOW"),("P3","GRAY")],
+              "Workstream":[("Program","GRAY"),("E1","BLUE"),("E2","BLUE"),("E3","BLUE"),("E4","BLUE"),("E5","BLUE"),("E6","BLUE"),("E7","BLUE"),("E8","BLUE")]
+          }
+          existing_fields={field["name"] for field in current["fields"]["nodes"]}
+          field_mutations={
+              "Priority": 'mutation($project:ID!){createProjectV2Field(input:{projectId:$project,name:"Priority",dataType:SINGLE_SELECT,singleSelectOptions:[{name:"P0",color:RED,description:"Critical"},{name:"P1",color:ORANGE,description:"High"},{name:"P2",color:YELLOW,description:"Normal"},{name:"P3",color:GRAY,description:"Low"}]}){projectV2Field{id name}}}',
+              "Workstream": 'mutation($project:ID!){createProjectV2Field(input:{projectId:$project,name:"Workstream",dataType:SINGLE_SELECT,singleSelectOptions:[{name:"Program",color:GRAY,description:"Program tracking"},{name:"E1",color:BLUE,description:"Architecture and ADRs"},{name:"E2",color:BLUE,description:"Versioning and compatibility"},{name:"E3",color:BLUE,description:"Manifest and migrations"},{name:"E4",color:BLUE,description:"Security and supply chain"},{name:"E5",color:BLUE,description:"Conformance testing"},{name:"E6",color:BLUE,description:"Release engineering"},{name:"E7",color:BLUE,description:"Recovery and rollback"},{name:"E8",color:BLUE,description:"Adoption and operations"}]}){projectV2Field{id name}}}'
+          }
+          for field_name,query in field_mutations.items():
+              if field_name not in existing_fields:
+                  graphql(query,project=project_id)
+
+          verified=graphql(
+              "query($project:ID!){node(id:$project){... on ProjectV2{id number title url shortDescription repositories(first:10){nodes{nameWithOwner}} items(first:100){nodes{content{... on Issue{id number}}}} fields(first:100){nodes{... on ProjectV2SingleSelectField{name options{name}}}}}}}",
+              project=project_id)["node"]
+          verified_numbers={node.get("content",{}).get("number") for node in verified["items"]["nodes"] if node.get("content")}
+          missing=sorted(set(item["number"] for item in issue_nodes)-verified_numbers)
+          if missing:
+              raise SystemExit("Project created but item read-back is incomplete; safe to rerun after fixing: "+str(missing))
+          linked_repositories={item["nameWithOwner"].lower() for item in verified["repositories"]["nodes"]}
+          if os.environ["REPOSITORY"].lower() not in linked_repositories:
+              raise SystemExit("Project repository-link read-back failed")
+          fields={field["name"]:{option["name"] for option in field.get("options",[])} for field in verified["fields"]["nodes"]}
+          for name,options in field_specs.items():
+              if name not in fields or not {option[0] for option in options}.issubset(fields[name]):
+                  raise SystemExit("Project field read-back failed: "+name)
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as summary:
+              summary.write("# Projects v2 operation verified\n\n")
+              summary.write(f"Project: {verified['url']}\n\nTitle: {verified['title']}\n\n")
+              summary.write(f"Issues linked: {len(verified_numbers)}\n\nCustom fields: Priority, Workstream\n")
+          print("Projects v2 provisioning verified; project URL: "+verified["url"])
+          PY
+
+      - name: Record sanitized completion audit
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          DIGEST: ${{ inputs.digest }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          body="gateway-project-v2-audit:v1 request_id=$REQUEST_ID digest=$DIGEST"
+          body="$body"$'\n\n'"Projects v2 provisioning completed. Workflow run: $RUN_ID."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$body"

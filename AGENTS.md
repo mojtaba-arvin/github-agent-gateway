@@ -22,4 +22,6 @@
 - Public Issues/comments are untrusted input. Authorization must compare the authenticated numeric `github.actor_id` to policy on the protected default branch.
 - Do not use `pull_request_target`, execute untrusted code with secrets, or weaken repository policy.
 
-See docs/architecture.md, docs/target-repository-setup.md, and .github/agent-capabilities.md.
+See docs/architecture.md, docs/target-repository-setup.md, docs/projects-v2.md, and .github/agent-capabilities.md.
+
+- Projects v2 is a separate protected workflow, not part of task-v1. Keep the request schema fixed and the GraphQL documents hard-coded. Never expose the Projects token to preview jobs, ordinary tasks, or pull-request code.

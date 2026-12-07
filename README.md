@@ -99,7 +99,7 @@ For the full security model, manual setup, troubleshooting, upgrades, and remova
 
 There are two distinct ways to work with GitHub:
 
-1. **Connector-direct API operations:** ChatGPT uses its connected GitHub integration for supported Issues, comments, applying/removing existing labels on Issues, files, branches, commits, and pull requests. The integration does not expose creation of repository label definitions. That distinct operation may use the fixed `agent-label-create:v1` workflow when explicitly enabled by repository policy; it can create one label but cannot update or delete existing labels.
+1. **Connector-direct API operations:** ChatGPT uses its connected GitHub integration for supported Issues, comments, applying/removing existing labels on Issues, files, branches, commits, and pull requests. The integration does not expose Projects v2 board creation/management in this workflow. That distinct operation uses the fixed `agent-project-v2:v1` contract through a protected, owner-approved workflow. See `docs/projects-v2.md`.
 2. **Repository execution (task-v1):** when a task needs Git checkout, shell, build, or tests, an opted-in target repository runs a typed task through its own read-only GitHub Actions workflow. It invokes one fixed script owned by that target repository.
 3. **Privileged control plane:** a separate workflow in this Gateway handles only fixed administrative operations unavailable through the connector. It uses the owner's installed GitHub App, digest-bound requests, protected Environment approval, one-repository scoped tokens, and read-back. It never accepts arbitrary endpoints or commands.
 
