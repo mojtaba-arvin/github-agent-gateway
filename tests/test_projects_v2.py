@@ -125,6 +125,18 @@ class ProjectV2LeastPrivilegeTests(unittest.TestCase):
 
 
 
+class ProjectV2SourcePinTests(unittest.TestCase):
+    def test_only_the_environment_value_contains_the_sha_placeholder(self):
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / "templates/projects-v2.yml").read_text(encoding="utf-8")
+        self.assertEqual(workflow.count("REPLACE_WITH_MERGED_GATEWAY_COMMIT_SHA"), 1)
+        self.assertIn("GATEWAY_SOURCE_SHA: REPLACE_WITH_MERGED_GATEWAY_COMMIT_SHA", workflow)
+        self.assertEqual(workflow.count("GATEWAY_SOURCE_SHA must be a full lowercase 40-character commit SHA"), 2)
+        self.assertEqual(workflow.count('[[ ! "${GATEWAY_SOURCE_SHA}" =~ ^[0-9a-f]{40}$ ]]'), 2)
+        self.assertEqual(workflow.count('rev-parse HEAD)" = "$GATEWAY_SOURCE_SHA"'), 2)
+        self.assertNotIn('!= "REPLACE_WITH_MERGED_GATEWAY_COMMIT_SHA"', workflow)
+
+
 class ProjectV2WorkflowTriggerTests(unittest.TestCase):
     def test_preview_requires_exact_marker_and_excludes_pull_request_comments(self):
         root = Path(__file__).resolve().parents[1]
