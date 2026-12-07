@@ -38,9 +38,14 @@ class CanonicalContractTests(unittest.TestCase):
 
     def test_repository_operations_template_pins_public_validator_source(self):
         workflow = (ROOT / "templates/repository-operations.yml").read_text(encoding="utf-8")
-        self.assertIn("GATEWAY_SOURCE_SHA: d3892bb26d1ade4aa2341bf74c5e965799ab0b94", workflow)
-        self.assertEqual(workflow.count('git -C gateway-src fetch --quiet --depth=1 origin "$GATEWAY_SOURCE_SHA"'), 4)
-        self.assertGreaterEqual(workflow.count("PYTHONPATH: gateway-src"), 3)
+        self.assertNotIn("GATEWAY_SOURCE_SHA:", workflow)
+        self.assertEqual(workflow.count("Read pinned Gateway source revision"), 4)
+        self.assertEqual(workflow.count("Check out pinned Gateway operation contracts"), 4)
+        self.assertEqual(workflow.count('policy.get("gateway_ref","")'), 4)
+        self.assertEqual(workflow.count('output.write(f"ref={ref}\\n")'), 4)
+        self.assertEqual(workflow.count("PYTHONPATH: gateway-src"), 4)
+        self.assertEqual(workflow.count("path: source/gateway-src"), 2)
+        self.assertNotIn('git clone --quiet --filter=blob:none --no-checkout "https://github.com/$GITHUB_REPOSITORY.git" source', workflow)
         self.assertNotIn("ref: main", workflow)
 
 
