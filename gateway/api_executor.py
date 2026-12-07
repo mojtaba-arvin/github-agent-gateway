@@ -386,6 +386,18 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
             return _result(op,"ok",client.get(repo+"/branches/"+_segment(p["branch"],"branch")+"/protection"))
         if op.endswith(".get"):
             return _result(op,"ok",client.get(repo+"/rulesets/"+str(p["ruleset_id"])))
+        if op.endswith(".delete"):
+            ruleset_id=p["ruleset_id"]
+            ruleset_path=repo+"/rulesets/"+str(ruleset_id)
+            before=client.get(ruleset_path)
+            client.request("DELETE",ruleset_path)
+            try:
+                client.get(ruleset_path)
+            except GitHubAPIError as exc:
+                if exc.status == 404:
+                    return _result(op,"ok",{"ruleset_id":ruleset_id,"deleted":True,"previous":before})
+                raise
+            raise TaskError("ruleset still exists after deletion")
         ruleset=p["ruleset"]
         _require_object(ruleset,"ruleset")
         allowed_ruleset={"name","target","enforcement","conditions","rules","bypass_actors"}
@@ -397,16 +409,6 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
             return _result(op,"ok",client.get(repo+"/rulesets/"+str(result["id"])))
         ruleset_id=p["ruleset_id"]
         ruleset_path=repo+"/rulesets/"+str(ruleset_id)
-        if op.endswith(".delete"):
-            before=client.get(ruleset_path)
-            client.request("DELETE",ruleset_path)
-            try:
-                client.get(ruleset_path)
-            except GitHubAPIError as exc:
-                if exc.status == 404:
-                    return _result(op,"ok",{"ruleset_id":ruleset_id,"deleted":True,"previous":before})
-                raise
-            raise TaskError("ruleset still exists after deletion")
         client.get(ruleset_path)
         client.request("PUT",ruleset_path,ruleset)
         return _result(op,"ok",client.get(ruleset_path))
