@@ -59,7 +59,6 @@ gh variable set GATEWAY_APP_ID \
 
 gh secret set GATEWAY_APP_PRIVATE_KEY \
   --repo mojtaba-arvin/github-agent-gateway \
-  --env github-admin \
   < /path/to/github-app-private-key.pem
 ```
 
