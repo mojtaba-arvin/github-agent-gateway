@@ -6,6 +6,7 @@ headers, methods, and GraphQL documents are selected by this module, never by ca
 from __future__ import annotations
 
 import base64
+import fnmatch
 import json
 import os
 import re
@@ -23,6 +24,13 @@ API_VERSION = "2022-11-28"
 MAX_RESPONSE = 1_000_000
 TIMEOUT = 25
 MAX_PAGES = 10
+
+class _GitHubRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        parsed = urllib.parse.urlparse(newurl)
+        if parsed.scheme != "https" or parsed.netloc not in {"api.github.com", "uploads.github.com"}:
+            raise TaskError("GitHub API attempted to redirect outside the fixed GitHub API hosts")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 class GitHubAPIError(RuntimeError):
     def __init__(self, status: int, message: str):
@@ -56,7 +64,7 @@ class GitHubClient:
         req = urllib.request.Request(host + path, data=data, method=method, headers=headers)
         for attempt in range(3):
             try:
-                with urllib.request.urlopen(req, timeout=TIMEOUT) as response:
+                with urllib.request.build_opener(_GitHubRedirectHandler()).open(req, timeout=TIMEOUT) as response:
                     body = response.read(MAX_RESPONSE + 1)
                     if len(body) > MAX_RESPONSE:
                         raise TaskError("GitHub API response exceeds the 1 MB limit")
@@ -172,6 +180,9 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
     p = request.params
     repo = _repo_path(request)
     op = request.operation
+    target_info = client.get(repo)
+    if not isinstance(target_info,dict) or str(target_info.get("full_name", "")).lower() != request.repository.lower():
+        raise TaskError("App token does not resolve to the requested target repository")
 
     if op == "workflow.dispatch":
         workflow = _segment(p["workflow"], "workflow")
@@ -191,6 +202,10 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
         yaml_text = base64.b64decode(workflow_file["content"]).decode("utf-8")
         if not _run_name_contains_request_input(yaml_text, request_input):
             raise TaskError("workflow must include the injected request ID in run-name for exact run correlation")
+        runs_path = f"{repo}/actions/workflows/{workflow}/runs?event=workflow_dispatch"
+        previous_runs = client.paginate(runs_path)
+        if any(request.request_id in str(run.get("display_title") or run.get("name") or "") for run in previous_runs):
+            return _result(op,"already_dispatched",{"request_id":request.request_id})
         inputs = dict(p["inputs"])
         if request_input in inputs:
             raise TaskError("request ID input is reserved and cannot be supplied by the caller")
@@ -200,7 +215,7 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
         # The API returns 204. Correlation is only authoritative if the target workflow
         # exposes the injected request ID in its run-name; otherwise return dispatched
         # without inventing a run ID.
-        runs = client.paginate(f"{repo}/actions/workflows/{workflow}/runs?event=workflow_dispatch")
+        runs = client.paginate(runs_path)
         candidates = [r for r in runs if r.get("head_branch") == ref and
                       request.request_id in str(r.get("display_title") or r.get("name") or "")]
         candidates.sort(key=lambda r: str(r.get("created_at", "")), reverse=True)
@@ -258,6 +273,20 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
         except GitHubAPIError as exc:
             if exc.status != 404:
                 raise TaskError("branch protection state is inaccessible; refusing deletion") from exc
+        rulesets = client.paginate(repo + "/rulesets?includes_parents=true")
+        full_ref = "refs/heads/" + branch
+        for ruleset in rulesets:
+            if ruleset.get("target") != "branch" or ruleset.get("enforcement") != "active":
+                continue
+            ref_conditions = ((ruleset.get("conditions") or {}).get("ref_name") or {})
+            includes = ref_conditions.get("include") or []
+            excludes = ref_conditions.get("exclude") or []
+            def matches(pattern: str) -> bool:
+                if pattern == "~ALL": return True
+                if pattern == "~DEFAULT_BRANCH": return branch == repository.get("default_branch")
+                return fnmatch.fnmatchcase(full_ref, pattern)
+            if (not includes or any(matches(x) for x in includes)) and not any(matches(x) for x in excludes):
+                raise TaskError("branch may be protected by an active repository ruleset")
         open_prs = client.paginate(repo + "/pulls?state=open&per_page=100")
         if any((pr.get("head") or {}).get("ref") == branch or (pr.get("base") or {}).get("ref") == branch for pr in open_prs):
             raise TaskError("branch is referenced by an open pull request")
@@ -318,6 +347,9 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
                     "prerelease":_check_bool(p,"prerelease",False)}
             for key in ("body","target_commitish"):
                 if key in p: body[key]=p[key]
+            existing=client.paginate(repo+"/releases")
+            if any(x.get("tag_name")==p["tag_name"] for x in existing):
+                raise TaskError("a release already exists for this tag")
             result,_=client.request("POST",repo+"/releases",body)
             return _result(op,"ok",result)
         release_id=p["release_id"]
@@ -384,12 +416,18 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
             return _result(op,"ok",client.get(repo+"/rulesets/"+str(p["ruleset_id"])))
         ruleset=p["ruleset"]
         _require_object(ruleset,"ruleset")
+        allowed_ruleset={"name","target","enforcement","conditions","rules","bypass_actors"}
+        required_ruleset={"name","target","enforcement","conditions","rules"}
+        if set(ruleset)-allowed_ruleset or required_ruleset-set(ruleset):
+            raise TaskError("ruleset payload has unsupported or missing fields")
         if op.endswith(".create"):
             _validate_ruleset_strength(None,ruleset)
             result,_=client.request("POST",repo+"/rulesets",ruleset)
             return _result(op,"ok",client.get(repo+"/rulesets/"+str(result["id"])))
         before=client.get(repo+"/rulesets/"+str(p["ruleset_id"]))
-        _validate_ruleset_strength(before,ruleset)
+        candidate=dict(before)
+        candidate.update(ruleset)
+        _validate_ruleset_strength(before,candidate)
         result,_=client.request("PUT",repo+"/rulesets/"+str(p["ruleset_id"]),ruleset)
         return _result(op,"ok",client.get(repo+"/rulesets/"+str(p["ruleset_id"])))
 
@@ -467,7 +505,7 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
         if op.endswith(".create"):
             payload={k:p[k] for k in ("title","description","due_on","state") if k in p}
             result,_=client.request("POST",repo+"/milestones",payload)
-            return _result(op,"ok",result)
+            return _result(op,"ok",client.get(repo+"/milestones/"+str(result["number"])))
         number=p["milestone_number"]
         path=repo+"/milestones/"+str(number)
         if op.endswith(".delete"):
@@ -498,11 +536,21 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
             query="mutation($project:ID!,$content:ID!){addProjectV2Item(input:{projectId:$project,contentId:$content}){item{id}}}"
             return _result(op,"ok",_graphql(client,query,{"project":project_id,"content":p["content_node_id"]}))
         if op == "graphql.projects.update_field":
+            project_check="query($login:String!){organization(login:$login){projectsV2(first:100){nodes{id}}}}"
+            visible=_graphql(client,project_check,{"login":org})
+            visible_ids={x.get("id") for x in visible["data"]["organization"]["projectsV2"]["nodes"]}
+            if p["project_id"] not in visible_ids:
+                raise TaskError("project_id does not belong to the requested organization")
             value=_require_object(p["value"],"ProjectV2 field value")
             if len(value)!=1 or set(value)-{"text","number","date","singleSelectOptionId","iterationId"}:
                 raise TaskError("ProjectV2 field value must contain exactly one supported typed value")
             query="mutation($project:ID!,$item:ID!,$field:ID!,$value:ProjectV2FieldValue!){updateProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,fieldId:$field,value:$value}){projectV2Item{id}}}"
             return _result(op,"ok",_graphql(client,query,{"project":p["project_id"],"item":p["item_id"],"field":p["field_id"],"value":value}))
+        project_check="query($login:String!){organization(login:$login){projectsV2(first:100){nodes{id}}}}"
+        visible=_graphql(client,project_check,{"login":org})
+        visible_ids={x.get("id") for x in visible["data"]["organization"]["projectsV2"]["nodes"]}
+        if p["project_id"] not in visible_ids:
+            raise TaskError("project_id does not belong to the requested organization")
         query="mutation($project:ID!,$item:ID!){deleteProjectV2Item(input:{projectId:$project,itemId:$item}){deletedItemId}}"
         return _result(op,"ok",_graphql(client,query,{"project":p["project_id"],"item":p["item_id"]}))
 
