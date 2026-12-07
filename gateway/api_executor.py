@@ -149,6 +149,11 @@ def _validate_ruleset_strength(before: dict[str, Any] | None, after: dict[str, A
     if before.get("bypass_actors") != after.get("bypass_actors"):
         raise TaskError("ruleset bypass actors cannot be changed")
 
+def _run_name_contains_request_input(yaml_text: str, input_name: str) -> bool:
+    run_name = next((line for line in yaml_text.splitlines() if line.strip().startswith("run-name:")), "")
+    pattern = r"\$\{\{\s*inputs\." + re.escape(input_name) + r"\s*\}\}"
+    return "workflow_dispatch:" in yaml_text and bool(re.search(pattern, run_name))
+
 def _graphql(client: GitHubClient, query: str, variables: dict[str, Any]) -> dict[str, Any]:
     payload, _ = client.request("POST", "/graphql", {"query": query, "variables": variables})
     if not isinstance(payload, dict):
@@ -184,8 +189,7 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
         if not isinstance(workflow_file,dict) or not isinstance(workflow_file.get("content"),str):
             raise TaskError("workflow definition could not be read")
         yaml_text = base64.b64decode(workflow_file["content"]).decode("utf-8")
-        run_name = next((line for line in yaml_text.splitlines() if line.strip().startswith("run-name:")),"")
-        if "workflow_dispatch:" not in yaml_text or not re.search(r"\\$\\{\\{\\s*inputs\\."+re.escape(request_input)+r"\\s*\\}\\}",run_name):
+        if not _run_name_contains_request_input(yaml_text, request_input):
             raise TaskError("workflow must include the injected request ID in run-name for exact run correlation")
         inputs = dict(p["inputs"])
         if request_input in inputs:

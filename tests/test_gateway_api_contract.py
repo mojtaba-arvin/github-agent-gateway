@@ -4,7 +4,7 @@ import json
 import unittest
 
 from gateway.api_contract import CAPABILITY_TRANSPORTS, MARKER, OPERATIONS, parse_request
-from gateway.api_executor import GitHubClient, TaskError, _validate_ruleset_strength
+from gateway.api_executor import GitHubClient, TaskError, _run_name_contains_request_input, _validate_ruleset_strength
 
 REPOSITORY = "example-org/example-repo"
 SHA = "a" * 40
@@ -96,6 +96,11 @@ class GatewayTransportSafetyTests(unittest.TestCase):
         with self.assertRaises(TaskError):
             client.request("GET", "/repos/a/../b")
 
+    def test_workflow_run_name_correlation_requires_the_exact_input(self):
+        yaml_text = "run-name: maintenance / ${{ inputs.gateway_request_id }}\\non:\\n  workflow_dispatch:\\n"
+        self.assertTrue(_run_name_contains_request_input(yaml_text, "gateway_request_id"))
+        self.assertFalse(_run_name_contains_request_input(yaml_text, "other_request_id"))
+        self.assertFalse(_run_name_contains_request_input("on:\\n  workflow_dispatch:\\n", "gateway_request_id"))
     def test_ruleset_update_cannot_weaken_existing_rules(self):
         before = {
             "enforcement": "active", "target": "branch", "source": "refs/heads/main",
