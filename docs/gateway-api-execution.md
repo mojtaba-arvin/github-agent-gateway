@@ -16,7 +16,7 @@ For ChatGPT Free, the supported transport is the existing GitHub Connector. No C
 6. The apply workflow runs in the protected `github-admin` Environment. The apply job verifies that the github-admin Environment has at least one required reviewer before it can mint an App token. When configured, GitHub pauses the job for reviewer approval; if the rule is absent or unreadable, the job fails closed. The apply job re-fetches the Issue, verifies actor and body digest, and rejects duplicate request IDs/replays before creating an App token.
 7. `actions/create-github-app-token` mints a short-lived token scoped to exactly one target repository and the minimum permission subset for the selected operation. The token exists only in the Gateway job and is discarded by the action post step.
 8. The executor performs a registered REST operation or registered GraphQL document, reads back mutations where supported, and writes a sanitized `gateway-result:v1` comment to the source Issue.
-9. The agent reads Issue comments with the GitHub Connector. A preview comment means only that the request entered the approval queue; it is not evidence that the operation ran or succeeded.
+9. The agent reads Issue comments with the GitHub Connector. A preview comment with submitted_to_gateway_apply means only that the apply workflow was dispatched; it is not evidence that the operation ran or succeeded.
 
 ## Request format
 
@@ -114,3 +114,7 @@ python3 -m unittest discover -s tests -v
 ```
 
 The policy workflow also parses both Inbox workflow YAML files and runs the contract/security tests. End-to-end availability still depends on the live App installation permissions and the protected `github-admin` Environment.
+
+## Live Inbox smoke-test finding
+
+The ChatGPT Connector successfully created a Gateway Issue; the preview workflow validated the actor and request, dispatched the apply workflow, and wrote its Issue comment. The apply job then failed closed because the live github-admin Environment had no required-reviewer rule. Configure at least one required reviewer under repository Settings → Environments → github-admin before expecting App-backed operations to execute. No App token was minted and no target API mutation occurred in that smoke test.

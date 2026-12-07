@@ -84,10 +84,10 @@ jobs:
 
           - Request: \`$REQUEST_ID\`
           - Operation: \`$OPERATION\`
-          - Status: \`awaiting_gateway_environment_approval\`
+          - Status: `submitted_to_gateway_apply`
           - Apply workflow: $RUN_URL
 
-          The request passed schema and actor validation. The App-backed execution job is subject to the protected \`github-admin\` Environment approval. No operation has been reported as successful at this stage.
+          The request passed schema and actor validation and the App-backed apply workflow was dispatched. The apply workflow enforces the github-admin Environment protection; it may pause for approval or fail closed if no required reviewer is configured. No operation has been reported as successful at this stage.
           EOF
           )
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$body"
@@ -99,4 +99,5 @@ jobs:
           ISSUE_NUMBER: ${{ github.event.issue.number }}
         run: |
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" \
-            -f body="gateway-preview:v1\n\nStatus: \`rejected\`. The request failed validation or dispatch. Sensitive request contents are intentionally not copied into this comment."
+          body=$(printf 'gateway-preview:v1\n\nStatus: rejected. The request failed validation or dispatch. Sensitive request contents are intentionally not copied into this comment.')
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$body"
