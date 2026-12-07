@@ -37,6 +37,10 @@ class FakeClient:
         if "/actions/runs/123" in path:
             return {"id": 123, "status": "in_progress", "conclusion": None,
                     "head_sha": SHA, "head_branch": "main", "html_url": "https://github.com/example-org/example-repo/actions/runs/123"}
+        if path.endswith("/git/ref/tags/v1.0"):
+            raise GitHubAPIError(404, "not found")
+        if path.endswith("/orgs/example-org"):
+            return {"login": "example-org"}
         if "/git/ref/heads/old-branch" in path:
             if self.deleted_ref:
                 raise GitHubAPIError(404, "not found")
@@ -143,13 +147,14 @@ class P1RestCapabilityTests(unittest.TestCase):
         result = execute(request("rest.labels.create", {"name": "bug", "color": "ff0000"}), "app-token")
         self.assertEqual(result["data"]["name"], "bug")
 
-    @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_tag_create_uses_immutable_tag_object_and_ref(self):
-        result = execute(request("rest.tags.create", {
-            "tag": "v1.0", "target_sha": SHA, "message": "test release"}), "app-token")
+        client = FakeClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.tags.create", {
+                "tag": "v1.0", "target_sha": SHA, "message": "test release"}), "app-token")
         self.assertEqual(result["data"]["tag"], "v1.0")
         self.assertTrue(any(path.endswith("/git/refs") and method == "POST"
-                            for method, path, _, _ in FakeClient().calls) is False)
+                            for method, path, _, _ in client.calls))
 
     @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_check_runs_include_annotations_for_exact_sha(self):
