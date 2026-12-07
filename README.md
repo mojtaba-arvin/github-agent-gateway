@@ -113,7 +113,7 @@ The target repository owns its policy, workflow, scripts, request Issues/comment
 - It does not provide a global queue, priority scheduler, preemption, distributed locks, automatic recovery, or exactly-once delivery.
 - It does not bypass branch protection, rulesets, required checks, repository permissions, or disabled Actions.
 - It does not accept arbitrary shell commands, URLs, workflow names, API endpoints, or secrets in task requests.
-- The control plane is not a general administrator API. The implemented fixed operations include the one-time clean template-repository seed, repository Description/Topics update (restricted to this Gateway repository), and the opt-in target-repository operations documented in `docs/repository-operations.md`. Label creation is limited to one new label per request; it never updates or deletes existing labels. General template-based repository creation, release execution, rulesets, and branch-protection changes remain unavailable unless separately implemented and verified.
+- The control plane is not a general administrator API. The implemented fixed operations include the one-time clean template-repository seed, repository Description/Topics update (restricted to this Gateway repository), and the opt-in target-repository operations documented in `docs/repository-operations.md`. For repositories that need only label creation, use `templates/label-create.yml` rather than the general operations template. Label creation is limited to one new label per request; it never updates or deletes existing labels. General template-based repository creation, release execution, rulesets, and branch-protection changes remain unavailable unless separately implemented and verified.
 
 ## Prerequisites
 
