@@ -68,7 +68,7 @@ OPERATIONS: dict[str, Operation] = {
     "rest.deployments.list": Operation("GH-010", {"deployments":"read"}, frozenset(), frozenset({"ref","environment","task"})),
     "rest.deployment_statuses.list": Operation("GH-010", {"deployments":"read"}, frozenset({"deployment_id"})),
     "rest.environments.list": Operation("GH-011", {"actions":"read"}, frozenset()),
-    "rest.repository.metadata.get": Operation("GH-012", {"administration":"read"}, frozenset()),
+    "rest.repository.metadata.get": Operation("GH-012", {"metadata":"read"}, frozenset()),
     "rest.repository.metadata.update": Operation("GH-012", {"administration":"write"}, frozenset(), frozenset({"description","topics"}), high_risk=True),
     "rest.rulesets.list": Operation("GH-013", {"administration":"read"}, frozenset()),
     "rest.rulesets.get": Operation("GH-013", {"administration":"read"}, frozenset({"ruleset_id"})),
@@ -169,6 +169,10 @@ def parse_request(body: str) -> GatewayRequest:
             raise TaskError("workflow must be a filename or numeric workflow ID, not a URL")
         if "ref" in params and (not isinstance(params["ref"], str) or len(params["ref"]) > 255 or params["ref"].startswith("-")):
             raise TaskError("invalid workflow ref")
+        if "request_id_input" in params and (not isinstance(params["request_id_input"],str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,63}",params["request_id_input"])):
+            raise TaskError("request_id_input must be a valid workflow_dispatch input name")
+        if "inputs" in params and any(re.search(r"(secret|token|password|private.?key|credential)",key,re.I) for key in params["inputs"]):
+            raise TaskError("workflow inputs must not carry credentials or secrets")
         if "inputs" in params and (not isinstance(params["inputs"], dict) or len(params["inputs"]) > 50 or any(not isinstance(k,str) or not isinstance(v,str) or len(v)>1024 for k,v in params["inputs"].items()))):
             raise TaskError("workflow inputs must be a bounded string map")
         if "run_id" in params and (type(params["run_id"]) is not int or params["run_id"] <= 0):
@@ -198,6 +202,11 @@ def parse_request(body: str) -> GatewayRequest:
             raise TaskError("organization must match the target repository owner")
     if "content_base64" in params and (not isinstance(params["content_base64"],str) or len(params["content_base64"]) > 32_000):
         raise TaskError("asset content must be base64 and no larger than 24 KB")
+    for key in ("run_id","release_id","deployment_id","milestone_number","pull_number","line","start_line","ruleset_id","project_number","first"):
+        if key in params and (type(params[key]) is not int or params[key] <= 0):
+            raise TaskError(f"{key} must be a positive integer")
+    if "ref" in params and operation == "rest.refs.delete" and (not isinstance(params["ref"],str) or not params["ref"].startswith("heads/") or any(x in params["ref"] for x in ("..","//","~","^",":"))):
+        raise TaskError("ref must be one safe branch ref under heads/")
     if "value" in params and not isinstance(params["value"], (str,dict,list,bool,int,float)):
         raise TaskError("invalid value")
     if operation.startswith("graphql.projects.") and repository.split("/",1)[0].lower() != str(params.get("organization","")).lower():
