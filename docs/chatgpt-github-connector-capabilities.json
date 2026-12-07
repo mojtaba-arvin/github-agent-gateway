@@ -108,7 +108,7 @@
           "users",
           "copilot"
         ],
-        "discrepancy": "The README and server-configuration guide document five default toolsets, while ToolsetMetadataCopilot in pkg/github/tools.go is also marked Default: true at the inspected source revision. Do not assert whether the hosted deployment exposes Copilot tools by default without inspecting the live MCP tool list."
+        "discrepancy": "The README and server-configuration guide document five default toolsets. However, ToolsetMetadataCopilot in pkg/github/tools.go is marked Default: true; docs/toolsets-and-icons.md describes copilot as remote-only; and RemoteOnlyToolsets() returns copilot_spaces and github_support_docs_search but not copilot. The source and generated/documentation surfaces therefore disagree. Do not assert whether the hosted deployment exposes Copilot tools by default without inspecting the live MCP tool list."
       },
       "documented_toolsets": [
         "context",
@@ -158,7 +158,11 @@
         "git": [
           "low-level Git API operations"
         ],
-        "note": "These capabilities are not implied by the default toolset. They require the corresponding optional toolset or individually enabled tools, plus GitHub permissions."
+        "note": "These capabilities are not implied by the default toolset. They require the corresponding optional toolset or individually enabled tools, plus GitHub permissions.",
+        "copilot": [
+          "Copilot-related tools; current GitHub documentation associates the remote-only Copilot toolset with Copilot cloud-agent assignment/automation capabilities",
+          "Availability is unresolved across inspected source and documentation surfaces; inspect the live remote MCP tool list"
+        ]
       },
       "api_model": {
         "arbitrary_rest_proxy": false,
@@ -172,8 +176,28 @@
         "https://github.com/github/github-mcp-server/blob/0f01201313c2858dd127010aa04262747054463c/docs/remote-server.md",
         "https://github.com/github/github-mcp-server/blob/0f01201313c2858dd127010aa04262747054463c/docs/server-configuration.md",
         "https://github.com/github/github-mcp-server/blob/0f01201313c2858dd127010aa04262747054463c/pkg/github/tools.go",
-        "https://github.com/github/github-mcp-server/blob/0f01201313c2858dd127010aa04262747054463c/pkg/github/actions.go"
-      ]
+        "https://github.com/github/github-mcp-server/blob/0f01201313c2858dd127010aa04262747054463c/pkg/github/actions.go",
+        "https://github.com/github/github-mcp-server/blob/0f01201313c2858dd127010aa04262747054463c/docs/toolsets-and-icons.md",
+        "https://docs.github.com/en/copilot/how-tos/copilot-in-your-ide/customize-copilot/extend-copilot-with-tools-and-context/configure-toolsets"
+      ],
+      "remote_only_toolsets_by_source": {
+        "docs_remote_server_md": [
+          "copilot_spaces",
+          "github_support_docs_search"
+        ],
+        "source_function_RemoteOnlyToolsets": [
+          "copilot_spaces",
+          "github_support_docs_search"
+        ],
+        "docs_toolsets_and_icons_md": [
+          "copilot"
+        ],
+        "github_docs_current_toolset_guide": [
+          "copilot",
+          "github_support_docs_search"
+        ],
+        "interpretation": "Upstream sources disagree about whether `copilot` is remote-only. In addition, ToolsetMetadataCopilot is marked Default: true in pkg/github/tools.go even though README/server-configuration document five defaults and docs/toolsets-and-icons calls Copilot remote-only. Treat Copilot availability and default status as unresolved until the hosted server's live MCP tool list is inspected."
+      }
     },
     "current_chatgpt_session_github_tools": {
       "tool_namespace": "mcp__GitHub__*",
