@@ -1,0 +1,90 @@
+name: Gateway Projects v2 App provisioning
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: gateway-project-v2-app-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    if: >-
+      github.event.issue.pull_request == null &&
+      github.event.issue.number == 109 &&
+      github.actor_id == '6056661' &&
+      contains(github.event.comment.body, 'gateway-project-v2-remote:v1')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: github-admin
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check out protected Gateway source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Mint short-lived App installation token scoped to Bootstrap
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: mojtaba-arvin
+          repositories: github-repository-bootstrap
+          permission-issues: read
+
+      - name: Validate remote request and source actor
+        env:
+          REQUEST_BODY: ${{ toJSON(github.event.comment.body) }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os
+          body=json.loads(os.environ["REQUEST_BODY"])
+          lines=body.splitlines()
+          if not lines or lines[0].strip() != "gateway-project-v2-remote:v1":
+              raise SystemExit("missing exact remote Projects v2 marker")
+          payload=json.loads("\n".join(lines[1:]).strip())
+          required={"target_repository","request_id","title","description","issue_numbers"}
+          if not isinstance(payload,dict) or set(payload)!=required:
+              raise SystemExit("remote request contains unknown or missing fields")
+          if payload["target_repository"]!="mojtaba-arvin/github-repository-bootstrap":
+              raise SystemExit("target repository is not allowlisted")
+          if payload["request_id"]!="project-20261207-bootstrap-01":
+              raise SystemExit("unexpected request ID for this provisioning run")
+          if payload["title"]!="Repository Engineering Lifecycle Manager":
+              raise SystemExit("unexpected project title")
+          if payload["issue_numbers"]!=[19,20,21,22,23,24,25,26,27]:
+              raise SystemExit("issue list does not match canonical Bootstrap roadmap")
+          with open("projects-v2-request.json","w",encoding="utf-8") as f:
+              json.dump(payload,f,ensure_ascii=False)
+          PY
+
+      - name: Exercise GitHub App Projects v2 GraphQL mutations and read-back
+        id: provision
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          python -m gateway.projects_v2_executor --request-file projects-v2-request.json | tee projects-v2-result.json
+          python - <<'PY'
+          import json, os
+          result=json.load(open("projects-v2-result.json",encoding="utf-8"))
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as out:
+              out.write("# GitHub App Projects v2 verification\n\n")
+              out.write(f"Project: {result['url']}\n\n")
+              out.write(f"Issues read back: {len(result['issues'])}\n\n")
+              out.write(f"Digest: {result['digest']}\n")
+          PY
