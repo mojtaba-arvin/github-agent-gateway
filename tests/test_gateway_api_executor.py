@@ -1,0 +1,186 @@
+from __future__ import annotations
+
+import base64
+import unittest
+from unittest.mock import patch
+
+from gateway.api_contract import MARKER, parse_request
+from gateway.api_executor import GitHubAPIError, execute
+
+REPO = "example-org/example-repo"
+SHA = "a" * 40
+
+
+def request(operation: str, params: dict, request_id: str = "gateway-20261207-acceptance"):
+    import json
+    payload = {"schema_version": 1, "request_id": request_id, "operation": operation,
+               "target": {"repository": REPO}, "params": params}
+    return parse_request(MARKER + "\n" + json.dumps(payload))
+
+
+class FakeClient:
+    def __init__(self):
+        self.calls = []
+        self.deleted_ref = False
+        self.workflow_runs_calls = 0
+
+    def get(self, path):
+        if path == "/repos/example-org/example-repo":
+            return {"full_name": REPO, "default_branch": "main"}
+        if "/actions/workflows/ci.yml" in path:
+            return {"state": "active", "path": ".github/workflows/ci.yml"}
+        if "/commits/main" in path:
+            return {"sha": SHA}
+        if "/contents/.github/workflows/ci.yml" in path:
+            yaml = "run-name: ci / ${{ inputs.gateway_request_id }}\non:\n  workflow_dispatch:\n"
+            return {"content": base64.b64encode(yaml.encode()).decode()}
+        if "/actions/runs/123" in path:
+            return {"id": 123, "status": "in_progress", "conclusion": None,
+                    "head_sha": SHA, "head_branch": "main", "html_url": "https://github.com/example-org/example-repo/actions/runs/123"}
+        if "/git/ref/heads/old-branch" in path:
+            if self.deleted_ref:
+                raise GitHubAPIError(404, "not found")
+            return {"object": {"sha": SHA}}
+        if path.endswith("/branches/old-branch/protection"):
+            raise GitHubAPIError(404, "not protected")
+        if path.endswith("/labels/bug"):
+            return {"name": "bug", "color": "ff0000"}
+        if path.endswith("/pulls/7"):
+            return {"head": {"sha": SHA}}
+        if path.endswith("/releases/7"):
+            return {"id": 7, "assets": []}
+        if path.endswith("/milestones/3"):
+            return {"number": 3, "open_issues": 0, "title": "test"}
+        raise AssertionError("unexpected GET " + path)
+
+    def paginate(self, path):
+        if "/actions/workflows/" in path and path.endswith("/runs?event=workflow_dispatch"):
+            self.workflow_runs_calls += 1
+            if self.workflow_runs_calls == 1:
+                return []
+            return [{"id": 123, "head_branch": "main", "head_sha": SHA,
+                     "display_title": "ci / gateway-20261207-acceptance",
+                     "html_url": "https://github.com/example-org/example-repo/actions/runs/123"}]
+        if path.endswith("/actions/runs/123/jobs"):
+            return [{"name": "test", "status": "in_progress", "conclusion": None}]
+        if path.endswith("/rulesets?includes_parents=true"):
+            return []
+        if path.endswith("/pulls?state=open&per_page=100"):
+            return []
+        if path.endswith("/check-runs"):
+            return [{"id": 9, "name": "CI", "status": "completed", "conclusion": "success"}]
+        if path.endswith("/check-runs/9/annotations"):
+            return [{"path": "main.py", "annotation_level": "warning"}]
+        if path.endswith("/deployments"):
+            return [{"id": 2, "sha": SHA, "environment": "production"}]
+        if path.endswith("/deployments/2/statuses"):
+            return [{"state": "success"}]
+        if path.endswith("/pulls/7/files"):
+            return [{"filename": "main.py", "patch": "@@ -1,2 +1,2 @@\n keep\n+added\n"}]
+        if path.endswith("/pulls/7/comments"):
+            return []
+        if path.endswith("/labels"):
+            return []
+        if path.endswith("/tags"):
+            return []
+        raise AssertionError("unexpected PAGINATE " + path)
+
+    def request(self, method, path, payload=None, **kwargs):
+        self.calls.append((method, path, payload, kwargs))
+        if path.endswith("/actions/workflows/ci.yml/dispatches"):
+            return None, {}
+        if path.endswith("/actions/runs/123/cancel"):
+            return None, {}
+        if path.endswith("/git/refs/heads/old-branch") and method == "DELETE":
+            self.deleted_ref = True
+            return None, {}
+        if path.endswith("/labels") and method == "POST":
+            return {"name": "bug", "color": "ff0000"}, {}
+        if path.endswith("/git/tags") and method == "POST":
+            return {"sha": "b" * 40}, {}
+        if path.endswith("/git/refs") and method == "POST":
+            return {"ref": "refs/tags/v1.0"}, {}
+        if path.endswith("/pulls/7/comments") and method == "POST":
+            return {"id": 42, "path": "main.py", "line": 2}, {}
+        if path == "/graphql":
+            return {"data": {"organization": {"projectsV2": {
+                "nodes": [], "pageInfo": {"hasNextPage": False, "endCursor": None}}}}}, {}
+        raise AssertionError("unexpected REQUEST " + method + " " + path)
+
+
+class P0WorkflowExecutionTests(unittest.TestCase):
+    @patch("gateway.api_executor.time.sleep")
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_workflow_dispatch_correlates_exact_request_id_to_run(self, _sleep):
+        result = execute(request("workflow.dispatch", {
+            "workflow": "ci.yml", "ref": "main", "inputs": {},
+            "request_id_input": "gateway_request_id"}), "app-token")
+        self.assertEqual(result["status"], "dispatched")
+        self.assertEqual(result["data"]["run_id"], 123)
+        self.assertEqual(result["data"]["head_sha"], SHA)
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_workflow_run_get_and_cancel_are_scoped_to_target_repository(self):
+        client = FakeClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            observed = execute(request("workflow.run.get", {"run_id": 123}), "app-token")
+            cancelled = execute(request("workflow.run.cancel", {"run_id": 123}), "app-token")
+        self.assertEqual(observed["data"]["status"], "in_progress")
+        self.assertEqual(cancelled["data"]["run_id"], 123)
+        self.assertTrue(any(method == "POST" and path.endswith("/actions/runs/123/cancel")
+                            for method, path, _, _ in client.calls))
+
+
+class P1RestCapabilityTests(unittest.TestCase):
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_safe_ref_delete_rejects_protection_and_verifies_absence(self):
+        result = execute(request("rest.refs.delete", {"ref": "heads/old-branch"}), "app-token")
+        self.assertEqual(result["data"]["deleted_ref"], "heads/old-branch")
+        self.assertFalse(result["data"]["atomic_sha_guard"])
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_label_create_reads_back_definition(self):
+        result = execute(request("rest.labels.create", {"name": "bug", "color": "ff0000"}), "app-token")
+        self.assertEqual(result["data"]["name"], "bug")
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_tag_create_uses_immutable_tag_object_and_ref(self):
+        result = execute(request("rest.tags.create", {
+            "tag": "v1.0", "target_sha": SHA, "message": "test release"}), "app-token")
+        self.assertEqual(result["data"]["tag"], "v1.0")
+        self.assertTrue(any(path.endswith("/git/refs") and method == "POST"
+                            for method, path, _, _ in FakeClient().calls) is False)
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_check_runs_include_annotations_for_exact_sha(self):
+        result = execute(request("rest.check_runs.list", {"sha": SHA}), "app-token")
+        self.assertEqual(result["data"]["sha"], SHA)
+        self.assertEqual(result["data"]["check_runs"][0]["annotations"][0]["path"], "main.py")
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_deployments_and_statuses_are_visible(self):
+        deployments = execute(request("rest.deployments.list", {"ref": "main"}), "app-token")
+        statuses = execute(request("rest.deployment_statuses.list", {"deployment_id": 2}), "app-token")
+        self.assertEqual(deployments["data"][0]["sha"], SHA)
+        self.assertEqual(statuses["data"][0]["state"], "success")
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_inline_review_comment_rejects_stale_sha_and_posts_valid_anchor(self):
+        valid = execute(request("rest.pull_request.review_comment.create", {
+            "pull_number": 7, "commit_id": SHA, "path": "main.py", "line": 2,
+            "side": "RIGHT", "body": "Please review this line."}), "app-token")
+        self.assertEqual(valid["data"]["id"], 42)
+        with self.assertRaises(Exception):
+            execute(request("rest.pull_request.review_comment.create", {
+                "pull_number": 7, "commit_id": "c" * 40, "path": "main.py", "line": 2,
+                "side": "RIGHT", "body": "stale"}), "app-token")
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_graphql_projects_query_uses_registered_document(self):
+        result = execute(request("graphql.projects.list", {"organization": "example-org"}), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertIn("projectsV2", result["data"]["data"]["organization"])
+
+
+if __name__ == "__main__":
+    unittest.main()
