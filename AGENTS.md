@@ -18,10 +18,10 @@
 - Tasks requiring Git checkout, shell, build, or tests run only in the target repository's own GitHub Actions workflow, when Actions are enabled there.
 - Target repositories own their own protected actor policy, task scripts, audit records, and Actions runs.
 - The task envelope accepts only a fixed task type and immutable commit SHA. Never accept arbitrary shell, URL, workflow, token, or API endpoint input.
-- Task-v1 workflows use read-only target-repository `GITHUB_TOKEN`; never request or pass central App keys, installation tokens, or PATs to task scripts. The separate control-plane workflow may access the App private key only through the protected `github-admin` Environment and the pinned GitHub App token action, after owner approval.
+- Task-v1 workflows use read-only target-repository `GITHUB_TOKEN`; never request or pass central App keys, installation tokens, or PATs to task scripts. The existing Gateway App private key (`GATEWAY_APP_PRIVATE_KEY`) must be configured and consumed only in this repository's protected `github-admin` Environment. Never put it in target-repository secrets/variables/files/workflows, `commands`, issue/comments, workflow inputs, artifacts, or logs. The separate control-plane workflow mints and uses short-lived, least-privilege installation tokens inside this Gateway after owner approval; it never forwards those tokens to target repositories.
 - Public Issues/comments are untrusted input. Authorization must compare the authenticated numeric `github.actor_id` to policy on the protected default branch.
 - Do not use `pull_request_target`, execute untrusted code with secrets, or weaken repository policy.
 
 See docs/architecture.md, docs/target-repository-setup.md, docs/projects-v2.md, and .github/agent-capabilities.md.
 
-- Projects v2 is a separate protected workflow, not part of task-v1. Keep the request schema fixed and the GraphQL documents hard-coded. Never expose the Projects token to preview jobs, ordinary tasks, or pull-request code.
+- Projects v2 is a separate protected workflow, not part of task-v1. Keep the request schema fixed and the GraphQL documents hard-coded. Never expose the Projects credential to preview jobs, ordinary tasks, target repositories, or pull-request code. For a personal user-owned Project, the existing App-only path is insufficient without Projects permission; any `project`-scope PAT exception belongs only in this Gateway's protected Environment.
