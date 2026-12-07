@@ -283,6 +283,9 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
         current = client.get(ref_path)
         if current.get("object",{}).get("sha") != p["expected_sha"]:
             raise TaskError("tag ref SHA changed; refusing deletion")
+        releases = client.paginate(repo + "/releases")
+        if any(item.get("tag_name") == p["tag"] for item in releases):
+            raise TaskError("tag is referenced by a GitHub Release and cannot be deleted")
         client.request("DELETE", repo + "/git/refs/" + urllib.parse.quote(ref, safe="/"))
         try:
             client.get(ref_path)
@@ -474,8 +477,11 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
             query="query($login:String!,$number:Int!){organization(login:$login){projectV2(number:$number){id number title fields(first:100){nodes{... on ProjectV2FieldCommon{id name dataType} ... on ProjectV2SingleSelectField{id name options{id name}} ... on ProjectV2IterationField{id name configuration{iterations{id title startDate duration}}}}}}}}"
             return _result(op,"ok",_graphql(client,query,{"login":org,"number":int(p["project_number"])}))
         if op == "graphql.projects.add_item":
+            lookup="query($login:String!,$number:Int!){organization(login:$login){projectV2(number:$number){id}}}"
+            project_data=_graphql(client,lookup,{"login":org,"number":int(p["project_number"])})
+            project_id=project_data["data"]["organization"]["projectV2"]["id"]
             query="mutation($project:ID!,$content:ID!){addProjectV2Item(input:{projectId:$project,contentId:$content}){item{id}}}"
-            return _result(op,"ok",_graphql(client,query,{"project":p["project_id"],"content":p["content_node_id"]}))
+            return _result(op,"ok",_graphql(client,query,{"project":project_id,"content":p["content_node_id"]}))
         if op == "graphql.projects.update_field":
             value=_require_object(p["value"],"ProjectV2 field value")
             if len(value)!=1 or set(value)-{"text","number","date","singleSelectOptionId","iterationId"}:
