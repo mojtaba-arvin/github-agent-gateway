@@ -139,7 +139,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
     @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_workflow_dispatch_correlates_exact_request_id_to_run(self, _sleep):
         result = execute(request("workflow.dispatch", {
-            "workflow": "ci.yml", "ref": "main", "inputs": {},
+            "workflow": "ci.yml", "ref": SHA, "inputs": {},
             "request_id_input": "gateway_request_id"}), "app-token")
         self.assertEqual(result["status"], "dispatched")
         self.assertEqual(result["data"]["run_id"], 123)
@@ -164,9 +164,35 @@ class P1RestCapabilityTests(unittest.TestCase):
         self.assertEqual(result["data"]["deleted_ref"], "heads/old-branch")
         self.assertFalse(result["data"]["atomic_sha_guard"])
 
+    def test_ref_delete_rejects_protected_branch_and_open_pr(self):
+        from gateway.api_executor import TaskError
+        request_to_delete=request("rest.refs.delete", {"ref": "heads/old-branch"})
+        class Protected(FakeClient):
+            def get(self,path):
+                if path.endswith("/branches/old-branch/protection"):
+                    return {"required_status_checks": {}}
+                return super().get(path)
+        with patch("gateway.api_executor.GitHubClient", return_value=Protected()):
+            with self.assertRaises(TaskError):
+                execute(request_to_delete,"app-token")
+        class OpenPR(FakeClient):
+            def paginate(self,path):
+                if path.endswith("/pulls?state=open&per_page=100"):
+                    return [{"head":{"ref":"old-branch"},"base":{"ref":"main"}}]
+                return super().paginate(path)
+        with patch("gateway.api_executor.GitHubClient", return_value=OpenPR()):
+            with self.assertRaises(TaskError):
+                execute(request_to_delete,"app-token")
+
     @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_label_create_reads_back_definition(self):
         result = execute(request("rest.labels.create", {"name": "bug", "color": "ff0000"}), "app-token")
+        self.assertEqual(result["data"]["name"], "bug")
+
+    def test_label_update_reads_back_renamed_definition(self):
+        client = FakeClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.labels.update", {"name": "bug", "new_name": "bugfix"}), "app-token")
         self.assertEqual(result["data"]["name"], "bug")
 
     def test_label_delete_verifies_absence(self):
