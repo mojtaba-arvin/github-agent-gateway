@@ -5,7 +5,7 @@
   "created_at": "2026-12-07",
   "language": "en",
   "title": "Developer Agent capability requirements",
-  "purpose": "Provider-neutral capability requirements for a production developer agent. These requirements are independent of any single chatbot, connector, model, or orchestration vendor.",
+  "purpose": "Provider-neutral capability requirements for a production developer agent, independent of any single chatbot, connector, model, or orchestration vendor. Provider-specific connector inventories are maintained separately and are not assumed as a universal baseline.",
   "design_principles": [
     "Do not duplicate operations already supported by the active integration; define only missing operations or material coverage gaps.",
     "Use the active GitHub integration directly whenever it exposes the operation and the connected identity is authorized.",
@@ -232,17 +232,6 @@
       "acceptance_criteria": "Trace test deployment to source SHA; distinguish workflow completion from deployment completion."
     },
     {
-      "id": "GH-011",
-      "name": "Environment protection visibility",
-      "priority": "P2",
-      "status": "proposed_not_implemented",
-      "gap_classification": "absent_or_materially_insufficient_in_observed_connector_inventory",
-      "owner_surface": "gateway",
-      "required_behavior": "Read environment protection, pending deployment state, required reviewers, wait timers, and approval state where authorized.",
-      "safety_constraints": "Read-only; never bypass or approve required human review implicitly; fail closed on inaccessible state.",
-      "acceptance_criteria": "Detect pending protected deployment and report exact blocker without approval attempt."
-    },
-    {
       "id": "GH-012",
       "name": "Repository metadata and topic management",
       "priority": "P2",
@@ -274,17 +263,6 @@
       "required_behavior": "Typed changes to supported rulesets, branch protection, Actions permissions, and merge settings; capture before-state and read back.",
       "safety_constraints": "Preserve stronger protections; reject weakening by default; explicit human approval for security-sensitive changes.",
       "acceptance_criteria": "Apply harmless additive test setting; reject removal of protection; verify read-back."
-    },
-    {
-      "id": "GH-015",
-      "name": "Actions variables and secrets lifecycle",
-      "priority": "P2",
-      "status": "proposed_not_implemented",
-      "gap_classification": "absent_or_materially_insufficient_in_observed_connector_inventory",
-      "owner_surface": "gateway",
-      "required_behavior": "Manage Actions variables and encrypted secrets at authorized repo/environment/org scope; verify metadata without reading secret plaintext.",
-      "safety_constraints": "Never log/return plaintext; explicit approval for rotation/deletion; never require target-side Gateway credential.",
-      "acceptance_criteria": "Create test variable and encrypted test secret; verify metadata and prove no plaintext in logs/audit."
     },
     {
       "id": "GH-016",
@@ -478,11 +456,9 @@
       "name": "Advanced administration and portfolio work",
       "capability_ids": [
         "GH-010",
-        "GH-011",
         "GH-012",
         "GH-013",
         "GH-014",
-        "GH-015",
         "GH-017",
         "GH-018",
         "DEV-011",
