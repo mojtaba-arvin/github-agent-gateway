@@ -83,7 +83,7 @@ The label operation accepts exactly one label definition. The name is 1-50 chara
 
 ## Label-only installation profile
 
-For a target repository that needs only repository-label creation, prefer `templates/label-create.yml` instead of the general `repository-operations.yml`. The dedicated profile contains only the preview and create-label jobs: preview has exactly `contents: read` and `issues: read`; apply has exactly `contents: read` and `issues: write`. It does not contain workflow dispatch, branch deletion, `actions: write`, `contents: write`, or a privileged Environment. It uses the same strict `agent-label-create:v1` request and immutable validator-source pin.
+For a target repository that needs only repository-label creation, prefer `templates/label-create.yml` instead of the general `repository-operations.yml`. Install the dedicated template as `.github/workflows/agent-label-create.yml`. The dedicated profile contains only the preview and create-label jobs: preview has exactly `contents: read` and `issues: read`; apply has exactly `contents: read` and `issues: write`. It does not contain workflow dispatch, branch deletion, `actions: write`, `contents: write`, or a privileged Environment. It uses the same strict `agent-label-create:v1` request and immutable validator-source pin.
 
 Use a target policy with `workflows: {}`, `branch_deletion.enabled: false`, and `label_creation.enabled: true`. The empty workflow map is intentional: it does not enable workflow dispatch.
 
