@@ -56,6 +56,8 @@ class FakeClient:
             return {"object": {"sha": SHA, "type": "commit"}}
         if path.endswith("/branches/old-branch/protection"):
             raise GitHubAPIError(404, "not protected")
+        if path.endswith("/labels/bugfix"):
+            return {"name": "bugfix", "color": "ff0000"}
         if path.endswith("/labels/bug"):
             if self.deleted_label:
                 raise GitHubAPIError(404, "not found")
@@ -119,6 +121,8 @@ class FakeClient:
             return {"ref": "refs/tags/v1.0", "object": {"sha": "b" * 40}}, {}
         if path.endswith("/pulls/7/comments") and method == "POST":
             return {"id": 42, "path": "main.py", "line": 2}, {}
+        if path.endswith("/labels/bug") and method == "PATCH":
+            return {"name": "bugfix", "color": "ff0000"}, {}
         if path.endswith("/labels/bug") and method == "DELETE":
             self.deleted_label = True
             return None, {}
