@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
-  "document_type": "chatgpt_gateway_github_app_capability_implementation_contract",
-  "status": "implementation_in_progress_not_yet_end_to_end_verified",
+  "document_type": "gateway_github_app_capability_contract",
+  "status": "implementation_contract",
   "created_at": "2026-12-07",
   "language": "en",
   "title": "Gateway GitHub App capability contract",
@@ -179,8 +179,8 @@
       "api_surface": "DELETE /repos/{owner}/{repo}/git/refs/{ref}",
       "required_behavior": "Delete a named branch ref only after checking default-branch status, branch protection, active rulesets, and open pull-request references; report the observed SHA for audit without claiming an atomic SHA precondition.",
       "safety_constraints": "Never delete the default branch, protected refs, or refs referenced by open PRs. GitHub's delete-ref endpoint does not accept an expected-SHA condition; preflight/read-back reduce risk but cannot eliminate a race with concurrent pushes.",
-      "acceptance_criteria": "Delete a disposable branch; reject protected/default branch; reject stale SHA and branch with open PR absent approval.",
-      "implementation_notes": "Default/protected branches and branches referenced by open PRs are rejected; GitHub has no atomic expected-SHA delete precondition."
+      "acceptance_criteria": "Delete a disposable branch without supplying an expected SHA; reject protected/default branches and branches referenced by open PRs; verify ref absence and report the observed prior SHA.",
+      "implementation_notes": "The API has no atomic expected-SHA delete condition. Preflight checks and post-delete verification are implemented; concurrent push race remains documented."
     },
     {
       "id": "GH-006",
@@ -309,8 +309,8 @@
       "api_surface": "POST/PUT/DELETE /repos/{owner}/{repo}/rulesets; supported repository settings endpoints",
       "required_behavior": "Create, update, and delete repository rulesets using the caller's complete intended configuration; allow explicit reductions/removal as well as strengthening, then read back the effective configuration.",
       "safety_constraints": "Administration:write is required. Treat all governance changes as high impact; require explicit operation intent and authorization. Never silently change rulesets or claim a weaker configuration is safer.",
-      "acceptance_criteria": "Apply a non-weakening test ruleset change; reject removal/weakening of required protections; verify effective settings.",
-      "implementation_notes": "Create/update only; active enforcement required, bypass actors rejected, updates cannot remove existing rules or broaden conditions; deletion is not exposed."
+      "acceptance_criteria": "Create, update a ruleset to a configuration that removes a rule or changes enforcement, delete a disposable ruleset, and verify each resulting state; reject unauthorized operations.",
+      "implementation_notes": "Create/update/delete routes use explicit request payloads and read-after-write verification. The executor does not impose an additive-only policy; all mutations are marked high risk."
     },
     {
       "id": "GH-016",
