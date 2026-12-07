@@ -8,7 +8,7 @@
   "purpose": "Provider-neutral inventory of GitHub operations implemented by the Gateway GitHub App execution layer. Chatbot-specific discovery and request-authoring guidance belongs in provider integration directories.",
   "relationship": "This document defines Gateway-owned capabilities independently of ChatGPT or any other chatbot transport.",
   "authentication_model": {
-    "app_private_key_location": "Gateway repository protected Environment only; never in a consumer repository, agent prompt, workflow artifact, or response.",
+    "app_private_key_location": "Gateway repository Actions secret only; never in a consumer repository, agent prompt, workflow artifact, or response.",
     "authentication_sequence": [
       "Gateway signs a short-lived GitHub App JWT using the centrally held private key.",
       "Gateway resolves and verifies the intended App installation and target repository.",
@@ -22,7 +22,7 @@
       "Never return JWTs, private keys, installation tokens, or secret plaintext to the ChatGPT agent or target repository.",
       "Do not assume an endpoint accepts installation tokens; verify the official endpoint contract and token type."
     ],
-    "identity_rule": "The App installation identity is distinct from the human ChatGPT user. A successful App operation proves App authorization, not that the human user personally has an equivalent permission. Apply Gateway actor authorization before privileged writes."
+    "identity_rule": "The App installation identity is distinct from the human requester. A successful App operation proves App authorization, not that the human requester personally has an equivalent permission. Apply Gateway actor authorization before privileged writes."
   },
   "permission_model": {
     "principle": "The permission list below is a capability ceiling proposal, not a request to enable every permission by default. Derive a minimum permission subset per operation and verify endpoint requirements against GitHub's current permission documentation and X-Accepted-GitHub-Permissions response header.",
@@ -324,7 +324,7 @@
       ],
       "api_surface": "POST /repos/{owner}/{repo}/pulls/{pull_number}/comments; POST /repos/{owner}/{repo}/pulls/{pull_number}/reviews",
       "required_behavior": "Create line-anchored comments or multi-comment reviews against the current PR diff; return thread/permalink and anchor metadata.",
-      "safety_constraints": "Connector-first: use the live ChatGPT Connector if it supports the requested review shape; Gateway only for uncovered comment forms. Reject stale diff anchors and duplicate submissions.",
+      "safety_constraints": "Connector-first: use the live connected GitHub integration if it supports the requested review shape; Gateway only for uncovered comment forms. Reject stale diff anchors and duplicate submissions.",
       "acceptance_criteria": "Create comment on disposable PR; reject stale commit/path/line anchor; verify exact file, line, and permalink.",
       "implementation_notes": "Connector-first; use Gateway only when the live Connector cannot express the requested inline anchor."
     },
@@ -428,7 +428,7 @@
     },
     {
       "id": "ORCH-003",
-      "reason": "Live ChatGPT tool enumeration is known to the chat agent, not the GitHub App installation."
+      "reason": "Live agent tool enumeration is known to the chat agent, not the GitHub App installation."
     },
     {
       "id": "ORCH-004",
