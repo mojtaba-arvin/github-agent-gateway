@@ -89,12 +89,14 @@ class ProjectsV2ExecutorTests(unittest.TestCase):
             if "items(first:100)" in query and "fields(first:100)" in query:
                 state_reads += 1
                 if state_reads == 1:
-                    return {"node": {"items": {"nodes": []}, "fields": {"nodes": []}}}
+                    # Non-single-select ProjectV2 union members have no selected name.
+                    return {"node": {"items": {"nodes": []}, "fields": {"nodes": [{}, {"name": "Status", "options": []}]}}}
                 return {"node": {
                     "items": {"nodes": [{"content": {"number": n}} for n in range(19, 28)]},
                     "fields": {"nodes": [
                         {"name": "Priority", "options": [{"name": x} for x in ["P0", "P1", "P2", "P3"]]},
                         {"name": "Workstream", "options": [{"name": x} for x in ["Program", "E1", "E2", "E3", "E4", "E5", "E6", "E7", "E8"]]},
+                        {}, {"name": "Status", "options": []},
                     ]},
                     "id": "PROJECT_NODE", "number": 9, "title": payload["title"],
                     "url": "https://github.com/users/mojtaba-arvin/projects/9",
