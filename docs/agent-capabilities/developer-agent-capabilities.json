@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "document_type": "chat_driven_developer_agent_capability_proposal",
+  "document_type": "developer_agent_capability_requirements",
   "status": "proposal_not_implemented",
   "created_at": "2026-12-07",
   "language": "en",
