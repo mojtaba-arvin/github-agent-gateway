@@ -1,0 +1,102 @@
+name: Gateway Issue Inbox preview
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gateway-inbox-preview-${{ github.event.issue.id }}
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    if: >-
+      github.event.issue.pull_request == null &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      contains(github.event.issue.body || '', 'gateway-request:v1')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      actions: write
+    steps:
+      - name: Check out protected Gateway source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Extract and validate the authenticated Issue request
+        id: request
+        env:
+          ACTOR_ID: ${{ github.event.issue.user.id }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          event=json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+          issue=event["issue"]
+          if "pull_request" in issue or issue.get("state") != "open":
+              raise SystemExit("Gateway requests must be open Issues, not pull requests")
+          Path("gateway-request.txt").write_text(issue.get("body") or "",encoding="utf-8")
+          PY
+          python -m gateway.api_cli validate \
+            --body-file gateway-request.txt \
+            --actor-id "$ACTOR_ID"
+
+      - name: Dispatch the protected App-backed apply workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          REQUEST_ID: ${{ steps.request.outputs.request_id }}
+          REQUEST_DIGEST: ${{ steps.request.outputs.request_digest }}
+          ACTOR_ID: ${{ github.event.issue.user.id }}
+        run: |
+          set -euo pipefail
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/gateway-inbox-apply.yml/dispatches" \
+            -f ref=main \
+            -f "inputs[issue_number]=$ISSUE_NUMBER" \
+            -f "inputs[request_id]=$REQUEST_ID" \
+            -f "inputs[request_digest]=$REQUEST_DIGEST" \
+            -f "inputs[actor_id]=$ACTOR_ID"
+
+      - name: Record that the request entered the approval queue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          REQUEST_ID: ${{ steps.request.outputs.request_id }}
+          OPERATION: ${{ steps.request.outputs.operation }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          body=$(cat <<EOF
+          gateway-preview:v1
+
+          - Request: \`$REQUEST_ID\`
+          - Operation: \`$OPERATION\`
+          - Status: \`awaiting_gateway_environment_approval\`
+          - Apply workflow: $RUN_URL
+
+          The request passed schema and actor validation. The App-backed execution job is subject to the protected \`github-admin\` Environment approval. No operation has been reported as successful at this stage.
+          EOF
+          )
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$body"
+
+      - name: Report rejected request without echoing its contents
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" \
+            -f body="gateway-preview:v1\n\nStatus: \`rejected\`. The request failed validation or dispatch. Sensitive request contents are intentionally not copied into this comment."
