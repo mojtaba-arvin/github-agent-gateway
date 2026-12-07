@@ -48,7 +48,11 @@ There is no cross-repository dispatch. Target code never runs in this public gat
 
 ## GitHub identity and credentials
 
-ChatGPT's existing GitHub integration performs direct API operations under its connected identity. Target Actions workflows use the target repository's built-in read-only `GITHUB_TOKEN` permission set. No custom GitHub App private key, installation token, PAT, or central secret is required.
+ChatGPT's existing GitHub integration performs direct API operations under its connected identity. Target task-v1 workflows use only the target repository's built-in read-only `GITHUB_TOKEN`; they do not need or receive a custom GitHub App private key, installation token, PAT, or central secret.
+
+The existing Gateway GitHub App private key (`GATEWAY_APP_PRIVATE_KEY`) is configured and consumed **only in `mojtaba-arvin/github-agent-gateway`**, as a secret in this repository's protected `github-admin` Environment. It must never be copied into `commands` or any target repository, including as a repository/Environment secret, variable, file, workflow input, artifact, Issue/comment, or log. The App JWT is created only inside the Gateway workflow. After protected approval, the Gateway uses the pinned official `actions/create-github-app-token` action to mint a short-lived installation token scoped to the exact target repository and minimum required permissions. That token is consumed inside the Gateway workflow and is never forwarded to target workflows or agent-controlled code.
+
+Do not confuse the Gateway App identity with ChatGPT's connected GitHub integration identity. They are separate credentials and permission grants.
 
 
 ## Optional repository-local operations
