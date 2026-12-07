@@ -25,7 +25,7 @@ jobs:
       - name: Run policy tests
         run: python -m unittest discover -s tests -v
       - name: Parse canonical workflow templates
-        run: ruby -e "require 'yaml'; ARGV.each { |path| YAML.parse_file(path) }" templates/target-agent-task.yml templates/metadata-admin.yml templates/python-pypi-release.yml templates/projects-v2.yml .github/workflows/control-plane-preview.yml .github/workflows/control-plane-apply.yml
+        run: ruby -e "require 'yaml'; ARGV.each { |path| YAML.parse_file(path) }" templates/target-agent-task.yml templates/metadata-admin.yml templates/python-pypi-release.yml templates/projects-v2.yml .github/workflows/projects-v2-app.yml .github/workflows/control-plane-preview.yml .github/workflows/control-plane-apply.yml
 
   branch-name:
     name: Branch name
