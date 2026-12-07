@@ -220,7 +220,7 @@ def parse_request(body: str) -> GatewayRequest:
         if not isinstance(params["artifact_name"],str) or not params["artifact_name"] or len(params["artifact_name"]) > 128:
             raise TaskError("invalid artifact_name")
         artifact_path=params["artifact_path"]
-        if (not isinstance(artifact_path,str) or not artifact_path or len(artifact_path)>512 or artifact_path.startswith("/") or "\\\\" in artifact_path or any(part in {"", ".", ".."} for part in artifact_path.split("/"))):
+        if (not isinstance(artifact_path,str) or not artifact_path or len(artifact_path)>512 or artifact_path.startswith("/") or "\\" in artifact_path or any(part in {"", ".", ".."} for part in artifact_path.split("/"))):
             raise TaskError("artifact_path must be a safe relative POSIX path")
         if not isinstance(params["sha256"],str) or not re.fullmatch(r"[0-9a-f]{64}",params["sha256"]):
             raise TaskError("sha256 must be a full lowercase SHA-256 digest")
