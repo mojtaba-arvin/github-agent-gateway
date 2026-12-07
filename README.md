@@ -6,7 +6,7 @@ A GitHub-native execution layer for AI agents working across repositories where 
 
 **A consuming repository must not need a Gateway PAT, App private key, installation token, repository secret, Environment secret, or manually maintained credential.** The only prerequisite on a target repository is that the Gateway GitHub App is installed with the required approved permissions and that GitHub Actions/reusable-workflow access is enabled where the selected execution path requires it.
 
-All Gateway App credentials remain in this repository's protected `github-admin` Environment. Gateway creates short-lived installation tokens internally, narrows them to the exact target repository and minimum endpoint permissions, and never forwards them to target workflows, agents, artifacts, Issues, or logs.
+The App private key (`gateway_app_private_key` / `GATEWAY_APP_PRIVATE_KEY`) is stored only in `mojtaba-arvin/github-agent-gateway`, in this repository's protected `github-admin` Environment. All Gateway App credentials remain here. Gateway creates short-lived installation tokens internally, narrows them to the exact target repository and minimum endpoint permissions, and never forwards them to target workflows, agents, artifacts, Issues, or logs.
 
 The target repository owns its own product policy. Gateway owns protocol validation, destination verification, GitHub authentication, permission scoping, API execution, audit, and result reporting. Gateway must not duplicate project-specific policy such as which workflow a repository is allowed to run.
 
@@ -54,7 +54,7 @@ The existing `GATEWAY_PROJECTS_TOKEN` is a separate, narrowly scoped `project` c
 
 No new token or permission should be configured in target repositories. The exact additional Gateway App permissions, if any, will be derived from the official endpoint catalog in #137 and reported to the owner as a step-by-step setup only after the implementation identifies a real requirement. Do not request every possible permission without an endpoint/use-case justification.
 
-## Development
+## Projects v2 owner workflow\n\nThe current personal Projects v2 provisioning path remains a separate fixed workflow with a project-only credential exception. See [the owner quick start](docs/projects-v2.md#owner-quick-start-create-a-project-from-issues).\n\n## Development
 
 Python 3.12+; standard library only:
 
