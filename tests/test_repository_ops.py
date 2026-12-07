@@ -4,8 +4,8 @@ import json
 import unittest
 
 from gateway.repository_ops import (
-    DISPATCH_MARKER, DELETE_MARKER, parse_workflow_dispatch_request,
-    parse_branch_delete_request, operation_preview_digest,
+    DISPATCH_MARKER, DELETE_MARKER, LABEL_CREATE_MARKER, parse_workflow_dispatch_request,
+    parse_branch_delete_request, parse_label_create_request, operation_preview_digest,
 )
 from gateway.task import TaskError
 
@@ -97,10 +97,47 @@ class BranchDeleteRequestTests(unittest.TestCase):
             parse_branch_delete_request(body)
 
 
+
+class LabelCreateRequestTests(unittest.TestCase):
+    def body(self, **overrides):
+        payload = {"schema_version": 1, "request_id": "label-20261207-01",
+                   "name": "evidence-required", "color": "b60205",
+                   "description": "Requires verifiable acceptance evidence"}
+        payload.update(overrides)
+        return marked(LABEL_CREATE_MARKER, payload)
+
+    def test_accepts_and_normalizes_color(self):
+        request = parse_label_create_request(self.body())
+        self.assertEqual(request.name, "evidence-required")
+        self.assertEqual(request.color, "B60205")
+        self.assertEqual(request.description, "Requires verifiable acceptance evidence")
+
+    def test_rejects_unknown_missing_and_duplicate_fields(self):
+        with self.assertRaises(TaskError):
+            parse_label_create_request(self.body(extra="no"))
+        with self.assertRaises(TaskError):
+            parse_label_create_request(self.body(description=None))
+        duplicate = LABEL_CREATE_MARKER + '\\n{"schema_version":1,"request_id":"label-20261207-01","name":"x","color":"FFFFFF","description":"","name":"y"}'
+        with self.assertRaises(TaskError):
+            parse_label_create_request(duplicate)
+
+    def test_rejects_invalid_name_color_description_and_schema(self):
+        cases = [
+            {"name": ""}, {"name": " padded "}, {"name": "x" * 51},
+            {"name": "bad\\nname"}, {"color": "#B60205"}, {"color": "FFFFF"},
+            {"color": "GGGGGG"}, {"description": "x" * 101},
+            {"description": "bad\\ndescription"}, {"schema_version": True},
+            {"request_id": "bad id"},
+        ]
+        for override in cases:
+            with self.subTest(override=override), self.assertRaises(TaskError):
+                parse_label_create_request(self.body(**override))
+
+
 class OperationDigestTests(unittest.TestCase):
     def test_digest_binds_policy_event_actor_and_before_state(self):
         kwargs = dict(repository="owner/repo", default_branch="main", default_branch_head=SHA,
-                      operation="branch.delete", request_id="delete-20261206-01",
+                      operation="label.create", request_id="label-20261207-01",
                       event_id="12345678", actor_id=6056661, policy_sha=SHA,
                       operation_data={"branch": "fix/old-work", "expected_sha": SHA},
                       before_state={"protected": False, "open_prs": [], "head_sha": SHA})
