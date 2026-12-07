@@ -192,6 +192,8 @@ def parse_request(body: str) -> GatewayRequest:
             raise TaskError("run_id must be a positive integer")
     if "sha" in params and (not isinstance(params["sha"],str) or not HEX40_RE.fullmatch(params["sha"])):
         raise TaskError("sha must be a full lowercase commit SHA")
+    if operation == "rest.tags.delete" and (not isinstance(params.get("expected_sha"),str) or not HEX40_RE.fullmatch(params["expected_sha"])):
+        raise TaskError("expected_sha must be a full lowercase commit SHA for tag deletion")
     if "target_sha" in params and (not isinstance(params["target_sha"],str) or not HEX40_RE.fullmatch(params["target_sha"])):
         raise TaskError("target_sha must be a full lowercase commit SHA")
     if "color" in params and (not isinstance(params["color"],str) or not COLOR_RE.fullmatch(params["color"])):
