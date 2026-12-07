@@ -76,7 +76,7 @@ def main() -> int:
     sub=parser.add_subparsers(dest="command",required=True)
     v=sub.add_parser("validate")
     v.add_argument("--body-file",required=True)
-    v.add_argument("--policy-file",default=".github/gateway-api-policy.json")
+    v.add_argument("--policy-file",default=".github/control-plane-policy.json")
     v.add_argument("--actor-id",required=True,type=int)
     v.add_argument("--expected-digest")
     v.set_defaults(func=validate)
