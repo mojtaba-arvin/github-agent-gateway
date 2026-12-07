@@ -582,13 +582,21 @@
       "tests/test_gateway_api_contract.py",
       "tests/test_gateway_api_workflows.py"
     ],
-    "end_to_end_status": "not_yet_verified",
+    "end_to_end_status": "chatgpt_connector_issue_transport_and_request_validation_verified; app_execution_blocked_by_missing_github_admin_required_reviewer",
     "live_prerequisites": [
       "GitHub App grants Environments: read, Deployments: read, Secrets: read/write, and Organization Projects: read/write as required by the selected operation.",
       "The Gateway github-admin Environment remains protected and requires owner approval.",
       "The App must be installed on the target repository; the apply workflow mints a token scoped to that single repository.",
       "The github-admin Environment must have at least one configured required reviewer; the apply workflow verifies this and fails closed otherwise."
-    ]
+    ],
+    "smoke_test": {
+      "request_issue": 159,
+      "request_id": "gateway-smoke-20261207-002",
+      "preview_run_id": 47876591928,
+      "apply_run_id": 47876619867,
+      "result": "issue submission, actor/schema validation, workflow_dispatch, and preview comment succeeded; apply failed closed before App token minting because github-admin has no required reviewer",
+      "target_api_mutation": false
+    }
   },
   "transport_limitations": [
     "Secret plaintext cannot safely transit a persistent GitHub Issue; secret create/rotate is not registered.",
