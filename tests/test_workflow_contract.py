@@ -27,6 +27,15 @@ class CanonicalContractTests(unittest.TestCase):
         self.assertEqual(workflow, template)
 
 
+
+    def test_repository_operations_schema_allows_label_only_policy(self):
+        schema = json.loads((ROOT / "schemas/repository-operations-policy-v1.schema.json").read_text(encoding="utf-8"))
+        self.assertNotIn("minProperties", schema["properties"]["workflows"])
+        policy = {"schema_version": 1, "workflows": {}, "branch_deletion": {"enabled": False},
+                  "label_creation": {"enabled": True}}
+        self.assertEqual(set(policy), {"schema_version", "workflows", "branch_deletion", "label_creation"})
+        self.assertEqual(policy["workflows"], {})
+
     def test_repository_operations_template_pins_public_validator_source(self):
         workflow = (ROOT / "templates/repository-operations.yml").read_text(encoding="utf-8")
         self.assertIn("GATEWAY_SOURCE_SHA: d3892bb26d1ade4aa2341bf74c5e965799ab0b94", workflow)
