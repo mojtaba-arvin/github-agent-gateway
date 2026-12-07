@@ -66,6 +66,12 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("artifact_run_id",contract)
         self.assertNotIn("permission-secrets:",self.apply)
 
+    def test_preview_comment_renders_literal_status_and_posts_rejection_once(self):
+        preview=(ROOT/".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
+        self.assertIn(r"\\`submitted_to_gateway_apply\\`",preview)
+        rejected=preview.split("Report rejected request without echoing its contents",1)[1]
+        self.assertEqual(rejected.count('gh api --method POST'),1)
+
     def test_only_sanitized_result_is_written_back(self):
         self.assertIn("gateway-result:v1",self.apply)
         self.assertIn("Sensitive request data",self.apply)
