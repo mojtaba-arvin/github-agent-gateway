@@ -86,7 +86,7 @@ class GitHubClient:
         for _ in range(MAX_PAGES):
             page, headers = self.request("GET", next_path)
             if isinstance(page, dict):
-                collection = next((page[k] for k in ("jobs","check_runs","environments","secrets","variables","milestones","releases","deployments","labels","tags","annotations","assets","rulesets","comments") if isinstance(page.get(k),list)), None)
+                collection = next((page[k] for k in ("jobs","workflow_runs","check_runs","environments","secrets","variables","milestones","releases","deployments","labels","tags","annotations","assets","rulesets","comments") if isinstance(page.get(k),list)), None)
                 if collection is None:
                     raise TaskError("expected a paginated GitHub API collection")
                 page = collection
@@ -177,11 +177,22 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
         wf = client.get(f"{repo}/actions/workflows/{workflow}")
         if not isinstance(wf, dict) or wf.get("state") != "active":
             raise TaskError("workflow is missing or disabled")
+        resolved = client.get(repo + "/commits/" + _segment(ref, "workflow ref"))
+        if not isinstance(resolved,dict) or not re.fullmatch(r"[0-9a-f]{40}",str(resolved.get("sha",""))):
+            raise TaskError("workflow ref did not resolve to a commit")
+        workflow_file = client.get(repo + "/contents/" + urllib.parse.quote(str(wf.get("path","")),safe="/") + "?ref=" + urllib.parse.quote(ref,safe=""))
+        if not isinstance(workflow_file,dict) or not isinstance(workflow_file.get("content"),str):
+            raise TaskError("workflow definition could not be read")
+        yaml_text = base64.b64decode(workflow_file["content"]).decode("utf-8")
+        run_name = next((line for line in yaml_text.splitlines() if line.strip().startswith("run-name:")),"")
+        if "workflow_dispatch:" not in yaml_text or not re.search(r"\\$\\{\\{\\s*inputs\\."+re.escape(request_input)+r"\\s*\\}\\}",run_name):
+            raise TaskError("workflow must include the injected request ID in run-name for exact run correlation")
         inputs = dict(p["inputs"])
         if request_input in inputs:
             raise TaskError("request ID input is reserved and cannot be supplied by the caller")
         inputs[request_input] = request.request_id
         client.request("POST", f"{repo}/actions/workflows/{workflow}/dispatches", {"ref": ref, "inputs": inputs})
+        time.sleep(2)
         # The API returns 204. Correlation is only authoritative if the target workflow
         # exposes the injected request ID in its run-name; otherwise return dispatched
         # without inventing a run ID.
