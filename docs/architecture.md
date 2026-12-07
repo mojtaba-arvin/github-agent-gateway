@@ -51,10 +51,15 @@ There is no cross-repository dispatch. Target code never runs in this public gat
 ChatGPT's existing GitHub integration performs direct API operations under its connected identity. Target Actions workflows use the target repository's built-in read-only `GITHUB_TOKEN` permission set. No custom GitHub App private key, installation token, PAT, or central secret is required.
 
 
-## Privileged capability boundary
+## Optional repository-local operations
 
-The Gateway has a separate seed-repository executor. It does not yet have a general Metadata Admin Executor or Release Executor. These are not aliases for the read-only task runner and must not be added to task-v1. The future design requires separate fixed request schemas, validators and workflows, digest-bound human approval through a protected GitHub Environment, a reviewer identity distinct from the Agent's connected identity, credentials available only after approval, protected tags, and read-back verification. Until those components and negative tests exist and the target Environment settings are independently verified, report `RELEASE_NOT_IMPLEMENTED` / `METADATA_ADMIN_NOT_IMPLEMENTED`; do not infer availability from GitHub App permissions or generic task execution.
+Repository operations are separate from task-v1 and from the Gateway's App-backed control-plane workflows. They are opt-in, fixed contracts installed into each target repository through a reviewed PR. The current operation set includes allowlisted workflow dispatch, guarded single-branch deletion, and create-only repository label creation. Each operation has its own request marker, validator, permission scope, policy flag, and read-back behavior. See [repository operations](repository-operations.md).
 
+### Label creation is not label application
+
+The connected GitHub integration can apply or remove an existing label on an Issue or pull request. It cannot create a repository-level label definition. The Gateway therefore provides a narrow `label.create` operation for that missing API capability. Prefer `templates/label-create.yml` when label creation is the only required capability. Its preview uses `contents: read` and `issues: read`; its apply job uses `contents: read` and `issues: write`. It does not use `actions: write`, `contents: write`, an App credential, a PAT, or the protected `github-admin` Environment. The operation creates at most one label per request, never changes or deletes an existing label, binds request/event/actor/policy/default-branch state into a digest, prevents replay, and verifies the created label by read-back.
+
+The App-backed seed and repository-metadata operations remain separately governed by the protected control-plane architecture. Release execution remains a separate capability with its own implementation and provisioning gates. Neither capability is part of task-v1 or implied by label creation.
 
 See [control-plane-architecture.md](control-plane-architecture.md) and [control-plane-provisioning.md](control-plane-provisioning.md) for the owner-App workflow and its activation requirements.
 
