@@ -258,7 +258,7 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
         # exposes the injected request ID in its run-name; otherwise return dispatched
         # without inventing a run ID.
         runs = client.paginate(runs_path)
-        candidates = [r for r in runs if r.get("head_branch") == ref and
+        candidates = [r for r in runs if r.get("head_sha") == resolved.get("sha") and
                       request.request_id in str(r.get("display_title") or r.get("name") or "")]
         candidates.sort(key=lambda r: str(r.get("created_at", "")), reverse=True)
         if candidates:
@@ -293,9 +293,15 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
             result, _ = client.request("PATCH", repo + "/labels/" + name, body)
         else:
             client.request("DELETE", repo + "/labels/" + name)
-            result = None
-        readback = client.get(repo + "/labels/" + _segment(p.get("new_name",p["name"]), "label name")) if not op.endswith(".delete") else None
-        return _result(op, "ok", readback if readback is not None else result)
+            try:
+                client.get(repo + "/labels/" + name)
+            except GitHubAPIError as exc:
+                if exc.status == 404:
+                    return _result(op, "ok", {"name": p["name"], "deleted": True})
+                raise
+            raise TaskError("label still exists after deletion")
+        readback = client.get(repo + "/labels/" + _segment(p.get("new_name",p["name"]), "label name"))
+        return _result(op, "ok", readback)
 
     if op == "rest.refs.delete":
         ref = p["ref"]
@@ -361,7 +367,14 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
                 tag_obj["tagger"]={"name":p["tagger_name"],"email":p["tagger_email"],"date":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime())}
             created, _ = client.request("POST", repo + "/git/tags", tag_obj)
             ref_created, _ = client.request("POST", repo + "/git/refs", {"ref":"refs/tags/"+p["tag"],"sha":created["sha"]})
-            return _result(op, "ok", {"tag":p["tag"],"tag_object_sha":created["sha"],"ref":ref_created})
+            ref_readback = client.get(ref_path)
+            if ref_readback.get("object", {}).get("sha") != created["sha"]:
+                raise TaskError("created tag ref does not point to the new annotated tag object")
+            tag_readback = client.get(repo + "/git/tags/" + _segment(created["sha"], "tag object SHA"))
+            if tag_readback.get("object", {}).get("sha") != p["target_sha"]:
+                raise TaskError("created annotated tag does not resolve to the requested commit")
+            return _result(op, "ok", {"tag":p["tag"],"tag_object_sha":created["sha"],
+                "target_sha":p["target_sha"],"ref":ref_created,"verified":True})
         current = client.get(ref_path)
         if current.get("object",{}).get("sha") != p["expected_sha"]:
             raise TaskError("tag ref SHA changed; refusing deletion")
@@ -418,15 +431,35 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
         if op.endswith(".asset_upload"):
             raw=base64.b64decode(p["content_base64"],validate=True)
             if len(raw)>24_000: raise TaskError("release asset exceeds 24 KB")
+            release=client.get(path)
+            if any(item.get("name")==p["name"] for item in (release.get("assets") or [])):
+                raise TaskError("a release asset with this name already exists")
             name=_segment(p["name"],"asset name")
             query=urllib.parse.urlencode({"name":p["name"]})
-            result,_=client.request("POST",f"/repos/{request.repository}/releases/{release_id}/assets?{query}",
+            client.request("POST",f"/repos/{request.repository}/releases/{release_id}/assets?{query}",
                 host=UPLOAD_API,content_type=p["content_type"],raw=raw)
-            return _result(op,"ok",result)
+            readback=client.get(path)
+            asset=next((item for item in (readback.get("assets") or []) if item.get("name")==p["name"]),None)
+            if not asset or asset.get("size")!=len(raw):
+                raise TaskError("uploaded release asset failed read-after-write verification")
+            digest=hashlib.sha256(raw).hexdigest()
+            remote_digest=asset.get("digest")
+            if remote_digest and remote_digest not in {"sha256:"+digest,digest}:
+                raise TaskError("uploaded release asset digest does not match the submitted content")
+            return _result(op,"ok",{"release_id":release_id,"asset_id":asset.get("id"),
+                "asset_name":asset.get("name"),"size":asset.get("size"),"sha256":digest,
+                "remote_digest_verified":bool(remote_digest)})
         if op.endswith(".publish"):
             result,_=client.request("PATCH",path,{"draft":False})
         elif op.endswith(".delete"):
-            client.request("DELETE",path); result=None
+            client.request("DELETE",path)
+            try:
+                client.get(path)
+            except GitHubAPIError as exc:
+                if exc.status == 404:
+                    return _result(op,"ok",{"release_id":release_id,"deleted":True})
+                raise
+            raise TaskError("release still exists after deletion")
         else:
             body={k:p[k] for k in ("name","body","draft","prerelease") if k in p}
             result,_=client.request("PATCH",path,body)
