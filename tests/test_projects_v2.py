@@ -124,5 +124,15 @@ class ProjectV2LeastPrivilegeTests(unittest.TestCase):
         self.assertIn("not linked to the repository's Projects tab", docs)
 
 
+
+class ProjectV2WorkflowTriggerTests(unittest.TestCase):
+    def test_preview_requires_exact_marker_and_excludes_pull_request_comments(self):
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / "templates/projects-v2.yml").read_text(encoding="utf-8")
+        self.assertIn("contains(github.event.issue.body, 'agent-project-v2:v1')", workflow)
+        self.assertIn("github.event.issue.pull_request == null", workflow)
+        self.assertIn("contains(github.event.comment.body, 'agent-project-v2:v1')", workflow)
+
+
 if __name__ == "__main__":
     unittest.main()
