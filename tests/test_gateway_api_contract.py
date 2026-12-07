@@ -82,6 +82,30 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertNotIn("GH-015", CAPABILITY_TRANSPORTS)
         self.assertNotIn("GH-011", CAPABILITY_TRANSPORTS)
 
+    def test_release_asset_artifact_contract_is_bounded_and_minimum_permission(self):
+        params = {
+            "release_id": 7, "name": "release.tar.gz", "content_type": "application/gzip",
+            "artifact_run_id": 123, "artifact_name": "release-bundle",
+            "artifact_path": "dist/release.tar.gz", "sha256": "b" * 64,
+        }
+        request = parse_request(body("rest.releases.asset_upload_from_artifact", params))
+        self.assertEqual(request.permissions, {"actions": "read", "contents": "write"})
+        self.assertTrue(request.spec.high_risk)
+        self.assertIn("rest.releases.asset_upload_from_artifact", CAPABILITY_TRANSPORTS["GH-008"])
+
+    def test_release_asset_artifact_rejects_path_traversal_and_bad_digest(self):
+        params = {
+            "release_id": 7, "name": "release.tar.gz", "content_type": "application/gzip",
+            "artifact_run_id": 123, "artifact_name": "release-bundle",
+            "artifact_path": "../release.tar.gz", "sha256": "b" * 64,
+        }
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.releases.asset_upload_from_artifact", params))
+        params["artifact_path"] = "dist/release.tar.gz"
+        params["sha256"] = "not-a-digest"
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.releases.asset_upload_from_artifact", params))
+
     def test_graphql_projects_must_match_repository_organization(self):
         with self.assertRaises(TaskError):
             parse_request(body("graphql.projects.list", {"organization": "other-org"}))
