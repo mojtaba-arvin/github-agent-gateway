@@ -68,7 +68,7 @@ jobs:
           if not re.fullmatch(r"[0-9a-f]{40}",ref):
               raise SystemExit("agent policy must pin a full immutable Gateway SHA")
           with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as output:
-              output.write(f"ref={ref}\\n")
+              output.write(f"ref={ref}\n")
           PY
 
       - name: Check out pinned Gateway operation contracts
@@ -232,7 +232,7 @@ jobs:
           if not re.fullmatch(r"[0-9a-f]{40}",ref):
               raise SystemExit("agent policy must pin a full immutable Gateway SHA")
           with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as output:
-              output.write(f"ref={ref}\\n")
+              output.write(f"ref={ref}\n")
           PY
 
       - name: Check out pinned Gateway operation contracts
@@ -337,15 +337,28 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Fetch pinned public Gateway validator source
-        shell: bash
+      - name: Read pinned Gateway source revision
+        id: gateway-revision
         run: |
           set -euo pipefail
-          git init gateway-src
-          git -C gateway-src remote add origin https://github.com/mojtaba-arvin/github-agent-gateway.git
-          git -C gateway-src fetch --quiet --depth=1 origin "$GATEWAY_SOURCE_SHA"
-          git -C gateway-src checkout --quiet --detach FETCH_HEAD
-          test "$(git -C gateway-src rev-parse HEAD)" = "$GATEWAY_SOURCE_SHA"
+          python - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          policy=json.loads(Path(".github/agent-policy.json").read_text(encoding="utf-8"))
+          ref=policy.get("gateway_ref","")
+          if not re.fullmatch(r"[0-9a-f]{40}",ref):
+              raise SystemExit("agent policy must pin a full immutable Gateway SHA")
+          with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as output:
+              output.write(f"ref={ref}\n")
+          PY
+
+      - name: Check out pinned Gateway operation contracts
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: mojtaba-arvin/github-agent-gateway
+          ref: ${{ steps.gateway-revision.outputs.ref }}
+          path: gateway-src
+          persist-credentials: false
 
       - name: Revalidate request and create or verify one label
         env:
@@ -528,7 +541,7 @@ jobs:
           if not re.fullmatch(r"[0-9a-f]{40}",ref):
               raise SystemExit("agent policy must pin a full immutable Gateway SHA")
           with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as output:
-              output.write(f"ref={ref}\\n")
+              output.write(f"ref={ref}\n")
           PY
 
       - name: Check out pinned Gateway operation contracts
