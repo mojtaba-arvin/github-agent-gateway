@@ -22,6 +22,9 @@ class FakeClient:
     def __init__(self):
         self.calls = []
         self.deleted_ref = False
+        self.deleted_label = False
+        self.deleted_release = False
+        self.release_assets = []
         self.workflow_runs_calls = 0
 
     def get(self, path):
@@ -29,7 +32,7 @@ class FakeClient:
             return {"full_name": REPO, "default_branch": "main"}
         if "/actions/workflows/ci.yml" in path:
             return {"state": "active", "path": ".github/workflows/ci.yml"}
-        if "/commits/main" in path:
+        if "/commits/" in path:
             return {"sha": SHA}
         if "/contents/.github/workflows/ci.yml" in path:
             yaml = "run-name: ci / ${{ inputs.gateway_request_id }}\non:\n  workflow_dispatch:\n"
@@ -45,14 +48,24 @@ class FakeClient:
             if self.deleted_ref:
                 raise GitHubAPIError(404, "not found")
             return {"object": {"sha": SHA}}
+        if path.endswith("/git/ref/tags/v1.0"):
+            if not any(method == "POST" and call_path.endswith("/git/refs") for method, call_path, _, _ in self.calls):
+                raise GitHubAPIError(404, "not found")
+            return {"object": {"sha": "b" * 40, "type": "tag"}}
+        if path.endswith("/git/tags/" + "b" * 40):
+            return {"object": {"sha": SHA, "type": "commit"}}
         if path.endswith("/branches/old-branch/protection"):
             raise GitHubAPIError(404, "not protected")
         if path.endswith("/labels/bug"):
+            if self.deleted_label:
+                raise GitHubAPIError(404, "not found")
             return {"name": "bug", "color": "ff0000"}
         if path.endswith("/pulls/7"):
             return {"head": {"sha": SHA}}
         if path.endswith("/releases/7"):
-            return {"id": 7, "assets": []}
+            if self.deleted_release:
+                raise GitHubAPIError(404, "not found")
+            return {"id": 7, "assets": list(self.release_assets)}
         if path.endswith("/milestones/3"):
             return {"number": 3, "open_issues": 0, "title": "test"}
         raise AssertionError("unexpected GET " + path)
@@ -101,11 +114,20 @@ class FakeClient:
         if path.endswith("/labels") and method == "POST":
             return {"name": "bug", "color": "ff0000"}, {}
         if path.endswith("/git/tags") and method == "POST":
-            return {"sha": "b" * 40}, {}
+            return {"sha": "b" * 40, "object": {"type": "commit", "sha": SHA}}, {}
         if path.endswith("/git/refs") and method == "POST":
-            return {"ref": "refs/tags/v1.0"}, {}
+            return {"ref": "refs/tags/v1.0", "object": {"sha": "b" * 40}}, {}
         if path.endswith("/pulls/7/comments") and method == "POST":
             return {"id": 42, "path": "main.py", "line": 2}, {}
+        if path.endswith("/labels/bug") and method == "DELETE":
+            self.deleted_label = True
+            return None, {}
+        if path.endswith("/releases/7") and method == "DELETE":
+            self.deleted_release = True
+            return None, {}
+        if "/releases/7/assets?" in path and method == "POST":
+            self.release_assets.append({"id": 88, "name": "small.txt", "size": len(kwargs.get("raw") or b"")})
+            return {"id": 88}, {}
         if path == "/graphql":
             return {"data": {"organization": {"projectsV2": {
                 "nodes": [], "pageInfo": {"hasNextPage": False, "endCursor": None}}}}}, {}
@@ -147,14 +169,37 @@ class P1RestCapabilityTests(unittest.TestCase):
         result = execute(request("rest.labels.create", {"name": "bug", "color": "ff0000"}), "app-token")
         self.assertEqual(result["data"]["name"], "bug")
 
+    def test_label_delete_verifies_absence(self):
+        client = FakeClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.labels.delete", {"name": "bug"}), "app-token")
+        self.assertTrue(result["data"]["deleted"])
+
     def test_tag_create_uses_immutable_tag_object_and_ref(self):
         client = FakeClient()
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             result = execute(request("rest.tags.create", {
                 "tag": "v1.0", "target_sha": SHA, "message": "test release"}), "app-token")
         self.assertEqual(result["data"]["tag"], "v1.0")
+        self.assertTrue(result["data"]["verified"])
         self.assertTrue(any(path.endswith("/git/refs") and method == "POST"
                             for method, path, _, _ in client.calls))
+
+    def test_release_delete_verifies_absence(self):
+        client = FakeClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.releases.delete", {"release_id": 7}), "app-token")
+        self.assertTrue(result["data"]["deleted"])
+
+    def test_inline_release_asset_upload_reads_back_metadata(self):
+        import base64
+        client = FakeClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.releases.asset_upload", {
+                "release_id": 7, "name": "small.txt", "content_type": "text/plain",
+                "content_base64": base64.b64encode(b"small").decode()}), "app-token")
+        self.assertEqual(result["data"]["size"], 5)
+        self.assertEqual(result["data"]["asset_id"], 88)
 
     @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_check_runs_include_annotations_for_exact_sha(self):
