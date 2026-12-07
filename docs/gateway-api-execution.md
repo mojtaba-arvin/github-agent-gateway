@@ -108,7 +108,7 @@ Run the standard-library test suite:
 python3 -m unittest discover -s tests -v
 ```
 
-The policy workflow also parses both Inbox workflow YAML files and runs the contract/security tests. End-to-end availability still depends on the live App installation permissions and the protected `github-admin` Environment.
+The policy workflow also parses both Inbox workflow YAML files and runs the contract/security tests. End-to-end availability still depends on the live App installation permissions and the Gateway repository-level App credentials.
 
 ## Live Inbox smoke-test finding
 
