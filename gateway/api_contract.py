@@ -76,11 +76,13 @@ OPERATIONS: dict[str, Operation] = {
     "rest.rulesets.create": Operation("GH-014", {"administration":"write"}, frozenset({"ruleset"}), high_risk=True),
     "rest.rulesets.update": Operation("GH-014", {"administration":"write"}, frozenset({"ruleset_id","ruleset"}), high_risk=True),
     "rest.actions.secrets.list": Operation("GH-015", {"secrets":"read"}, frozenset()),
-    "rest.actions.secret.delete": Operation("GH-015", {"secrets":"write"}, frozenset({"name"}), high_risk=True),
+    "rest.actions.secrets.get": Operation("GH-015", {"secrets":"read"}, frozenset({"name"})),
+    "rest.actions.secrets.delete": Operation("GH-015", {"secrets":"write"}, frozenset({"name"}), high_risk=True),
     "rest.actions.variables.list": Operation("GH-015", {"variables":"read"}, frozenset()),
-    "rest.actions.variable.create": Operation("GH-015", {"variables":"write"}, frozenset({"name","value"}), high_risk=True),
-    "rest.actions.variable.update": Operation("GH-015", {"variables":"write"}, frozenset({"name","value"}), high_risk=True),
-    "rest.actions.variable.delete": Operation("GH-015", {"variables":"write"}, frozenset({"name"}), high_risk=True),
+    "rest.actions.variables.get": Operation("GH-015", {"variables":"read"}, frozenset({"name"})),
+    "rest.actions.variables.create": Operation("GH-015", {"variables":"write"}, frozenset({"name","value"}), high_risk=True),
+    "rest.actions.variables.update": Operation("GH-015", {"variables":"write"}, frozenset({"name","value"}), high_risk=True),
+    "rest.actions.variables.delete": Operation("GH-015", {"variables":"write"}, frozenset({"name"}), high_risk=True),
     "rest.pull_request.review_comment.create": Operation("GH-016", {"pull_requests":"write"}, frozenset({"pull_number","commit_id","path","line","side","body"}), frozenset({"start_line","start_side"})),
     "rest.milestones.list": Operation("GH-017", {"issues":"read"}, frozenset()),
     "rest.milestones.create": Operation("GH-017", {"issues":"write"}, frozenset({"title"}), frozenset({"description","due_on","state"})),
@@ -181,6 +183,12 @@ def parse_request(body: str) -> GatewayRequest:
         raise TaskError("color must be six hexadecimal characters")
     if "name" in params and (not isinstance(params["name"],str) or not NAME_RE.fullmatch(params["name"])):
         raise TaskError("invalid resource name")
+    if "new_name" in params and (not isinstance(params["new_name"],str) or not NAME_RE.fullmatch(params["new_name"])):
+        raise TaskError("invalid new resource name")
+    if "value" in params and isinstance(params["value"],str) and len(params["value"])>48000:
+        raise TaskError("value exceeds the maximum size")
+    if "content_type" in params and (not isinstance(params["content_type"],str) or not re.fullmatch(r"[A-Za-z0-9.+-]+/[A-Za-z0-9.+-]+",params["content_type"])):
+        raise TaskError("invalid content_type")
     if "tag" in params and (not isinstance(params["tag"],str) or not NAME_RE.fullmatch(params["tag"])):
         raise TaskError("invalid tag")
     if "branch" in params and (not isinstance(params["branch"],str) or not BRANCH_RE.fullmatch(params["branch"]) or ".." in params["branch"] or "//" in params["branch"]):
