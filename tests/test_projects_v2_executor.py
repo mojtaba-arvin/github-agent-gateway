@@ -110,6 +110,12 @@ class ProjectsV2ExecutorTests(unittest.TestCase):
         self.assertTrue(any("createProjectV2(input" in c[1] for c in calls if c[0] == "graphql"))
         self.assertTrue(any("addProjectV2ItemById" in c[1] for c in calls if c[0] == "graphql"))
         self.assertTrue(any("createProjectV2Field" in c[1] for c in calls if c[0] == "graphql"))
+        field_queries = [call[1] for call in calls if call[0] == "graphql" and "fields(first:100)" in call[1]]
+        self.assertEqual(len(field_queries), 2)
+        for query in field_queries:
+            self.assertIn("... on ProjectV2Field{name}", query)
+            self.assertIn("... on ProjectV2IterationField{name}", query)
+            self.assertIn("... on ProjectV2SingleSelectField{name options{name}}", query)
 
 
 if __name__ == "__main__":
