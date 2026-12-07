@@ -1,6 +1,6 @@
 # Control-plane owner provisioning
 
-The privileged control-plane workflows run only after the existing `github-admin` Environment is configured and its owner approval gate is satisfied. Never paste the GitHub App private key into ChatGPT, Issues, workflow inputs, or repository files.
+The privileged control-plane workflows run only after the existing `github-admin` Environment in `mojtaba-arvin/github-agent-gateway` is configured and its owner approval gate is satisfied. The existing Gateway App private key (`GATEWAY_APP_PRIVATE_KEY`) is stored and consumed only in this Gateway repository's protected Environment. Never configure it in `commands` or a target repository, or paste it into ChatGPT, Issues/comments, workflow inputs, command arguments, or repository files.
 
 ## Existing GitHub App
 
@@ -71,7 +71,7 @@ gh variable list --repo mojtaba-arvin/github-agent-gateway --env github-admin
 gh secret list --repo mojtaba-arvin/github-agent-gateway --env github-admin
 ```
 
-These are **repository Environment** settings. For a personal-account owner such as `mojtaba-arvin`, do not use `gh secret set --org`; the account is not an Organization. The metadata workflow reuses these exact `GATEWAY_APP_ID` and `GATEWAY_APP_PRIVATE_KEY` names. Do not create a second `metadata-admin` Environment or duplicate the private key.
+These are **repository Environment** settings in `mojtaba-arvin/github-agent-gateway` only. For a personal-account owner such as `mojtaba-arvin`, do not use `gh secret set --org`; the account is not an Organization. The metadata workflow reuses these exact `GATEWAY_APP_ID` and `GATEWAY_APP_PRIVATE_KEY` names inside this Gateway Environment. Do not create a second `metadata-admin` Environment, duplicate the private key, or copy it to a target repository.
 
 ## Submit a repository metadata update
 

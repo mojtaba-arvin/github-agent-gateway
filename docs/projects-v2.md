@@ -16,7 +16,7 @@ This target is a **personal-account-owned Project v2**, not an organization-owne
 - Store that PAT only as `GATEWAY_PROJECTS_TOKEN` in the Gateway repository's protected `github-admin` Environment. Never store it in the Bootstrap repository, issue body, workflow input, artifact, or log.
 - Use a short expiration (30 days or less) and rotate/revoke it when expired or no longer needed. The PAT is not used for repository reads or writes; the App installation token performs the Bootstrap Issue reads.
 
-The PAT is exposed only to the single protected Apply step that executes Projects GraphQL. Preview receives neither credential. The App private key remains only in the Gateway Environment.
+The PAT is exposed only to the single protected Apply step that executes Projects GraphQL. Preview receives neither credential. The Gateway App private key (`GATEWAY_APP_PRIVATE_KEY`) is configured and consumed only in this Gateway repository's protected `github-admin` Environment. Neither it, its JWT, the App installation token, nor `GATEWAY_PROJECTS_TOKEN` may be copied to the Bootstrap/target repository, `commands`, task-v1, issue/comments, workflow inputs, artifacts, or logs.
 
 For an organization-owned Project, a separate design may use the App installation token with Organization Projects:write and the appropriate repository read permissions. Do not silently switch project ownership or assume that permission applies to personal Projects.
 
@@ -57,9 +57,9 @@ There is no Projects permission in that installation grant. The real user-owned 
 
 In `mojtaba-arvin/github-agent-gateway`:
 
-- Keep `GATEWAY_APP_ID` and `GATEWAY_APP_PRIVATE_KEY` as the existing App credentials.
+- Keep `GATEWAY_APP_ID` and `GATEWAY_APP_PRIVATE_KEY` as the existing App credentials **only in this Gateway repository's protected `github-admin` Environment**. Never configure this private key in Bootstrap or another target repository.
 - Create a classic PAT at https://github.com/settings/tokens/new with **only** the `project` scope and a short expiration.
-- Add the PAT as the `GATEWAY_PROJECTS_TOKEN` secret in the protected `github-admin` Environment. Do not add it to Bootstrap.
+- Add the PAT as the `GATEWAY_PROJECTS_TOKEN` secret in this Gateway repository's protected `github-admin` Environment. Do not add it to Bootstrap or any target repository.
 - Keep the Environment's owner approval and `main` deployment restriction.
 
 ## Request format

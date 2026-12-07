@@ -2,6 +2,8 @@
 
 A small, public, GitHub-native task validator and workflow template for repository-local AI-assisted engineering.
 
+**Credential custody rule:** the existing Gateway GitHub App private key (`GATEWAY_APP_PRIVATE_KEY`) is stored and used only in this repository's protected `github-admin` Environment. Never copy it, its JWT, or an installation token into a target repository, `commands`, a task job, issue/comment, artifact, or log. Target repositories remain credential-free; privileged App operations execute inside this Gateway.
+
 **No private control repository is required at runtime.** The Gateway separates three paths: connector-direct API work, a read-only repository-local task runner, and a protected GitHub App control-plane workflow for a small allowlist of privileged operations. No arbitrary API proxy, shell endpoint, general-purpose token broker, external runner, MCP server, or permanent worker is provided.
 
 ## Enable it in your repository

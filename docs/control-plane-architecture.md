@@ -59,7 +59,7 @@ The preview and apply workflows must be protected by the default branch. Never r
 
 ## Credential handling
 
-The App private key is never passed to task-v1, agent-controlled scripts, artifacts, logs, or repository files. The current seed/metadata executor reads `GATEWAY_APP_ID` and `GATEWAY_APP_PRIVATE_KEY` only from the protected `github-admin` Environment. Use the official `actions/create-github-app-token` action pinned to a reviewed full commit SHA. Each token is scoped to one repository and minimum permissions. Do not store installation tokens.
+The existing Gateway App private key (`GATEWAY_APP_PRIVATE_KEY`) is configured and consumed **only in `mojtaba-arvin/github-agent-gateway`**, as a secret in this repository's protected `github-admin` Environment. It must never be copied into `commands` or any target repository (including target Environment/repository secrets, variables, files, workflow inputs, or scripts), nor exposed in Issues/comments, artifacts, logs, or agent context. The App JWT is created only inside the Gateway workflow. Use the official `actions/create-github-app-token` action pinned to a reviewed full commit SHA. Each short-lived installation token is scoped to one repository and minimum permissions, consumed inside Gateway, and never forwarded to target workflows or agent-controlled code. Do not store installation tokens.
 
 For initial operations, verify Administration:write, Contents:read (template generation), and Contents:write only if a workflow must populate the new seed repository. Do not assume the connected GitHub integration is the owner's App.
 
