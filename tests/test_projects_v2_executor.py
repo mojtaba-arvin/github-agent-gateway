@@ -55,6 +55,10 @@ class ProjectsV2ExecutorTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "exactly"):
             executor.load_request(self.write_request(payload))
 
+    def test_executor_requires_separate_project_credential(self):
+        with self.assertRaisesRegex(SystemExit, "Project-scoped credential is missing"):
+            executor.run(self.valid_payload(), "app-installation-token", "")
+
     def test_graphql_errors_fail_closed_with_authorization_diagnostic(self):
         with patch.object(executor, "request_json", return_value={"errors": [{"message": "Resource not accessible"}]}):
             with self.assertRaisesRegex(SystemExit, "authorization/operation failed"):
