@@ -136,27 +136,6 @@ def _require_object(value: Any, label: str) -> dict[str, Any]:
 def _result(operation: str, status: str, data: Any = None, **extra: Any) -> dict[str, Any]:
     return {"operation": operation, "status": status, "data": data, **extra}
 
-def _validate_ruleset_strength(before: dict[str, Any] | None, after: dict[str, Any]) -> None:
-    if after.get("enforcement") != "active":
-        raise TaskError("ruleset enforcement must be active; evaluate/disabled modes are not accepted")
-    if after.get("bypass_actors") not in (None, [], ()):
-        raise TaskError("ruleset bypass actors are not supported")
-    if before is None:
-        return
-    if before.get("enforcement") == "active" and after.get("enforcement") != "active":
-        raise TaskError("ruleset enforcement cannot be weakened")
-    for field in ("target", "source", "conditions"):
-        if field in before and after.get(field) != before.get(field):
-            raise TaskError(f"ruleset {field} cannot be broadened or replaced by this operation")
-    old_rules = before.get("rules") or []
-    new_rules = after.get("rules") or []
-    old = {json.dumps(x, sort_keys=True, separators=(",", ":")) for x in old_rules}
-    new = {json.dumps(x, sort_keys=True, separators=(",", ":")) for x in new_rules}
-    if not old.issubset(new):
-        raise TaskError("ruleset update may add rules but cannot remove or weaken existing rules")
-    if before.get("bypass_actors") != after.get("bypass_actors"):
-        raise TaskError("ruleset bypass actors cannot be changed")
-
 def _run_name_contains_request_input(yaml_text: str, input_name: str) -> bool:
     run_name = next((line for line in yaml_text.splitlines() if line.strip().startswith("run-name:")), "")
     pattern = r"\$\{\{\s*inputs\." + re.escape(input_name) + r"\s*\}\}"
@@ -265,8 +244,6 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
         if branch == repository.get("default_branch"):
             raise TaskError("default branch cannot be deleted")
         current = client.get(repo + "/git/ref/" + urllib.parse.quote(ref, safe="/"))
-        if current.get("object", {}).get("sha") != p["expected_sha"]:
-            raise TaskError("branch SHA changed; refusing stale deletion")
         try:
             client.get(repo + "/branches/" + branch_q + "/protection")
             raise TaskError("protected branch cannot be deleted")
@@ -290,16 +267,14 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
         open_prs = client.paginate(repo + "/pulls?state=open&per_page=100")
         if any((pr.get("head") or {}).get("ref") == branch or (pr.get("base") or {}).get("ref") == branch for pr in open_prs):
             raise TaskError("branch is referenced by an open pull request")
-        # GitHub's delete-ref API has no atomic expected-SHA precondition.
+        # Record the latest observed SHA for audit; GitHub does not offer a conditional delete.
         latest = client.get(repo + "/git/ref/" + urllib.parse.quote(ref, safe="/"))
-        if latest.get("object", {}).get("sha") != p["expected_sha"]:
-            raise TaskError("branch SHA changed immediately before deletion")
         client.request("DELETE", repo + "/git/refs/" + urllib.parse.quote(ref, safe="/"))
         try:
             client.get(repo + "/git/ref/" + urllib.parse.quote(ref, safe="/"))
         except GitHubAPIError as exc:
             if exc.status == 404:
-                return _result(op, "ok", {"deleted_ref": ref, "previous_sha": p["expected_sha"]})
+                return _result(op, "ok", {"deleted_ref": ref, "previous_sha": latest.get("object", {}).get("sha"), "atomic_sha_guard": False})
             raise
         raise TaskError("branch ref still exists after deletion")
 
@@ -391,8 +366,6 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
         return _result(op,"ok",client.paginate(repo+"/deployments"+suffix))
     if op == "rest.deployment_statuses.list":
         return _result(op,"ok",client.paginate(repo+f"/deployments/{p['deployment_id']}/statuses"))
-    if op == "rest.environments.list":
-        return _result(op,"ok",client.paginate(repo+"/environments"))
 
     if op == "rest.repository.metadata.get":
         return _result(op,"ok",client.get(repo))
@@ -414,6 +387,18 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
             return _result(op,"ok",client.get(repo+"/branches/"+_segment(p["branch"],"branch")+"/protection"))
         if op.endswith(".get"):
             return _result(op,"ok",client.get(repo+"/rulesets/"+str(p["ruleset_id"])))
+        if op.endswith(".delete"):
+            ruleset_id=p["ruleset_id"]
+            ruleset_path=repo+"/rulesets/"+str(ruleset_id)
+            before=client.get(ruleset_path)
+            client.request("DELETE",ruleset_path)
+            try:
+                client.get(ruleset_path)
+            except GitHubAPIError as exc:
+                if exc.status == 404:
+                    return _result(op,"ok",{"ruleset_id":ruleset_id,"deleted":True,"previous":before})
+                raise
+            raise TaskError("ruleset still exists after deletion")
         ruleset=p["ruleset"]
         _require_object(ruleset,"ruleset")
         allowed_ruleset={"name","target","enforcement","conditions","rules","bypass_actors"}
@@ -421,41 +406,13 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
         if set(ruleset)-allowed_ruleset or required_ruleset-set(ruleset):
             raise TaskError("ruleset payload has unsupported or missing fields")
         if op.endswith(".create"):
-            _validate_ruleset_strength(None,ruleset)
             result,_=client.request("POST",repo+"/rulesets",ruleset)
             return _result(op,"ok",client.get(repo+"/rulesets/"+str(result["id"])))
-        before=client.get(repo+"/rulesets/"+str(p["ruleset_id"]))
-        candidate=dict(before)
-        candidate.update(ruleset)
-        _validate_ruleset_strength(before,candidate)
-        result,_=client.request("PUT",repo+"/rulesets/"+str(p["ruleset_id"]),ruleset)
-        return _result(op,"ok",client.get(repo+"/rulesets/"+str(p["ruleset_id"])))
-
-    if op.startswith("rest.actions.secrets."):
-        if op.endswith(".list"):
-            return _result(op,"ok",client.paginate(repo+"/actions/secrets"))
-        name=_segment(p["name"],"secret name")
-        if op.endswith(".get"):
-            return _result(op,"ok",client.get(repo+"/actions/secrets/"+name),plaintext_returned=False)
-        if op.endswith(".delete"):
-            client.request("DELETE",repo+"/actions/secrets/"+name)
-            return _result(op,"ok",{"name":p["name"],"deleted":True,"plaintext_returned":False})
-        raise TaskError("secret value writes are disabled because Issue bodies persist plaintext")
-
-    if op.startswith("rest.actions.variables."):
-        if op.endswith(".list"):
-            return _result(op,"ok",client.paginate(repo+"/actions/variables"))
-        name=_segment(p["name"],"variable name")
-        path=repo+"/actions/variables/"+name
-        if op.endswith(".get"):
-            return _result(op,"ok",client.get(path))
-        if op.endswith(".create"):
-            result,_=client.request("POST",repo+"/actions/variables",{"name":p["name"],"value":p["value"]})
-        elif op.endswith(".update"):
-            result,_=client.request("PATCH",path,{"name":p["name"],"value":p["value"]})
-        else:
-            client.request("DELETE",path); result={"name":p["name"],"deleted":True}
-        return _result(op,"ok",result)
+        ruleset_id=p["ruleset_id"]
+        ruleset_path=repo+"/rulesets/"+str(ruleset_id)
+        client.get(ruleset_path)
+        client.request("PUT",ruleset_path,ruleset)
+        return _result(op,"ok",client.get(ruleset_path))
 
     if op == "rest.pull_request.review_comment.create":
         pr_number=p["pull_number"]

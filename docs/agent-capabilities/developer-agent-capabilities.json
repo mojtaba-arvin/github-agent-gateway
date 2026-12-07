@@ -1,38 +1,14 @@
 {
   "schema_version": "1.0.0",
-  "document_type": "chat_driven_developer_agent_capability_proposal",
+  "document_type": "developer_agent_capability_requirements",
   "status": "proposal_not_implemented",
   "created_at": "2026-12-07",
   "language": "en",
-  "title": "Additional capabilities required by a production Chat-Driven Developer Agent",
-  "purpose": "A self-contained proposal for capabilities beyond the observed ChatGPT GitHub Connector inventory. This is a requirements backlog, not an implementation-status report.",
-  "baseline": {
-    "inventory_file": "docs/integrations/chatgpt/github-connector-capabilities.json",
-    "inventory_schema_version": "3.0.0",
-    "observed_tool_count": 89,
-    "observed_at": "2026-12-07",
-    "scope_caveat": "The 89 tools are a snapshot of one ChatGPT session. Recheck live tools, identity, repository selection, and permissions in every agent session.",
-    "existing_strengths": [
-      "Repository discovery and metadata",
-      "File/blob/commit reads",
-      "Issue and pull request reads and writes",
-      "Branch creation and selected Git object/file writes",
-      "PR creation, selected reviews, and merge",
-      "Workflow/job/log/artifact/status reads",
-      "Selected workflow job reruns"
-    ],
-    "principal_gaps": [
-      "No terminal, shell, local filesystem, or persistent executable workspace",
-      "No direct dependency installation, test/lint/build/container execution, or interactive debugging",
-      "No dedicated workflow_dispatch or arbitrary authenticated REST/GraphQL execution",
-      "No branch/ref deletion, tag/release lifecycle, label-definition creation, or selected repository administration",
-      "No full local Git working tree and conflict-resolution workflow",
-      "No durable orchestration and evidence ledger across chat, workspace, and CI operations"
-    ]
-  },
+  "title": "Developer Agent capability requirements",
+  "purpose": "Provider-neutral capability requirements for a production developer agent, independent of any single chatbot, connector, model, or orchestration vendor. Provider-specific connector inventories are maintained separately and are not assumed as a universal baseline.",
   "design_principles": [
-    "Do not duplicate the 89 observed connector operations; define only missing operations or material coverage gaps.",
-    "Use the actual ChatGPT GitHub Connector directly whenever it exposes the operation and the connected identity is authorized.",
+    "Do not duplicate operations already supported by the active integration; define only missing operations or material coverage gaps.",
+    "Use the active GitHub integration directly whenever it exposes the operation and the connected identity is authorized.",
     "Use Gateway only for missing GitHub operations or a concrete central App identity, audit, idempotency, or credential-custody benefit.",
     "Use an execution environment for checkout, filesystem, terminal, dependencies, tests, builds, containers, and debugging.",
     "Use GitHub Actions for reproducible repository CI and GitHub-managed workflow execution.",
@@ -45,11 +21,11 @@
     "Never claim success without authoritative evidence tied to the exact revision."
   ],
   "routing": {
-    "connector_direct": "Use the live connector for supported and authorized repository, issue, PR, file, Git object, review, and CI-read operations.",
+    "connector_direct": "Use the active, authorized GitHub connector or integration for supported repository, issue, pull request, file, Git object, review, and CI-read operations.",
     "gateway": "Use only for missing GitHub API operations or central App-backed authorization, audit, idempotency, and credential custody.",
     "execution_environment": "Use for code checkout/editing, terminal commands, process sessions, dependency bootstrap, tests, lint, builds, containers, debugging, and local Git.",
     "github_actions": "Use for canonical CI, reproducible builds, security scans, and repository-owned deployment workflows.",
-    "rule": "Never infer that a capability exists because it is listed in this proposal. Verify the actual tool/runtime surface and authorization before acting."
+    "rule": "Discover the actual tool/runtime surface and authorization in the current agent session; never infer capability from this proposal."
   },
   "priorities": {
     "P0": "Minimum credible end-to-end developer agent: isolated workspace, bounded command execution, patching, test feedback, workflow dispatch/status, live capability preflight, approvals, and evidence reporting.",
@@ -256,17 +232,6 @@
       "acceptance_criteria": "Trace test deployment to source SHA; distinguish workflow completion from deployment completion."
     },
     {
-      "id": "GH-011",
-      "name": "Environment protection visibility",
-      "priority": "P2",
-      "status": "proposed_not_implemented",
-      "gap_classification": "absent_or_materially_insufficient_in_observed_connector_inventory",
-      "owner_surface": "gateway",
-      "required_behavior": "Read environment protection, pending deployment state, required reviewers, wait timers, and approval state where authorized.",
-      "safety_constraints": "Read-only; never bypass or approve required human review implicitly; fail closed on inaccessible state.",
-      "acceptance_criteria": "Detect pending protected deployment and report exact blocker without approval attempt."
-    },
-    {
       "id": "GH-012",
       "name": "Repository metadata and topic management",
       "priority": "P2",
@@ -298,17 +263,6 @@
       "required_behavior": "Typed changes to supported rulesets, branch protection, Actions permissions, and merge settings; capture before-state and read back.",
       "safety_constraints": "Preserve stronger protections; reject weakening by default; explicit human approval for security-sensitive changes.",
       "acceptance_criteria": "Apply harmless additive test setting; reject removal of protection; verify read-back."
-    },
-    {
-      "id": "GH-015",
-      "name": "Actions variables and secrets lifecycle",
-      "priority": "P2",
-      "status": "proposed_not_implemented",
-      "gap_classification": "absent_or_materially_insufficient_in_observed_connector_inventory",
-      "owner_surface": "gateway",
-      "required_behavior": "Manage Actions variables and encrypted secrets at authorized repo/environment/org scope; verify metadata without reading secret plaintext.",
-      "safety_constraints": "Never log/return plaintext; explicit approval for rotation/deletion; never require target-side Gateway credential.",
-      "acceptance_criteria": "Create test variable and encrypted test secret; verify metadata and prove no plaintext in logs/audit."
     },
     {
       "id": "GH-016",
@@ -502,11 +456,9 @@
       "name": "Advanced administration and portfolio work",
       "capability_ids": [
         "GH-010",
-        "GH-011",
         "GH-012",
         "GH-013",
         "GH-014",
-        "GH-015",
         "GH-017",
         "GH-018",
         "DEV-011",
@@ -593,7 +545,7 @@
     "Claiming completion when execution or authorization is unavailable."
   ],
   "security_and_reliability": [
-    "Least privilege across ChatGPT identity, GitHub App installation, execution workspace, and workflow token.",
+    "Least privilege across agent identity, GitHub App installation, execution workspace, and workflow token.",
     "Gateway App private key remains only in the Gateway repository protected Environment.",
     "Execution environments are isolated, ephemeral by default, resource-bounded, and cleaned up.",
     "Network egress is denied by default or explicitly allowlisted.",
@@ -637,7 +589,7 @@
     ]
   },
   "open_design_questions": [
-    "Which execution environment is available to the target ChatGPT agent in each product mode, and can it preserve an isolated workspace across turns?",
+    "Which execution environment is available to the target agent in each product mode, and can it preserve an isolated workspace across turns?",
     "Can a prebuilt Docker image provide the execution environment without workstation installation or a separately paid service?",
     "What authenticated event-driven ingress can resume chat tasks without periodic polling or exposing Gateway credentials to target repositories?",
     "Which Gateway operations should be dedicated typed operations versus entries in a constrained REST/GraphQL registry?",
@@ -645,9 +597,8 @@
     "Which high-impact actions require explicit approval by default versus target repository policy?"
   ],
   "source_of_truth": {
-    "observed_connector_capabilities": "docs/integrations/chatgpt/github-connector-capabilities.json",
-    "proposed_additional_capabilities": "docs/integrations/chatgpt/chat-driven-developer-agent-capabilities.json",
-    "implementation_status": "Must be tracked separately in Issues, pull requests, tests, and live capability snapshots. Presence in this proposal never means implemented.",
+    "proposed_additional_capabilities": "docs/agent-capabilities/developer-agent-capabilities.json",
+    "implementation_status": "Requirements only; track implementation in repository Issues, pull requests, tests, and live capability snapshots. Presence in this proposal never means implemented.",
     "future_update_rule": "If the live connector later adds a proposed operation, keep the requirement but update its route recommendation and connector coverage in a future schema revision."
   }
 }
