@@ -1,8 +1,9 @@
 # Opt-in repository operations
 
-The ordinary `agent-task:v1` workflow remains read-only. This optional template adds two separately permissioned operations to a target repository:
+The ordinary `agent-task:v1` workflow remains read-only. This optional template adds three separately permissioned operations to a target repository:
 
 - allowlisted `workflow_dispatch` using `Actions: write`;
+- creation of one repository Issue label using `Issues: write` (with `Contents: read` only for protected-policy checkout);
 - deletion of one exact unprotected branch using `Contents: write`.
 
 The template is `templates/repository-operations.yml`. It must be installed through a reviewed PR as `.github/workflows/repository-operations.yml`. It is not part of the ordinary task runner.
@@ -30,7 +31,7 @@ on:
 
 The request cannot select a ref, endpoint, API method, shell command, token, or secret. The executor supplies the default branch and the reserved request ID. Every other input must be explicitly allowlisted and satisfy its length and regular-expression constraints.
 
-Set `branch_deletion.enabled` to `true` only if this repository deliberately enables the branch-delete operation. Otherwise leave it `false`.
+Set `label_creation.enabled` to `true` only if this repository deliberately enables trusted single-label creation. Set `branch_deletion.enabled` to `true` only if this repository deliberately enables the branch-delete operation. Leave both disabled unless explicitly required.
 
 ## Request formats
 
@@ -64,9 +65,26 @@ The branch-delete request names one branch and its full expected lowercase commi
 
 **GitHub limitation:** the REST delete-ref endpoint does not expose a compare-and-delete SHA precondition. The executor therefore performs a fresh exact-SHA check immediately before deletion and serializes its own requests, but an external push racing in the tiny interval between the final read and DELETE cannot be made atomically impossible through this API. If atomic compare-and-delete is a hard requirement, keep branch deletion disabled.
 
+
+Label creation:
+
+```text
+agent-label-create:v1
+{
+  "schema_version": 1,
+  "request_id": "label-20261207-001",
+  "name": "evidence-required",
+  "color": "B60205",
+  "description": "Requires verifiable acceptance evidence"
+}
+```
+
+The label operation accepts exactly one label definition. The name is 1-50 characters, the color is six hexadecimal characters without `#`, and the description is at most 100 characters. Only the authenticated trusted actor can request it. The preview binds the repository, default-branch head, policy SHA, source event/actor, request ID, requested values, and existing-label state. Apply re-fetches the source request, rejects replay and state drift, and creates the label only when no case-insensitive name match exists. An existing label is reported as `already_exists_unchanged`; its color and description are never modified. The created label is read back and verified. The apply job has `Issues: write` and `Contents: read` only; no App key, PAT, Actions write, or repository-administration permission is used.
+
 ## Approval and permissions
 
 - Preview has only read permissions and creates a digest over repository, default branch/head, protected policy SHA, request/event/actor identity, exact operation inputs, and current branch/workflow state.
+- Label creation receives `Issues: write` and `Contents: read` only for checking out the protected policy; it does not use the privileged `github-admin` Environment because it has no App credential or repository-administration scope. Existing labels are never updated or deleted.
 - Workflow dispatch receives only `Actions: write`; it is available only to a trusted actor and only for an explicitly allowlisted workflow/ref/input set. It does not use a privileged Environment because the dispatched workflow itself must be harmless and policy-bounded.
 - Branch deletion receives `Contents: write`, `Issues: write`, and `Actions: read`; it waits at `github-admin` and verifies that the Environment has an independent required reviewer, Prevent self-review, and a deployment branch policy restricted to the protected default branch.
 - Each apply job re-fetches the source Issue/comment, verifies the body and digest, re-reads current state, and fails closed on drift.

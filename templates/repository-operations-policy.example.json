@@ -25,5 +25,8 @@
   },
   "branch_deletion": {
     "enabled": false
+  },
+  "label_creation": {
+    "enabled": false
   }
 }
