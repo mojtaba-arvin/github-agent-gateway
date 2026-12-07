@@ -6,7 +6,7 @@
   "language": "en",
   "title": "Gateway GitHub App capability contract",
   "purpose": "Provider-neutral inventory of GitHub operations implemented by the Gateway GitHub App execution layer. Chatbot-specific discovery and request-authoring guidance belongs in provider integration directories.",
-  "relationship": "This document defines Gateway-owned capabilities independently of ChatGPT or any other chatbot transport.",
+  "relationship": "This document defines Gateway-owned capabilities independently of any chatbot, model, connector, or agent transport.",
   "authentication_model": {
     "app_private_key_location": "Gateway repository Actions secret only; never in a consumer repository, agent prompt, workflow artifact, or response.",
     "authentication_sequence": [
@@ -543,5 +543,6 @@
     "Release asset upload is capped at 24 KB through this transport.",
     "GitHub ref deletion is not atomic against an external concurrent push.",
     "The Issue Inbox is an asynchronous request/result channel; it cannot push a completion event into an already idle ChatGPT conversation."
-  ]
+  ],
+  "asynchronous_execution": ""
 }
