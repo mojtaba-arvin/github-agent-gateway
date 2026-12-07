@@ -51,6 +51,15 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("GH_APP_TOKEN:",self.apply)
         self.assertNotIn("installation_token",self.apply.lower())
 
+    def test_apply_executor_supports_artifact_backed_release_upload_without_issue_binary(self):
+        self.assertIn("rest.releases.asset_upload_from_artifact", (ROOT/"gateway/api_contract.py").read_text(encoding="utf-8"))
+        executor=(ROOT/"gateway/api_executor.py").read_text(encoding="utf-8")
+        self.assertIn("gh",executor)
+        self.assertIn("artifact_run_id",executor)
+        self.assertIn("sha256",executor)
+        self.assertIn("TemporaryDirectory",executor)
+        self.assertIn("Actions: read", (ROOT/"docs/gateway-api-execution.md").read_text(encoding="utf-8"))
+
     def test_only_sanitized_result_is_written_back(self):
         self.assertIn("gateway-result:v1",self.apply)
         self.assertIn("Sensitive request data",self.apply)
