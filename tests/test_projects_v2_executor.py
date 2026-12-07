@@ -89,6 +89,7 @@ class ProjectsV2ExecutorTests(unittest.TestCase):
             if "items(first:100)" in query and "fields(first:100)" in query:
                 state_reads += 1
                 if state_reads == 1:
+                    # Non-single-select ProjectV2 union members have no selected name.
                     return {"node": {"items": {"nodes": []}, "fields": {"nodes": [{}, {"name": "Status", "options": []}]}}}
                 return {"node": {
                     "items": {"nodes": [{"content": {"number": n}} for n in range(19, 28)]},
