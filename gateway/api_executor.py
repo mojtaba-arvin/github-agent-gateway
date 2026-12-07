@@ -270,16 +270,33 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
 
     if op in {"workflow.run.get", "workflow.run.cancel"}:
         run_id = p["run_id"]
-        if op.endswith(".cancel"):
-            client.request("POST", f"{repo}/actions/runs/{run_id}/cancel")
-        run = client.get(f"{repo}/actions/runs/{run_id}")
+        run_path=f"{repo}/actions/runs/{run_id}"
+        run = client.get(run_path)
         if not isinstance(run, dict):
             raise TaskError("workflow run response is invalid")
+        if op.endswith(".cancel") and run.get("status") != "completed":
+            client.request("POST", run_path + "/cancel")
+            for _ in range(15):
+                time.sleep(2)
+                run=client.get(run_path)
+                if not isinstance(run,dict):
+                    raise TaskError("workflow run response became invalid during cancellation")
+                if run.get("status") == "completed":
+                    break
         jobs = client.paginate(f"{repo}/actions/runs/{run_id}/jobs")
-        return _result(op, "ok", {"run_id": run_id, "status": run.get("status"),
+        data={"run_id": run_id, "status": run.get("status"),
             "conclusion": run.get("conclusion"), "head_sha": run.get("head_sha"),
             "head_branch": run.get("head_branch"), "html_url": run.get("html_url"),
-            "jobs": [{"name":j.get("name"),"status":j.get("status"),"conclusion":j.get("conclusion")} for j in jobs]})
+            "jobs": [{"name":j.get("name"),"status":j.get("status"),"conclusion":j.get("conclusion")} for j in jobs]}
+        if op.endswith(".cancel"):
+            data["cancelled"] = run.get("status") == "completed" and run.get("conclusion") == "cancelled"
+            if run.get("status") != "completed":
+                return _result(op,"cancel_requested",data,
+                    warning="GitHub accepted the cancellation request, but the run has not reached a terminal state yet.")
+            if not data["cancelled"] and run.get("conclusion") != "cancelled":
+                return _result(op,"already_terminal",data,
+                    warning="The workflow run completed without a cancelled conclusion.")
+        return _result(op, "ok", data)
 
     if op.startswith("rest.labels."):
         if op.endswith(".list"):
