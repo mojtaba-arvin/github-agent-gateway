@@ -22,7 +22,7 @@
 
 ## Reusable workflow limitation
 
-GitHub reusable workflows execute with the caller's GitHub context and built-in token. Caller permissions cannot be elevated by a called workflow. Secrets must be passed by the caller; this Gateway repository's Environment secrets do not automatically become available to a caller. Therefore `workflow_call` alone cannot provide central Gateway App authentication to a target with zero target-side secrets. Do not violate the credential-custody invariant to work around this limitation. Track the ingress proof in Issue #132.
+GitHub reusable workflows execute with the caller's GitHub context and built-in token. Caller permissions cannot be elevated by a called workflow. Secrets must be passed by the caller; this Gateway repository's Environment secrets do not automatically become available to a caller. Therefore `workflow_call` alone cannot provide central Gateway App authentication to a target with zero target-side secrets. Do not violate the credential-custody invariant to work around this limitation. Track the Issue Inbox implementation and exact-head acceptance in the current linked PR/Issue; do not treat the historical Issue #132 as an unresolved architecture gate.
 
 ## Transitional implementations
 
