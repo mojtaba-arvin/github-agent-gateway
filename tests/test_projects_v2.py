@@ -120,9 +120,10 @@ class ProjectV2LeastPrivilegeTests(unittest.TestCase):
         self.assertNotIn("repositoryId", template)
         self.assertNotIn("public_repo", template)
         self.assertNotIn("with only the `project` and `public_repo` scopes", docs)
-        self.assertIn("GitHub App installation access token", docs)
-        self.assertIn("not linked to the repository", docs)
-        self.assertIn("No PAT", docs)
+        self.assertIn("personal-account-owned Project v2", docs)
+        self.assertIn("only the `project` scope", docs)
+        self.assertIn("GATEWAY_PROJECTS_TOKEN", docs)
+        self.assertIn("Issues: read", docs)
 
 
 
