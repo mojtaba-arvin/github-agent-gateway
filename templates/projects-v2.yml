@@ -70,7 +70,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "${GATEWAY_SOURCE_SHA}" != "REPLACE_WITH_MERGED_GATEWAY_COMMIT_SHA"
+          if [[ ! "${GATEWAY_SOURCE_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "GATEWAY_SOURCE_SHA must be a full lowercase 40-character commit SHA" >&2
+            exit 1
+          fi
           git init gateway-src
           git -C gateway-src remote add origin https://github.com/mojtaba-arvin/github-agent-gateway.git
           git -C gateway-src fetch --quiet --depth=1 origin "$GATEWAY_SOURCE_SHA"
@@ -175,7 +178,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "${GATEWAY_SOURCE_SHA}" != "REPLACE_WITH_MERGED_GATEWAY_COMMIT_SHA"
+          if [[ ! "${GATEWAY_SOURCE_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "GATEWAY_SOURCE_SHA must be a full lowercase 40-character commit SHA" >&2
+            exit 1
+          fi
           git init gateway-src
           git -C gateway-src remote add origin https://github.com/mojtaba-arvin/github-agent-gateway.git
           git -C gateway-src fetch --quiet --depth=1 origin "$GATEWAY_SOURCE_SHA"
