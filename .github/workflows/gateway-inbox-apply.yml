@@ -1,0 +1,158 @@
+name: Gateway Issue Inbox App execution
+
+on:
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: Source Gateway Issue number
+        required: true
+        type: string
+      request_id:
+        description: Validated request identifier
+        required: true
+        type: string
+      request_digest:
+        description: SHA-256 digest of the exact Issue body
+        required: true
+        type: string
+      actor_id:
+        description: Authenticated numeric actor ID from the source Issue event
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gateway-api-request-${{ inputs.request_id }}
+  cancel-in-progress: false
+
+jobs:
+  execute:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: github-admin
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check out protected Gateway source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Re-fetch and revalidate the exact source Issue after Environment approval
+        id: request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+          EXPECTED_REQUEST_ID: ${{ inputs.request_id }}
+          EXPECTED_DIGEST: ${{ inputs.request_digest }}
+          EXPECTED_ACTOR_ID: ${{ inputs.actor_id }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" > source-issue.json
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          issue=json.loads(Path("source-issue.json").read_text(encoding="utf-8"))
+          if "pull_request" in issue or issue.get("state") != "open":
+              raise SystemExit("source is not an open Issue")
+          if str((issue.get("user") or {}).get("id")) != os.environ["EXPECTED_ACTOR_ID"]:
+              raise SystemExit("source actor identity mismatch")
+          Path("gateway-request.txt").write_text(issue.get("body") or "",encoding="utf-8")
+          PY
+          python -m gateway.api_cli validate \
+            --body-file gateway-request.txt \
+            --actor-id "$EXPECTED_ACTOR_ID" \
+            --expected-digest "$EXPECTED_DIGEST"
+          test "${{ steps.request.outputs.request_id }}" = "$EXPECTED_REQUEST_ID"
+
+      - name: Mint a single-repository, minimum-permission GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ steps.request.outputs.repository_owner }}
+          repositories: ${{ steps.request.outputs.repository_name }}
+          permission-metadata: read
+          permission-actions: ${{ steps.request.outputs.permission_actions }}
+          permission-administration: ${{ steps.request.outputs.permission_administration }}
+          permission-checks: ${{ steps.request.outputs.permission_checks }}
+          permission-contents: ${{ steps.request.outputs.permission_contents }}
+          permission-deployments: ${{ steps.request.outputs.permission_deployments }}
+          permission-issues: ${{ steps.request.outputs.permission_issues }}
+          permission-organization-projects: ${{ steps.request.outputs.permission_organization_projects }}
+          permission-pull-requests: ${{ steps.request.outputs.permission_pull_requests }}
+          permission-secrets: ${{ steps.request.outputs.permission_secrets }}
+          permission-variables: ${{ steps.request.outputs.permission_variables }}
+
+      - name: Execute only the registered GitHub API operation
+        id: execute
+        env:
+          GH_APP_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          python -m gateway.api_cli execute \
+            --body-file gateway-request.txt \
+            --output-file gateway-result.json
+
+      - name: Publish the sanitized result to the source Issue
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          ACTOR_ID: ${{ inputs.actor_id }}
+          RESULT_FILE: gateway-result.json
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          result=json.loads(Path(os.environ["RESULT_FILE"]).read_text(encoding="utf-8"))
+          rendered=json.dumps(result,ensure_ascii=False,indent=2,sort_keys=True)
+          if len(rendered)>42000:
+              rendered=rendered[:42000]+"\n...[result truncated; inspect the Gateway workflow run for bounded details]"
+          body=(
+              "gateway-result:v1\n\n"
+              f"Request: {os.environ['REQUEST_ID']}\n"
+              f"Actor ID: {os.environ['ACTOR_ID']}\n"
+              f"Status: {result.get('status','unknown')}\n"
+              f"Workflow run: {os.environ['RUN_URL']}\n\n"
+              "JSON result:\n"+rendered
+          )
+          Path("gateway-comment.txt").write_text(body,encoding="utf-8")
+          PY
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" \
+            -F body="$(cat gateway-comment.txt)"
+
+      - name: Publish a sanitized failure result
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          body=$(cat <<EOF
+          gateway-result:v1
+
+          Request: $REQUEST_ID
+          Status: failed
+          Workflow run: $RUN_URL
+
+          Execution failed or was denied. Sensitive request data, credentials, and raw API error bodies are not copied into this Issue. Inspect the protected Gateway workflow run for the failure category.
+          EOF
+          )
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$body"
