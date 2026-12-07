@@ -10,9 +10,6 @@ on:
 permissions:
   contents: read
 
-env:
-  GATEWAY_SOURCE_SHA: d3892bb26d1ade4aa2341bf74c5e965799ab0b94
-
 concurrency:
   group: repository-operations-${{ github.repository }}-${{ github.event.issue.number }}
   cancel-in-progress: false
@@ -59,15 +56,28 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Fetch pinned public Gateway validator source
-        shell: bash
+      - name: Read pinned Gateway source revision
+        id: gateway-revision
         run: |
           set -euo pipefail
-          git init gateway-src
-          git -C gateway-src remote add origin https://github.com/mojtaba-arvin/github-agent-gateway.git
-          git -C gateway-src fetch --quiet --depth=1 origin "$GATEWAY_SOURCE_SHA"
-          git -C gateway-src checkout --quiet --detach FETCH_HEAD
-          test "$(git -C gateway-src rev-parse HEAD)" = "$GATEWAY_SOURCE_SHA"
+          python - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          policy=json.loads(Path(".github/agent-policy.json").read_text(encoding="utf-8"))
+          ref=policy.get("gateway_ref","")
+          if not re.fullmatch(r"[0-9a-f]{40}",ref):
+              raise SystemExit("agent policy must pin a full immutable Gateway SHA")
+          with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as output:
+              output.write(f"ref={ref}\\n")
+          PY
+
+      - name: Check out pinned Gateway operation contracts
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: mojtaba-arvin/github-agent-gateway
+          ref: ${{ steps.gateway-revision.outputs.ref }}
+          path: gateway-src
+          persist-credentials: false
 
       - name: Build a read-only, state-bound preview
         id: preview
@@ -202,6 +212,37 @@ jobs:
       issues: write
       actions: write
     steps:
+      - name: Check out the exact target policy revision
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: source
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Read pinned Gateway source revision
+        id: gateway-revision
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          policy=json.loads(Path("source/.github/agent-policy.json").read_text(encoding="utf-8"))
+          ref=policy.get("gateway_ref","")
+          if not re.fullmatch(r"[0-9a-f]{40}",ref):
+              raise SystemExit("agent policy must pin a full immutable Gateway SHA")
+          with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as output:
+              output.write(f"ref={ref}\\n")
+          PY
+
+      - name: Check out pinned Gateway operation contracts
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: mojtaba-arvin/github-agent-gateway
+          ref: ${{ steps.gateway-revision.outputs.ref }}
+          path: source/gateway-src
+          persist-credentials: false
+
       - name: Revalidate request and dispatch exact workflow
         env:
           GH_TOKEN: ${{ github.token }}
@@ -216,16 +257,9 @@ jobs:
           INPUTS_B64: ${{ needs.preview.outputs.inputs_b64 }}
           DEFAULT_BRANCH_HEAD: ${{ needs.preview.outputs.default_branch_head }}
           PYTHONPATH: gateway-src
+        working-directory: source
         run: |
           set -euo pipefail
-          git clone --quiet --filter=blob:none --no-checkout "https://github.com/$GITHUB_REPOSITORY.git" source
-          cd source
-          git checkout --quiet "$GITHUB_SHA"
-          git init gateway-src
-          git -C gateway-src remote add origin https://github.com/mojtaba-arvin/github-agent-gateway.git
-          git -C gateway-src fetch --quiet --depth=1 origin "$GATEWAY_SOURCE_SHA"
-          git -C gateway-src checkout --quiet --detach FETCH_HEAD
-          test "$(git -C gateway-src rev-parse HEAD)" = "$GATEWAY_SOURCE_SHA"
           python - <<'PY'
           import base64, json, os, subprocess, urllib.parse
           from pathlib import Path
@@ -474,6 +508,37 @@ jobs:
               raise SystemExit("github-admin must allow only the protected default branch")
           PY
 
+      - name: Check out the exact target policy revision
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: source
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Read pinned Gateway source revision
+        id: gateway-revision
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          policy=json.loads(Path("source/.github/agent-policy.json").read_text(encoding="utf-8"))
+          ref=policy.get("gateway_ref","")
+          if not re.fullmatch(r"[0-9a-f]{40}",ref):
+              raise SystemExit("agent policy must pin a full immutable Gateway SHA")
+          with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as output:
+              output.write(f"ref={ref}\\n")
+          PY
+
+      - name: Check out pinned Gateway operation contracts
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: mojtaba-arvin/github-agent-gateway
+          ref: ${{ steps.gateway-revision.outputs.ref }}
+          path: source/gateway-src
+          persist-credentials: false
+
       - name: Revalidate exact branch state and delete one ref
         env:
           GH_TOKEN: ${{ github.token }}
@@ -488,16 +553,9 @@ jobs:
           EXPECTED_SHA: ${{ needs.preview.outputs.expected_sha }}
           DEFAULT_BRANCH_HEAD: ${{ needs.preview.outputs.default_branch_head }}
           PYTHONPATH: gateway-src
+        working-directory: source
         run: |
           set -euo pipefail
-          git clone --quiet --filter=blob:none --no-checkout "https://github.com/$GITHUB_REPOSITORY.git" source
-          cd source
-          git checkout --quiet "$GITHUB_SHA"
-          git init gateway-src
-          git -C gateway-src remote add origin https://github.com/mojtaba-arvin/github-agent-gateway.git
-          git -C gateway-src fetch --quiet --depth=1 origin "$GATEWAY_SOURCE_SHA"
-          git -C gateway-src checkout --quiet --detach FETCH_HEAD
-          test "$(git -C gateway-src rev-parse HEAD)" = "$GATEWAY_SOURCE_SHA"
           python - <<'PY'
           import base64, json, os, subprocess, urllib.parse
           from pathlib import Path
