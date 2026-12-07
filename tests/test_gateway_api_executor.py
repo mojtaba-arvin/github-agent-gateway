@@ -19,7 +19,7 @@ def request(operation: str, params: dict, request_id: str = "gateway-20261207-ac
 
 
 class FakeClient:
-    def __init__(self):
+    def __init__(self, token=None):
         self.calls = []
         self.deleted_ref = False
         self.deleted_label = False
@@ -40,8 +40,6 @@ class FakeClient:
         if "/actions/runs/123" in path:
             return {"id": 123, "status": "in_progress", "conclusion": None,
                     "head_sha": SHA, "head_branch": "main", "html_url": "https://github.com/example-org/example-repo/actions/runs/123"}
-        if path.endswith("/git/ref/tags/v1.0"):
-            raise GitHubAPIError(404, "not found")
         if path.endswith("/orgs/example-org"):
             return {"login": "example-org"}
         if "/git/ref/heads/old-branch" in path:
@@ -197,7 +195,7 @@ class P1RestCapabilityTests(unittest.TestCase):
         client = FakeClient()
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             result = execute(request("rest.labels.update", {"name": "bug", "new_name": "bugfix"}), "app-token")
-        self.assertEqual(result["data"]["name"], "bug")
+        self.assertEqual(result["data"]["name"], "bugfix")
 
     def test_label_delete_verifies_absence(self):
         client = FakeClient()
