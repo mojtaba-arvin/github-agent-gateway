@@ -1,206 +1,17 @@
 {
-  "schema_version": "2.0.0",
-  "document_type": "github_ai_connector_capability_inventory",
+  "schema_version": "3.0.0",
+  "document_type": "chatgpt_github_connector_capability_inventory",
   "observed_at": "2026-12-07",
   "scope": {
-    "purpose": "Distinguish the OpenAI Codex GitHub plugin package, the GitHub-hosted GitHub MCP Server it configures, and the exact GitHub tools exposed in the ChatGPT session that generated this inventory.",
+    "purpose": "Document the GitHub operations actually exposed through the ChatGPT GitHub Connector in the session that generated this inventory, including concrete limitations and routing guidance for the GitHub Agent Gateway.",
     "inventories": [
-      "OpenAI Codex GitHub plugin public package configuration",
-      "GitHub GitHub MCP Server public source and documented remote-server toolsets",
-      "Live mcp__GitHub__* tool catalog exposed in the ChatGPT session that generated this file"
+      "Live GitHub tools exposed through the ChatGPT GitHub Connector in the session that generated this file."
     ],
-    "non_equivalence_rule": "These are separate integration surfaces. Their tool names, tool availability, authentication, permissions, and behavior must not be conflated.",
-    "temporal_rule": "This is a dated snapshot. Recheck upstream manifests, source revision, hosted-server configuration, and the live tool catalog before relying on it for a later session.",
+    "temporal_rule": "This is a dated snapshot of one ChatGPT session. Recheck the live connector tool catalog, connected identity, repository selection, and granted permissions before relying on it in another session.",
     "universal_guarantee": false
   },
   "product_surfaces": {
-    "openai_codex_github_plugin": {
-      "package_repository": "https://github.com/openai/plugins",
-      "package_path": "plugins/github",
-      "inspected_plugin_version": "0.1.12",
-      "inspected_manifest_path": "plugins/github/.codex-plugin/plugin.json",
-      "inspected_manifest_revision_date": "2026-09-28",
-      "manifest_description": "Inspect repositories, triage pull requests and issues, debug CI, and publish changes through a hybrid GitHub connector and CLI workflow.",
-      "integration_components": {
-        "optional_chatgpt_codex_app_connector": {
-          "manifest_path": "plugins/github/.app.json",
-          "app_key": "github",
-          "connector_id": "connector_76869538009648d5b282a4bb21c3d157",
-          "required": false,
-          "note": "The plugin package declares an optional first-party GitHub app connector binding. This is not the same thing as the remote MCP server configured below."
-        },
-        "remote_mcp_server": {
-          "manifest_path": "plugins/github/.mcp.json",
-          "transport": "Streamable HTTP",
-          "endpoint": "https://api.githubcopilot.com/mcp/",
-          "authentication": "OAuth client configuration is bundled in the public plugin package; authorization is still user-specific.",
-          "oauth_client_type": "public_client",
-          "oauth_client_credentials_are_confidential": false,
-          "user_access_and_refresh_tokens_are_confidential": true,
-          "configured_toolset_headers": [],
-          "configured_tool_names_header": null,
-          "configured_readonly_mode": false,
-          "effective_configuration": "No X-MCP-Toolsets, X-MCP-Tools, X-MCP-Readonly, or URL toolset selector is present in the inspected .mcp.json; the remote server's default toolset configuration therefore applies unless the host/runtime adds configuration.",
-          "note": "The published OAuth client secret is intentionally public and cannot authenticate a user by itself. Never copy user tokens or refresh tokens into the repository."
-        },
-        "bundled_skills_or_scripts": {
-          "inspected_directory_contents": [
-            ".app.json",
-            ".codex-plugin/plugin.json",
-            ".mcp.json",
-            "README.md",
-            "assets/"
-          ],
-          "github_plugin_specific_skill_directory_present": false,
-          "note": "The inspected plugins/github package configures an app connector and remote MCP server. Do not infer that the full GitHub MCP server implementation or its backend is contained in the OpenAI plugin package."
-        }
-      },
-      "capability_interpretation": {
-        "package_role": "Distribution and configuration wrapper; it declares connector and MCP integration surfaces.",
-        "server_role": "GitHub-hosted GitHub MCP Server provides the named GitHub tools.",
-        "cli_fallback": "The plugin description mentions a hybrid connector/CLI workflow, but this package directory does not itself bundle a GitHub CLI executable or a GitHub-specific skill. CLI availability depends on the Codex runtime and execution environment.",
-        "exact_tool_inventory": "Not defined by plugin.json; inspect the connected MCP server tool list at runtime."
-      },
-      "sources": [
-        "https://github.com/openai/plugins/tree/main/plugins/github",
-        "https://github.com/openai/plugins/blob/main/plugins/github/.codex-plugin/plugin.json",
-        "https://github.com/openai/plugins/blob/main/plugins/github/.app.json",
-        "https://github.com/openai/plugins/blob/main/plugins/github/.mcp.json",
-        "https://github.com/openai/plugins/blob/main/plugins/github/README.md"
-      ]
-    },
-    "github_mcp_server": {
-      "repository": "https://github.com/github/github-mcp-server",
-      "inspected_revision": "0f01201313c2858dd127010aa04262747054463c",
-      "inspected_revision_date": "2026-12-04",
-      "remote_endpoint": "https://api.githubcopilot.com/mcp/",
-      "deployment_model": "GitHub-hosted remote MCP server",
-      "source_relationship": "The upstream project documentation says the remote server is built using this public repository as a library and bound into GitHub server infrastructure with an internal repository. The public repository is therefore source evidence, not a guarantee of the exact deployed server build or configuration.",
-      "transport": "Streamable HTTP",
-      "configuration_controls": {
-        "toolsets": "X-MCP-Toolsets header or /x/{toolset} URL path",
-        "individual_tools": "X-MCP-Tools header",
-        "excluded_tools": "X-MCP-Exclude-Tools header",
-        "readonly": "X-MCP-Readonly header or /readonly URL path",
-        "lockdown": "X-MCP-Lockdown header",
-        "insiders": "X-MCP-Insiders header or /insiders URL path",
-        "feature_flags": "X-MCP-Features header or features URL query parameter",
-        "scope_filtering": "Always enabled",
-        "precedence": [
-          "Read-only mode removes write tools even if explicitly requested.",
-          "Excluded tools remain excluded even if their toolset or individual tool is enabled.",
-          "GitHub authorization and server-side policy still constrain each operation."
-        ]
-      },
-      "documented_default_toolsets": [
-        "context",
-        "repos",
-        "issues",
-        "pull_requests",
-        "users"
-      ],
-      "source_code_default_metadata": {
-        "toolsets_marked_default_true_in_inspected_tools_go": [
-          "context",
-          "repos",
-          "issues",
-          "pull_requests",
-          "users",
-          "copilot"
-        ],
-        "discrepancy": "The README and server-configuration guide document five default toolsets. However, ToolsetMetadataCopilot in pkg/github/tools.go is marked Default: true; docs/toolsets-and-icons.md describes copilot as remote-only; and RemoteOnlyToolsets() returns copilot_spaces and github_support_docs_search but not copilot. The source and generated/documentation surfaces therefore disagree. Do not assert whether the hosted deployment exposes Copilot tools by default without inspecting the live MCP tool list."
-      },
-      "documented_toolsets": [
-        "context",
-        "actions",
-        "code_quality",
-        "code_security",
-        "copilot",
-        "copilot_automations",
-        "copilot_issue_intents",
-        "dependabot",
-        "discussions",
-        "gists",
-        "git",
-        "governance",
-        "issues",
-        "labels",
-        "notifications",
-        "orgs",
-        "projects",
-        "pull_requests",
-        "repos",
-        "secret_protection",
-        "security_advisories",
-        "stargazers",
-        "users"
-      ],
-      "remote_only_toolsets": [
-        "copilot_spaces",
-        "github_support_docs_search"
-      ],
-      "relevant_capabilities_outside_the_documented_default_set": {
-        "actions": [
-          "list and inspect workflows, runs, jobs, artifacts, and logs",
-          "run a workflow, including workflow_dispatch where the target workflow supports it",
-          "rerun workflow runs or failed jobs",
-          "cancel workflow runs"
-        ],
-        "labels": [
-          "dedicated GitHub label management tools; exact create/update/delete support is tool- and permission-dependent"
-        ],
-        "projects": [
-          "GitHub Projects tools; availability and operations depend on the enabled toolset and authorization"
-        ],
-        "governance": [
-          "repository governance tools for rulesets and custom properties at repository, organization, and enterprise levels"
-        ],
-        "git": [
-          "low-level Git API operations"
-        ],
-        "note": "These capabilities are not implied by the default toolset. They require the corresponding optional toolset or individually enabled tools, plus GitHub permissions.",
-        "copilot": [
-          "Copilot-related tools; current GitHub documentation associates the remote-only Copilot toolset with Copilot cloud-agent assignment/automation capabilities",
-          "Availability is unresolved across inspected source and documentation surfaces; inspect the live remote MCP tool list"
-        ]
-      },
-      "api_model": {
-        "arbitrary_rest_proxy": false,
-        "arbitrary_graphql_proxy": false,
-        "operation_model": "Named, typed MCP tools implemented against GitHub APIs; some tools may use REST or GraphQL internally.",
-        "note": "A broad collection of named tools is not equivalent to an unrestricted REST or GraphQL endpoint."
-      },
-      "sources": [
-        "https://github.com/github/github-mcp-server",
-        "https://github.com/github/github-mcp-server/blob/0f01201313c2858dd127010aa04262747054463c/README.md",
-        "https://github.com/github/github-mcp-server/blob/0f01201313c2858dd127010aa04262747054463c/docs/remote-server.md",
-        "https://github.com/github/github-mcp-server/blob/0f01201313c2858dd127010aa04262747054463c/docs/server-configuration.md",
-        "https://github.com/github/github-mcp-server/blob/0f01201313c2858dd127010aa04262747054463c/pkg/github/tools.go",
-        "https://github.com/github/github-mcp-server/blob/0f01201313c2858dd127010aa04262747054463c/pkg/github/actions.go",
-        "https://github.com/github/github-mcp-server/blob/0f01201313c2858dd127010aa04262747054463c/docs/toolsets-and-icons.md",
-        "https://docs.github.com/en/copilot/how-tos/copilot-in-your-ide/customize-copilot/extend-copilot-with-tools-and-context/configure-toolsets"
-      ],
-      "remote_only_toolsets_by_source": {
-        "docs_remote_server_md": [
-          "copilot_spaces",
-          "github_support_docs_search"
-        ],
-        "source_function_RemoteOnlyToolsets": [
-          "copilot_spaces",
-          "github_support_docs_search"
-        ],
-        "docs_toolsets_and_icons_md": [
-          "copilot"
-        ],
-        "github_docs_current_toolset_guide": [
-          "copilot",
-          "github_support_docs_search"
-        ],
-        "interpretation": "Upstream sources disagree about whether `copilot` is remote-only. In addition, ToolsetMetadataCopilot is marked Default: true in pkg/github/tools.go even though README/server-configuration document five defaults and docs/toolsets-and-icons calls Copilot remote-only. Treat Copilot availability and default status as unresolved until the hosted server's live MCP tool list is inspected."
-      }
-    },
-    "current_chatgpt_session_github_tools": {
-      "tool_namespace": "mcp__GitHub__*",
+    "chatgpt_github_connector": {
       "observed_tool_count": 89,
       "read_operations": true,
       "write_operations": true,
@@ -213,8 +24,7 @@
         "user_permissions",
         "repository_rules"
       ],
-      "inherits_codex_github_mcp_server_toolset_configuration": false,
-      "note": "This is the live tool catalog exposed in the ChatGPT session that generated this file. It is not a claim about every ChatGPT, Codex CLI, Codex IDE, or plugin installation."
+      "note": "This inventory records the GitHub tools actually exposed in the ChatGPT session that generated this file. It is not a guarantee that every ChatGPT account, workspace, or session exposes an identical catalog."
     }
   },
   "available_operations": {
@@ -330,13 +140,12 @@
     "update_ref": "Moves an existing ref; it does not delete a branch or ref. An expected-SHA guard is supported.",
     "delete_file": "Deletes a repository file; it does not delete a branch.",
     "add_issue_labels_and_label_pr": "Apply existing labels; they do not create repository-level label definitions.",
-    "fetch": "The current-session generic fetch tool is GET-only and restricted to explicitly approved GitHub resource URLs; it is not an arbitrary REST client and does not provide generic GraphQL execution.",
+    "fetch": "The ChatGPT GitHub Connector's generic fetch tool is GET-only and restricted to explicitly approved GitHub resource URLs; it is not an arbitrary REST client and does not provide generic GraphQL execution.",
     "fixed_purpose_graphql": "Some current-session dedicated tools may use GraphQL internally; this does not expose arbitrary GraphQL execution.",
-    "toolset_vs_permission": "A tool being present in a toolset does not guarantee that the authenticated user or GitHub App has permission to complete the operation.",
-    "remote_source_vs_deployment": "Public GitHub MCP Server source does not prove which commit, flags, or server-side policies are deployed at api.githubcopilot.com at request time."
+    "tool_availability_vs_permission": "A tool being available in ChatGPT does not guarantee that the connected identity has permission to complete the operation."
   },
   "generic_fetch_contract": {
-    "applies_to": "mcp__GitHub__fetch in the current ChatGPT session only",
+    "applies_to": "the generic GitHub fetch tool exposed in the observed ChatGPT session",
     "http_method": "GET",
     "access": "read_only",
     "url_scope": "explicitly_approved_GitHub_resource_URLs",
@@ -356,19 +165,17 @@
       "oversized_responses",
       "non_UTF8_content"
     ],
-    "note": "Dedicated current-session tools provide selected write operations; this fetch contract must not be mistaken for the capability contract of the separate GitHub MCP Server."
+    "note": "Dedicated ChatGPT GitHub Connector tools provide selected write operations; this fetch contract describes only the observed ChatGPT connector."
   },
   "authorization_and_freshness": {
     "tool_presence_proves_repository_authorization": false,
     "permissions_and_GitHub_rules_are_authoritative": true,
     "inventory_may_change": true,
     "recheck_before_gateway_design": [
-      "live_tool_catalog_for_the_actual_product_surface",
+      "live_GitHub_tool_catalog_in_the_actual_ChatGPT_session",
       "connected_identity",
       "GitHub_App_installation_scope",
-      "repository_permission_grants",
-      "Codex_plugin_manifest_and_version",
-      "GitHub_MCP_Server_remote_tool_list_and_configuration"
+      "repository_permission_grants"
     ]
   },
   "agent_routing": {
@@ -379,30 +186,19 @@
       "the operation needs Gateway-enforced cross-repository policy, audit, idempotency, or centralized credential custody"
     ],
     "do_not_infer": [
-      "Do not infer Codex MCP capabilities from the ChatGPT session's mcp__GitHub__* tool list.",
-      "Do not infer the remote GitHub MCP Server's full optional toolsets from the OpenAI plugin manifest alone.",
-      "Do not infer that an upstream toolset is enabled in the hosted service merely because its source code exists."
+      "Do not assume that a tool visible in one ChatGPT session is available in every other ChatGPT session."
     ],
     "avoid": [
       "routing supported operations through Gateway without a concrete capability or identity benefit",
       "building workarounds before checking the live capability surface of the actual agent",
-      "treating named MCP tools as arbitrary REST or GraphQL access"
+      "treating named connector tools as arbitrary REST or GraphQL access"
     ]
   },
   "official_references": [
-    "https://github.com/openai/plugins/tree/main/plugins/github",
-    "https://github.com/openai/plugins/blob/main/plugins/github/.codex-plugin/plugin.json",
-    "https://github.com/openai/plugins/blob/main/plugins/github/.app.json",
-    "https://github.com/openai/plugins/blob/main/plugins/github/.mcp.json",
-    "https://github.com/openai/plugins/blob/main/plugins/github/README.md",
-    "https://github.com/github/github-mcp-server",
-    "https://github.com/github/github-mcp-server/blob/0f01201313c2858dd127010aa04262747054463c/docs/remote-server.md",
-    "https://github.com/github/github-mcp-server/blob/0f01201313c2858dd127010aa04262747054463c/docs/server-configuration.md",
-    "https://help.openai.com/en/articles/11145903-connecting-github-to-chatgpt",
-    "https://chatgpt.com/plugins/github"
+    "https://help.openai.com/en/articles/11145903-connecting-github-to-chatgpt"
   ],
   "available_operations_scope": {
-    "applies_to": "current_chatgpt_session_github_tools only",
+    "applies_to": "GitHub tools exposed in the observed ChatGPT session only",
     "exact_tool_count": 89,
     "categories": {
       "repository_identity_and_discovery": {
@@ -559,5 +355,5 @@
     "general_user_or_organization_administration",
     "secret_management_endpoint_access"
   ],
-  "not_exposed_scope_note": "This list applies only to the 89 live mcp__GitHub__* tools in the ChatGPT session snapshot. It must not be generalized to the GitHub-hosted GitHub MCP Server, optional MCP toolsets, Codex CLI, or other GitHub integrations. For example, the upstream GitHub MCP Server documents an optional Actions toolset with workflow execution and optional labels, projects, and governance toolsets."
+  "not_exposed_scope_note": "This list applies only to the 89 GitHub tools observed in the ChatGPT session snapshot. It describes the operations not directly exposed by that connector snapshot; it does not claim that GitHub itself lacks those APIs or that other authorized integration paths cannot perform them."
 }
