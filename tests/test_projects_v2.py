@@ -132,7 +132,7 @@ class ProjectV2SourcePinTests(unittest.TestCase):
         self.assertEqual(workflow.count("REPLACE_WITH_MERGED_GATEWAY_COMMIT_SHA"), 1)
         self.assertIn("GATEWAY_SOURCE_SHA: REPLACE_WITH_MERGED_GATEWAY_COMMIT_SHA", workflow)
         self.assertEqual(workflow.count("GATEWAY_SOURCE_SHA must be a full lowercase 40-character commit SHA"), 2)
-        self.assertEqual(workflow.count('rev-parse HEAD) = "$GATEWAY_SOURCE_SHA"'), 2)
+        self.assertEqual(workflow.count('rev-parse HEAD)" = "$GATEWAY_SOURCE_SHA"'), 2)
         self.assertNotIn('!= "REPLACE_WITH_MERGED_GATEWAY_COMMIT_SHA"', workflow)
 
 
