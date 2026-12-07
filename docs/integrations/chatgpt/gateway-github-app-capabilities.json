@@ -114,6 +114,10 @@
       {
         "permission": "organization_projects:read",
         "purpose": "Read organization-owned Projects v2 through registered GraphQL queries."
+      },
+      {
+        "permission": "contents:read",
+        "purpose": "Read target workflow definitions and commit/ref metadata before dispatch."
       }
     ],
     "installation_scope": "Repository-scoped installation access tokens only for repository operations. Organization-level operations require a separate explicitly authorized scope and must not be silently inherited from a repository request.",
@@ -128,7 +132,8 @@
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
-        "actions:write"
+        "actions:write",
+        "contents:read"
       ],
       "api_surface": "POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches",
       "required_behavior": "Dispatch only a named workflow at an explicit ref with schema-validated inputs; return a correlation record and verify the resulting run/ref.",
@@ -193,7 +198,8 @@
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
-        "contents:write"
+        "contents:write",
+        "administration:read"
       ],
       "api_surface": "DELETE /repos/{owner}/{repo}/git/refs/{ref}",
       "required_behavior": "Delete a named branch/tag/ref only after resolving its current SHA and validating repository policy and protection state.",

@@ -33,7 +33,7 @@ class GatewayRequestContractTests(unittest.TestCase):
             "inputs": {"mode": "verify"},
             "request_id_input": "gateway_request_id",
         }))
-        self.assertEqual(parsed.permissions, {"actions": "write"})
+        self.assertEqual(parsed.permissions, {"actions": "write", "contents": "read"})
         self.assertTrue(parsed.spec.high_risk is False)
         with self.assertRaises(TaskError):
             parse_request(body("workflow.dispatch", {
@@ -68,7 +68,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         with self.assertRaises(TaskError):
             parse_request(body("rest.refs.delete", {"ref": "tags/v1.0", "expected_sha": SHA}))
         parsed = parse_request(body("rest.refs.delete", {"ref": "heads/fix/old", "expected_sha": SHA}))
-        self.assertEqual(parsed.permissions, {"contents": "write"})
+        self.assertEqual(parsed.permissions, {"contents": "write", "administration": "read"})
         self.assertTrue(parsed.spec.high_risk)
 
     def test_secret_value_write_is_not_registered_on_persistent_issue_transport(self):
