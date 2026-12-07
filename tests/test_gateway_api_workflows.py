@@ -60,6 +60,12 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("TemporaryDirectory",executor)
         self.assertIn("Actions: read", (ROOT/"docs/gateway-api-execution.md").read_text(encoding="utf-8"))
 
+    def test_release_artifact_upload_uses_only_actions_read_and_contents_write(self):
+        contract=(ROOT/"gateway/api_contract.py").read_text(encoding="utf-8")
+        self.assertIn('"actions":"read","contents":"write"',contract)
+        self.assertIn("artifact_run_id",contract)
+        self.assertNotIn("permission-secrets:",self.apply)
+
     def test_only_sanitized_result_is_written_back(self):
         self.assertIn("gateway-result:v1",self.apply)
         self.assertIn("Sensitive request data",self.apply)
