@@ -27,7 +27,7 @@ This is a platform constraint, not a missing YAML option. Issue [#132](https://g
 3. **Gateway App control plane:** existing protected Gateway workflows use the App credentials stored in this repository's `github-admin` Environment for their currently implemented fixed operations. They are not yet a general cross-repository REST/GraphQL execution service.
 4. **Generic REST/GraphQL execution:** planned in [#133](https://github.com/mojtaba-arvin/github-agent-gateway/issues/133) and [#134](https://github.com/mojtaba-arvin/github-agent-gateway/issues/134), dependent on the ingress decision in #132.
 
-For the current connector capability inventory and unsupported operations, see [ChatGPT GitHub Connector capabilities](docs/chatgpt-github-connector-capabilities.md).
+For the current connector capability inventory and unsupported operations, see [ChatGPT GitHub Connector capabilities](docs/chatgpt-github-connector-capabilities.json).
 
 ## Roadmap
 
