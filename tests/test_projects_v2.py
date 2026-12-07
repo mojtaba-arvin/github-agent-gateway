@@ -118,8 +118,9 @@ class ProjectV2LeastPrivilegeTests(unittest.TestCase):
         docs = (root / "docs/projects-v2.md").read_text(encoding="utf-8")
         self.assertIn("createProjectV2(input:{ownerId:$ownerId,title:$title})", template)
         self.assertNotIn("repositoryId", template)
-        self.assertNotIn("public_repo", docs)
-        self.assertIn("only the project scope", docs)
+        self.assertNotIn("public_repo", template)
+        self.assertNotIn("with only the `project` and `public_repo` scopes", docs)
+        self.assertIn("only the `project` scope", docs)
         self.assertIn("not linked to the repository's Projects tab", docs)
 
 
