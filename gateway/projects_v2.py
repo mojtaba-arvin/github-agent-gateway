@@ -13,7 +13,6 @@ from .task import REQUEST_ID_RE, TaskError, strict_json_loads
 
 PROJECT_V2_MARKER = "agent-project-v2:v1"
 MAX_ISSUES = 50
-OWNER_RE = re.compile(r"^[A-Za-z0-9-]{1,39}$")
 
 
 @dataclass(frozen=True)
