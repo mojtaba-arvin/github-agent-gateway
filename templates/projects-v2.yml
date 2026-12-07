@@ -359,12 +359,15 @@ jobs:
                   graphql(query,project=project_id)
 
           verified=graphql(
-              "query($project:ID!){node(id:$project){... on ProjectV2{id number title url shortDescription items(first:100){nodes{content{... on Issue{id number}}}} fields(first:100){nodes{... on ProjectV2SingleSelectField{name options{name}}}}}}}",
+              "query($project:ID!){node(id:$project){... on ProjectV2{id number title url shortDescription repositories(first:10){nodes{nameWithOwner}} items(first:100){nodes{content{... on Issue{id number}}}} fields(first:100){nodes{... on ProjectV2SingleSelectField{name options{name}}}}}}}",
               project=project_id)["node"]
           verified_numbers={node.get("content",{}).get("number") for node in verified["items"]["nodes"] if node.get("content")}
           missing=sorted(set(item["number"] for item in issue_nodes)-verified_numbers)
           if missing:
               raise SystemExit("Project created but item read-back is incomplete; safe to rerun after fixing: "+str(missing))
+          linked_repositories={item["nameWithOwner"].lower() for item in verified["repositories"]["nodes"]}
+          if os.environ["REPOSITORY"].lower() not in linked_repositories:
+              raise SystemExit("Project repository-link read-back failed")
           fields={field["name"]:{option["name"] for option in field.get("options",[])} for field in verified["fields"]["nodes"]}
           for name,options in field_specs.items():
               if name not in fields or not {option[0] for option in options}.issubset(fields[name]):
