@@ -11,7 +11,7 @@ The Issue Inbox App executor uses repository-level configuration in `mojtaba-arv
 | `GATEWAY_APP_ID` | Repository Actions variable | Existing GitHub App numeric ID |
 | `GATEWAY_APP_PRIVATE_KEY` | Repository Actions secret | Signs the App JWT; never exposed to target repositories |
 
-The separate `GATEWAY_PROJECTS_TOKEN`, if still needed by the legacy personal Projects v2 workflow, remains isolated to that workflow's dedicated Environment and is not part of Issue Inbox execution.
+The separate `GATEWAY_PROJECTS_TOKEN`, if still needed by the legacy personal Projects v2 workflow, remains isolated to the legacy `github-admin` Environment and is not part of Issue Inbox execution. The App private key and App ID do not use that Environment.
 
 The App private key must never be pasted into ChatGPT, Issues/comments, workflow inputs, command arguments, files, artifacts, or logs. GitHub does not reveal a saved secret value; verify only its configured name and repository/Environment scope.
 
@@ -66,7 +66,7 @@ The PEM is read from the file and sent to GitHub; do not put it in a shell argum
 
 ## Personal Projects v2 exception
 
-The current private user-owned Projects v2 board is owned by a personal account. The installed GitHub App was tested and denied the personal `createProjectV2` operation; the App grant does not include a usable personal Projects permission for this operation. The existing `GATEWAY_PROJECTS_TOKEN` classic PAT is restricted to the `project` scope and held only in its dedicated Gateway Environment for this specific personal Projects workflow.
+The current private user-owned Projects v2 board is owned by a personal account. The installed GitHub App was tested and denied the personal `createProjectV2` operation; the App grant does not include a usable personal Projects permission for this operation. The existing `GATEWAY_PROJECTS_TOKEN` classic PAT is restricted to the `project` scope and held only in the legacy `github-admin` Environment for this specific personal Projects workflow.
 
 Do not expand this PAT with repository scopes. Do not use it for REST repository operations or generic GraphQL execution. Organization-owned Projects may have a different GitHub App permission model and must be tested separately.
 
