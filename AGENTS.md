@@ -12,7 +12,7 @@
 ## Gateway architecture — mandatory invariants
 
 - A consuming repository needs only the Gateway GitHub App installed. Never require a Gateway PAT, App private key, App JWT, installation token, or any other Gateway credential in a target repository's secrets, variables, Environments, files, workflows, issues, or artifacts.
-- The Gateway App private key (`GATEWAY_APP_PRIVATE_KEY`) is stored and consumed only in this repository's protected `github-admin` Environment. `GATEWAY_APP_ID` is a non-secret Environment variable there.
+- The Gateway App private key (`gateway_app_private_key` / `GATEWAY_APP_PRIVATE_KEY`) is stored only in `mojtaba-arvin/github-agent-gateway` and consumed only in this repository's protected `github-admin` Environment. `GATEWAY_APP_ID` is a non-secret Environment variable there.
 - Gateway mints short-lived installation tokens internally, scoped to the exact target repository and the minimum permissions required by the GitHub endpoint. Never forward these tokens to target workflows, agents, artifacts, Issues, or logs.
 - The separate `GATEWAY_PROJECTS_TOKEN` is a personal Projects v2 exception only; it is not a general repository credential and remains in the Gateway Environment.
 - Target repositories own project/product policy. Gateway must not hardcode a target's permitted workflow names, business operations, or domain policy.
