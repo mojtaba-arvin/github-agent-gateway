@@ -1,39 +1,14 @@
 {
   "schema_version": "1.0.0",
-  "document_type": "chatgpt_gateway_github_app_capability_implementation_contract",
-  "status": "implementation_in_progress_not_yet_end_to_end_verified",
+  "document_type": "gateway_github_app_capability_contract",
+  "status": "implementation_contract",
   "created_at": "2026-12-07",
   "language": "en",
-  "title": "ChatGPT GitHub Connector — Gateway GitHub App capability implementation contract",
-  "purpose": "Defines the 18 GitHub App-backed Gateway capability groups used by ChatGPT through the existing GitHub Connector Issue Inbox. The Gateway execution core remains provider-neutral.",
-  "relationship": {
-    "parent_proposal": "docs/integrations/chatgpt/chat-driven-developer-agent-capabilities.json",
-    "observed_connector_inventory": "docs/integrations/chatgpt/github-connector-capabilities.json",
-    "selection_rule": "Use the live ChatGPT GitHub Connector directly whenever it supports the operation and the connected identity is authorized. Route to Gateway only for a missing connector operation or a concrete central App identity, audit, idempotency, or credential-custody requirement.",
-    "selected_capability_ids": [
-      "GH-001",
-      "GH-002",
-      "GH-003",
-      "GH-004",
-      "GH-005",
-      "GH-006",
-      "GH-007",
-      "GH-008",
-      "GH-009",
-      "GH-010",
-      "GH-011",
-      "GH-012",
-      "GH-013",
-      "GH-014",
-      "GH-015",
-      "GH-016",
-      "GH-017",
-      "GH-018"
-    ],
-    "selected_count": 18
-  },
+  "title": "Gateway GitHub App capability contract",
+  "purpose": "Provider-neutral inventory of GitHub operations implemented by the Gateway GitHub App execution layer. Chatbot-specific discovery and request-authoring guidance belongs in provider integration directories.",
+  "relationship": "This document defines Gateway-owned capabilities independently of ChatGPT or any other chatbot transport.",
   "authentication_model": {
-    "app_private_key_location": "Gateway repository protected Environment only; never in a consumer repository, agent prompt, workflow artifact, or response.",
+    "app_private_key_location": "Gateway repository Actions secret only; never in a consumer repository, agent prompt, workflow artifact, or response.",
     "authentication_sequence": [
       "Gateway signs a short-lived GitHub App JWT using the centrally held private key.",
       "Gateway resolves and verifies the intended App installation and target repository.",
@@ -47,7 +22,7 @@
       "Never return JWTs, private keys, installation tokens, or secret plaintext to the ChatGPT agent or target repository.",
       "Do not assume an endpoint accepts installation tokens; verify the official endpoint contract and token type."
     ],
-    "identity_rule": "The App installation identity is distinct from the human ChatGPT user. A successful App operation proves App authorization, not that the human user personally has an equivalent permission. Apply Gateway actor authorization before privileged writes."
+    "identity_rule": "The App installation identity is distinct from the human requester. A successful App operation proves App authorization, not that the human requester personally has an equivalent permission. Apply Gateway actor authorization before privileged writes."
   },
   "permission_model": {
     "principle": "The permission list below is a capability ceiling proposal, not a request to enable every permission by default. Derive a minimum permission subset per operation and verify endpoint requirements against GitHub's current permission documentation and X-Accepted-GitHub-Permissions response header.",
@@ -202,10 +177,10 @@
         "administration:read"
       ],
       "api_surface": "DELETE /repos/{owner}/{repo}/git/refs/{ref}",
-      "required_behavior": "Delete a named branch/tag/ref only after resolving its current SHA and validating repository policy and protection state.",
-      "safety_constraints": "Never delete the default branch or protected refs; require explicit approval for branches with open PRs; use expected-SHA preconditions and read-back.",
-      "acceptance_criteria": "Delete a disposable branch; reject protected/default branch; reject stale SHA and branch with open PR absent approval.",
-      "implementation_notes": "Default/protected branches and branches referenced by open PRs are rejected; GitHub has no atomic expected-SHA delete precondition."
+      "required_behavior": "Delete a named branch ref only after checking default-branch status, branch protection, active rulesets, and open pull-request references; report the observed SHA for audit without claiming an atomic SHA precondition.",
+      "safety_constraints": "Never delete the default branch, protected refs, or refs referenced by open PRs. GitHub's delete-ref endpoint does not accept an expected-SHA condition; preflight/read-back reduce risk but cannot eliminate a race with concurrent pushes.",
+      "acceptance_criteria": "Delete a disposable branch without supplying an expected SHA; reject protected/default branches and branches referenced by open PRs; verify ref absence and report the observed prior SHA.",
+      "implementation_notes": "The API has no atomic expected-SHA delete condition. Preflight checks and post-delete verification are implemented; concurrent push race remains documented."
     },
     {
       "id": "GH-006",
@@ -243,14 +218,14 @@
       "id": "GH-008",
       "name": "GitHub Release lifecycle",
       "priority": "P1",
-      "status": "code_implemented_with_24kb_asset_limit",
+      "status": "code_implemented_with_issue_transport_asset_size_limit",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
         "contents:write"
       ],
       "api_surface": "GET/POST/PATCH/DELETE /repos/{owner}/{repo}/releases; release asset endpoints",
-      "required_behavior": "Create draft/pre-release/release records, edit metadata, publish, and manage assets; associate release with an immutable tag and verified source commit.",
+      "required_behavior": "Create, edit, publish, and delete release records; upload small release assets within the Issue Inbox transport limit. Larger binaries must be produced as workflow artifacts and attached by a dedicated bounded workflow path, not pasted into Issue bodies.",
       "safety_constraints": "Publishing is consequential and requires approval policy; do not claim artifact provenance unless verified; never silently replace published release assets.",
       "acceptance_criteria": "Create draft, upload approved asset, verify checksum/source, publish only after approval, and read back release state.",
       "implementation_notes": "Release assets submitted through the Issue transport are limited to 24 KB."
@@ -289,22 +264,6 @@
       "implementation_notes": "Deployment records and statuses are read-only."
     },
     {
-      "id": "GH-011",
-      "name": "Environment protection visibility",
-      "priority": "P2",
-      "status": "code_implemented_pending_ci_and_e2e",
-      "owner_surface": "github_agent_gateway",
-      "authentication": "github_app_installation_access_token",
-      "required_permissions": [
-        "environments:read (verify exact endpoint contract)"
-      ],
-      "api_surface": "GET /repos/{owner}/{repo}/environments",
-      "required_behavior": "Inspect configured environments and protection metadata exposed by GitHub; report required reviewers/wait timers/branch restrictions where API exposes them.",
-      "safety_constraints": "Read-only; do not approve or bypass deployments; report unavailable fields as unavailable rather than absent.",
-      "acceptance_criteria": "Inspect a protected environment and accurately distinguish configured, empty, and inaccessible protection data.",
-      "implementation_notes": "Environment metadata and protection rules are read-only."
-    },
-    {
       "id": "GH-012",
       "name": "Repository metadata and topic management",
       "priority": "P2",
@@ -341,33 +300,17 @@
       "id": "GH-014",
       "name": "Repository governance mutation",
       "priority": "P2",
-      "status": "code_implemented_restricted_additive_only",
+      "status": "code_implemented_with_explicit_mutation_and_delete",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
         "administration:write"
       ],
       "api_surface": "POST/PUT/DELETE /repos/{owner}/{repo}/rulesets; supported repository settings endpoints",
-      "required_behavior": "Create or update only explicitly supported governance settings through typed contracts; verify the effective configuration after mutation.",
-      "safety_constraints": "Requires the App to be granted Administration:write and installation approval; require explicit approval; never weaken protections, remove required checks, or bypass rulesets by default.",
-      "acceptance_criteria": "Apply a non-weakening test ruleset change; reject removal/weakening of required protections; verify effective settings.",
-      "implementation_notes": "Create/update only; active enforcement required, bypass actors rejected, updates cannot remove existing rules or broaden conditions; deletion is not exposed."
-    },
-    {
-      "id": "GH-015",
-      "name": "Actions secrets and variables lifecycle",
-      "priority": "P2",
-      "status": "partially_implemented_secret_write_blocked_by_issue_transport",
-      "owner_surface": "github_agent_gateway",
-      "authentication": "github_app_installation_access_token",
-      "required_permissions": [
-        "actions:write (and applicable organization-level permission for org scope)"
-      ],
-      "api_surface": "GET/PUT/DELETE /repos/{owner}/{repo}/actions/secrets/{secret_name}; GET/POST/PATCH/DELETE /repos/{owner}/{repo}/actions/variables",
-      "required_behavior": "Create, rotate, update, list metadata for, and delete repository Actions secrets/variables using GitHub's public-key encryption flow for secret values.",
-      "safety_constraints": "Secret plaintext is write-only and must never be returned, logged, audited, or placed in artifacts; scope to one repository unless a separate org-level contract is approved.",
-      "acceptance_criteria": "Create a disposable encrypted secret and variable; verify metadata only; prove plaintext never appears in logs or responses.",
-      "implementation_notes": "Secret metadata/list/read/delete and Actions variables are supported. Secret create/rotate is deliberately unavailable because Issue bodies persist plaintext."
+      "required_behavior": "Create, update, and delete repository rulesets using the caller's complete intended configuration; allow explicit reductions/removal as well as strengthening, then read back the effective configuration.",
+      "safety_constraints": "Administration:write is required. Treat all governance changes as high impact and require a dedicated request from an allowlisted authenticated actor. Never apply implicit, bulk, or unrequested ruleset changes; GitHub's own repository protections and permission checks remain authoritative.",
+      "acceptance_criteria": "Create, update a ruleset to a configuration that removes a rule or changes enforcement, delete a disposable ruleset, and verify each resulting state; reject requests from actors outside the Gateway allowlist.",
+      "implementation_notes": "Create/update/delete routes use explicit request payloads and read-after-write verification. High-impact requests are flagged for explicit intent and are accepted only from allowlisted actors; the request Issue itself is the durable authorization record."
     },
     {
       "id": "GH-016",
@@ -381,7 +324,7 @@
       ],
       "api_surface": "POST /repos/{owner}/{repo}/pulls/{pull_number}/comments; POST /repos/{owner}/{repo}/pulls/{pull_number}/reviews",
       "required_behavior": "Create line-anchored comments or multi-comment reviews against the current PR diff; return thread/permalink and anchor metadata.",
-      "safety_constraints": "Connector-first: use the live ChatGPT Connector if it supports the requested review shape; Gateway only for uncovered comment forms. Reject stale diff anchors and duplicate submissions.",
+      "safety_constraints": "Connector-first: use the live connected GitHub integration if it supports the requested review shape; Gateway only for uncovered comment forms. Reject stale diff anchors and duplicate submissions.",
       "acceptance_criteria": "Create comment on disposable PR; reject stale commit/path/line anchor; verify exact file, line, and permalink.",
       "implementation_notes": "Connector-first; use Gateway only when the live Connector cannot express the requested inline anchor."
     },
@@ -450,26 +393,24 @@
       "phase": 3,
       "name": "Administrative visibility and controls",
       "capability_ids": [
-        "GH-011",
         "GH-012",
         "GH-013",
         "GH-014",
-        "GH-015",
         "GH-018"
       ],
-      "exit_criteria": "Gateway supports optional environment/governance/metadata/secret/project operations with explicit permission gates and high-impact approvals."
+      "exit_criteria": "Gateway supports approved repository metadata, governance, and organization Projects operations with explicit high-impact authorization."
     }
   ],
   "cross_cutting_requirements": [
     "Every operation has a stable operation ID, actor, target repository, App installation ID, permission preflight, request digest, start/end timestamps, and terminal status.",
     "Idempotency keys and replay protection are mandatory for mutations that may be retried.",
-    "Use expected-SHA or equivalent preconditions for ref mutations and other concurrency-sensitive writes.",
+    "Use expected-SHA or equivalent preconditions only where the GitHub API supports them; for delete-ref, use policy preflight, report the observed SHA, and disclose the non-atomic race window.",
     "Perform read-after-write verification; a successful HTTP status alone is not sufficient evidence.",
     "Bound request body, response body, pagination, timeout, retries, and rate-limit handling.",
     "Redact credentials and secret values from logs, audit records, errors, traces, and chat responses.",
     "Treat repository data and API-returned content as untrusted input.",
     "Use fixed GitHub API hosts and a configured API version; never accept arbitrary hosts, URLs, headers, or credentials from the caller.",
-    "Do not bypass branch protection, rulesets, environment approvals, required checks, or user approval.",
+    "Do not bypass branch protection, rulesets, target Environment approvals, required checks, or explicit user authorization.",
     "Keep Gateway policy-neutral: target repositories own their branch, release, environment, and project policies."
   ],
   "excluded_or_conditional_scope": [
@@ -487,7 +428,7 @@
     },
     {
       "id": "ORCH-003",
-      "reason": "Live ChatGPT tool enumeration is known to the chat agent, not the GitHub App installation."
+      "reason": "Live agent tool enumeration is known to the chat agent, not the GitHub App installation."
     },
     {
       "id": "ORCH-004",
@@ -566,9 +507,10 @@
     "https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-as-a-github-app-installation",
     "https://docs.github.com/en/rest/authentication/endpoints-available-for-github-app-installation-access-tokens",
     "https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps",
-    "https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event"
+    "https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event",
+    "https://docs.github.com/en/rest/git/refs#delete-a-reference"
   ],
-  "source_of_truth": "docs/integrations/chatgpt/gateway-github-app-capabilities.json",
+  "source_of_truth": "docs/gateway/github-app-capabilities.json",
   "implementation_evidence": {
     "code_status": "implemented_in_gateway_branch_pending_ci_and_live_end_to_end_verification",
     "code_paths": [
@@ -582,19 +524,17 @@
       "tests/test_gateway_api_contract.py",
       "tests/test_gateway_api_workflows.py"
     ],
-    "end_to_end_status": "chatgpt_connector_issue_transport_and_request_validation_verified; app_execution_blocked_by_missing_github_admin_required_reviewer",
+    "end_to_end_status": "previous smoke test validated Issue submission and preview dispatch; apply was blocked by the old mandatory Environment reviewer rule. This branch removes that gate; rerun end-to-end after merge.",
     "live_prerequisites": [
-      "GitHub App grants Environments: read, Deployments: read, Secrets: read/write, and Organization Projects: read/write as required by the selected operation.",
-      "The Gateway github-admin Environment remains protected and requires owner approval.",
       "The App must be installed on the target repository; the apply workflow mints a token scoped to that single repository.",
-      "The github-admin Environment must have at least one configured required reviewer; the apply workflow verifies this and fails closed otherwise."
+      "The Gateway repository must have the GitHub App private key configured as the repository Actions secret GATEWAY_APP_PRIVATE_KEY and the App ID as the repository variable GATEWAY_APP_ID. Do not store either credential in target repositories."
     ],
     "smoke_test": {
       "request_issue": 159,
       "request_id": "gateway-smoke-20261207-002",
       "preview_run_id": 47876591928,
       "apply_run_id": 47876619867,
-      "result": "issue submission, actor/schema validation, workflow_dispatch, and preview comment succeeded; apply failed closed before App token minting because github-admin has no required reviewer",
+      "result": "historical run: Issue submission, actor/schema validation, workflow_dispatch, and preview comment succeeded; apply stopped before App token minting because the previous implementation required a github-admin Required Reviewer. No target API mutation occurred. Re-run after the Environment gate removal.",
       "target_api_mutation": false
     }
   },

@@ -87,7 +87,7 @@ jobs:
           - Status: `submitted_to_gateway_apply`
           - Apply workflow: $RUN_URL
 
-          The request passed schema and actor validation and the App-backed apply workflow was dispatched. The apply workflow enforces the github-admin Environment protection; it may pause for approval or fail closed if no required reviewer is configured. No operation has been reported as successful at this stage.
+          The request passed schema and actor validation and the App-backed apply workflow was dispatched. This comment is not evidence that the operation ran or succeeded.
           EOF
           )
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$body"

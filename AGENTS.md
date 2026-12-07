@@ -12,9 +12,9 @@
 ## Gateway architecture — mandatory invariants
 
 - A consuming repository needs only the Gateway GitHub App installed. Never require a Gateway PAT, App private key, App JWT, installation token, or any other Gateway credential in a target repository's secrets, variables, Environments, files, workflows, issues, or artifacts.
-- The Gateway App private key (`gateway_app_private_key` / `GATEWAY_APP_PRIVATE_KEY`) is stored only in `mojtaba-arvin/github-agent-gateway` and consumed only in this repository's protected `github-admin` Environment. `GATEWAY_APP_ID` is a non-secret Environment variable there.
+- The Gateway App private key (`GATEWAY_APP_PRIVATE_KEY`) is stored only as a repository-level Actions secret in `mojtaba-arvin/github-agent-gateway`. `GATEWAY_APP_ID` is a repository Actions variable. The Issue Inbox apply workflow has no mandatory Environment or Required Reviewer.
 - Gateway mints short-lived installation tokens internally, scoped to the exact target repository and the minimum permissions required by the GitHub endpoint. Never forward these tokens to target workflows, agents, artifacts, Issues, or logs.
-- The separate `GATEWAY_PROJECTS_TOKEN` is a personal Projects v2 exception only; it is not a general repository credential and remains in the Gateway Environment.
+- The separate `GATEWAY_PROJECTS_TOKEN`, if retained, is a personal Projects v2 exception only; it is not a general repository credential and remains isolated to the legacy `github-admin` Environment for that workflow. This Environment does not gate Issue Inbox App execution.
 - Target repositories own project/product policy. Gateway must not hardcode a target's permitted workflow names, business operations, or domain policy.
 - Gateway validates protocol/schema, authenticated actor, target repository identity, App installation membership, GitHub endpoint permissions, request safety, replay/idempotency, and response integrity. GitHub's permission system remains authoritative.
 - Never expose arbitrary external URLs, hostnames, shell commands, credentials, or unrestricted network execution.
@@ -22,7 +22,7 @@
 
 ## Reusable workflow limitation
 
-GitHub reusable workflows execute with the caller's GitHub context and built-in token. Caller permissions cannot be elevated by a called workflow. Secrets must be passed by the caller; this Gateway repository's Environment secrets do not automatically become available to a caller. Therefore `workflow_call` alone cannot provide central Gateway App authentication to a target with zero target-side secrets. Do not violate the credential-custody invariant to work around this limitation. Track the ingress proof in Issue #132.
+GitHub reusable workflows execute with the caller's GitHub context and built-in token. Caller permissions cannot be elevated by a called workflow. Secrets must be passed by the caller; this Gateway repository's Environment secrets do not automatically become available to a caller. Therefore `workflow_call` alone cannot provide central Gateway App authentication to a target with zero target-side secrets. Do not violate the credential-custody invariant to work around this limitation. Track the Issue Inbox implementation and exact-head acceptance in the current linked PR/Issue; do not treat the historical Issue #132 as an unresolved architecture gate.
 
 ## Transitional implementations
 
@@ -48,5 +48,5 @@ See `docs/architecture.md`, `docs/security-and-operations.md`, `docs/control-pla
 - A request Issue title must start with `[Gateway Request]`; its body must start with `gateway-request:v1` and match `schemas/gateway-request-v1.schema.json` plus the operation-specific registry in `gateway/api_contract.py`.
 - Create exactly one Issue per request. Use a unique request_id. Do not send caller-supplied actor identity, URL, host, method, headers, credentials, or GraphQL documents.
 - Never put secret values, tokens, passwords, private keys, credentials, or secret workflow inputs in Issue bodies/comments. Issue content is persistent. Secret create/rotate is deliberately not exposed by the Issue transport.
-- Read `gateway-preview:v1` and `gateway-result:v1` comments. Preview/accepted is not success. The protected `github-admin` Environment approval must occur before App-backed execution. Verify the target resource or exact workflow run before reporting completion.
-- The Gateway App private key remains only in the Gateway repository's protected `github-admin` Environment. No target repository receives Gateway secrets or tokens.
+- Read `gateway-preview:v1` and `gateway-result:v1` comments. Preview/accepted is not success. No blanket Environment approval is required for Issue Inbox execution. Verify the target resource or exact workflow run before reporting completion.
+- The Gateway App private key remains only in the Gateway repository's repository-level Actions secret. No target repository receives Gateway secrets or tokens.

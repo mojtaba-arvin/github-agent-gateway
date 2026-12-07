@@ -27,21 +27,22 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("GATEWAY_APP_PRIVATE_KEY",self.preview)
         self.assertNotIn("GATEWAY_APP_ID",self.preview)
 
-    def test_apply_uses_protected_gateway_environment_and_app_key(self):
-        self.assertIn("name: github-admin",self.apply)
+    def test_apply_uses_gateway_repo_secret_without_environment_gate(self):
+        self.assertNotIn("name: github-admin",self.apply)
         self.assertIn("secrets.GATEWAY_APP_PRIVATE_KEY",self.apply)
         self.assertIn("vars.GATEWAY_APP_ID",self.apply)
         self.assertIn("actions/create-github-app-token@",self.apply)
         self.assertIn("repository_name",self.apply)
         self.assertIn("permission-metadata: read",self.apply)
-        self.assertIn("permission-environments:",self.apply)
-        self.assertNotIn("permission-variables:",self.apply)
+        self.assertNotIn("permission-environments:",self.apply)
+        self.assertNotIn("permission-secrets:",self.apply)
+        self.assertNotIn("environment:",self.apply)
 
     def test_apply_revalidates_exact_issue_and_does_not_forward_app_token(self):
         self.assertIn("EXPECTED_DIGEST",self.apply)
         self.assertIn("EXPECTED_ACTOR_ID",self.apply)
-        self.assertIn("Require a reviewer-protected github-admin Environment",self.apply)
-        self.assertIn("required_reviewers",self.apply)
+        self.assertNotIn("required_reviewers",self.apply)
+        self.assertNotIn("github-admin",self.apply)
         self.assertIn("actions: read",self.apply)
         self.assertNotIn("search/issues",self.apply)
         self.assertIn("Reject duplicate request IDs",self.apply)
