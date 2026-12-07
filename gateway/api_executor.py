@@ -268,7 +268,6 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
         if any((pr.get("head") or {}).get("ref") == branch or (pr.get("base") or {}).get("ref") == branch for pr in open_prs):
             raise TaskError("branch is referenced by an open pull request")
         # GitHub's delete-ref API has no atomic expected-SHA precondition.
-        latest = client.get(repo + "/git/ref/" + urllib.parse.quote(ref, safe="/"))
         client.request("DELETE", repo + "/git/refs/" + urllib.parse.quote(ref, safe="/"))
         try:
             client.get(repo + "/git/ref/" + urllib.parse.quote(ref, safe="/"))
