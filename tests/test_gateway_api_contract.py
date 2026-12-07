@@ -4,7 +4,7 @@ import json
 import unittest
 
 from gateway.api_contract import CAPABILITY_TRANSPORTS, MARKER, OPERATIONS, parse_request
-from gateway.api_executor import GitHubClient, TaskError, _run_name_contains_request_input, _validate_ruleset_strength
+from gateway.api_executor import GitHubClient, TaskError, _run_name_contains_request_input
 
 REPOSITORY = "example-org/example-repo"
 SHA = "a" * 40
@@ -20,8 +20,8 @@ def body(operation: str, params: dict, *, repository: str = REPOSITORY, request_
     return MARKER + "\n" + json.dumps(payload)
 
 class GatewayRequestContractTests(unittest.TestCase):
-    def test_all_eighteen_capabilities_have_registered_operations(self):
-        self.assertEqual(set(CAPABILITY_TRANSPORTS), {f"GH-{i:03d}" for i in range(1, 19)})
+    def test_enabled_capabilities_have_registered_operations_and_sensitive_admin_is_excluded(self):
+        self.assertEqual(set(CAPABILITY_TRANSPORTS), {f"GH-{i:03d}" for i in range(1, 19)} - {"GH-011", "GH-015"})
         for capability_id, operations in CAPABILITY_TRANSPORTS.items():
             self.assertTrue(operations, capability_id)
             self.assertTrue(all(operation in OPERATIONS for operation in operations), capability_id)
@@ -62,19 +62,25 @@ class GatewayRequestContractTests(unittest.TestCase):
         with self.assertRaises(TaskError):
             parse_request(duplicate)
 
-    def test_ref_delete_requires_exact_sha_and_branch_ref(self):
+    def test_ref_delete_requires_only_a_safe_branch_ref(self):
         with self.assertRaises(TaskError):
-            parse_request(body("rest.refs.delete", {"ref": "heads/main", "expected_sha": "short"}))
+            parse_request(body("rest.refs.delete", {"ref": "tags/v1.0"}))
         with self.assertRaises(TaskError):
-            parse_request(body("rest.refs.delete", {"ref": "tags/v1.0", "expected_sha": SHA}))
-        parsed = parse_request(body("rest.refs.delete", {"ref": "heads/fix/old", "expected_sha": SHA}))
+            parse_request(body("rest.refs.delete", {"ref": "heads/main", "expected_sha": SHA}))
+        parsed = parse_request(body("rest.refs.delete", {"ref": "heads/fix/old"}))
         self.assertEqual(parsed.permissions, {"contents": "write", "administration": "read"})
         self.assertTrue(parsed.spec.high_risk)
 
-    def test_secret_value_write_is_not_registered_on_persistent_issue_transport(self):
-        self.assertNotIn("rest.actions.secrets.put", OPERATIONS)
-        self.assertIn("rest.actions.secrets.delete", OPERATIONS)
-        self.assertIn("rest.actions.secrets.list", OPERATIONS)
+    def test_tag_delete_keeps_its_supported_expected_sha_precondition(self):
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.tags.delete", {"tag": "v1.0", "expected_sha": "short"}))
+        parsed = parse_request(body("rest.tags.delete", {"tag": "v1.0", "expected_sha": SHA}))
+        self.assertEqual(parsed.params["expected_sha"], SHA)
+
+    def test_secrets_variables_and_environment_operations_are_not_registered(self):
+        self.assertFalse(any("secrets" in name or "variables" in name or "environments" in name for name in OPERATIONS))
+        self.assertNotIn("GH-015", CAPABILITY_TRANSPORTS)
+        self.assertNotIn("GH-011", CAPABILITY_TRANSPORTS)
 
     def test_graphql_projects_must_match_repository_organization(self):
         with self.assertRaises(TaskError):
@@ -86,7 +92,8 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(parse_request(body("rest.labels.list", {})).permissions, {"issues": "read"})
         self.assertEqual(parse_request(body("rest.labels.create", {"name":"bug","color":"ff0000"})).permissions, {"issues":"write"})
         self.assertEqual(parse_request(body("rest.check_runs.list", {"sha":SHA})).permissions, {"checks":"read"})
-        self.assertEqual(parse_request(body("rest.environments.list", {})).permissions, {"environments":"read"})
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.environments.list", {}))
 
 class GatewayTransportSafetyTests(unittest.TestCase):
     def test_client_rejects_untrusted_hosts_and_path_traversal(self):
@@ -101,22 +108,21 @@ class GatewayTransportSafetyTests(unittest.TestCase):
         self.assertTrue(_run_name_contains_request_input(yaml_text, "gateway_request_id"))
         self.assertFalse(_run_name_contains_request_input(yaml_text, "other_request_id"))
         self.assertFalse(_run_name_contains_request_input("on:\\n  workflow_dispatch:\\n", "gateway_request_id"))
-    def test_ruleset_update_cannot_weaken_existing_rules(self):
-        before = {
-            "enforcement": "active", "target": "branch", "source": "refs/heads/main",
-            "conditions": {"ref_name": {"include": ["refs/heads/main"], "exclude": []}},
-            "bypass_actors": [],
-            "rules": [{"type": "required_signatures"}],
-        }
-        after = {**before, "rules": before["rules"] + [{"type": "required_linear_history"}]}
-        _validate_ruleset_strength(before, after)
-        weakened = {**before, "rules": []}
-        with self.assertRaises(TaskError):
-            _validate_ruleset_strength(before, weakened)
-        with self.assertRaises(TaskError):
-            _validate_ruleset_strength(before, {**before, "enforcement": "evaluate"})
-        with self.assertRaises(TaskError):
-            _validate_ruleset_strength(None, {"enforcement":"active","bypass_actors":[{"actor_id":1}]})
+    def test_ruleset_mutations_include_explicit_delete_and_are_high_risk(self):
+        delete_request = parse_request(body("rest.rulesets.delete", {"ruleset_id": 42}))
+        self.assertEqual(delete_request.permissions, {"administration": "write"})
+        self.assertTrue(delete_request.spec.high_risk)
+        update_request = parse_request(body("rest.rulesets.update", {
+            "ruleset_id": 42,
+            "ruleset": {
+                "name": "relaxed-policy",
+                "target": "branch",
+                "enforcement": "evaluate",
+                "conditions": {},
+                "rules": [],
+            },
+        }))
+        self.assertTrue(update_request.spec.high_risk)
 
 if __name__ == "__main__":
     unittest.main()

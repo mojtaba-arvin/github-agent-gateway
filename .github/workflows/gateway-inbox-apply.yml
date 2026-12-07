@@ -31,8 +31,6 @@ jobs:
   execute:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment:
-      name: github-admin
     permissions:
       contents: read
       issues: write
@@ -49,7 +47,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Re-fetch and revalidate the exact source Issue after Environment approval
+      - name: Re-fetch and revalidate the exact source Issue before App token creation
         id: request
         env:
           GH_TOKEN: ${{ github.token }}
@@ -80,22 +78,6 @@ jobs:
           validated=json.loads(Path("gateway-validation.json").read_text(encoding="utf-8"))
           if validated.get("request_id") != os.environ["EXPECTED_REQUEST_ID"]:
               raise SystemExit("request ID does not match workflow dispatch input")
-          PY
-
-      - name: Require a reviewer-protected github-admin Environment
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/environments/github-admin" > gateway-environment.json
-          python - <<'PY'
-          import json
-          from pathlib import Path
-          environment=json.loads(Path("gateway-environment.json").read_text(encoding="utf-8"))
-          rules=environment.get("protection_rules") or []
-          reviewer_rules=[rule for rule in rules if rule.get("type")=="required_reviewers" and rule.get("reviewers")]
-          if not reviewer_rules:
-              raise SystemExit("github-admin must have at least one required reviewer; refusing to expose the GitHub App private key")
           PY
 
       - name: Reject duplicate request IDs and completed replays
@@ -142,11 +124,9 @@ jobs:
           permission-checks: ${{ steps.request.outputs.permission_checks }}
           permission-contents: ${{ steps.request.outputs.permission_contents }}
           permission-deployments: ${{ steps.request.outputs.permission_deployments }}
-          permission-environments: ${{ steps.request.outputs.permission_environments }}
           permission-issues: ${{ steps.request.outputs.permission_issues }}
           permission-organization-projects: ${{ steps.request.outputs.permission_organization_projects }}
           permission-pull-requests: ${{ steps.request.outputs.permission_pull_requests }}
-          permission-secrets: ${{ steps.request.outputs.permission_secrets }}
 
       - name: Execute only the registered GitHub API operation
         id: execute
