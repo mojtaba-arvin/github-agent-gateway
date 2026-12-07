@@ -1,75 +1,54 @@
 # Security and operations
 
-## Trust boundaries
+## Security invariant: no target-side Gateway credentials
 
-There are three distinct code/permission boundaries:
+A target repository that has the Gateway GitHub App installed must not need to configure any additional Gateway PAT, App private key, JWT, installation token, repository secret, or Environment secret.
 
-1. **ChatGPT/GitHub connector:** performs only the API operations its current connection and repository permissions support.
-2. **Validation job:** runs in the target repository. It reads target policy from the target default branch, checks the authenticated event actor ID, checks out the pinned public gateway, and validates the request. It has `contents: read`.
-3. **Task job:** runs separately in the target repository, checks out the requested target commit by full SHA, and executes one fixed repository-owned script. It has `contents: read` and receives no secrets.
+The only long-lived Gateway App credential is `GATEWAY_APP_PRIVATE_KEY`, stored in this Gateway repository's protected `github-admin` Environment. `GATEWAY_APP_ID` is a non-secret Environment variable. The separate `GATEWAY_PROJECTS_TOKEN` is limited to personal user-owned Projects v2 and is not a general GitHub API credential.
 
-The public gateway repository's own Actions workflows do not execute code from target repositories.
+Never:
+- Copy the App private key or JWT to a target repository.
+- Pass an installation token to a target workflow or agent.
+- Put credentials in Issue/comment bodies, workflow inputs, artifacts, logs, or repository files.
+- Ask an operator to create a per-target PAT as a workaround for reusable-workflow limitations.
 
-## Authorization
+## Reusable workflow trust boundary
 
-- GitHub supplies the authenticated actor identity as `github.actor_id`.
-- The validator compares that numeric ID with `trusted_actor_ids` in `.github/agent-policy.json` fetched from the target default branch.
-- The policy must be protected by the target repository's normal branch protection and PR review process.
-- The Issue/comment body is untrusted data and cannot grant authority.
-- PR comments are excluded. Never change the trigger to `pull_request_target`.
+A GitHub reusable workflow runs in the caller's context. Its GitHub context and built-in token are associated with the caller repository. Permissions can be maintained or reduced, not elevated. Secrets must be passed by the caller; a secret stored in this Gateway repository's Environment is not automatically inherited by a caller.
 
-## Immutable inputs
+A caller-scoped reusable workflow may use the target's built-in `GITHUB_TOKEN` for operations that token is authorized to perform. It cannot thereby use the Gateway App identity or its broader permissions. The central App-backed execution path requires a separate GitHub-native ingress proven by Issue #132. This constraint is intentional and must remain visible in docs and tests.
 
-- `gateway_ref` must be a full lowercase 40-character commit SHA in this public gateway repository.
-- Task `ref` must be a full lowercase 40-character commit SHA in the same target repository.
-- The task script is loaded from the requested target commit only after the validation job fetches the SHA and proves it is an ancestor of the current protected default-branch HEAD. A syntactically valid SHA from an unmerged branch, pull request, or fork is rejected.
-- The task request cannot choose a script path, shell command, URL, API endpoint, workflow, repository, or credential.
+## Authorization and destination verification
 
-## Secrets and permissions
+- Actor identity must come from authenticated GitHub event context, not request JSON.
+- Target repository identity must be bound to the authenticated request and verified against GitHub's live repository metadata.
+- Before minting a token, verify that the Gateway App installation is installed on the exact target repository.
+- Do not assume that installing the App on one repository grants access to all repositories in the account. Respect installation repository selection.
+- Token repository scope must be exactly the requested target repository.
+- Token permissions must be no broader than the endpoint requires and never exceed the App's approved grant.
 
-The workflow uses explicit `contents: read` permissions. It does not reference repository secrets, GitHub App credentials, installation tokens, or PATs. Checkout steps set `persist-credentials: false`.
+## Request safety
 
-Do not add secrets or write permissions to make tasks convenient. If a task genuinely requires write access or production credentials, it is outside this gateway's current safe contract and needs a separately designed, reviewed workflow—not an expansion of this task job.
+- Use a versioned, strict schema; reject unknown or malformed fields where ambiguity could alter authority.
+- Fix the GitHub API host and supported API versions. Never accept caller-supplied arbitrary URLs, hosts, redirects, authorization headers, or tokens.
+- Validate REST method/path/body combinations and GraphQL document/variable size.
+- Bound response size and redact secrets and sensitive values.
+- Use retries only when safe for the operation's idempotency semantics.
+- Preserve API errors and distinguish authentication, authorization, validation, rate-limit, and transport failures.
+- Record request IDs and exact Gateway run IDs; implement replay/idempotency controls before claiming duplicate suppression.
 
-A read-only `GITHUB_TOKEN` still represents repository access. Do not print it or attempt to discover it from the runner. Do not weaken the workflow's permission boundary.
+## Target-owned policy
 
-## Executable code risk
+Target policy determines whether the operation is appropriate for the repository. Gateway must not hardcode workflow names or business rules per target. Gateway's checks are transport/security checks and GitHub's actual authorization checks, not a second project-policy engine.
 
-The task job executes repository-owned shell code at the requested SHA. A trusted actor can request execution only at a commit already merged into the current protected default branch. The workflow rechecks ancestry at request time, so a stale or unmerged ref fails closed.
+## Legacy workflow paths
 
-Before allowing this:
-- Protect `.github/workflows/agent-task.yml`, `.github/agent-policy.json`, and `.github/agent-tasks/` with PR governance.
-- Restrict `trusted_actor_ids` to numeric identities that should be able to request code execution.
-- The workflow enforces merged-commit ancestry; do not remove the `git merge-base --is-ancestor` guard or reduce the default-branch checkout to shallow history.
-- Never expose production credentials, private data, deployment environments, or write tokens to the task job.
+Existing task-v1 and repository-operation templates execute in target repositories using target-scoped `GITHUB_TOKEN`. They do not use the Gateway App private key and do not provide the central App-backed capability. Keep task-v1 read-only. Do not add secrets to these templates. Migrate/deprecate through #136 only after consumer inventory and replacement E2E proof.
 
-## Public repository resource-use risk
+## Operational evidence
 
-A matching Issue/comment can start the read-only validation job before actor authorization is evaluated. An unauthorized actor cannot pass the validator and reach the task job, but can still cause a short validation run in a public repository.
+A successful API response is not proof that a dispatched workflow completed. For asynchronous operations, correlate the request ID to the exact target run and verify terminal status. For writes, read back the resulting state when the API supports it. Never claim success based only on request acceptance.
 
-If this is unacceptable:
-- Restrict who can create Issues/comments using repository interaction settings where available.
-- Monitor Actions usage and abuse patterns.
-- Do not rely on labels, usernames, or author association as a replacement for numeric actor authorization.
+## Failure behavior
 
-## Delivery, retries, and audit
-
-- Each matching event starts an independent workflow run.
-- There is no global queue, priority, preemption, lease, or automatic stale-run recovery.
-- Delivery is not exactly-once. A manual rerun may execute the task script again.
-- Make scripts idempotent and avoid non-repeatable side effects.
-- The Issue/comment is the request record; the Actions run, logs, and summary are the execution record.
-- Keep request IDs unique and record exact run IDs and SHAs for operational traceability.
-
-## When Actions are disabled
-
-No workflow can execute in a repository with Actions disabled. This gateway does not enable Actions, use a private repository as a relay, or dispatch work to another repository. ChatGPT may still perform supported API operations through its connected GitHub integration, subject to permissions.
-
-
-## Privileged operations are not implemented
-
-The standard Gateway is deliberately limited to `inspect`, `test`, and `build`. It cannot update repository Description/Topics, create or move tags, create GitHub Releases, publish packages, deploy production workloads, or perform arbitrary GitHub writes. The task-v1 workflow must remain read-only and secret-free.
-
-Any future metadata or release capability must be implemented as a separate fixed-function workflow, not as another task-v1 type. Before it can be enabled, the public Gateway must contain a strict request schema and validator, a protected-default-branch workflow, an exact preview/digest contract, a dedicated GitHub Actions Environment with required reviewers and Prevent self-review, an owner-controlled reviewer identity unavailable to the Agent, no bypass actor, post-approval-only credentials, adversarial negative tests, and exact before/after or publication read-back. If the owner cannot configure an independent reviewer or GitHub cannot enforce the environment controls for the repository's plan/visibility, the capability remains blocked.
-
-GitHub Environment protection rules and environment secrets are enforced by GitHub before the protected job starts; environment secrets are unavailable until the required rules pass. The repository owner must configure and independently verify those settings. A workflow file cannot self-configure or prove its own Environment reviewer policy. See [GitHub's deployment environment documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments).
+Fail closed on unknown destination, missing App installation, insufficient App permission, stale/replayed request, malformed payload, unsupported endpoint, ambiguous GraphQL result, or unverified write. Do not silently downgrade to a broader credential or route through a target secret.

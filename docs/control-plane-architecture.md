@@ -1,74 +1,48 @@
-# GitHub Agent Gateway control plane
+# Gateway App control plane
 
 ## Purpose
 
-The owner-installed GitHub App is the privileged identity. The Gateway is the controlled execution boundary that uses that identity for GitHub operations unavailable through ChatGPT's connected GitHub integration. The commands repository distributes skills and bootstrap instructions; it is not a runtime credential store.
+The Gateway App is the privileged GitHub identity for cross-repository API execution. The `gateway_app_private_key` is stored only in `mojtaba-arvin/github-agent-gateway`, in its protected `github-admin` Environment. This repository is the only place where the App private key is stored and used. Target repositories install the App but do not store any Gateway credentials.
 
-Three independent paths must remain explicit:
-- Connector-direct API work: use the connected GitHub integration when supported.
-- Task-v1: repository-local inspect/test/build only, read-only GITHUB_TOKEN, no App credentials.
-- Control plane: fixed administrative operations through the owner's GitHub App, with digest-bound preview, owner approval, minimal installation tokens, and read-back.
+The Gateway is a transport/security boundary, not a project-policy service. The target repository owns its workflow policy and product rules; Gateway validates request protocol, authenticated actor, target identity, App installation, endpoint permissions, safe payload shape, replay/idempotency, and API results.
 
-The Gateway must never become an arbitrary GitHub API proxy, GraphQL proxy, shell runner, or token broker exposed to the agent.
+## Required target contract
 
-## Current fixed operations
+For every target repository:
+- Install the Gateway GitHub App.
+- Ensure the App installation includes the repository and has the endpoint permissions required by the requested operation.
+- Do not configure any Gateway PAT, private key, JWT, installation token, secret, or Environment variable in the target.
+- Keep repository policy in the target repository's own protected branch.
 
-1. `repository.publish_template_seed`: one-time creation of `mojtaba-arvin/github-project-template` from the allowlisted public-safe payload in a pinned commands commit. The seed target, source repositories, visibility, MIT license, and managed paths are constants, not caller inputs.
-2. `repository.update_metadata`: set or clear only the Description and/or replace Topics for `mojtaba-arvin/github-agent-gateway`. This executor is restricted to the Gateway repository.
+## GitHub reusable workflow limitation
 
-`repository.create_from_template` is accepted by part of the Python request parser but has no apply executor; it is therefore **not an available operation** and must not be presented as one. The preview/apply workflows currently execute only the seed and Gateway metadata operations.
+GitHub documents that a reusable workflow executes with the caller's GitHub context and built-in token. Permissions cannot be elevated by nested workflows, and secrets must be explicitly passed by the caller. A Gateway Environment secret does not automatically become a secret in the caller's workflow.
 
-## Connector-direct operations
+Thus `workflow_call` alone cannot deliver the Gateway App private key to a workflow called by target repository `x` while keeping the key exclusively in Gateway. Passing the key or a long-lived token from `x` would violate the architecture. A reusable workflow may still be used for caller-scoped tasks that rely only on the target's built-in `GITHUB_TOKEN`; it must not be represented as the central App-backed executor.
 
-Issue label add/remove is already supported by the connected GitHub integration. Keep it connector-direct; a second privileged Gateway label executor would add risk without adding capability.
+Issue #132 is a hard architecture gate: prove a GitHub-native ingress that reaches a Gateway-owned workflow without requiring a target secret, or document the capability as unavailable under the reusable-workflow-only constraint. Do not implement an insecure workaround.
 
-## Planned privileged operations
+## Intended execution model
 
-- [#77 — Policy-bound workflow dispatch](https://github.com/mojtaba-arvin/github-agent-gateway/issues/77): only target-repository allowlisted workflows and typed inputs.
-- [#78 — Guarded branch deletion](https://github.com/mojtaba-arvin/github-agent-gateway/issues/78): one exact unprotected branch SHA, with open-PR/default-branch checks and post-approval revalidation.
-- [#79 — Operational Python/PyPI release](https://github.com/mojtaba-arvin/github-agent-gateway/issues/79): finish integration of the existing release validator and workflow template through opt-in Bootstrap.
+1. An agent in a target repository formulates a versioned GitHub API request after applying that repository's own policy.
+2. The request reaches the Gateway through the ingress proven by #132.
+3. Gateway derives the actor from authenticated event context and verifies the target repository ID and App installation membership.
+4. Gateway maps the REST endpoint or GraphQL operation to required GitHub App permissions.
+5. Gateway mints a short-lived installation token scoped to one target repository and the minimum permissions.
+6. Gateway performs the GitHub API operation internally and records a sanitized audit/result.
+7. Gateway verifies writes through read-back or verifies asynchronous workflow execution through exact run correlation.
+8. No credential is sent back to the target. Only the bounded result and correlation metadata are returned.
 
-All other operations fail closed until separately specified, tested, reviewed, and activated. Repository deletion/transfer, existing-repository visibility changes, collaborator/permission changes, secrets, webhooks, rulesets, branch protection, and arbitrary API execution remain out of scope.
+## API surfaces
 
-## Request envelope
+- Generic REST execution: #133.
+- Generic GraphQL query/mutation execution: #134.
+- Request protocol, audit, replay/idempotency and result lifecycle: #135.
+- Reusable client/wrappers and migration: #136.
+- Official API capability and App permission catalog: #137.
 
-The complete issue body or issue-comment body starts with agent-admin:v1 followed by one strict JSON object. No Markdown fences or extra prose.
+Prefer generic REST/GraphQL primitives with thin typed wrappers. Do not build a bespoke Gateway executor for each repository or operation. Do not expose arbitrary external URLs, shell commands, or unrestricted HTTP.
 
-Metadata:
-    agent-admin:v1
-    {"schema_version":1,"request_id":"meta-20261206-000001","operation":"repository.update_metadata","repository":"mojtaba-arvin/example","description":"Example description","topics":["github","automation"]}
+## Current state
 
-Create:
-    agent-admin:v1
-    {"schema_version":1,"request_id":"create-20261206-000001","operation":"repository.create_from_template","name":"example-project","description":"A new project","visibility":"public","license":"MIT"}
-
-No request accepts a caller-selected URL, HTTP method, endpoint, API version, shell command, token scope, App ID, owner, or installation ID.
-
-## Approval lifecycle
-
-1. Preview accepts only a non-PR Issue/comment from the numeric owner actor ID in protected .github/control-plane-policy.json.
-2. Preview validates the strict schema, resolves repository identity from server context, reads current state using the read-only workflow token, and builds a canonical digest binding event ID, actor ID, request ID, operation, resource, exact before/after state, and policy version.
-3. Preview publishes a human-readable summary and dispatches apply using its own GITHUB_TOKEN with only actions:write.
-4. Apply accepts dispatch only from github-actions[bot] (numeric actor ID 41898282), so the original requester is not the deployment initiator.
-5. Seed and metadata apply pause at the dedicated `github-admin` Environment. Configure the owner as a required reviewer, Prevent self-review, and deployment branches restricted to `main`.
-6. Only after Environment approval does apply mint a one-repository token with operation-specific permissions. Metadata tokens request Administration:write and Metadata:read only.
-7. Apply re-fetches the source Issue/comment, revalidates actor/event/request/digest, re-reads current state, and fails if anything changed.
-8. It executes only the fixed operation implementation, revokes the token when supported, reads the result back, and records a sanitized audit comment.
-
-The preview and apply workflows must be protected by the default branch. Never run privileged operations from PR-controlled workflow code.
-
-## Credential handling
-
-The existing Gateway App private key (`GATEWAY_APP_PRIVATE_KEY`) is configured and consumed **only in `mojtaba-arvin/github-agent-gateway`**, as a secret in this repository's protected `github-admin` Environment. It must never be copied into `commands` or any target repository (including target Environment/repository secrets, variables, files, workflow inputs, or scripts), nor exposed in Issues/comments, artifacts, logs, or agent context. The App JWT is created only inside the Gateway workflow. Use the official `actions/create-github-app-token` action pinned to a reviewed full commit SHA. Each short-lived installation token is scoped to one repository and minimum permissions, consumed inside Gateway, and never forwarded to target workflows or agent-controlled code. Do not store installation tokens.
-
-For initial operations, verify Administration:write, Contents:read (template generation), and Contents:write only if a workflow must populate the new seed repository. Do not assume the connected GitHub integration is the owner's App.
-
-## Failure states
-
-Use PREPARED_NOT_APPLIED, PREVIEW_VERIFIED, WAITING_FOR_OWNER_APPROVAL, APPLIED_VERIFIED, PARTIALLY_APPLIED, BLOCKED_APP_NOT_CONFIGURED, BLOCKED_INSTALLATION_SCOPE, BLOCKED_PERMISSION, BLOCKED_APPROVAL, and UNVERIFIED.
-
-If repository creation succeeds but population or verification fails, report the created URL and exact incomplete steps; never silently rerun or overwrite an existing repository.
-
-## Provisioning boundary
-
-Gateway code can be prepared and reviewed without receiving the App private key. The last recorded seed apply attempt stopped before minting any App token because `GATEWAY_APP_ID` was not exposed by the `github-admin` Environment. Activation therefore remains blocked until the owner configures the existing App ID/private key and approval controls through GitHub Settings. Never paste the private key into ChatGPT or commit it. The first successful run must verify App installation identity and requested permission scope before any write.
+The existing protected Gateway workflows are narrow fixed-operation executors, not a generic API service. Generic REST/GraphQL and the zero-target-secret ingress are not yet implemented. Existing target-local templates remain transitional and use target-scoped `GITHUB_TOKEN`.
