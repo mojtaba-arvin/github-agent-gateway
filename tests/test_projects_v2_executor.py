@@ -96,7 +96,7 @@ class ProjectsV2ExecutorTests(unittest.TestCase):
             return {}
 
         with patch.object(executor, "request_json", side_effect=fake_request), patch.object(executor, "graphql", side_effect=fake_graphql):
-            result = executor.run(payload, "short-lived-installation-token")
+            result = executor.run(payload, "short-lived-installation-token", "project-only-token")
         self.assertEqual(result["issues"], list(range(19, 28)))
         self.assertEqual(result["url"], "https://github.com/users/mojtaba-arvin/projects/9")
         self.assertTrue(any("createProjectV2(input" in c[1] for c in calls if c[0] == "graphql"))
