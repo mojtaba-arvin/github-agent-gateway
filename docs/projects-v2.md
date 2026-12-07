@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The Projects v2 capability provisions a user-owned planning board from a bounded set of Issues in the repository that receives the request. It is separate from task-v1 and from the repository administration control plane.
+The Projects v2 capability provisions a user-owned planning board populated with a bounded set of Issues from the repository that receives the request. It is separate from task-v1 and from the repository administration control plane.
 
 The installed workflow accepts only `agent-project-v2:v1` with the fixed operation `project.create_and_populate`. It does not accept GraphQL documents, API paths, mutation names, arbitrary fields, or shell commands.
 
@@ -32,16 +32,16 @@ The parser rejects unknown keys, duplicate JSON keys, invalid IDs, duplicate or 
 4. A separate workflow-dispatch run is initiated by `github-actions[bot]`; the apply job pauses at the existing protected `github-admin` Environment.
 5. Apply re-fetches the source Issue/comment and every selected Issue, recomputes the digest, and rejects changed state or a replayed request.
 6. Only the apply job receives `GATEWAY_PROJECTS_TOKEN`. It is never available to preview, task-v1, request parsing, or untrusted PR code.
-7. Only fixed GraphQL queries/mutations are executed. The project is created private, linked to the invoking repository, and read back. Issue items are added only when absent. Priority and Workstream single-select fields are created only when absent.
+7. Only fixed GraphQL queries/mutations are executed. The project is created private and read back. Issue items are added only when absent. The Project itself is not linked to the repository's Projects tab; the selected Issues are its repository references. Priority and Workstream single-select fields are created only when absent.
 8. The executor never deletes a project automatically. If provisioning stops after project creation, rerun with the same request only after reviewing the partial state; the request marker allows a project already created by that request to be resumed.
 
 ## Credential requirement for personal-account projects
 
-GitHub Projects v2 is managed through GraphQL. For a personal-account-owned Project in this deployment, configure a dedicated **classic personal access token** with only the `project` and `public_repo` scopes. The `project` scope authorizes Projects v2 changes; `public_repo` is required because the project-creation mutation links the board to the public target repository. Do not add `repo`, `workflow`, `admin:org`, or unrelated scopes.
+GitHub Projects v2 is managed through GraphQL. For a personal-account-owned Project in this deployment, configure a dedicated **classic personal access token** with only the `project` scope. GitHub currently documents that fine-grained PATs cannot access Projects owned by a user account; classic PATs are therefore required for this user-owned Project flow. The project is deliberately not linked to the repository itself, avoiding any repository Contents permission or `public_repo` scope. Do not add `public_repo`, `repo`, `workflow`, `admin:org`, or unrelated scopes.
 
 Store the token as the `GATEWAY_PROJECTS_TOKEN` secret in the protected `github-admin` Environment of the target repository. Never place it in an Issue, workflow input, repository file, ChatGPT message, or log. The workflow fails closed when the secret is missing. Rotate/revoke the token through GitHub Settings when it expires or is no longer needed.
 
-This is a consciously narrow exception to the Gateway's normal App-installation-token model: GitHub's documented Projects v2 examples require the `project` scope for PATs, while linking the project to a repository requires Contents permission. Do not silently substitute a broader token. For organization-owned projects, a GitHub App installation with Organization Projects: write and the required repository Contents permission may be preferable; that is a separate owner configuration and must be tested before use.
+This is a consciously narrow exception to the Gateway's normal App-installation-token model. Classic PATs are less secure and apply across the user's accessible resources, so keep the token restricted to the single `project` scope, set an expiration, store it only in the protected Environment, and rotate/revoke it promptly. For organization-owned projects, a GitHub App installation with Organization Projects: write may be preferable; that is a separate owner configuration and must be tested before use.
 
 ## Install
 
