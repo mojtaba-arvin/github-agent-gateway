@@ -70,7 +70,7 @@ jobs:
             -f "inputs[request_digest]=$REQUEST_DIGEST" \
             -f "inputs[actor_id]=$ACTOR_ID"
 
-      - name: Record that the request entered the approval queue
+      - name: Record that the request was dispatched
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
