@@ -13,7 +13,7 @@ For ChatGPT Free, the supported transport is the existing GitHub Connector. No C
 3. The agent creates one Issue in this repository. The title starts with `[Gateway Request]`; the body starts with `gateway-request:v1` and contains the JSON envelope defined by `schemas/gateway-request-v1.schema.json`.
 4. `gateway-inbox-preview.yml` is triggered by `issues.opened`. It rejects pull requests, validates the strict operation registry, and authorizes the authenticated Issue author against `.github/control-plane-policy.json`.
 5. Preview dispatches `gateway-inbox-apply.yml` with the Issue number, request ID, body digest, and authenticated actor ID.
-6. The apply workflow runs in the protected `github-admin` Environment. Its required Environment approval is the privileged-operation gate. The apply job re-fetches the Issue, verifies actor and body digest, and rejects duplicate request IDs/replays before creating an App token.
+6. The apply workflow runs in the protected `github-admin` Environment. The apply job verifies that the github-admin Environment has at least one required reviewer before it can mint an App token. When configured, GitHub pauses the job for reviewer approval; if the rule is absent or unreadable, the job fails closed. The apply job re-fetches the Issue, verifies actor and body digest, and rejects duplicate request IDs/replays before creating an App token.
 7. `actions/create-github-app-token` mints a short-lived token scoped to exactly one target repository and the minimum permission subset for the selected operation. The token exists only in the Gateway job and is discarded by the action post step.
 8. The executor performs a registered REST operation or registered GraphQL document, reads back mutations where supported, and writes a sanitized `gateway-result:v1` comment to the source Issue.
 9. The agent reads Issue comments with the GitHub Connector. A preview comment means only that the request entered the approval queue; it is not evidence that the operation ran or succeeded.
@@ -97,7 +97,7 @@ If an endpoint rejects the token because a permission is missing, stop and repor
 
 ## Audit and replay behavior
 
-- The source Issue is the durable request envelope and result thread.
+- The source Issue is the durable request envelope and result thread. The apply workflow uses the repository Issues API (not Search API) for duplicate detection.
 - The apply workflow serializes executions by request ID.
 - The apply job re-fetches and hashes the exact Issue body after Environment approval.
 - A completed result comment on the same Issue blocks replay; a repository-wide Issue search rejects duplicate request IDs found on another Issue.

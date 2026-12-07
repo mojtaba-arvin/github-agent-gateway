@@ -20,6 +20,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
 
     def test_preview_uses_only_github_token_to_dispatch_apply(self):
         self.assertIn("actions: write",self.preview)
+        self.assertIn("issues: write",self.preview)
         self.assertIn("actions/workflows/gateway-inbox-apply.yml/dispatches",self.preview)
         self.assertNotIn("GATEWAY_APP_PRIVATE_KEY",self.preview)
         self.assertNotIn("GATEWAY_APP_ID",self.preview)
@@ -37,6 +38,10 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
     def test_apply_revalidates_exact_issue_and_does_not_forward_app_token(self):
         self.assertIn("EXPECTED_DIGEST",self.apply)
         self.assertIn("EXPECTED_ACTOR_ID",self.apply)
+        self.assertIn("Require a reviewer-protected github-admin Environment",self.apply)
+        self.assertIn("required_reviewers",self.apply)
+        self.assertIn("actions: read",self.apply)
+        self.assertNotIn("search/issues",self.apply)
         self.assertIn("Reject duplicate request IDs",self.apply)
         self.assertIn("GH_APP_TOKEN:",self.apply)
         self.assertNotIn("installation_token",self.apply.lower())

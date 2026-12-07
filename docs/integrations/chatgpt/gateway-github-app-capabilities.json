@@ -586,7 +586,8 @@
     "live_prerequisites": [
       "GitHub App grants Environments: read, Deployments: read, Secrets: read/write, and Organization Projects: read/write as required by the selected operation.",
       "The Gateway github-admin Environment remains protected and requires owner approval.",
-      "The App must be installed on the target repository; the apply workflow mints a token scoped to that single repository."
+      "The App must be installed on the target repository; the apply workflow mints a token scoped to that single repository.",
+      "The github-admin Environment must have at least one configured required reviewer; the apply workflow verifies this and fails closed otherwise."
     ]
   },
   "transport_limitations": [
