@@ -117,16 +117,16 @@ class LabelCreateRequestTests(unittest.TestCase):
             parse_label_create_request(self.body(extra="no"))
         with self.assertRaises(TaskError):
             parse_label_create_request(self.body(description=None))
-        duplicate = LABEL_CREATE_MARKER + '\\n{"schema_version":1,"request_id":"label-20261207-01","name":"x","color":"FFFFFF","description":"","name":"y"}'
+        duplicate = LABEL_CREATE_MARKER + '\n{"schema_version":1,"request_id":"label-20261207-01","name":"x","color":"FFFFFF","description":"","name":"y"}'
         with self.assertRaises(TaskError):
             parse_label_create_request(duplicate)
 
     def test_rejects_invalid_name_color_description_and_schema(self):
         cases = [
             {"name": ""}, {"name": " padded "}, {"name": "x" * 51},
-            {"name": "bad\\nname"}, {"color": "#B60205"}, {"color": "FFFFF"},
+            {"name": "bad\nname"}, {"color": "#B60205"}, {"color": "FFFFF"},
             {"color": "GGGGGG"}, {"description": "x" * 101},
-            {"description": "bad\\ndescription"}, {"schema_version": True},
+            {"description": "bad\ndescription"}, {"schema_version": True},
             {"request_id": "bad id"},
         ]
         for override in cases:
@@ -139,8 +139,8 @@ class OperationDigestTests(unittest.TestCase):
         kwargs = dict(repository="owner/repo", default_branch="main", default_branch_head=SHA,
                       operation="label.create", request_id="label-20261207-01",
                       event_id="12345678", actor_id=6056661, policy_sha=SHA,
-                      operation_data={"branch": "fix/old-work", "expected_sha": SHA},
-                      before_state={"protected": False, "open_prs": [], "head_sha": SHA})
+                      operation_data={"name": "evidence-required", "color": "B60205", "description": "Requires evidence"},
+                      before_state={"exists": False, "label": None})
         digest = operation_preview_digest(**kwargs)["digest"]
         self.assertNotEqual(digest, operation_preview_digest(**{**kwargs, "actor_id": 6056662})["digest"])
         self.assertNotEqual(digest, operation_preview_digest(**{**kwargs, "event_id": "87654321"})["digest"])

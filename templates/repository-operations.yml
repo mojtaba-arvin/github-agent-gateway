@@ -26,7 +26,8 @@ jobs:
       ) &&
       (
         contains(github.event.comment.body || github.event.issue.body, 'agent-workflow-dispatch:v1') ||
-        contains(github.event.comment.body || github.event.issue.body, 'agent-branch-delete:v1') ||\n        contains(github.event.comment.body || github.event.issue.body, 'agent-label-create:v1')
+        contains(github.event.comment.body || github.event.issue.body, 'agent-branch-delete:v1') ||
+        contains(github.event.comment.body || github.event.issue.body, 'agent-label-create:v1')
       )
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -138,7 +139,7 @@ jobs:
                   policy_sha=policy_sha,operation_data=data,before_state=before)
               outputs={"operation":"branch.delete","request_id":req.request_id,"branch":req.branch,"expected_sha":req.expected_sha}
 
-          elif body.startswith(LABEL_CREATE_MARKER + "\\n"):
+          elif body.startswith(LABEL_CREATE_MARKER + "\n"):
               req=parse_label_create_request(body)
               if policy.get("label_creation",{}).get("enabled") is not True:
                   raise SystemExit("label creation is not enabled by protected repository policy")
@@ -390,9 +391,9 @@ jobs:
               req.request_id,status,verified.get("name"))
           subprocess.run(["gh","api","--method","POST",f"repos/{repo}/issues/{issue_number}/comments","-f","body="+audit],check=True)
           with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as summary:
-              summary.write("# Repository label operation\\n\\n")
-              summary.write(f"Request: {req.request_id}\\n\\nLabel: {verified.get('name')}\\n\\nStatus: {status}\\n")
-              summary.write("Existing labels are never modified by this operation.\\n")
+              summary.write("# Repository label operation\n\n")
+              summary.write(f"Request: {req.request_id}\n\nLabel: {verified.get('name')}\n\nStatus: {status}\n")
+              summary.write("Existing labels are never modified by this operation.\n")
           print(f"Label operation verified: {status}; name={verified.get('name')!r}")
           PY
 
