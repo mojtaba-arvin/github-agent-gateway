@@ -45,7 +45,7 @@ def validate(args: argparse.Namespace) -> int:
         "repository_owner":request.repository.split("/",1)[0],
         "repository_name":request.repository.split("/",1)[1],
         "request_digest":digest,
-        "approval_required":str(request.spec.high_risk).lower(),
+        "explicit_intent_required":str(request.spec.high_risk).lower(),
         "capability_id":request.spec.capability_id,
     }
     for permission,value in permission_outputs(request).items():
@@ -53,7 +53,7 @@ def validate(args: argparse.Namespace) -> int:
     _write_outputs(values)
     print(json.dumps({"request_id":request.request_id,"operation":request.operation,
         "repository":request.repository,"capability_id":request.spec.capability_id,
-        "permissions":request.permissions,"approval_required":request.spec.high_risk},sort_keys=True))
+        "permissions":request.permissions,"explicit_intent_required":request.spec.high_risk},sort_keys=True))
     return 0
 
 def run_execute(args: argparse.Namespace) -> int:
