@@ -47,9 +47,9 @@ The Gateway App credentials belong only in this repository at repository scope:
 - `GATEWAY_APP_ID`: repository Actions variable.
 - `GATEWAY_APP_PRIVATE_KEY`: repository Actions secret.
 
-The Issue Inbox does not expose any Actions Secrets or Variables management operation. The separate `GATEWAY_PROJECTS_TOKEN`, if still needed for the legacy personal Projects v2 workflow, remains isolated to its dedicated workflow Environment.
+The Issue Inbox does not expose any Actions Secrets or Variables management operation. The separate `GATEWAY_PROJECTS_TOKEN`, if still needed for the legacy personal Projects v2 workflow, remains isolated in the legacy `github-admin` Environment; that Environment is not used by the Issue Inbox App executor.
 
-The existing `GATEWAY_PROJECTS_TOKEN` is a separate, narrowly scoped `project` classic PAT exception for personal user-owned Projects v2 where the installed App cannot create the personal Project. It is not a general repository API credential and remains isolated to its dedicated Gateway workflow Environment.
+The existing `GATEWAY_PROJECTS_TOKEN` is a separate, narrowly scoped `project` classic PAT exception for personal user-owned Projects v2 where the installed App cannot create the personal Project. It is not a general repository API credential and remains isolated to the legacy `github-admin` Environment used only by that Projects workflow.
 
 No new token or permission should be configured in target repositories. The exact additional Gateway App permissions, if any, will be derived from the official endpoint catalog in #137 and reported to the owner as a step-by-step setup only after the implementation identifies a real requirement. Do not request every possible permission without an endpoint/use-case justification.
 
