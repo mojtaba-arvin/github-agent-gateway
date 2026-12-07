@@ -21,7 +21,7 @@ def body(operation: str, params: dict, *, repository: str = REPOSITORY, request_
 
 class GatewayRequestContractTests(unittest.TestCase):
     def test_enabled_capabilities_have_registered_operations_and_sensitive_admin_is_excluded(self):
-        self.assertEqual(set(CAPABILITY_TRANSPORTS), {f"GH-{i:03d}" for i in range(1, 19)} - {"GH-011", "GH-015"}))
+        self.assertEqual(set(CAPABILITY_TRANSPORTS), {f"GH-{i:03d}" for i in range(1, 19)} - {"GH-011", "GH-015"})
         for capability_id, operations in CAPABILITY_TRANSPORTS.items():
             self.assertTrue(operations, capability_id)
             self.assertTrue(all(operation in OPERATIONS for operation in operations), capability_id)
@@ -86,7 +86,8 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(parse_request(body("rest.labels.list", {})).permissions, {"issues": "read"})
         self.assertEqual(parse_request(body("rest.labels.create", {"name":"bug","color":"ff0000"})).permissions, {"issues":"write"})
         self.assertEqual(parse_request(body("rest.check_runs.list", {"sha":SHA})).permissions, {"checks":"read"})
-        self.assertEqual(parse_request(body("rest.environments.list", {})).permissions, {"environments":"read"})
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.environments.list", {}))
 
 class GatewayTransportSafetyTests(unittest.TestCase):
     def test_client_rejects_untrusted_hosts_and_path_traversal(self):
