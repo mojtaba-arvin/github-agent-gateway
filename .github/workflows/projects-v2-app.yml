@@ -71,6 +71,27 @@ jobs:
               json.dump(payload,f,ensure_ascii=False)
           PY
 
+      - name: Inspect installed App permission grant without exposing credentials
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/mojtaba-arvin/github-repository-bootstrap/installation > app-installation.json
+          python - <<'PY'
+          import json, os
+          data=json.load(open("app-installation.json",encoding="utf-8"))
+          safe={
+              "app_id": data.get("app_id"),
+              "target_type": data.get("target_type"),
+              "repository_selection": data.get("repository_selection"),
+              "permissions": data.get("permissions") or {},
+          }
+          print(json.dumps(safe,sort_keys=True))
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as out:
+              out.write("# Installed GitHub App permission grant\n\n")
+              out.write("```json\n"+json.dumps(safe,indent=2,sort_keys=True)+"\n```\n")
+          PY
+
       - name: Exercise GitHub App Projects v2 GraphQL mutations and read-back
         id: provision
         env:
