@@ -88,11 +88,16 @@ jobs:
           REQUEST_ID: ${{ inputs.request_id }}
         run: |
           set -euo pipefail
-          comments=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments?per_page=100" --jq '.[].body')
-          if printf '%s' "$comments" | grep -F 'gateway-result:v1' | grep -Fq "$REQUEST_ID"; then
-            echo "GATEWAY_REPLAY_REJECTED: this request already has a terminal result." >&2
-            exit 1
-          fi
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments?per_page=100" > issue-comments.json
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          pages=json.loads(Path("issue-comments.json").read_text(encoding="utf-8"))
+          comments=[item for page in pages for item in page]
+          rid=os.environ["REQUEST_ID"]
+          if any("gateway-result:v1" in str(x.get("body","")) and rid in str(x.get("body","")) for x in comments):
+              raise SystemExit("GATEWAY_REPLAY_REJECTED: this request already has a terminal result")
+          PY
           gh api search/issues -f q="repo:$GITHUB_REPOSITORY in:body $REQUEST_ID" > duplicate-search.json
           python - <<'PY'
           import json, os
