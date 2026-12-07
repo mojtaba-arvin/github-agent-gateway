@@ -29,8 +29,6 @@ This is a platform constraint, not a missing YAML option. Issue [#132](https://g
 
 For the current connector capability inventory and unsupported operations, see [ChatGPT GitHub Connector capabilities](docs/chatgpt-github-connector-capabilities.md).
 
-For the exact current connector/Codex capability boundary and unsupported operations, see [ChatGPT GitHub Connector capabilities](docs/chatgpt-github-connector-capabilities.md).
-
 ## Roadmap
 
 - [#132 — Credential-free target contract and Gateway ingress](https://github.com/mojtaba-arvin/github-agent-gateway/issues/132)
