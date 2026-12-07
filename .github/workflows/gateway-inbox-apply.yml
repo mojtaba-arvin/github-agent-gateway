@@ -36,6 +36,7 @@ jobs:
     permissions:
       contents: read
       issues: write
+      actions: read
     steps:
       - name: Check out protected Gateway source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -81,6 +82,22 @@ jobs:
               raise SystemExit("request ID does not match workflow dispatch input")
           PY
 
+      - name: Require a reviewer-protected github-admin Environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/environments/github-admin" > gateway-environment.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          environment=json.loads(Path("gateway-environment.json").read_text(encoding="utf-8"))
+          rules=environment.get("protection_rules") or []
+          reviewer_rules=[rule for rule in rules if rule.get("type")=="required_reviewers" and rule.get("reviewers")]
+          if not reviewer_rules:
+              raise SystemExit("github-admin must have at least one required reviewer; refusing to expose the GitHub App private key")
+          PY
+
       - name: Reject duplicate request IDs and completed replays
         env:
           GH_TOKEN: ${{ github.token }}
@@ -98,13 +115,15 @@ jobs:
           if any("gateway-result:v1" in str(x.get("body","")) and rid in str(x.get("body","")) for x in comments):
               raise SystemExit("GATEWAY_REPLAY_REJECTED: this request already has a terminal result")
           PY
-          gh api search/issues -f q="repo:$GITHUB_REPOSITORY in:body $REQUEST_ID" > duplicate-search.json
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100" > all-issues.json
           python - <<'PY'
           import json, os
           from pathlib import Path
           current=int(os.environ["ISSUE_NUMBER"])
-          data=json.loads(Path("duplicate-search.json").read_text(encoding="utf-8"))
-          matches=[x.get("number") for x in data.get("items",[]) if x.get("number") != current]
+          request_id=os.environ["REQUEST_ID"]
+          pages=json.loads(Path("all-issues.json").read_text(encoding="utf-8"))
+          issues=[item for page in pages for item in page]
+          matches=[item.get("number") for item in issues if item.get("number") != current and "pull_request" not in item and request_id in (item.get("body") or "")]
           if matches:
               raise SystemExit("request_id is already present in another Gateway Issue")
           PY
