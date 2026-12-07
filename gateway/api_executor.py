@@ -366,8 +366,6 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
         return _result(op,"ok",client.paginate(repo+"/deployments"+suffix))
     if op == "rest.deployment_statuses.list":
         return _result(op,"ok",client.paginate(repo+f"/deployments/{p['deployment_id']}/statuses"))
-    if op == "rest.environments.list":
-        return _result(op,"ok",client.paginate(repo+"/environments"))
 
     if op == "rest.repository.metadata.get":
         return _result(op,"ok",client.get(repo))
@@ -410,8 +408,8 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
                     return _result(op,"ok",{"ruleset_id":ruleset_id,"deleted":True,"previous":before})
                 raise
             raise TaskError("ruleset still exists after deletion")
-        before=client.get(ruleset_path)
-        result,_=client.request("PUT",ruleset_path,ruleset)
+        client.get(ruleset_path)
+        client.request("PUT",ruleset_path,ruleset)
         return _result(op,"ok",client.get(ruleset_path))
 
     if op == "rest.pull_request.review_comment.create":
