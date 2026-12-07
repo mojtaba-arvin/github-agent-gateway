@@ -71,6 +71,12 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(parsed.permissions, {"contents": "write", "administration": "read"})
         self.assertTrue(parsed.spec.high_risk)
 
+    def test_tag_delete_keeps_its_supported_expected_sha_precondition(self):
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.tags.delete", {"tag": "v1.0", "expected_sha": "short"}))
+        parsed = parse_request(body("rest.tags.delete", {"tag": "v1.0", "expected_sha": SHA}))
+        self.assertEqual(parsed.params["expected_sha"], SHA)
+
     def test_secrets_variables_and_environment_operations_are_not_registered(self):
         self.assertFalse(any("secrets" in name or "variables" in name or "environments" in name for name in OPERATIONS))
         self.assertNotIn("GH-015", CAPABILITY_TRANSPORTS)
