@@ -1,0 +1,50 @@
+from __future__ import annotations
+
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+class GatewayInboxWorkflowTests(unittest.TestCase):
+    def setUp(self):
+        self.preview=(ROOT/".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
+        self.apply=(ROOT/".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
+
+    def test_inbox_is_gateway_issue_event_not_custom_chatgpt_connection(self):
+        self.assertIn("issues:",self.preview)
+        self.assertIn("types: [opened]",self.preview)
+        self.assertIn("gateway-request:v1",self.preview)
+        self.assertNotIn("workflow_call:",self.preview)
+        self.assertNotIn("pull_request_target",self.preview)
+        self.assertNotIn("MCP",self.preview)
+
+    def test_preview_uses_only_github_token_to_dispatch_apply(self):
+        self.assertIn("actions: write",self.preview)
+        self.assertIn("actions/workflows/gateway-inbox-apply.yml/dispatches",self.preview)
+        self.assertNotIn("GATEWAY_APP_PRIVATE_KEY",self.preview)
+        self.assertNotIn("GATEWAY_APP_ID",self.preview)
+
+    def test_apply_uses_protected_gateway_environment_and_app_key(self):
+        self.assertIn("name: github-admin",self.apply)
+        self.assertIn("secrets.GATEWAY_APP_PRIVATE_KEY",self.apply)
+        self.assertIn("vars.GATEWAY_APP_ID",self.apply)
+        self.assertIn("actions/create-github-app-token@",self.apply)
+        self.assertIn("repository_name",self.apply)
+        self.assertIn("permission-metadata: read",self.apply)
+        self.assertIn("permission-environments:",self.apply)
+        self.assertNotIn("permission-variables:",self.apply)
+
+    def test_apply_revalidates_exact_issue_and_does_not_forward_app_token(self):
+        self.assertIn("EXPECTED_DIGEST",self.apply)
+        self.assertIn("EXPECTED_ACTOR_ID",self.apply)
+        self.assertIn("Reject duplicate request IDs",self.apply)
+        self.assertIn("GH_APP_TOKEN:",self.apply)
+        self.assertNotIn("installation_token",self.apply.lower())
+
+    def test_only_sanitized_result_is_written_back(self):
+        self.assertIn("gateway-result:v1",self.apply)
+        self.assertIn("Sensitive request data",self.apply)
+        self.assertNotIn("GATEWAY_APP_PRIVATE_KEY",self.apply.split("Publish the sanitized result",1)[-1])
+
+if __name__ == "__main__":
+    unittest.main()

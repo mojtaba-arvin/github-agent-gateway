@@ -18,7 +18,7 @@ Consequently, a reusable workflow alone cannot both:
 1. be called from repository `x` with no target-side secret; and
 2. use this Gateway repository's private App key to mint a privileged installation token.
 
-This is a platform constraint, not a missing YAML option. Issue [#132](https://github.com/mojtaba-arvin/github-agent-gateway/issues/132) is the architecture gate for proving a GitHub-native ingress that preserves the credential boundary. Do not work around it by asking target repositories to store the App key, JWT, installation token, or PAT. Until the ingress is proven, do not claim that generic privileged cross-repository execution is available.
+This is a platform constraint, not a missing YAML option. Issue [#132](https://github.com/mojtaba-arvin/github-agent-gateway/issues/132) is the architecture gate for proving a GitHub-native ingress that preserves the credential boundary. Do not work around it by asking target repositories to store the App key, JWT, installation token, or PAT. The selected no-external-runtime ingress is a Gateway-owned Issue Inbox: ChatGPT submits a versioned request using its existing GitHub Connector; a Gateway-owned Actions workflow validates it and invokes the protected App-backed executor. Do not claim availability until the end-to-end path is merged and verified.
 
 ## Execution paths and current status
 
@@ -27,16 +27,11 @@ This is a platform constraint, not a missing YAML option. Issue [#132](https://g
 3. **Gateway App control plane:** existing protected Gateway workflows use the App credentials stored in this repository's `github-admin` Environment for their currently implemented fixed operations. They are not yet a general cross-repository REST/GraphQL execution service.
 4. **Generic REST/GraphQL execution:** planned in [#133](https://github.com/mojtaba-arvin/github-agent-gateway/issues/133) and [#134](https://github.com/mojtaba-arvin/github-agent-gateway/issues/134), dependent on the ingress decision in #132.
 
-For the current connector capability inventory and unsupported operations, see [ChatGPT GitHub Connector capabilities](docs/chatgpt-github-connector-capabilities.json).
+For ChatGPT-specific Connector inventory, agent capability gaps, and the Gateway GitHub App implementation contract, see [ChatGPT integration specifications](docs/integrations/chatgpt/README.md).
 
 ## Roadmap
 
-- [#132 — Credential-free target contract and Gateway ingress](https://github.com/mojtaba-arvin/github-agent-gateway/issues/132)
-- [#133 — Generic GitHub REST execution](https://github.com/mojtaba-arvin/github-agent-gateway/issues/133)
-- [#134 — Generic GitHub GraphQL execution](https://github.com/mojtaba-arvin/github-agent-gateway/issues/134)
-- [#135 — Policy-neutral request protocol, audit, replay, and result contract](https://github.com/mojtaba-arvin/github-agent-gateway/issues/135)
-- [#136 — Reusable client/wrappers and migration from legacy templates](https://github.com/mojtaba-arvin/github-agent-gateway/issues/136)
-- [#137 — GitHub capability and App permission catalog](https://github.com/mojtaba-arvin/github-agent-gateway/issues/137)
+The implementation scope is the 18-capability GitHub App contract in [ChatGPT integration specifications](docs/integrations/chatgpt/gateway-github-app-capabilities.json). Existing Issues #132–#137 are the implementation workstream for ingress, protocol, REST/GraphQL execution, permission catalog, and migration. They are to be consolidated into that single scope rather than duplicated.
 
 ## Policy boundary
 

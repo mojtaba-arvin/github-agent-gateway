@@ -32,3 +32,21 @@ GitHub reusable workflows execute with the caller's GitHub context and built-in 
 - Existing Projects v2 fixed workflow and its project-only PAT exception remain separate until explicitly refactored.
 
 See `docs/architecture.md`, `docs/security-and-operations.md`, `docs/control-plane-architecture.md`, and `docs/control-plane-provisioning.md`.
+
+## ChatGPT Connector integration boundary
+
+- ChatGPT-specific capability inventories and agent instructions live under `docs/integrations/chatgpt/`.
+- The Gateway request protocol and GitHub App execution core must remain chatbot-neutral; future providers use separate integration directories and the same core.
+- For ChatGPT Free, use only the existing GitHub Connector to submit/read Gateway Issues. Do not require Custom GPT Actions, MCP, custom Apps, extra ChatGPT connections, or an external runtime.
+- The supported ingress is a Gateway-owned Issue Inbox processed by GitHub Actions. Never imply that reading this file itself grants the agent a callable API.
+
+## ChatGPT Free GitHub Connector Inbox
+
+- Use the live GitHub Connector directly whenever it supports the requested operation and the connected identity is authorized.
+- For a missing Connector operation or a concrete central GitHub App identity/audit/idempotency requirement, use the Gateway-owned Issue Inbox described in `docs/gateway-api-execution.md` and `docs/integrations/chatgpt/README.md`.
+- ChatGPT-specific capability inventories and request instructions live under `docs/integrations/chatgpt/`; keep the Gateway request protocol and execution core provider-neutral.
+- A request Issue title must start with `[Gateway Request]`; its body must start with `gateway-request:v1` and match `schemas/gateway-request-v1.schema.json` plus the operation-specific registry in `gateway/api_contract.py`.
+- Create exactly one Issue per request. Use a unique request_id. Do not send caller-supplied actor identity, URL, host, method, headers, credentials, or GraphQL documents.
+- Never put secret values, tokens, passwords, private keys, credentials, or secret workflow inputs in Issue bodies/comments. Issue content is persistent. Secret create/rotate is deliberately not exposed by the Issue transport.
+- Read `gateway-preview:v1` and `gateway-result:v1` comments. Preview/accepted is not success. The protected `github-admin` Environment approval must occur before App-backed execution. Verify the target resource or exact workflow run before reporting completion.
+- The Gateway App private key remains only in the Gateway repository's protected `github-admin` Environment. No target repository receives Gateway secrets or tokens.
