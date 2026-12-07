@@ -55,6 +55,10 @@ class ProjectsV2ExecutorTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "exactly"):
             executor.load_request(self.write_request(payload))
 
+    def test_executor_requires_separate_project_credential(self):
+        with self.assertRaisesRegex(SystemExit, "Project-scoped credential is missing"):
+            executor.run(self.valid_payload(), "app-installation-token", "")
+
     def test_graphql_errors_fail_closed_with_authorization_diagnostic(self):
         with patch.object(executor, "request_json", return_value={"errors": [{"message": "Resource not accessible"}]}):
             with self.assertRaisesRegex(SystemExit, "authorization/operation failed"):
@@ -67,6 +71,7 @@ class ProjectsV2ExecutorTests(unittest.TestCase):
         state_reads = 0
 
         def fake_request(url, token, method="GET", payload=None):
+            self.assertEqual(token, "short-lived-installation-token")
             calls.append((url, method, payload))
             if "/issues/" in url:
                 n = int(url.rsplit("/", 1)[1])
@@ -75,6 +80,7 @@ class ProjectsV2ExecutorTests(unittest.TestCase):
 
         def fake_graphql(token, query, **variables):
             nonlocal state_reads
+            self.assertEqual(token, "project-only-token")
             calls.append(("graphql", query, variables))
             if "user(login" in query:
                 return {"user": {"id": "USER_NODE", "projectsV2": {"nodes": []}}}
@@ -96,7 +102,7 @@ class ProjectsV2ExecutorTests(unittest.TestCase):
             return {}
 
         with patch.object(executor, "request_json", side_effect=fake_request), patch.object(executor, "graphql", side_effect=fake_graphql):
-            result = executor.run(payload, "short-lived-installation-token")
+            result = executor.run(payload, "short-lived-installation-token", "project-only-token")
         self.assertEqual(result["issues"], list(range(19, 28)))
         self.assertEqual(result["url"], "https://github.com/users/mojtaba-arvin/projects/9")
         self.assertTrue(any("createProjectV2(input" in c[1] for c in calls if c[0] == "graphql"))
