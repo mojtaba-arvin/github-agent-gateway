@@ -72,8 +72,37 @@ jobs:
           python -m gateway.api_cli validate \
             --body-file gateway-request.txt \
             --actor-id "$EXPECTED_ACTOR_ID" \
-            --expected-digest "$EXPECTED_DIGEST"
-          test "${{ steps.request.outputs.request_id }}" = "$EXPECTED_REQUEST_ID"
+            --expected-digest "$EXPECTED_DIGEST" | tee gateway-validation.json
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          validated=json.loads(Path("gateway-validation.json").read_text(encoding="utf-8"))
+          if validated.get("request_id") != os.environ["EXPECTED_REQUEST_ID"]:
+              raise SystemExit("request ID does not match workflow dispatch input")
+          PY
+
+      - name: Reject duplicate request IDs and completed replays
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+          REQUEST_ID: ${{ inputs.request_id }}
+        run: |
+          set -euo pipefail
+          comments=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments?per_page=100" --jq '.[].body')
+          if printf '%s' "$comments" | grep -F 'gateway-result:v1' | grep -Fq "$REQUEST_ID"; then
+            echo "GATEWAY_REPLAY_REJECTED: this request already has a terminal result." >&2
+            exit 1
+          fi
+          gh api search/issues -f q="repo:$GITHUB_REPOSITORY in:body $REQUEST_ID" > duplicate-search.json
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          current=int(os.environ["ISSUE_NUMBER"])
+          data=json.loads(Path("duplicate-search.json").read_text(encoding="utf-8"))
+          matches=[x.get("number") for x in data.get("items",[]) if x.get("number") != current]
+          if matches:
+              raise SystemExit("request_id is already present in another Gateway Issue")
+          PY
 
       - name: Mint a single-repository, minimum-permission GitHub App token
         id: app-token
