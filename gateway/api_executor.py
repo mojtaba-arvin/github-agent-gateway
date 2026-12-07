@@ -234,6 +234,7 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
             raise TaskError("branch SHA changed; refusing stale deletion")
         try:
             client.get(repo + "/branches/" + branch_q + "/protection")
+            raise TaskError("protected branch cannot be deleted")
         except GitHubAPIError as exc:
             if exc.status != 404:
                 raise TaskError("branch protection state is inaccessible; refusing deletion") from exc
@@ -356,10 +357,10 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
     if op.startswith("rest.rulesets.") or op == "rest.branch_protection.get":
         if op.endswith(".list"):
             return _result(op,"ok",client.paginate(repo+"/rulesets?includes_parents=true"))
-        if op.endswith(".get"):
-            return _result(op,"ok",client.get(repo+"/rulesets/"+str(p["ruleset_id"])))
         if op == "rest.branch_protection.get":
             return _result(op,"ok",client.get(repo+"/branches/"+_segment(p["branch"],"branch")+"/protection"))
+        if op.endswith(".get"):
+            return _result(op,"ok",client.get(repo+"/rulesets/"+str(p["ruleset_id"])))
         ruleset=p["ruleset"]
         _require_object(ruleset,"ruleset")
         if op.endswith(".create"):
@@ -375,13 +376,13 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
         if op.endswith(".list"):
             data=client.get(repo+"/actions/secrets")
             return _result(op,"ok",data.get("secrets",[]),total_count=data.get("total_count"))
+        name=_segment(p["name"],"secret name")
+        if op.endswith(".get"):
+            return _result(op,"ok",client.get(repo+"/actions/secrets/"+name),plaintext_returned=False)
         if op.endswith(".delete"):
-            name=_segment(p["name"],"secret name")
             client.request("DELETE",repo+"/actions/secrets/"+name)
             return _result(op,"ok",{"name":p["name"],"deleted":True,"plaintext_returned":False})
-        # Secret plaintext must never be stored in an Issue. This path is intentionally
-        # disabled until a non-persistent encrypted input channel exists.
-        raise TaskError("secret writes are disabled on the Issue Inbox because Issue bodies persist plaintext; use a separately approved secure input channel")
+        raise TaskError("secret value writes are disabled because Issue bodies persist plaintext")
 
     if op.startswith("rest.actions.variables."):
         if op.endswith(".list"):
@@ -389,6 +390,8 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
             return _result(op,"ok",data.get("variables",[]),total_count=data.get("total_count"))
         name=_segment(p["name"],"variable name")
         path=repo+"/actions/variables/"+name
+        if op.endswith(".get"):
+            return _result(op,"ok",client.get(path))
         if op.endswith(".create"):
             result,_=client.request("POST",repo+"/actions/variables",{"name":p["name"],"value":p["value"]})
         elif op.endswith(".update"):
