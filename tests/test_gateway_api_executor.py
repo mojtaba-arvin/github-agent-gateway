@@ -807,6 +807,20 @@ class P1RestCapabilityTests(unittest.TestCase):
                 "pull_number": 7, "commit_id": "c" * 40, "path": "main.py", "line": 2,
                 "side": "RIGHT", "body": "stale"}), "app-token")
 
+    def test_governance_and_milestone_operations_request_minimum_permissions(self):
+        ruleset={"name":"permission-test","target":"branch","enforcement":"disabled",
+            "conditions":{"ref_name":{"include":["refs/heads/gateway-acceptance-*"],"exclude":[]}},
+            "rules":[{"type":"required_signatures"}]}
+        self.assertEqual(request("rest.rulesets.create",{"ruleset":ruleset}).spec.permissions,
+                         {"administration":"write"})
+        self.assertEqual(request("rest.rulesets.update",{"ruleset_id":17,"ruleset":ruleset}).spec.permissions,
+                         {"administration":"write"})
+        self.assertEqual(request("rest.milestones.list",{}).spec.permissions,{"issues":"read"})
+        self.assertEqual(request("rest.milestones.create",{"title":"permission-test"}).spec.permissions,
+                         {"issues":"write"})
+        self.assertEqual(request("rest.milestones.delete",{"milestone_number":3}).spec.permissions,
+                         {"issues":"write"})
+
     @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_governance_ruleset_create_update_delete_read_back(self):
         client=FakeClient()
