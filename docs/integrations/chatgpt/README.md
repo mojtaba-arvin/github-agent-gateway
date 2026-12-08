@@ -1,39 +1,39 @@
-# ChatGPT integration specifications
+# ChatGPT integration notes
 
-This directory contains the ChatGPT-specific integration contract and capability inventories for the GitHub Agent Gateway.
+This directory contains ChatGPT-specific routing guidance. The Gateway protocol and execution core remain provider-neutral.
 
-The Gateway execution core is chatbot-neutral. These documents describe how ChatGPT's GitHub Connector discovers and routes operations to that core. Future integrations for other AI chatbots belong in separate provider-specific directories; they should reuse the same Gateway protocol and execution engine rather than copy provider assumptions into the core.
+## Before using Gateway
 
-## Documents
+1. Read the target repository's `AGENTS.md` and local policy.
+2. Use the connected GitHub integration directly when it supports the operation and the connected identity is authorized.
+3. If the operation is unavailable directly or needs the Gateway App identity, read the [provider-neutral agent guide](../../agent-guide.md).
+4. Identify the user's configured Gateway fork. Never assume that the upstream author's repository is the correct Inbox.
+5. Create one request Issue in that Gateway fork using the exact `gateway-request:v1` envelope and a unique request ID.
+6. Read both preview and result comments. Preview dispatch is not operation success; verify the returned result and target state.
 
-- [GitHub Connector capability inventory](github-connector-capabilities.json) — observed ChatGPT GitHub Connector operations and routing semantics.
-- [Provider-neutral Developer Agent capability requirements](../../agent-capabilities/developer-agent-capabilities.json) — capabilities beyond the observed Connector surface, including execution-environment and orchestration gaps.
+## Connector availability
 
-## Scope and status
+The observed Connector capability inventory is a dated observation, not a guarantee of tool availability in every ChatGPT account or session. Recheck live tools, connected identity, repository selection, and permissions before each task.
 
-The Connector inventory is a dated observation of one ChatGPT session, not a guarantee of tool availability in every account or session. Recheck live tools, connected identity, repository selection, and permissions before each task.
+## Issue authoring
 
-The provider-neutral Developer Agent document describes requirements, not proof of implementation. Gateway implementation scope is maintained separately under `docs/gateway/` and must be synchronized with code, tests, permissions, and end-to-end evidence. A capability is not implemented merely because its API route or schema exists; require tests and the acceptance evidence specified by the contract.
+- Gateway repository: the operator's own `owner/repository` fork.
+- Title: `[Gateway Request] <operation> — <target-owner/target-repository>`.
+- Body: marker `gateway-request:v1`, newline, then raw JSON (not a fenced block).
+- The Issue author must be in that Gateway fork's `.github/control-plane-policy.json` `trusted_actor_ids`.
+- Use only registered operations and exact parameters from `gateway/api_contract.py`.
+- Never include secrets, tokens, passwords, private keys, credentials, or secret workflow inputs.
 
-## Provider-neutral boundary
+The Gateway derives the actor from GitHub's authenticated Issue event. The request envelope has no actor field. No file or prompt grants access by itself; the agent needs an authenticated GitHub Connector or the documented CLI adapter.
 
-- ChatGPT-specific discovery, prompt instructions, and Connector routing stay here.
-- Shared request protocol, GitHub App authentication, permission registry, execution, audit, idempotency, and result lifecycle stay in the Gateway core.
-- A future chatbot integration must not introduce a second copy of the GitHub API executor or require target repositories to store Gateway credentials.
+## Workflow dispatch correlation
 
-## ChatGPT Free request routing
+For `workflow.dispatch`, the target workflow must declare the requested correlation input under `workflow_dispatch` and include it in `run-name`. Verify the exact correlated target run and its terminal conclusion before reporting success.
 
-1. Read the target repository's AGENTS.md and determine whether the live GitHub Connector can perform the requested operation directly. Prefer the Connector when it supports the operation and the connected identity is authorized.
-2. If the operation is missing from the Connector or needs the central Gateway GitHub App identity, read the Gateway root AGENTS.md and [Gateway API execution contract](../../gateway-api-execution.md).
-3. Create one Issue in mojtaba-arvin/github-agent-gateway with title `[Gateway Request] <operation> — <owner/repository>` and a body beginning with `gateway-request:v1`, followed by the exact JSON request envelope. Use only operation names and parameters registered in `gateway/api_contract.py`.
-4. Do not include secrets, tokens, passwords, private keys, credentials, or secret workflow inputs in the Issue. Issue bodies are persistent GitHub content. Actions Secrets and Variables management is intentionally outside Gateway Inbox scope.
-5. Read the Gateway Issue comments. `gateway-preview:v1` with `submitted_to_gateway_apply` means the apply workflow was dispatched, not that the operation executed. The apply workflow uses the Gateway repository's own App credentials; no target repository secret or Environment approval is required.
-6. Read the `gateway-result:v1` comment. Verify the operation status and any returned Run ID/URL. For workflow dispatch, verify the target run's actual conclusion before reporting success.
+## Source documents
 
-The authenticated GitHub Issue author is checked against the Gateway allowlist. Do not spoof an actor field; the request schema has no actor field. The Gateway derives actor identity from the GitHub event.
-
-### Workflow dispatch example
-
-A workflow dispatch request must include a request-ID input name. The target workflow must declare that input under `workflow_dispatch` and include it in `run-name`, for example `run-name: maintenance / ${{ inputs.gateway_request_id }}`. This is required to correlate the exact run; Gateway refuses dispatch when the correlation contract is absent.
-
-The earlier live smoke test verified Connector-to-Issue submission, actor/schema validation, workflow dispatch, and preview-comment publication. Its apply job was blocked by the previous mandatory Environment reviewer rule; this revision removes that blanket gate. Re-run the smoke test after merging.
+- [Provider-neutral agent guide](../../agent-guide.md)
+- [User guide](../../user-guide.md)
+- [Gateway Protocol v1](../../protocol/gateway-protocol-v1.md)
+- [Connector capability inventory](github-connector-capabilities.json)
+- [Developer Agent capability requirements](../../agent-capabilities/developer-agent-capabilities.json)
