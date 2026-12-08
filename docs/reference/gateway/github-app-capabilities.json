@@ -1093,16 +1093,15 @@
       "required_behavior": "Update repository description, topics, and the boolean is_template flag through typed fields with read-after-write verification; omitted fields remain unchanged.",
       "safety_constraints": "Explicit field allowlist for description, topics, and boolean is_template only; do not alter visibility, ownership, transfer, archive, or deletion through this operation.",
       "acceptance_criteria": "Update description and/or topics and/or is_template; verify every requested field; reject invalid booleans and fields outside the allowlist.",
-      "implementation_notes": "Description, Topics, and is_template are updated through an allowlisted payload. Description and Topics have live E2E evidence; is_template is implemented with contract/executor coverage and awaits live E2E acceptance.",
+      "implementation_notes": "Description, Topics, and is_template are updated through an allowlisted payload. All three update operations have live E2E evidence; is_template was enabled on the public Bootstrap target and independently read back as true.",
       "live_e2e_evidence": {
         "verified_operations": [
           "rest.repository.metadata.get",
           "rest.repository.metadata.update.description",
-          "rest.repository.metadata.update.topics"
-        ],
-        "pending_operations": [
+          "rest.repository.metadata.update.topics",
           "rest.repository.metadata.update.is_template"
         ],
+        "pending_operations": [],
         "evidence": [
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
@@ -1166,6 +1165,18 @@
               "typescript"
             ],
             "read_after_write": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-repository-bootstrap",
+            "source_issue": 574,
+            "apply_workflow_run": 48116556959,
+            "operation": "rest.repository.metadata.update.is_template",
+            "request_id": "gateway-20261208-bootstrap-template-enable-01",
+            "result": "success_readback_true",
+            "verification_issue": 575,
+            "verification_workflow_run": 48116720907,
+            "verification_request_id": "gateway-20261208-bootstrap-template-verify-02",
+            "independent_readback": "is_template=true"
           }
         ],
         "negative_evidence": [
