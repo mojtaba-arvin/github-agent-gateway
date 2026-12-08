@@ -57,10 +57,10 @@ For exact required and optional parameter names, inspect the corresponding `Oper
 
 ## Permissions and installation
 
-Permission requirements are endpoint-specific and are defined in the executable registry and [permission reference](gateway/github-app-permissions.md). The token requested for a call is restricted to the exact target repository and minimum permissions for that operation. GitHub's approved App installation grant is the upper bound.
+Permission requirements are endpoint-specific and are defined in the executable registry and [permission reference](../reference/gateway/github-app-permissions.md). The token requested for a call is restricted to the exact target repository and minimum permissions for that operation. GitHub's approved App installation grant is the upper bound.
 
 Do not grant all optional permissions by default. Enable only the capability groups your users need. Re-approve App installation permissions after changing the App registration.
 
 ## Evidence scope
 
-The live evidence currently recorded in the machine-readable catalog was collected against the upstream maintainer's own App and an independent Consumer repository. It proves those specific code paths in that environment; it does not prove that a new fork's App, actor allowlist, Actions settings, or target installations are configured correctly. Every fork must complete the [first safe request](fork-setup.md#6-run-a-first-safe-request).
+The live evidence currently recorded in the machine-readable catalog was collected against the upstream maintainer's own App and an independent Consumer repository. It proves those specific code paths in that environment; it does not prove that a new fork's App, actor allowlist, Actions settings, or target installations are configured correctly. Every fork must complete the [first safe request](../operator/fork-setup.md#6-run-a-first-safe-request).
