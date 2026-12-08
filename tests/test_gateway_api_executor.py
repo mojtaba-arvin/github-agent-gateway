@@ -54,8 +54,8 @@ class FakeClient:
             return {"object": {"sha": "b" * 40, "type": "tag"}}
         if path.endswith("/git/tags/" + "b" * 40):
             return {"object": {"sha": SHA, "type": "commit"}}
-        if path.endswith("/branches/old-branch/protection"):
-            raise GitHubAPIError(404, "not protected")
+        if path.endswith("/branches/old-branch"):
+            return {"name": "old-branch", "protected": False}
         if path.endswith("/labels/bugfix"):
             return {"name": "bugfix", "color": "ff0000"}
         if path.endswith("/labels/bug"):
@@ -204,8 +204,8 @@ class P1RestCapabilityTests(unittest.TestCase):
         request_to_delete=request("rest.refs.delete", {"ref": "heads/old-branch"})
         class Protected(FakeClient):
             def get(self,path):
-                if path.endswith("/branches/old-branch/protection"):
-                    return {"required_status_checks": {}}
+                if path.endswith("/branches/old-branch"):
+                    return {"name": "old-branch", "protected": True}
                 return super().get(path)
         with patch("gateway.api_executor.GitHubClient", return_value=Protected()):
             with self.assertRaises(TaskError):
