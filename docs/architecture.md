@@ -1,15 +1,19 @@
 # Architecture and trust boundaries
 
-## Purpose
+## Product role
 
-GitHub Agent Gateway is a self-hostable GitHub-native execution boundary for developer agents. A Gateway operator runs a fork of this repository, owns a GitHub App, authorizes request actors, and installs that App on selected target repositories.
+AI agents can interact with GitHub through direct integrations, but those integrations do not always expose every operation a developer needs. GitHub Agent Gateway fills that gap with a self-hostable, GitHub-native execution boundary for a defined set of additional GitHub operations.
 
-The Gateway centralizes authentication and API execution. It does not centralize each target's product policy, and it does not execute arbitrary code in target repositories.
+Use the direct GitHub integration when it supports the operation and its connected identity is sufficient. Use Gateway when the operation is not exposed directly or when the operator needs the Gateway GitHub App identity, scoped permissions, and request/result audit path.
+
+Gateway is intended for independent developers, open-source maintainers, and builders of AI developer tools. It does not assume an enterprise team, private repositories, or a multi-tenant hosted service.
+
+A Gateway operator runs a fork of this repository, owns a GitHub App, authorizes request actors, and installs that App on selected target repositories. The Gateway centralizes authentication and API execution. It does not centralize each target's product policy, and it does not execute arbitrary code in target repositories.
 
 ## Components
 
-- **Client / agent:** decides whether to use its direct GitHub integration or submit a Gateway request.
-- **Gateway Issue Inbox:** receives a versioned request Issue in the Gateway fork.
+- **Client / agent:** chooses the direct GitHub integration when sufficient, or submits a Gateway request when additional capabilities or the Gateway App identity are needed.
+- **Gateway Issue Inbox:** receives a versioned request Issue in the operator's Gateway fork. This is the current transport; Gateway is not automatically a native ChatGPT tool or MCP server.
 - **Preview workflow:** validates the Issue event, actor, request envelope, target, and registered operation before dispatching Apply.
 - **Apply workflow:** re-fetches and revalidates the exact Issue, rejects duplicate/replayed requests, mints a short-lived installation token, executes the operation, and publishes a sanitized result.
 - **GitHub App:** the operator's own App identity. It must be installed on each intended target repository with the necessary approved permissions.

@@ -2,14 +2,21 @@
 
 This directory contains ChatGPT-specific routing guidance. The Gateway protocol and execution core remain provider-neutral.
 
-## Before using Gateway
+## What Gateway adds
 
-1. Read the target repository's `AGENTS.md` and local policy.
-2. Use the connected GitHub integration directly when it supports the operation and the connected identity is authorized.
-3. If the operation is unavailable directly or needs the Gateway App identity, read the [provider-neutral agent guide](../../agent-guide.md).
-4. Identify the user's configured Gateway fork. Never assume that the upstream author's repository is the correct Inbox.
-5. Create one request Issue in that Gateway fork using the exact `gateway-request:v1` envelope and a unique request ID.
-6. Read both preview and result comments. Preview dispatch is not operation success; verify the returned result and target state.
+Use the connected GitHub integration directly when it supports the requested operation and the connected identity is authorized. Gateway is useful when that integration does not expose the required operation, or when the task needs the operator's separate GitHub App identity, permission boundary, and audit/result path.
+
+Do not describe Gateway as a native ChatGPT tool or MCP server. Its current transport is a GitHub Issue Inbox backed by workflows in the operator's Gateway fork.
+
+## Using Gateway from ChatGPT
+
+1. Confirm that the current ChatGPT session has an authenticated GitHub connection that can create and read Issues in the user's own Gateway fork. Do not assume a connection, repository selection, or write permission is available.
+2. Use the direct GitHub integration if it supports the requested operation.
+3. If the operation is missing from the direct integration or needs the Gateway App identity, identify the user's configured Gateway fork. Never assume that the upstream author's repository is the correct Inbox.
+4. Create one request Issue in that Gateway fork using the exact `gateway-request:v1` envelope and a unique request ID.
+5. Read both preview and result comments. Preview dispatch is not operation success; verify the returned result and target state.
+
+If the connected GitHub integration cannot create Issues, the agent cannot submit a Gateway request through that connection. Use another authenticated client path, such as the documented CLI adapter, rather than implying the Gateway can be invoked directly from the chat.
 
 ## Connector availability
 
@@ -24,7 +31,7 @@ The observed Connector capability inventory is a dated observation, not a guaran
 - Use only registered operations and exact parameters from `gateway/api_contract.py`.
 - Never include secrets, tokens, passwords, private keys, credentials, or secret workflow inputs.
 
-The Gateway derives the actor from GitHub's authenticated Issue event. The request envelope has no actor field. No file or prompt grants access by itself; the agent needs an authenticated GitHub Connector or the documented CLI adapter.
+The Gateway derives the actor from GitHub's authenticated Issue event. The request envelope has no actor field. No file or prompt grants access by itself; the agent needs an authenticated GitHub integration with the necessary Issue access or the documented CLI adapter.
 
 ## Workflow dispatch correlation
 
