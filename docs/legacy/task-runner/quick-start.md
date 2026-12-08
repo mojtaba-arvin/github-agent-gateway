@@ -1,6 +1,6 @@
 # Quick start
 
-> **Audience:** Repository owner enabling the separate repository-local task runner. **Status:** This is not the current GitHub App-backed API Gateway setup. For the current product, start at [Fork and operator setup](../../operator/fork-setup.md). See the [documentation map](README.md) for the distinction.
+> **Audience:** Repository owner enabling the separate repository-local task runner. **Status:** This is not the current GitHub App-backed API Gateway setup. For the current product, start at [Fork and operator setup](../../operator/fork-setup.md). See the [documentation map](../../README.md) for the distinction.
 
 This guide is for a repository owner who wants to enable repository-local test/build/inspect execution through GitHub Actions.
 
@@ -40,7 +40,7 @@ On the target repository's feature branch, create:
 - `.github/agent-policy.json`
 - `.github/workflows/agent-task.yml`
 
-Copy the public [policy example](../.github/agent-policy.example.json) and [workflow template](../templates/target-agent-task.yml). From a local checkout of the target repository, you can fetch both files at the pinned revision without cloning this gateway repository:
+Copy the public [policy example](../../../.github/agent-policy.example.json) and [workflow template](../../../templates/target-agent-task.yml). From a local checkout of the target repository, you can fetch both files at the pinned revision without cloning this gateway repository:
 
 
 ```bash
