@@ -683,6 +683,29 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
         result,_=client.request("PATCH",path,payload)
         return _result(op,"ok",client.get(path))
 
+    if op == "graphql.request":
+        response, _ = client.request("POST", "/graphql", {"query": p["query"], "variables": p["variables"]})
+        if not isinstance(response, dict):
+            raise TaskError("GraphQL response has an unexpected shape")
+        errors = response.get("errors") if isinstance(response.get("errors"), list) else []
+        safe_errors = []
+        for error in errors[:20]:
+            if not isinstance(error, dict):
+                continue
+            message = error.get("message")
+            if isinstance(message, str):
+                safe = {"message": " ".join(message.split())[:400]}
+                path = error.get("path")
+                if isinstance(path, list) and len(path) <= 12 and all(isinstance(x, (str, int)) for x in path):
+                    safe["path"] = path
+                code = (error.get("extensions") or {}).get("code") if isinstance(error.get("extensions"), dict) else None
+                if isinstance(code, str):
+                    safe["code"] = code[:80]
+                safe_errors.append(safe)
+        data = response.get("data")
+        status = "partial" if safe_errors and data is not None else "error" if safe_errors else "ok"
+        return _result(op, status, {"data": data, "errors": safe_errors})
+
     if op.startswith("graphql.projects."):
         org=p["organization"]
         org_info=client.get("/orgs/"+_segment(org,"organization"))
