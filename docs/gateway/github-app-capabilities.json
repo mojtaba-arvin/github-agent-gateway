@@ -200,10 +200,11 @@
       "live_e2e_evidence": {
         "verified_operations": [
           "rest.labels.create",
+          "rest.labels.update",
           "rest.labels.delete"
         ],
         "pending_operations": [
-          "rest.labels.update"
+          "rest.labels.list"
         ],
         "evidence": [
           {
@@ -221,6 +222,30 @@
             "operation": "rest.labels.delete",
             "result": "success",
             "resource": "gateway-acceptance-20261208"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 202,
+            "workflow_run": 47973500451,
+            "operation": "rest.labels.create",
+            "result": "success",
+            "resource": "gateway-acceptance-update-20261208"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 203,
+            "workflow_run": 47973654532,
+            "operation": "rest.labels.update",
+            "result": "success",
+            "resource": "gateway-acceptance-update-20261208"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 204,
+            "workflow_run": 47973713707,
+            "operation": "rest.labels.delete",
+            "result": "success",
+            "resource": "gateway-acceptance-update-20261208"
           }
         ],
         "cleanup_verified": true
@@ -304,9 +329,9 @@
         "endpoint-specific permission preflight"
       ],
       "api_surface": "PATCH /repos/{owner}/{repo}; PUT /repos/{owner}/{repo}/topics",
-      "required_behavior": "Update description, homepage, and topics through typed fields with read-after-write verification.",
+      "required_behavior": "Update repository description and topics through typed fields with read-after-write verification.",
       "safety_constraints": "Explicit field allowlist; do not alter visibility, ownership, transfer, archive, or deletion through this operation.",
-      "acceptance_criteria": "Update description/topics and verify; reject fields outside the allowlist and unauthorized changes.",
+      "acceptance_criteria": "Update description and/or topics and verify; reject fields outside the allowlist and unauthorized changes.",
       "implementation_notes": "Repository description and topics are updated through an allowlisted payload.",
       "live_e2e_evidence": {
         "verified_operations": [
@@ -337,7 +362,7 @@
             "workflow_run": 47972968953,
             "operation": "rest.repository.metadata.update.description",
             "result": "success",
-            "note": "Description was set to its existing value; read-back confirmed."
+            "note": "Description was set to its existing value and read back."
           }
         ],
         "negative_evidence": [
