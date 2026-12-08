@@ -974,16 +974,16 @@
       "id": "GH-010",
       "name": "Deployment lifecycle and status visibility",
       "priority": "P1",
-      "status": "code_implemented_pending_ci_and_e2e",
+      "status": "code_implemented_pending_live_acceptance",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
         "deployments:read for discovery; deployments:write for status creation and deletion"
       ],
-      "api_surface": "GET /repos/{owner}/{repo}/deployments; GET/POST /repos/{owner}/{repo}/deployments/{deployment_id}/statuses; DELETE /repos/{owner}/{repo}/deployments/{deployment_id}",
-      "required_behavior": "List deployments and statuses; create explicit status transitions; delete a single deployment only when expected environment/SHA match and latest status is inactive; batch-retire only explicitly enumerated terminal deployments with per-item preconditions.",
-      "safety_constraints": "Never delete queued or in_progress deployments. Batch cleanup requires unique exact deployment IDs, expected environment, and expected SHA for every item; only success/failure/error/inactive statuses are eligible. Verify inactive status before DELETE and verify 404 after deletion. This does not delete a GitHub Environment or change its protection rules.",
-      "acceptance_criteria": "Read deployment history; create and read back inactive statuses; reject malformed/duplicate batch items, active deployment deletion, and SHA/environment mismatch; skip unknown/no-status records; delete terminal matching deployments and verify absence.",
+      "api_surface": "GET/POST /repos/{owner}/{repo}/deployments; GET/POST /repos/{owner}/{repo}/deployments/{deployment_id}/statuses; DELETE /repos/{owner}/{repo}/deployments/{deployment_id}",
+      "required_behavior": "List deployments and statuses; create deployments with explicit auto_merge and required_contexts; create explicit status transitions; delete a single deployment only when expected environment/SHA match and latest status is inactive; batch-retire only explicitly enumerated terminal deployments with per-item preconditions.",
+      "safety_constraints": "Deployment creation requires explicit auto_merge and required_contexts values; never inherit GitHub's auto-merge default. Never delete queued or in_progress deployments. Batch cleanup requires unique exact deployment IDs, expected environment, and expected SHA for every item; only success/failure/error/inactive statuses are eligible. Verify inactive status before DELETE and verify 404 after deletion. This does not delete a GitHub Environment or change its protection rules.",
+      "acceptance_criteria": "Create and read back a deployment with exact ref/environment/SHA; read deployment history; create and read back inactive statuses; reject malformed/duplicate batch items, active deployment deletion, and SHA/environment mismatch; skip unknown/no-status records; delete terminal matching deployments and verify absence.",
       "implementation_notes": "Deployment lifecycle operations are reusable through the Issue Inbox for independent Consumer repositories. `rest.deployments.cleanup` is a bounded 1-50 item batch operation that skips active, unknown, and unverified records. The protected github-admin Environment remains a separate owner-approval control and is not removed by deployment-record cleanup.",
       "live_e2e_evidence": {
         "verified_operations": [
@@ -992,8 +992,10 @@
         ],
         "blocked_operations": [],
         "pending_acceptance": [
+          "rest.deployments.create",
           "rest.deployment_statuses.create",
-          "rest.deployments.delete"
+          "rest.deployments.delete",
+          "rest.deployments.cleanup"
         ],
         "evidence": [
           {

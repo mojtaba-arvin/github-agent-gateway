@@ -82,7 +82,7 @@ Do not reuse a request ID. If execution becomes ambiguous after a remote write, 
 
 ## Manage deployment records (GH-010)
 
-The Gateway can list deployments and statuses, create status transitions, and delete retired deployment records. These operations are repository-scoped and require the App installation to grant Deployments: read or write as appropriate. To delete a record, first create an `inactive` status, then submit `rest.deployments.delete` with the exact deployment ID, expected source SHA, and expected environment. The Gateway re-reads the deployment and latest status, rejects a mismatch or active record, performs deletion, and verifies absence. This removes a Deployment record only; it does not delete a GitHub Environment or alter its protection rules. Never use this capability to make a failed deployment look successful.
+The Gateway can create, list, retire, and delete deployment records and statuses. Deployment creation requires explicit `auto_merge` and `required_contexts` values so GitHub defaults cannot silently merge a branch. These operations are repository-scoped and require the App installation to grant Deployments: read or write as appropriate. To delete a record, first create an `inactive` status, then submit `rest.deployments.delete` with the exact deployment ID, expected source SHA, and expected environment. The Gateway re-reads the deployment and latest status, rejects a mismatch or active record, performs deletion, and verifies absence. This removes a Deployment record only; it does not delete a GitHub Environment or alter its protection rules. Never use this capability to make a failed deployment look successful.
 
 Example status request:
 

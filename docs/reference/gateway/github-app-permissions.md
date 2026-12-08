@@ -45,7 +45,7 @@ The API host, version, Accept header, authentication header, and request method 
 | GH-004 Generic GraphQL | Explicit repository-scoped read subset | Queries only; no generic mutations. |
 | GH-005 Branch deletion | Contents: write; Administration: read; Pull requests: read | Requires caller-supplied expected SHA; GitHub delete-ref is not atomic compare-and-delete. |
 | GH-008 Release lifecycle | Contents: write; Actions: read for artifact-backed upload | Artifact upload verifies source run, repository, artifact path, digest and read-back. |
-| GH-010 Deployment lifecycle and visibility | Deployments: read; Deployments: write for status creation/deletion | Deletion requires exact expected environment and SHA plus a verified latest `inactive` status; deletion is read back. Does not manage Environment protection rules. |
+| GH-010 Deployment lifecycle and visibility | Deployments: read; Deployments: write for creation, status transitions, deletion, and batch retirement | Creation requires explicit `auto_merge` and `required_contexts`; deletion requires exact expected environment/SHA and a verified latest `inactive` status. Batch retirement skips active/unknown records. Does not manage Environment protection rules. |
 | GH-012 Repository metadata read | Metadata: read | Repository metadata GET only. |
 | GH-012 Description and Topics update | Administration: write | Repository-scoped; Topics PUT replaces the full list and is read back. |
 | GH-016 PR inline review comment | Pull requests: write | Requires current PR head SHA, changed-file path, valid diff line and side; stale anchors fail closed. |

@@ -100,6 +100,8 @@ class FakeClient:
             if any(m=="DELETE" and p.endswith("/deployments/2") for m,p,_,_ in self.calls):
                 raise GitHubAPIError(404,"not found")
             return {"id":2,"sha":SHA,"environment":"production"}
+        if path.endswith("/deployments/88"):
+            return {"id":88,"sha":SHA,"environment":"gateway-smoke","ref":"main","task":"deploy"}
         if path.endswith("/deployments/3"):
             return {"id":3,"sha":SHA,"environment":"production"}
         raise AssertionError("unexpected GET " + path)
@@ -151,6 +153,8 @@ class FakeClient:
         if path.endswith("/actions/runs/123/cancel"):
             self.cancelled_run = True
             return None, {}
+        if path.endswith("/deployments") and method == "POST":
+            return {"id":88,"sha":SHA,"environment":"gateway-smoke","ref":"main","task":"deploy"}, {}
         if path.endswith("/deployments/2/statuses") and method == "POST":
             return {"id":22,"state":payload["state"]}, {}
         if path.endswith("/deployments/2") and method == "DELETE":
@@ -604,6 +608,19 @@ class P1RestCapabilityTests(unittest.TestCase):
         result = execute(request("rest.check_runs.list", {"sha": SHA}), "app-token")
         self.assertEqual(result["data"]["sha"], SHA)
         self.assertEqual(result["data"]["check_runs"][0]["annotations"][0]["path"], "main.py")
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_deployment_create_requires_explicit_safe_defaults_and_verifies_readback(self):
+        client=FakeClient()
+        with patch("gateway.api_executor.GitHubClient",return_value=client):
+            result=execute(request("rest.deployments.create",{"ref":"main","environment":"gateway-smoke","auto_merge":False,"required_contexts":[],"transient_environment":True}),"app-token")
+        self.assertEqual(result["data"]["deployment_id"],88)
+        self.assertEqual(result["data"]["sha"],SHA)
+        self.assertTrue(result["data"]["verified"])
+        method,path,payload,_=client.calls[0]
+        self.assertEqual((method,path),("POST","/repos/example-org/example-repo/deployments"))
+        self.assertIs(payload["auto_merge"],False)
+        self.assertEqual(payload["required_contexts"],[])
 
     @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_deployments_and_statuses_are_visible(self):

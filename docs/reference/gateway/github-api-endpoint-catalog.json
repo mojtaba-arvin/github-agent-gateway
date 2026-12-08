@@ -8,7 +8,7 @@
     "checked_at": "2026-12-08",
     "validation": "Live comparison on 2026-12-08 against the official OpenAPI description version 1.1.4 found every listed REST method/path. scripts/check_capability_openapi.py repeats this check against the latest published description.",
     "verified_openapi_version": "1.1.4",
-    "verified_endpoint_count": 43,
+    "verified_endpoint_count": 44,
     "verified_missing_endpoint_count": 0
   },
   "endpoints": [
@@ -231,6 +231,17 @@
       "status": "live_verified",
       "official_docs": "https://docs.github.com/en/rest/deployments/deployments#list-deployments",
       "notes": ""
+    },
+    {
+      "capability_id": "GH-010",
+      "api_kind": "rest",
+      "method": "POST",
+      "path": "/repos/{owner}/{repo}/deployments",
+      "permission": "deployments:write",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/deployments/deployments#create-a-deployment",
+      "notes": "Typed operation requires explicit auto_merge and required_contexts, then verifies ref/environment/SHA read-back."
     },
     {
       "capability_id": "GH-003",

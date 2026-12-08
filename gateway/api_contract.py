@@ -70,6 +70,7 @@ OPERATIONS: dict[str, Operation] = {
     "rest.releases.asset_upload_from_artifact": Operation("GH-008", {"actions":"read","contents":"write"}, frozenset({"release_id","name","content_type","artifact_run_id","artifact_name","artifact_path","sha256"}), high_risk=True),
     "rest.check_runs.list": Operation("GH-009", {"checks":"read"}, frozenset({"sha"})),
     "rest.deployments.list": Operation("GH-010", {"deployments":"read"}, frozenset(), frozenset({"ref","environment","task"})),
+    "rest.deployments.create": Operation("GH-010", {"deployments":"write"}, frozenset({"ref","environment","auto_merge","required_contexts"}), frozenset({"task","payload","description","transient_environment","production_environment"}), high_risk=True),
     "rest.deployment_statuses.list": Operation("GH-010", {"deployments":"read"}, frozenset({"deployment_id"})),
     "rest.deployment_statuses.create": Operation("GH-010", {"deployments":"write"}, frozenset({"deployment_id","state"}), frozenset({"description","environment_url","log_url","auto_inactive"}), high_risk=True),
     "rest.deployments.delete": Operation("GH-010", {"deployments":"write"}, frozenset({"deployment_id","expected_sha","expected_environment"}), high_risk=True),
@@ -356,7 +357,7 @@ CAPABILITY_TRANSPORTS = {
     "GH-007": ("rest.tags.list", "rest.tags.create", "rest.tags.delete"),
     "GH-008": tuple(name for name in OPERATIONS if name.startswith("rest.releases.")),
     "GH-009": ("rest.check_runs.list",),
-    "GH-010": ("rest.deployments.list", "rest.deployment_statuses.list", "rest.deployment_statuses.create", "rest.deployments.delete", "rest.deployments.cleanup"),
+    "GH-010": ("rest.deployments.list", "rest.deployments.create", "rest.deployment_statuses.list", "rest.deployment_statuses.create", "rest.deployments.delete", "rest.deployments.cleanup"),
     "GH-012": ("rest.repository.metadata.get", "rest.repository.metadata.update"),
     "GH-013": ("rest.rulesets.list", "rest.rulesets.get", "rest.branch_protection.get"),
     "GH-014": ("rest.rulesets.create", "rest.rulesets.update", "rest.rulesets.delete"),
@@ -440,6 +441,25 @@ def parse_request(body: str) -> GatewayRequest:
         missing = sorted(spec.required - keys)
         extra = sorted(keys - allowed)
         raise TaskError(f"invalid parameters; missing={missing}, unknown={extra}")
+    if operation == "rest.deployments.create":
+        if not isinstance(params.get("ref"),str) or not params["ref"] or len(params["ref"])>255 or params["ref"].startswith("-"):
+            raise TaskError("deployment ref must be a non-empty Git ref of at most 255 characters")
+        if not isinstance(params.get("environment"),str) or not params["environment"] or len(params["environment"])>255:
+            raise TaskError("deployment environment must be a non-empty string of at most 255 characters")
+        if type(params.get("auto_merge")) is not bool:
+            raise TaskError("auto_merge must be explicitly true or false")
+        contexts=params.get("required_contexts")
+        if not isinstance(contexts,list) or len(contexts)>100 or any(not isinstance(x,str) or not x or len(x)>255 for x in contexts) or len(set(contexts))!=len(contexts):
+            raise TaskError("required_contexts must be a list of up to 100 unique non-empty context names")
+        if "description" in params and (not isinstance(params["description"],str) or len(params["description"])>255):
+            raise TaskError("deployment description must be at most 255 characters")
+        if "task" in params and (not isinstance(params["task"],str) or not params["task"] or len(params["task"])>255):
+            raise TaskError("deployment task must be a non-empty string of at most 255 characters")
+        if "payload" in params and not isinstance(params["payload"],dict):
+            raise TaskError("deployment payload must be a JSON object")
+        for key in ("transient_environment","production_environment"):
+            if key in params and type(params[key]) is not bool:
+                raise TaskError(f"{key} must be boolean")
     if operation == "rest.deployments.cleanup":
         items = params.get("deployments")
         if not isinstance(items,list) or not 1 <= len(items) <= 50:
