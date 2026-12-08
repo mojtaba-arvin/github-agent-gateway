@@ -974,7 +974,7 @@
       "id": "GH-010",
       "name": "Deployment lifecycle and status visibility",
       "priority": "P1",
-      "status": "code_implemented_pending_ci_and_e2e",
+      "status": "code_implemented_pending_live_acceptance",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -992,8 +992,10 @@
         ],
         "blocked_operations": [],
         "pending_acceptance": [
+          "rest.deployments.create",
           "rest.deployment_statuses.create",
-          "rest.deployments.delete"
+          "rest.deployments.delete",
+          "rest.deployments.cleanup"
         ],
         "evidence": [
           {
