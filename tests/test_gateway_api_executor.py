@@ -62,6 +62,8 @@ class FakeClient:
             if self.deleted_label:
                 raise GitHubAPIError(404, "not found")
             return {"name": "bug", "color": "ff0000"}
+        if path.endswith("/issues/7"):
+            return {"number": 7, "title": "generic-rest-test"}
         if path.endswith("/pulls/7"):
             return {"head": {"sha": SHA}}
         if path.endswith("/releases/7"):
