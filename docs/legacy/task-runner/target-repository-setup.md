@@ -1,6 +1,6 @@
 # Enable the gateway in a target repository
 
-> **Audience:** Maintainer installing the separate repository-local task workflow. **Status:** This configures a target-local task runner, not the central GitHub App-backed API Gateway. For the current product, use [Fork and operator setup](fork-setup.md). See the [documentation map](README.md).
+> **Audience:** Maintainer installing the separate repository-local task workflow. **Status:** This configures a target-local task runner, not the central GitHub App-backed API Gateway. For the current product, use [Fork and operator setup](../../operator/fork-setup.md). See the [documentation map](README.md).
 
 This guide installs the optional task workflow in one repository. It does not configure a central service. All policy, workflow runs, task scripts, Issues/comments, and logs stay in the target repository.
 
