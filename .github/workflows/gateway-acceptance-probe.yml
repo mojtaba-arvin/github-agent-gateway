@@ -16,6 +16,10 @@ on:
           - complete
           - hold
 
+concurrency:
+  group: gateway-acceptance-probe-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
