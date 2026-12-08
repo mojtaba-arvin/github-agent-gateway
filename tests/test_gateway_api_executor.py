@@ -57,6 +57,10 @@ class FakeClient:
         self.environment_reads = 0
         self.milestone_deleted = False
         self.milestone = {"number":3,"open_issues":0,"closed_issues":0,"title":"test","description":"","state":"open","due_on":None}
+        self.ruleset_deleted = False
+        self.ruleset = {"id":17,"name":"Gateway acceptance","target":"branch","enforcement":"disabled",
+            "conditions":{"ref_name":{"include":["refs/heads/gateway-acceptance-*"],"exclude":[]}},
+            "rules":[{"type":"required_signatures"}]}
 
     def get(self, path):
         self.get_calls.append(path)
@@ -130,6 +134,10 @@ class FakeClient:
             if self.milestone_deleted:
                 raise GitHubAPIError(404,"not found")
             return dict(self.milestone)
+        if path.endswith("/rulesets/17"):
+            if self.ruleset_deleted:
+                raise GitHubAPIError(404,"not found")
+            return dict(self.ruleset)
         if path.endswith("/deployments/2"):
             if any(m=="DELETE" and p.endswith("/deployments/2") for m,p,_,_ in self.calls):
                 raise GitHubAPIError(404,"not found")
@@ -202,6 +210,15 @@ class FakeClient:
             return None, {}
         if path.endswith("/git/refs/heads/old-branch") and method == "DELETE":
             self.deleted_ref = True
+            return None, {}
+        if path.endswith("/rulesets") and method == "POST":
+            self.ruleset.update(payload or {})
+            return dict(self.ruleset), {}
+        if path.endswith("/rulesets/17") and method == "PUT":
+            self.ruleset.update(payload or {})
+            return dict(self.ruleset), {}
+        if path.endswith("/rulesets/17") and method == "DELETE":
+            self.ruleset_deleted = True
             return None, {}
         if path.endswith("/milestones") and method == "POST":
             self.milestone.update(payload or {})
@@ -775,6 +792,24 @@ class P1RestCapabilityTests(unittest.TestCase):
             execute(request("rest.pull_request.review_comment.create", {
                 "pull_number": 7, "commit_id": "c" * 40, "path": "main.py", "line": 2,
                 "side": "RIGHT", "body": "stale"}), "app-token")
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_governance_ruleset_create_update_delete_read_back(self):
+        client=FakeClient()
+        ruleset={"name":"Gateway acceptance updated","target":"branch","enforcement":"disabled",
+            "conditions":{"ref_name":{"include":["refs/heads/gateway-acceptance-gh014-*"],"exclude":[]}},
+            "rules":[{"type":"required_signatures"}]}
+        with patch("gateway.api_executor.GitHubClient",return_value=client):
+            created=execute(request("rest.rulesets.create",{"ruleset":ruleset}),"app-token")
+            updated=execute(request("rest.rulesets.update",{"ruleset_id":17,"ruleset":ruleset}),"app-token")
+            deleted=execute(request("rest.rulesets.delete",{"ruleset_id":17}),"app-token")
+        self.assertEqual(created["data"]["id"],17)
+        self.assertEqual(updated["data"]["name"],"Gateway acceptance updated")
+        self.assertTrue(deleted["data"]["deleted"])
+        self.assertTrue(any(m=="POST" and p.endswith("/rulesets") for m,p,_,_ in client.calls))
+        self.assertTrue(any(m=="PUT" and p.endswith("/rulesets/17") for m,p,_,_ in client.calls))
+        self.assertTrue(any(m=="DELETE" and p.endswith("/rulesets/17") for m,p,_,_ in client.calls))
+        self.assertTrue(client.ruleset_deleted)
 
     @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_milestone_create_and_update_read_back_requested_fields(self):
