@@ -1,7 +1,15 @@
 name: Capability catalog drift
 
+run-name: Capability catalog drift / ${{ inputs.gateway_request_id || github.run_id }}
+
 on:
   workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Correlation ID injected by the Gateway dispatcher
+        required: false
+        default: manual
+        type: string
   schedule:
     - cron: "31 6 * * 1"
 
