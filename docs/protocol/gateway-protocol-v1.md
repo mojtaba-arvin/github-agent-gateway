@@ -45,4 +45,20 @@ The Issue Inbox renders the result as a `gateway-result:v1` comment. That commen
 
 The v1 payload is independent of ChatGPT. ChatGPT-specific instructions live under `docs/integrations/chatgpt/`; they are not part of this protocol.
 
-The Issue Inbox adapter is implemented today. Additional adapters (CLI, another chatbot, or an authenticated service endpoint) must derive actor identity from their own authenticated context, call the same protocol parser, preserve request IDs, enforce the same actor/consumer policy, and publish the same result envelope. This PR provides the reusable protocol core and conformance tests; it does not claim that a public HTTP server or additional ingress adapter is deployed.
+Two adapters are implemented: the GitHub Issue Inbox and `python -m gateway.protocol_cli`. The CLI adapter checks the caller's existing `gh auth status` session and creates a request Issue in the Gateway repository. GitHub authenticates the caller and the Gateway derives the actor from the Issue event; no PAT, App token, or private key is copied into the protocol payload. The CLI requires the GitHub CLI to be installed and already authenticated; it does not install dependencies or require a local repository clone. Other adapters must derive actor identity from their own authenticated context, call the same protocol parser, preserve request IDs, enforce the same actor policy, and publish the same result envelope.
+
+A target repository may enforce its own policy before submission. `examples/consumer-policy.json` and `examples/consumer_policy.py` are an executable example: they restrict the target repository, REST method/path pairs, and exact GraphQL documents. This policy runs in the consumer and is not fetched or interpreted by the Gateway. It is intentionally separate from the Gateway's transport/security contract.
+
+CLI usage from the repository root:
+
+```bash
+cat request.json | python -m gateway.protocol_cli --gateway-repository mojtaba-arvin/github-agent-gateway
+```
+
+Run the sample consumer policy check before submitting:
+
+```bash
+cat request.json | python examples/consumer_policy.py --policy-file examples/consumer-policy.json
+```
+
+The CLI is an additional authenticated ingress adapter; it is not a public HTTP service.
