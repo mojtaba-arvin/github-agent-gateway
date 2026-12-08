@@ -76,6 +76,12 @@ class GatewaySkillContractTests(unittest.TestCase):
         self.assertEqual(self.manifest["invariants"]["permissions"], ["contents:read"])
         self.assertIs(self.manifest["invariants"]["secrets"], False)
         self.assertIs(self.manifest["invariants"]["privileged_workflows"], False)
+        release = self.manifest["optional_capabilities"]
+        self.assertEqual(len(release), 1)
+        self.assertEqual(release[0]["name"], "python-pypi-release")
+        self.assertIs(release[0]["opt_in"], True)
+        standard_destinations = {entry["destination"] for entry in entries}
+        self.assertTrue(standard_destinations.isdisjoint({item["destination"] for item in release[0]["files"]}))
 
     def test_policy_example_and_target_policy_template_are_identical_and_fail_closed(self):
         example = (ROOT / ".github/agent-policy.example.json").read_text(encoding="utf-8")
@@ -95,6 +101,17 @@ class GatewaySkillContractTests(unittest.TestCase):
         self.assertIn('git -C policy merge-base --is-ancestor "$task_ref" HEAD', canonical)
         self.assertIn("persist-credentials: false", canonical)
         self.assertNotIn("secrets.", canonical)
+
+    def test_optional_release_templates_remain_separate_and_require_independent_approval(self):
+        release = (ROOT / "templates/python-pypi-release.yml").read_text(encoding="utf-8")
+        qualification = (ROOT / "templates/python-pypi-release-qualification.yml").read_text(encoding="utf-8")
+        self.assertIn("agent-release:v1", release)
+        self.assertIn("release-approval", release)
+        self.assertIn("prevent_self_review", release)
+        self.assertIn("RELEASE_APP_PRIVATE_KEY", release)
+        self.assertIn("PR gate", qualification)
+        self.assertIn("source_sha", qualification)
+        self.assertIn("Full release qualification passed", qualification)
 
     def test_generic_task_scripts_have_valid_bash_syntax(self):
         for task_type in TASK_TYPES:
