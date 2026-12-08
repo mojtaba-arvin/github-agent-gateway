@@ -36,11 +36,11 @@
       },
       {
         "permission": "actions:read",
-        "purpose": "Read workflow runs, jobs, artifacts, and execution diagnostics."
+        "purpose": "Read workflow runs, jobs, artifacts, execution diagnostics, and repository Environment metadata."
       },
       {
         "permission": "actions:write",
-        "purpose": "Dispatch/cancel workflows and manage repository Actions variables."
+        "purpose": "Dispatch and cancel explicitly registered repository workflows."
       },
       {
         "permission": "contents:write",
@@ -63,28 +63,16 @@
         "purpose": "Read deployment history and statuses."
       },
       {
-        "permission": "environments:read",
-        "purpose": "Read environment metadata and protection rules."
-      },
-      {
         "permission": "administration:read",
         "purpose": "Inspect repository governance and rulesets."
       },
       {
         "permission": "administration:write",
-        "purpose": "Change approved repository metadata and governance settings; high risk."
+        "purpose": "Update approved repository metadata and governance settings, and delete an unused Environment only after explicit confirmation and safety preflight; high risk."
       },
       {
         "permission": "organization_projects:write",
         "purpose": "Manage organization-owned Projects v2 through registered GraphQL operations; optional."
-      },
-      {
-        "permission": "secrets:read",
-        "purpose": "Read repository secret metadata without returning plaintext."
-      },
-      {
-        "permission": "secrets:write",
-        "purpose": "Delete repository secrets; secret create/rotate is not exposed through the persistent Issue transport."
       },
       {
         "permission": "organization_projects:read",
@@ -1307,6 +1295,33 @@
       "safety_constraints": "Only organization-owned Projects covered by App installation permissions. Personal user-owned Projects require a separate user authorization flow and are not enabled by this capability.",
       "acceptance_criteria": "Add a test issue to an organization ProjectV2, update a supported field, verify result, and reject personal project or unauthorized organization scope.",
       "implementation_notes": "Organization-owned Projects v2 only; personal Projects are excluded."
+    },
+    {
+      "id": "GH-019",
+      "name": "Repository Environment lifecycle management",
+      "priority": "P1",
+      "status": "code_implemented_pending_live_acceptance",
+      "owner_surface": "github_agent_gateway",
+      "authentication": "github_app_installation_access_token",
+      "required_permissions": [
+        "actions:read for Environment list/get",
+        "administration:write for Environment deletion",
+        "contents:read and deployments:read for deletion safety preflight"
+      ],
+      "api_surface": "GET /repos/{owner}/{repo}/environments; GET /repos/{owner}/{repo}/environments/{environment_name}; DELETE /repos/{owner}/{repo}/environments/{environment_name}",
+      "required_behavior": "List and inspect Environment metadata and visible protection configuration. Delete an Environment only when updated_at and the SHA-256 digest of visible protection configuration still match, no deployment records remain, and no workflow or template file references the Environment.",
+      "safety_constraints": "Deletion requires explicit confirmation that all Environment protection rules and Environment secrets/variables will be removed. The executor scans the protected default-branch workflow/template tree, refuses incomplete scans, refuses any matching reference or deployment record, and verifies HTTP 404 after deletion. It never reads or returns secret/variable plaintext and does not edit protection rules or approvals.",
+      "acceptance_criteria": "List/get Environment metadata; reject stale updated_at/config digest and missing confirmations; reject any deployment records or workflow/template references; delete an unused Environment and verify absence.",
+      "implementation_notes": "GitHub documents GET Environment list/get under Actions:read and DELETE Environment under Administration:write. The deletion preflight additionally requests Contents:read and Deployments:read. Environment secret/variable management remains unexposed.",
+      "live_e2e_evidence": {
+        "verified_operations": [],
+        "pending_acceptance": [
+          "rest.environments.list",
+          "rest.environments.get",
+          "rest.environments.delete"
+        ],
+        "evidence": []
+      }
     }
   ],
   "implementation_phases": [

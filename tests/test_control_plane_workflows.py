@@ -73,6 +73,9 @@ class ControlPlaneWorkflowTests(unittest.TestCase):
         self.assertNotIn("curl ",metadata)
         self.assertNotIn("graphql",metadata.lower())
         self.assertFalse((ROOT/".github/workflows/metadata-admin.yml").exists())
+        self.assertFalse((ROOT/"templates/metadata-admin.yml").exists())
+        self.assertFalse((ROOT/"gateway/metadata_cli.py").exists())
+        self.assertFalse((ROOT/"schemas/metadata-admin-v1.schema.json").exists())
 
 
 if __name__=="__main__":
