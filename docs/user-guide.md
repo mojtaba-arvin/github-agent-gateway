@@ -16,7 +16,7 @@ Gateway is not a general HTTP proxy. It accepts only operations registered in `g
 4. Create exactly one Issue in the Gateway fork.
 5. Set the title to `[Gateway Request] <operation> — <owner/repository>`.
 6. Start the Issue body with the literal marker `gateway-request:v1` on its own line. Put the JSON object immediately after it; do not wrap the JSON in Markdown fences.
-7. Read the preview and final result comments. Verify the target state or target workflow run before reporting success.
+7. Read the preview and final result comments. Verify the target state or target workflow run before reporting success. Requests with a terminal `ok` or `error` result are closed automatically after the result comment is published. Failed Apply runs are closed after a sanitized failure result is published. Requests with `dispatched`, `already_dispatched`, or `partial` remain open for follow-up.
 
 The Issue body is persistent GitHub content. Never include secrets, tokens, passwords, private keys, authorization headers, secret workflow inputs, or other credentials.
 
@@ -91,6 +91,12 @@ The `workflow.dispatch` operation requires `workflow`, `ref`, `inputs`, and `req
 - `error`: execution failed or was denied; inspect the sanitized failure category and workflow run.
 
 A failed Apply workflow is not proof that no remote mutation happened. For ambiguous failures, inspect the target resource before retrying.
+
+## Acknowledge a result
+
+After reviewing the result and verifying any target-side effect, the original requester may comment exactly `/gateway ack` on the request Issue. The Gateway verifies that the commenter is the original Issue author and that a matching result exists, then records a `gateway-ack:v1` audit comment. If the Issue is still open, it is closed. Acknowledgement is optional for already-closed terminal requests.
+
+Request Issues are never automatically deleted. The Issue body, result, workflow links, and optional acknowledgement are the audit trail. If a request needs more work, create a new Issue with a new request ID and link it to the previous one.
 
 ## Optional CLI adapter
 
