@@ -36,6 +36,17 @@ class RepositoryOperationsTemplateTests(unittest.TestCase):
         self.assertIn("actions/workflows/", workflow)
         self.assertIn('"ref": "default_branch"', (ROOT / "templates/repository-operations-policy.example.json").read_text(encoding="utf-8"))
 
+    def test_all_jobs_use_the_target_policy_gateway_sha_and_authenticated_checkout(self):
+        workflow = (ROOT / "templates/repository-operations.yml").read_text(encoding="utf-8")
+        self.assertEqual(workflow.count("Read pinned Gateway source revision"), 4)
+        self.assertEqual(workflow.count("Check out pinned Gateway operation contracts"), 4)
+        self.assertIn('policy.get("gateway_ref","")', workflow)
+        self.assertIn("agent policy must pin a full immutable Gateway SHA", workflow)
+        self.assertNotIn("GATEWAY_SOURCE_SHA:", workflow)
+        self.assertNotIn('git clone --quiet --filter=blob:none --no-checkout "https://github.com/$GITHUB_REPOSITORY.git" source', workflow)
+        self.assertEqual(workflow.count("path: source/gateway-src"), 2)
+        self.assertIn("working-directory: source", workflow)
+
     def test_branch_delete_revalidates_sha_protection_and_open_prs(self):
         workflow = (ROOT / "templates/repository-operations.yml").read_text(encoding="utf-8")
         self.assertIn("req.branch == default_branch", workflow)
