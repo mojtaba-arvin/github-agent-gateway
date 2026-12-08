@@ -103,7 +103,7 @@
       "id": "GH-001",
       "name": "Workflow dispatch with typed inputs",
       "priority": "P0",
-      "status": "code_implemented_pending_ci_and_e2e",
+      "status": "contract_tested_pending_live_e2e",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -120,7 +120,7 @@
       "id": "GH-002",
       "name": "Asynchronous workflow status and cancellation",
       "priority": "P0",
-      "status": "code_implemented_pending_ci_and_e2e",
+      "status": "contract_tested_pending_live_e2e",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -137,7 +137,7 @@
       "id": "GH-003",
       "name": "Constrained GitHub REST operation registry",
       "priority": "P1",
-      "status": "code_implemented_pending_ci_and_e2e",
+      "status": "contract_tested_pending_live_e2e",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -153,7 +153,7 @@
       "id": "GH-004",
       "name": "Constrained GitHub GraphQL operation registry",
       "priority": "P1",
-      "status": "code_implemented_pending_ci_and_e2e",
+      "status": "contract_tested_pending_live_e2e",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -186,7 +186,7 @@
       "id": "GH-006",
       "name": "Repository label definition lifecycle",
       "priority": "P1",
-      "status": "code_implemented_pending_ci_and_e2e",
+      "status": "contract_tested_pending_live_e2e",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -202,7 +202,7 @@
       "id": "GH-007",
       "name": "Git tag lifecycle",
       "priority": "P1",
-      "status": "code_implemented_pending_ci_and_e2e",
+      "status": "contract_tested_pending_live_e2e",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -218,7 +218,7 @@
       "id": "GH-008",
       "name": "GitHub Release lifecycle",
       "priority": "P1",
-      "status": "code_implemented_pending_ci_and_e2e",
+      "status": "contract_tested_pending_live_e2e",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -235,7 +235,7 @@
       "id": "GH-009",
       "name": "Check-run annotations and normalized CI diagnostics",
       "priority": "P1",
-      "status": "code_implemented_pending_ci_and_e2e",
+      "status": "contract_tested_pending_live_e2e",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -252,7 +252,7 @@
       "id": "GH-010",
       "name": "Deployment status visibility",
       "priority": "P1",
-      "status": "code_implemented_pending_ci_and_e2e",
+      "status": "contract_tested_pending_live_e2e",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -317,7 +317,7 @@
       "id": "GH-016",
       "name": "Pull request inline review comment creation",
       "priority": "P1",
-      "status": "code_implemented_pending_ci_and_e2e",
+      "status": "contract_tested_pending_live_e2e",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
