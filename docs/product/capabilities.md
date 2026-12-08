@@ -22,7 +22,7 @@ The machine-readable contract at [github-app-capabilities.json](../reference/gat
 | GH-007 | Tag lifecycle | Live verified. |
 | GH-008 | Release lifecycle | Live verified for listed operations; large assets use verified workflow-artifact upload. Inline Issue transport upload remains limited to 24 KB. |
 | GH-009 | Check-run diagnostics | Live verified for listed check-run and annotation readback behavior. |
-| GH-010 | Deployment visibility | Live verified; read-only. |
+| GH-010 | Deployment lifecycle and visibility | Read/list and status listing live verified. Status creation and guarded deletion are implemented; live Consumer acceptance pending. Delete requires matching environment/SHA and latest inactive status. |
 | GH-012 | Repository metadata and Topics | Live verified for metadata read, description update, and Topics update with readback. Topics update replaces the full list. |
 | GH-013 | Governance inspection | Live verified for ruleset list/get. Missing or inaccessible governance data must not be interpreted as no protection. |
 | GH-014 | Governance mutation | Code implemented; treat as not production-enabled until required exact-head CI and live acceptance evidence is recorded. |
@@ -46,6 +46,8 @@ Common operations include:
 | `rest.releases.asset_upload_from_artifact` | Upload a release asset from a verified target workflow artifact |
 | `rest.check_runs.list` | Read check runs and annotations |
 | `rest.deployments.list` / `rest.deployment_statuses.list` | Read deployments and statuses |
+| `rest.deployment_statuses.create` | Create a deployment status; use `inactive` before deleting a deployment |
+| `rest.deployments.delete` | Delete only an inactive deployment after environment/SHA precondition checks |
 | `rest.refs.delete` | Delete a ref after safety checks |
 | `rest.pull_request.review_comment.create` | Create an inline review comment anchored to current PR diff |
 | `workflow.dispatch` / `workflow.run.get` / `workflow.run.cancel` | Dispatch and inspect/cancel target workflows |
