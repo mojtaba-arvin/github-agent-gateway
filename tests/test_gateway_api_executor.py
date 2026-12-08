@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from gateway.api_contract import MARKER, parse_request
-from gateway.api_executor import GitHubAPIError, execute
+from gateway.api_executor import GitHubAPIError, _pagination_path_is_allowed, execute
 
 REPO = "example-org/example-repo"
 SHA = "a" * 40
@@ -16,6 +16,23 @@ def request(operation: str, params: dict, request_id: str = "gateway-20261207-ac
     payload = {"schema_version": 1, "request_id": request_id, "operation": operation,
                "target": {"repository": REPO}, "params": params}
     return parse_request(MARKER + "\n" + json.dumps(payload))
+
+
+class PaginationLinkSecurityTests(unittest.TestCase):
+    def test_pagination_links_are_bound_to_exact_repository_and_endpoint(self):
+        original = "/repos/owner/repo/deployments?per_page=5"
+        self.assertTrue(_pagination_path_is_allowed(
+            "https://api.github.com/repositories/123/deployments?per_page=5&page=2", original, 123))
+        self.assertTrue(_pagination_path_is_allowed(
+            "https://api.github.com/repos/owner/repo/deployments?per_page=5&page=2", original, 123))
+        self.assertFalse(_pagination_path_is_allowed(
+            "https://api.github.com/repositories/456/deployments?per_page=5&page=2", original, 123))
+        self.assertFalse(_pagination_path_is_allowed(
+            "https://api.github.com/repos/other/repo/deployments?per_page=5&page=2", original, 123))
+        self.assertFalse(_pagination_path_is_allowed(
+            "https://api.github.com/repos/owner/repo/issues?per_page=5&page=2", original, 123))
+        self.assertFalse(_pagination_path_is_allowed(
+            "https://evil.invalid/repositories/123/deployments?per_page=5&page=2", original, 123))
 
 
 class FakeClient:
