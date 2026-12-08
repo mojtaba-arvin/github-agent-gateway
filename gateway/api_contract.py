@@ -447,7 +447,7 @@ def parse_request(body: str) -> GatewayRequest:
         raise TaskError(f"invalid parameters; missing={missing}, unknown={extra}")
     if operation in {"rest.environments.get","rest.environments.delete"}:
         name=params.get("environment_name")
-        if not isinstance(name,str) or not name or len(name)>255 or any(ord(c)<32 or ord(c)==127 for c in name):
+        if not isinstance(name,str) or not name or name in {".",".."} or len(name)>255 or any(ord(c)<32 or ord(c)==127 for c in name):
             raise TaskError("environment_name must be non-empty text of at most 255 characters")
     if operation == "rest.environments.delete":
         updated=params.get("expected_updated_at")
