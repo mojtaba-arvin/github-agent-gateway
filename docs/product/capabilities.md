@@ -18,7 +18,7 @@ The machine-readable contract at [github-app-capabilities.json](../reference/gat
 | GH-003 | Generic REST | Bounded live verified. Only exact registered method/path pairs and endpoint body/query fields are accepted. |
 | GH-004 | Generic GraphQL | Live verified for repository-bound reads, reviewed mutations, permission validation, and bounded pagination. Not an arbitrary GraphQL tunnel. |
 | GH-005 | Ref/branch deletion | Live verified with a non-atomic delete limitation. Preflight expected-SHA comparison and protection/PR checks reduce risk, but GitHub does not offer atomic compare-and-delete. |
-| GH-006 | Label lifecycle | Live verified. |
+| GH-006 | Repository label-definition lifecycle | Live E2E verified on Gateway and independent Consumer; create/read-back and deletion were exercised through the central Issue Inbox. The retired consumer-local label workflow artifact was removed through GH-006. |
 | GH-007 | Tag lifecycle | Live verified. |
 | GH-008 | Release lifecycle | Live verified for listed operations; large assets use verified workflow-artifact upload. Inline Issue transport upload remains limited to 24 KB. |
 | GH-009 | Check-run diagnostics | Live verified for listed check-run and annotation readback behavior. |
