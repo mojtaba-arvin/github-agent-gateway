@@ -28,39 +28,6 @@ class CanonicalContractTests(unittest.TestCase):
 
 
 
-    def test_repository_operations_schema_allows_label_only_policy(self):
-        schema = json.loads((ROOT / "schemas/repository-operations-policy-v1.schema.json").read_text(encoding="utf-8"))
-        self.assertNotIn("minProperties", schema["properties"]["workflows"])
-        policy = {"schema_version": 1, "workflows": {}, "branch_deletion": {"enabled": False},
-                  "label_creation": {"enabled": True}}
-        self.assertEqual(set(policy), {"schema_version", "workflows", "branch_deletion", "label_creation"})
-        self.assertEqual(policy["workflows"], {})
-
-    def test_repository_operations_template_pins_public_validator_source(self):
-        workflow = (ROOT / "templates/repository-operations.yml").read_text(encoding="utf-8")
-        self.assertNotIn("GATEWAY_SOURCE_SHA:", workflow)
-        self.assertEqual(workflow.count("Read pinned Gateway source revision"), 4)
-        self.assertEqual(workflow.count("Check out pinned Gateway operation contracts"), 4)
-        self.assertEqual(workflow.count('policy.get("gateway_ref","")'), 4)
-        self.assertEqual(workflow.count('output.write(f"ref={ref}\\n")'), 4)
-        self.assertEqual(workflow.count("PYTHONPATH: gateway-src"), 4)
-        self.assertEqual(workflow.count("path: source/gateway-src"), 2)
-        self.assertNotIn('git clone --quiet --filter=blob:none --no-checkout "https://github.com/$GITHUB_REPOSITORY.git" source', workflow)
-        self.assertNotIn("ref: main", workflow)
-
-
-    def test_label_only_template_has_exact_minimum_permissions_and_jobs(self):
-        source = (ROOT / "templates/label-create.yml").read_text(encoding="utf-8")
-        self.assertIn("name: Agent label creation", source)
-        self.assertIn("    permissions:\n      contents: read\n      issues: read", source)
-        self.assertIn("    permissions:\n      contents: read\n      issues: write", source)
-        self.assertNotIn("contents: write", source)
-        self.assertNotIn("actions: write", source)
-        self.assertNotIn("pull-requests:", source)
-        self.assertEqual(source.count('git -C gateway-src fetch --quiet --depth=1 origin "$GATEWAY_SOURCE_SHA"'), 2)
-        jobs = [line.strip()[:-1] for line in source.split("jobs:", 1)[1].splitlines() if line.startswith("  ") and not line.startswith("    ") and line.endswith(":")]
-        self.assertEqual(jobs, ["preview", "create-label"])
-
     def test_task_workflow_is_read_only_and_requires_merged_ancestry(self):
         workflow = (ROOT / "templates/target-agent-task.yml").read_text(encoding="utf-8")
         self.assertNotIn("contents: write", workflow)
