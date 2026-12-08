@@ -1,5 +1,7 @@
 # Privileged metadata and release capability contracts
 
+> **Audience:** Maintainers investigating older fixed-operation workflows. **Status:** Legacy/separate execution paths; do not use this as the contract for new Gateway API capabilities. The current API is defined by [Protocol v1](protocol/gateway-protocol-v1.md), [Capability catalog](capabilities.md), and the executable registry.
+
 The public Gateway's ordinary task-v1 remains exactly `inspect`, `test`, and `build`. It is read-only, secret-free, and never receives a write-capable credential.
 
 This document describes legacy fixed-operation workflows, not the generic Gateway Issue Inbox. It separates the ordinary read-only task runner from three opt-in operation families. Metadata requests use the fixed Gateway control-plane executor. Workflow dispatch and exact-branch deletion use the target repository's opt-in repository-operations workflow. Python/PyPI release uses a separate qualification workflow and protected release executor. None of these permissions are added to task-v1.
