@@ -1,68 +1,69 @@
-# GitHub Agent Gateway architecture
+# Architecture and trust boundaries
 
-## Objective
+## Purpose
 
-Provide one reusable GitHub-native execution layer for agents working in multiple repositories. The Gateway GitHub App is the privileged identity; the Gateway repository is the only credential custody and execution boundary for App-backed operations.
+GitHub Agent Gateway is a self-hostable GitHub-native execution boundary for developer agents. A Gateway operator runs a fork of this repository, owns a GitHub App, authorizes request actors, and installs that App on selected target repositories.
 
-The `gateway_app_private_key` (`GATEWAY_APP_PRIVATE_KEY`) is stored only in `mojtaba-arvin/github-agent-gateway`. The Issue Inbox reads it from this repository's repository-level Actions secret; it does not require the `github-admin` Environment. Legacy fixed administrative/Projects workflows may still use the existing `github-admin` Environment copy during migration. Keep any retained copies synchronized. It must never be copied into `commands` or any target repository. A target repository must not store any Gateway PAT, App private key, JWT, installation token, or other Gateway secret. Installing the Gateway GitHub App with the necessary approved permissions is the only credential-related target prerequisite.
+The Gateway centralizes authentication and API execution. It does not centralize each target's product policy, and it does not execute arbitrary code in target repositories.
 
-## Ownership boundaries
+## Components
 
-### Target repository owns
-- Product and engineering policy.
-- Which operations are acceptable in that repository.
-- Workflow-specific authorization and validation.
-- Protected branches, rulesets, deployment policies, and repository governance.
-- Local instructions that tell its agent how to formulate a request.
+- **Client / agent:** decides whether to use its direct GitHub integration or submit a Gateway request.
+- **Gateway Issue Inbox:** receives a versioned request Issue in the Gateway fork.
+- **Preview workflow:** validates the Issue event, actor, request envelope, target, and registered operation before dispatching Apply.
+- **Apply workflow:** re-fetches and revalidates the exact Issue, rejects duplicate/replayed requests, mints a short-lived installation token, executes the operation, and publishes a sanitized result.
+- **GitHub App:** the operator's own App identity. It must be installed on each intended target repository with the necessary approved permissions.
+- **Target repository:** owns business policy, protected branches, rulesets, deployment rules, and workflow semantics.
 
-### Gateway owns
-- Stable request protocol and schema validation.
-- Authenticated actor extraction and target identity verification.
-- Verifying the App installation covers the exact destination repository.
-- Mapping GitHub API endpoints/GraphQL operations to required App permissions.
-- Minting short-lived, repository-scoped installation tokens inside Gateway.
-- GitHub API transport, bounded retries, rate-limit handling, redaction, audit, replay/idempotency, and result verification.
+## Request lifecycle
 
-Gateway must not duplicate target-specific policy. It must not maintain an allowlist of each target's workflow names or product operations. The target's own workflow/policy decides whether to request an operation; GitHub permissions and repository protection enforce the actual authority.
+1. The authenticated GitHub user opens an Issue in the Gateway fork with title prefix `[Gateway Request]` and body marker `gateway-request:v1`.
+2. The Issue event triggers the Preview workflow.
+3. The workflow derives actor identity from GitHub event data and checks the fork-local `.github/control-plane-policy.json` trusted actor IDs.
+4. The request is parsed against the versioned schema and operation registry. The exact target repository and operation parameters are validated.
+5. Preview dispatches the Gateway Apply workflow with the request ID, Issue number, body digest, and authenticated actor ID.
+6. Apply fetches the source Issue again, checks its open state and author, verifies the body digest and request ID, and rejects duplicate request IDs before token creation.
+7. The App token action mints an installation token for exactly one target repository and the smallest operation permission subset.
+8. The executor calls only the registered REST endpoint or constrained GraphQL operation. It applies bounded retry rules, error classification, redaction, and operation-specific verification.
+9. Gateway writes a sanitized `gateway-result:v1` comment to the original Issue.
 
-## GitHub reusable workflow constraint
+Preview dispatch is not operation success. For asynchronous workflow dispatch, the result must be correlated with the exact target run and the target run's terminal conclusion must be inspected.
 
-A `workflow_call` reusable workflow executes in the caller repository context. The `github` context and `GITHUB_TOKEN` belong to the caller. Permissions can only remain the same or be reduced through nested reusable workflows. Secrets are passed by the caller; Gateway repository-level or Environment secrets do not flow automatically from the called workflow's repository.
+## Credential custody
 
-Therefore, a reusable workflow called from target repository `x` cannot access the Gateway-only App private key unless the caller passes it—which is forbidden by the target-secret invariant. A reusable workflow can still provide caller-scoped operations using the target's built-in `GITHUB_TOKEN`, but it is not the central Gateway App execution path and cannot claim Gateway App permissions.
+The Gateway fork stores `GATEWAY_APP_ID` as a repository Actions variable and `GATEWAY_APP_PRIVATE_KEY` as a repository Actions secret. The private key exists only in the Gateway fork's repository Actions secret and must never be copied into any target repository.
 
-The selected no-target-secret ingress is the Gateway-owned Issue Inbox: an agent uses its existing authorized GitHub integration to create a versioned request Issue in this repository; a Gateway-owned GitHub Actions workflow validates the authenticated Issue event and dispatches the App-backed executor. No target repository secret, custom ChatGPT Action, MCP server, or external runtime is required.
+The App private key is used only by Gateway-owned workflows. Short-lived installation tokens are minted for one target repository and used only inside the Apply job. They are not passed to target workflows, agents, artifacts, Issues, or logs.
 
-## Execution paths
+A target repository needs only the operator's Gateway GitHub App installed on that repository with the required approved permissions. It must not store a Gateway PAT, App private key, JWT, installation token, or any other Gateway credential.
 
-1. **Connector direct:** an agent uses its connected GitHub integration for supported API operations.
-2. **Target-local task-v1 (legacy):** target repository's Actions workflow validates and runs fixed inspect/test/build scripts with its own read-only `GITHUB_TOKEN`. No Gateway App credentials. Keep read-only.
-3. **Target-local repository operations (legacy):** existing label-create/workflow-dispatch/branch-delete templates use target-scoped `GITHUB_TOKEN` permissions. These are compatibility paths, not central App-backed Gateway operations.
-4. **Gateway App control plane:** the Issue Inbox executes the registered cross-repository REST/GraphQL operations using the Gateway App. Legacy fixed administrative/Projects workflows remain separately protected during migration.
-5. **Gateway Issue Inbox (current):** a provider-neutral request protocol carried through GitHub Issues, with provider-specific instructions maintained under `docs/integrations/<provider>/`.
-6. **Generic API engine:** constrained REST and registered GraphQL operations share one transport, permission registry, idempotency ledger, audit trail, and read-after-write verification. Actions Secrets/Variables management and Environment inspection are deliberately excluded.
+## Authorization boundaries
 
-## Credential lifecycle
+- The Gateway fork's `trusted_actor_ids` allowlist controls who may submit privileged requests to that Gateway instance.
+- The GitHub App installation controls which repositories and permissions the App can access.
+- The Gateway operation registry controls which API operations and parameter shapes can be requested.
+- Target repository policy controls whether the requested product/engineering action is appropriate.
+- GitHub branch protection, rulesets, environments, and repository permissions remain authoritative.
 
-1. The target submits a request through the Gateway Issue Inbox.
-2. Gateway derives actor identity from authenticated GitHub event context; never trust a body-supplied actor.
-3. Gateway resolves and verifies target repository ID and App installation membership.
-4. Gateway validates the request against the versioned transport schema and GitHub API contract.
-5. Gateway mints an installation token for exactly one target repository, with the narrowest endpoint-required permissions no greater than the App's approved installation grant.
-6. Gateway uses the token only inside the Gateway execution job; it is never passed to target workflows or agent-controlled code.
-7. Gateway performs safe API execution, handles rate limits, records sanitized audit metadata, and reads back writes when applicable.
-8. Token is discarded/revoked where supported. No token is persisted.
+These controls are independent. Being on the actor allowlist does not grant GitHub user permissions; having App access does not bypass target rulesets; and a valid request does not override target policy.
 
-## Security and non-goals
+## GitHub Actions and reusable workflow constraint
 
-- No arbitrary external HTTP URLs, custom hosts, shell execution, or unrestricted network proxy.
-- No PAT or App private key in consumer repositories.
-- No central business-policy allowlists.
-- No bypass of branch protection, rulesets, required checks, environment approvals, or repository permissions.
-- No claim of exactly-once execution without an implemented idempotency mechanism.
-- No cross-repository code execution in the Gateway.
-- No private `commands` repository runtime dependency; commands owns authoring/distribution of skills only.
+A `workflow_call` reusable workflow executes in the caller's GitHub context. Its built-in token belongs to the caller, and permissions cannot be elevated through nested reusable workflows. Secrets must be passed by the caller. A secret stored in a Gateway repository does not automatically become available to a caller's workflow.
 
-## Current implementation status
+Therefore a target-side reusable workflow cannot use the Gateway App private key without violating the no-target-secret invariant. The central App-backed path is the Gateway-owned Issue Inbox and Apply workflow.
 
-The Issue Inbox and its 16 enabled GitHub App capability groups are merged. Environment inspection and all Actions Secrets/Variables management are intentionally excluded. Exact-head policy CI passed; live App-backed smoke verification still depends on repository-level App credentials. Existing fixed workflows remain transitional until their operations are moved onto the shared executor and verified. Do not describe a capability as available before its exact operation has tests and end-to-end evidence.
+## API safety boundaries
+
+- No arbitrary external URL, host, redirect, Authorization header, or caller-supplied token.
+- No arbitrary shell command or unrestricted network proxy.
+- Generic REST accepts only registered repository-relative method/path pairs and endpoint-specific payload keys.
+- Generic GraphQL is repository-bound, complexity-bounded, and permits only reviewed mutations.
+- Tokens are scoped to one repository and minimum permissions; permission denial never triggers permission broadening.
+- Rate-limit responses are distinguished from permission denials; non-idempotent operations are not blindly retried.
+- Writes are read back where the operation supports it. An ambiguous remote mutation must be inspected before retry.
+- GH-005 ref deletion cannot be atomic against an external concurrent ref update; see the capability catalog.
+
+## Source of truth
+
+The executable registry in `gateway/api_contract.py` defines operation names, required/optional parameters, risk flags, and permission requirements. Schemas define the request/result envelope. The machine-readable capability catalog records implementation and evidence status. Documentation must not claim a capability beyond those sources and its acceptance evidence.

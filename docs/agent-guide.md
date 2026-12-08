@@ -1,0 +1,93 @@
+# AI agent guide
+
+This is the provider-neutral operating contract for agents using a Gateway instance. It applies to ChatGPT, IDE agents, CLI agents, and other clients that can create/read GitHub Issues.
+
+## Routing decision
+
+1. Inspect the target repository's `AGENTS.md`, local policy, and requested outcome.
+2. Use the connected GitHub integration directly if it supports the operation and the connected identity is authorized.
+3. Use Gateway only when the direct integration lacks the operation or the task explicitly requires the Gateway App identity, its permission boundary, or its audit/result path.
+4. Never infer that reading this file grants a tool or API connection. The agent still needs an authenticated GitHub integration or the documented CLI adapter.
+
+## Before submitting
+
+- Identify the user's Gateway fork as `GATEWAY_REPOSITORY=owner/repository`; never silently send requests to the upstream author's repository.
+- Confirm the target is exactly `owner/repository` and is installed in that Gateway fork's App installation.
+- Check the Gateway capability catalog and exact operation in `gateway/api_contract.py`.
+- Check target-local policy before any write, deletion, governance change, workflow dispatch, or other consequential operation.
+- Confirm the authenticated GitHub actor is listed in the Gateway fork's `.github/control-plane-policy.json` `trusted_actor_ids`.
+- Use the minimum operation and parameters necessary.
+
+## Issue Inbox request rules
+
+Create exactly one Issue in the Gateway fork for each request.
+
+- Title: `[Gateway Request] <operation> — <owner/repository>`
+- Body: first line exactly `gateway-request:v1`; next content is the JSON object, not a fenced code block.
+- Required top-level keys only: `schema_version`, `request_id`, `operation`, `target`, `params`.
+- `schema_version` must be `1`.
+- `request_id` must be unique and 8–128 characters. Never intentionally reuse it.
+- `target.repository` must be the exact destination repository.
+- `operation` must match a registered operation exactly.
+- `params` must contain only the fields allowed for that operation.
+- Do not add `requested_by`, actor identity, URL, host, headers, token, App ID, or private key.
+- Do not put credentials, secret values, passwords, private keys, or secret workflow inputs in Issues or comments.
+
+### Minimal read example
+
+```text
+gateway-request:v1
+{
+  "schema_version": 1,
+  "request_id": "agent-20261208-read-0001",
+  "operation": "rest.repository.metadata.get",
+  "target": {
+    "repository": "OWNER/REPOSITORY"
+  },
+  "params": {}
+}
+```
+
+### Typed write example
+
+```text
+gateway-request:v1
+{
+  "schema_version": 1,
+  "request_id": "agent-20261208-label-0001",
+  "operation": "rest.labels.create",
+  "target": {
+    "repository": "OWNER/REPOSITORY"
+  },
+  "params": {
+    "name": "agent-triage",
+    "color": "1d76db",
+    "description": "Agent triage label"
+  }
+}
+```
+
+For generic REST, `method` and `path` are parameters of the registered `rest.request` operation, not arbitrary top-level fields. The method/path pair, query keys, and body keys must match the endpoint catalog. For GraphQL, use only the constrained `graphql.request` contract and repository binding rules.
+
+## Result handling
+
+- Do not report success from Issue creation, Preview, or workflow dispatch alone.
+- Wait for a `gateway-result:v1` comment with the same `request_id`.
+- For `status: ok`, inspect returned data and verify the intended target.
+- For `status: dispatched` or `already_dispatched`, inspect the correlated target workflow run and its terminal conclusion.
+- For `status: partial`, state that the data is incomplete and use returned pagination metadata if continuation is supported.
+- For `status: error`, report the structured failure category; do not infer missing resources from permission-denied responses.
+- If the Apply workflow fails after a write may have reached GitHub, inspect the target before retrying. Do not create a new request ID until the prior outcome is understood.
+
+## Security and policy
+
+- Gateway authenticates the Issue author from GitHub's event context; never spoof or include an actor field.
+- Gateway checks its fork-local trusted actor list, exact target identity, App installation, registered operation, endpoint permission, payload constraints, and replay protections.
+- Target repositories own product policy and branch/release/deployment rules. Gateway does not replace those controls.
+- Installation tokens are short-lived, single-repository, minimum-permission credentials used only inside Gateway Actions.
+- A target repository never needs a Gateway secret or token.
+- Gateway is not a shell, arbitrary HTTP, arbitrary GraphQL, or cross-repository proxy.
+
+## Provider-specific notes
+
+Provider-specific discovery and UI behavior belong in `docs/integrations/<provider>/`. The shared protocol, schemas, operation registry, and security rules remain provider-neutral. See [ChatGPT integration notes](integrations/chatgpt/README.md) for ChatGPT-specific routing details.

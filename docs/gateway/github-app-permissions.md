@@ -23,7 +23,7 @@ This document records the authoritative GitHub sources used by the Gateway's per
 2. REST permission requirements are endpoint-specific. Prefer the endpoint reference and `X-Accepted-GitHub-Permissions` over assumptions based on HTTP method or resource name.
 3. A REST permission denial commonly appears as HTTP 403; a GraphQL permission failure commonly appears as HTTP 401. A 404 can also mean the token cannot see a resource. Do not treat 401, 403, and 404 as equivalent.
 4. Generic REST permissions are derived from the exact method/path descriptor in `gateway/api_contract.py`. Callers cannot request a wider permission set.
-5. Generic GraphQL is repository-bound and read-only. The caller declares a repository-scoped read subset because GitHub does not publish one static permission matrix that can resolve every GraphQL field selection. Mutations remain disabled until a consumer policy can bind document, target resource, and permissions.
+5. Generic GraphQL queries are repository-bound and use an explicit repository-scoped read subset because GitHub does not publish one static permission matrix that can resolve every GraphQL field selection. Mutations are limited to reviewed root fields, require the exact target repository node ID, and derive a root-specific minimum permission; unknown roots and mismatched permission declarations fail closed.
 6. GH-005 requires `contents:write`, `administration:read`, and `pull_requests:read`: ref deletion mutates Contents, inspects active rulesets/branch metadata, and checks open PR head/base references.
 7. GH-012 metadata reads use `metadata:read`; description and Topics writes use `administration:write` for the specific repository. `metadata:write` is not a substitute. The Topics endpoint is `PUT /repos/{owner}/{repo}/topics` and replaces the complete topic set; callers must preserve existing topics when adding/removing one.
 8. GH-016 inline review comment creation uses `pull_requests:write`. The Gateway binds the comment to the current PR head SHA and a changed file's patch, then validates the requested `line` and `side` before posting. A stale `commit_id` is rejected before the write.
@@ -96,3 +96,12 @@ The temporary Consumer PR #126 was closed after comment verification. Its test b
 - Pagination continuation URLs are bound to the exact original endpoint and target repository ID.
 - Branch deletion uses a precondition SHA comparison but reports `atomic_sha_guard: false`; GitHub does not expose a conditional delete-ref parameter.
 - Ref deletion verification performs bounded GET-only retries for eventual consistency and never replays DELETE.
+
+## Fork and evidence scope
+
+The live E2E records in this document are evidence for the specific maintainer-operated Gateway instance and the named Consumer used during those tests. They are not inherited by a fork and do not prove that another operator's App registration, installation permissions, trusted actor list, or target selection is correct.
+
+A fork operator must create a separate GitHub App, configure `GATEWAY_APP_ID` and `GATEWAY_APP_PRIVATE_KEY` in the fork, update `.github/control-plane-policy.json` with their own trusted actor IDs, install the App on each target repository, and complete the safe metadata-read smoke test. See [Fork setup](../fork-setup.md).
+
+Do not copy the numeric App ID, private key, actor IDs, or installation settings from the upstream instance. Permission requirements in this document are endpoint-level guidance; GitHub's live App registration and installation grant remain authoritative.
+

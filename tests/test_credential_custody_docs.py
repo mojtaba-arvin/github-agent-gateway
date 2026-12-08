@@ -6,32 +6,33 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class AppCredentialCustodyDocumentationTests(unittest.TestCase):
-    def test_gateway_app_private_key_is_gateway_environment_only(self):
+    def test_gateway_app_private_key_is_fork_repository_secret_only(self):
         paths = (
             "README.md",
             "AGENTS.md",
             "docs/architecture.md",
-            "docs/control-plane-architecture.md",
-            "docs/control-plane-provisioning.md",
-            "docs/privileged-operations.md",
-            "docs/projects-v2.md",
+            "docs/fork-setup.md",
+            "docs/gateway-api-execution.md",
         )
         for relative in paths:
-            text = (ROOT / relative).read_text(encoding="utf-8").lower()
+            text = (ROOT / relative).read_text(encoding="utf-8")
             with self.subTest(path=relative):
-                self.assertIn("gateway_app_private_key", text)
-                self.assertIn("github-admin", text)
+                self.assertIn("GATEWAY_APP_PRIVATE_KEY", text)
+                self.assertIn("GATEWAY_APP_ID", text)
+
         architecture = (ROOT / "docs/architecture.md").read_text(encoding="utf-8")
-        self.assertIn("only in `mojtaba-arvin/github-agent-gateway`", architecture)
-        self.assertIn("never be copied into `commands` or any target repository", architecture)
+        self.assertIn("only in the Gateway fork's repository Actions secret", architecture)
+        self.assertIn("never be copied into any target repository", architecture)
 
-    def test_task_v1_workflow_never_receives_gateway_app_credentials(self):
-        workflow = (ROOT / "templates/target-agent-task.yml").read_text(encoding="utf-8")
-        self.assertNotIn("GATEWAY_APP_PRIVATE_KEY", workflow)
-        self.assertNotIn("GATEWAY_PROJECTS_TOKEN", workflow)
-        self.assertNotIn("create-github-app-token", workflow)
+        apply_workflow = (ROOT / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
+        self.assertIn("secrets.GATEWAY_APP_PRIVATE_KEY", apply_workflow)
+        self.assertIn("vars.GATEWAY_APP_ID", apply_workflow)
+        target_workflow = (ROOT / "templates/target-agent-task.yml").read_text(encoding="utf-8")
+        self.assertNotIn("GATEWAY_APP_PRIVATE_KEY", target_workflow)
+        self.assertNotIn("GATEWAY_PROJECTS_TOKEN", target_workflow)
+        self.assertNotIn("create-github-app-token", target_workflow)
 
-    def test_personal_projects_credential_isolated_to_gateway(self):
+    def test_personal_projects_credential_remains_isolated_legacy_exception(self):
         docs = (ROOT / "docs/projects-v2.md").read_text(encoding="utf-8")
         workflow = (ROOT / ".github/workflows/projects-v2-app.yml").read_text(encoding="utf-8")
         self.assertIn("only the `project` scope", docs)

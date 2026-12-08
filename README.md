@@ -1,64 +1,73 @@
 # GitHub Agent Gateway
 
-A GitHub-native execution layer for AI agents working across repositories where the owner's Gateway GitHub App is installed.
+A self-hostable, GitHub-native execution boundary that lets developers and AI agents perform approved GitHub operations across repositories through a centrally managed GitHub App.
 
-## Architecture invariant
+Fork this repository to run your own Gateway. Your fork, GitHub App, actor allowlist, and target installations are independent of the upstream project.
 
-**A consuming repository must not need a Gateway PAT, App private key, installation token, repository secret, Environment secret, or manually maintained credential.** The only prerequisite on a target repository is that the Gateway GitHub App is installed with the required approved permissions and that GitHub Actions/reusable-workflow access is enabled where the selected execution path requires it.
+## What it does
 
-The App private key (`GATEWAY_APP_PRIVATE_KEY`) is stored only as a repository-level Actions secret in `mojtaba-arvin/github-agent-gateway`; `GATEWAY_APP_ID` is a repository Actions variable. The Issue Inbox apply workflow does not require an Environment or Required Reviewer. All Gateway App credentials remain here. Gateway creates short-lived installation tokens internally, narrows them to the exact target repository and minimum endpoint permissions, and never forwards them to target workflows, agents, artifacts, Issues, or logs.
+- Accepts versioned requests through a GitHub Issue Inbox.
+- Authenticates the requester from GitHub event context and checks the fork-local trusted-actor allowlist.
+- Verifies the exact target repository and the Gateway App installation.
+- Mints a short-lived installation token scoped to one target repository and minimum endpoint permissions.
+- Executes only registered GitHub REST operations and constrained GraphQL queries/reviewed mutations.
+- Publishes a sanitized result and workflow correlation details to the request Issue.
+- Keeps App private keys and installation tokens out of consumer repositories, agent prompts, Issues, artifacts, and logs.
 
-The target repository owns its own product policy. Gateway owns protocol validation, destination verification, GitHub authentication, permission scoping, API execution, audit, and result reporting. Gateway must not duplicate project-specific policy such as which workflow a repository is allowed to run.
+Gateway is not a general-purpose HTTP proxy, shell runner, CI replacement, or project-policy engine. Each target repository remains responsible for its own product policy and protections.
 
-## Important GitHub Actions constraint
+## Start here
 
-A reusable workflow called with `workflow_call` runs in the caller repository's GitHub context. Its `github` context and built-in token belong to the caller. Permissions cannot be elevated through nested reusable workflows, and secrets must be passed by the caller; a secret stored in this Gateway repository's Environment does not automatically flow to a caller's reusable workflow.
+1. [Fork setup](docs/fork-setup.md) — create your own GitHub App, configure your fork, authorize actors, and install the App on target repositories.
+2. [User guide](docs/user-guide.md) — submit requests, understand results, and verify operations.
+3. [Agent guide](docs/agent-guide.md) — request-authoring and routing rules for AI agents.
+4. [Capability catalog](docs/capabilities.md) — supported operations, permissions, and evidence status.
+5. [Architecture](docs/architecture.md) — trust boundaries and request lifecycle.
+6. [Documentation index](docs/README.md) — user, operator, agent, and maintainer references.
 
-Consequently, a reusable workflow alone cannot both:
-1. be called from repository `x` with no target-side secret; and
-2. use this Gateway repository's private App key to mint a privileged installation token.
+## Architecture at a glance
 
-This is a platform constraint, not a missing YAML option. The selected no-external-runtime ingress is a Gateway-owned Issue Inbox: ChatGPT submits a versioned request using its existing GitHub Connector; a Gateway-owned Actions workflow validates it and invokes the App-backed executor. Do not work around the credential boundary by asking target repositories to store the App key, JWT, installation token, or PAT. Do not claim successful target operations until exact-head CI and a live post-merge smoke test verify the end-to-end path.
+```text
+Developer / AI agent
+        |
+        | GitHub Issue: gateway-request:v1
+        v
+Your Gateway fork (Issue Inbox)
+        |
+        +--> validate schema + trusted actor + request ID
+        |
+        +--> Gateway-owned GitHub Actions
+                  |
+                  +--> mint one-repository, minimum-permission App token
+                  |
+                  +--> call registered GitHub API operation
+                  |
+                  +--> publish gateway-result:v1
+        |
+        v
+Your target repository
+```
 
-## Execution paths and current status
+The operator's GitHub App is installed on each target repository. In each Gateway fork, `GATEWAY_APP_ID` is a repository Actions variable and `GATEWAY_APP_PRIVATE_KEY` is a repository Actions secret. Both are configured only in the Gateway fork; target repositories do not receive Gateway credentials.
 
-1. **Connector-direct GitHub operations:** use the connected GitHub integration for operations it supports.
-2. **Legacy target-local workflows:** existing task-v1 and repository-operation templates run in the target repository using its built-in `GITHUB_TOKEN`. They do not use the Gateway App identity and are transitional compatibility paths, not the desired central privileged architecture. Do not add target secrets to them.
-3. **Gateway App control plane:** the Gateway-owned Issue Inbox validates authenticated requests and uses the repository-level App credentials to execute the registered cross-repository REST/GraphQL operations.
-4. **Gateway Issue Inbox:** permission-resolved generic REST and repository-bound generic GraphQL read operations execute centrally through the Gateway GitHub App. The supported surface is defined by `gateway/api_contract.py` and `docs/gateway/github-app-capabilities.json`; live App permissions and exact-head CI remain prerequisites.
+## Important boundaries
 
-For the client-neutral request/result contract, see [Gateway Protocol v1](docs/protocol/gateway-protocol-v1.md) and its [request schema](schemas/gateway-protocol-v1.schema.json) and [result schema](schemas/gateway-protocol-result-v1.schema.json). For the authoritative permission and API contract source map, see [GitHub App permissions](docs/gateway/github-app-permissions.md). For ChatGPT-specific Connector inventory, see [ChatGPT integration specifications](docs/integrations/chatgpt/README.md). The provider-neutral [Developer Agent requirements](docs/agent-capabilities/developer-agent-capabilities.json) and [Gateway GitHub App capability contract](docs/gateway/github-app-capabilities.json) live in separate directories.
+- Use the connected GitHub integration directly when it supports the operation and the connected identity is authorized. Use Gateway when you need an operation outside that surface or the Gateway App identity and audit boundary.
+- A preview comment saying `submitted_to_gateway_apply` means only that an Apply workflow was dispatched. It is not proof of execution or success.
+- A workflow dispatch result is not a successful workflow conclusion. Verify the correlated target run.
+- GitHub App permissions, installation selection, branch protection, rulesets, and target policy remain authoritative.
+- The capability catalog distinguishes live-verified operations from code-only or partially verified features. A fork must verify its own App and installation.
 
-## Roadmap
+## Legacy maintainer-only workflow
 
-The Gateway implementation scope is the 16-capability GitHub App contract in [Gateway capability contracts](docs/gateway/github-app-capabilities.json). Environment inspection and all Actions Secrets/Variables management are intentionally excluded from the Issue Inbox. Issues #132–#137 record the historical ingress, protocol, REST/GraphQL, permission-catalog, and migration workstream. Current implementation status is maintained in the Gateway capability contract, pull requests, tests, and live evidence.
+The separate personal Projects v2 provisioning workflow is an upstream-maintainer-specific legacy path, not part of the general forkable Issue Inbox service. See [the legacy owner quick start](docs/projects-v2.md#owner-quick-start-create-a-project-from-issues); do not copy its personal-account configuration or PAT exception into a fork.
 
-## Policy boundary
+## Development
 
-- Target repository policy decides whether a requested operation is acceptable for that repository.
-- Gateway validates request syntax/schema, authenticated actor, target identity, App installation, endpoint permission requirements, payload safety, and idempotency/replay rules.
-- Gateway does not maintain per-target workflow-name allowlists or project-specific business rules.
-- GitHub's actual App installation grant, repository access, endpoint permissions, branch protection, rulesets, and environment controls remain authoritative.
-- Gateway is GitHub-only. No arbitrary external URL, host, shell command, or credential is accepted.
-
-## Credentials and setup
-
-The Gateway App credentials belong only in this repository at repository scope:
-- `GATEWAY_APP_ID`: repository Actions variable.
-- `GATEWAY_APP_PRIVATE_KEY`: repository Actions secret.
-
-The Issue Inbox does not expose any Actions Secrets or Variables management operation. The separate `GATEWAY_PROJECTS_TOKEN`, if still needed for the legacy personal Projects v2 workflow, remains isolated in the legacy `github-admin` Environment; that Environment is not used by the Issue Inbox App executor.
-
-The existing `GATEWAY_PROJECTS_TOKEN` is a separate, narrowly scoped `project` classic PAT exception for personal user-owned Projects v2 where the installed App cannot create the personal Project. It is not a general repository API credential and remains isolated to the legacy `github-admin` Environment used only by that Projects workflow.
-
-No new token or permission should be configured in target repositories. The exact additional Gateway App permissions, if any, will be derived from the official endpoint catalog in #137 and reported to the owner as a step-by-step setup only after the implementation identifies a real requirement. Do not request every possible permission without an endpoint/use-case justification.
-
-## Projects v2 owner workflow\n\nThe current personal Projects v2 provisioning path remains a separate fixed workflow with a project-only credential exception. See [the owner quick start](docs/projects-v2.md#owner-quick-start-create-a-project-from-issues).\n\n## Development
-
-Python 3.12+; standard library only:
+Python 3.12+; the core and tests use the Python standard library.
 
 ```bash
 python3 -m unittest discover -s tests -v
 ```
 
-All repository code and documentation are English. Changes enter `main` through a PR and must follow the branch/commit policies.
+All contributions enter through a pull request. See [Contributing](CONTRIBUTING.md) and [Agent guidance](AGENTS.md).
