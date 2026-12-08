@@ -158,7 +158,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
                     if self.workflow_runs_calls <= 4:
                         return []
                     return [{"id": 123, "head_branch": "main", "head_sha": SHA,
-                             "display_title": "ci / gateway-20261208-delayed-dispatch",
+                             "display_title": "ci / gateway-20261207-acceptance",
                              "html_url": "https://github.com/example-org/example-repo/actions/runs/123"}]
                 return super().paginate(path)
         client=Delayed()
