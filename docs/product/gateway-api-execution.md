@@ -32,7 +32,7 @@ There is no caller-supplied actor, API host, URL, Authorization header, App ID, 
 
 ## Registered capability groups
 
-The machine-readable catalog is [docs/gateway/github-app-capabilities.json](gateway/github-app-capabilities.json). The current registry groups operations as follows:
+The machine-readable catalog is [docs/gateway/github-app-capabilities.json](../reference/gateway/github-app-capabilities.json). The current registry groups operations as follows:
 
 | Capability | Operation family |
 |---|---|
