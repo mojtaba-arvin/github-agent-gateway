@@ -7,7 +7,7 @@ This guide configures an independent Gateway instance. Every value belongs to th
 1. Fork this repository into the GitHub account or organization that will own the Gateway.
 2. Keep the default branch named `main`, unless you deliberately update the workflow references and documentation.
 3. Enable GitHub Actions for the fork.
-4. Review `.github/control-plane-policy.json`. Set `owner` to the account or organization that owns the fork, and set `trusted_actor_ids` to the numeric GitHub user IDs allowed to submit privileged requests.
+4. Review `.github/control-plane-policy.json`. Set `owner` to the account or organization that owns the fork, set `trusted_actor_ids` to the numeric GitHub user IDs allowed to submit privileged requests, and keep `target_visibility_policy` as `auto` unless you deliberately want a stricter `public-only` policy.
 5. Keep only actor IDs you intentionally trust. An allowlisted actor can request every operation enabled by the Gateway and the App's installation grant; this is an administrative trust decision.
 
 Obtain your numeric user ID with an authenticated GitHub CLI session:
@@ -89,6 +89,12 @@ In the Gateway fork:
 - Keep the default branch and workflow paths consistent with the checked-in files.
 
 The Issue Inbox does not require a GitHub Environment, a Required Reviewer, or an approval secret to mint the App token. Authorization is enforced by the trusted actor policy, operation registry, App installation, and GitHub's own permissions and repository protections.
+
+## 5. Public and private target policy
+
+The Gateway determines the visibility of the Gateway repository itself at runtime. A public Gateway accepts only targets verified as public, regardless of the policy value; it cannot be configured to operate on private targets. A private fork with `target_visibility_policy: auto` may use private targets because it is an independently controlled installation with its own App and credentials. Set `public-only` if you want your private fork to manage public targets only.
+
+Do not submit private repository identifiers to the public upstream Issue Inbox. GitHub makes a public Issue visible immediately on creation; the automated screen and cleanup are defense-in-depth, not a way to make public Issue transport private.
 
 ## 5. Install the App on target repositories
 
