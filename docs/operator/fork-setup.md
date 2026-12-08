@@ -96,7 +96,7 @@ The Gateway determines the visibility of the Gateway repository itself at runtim
 
 Do not submit private repository identifiers to the public upstream Issue Inbox. GitHub makes a public Issue visible immediately on creation; the automated screen and cleanup are defense-in-depth, not a way to make public Issue transport private.
 
-## 5. Install the App on target repositories
+## 6. Install the App on target repositories
 
 For each repository that should be managed:
 
@@ -107,7 +107,7 @@ For each repository that should be managed:
 
 Do not install the upstream author's App unless you explicitly intend to use that independent service. Your fork must use your own App and credentials.
 
-## 6. Run a first safe request
+## 7. Run a first safe request
 
 After the fork's workflows and App configuration are ready, submit a metadata read request as described in the [User guide](user-guide.md). Start with `rest.repository.metadata.get` against a target repository where your App is installed.
 
@@ -122,7 +122,7 @@ Confirm all of the following:
 
 A preview or workflow dispatch alone is not acceptance. Do not move to writes until the read path is verified.
 
-## 7. Upgrade and backup
+## 8. Upgrade and backup
 
 This section is the canonical upgrade procedure for every Gateway fork. Do not follow older repository-local task-runner or target-local administrative templates as an installation or upgrade path.
 
