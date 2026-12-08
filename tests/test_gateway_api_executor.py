@@ -621,9 +621,8 @@ class P1RestCapabilityTests(unittest.TestCase):
 
     @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_deployment_delete_refuses_active_deployment(self):
-        result=execute(request("rest.deployments.delete",{"deployment_id":2,"expected_sha":SHA,"expected_environment":"production"}),"app-token")
-        self.assertEqual(result["status"],"error")
-        self.assertIn("inactive status",result["data"]["errors"][0]["message"])
+        with self.assertRaisesRegex(TaskError,"inactive status"):
+            execute(request("rest.deployments.delete",{"deployment_id":2,"expected_sha":SHA,"expected_environment":"production"}),"app-token")
 
     @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_inline_review_comment_rejects_stale_sha_and_posts_valid_anchor(self):
