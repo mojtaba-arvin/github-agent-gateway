@@ -28,7 +28,7 @@ class RuntimeContractSchemaTests(unittest.TestCase):
             ["deny", "package-registries-only"],
         )
         self.assertNotIn("command", schema["properties"]["parameters"]["properties"])
-        self.assertNotIn("token", schema["properties"]["properties"])
+        self.assertNotIn("token", schema["properties"]["parameters"]["properties"])
 
     def test_result_contract_requires_source_and_content_addressed_evidence(self):
         schema = self.load("runtime-result-v1.schema.json")
