@@ -86,6 +86,10 @@ gateway-request:v1
 
 For generic REST, `method` and `path` are parameters of the registered `rest.request` operation, not arbitrary top-level fields. The method/path pair, query keys, and body keys must match the endpoint catalog. For GraphQL, use only the constrained `graphql.request` contract and repository binding rules.
 
+### Repository template flag
+
+To enable or disable GitHub's template-repository flag, use the registered `rest.repository.metadata.update` operation with only `{"is_template": true}` or `{"is_template": false}` in `params`. This is a repository-scoped GH-012 Administration:write operation; it preserves Description and Topics and reports success only after read-back. Do not use a generic REST request or target-local privileged workflow for this field.
+
 ## Result handling
 
 - Do not report success from Issue creation, Preview, or workflow dispatch alone.
