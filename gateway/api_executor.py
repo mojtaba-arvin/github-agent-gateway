@@ -842,7 +842,7 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
         if ((latest_ref or {}).get("object") or {}).get("sha")!=scanned_sha:
             raise TaskError("default branch changed during Environment deletion preflight; refusing deletion")
         latest_environment=client.get(path)
-        if latest_environment.get("updated_at")!=p["expected_updated_at"] or _environment_config_sha256(latest_environment)!=config_digest:
+        if not isinstance(latest_environment,dict) or latest_environment.get("updated_at")!=p["expected_updated_at"] or _environment_config_sha256(latest_environment)!=config_digest:
             raise TaskError("Environment changed during deletion preflight; refusing deletion")
         if client.paginate(repo+"/deployments?environment="+urllib.parse.quote(name,safe="")):
             raise TaskError("Deployment records appeared during Environment deletion preflight; refusing deletion")
