@@ -57,7 +57,8 @@ jobs:
           if result is None:
               raise SystemExit("no terminal Gateway result exists for this request ID")
           if any("gateway-ack:v1" in str(x.get("body","")) and request_id in str(x.get("body","")) for x in comments):
-              print("already_acknowledged=true" >> open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8"))
+              with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as output:
+                  output.write("already_acknowledged=true\\n")
               raise SystemExit(0)
           reason="completed" if result in {"ok","dispatched","already_dispatched"} else "not_planned"
           Path("ack.json").write_text(json.dumps({"request_id":request_id,"result_status":result,"state_reason":reason}),encoding="utf-8")
