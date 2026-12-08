@@ -14,6 +14,7 @@ from .task import REQUEST_ID_RE, SHA_RE, TaskError, strict_json_loads
 MARKER = "gateway-request:v1"
 MAX_BODY_BYTES = 60_000
 MAX_PARAM_DEPTH = 8
+MAX_GRAPHQL_PAGES = 10
 REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$")
 BRANCH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$")
@@ -282,10 +283,12 @@ def _resolve_generic_graphql(params: dict[str, Any], repository: str) -> Operati
                     or not isinstance(first_variable, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", first_variable)
                     or after_variable == first_variable):
                 raise TaskError("GraphQL pagination variable names are invalid")
-            if type(max_pages) is not int or max_pages < 1 or max_pages > MAX_PAGES:
-                raise TaskError(f"GraphQL pagination max_pages must be between 1 and {MAX_PAGES}")
+            if type(max_pages) is not int or max_pages < 1 or max_pages > MAX_GRAPHQL_PAGES:
+                raise TaskError(f"GraphQL pagination max_pages must be between 1 and {MAX_GRAPHQL_PAGES}")
             if type(variables.get(first_variable)) is not int or not 1 <= variables[first_variable] <= 100:
                 raise TaskError("GraphQL pagination first variable must be an integer between 1 and 100")
+            if after_variable not in variables:
+                raise TaskError("GraphQL pagination after variable must be present")
             after_value = variables.get(after_variable)
             if after_value is not None and (not isinstance(after_value, str) or len(after_value) > 1024):
                 raise TaskError("GraphQL pagination after variable must be null or a bounded cursor string")
