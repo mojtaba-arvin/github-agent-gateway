@@ -63,6 +63,20 @@ def _pagination_path_is_allowed(next_url: str, original_path: str, expected_repo
     return False
 
 
+def _verify_ref_absent(client: "GitHubClient", path: str, resource_label: str) -> None:
+    """Verify a deleted Git ref with bounded GET-only retries for eventual consistency."""
+    for attempt in range(4):
+        try:
+            client.get(path)
+        except GitHubAPIError as exc:
+            if exc.status == 404:
+                return
+            raise
+        if attempt < 3:
+            time.sleep(0.5)
+    raise TaskError(f"{resource_label} still exists after deletion verification window")
+
+
 class GitHubClient:
     def __init__(self, token: str):
         if not token or "\n" in token or "\r" in token:
@@ -433,13 +447,9 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
         if latest.get("object", {}).get("sha") != expected_sha:
             raise TaskError("branch SHA changed during preflight; refusing deletion")
         client.request("DELETE", repo + "/git/refs/" + urllib.parse.quote(ref, safe="/"))
-        try:
-            client.get(repo + "/git/ref/" + urllib.parse.quote(ref, safe="/"))
-        except GitHubAPIError as exc:
-            if exc.status == 404:
-                return _result(op, "ok", {"deleted_ref": ref, "previous_sha": latest.get("object", {}).get("sha"), "atomic_sha_guard": False, "expected_sha_guard": True})
-            raise
-        raise TaskError("branch ref still exists after deletion")
+        ref_path = repo + "/git/ref/" + urllib.parse.quote(ref, safe="/")
+        _verify_ref_absent(client, ref_path, "branch ref")
+        return _result(op, "ok", {"deleted_ref": ref, "previous_sha": latest.get("object", {}).get("sha"), "atomic_sha_guard": False, "expected_sha_guard": True})
 
     if op.startswith("rest.tags."):
         if op.endswith(".list"):
@@ -476,13 +486,8 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
         if any(item.get("tag_name") == p["tag"] for item in releases):
             raise TaskError("tag is referenced by a GitHub Release and cannot be deleted")
         client.request("DELETE", repo + "/git/refs/" + urllib.parse.quote(ref, safe="/"))
-        try:
-            client.get(ref_path)
-        except GitHubAPIError as exc:
-            if exc.status == 404:
-                return _result(op, "ok", {"deleted_tag":p["tag"],"previous_sha":p["expected_sha"]})
-            raise
-        raise TaskError("tag still exists after deletion")
+        _verify_ref_absent(client, ref_path, "tag ref")
+        return _result(op, "ok", {"deleted_tag":p["tag"],"previous_sha":p["expected_sha"]})
 
     if op.startswith("rest.releases."):
         if op.endswith(".list"):
