@@ -916,13 +916,19 @@ class P1RestCapabilityTests(unittest.TestCase):
     def test_graphql_projects_reject_personal_account_as_organization(self):
         class PersonalOwnerClient(FakeClient):
             def get(self,path):
+                if path=="/repos/mojtaba-arvin/example-repo":
+                    return {"node_id":"REPO_NODE","default_branch":"main"}
                 if path=="/orgs/mojtaba-arvin":
                     raise GitHubAPIError(404,"not an organization")
                 return super().get(path)
+        payload={"schema_version":1,"request_id":"personal-project-rejection-01",
+            "operation":"graphql.projects.list",
+            "target":{"repository":"mojtaba-arvin/example-repo"},
+            "params":{"organization":"mojtaba-arvin"}}
         client=PersonalOwnerClient()
         with patch("gateway.api_executor.GitHubClient",return_value=client):
             with self.assertRaises(GitHubAPIError):
-                execute(request("graphql.projects.list",{"organization":"mojtaba-arvin"}),"app-token")
+                execute(parse_request(MARKER+"\\n"+json.dumps(payload)),"app-token")
         self.assertFalse(any(path=="/graphql" for _,path,_,_ in client.calls))
 
     @patch("gateway.api_executor.GitHubClient", FakeClient)
