@@ -26,6 +26,7 @@ class FakeClient:
         self.deleted_release = False
         self.release_assets = []
         self.workflow_runs_calls = 0
+        self.cancelled_run = False
 
     def get(self, path):
         if path == "/repos/example-org/example-repo":
@@ -37,8 +38,9 @@ class FakeClient:
         if "/contents/.github/workflows/ci.yml" in path:
             yaml = "run-name: ci / ${{ inputs.gateway_request_id }}\non:\n  workflow_dispatch:\n"
             return {"content": base64.b64encode(yaml.encode()).decode()}
-        if "/actions/runs/123" in path:
-            return {"id": 123, "status": "in_progress", "conclusion": None,
+        if path.endswith("/actions/runs/123"):
+            return {"id": 123, "status": "completed" if self.cancelled_run else "in_progress",
+                    "conclusion": "cancelled" if self.cancelled_run else None,
                     "head_sha": SHA, "head_branch": "main", "html_url": "https://github.com/example-org/example-repo/actions/runs/123"}
         if path.endswith("/orgs/example-org"):
             return {"login": "example-org"}
@@ -107,6 +109,7 @@ class FakeClient:
         if path.endswith("/actions/workflows/ci.yml/dispatches"):
             return None, {}
         if path.endswith("/actions/runs/123/cancel"):
+            self.cancelled_run = True
             return None, {}
         if path.endswith("/git/refs/heads/old-branch") and method == "DELETE":
             self.deleted_ref = True
@@ -157,6 +160,15 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         self.assertEqual(cancelled["data"]["run_id"], 123)
         self.assertTrue(any(method == "POST" and path.endswith("/actions/runs/123/cancel")
                             for method, path, _, _ in client.calls))
+
+
+    def test_workflow_cancel_waits_for_cancelled_terminal_conclusion(self):
+        client=FakeClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep"):
+            result=execute(request("workflow.run.cancel", {"run_id":123}),"app-token")
+        self.assertEqual(result["status"],"ok")
+        self.assertTrue(result["data"]["cancelled"])
+        self.assertEqual(result["data"]["conclusion"],"cancelled")
 
 
 class P1RestCapabilityTests(unittest.TestCase):
