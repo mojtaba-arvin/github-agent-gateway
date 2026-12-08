@@ -267,10 +267,11 @@
           "rest.request PATCH /issues/{issue_number}",
           "rest.request GET /contents/{path}",
           "rest.request GET /releases",
-          "rest.request GET /labels on independent Consumer"
+          "rest.request GET /labels on independent Consumer",
+          "rest.request POST /git/refs",
+          "rest.request PUT /contents/{path} with branch-specific read-back"
         ],
         "pending_acceptance": [
-          "rest.request PUT /contents/{path}",
           "additional endpoint families"
         ],
         "evidence": [
@@ -351,6 +352,22 @@
             "apply_workflow_run": 47986433386,
             "operation": "rest.request GET /releases",
             "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 335,
+            "apply_workflow_run": 47987013080,
+            "operation": "rest.request POST /git/refs",
+            "resource": "gateway-acceptance-20261208",
+            "result": "success_readback_verified"
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 336,
+            "apply_workflow_run": 47987097003,
+            "operation": "rest.request PUT /contents/gateway-acceptance-20261208.txt",
+            "branch": "gateway-acceptance-20261208",
+            "result": "success_branch_specific_readback_verified"
           }
         ]
       }
@@ -473,6 +490,17 @@
             "resource": "gateway-acceptance-delete-20261208-v4",
             "expected_sha": "cb5772ad23267ecf0a5b21140d224f0dca130439",
             "result": "success",
+            "expected_sha_guard": true,
+            "atomic_sha_guard": false
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 337,
+            "apply_workflow_run": 47987186516,
+            "operation": "rest.refs.delete",
+            "resource": "gateway-acceptance-20261208",
+            "expected_sha": "f7cb6c95f98442deea226198dfb99d5972f78c0c",
+            "result": "success_absence_verified",
             "expected_sha_guard": true,
             "atomic_sha_guard": false
           }
