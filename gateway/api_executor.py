@@ -316,7 +316,7 @@ def _environment_config_sha256(environment: dict[str, Any]) -> str:
         "deployment_branch_policy": environment.get("deployment_branch_policy"),
         "can_admins_bypass": environment.get("can_admins_bypass"),
     }
-    return hashlib.sha256(_json_bytes(visible)).hexdigest()
+    return hashlib.sha256(json.dumps(visible,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
 def _assert_environment_unreferenced(client: "GitHubClient", repo: str, default_branch: str, environment_name: str) -> None:
@@ -337,6 +337,8 @@ def _assert_environment_unreferenced(client: "GitHubClient", repo: str, default_
         raise TaskError("workflow/template scan exceeds 200 files; refusing environment deletion")
     total_bytes=0
     for entry in candidates:
+        if not isinstance(entry.get("sha"),str) or not re.fullmatch(r"[0-9a-f]{40}",entry["sha"]):
+            raise TaskError("workflow/template tree entry has an invalid blob SHA; refusing environment deletion")
         blob=client.get(repo+"/git/blobs/"+entry["sha"])
         if not isinstance(blob,dict) or blob.get("encoding")!="base64" or not isinstance(blob.get("content"),str):
             raise TaskError("workflow/template blob could not be inspected; refusing environment deletion")
