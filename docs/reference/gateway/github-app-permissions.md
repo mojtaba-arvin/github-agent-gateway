@@ -15,6 +15,8 @@ This document records the authoritative GitHub sources used by the Gateway's per
 - [GitHub Actions concurrency](https://docs.github.com/en/actions/concepts/workflows-and-actions/concurrency): pending runs and concurrency-group queue behavior.
 - [Update a repository](https://docs.github.com/en/rest/repos/repos#update-a-repository): repository metadata updates and Administration permission.
 - [Replace all repository topics](https://docs.github.com/en/rest/repos/repos#replace-all-repository-topics): Topics replacement semantics and Administration permission.
+- [List repository Environments](https://docs.github.com/en/rest/deployments/environments#list-environments-for-a-repository) and [Get an Environment](https://docs.github.com/en/rest/deployments/environments#get-an-environment): Environment metadata read permission.
+- [Delete an Environment](https://docs.github.com/en/rest/deployments/environments#delete-an-environment): Administration: write permission; deletion removes the Environment and its protection configuration.
 - [Create a review comment for a pull request](https://docs.github.com/en/rest/pulls/comments#create-a-review-comment-for-a-pull-request): line-anchored review comment contract and Pull requests permission.
 
 ## Permission resolution rules
@@ -26,6 +28,7 @@ This document records the authoritative GitHub sources used by the Gateway's per
 5. Generic GraphQL queries are repository-bound and use an explicit repository-scoped read subset because GitHub does not publish one static permission matrix that can resolve every GraphQL field selection. Mutations are limited to reviewed root fields, require the exact target repository node ID, and derive a root-specific minimum permission; unknown roots and mismatched permission declarations fail closed.
 6. GH-005 requires `contents:write`, `administration:read`, and `pull_requests:read`: ref deletion mutates Contents, inspects active rulesets/branch metadata, and checks open PR head/base references.
 7. GH-012 metadata reads use `metadata:read`; description and Topics writes use `administration:write` for the specific repository. `metadata:write` is not a substitute. The Topics endpoint is `PUT /repos/{owner}/{repo}/topics` and replaces the complete topic set; callers must preserve existing topics when adding/removing one.
+8. GH-019 Environment list/get use `actions:read`; deleting an Environment uses `administration:write`. The deletion executor additionally requests `contents:read` and `deployments:read` to scan workflow/template references and ensure no Deployment records remain. It requires exact `updated_at` and configuration digest preconditions plus explicit confirmation that protection rules and Environment secrets/variables will be deleted. Environment secrets/variables are never read or exposed. The separate `Environments` permission is not required for these three endpoints; it applies to environment secret/variable APIs, which remain unexposed.
 8. GH-016 inline review comment creation uses `pull_requests:write`. The Gateway binds the comment to the current PR head SHA and a changed file's patch, then validates the requested `line` and `side` before posting. A stale `commit_id` is rejected before the write.
 9. The Issue Inbox mints an installation token for exactly one target repository and the minimum operation permission subset. A request cannot use that token to address a second repository; generic REST accepts only repository-relative catalogued paths and rejects `/repos/...` paths. Permission grants are capped by the App installation's approved permissions; the Gateway never broadens them automatically.
 
@@ -50,6 +53,8 @@ The API host, version, Accept header, authentication header, and request method 
 | GH-012 Description and Topics update | Administration: write | Repository-scoped; Topics PUT replaces the full list and is read back. |
 | GH-016 PR inline review comment | Pull requests: write | Requires current PR head SHA, changed-file path, valid diff line and side; stale anchors fail closed. |
 | GH-013 Governance inspection | Administration: read | Missing/inaccessible ruleset data fails closed. |
+| GH-019 Environment list/get | Actions: read | Environment metadata and visible protection rules only. |
+| GH-019 Environment deletion | Administration: write; Contents: read and Deployments: read for safety preflight | Exact config preconditions, no references/deployments, explicit confirmation; read-back 404. |
 
 The machine-readable operation mapping is maintained in `docs/gateway/github-app-capabilities.json` and the executable permission registry in `gateway/api_contract.py`. Keep both synchronized in the same change.
 
@@ -60,6 +65,7 @@ The machine-readable operation mapping is maintained in `docs/gateway/github-app
 - `POST /repos/{owner}/{repo}/pulls/{pull_number}/comments` requires `pull_requests:write`. A new inline comment is anchored by the current `commit_id`, a file in the PR diff, `line`, and `side`. The Gateway rejects a stale commit SHA and lines that are not in the current patch before issuing the write. It returns the created comment ID, anchor metadata, and permalink.
 - Installation tokens are scoped to one repository and cannot exceed the App installation's approved grant. An installation missing `administration:write` or `pull_requests:write` must fail closed; no automatic permission expansion or retry with a broader token is allowed.
 - Generic REST paths are relative to the selected repository. `/repos/...`, absolute URLs, path traversal, unsupported methods, and unregistered endpoint paths are rejected before execution. This prevents a caller from using a repository-scoped token as a cross-repository proxy.
+- Environment secret/variable endpoints and approval/protection-rule editing remain unexposed. Environment deletion is a separate, explicit, high-risk operation and never reads secret plaintext.
 - Generic GraphQL remains repository-bound and read-only except for explicitly registered, permission-reviewed mutation operations; it is not an arbitrary GraphQL tunnel.
 - GitHub's Delete a reference endpoint does not support an atomic expected-SHA conditional. GH-005 performs a preflight SHA comparison, checks branch protection and open PR references, then deletes once and verifies absence. The external race window is documented as `atomic_sha_guard: false`.
 - A 403 is not synonymous with a rate limit: permission denial remains `FORBIDDEN`; secondary/primary rate limiting is classified as `RATE_LIMITED` using provider signals. Rate-limit metadata is returned when available and the operation is not replayed.
