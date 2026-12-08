@@ -94,7 +94,7 @@ Choose the path that matches your role—there is no need to read every document
 - **Operate your own Gateway:** follow [Fork and operator setup](docs/operator/fork-setup.md).
 - **Submit a request:** use the [User guide](docs/operator/user-guide.md).
 - **Integrate an AI agent/client:** use the [Agent guide](docs/agent/agent-guide.md), then [Protocol v1](docs/agent/protocol/gateway-protocol-v1.md).
-- **Review or extend the implementation:** use [Architecture](docs/product/architecture.md), [API execution reference](docs/product/gateway-api-execution.md), and [Capability contracts](docs/gateway/README.md).
+- **Review or extend the implementation:** use [Architecture](docs/product/architecture.md), [API execution reference](docs/product/gateway-api-execution.md), and [Capability contracts](docs/reference/gateway/README.md).
 - **Contribute to this repository:** start with [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 [Complete documentation map](docs/README.md) identifies each document's intended reader, purpose, and whether it belongs to the current API Gateway or a separate legacy workflow.
