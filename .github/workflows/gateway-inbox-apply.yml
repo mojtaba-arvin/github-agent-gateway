@@ -204,7 +204,7 @@ jobs:
           from pathlib import Path
           result=json.loads(Path(os.environ["RESULT_FILE"]).read_text(encoding="utf-8"))
           status=result.get("status")
-          if status not in {"ok","error"}:
+          if status not in {"ok", "error"}:
               raise SystemExit(0)
           reason="completed" if status=="ok" else "not_planned"
           subprocess.run(["gh","api","--method","PATCH",
