@@ -39,6 +39,4 @@ For implementers who need exact capability and permission inventories:
 - [Commit message policy](contributing/commit-message-policy.md) — commit title and message requirements.
 - [Projects v2 maintainer workflow](maintainers/projects-v2.md) — narrow upstream-maintainer-only provisioner; not a general fork capability.
 
-## Legacy workflows — not the current Gateway setup
-
 The current Gateway is operated through the Issue Inbox and registered API operation contract. Do not use repository-local task-runner or retired target-local administrative workflows as a substitute for the current API.
