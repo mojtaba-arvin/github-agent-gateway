@@ -647,6 +647,24 @@
             "apply_workflow_run": 47974867528,
             "operation": "rest.labels.list",
             "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 494,
+            "workflow_run": 48031454838,
+            "operation": "rest.labels.create",
+            "result": "success",
+            "resource": "gateway-gh006-smoke-20261208",
+            "details": "Created through the central Gateway Issue Inbox; target labels collection read-back matched the returned label ID, name, color, and description."
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 496,
+            "workflow_run": 48032007704,
+            "operation": "rest.labels.delete",
+            "result": "success",
+            "resource": "gateway-smoke-test-20261207",
+            "details": "Removed the leftover smoke label created by the retired target-local workflow; subsequent labels-list read-back confirmed absence."
           }
         ],
         "cleanup_verified": true
