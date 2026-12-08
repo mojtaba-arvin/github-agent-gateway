@@ -108,6 +108,32 @@ class GatewayRequestContractTests(unittest.TestCase):
             parse_request(body("graphql.request", {"query": oversized, "variables": variables,
                 "permissions": {"metadata": "read"}}))
 
+    def test_generic_graphql_accepts_bounded_cursor_pagination_descriptor(self):
+        query = "query RepoLabels($owner: String!, $name: String!, $first: Int!, $after: String) { repository(owner: $owner, name: $name) { labels(first: $first, after: $after) { nodes { name } pageInfo { hasNextPage endCursor } } } }"
+        parsed = parse_request(body("graphql.request", {
+            "query": query,
+            "variables": {"owner": "example-org", "name": "example-repo", "first": 50, "after": None},
+            "permissions": {"issues": "read"},
+            "pagination": {"connection_path": ["repository", "labels"], "after_variable": "after",
+                           "first_variable": "first", "max_pages": 5},
+        }))
+        self.assertIn("pagination", parsed.spec.optional)
+        self.assertFalse(parsed.spec.graphql_mutation)
+
+    def test_generic_graphql_rejects_unsafe_or_incomplete_pagination_descriptors(self):
+        query = "query RepoLabels($owner: String!, $name: String!, $first: Int!, $after: String) { repository(owner: $owner, name: $name) { labels(first: $first, after: $after) { nodes { name } pageInfo { hasNextPage endCursor } } } }"
+        base = {"query": query, "variables": {"owner": "example-org", "name": "example-repo", "first": 50, "after": None},
+                "permissions": {"issues": "read"}}
+        invalid = [
+            {"connection_path": ["organization", "repositories"], "after_variable": "after", "first_variable": "first", "max_pages": 5},
+            {"connection_path": ["repository", "labels"], "after_variable": "after", "first_variable": "first", "max_pages": 11},
+            {"connection_path": ["repository", "labels"], "after_variable": "cursor", "first_variable": "first", "max_pages": 5},
+            {"connection_path": ["repository", "labels"], "after_variable": "after", "first_variable": "first", "max_pages": 0},
+        ]
+        for descriptor in invalid:
+            with self.subTest(descriptor=descriptor), self.assertRaises(TaskError):
+                parse_request(body("graphql.request", {**base, "pagination": descriptor}))
+
     def test_generic_graphql_accepts_repository_bound_write_mutation(self):
         mutation = "mutation CreateIssue($repositoryId: ID!, $title: String!, $body: String!) { createIssue(input: {repositoryId: $repositoryId, title: $title, body: $body}) { issue { number title url } } }"
         parsed = parse_request(body("graphql.request", {
