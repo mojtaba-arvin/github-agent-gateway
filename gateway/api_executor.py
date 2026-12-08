@@ -336,7 +336,11 @@ def _assert_environment_unreferenced(client: "GitHubClient", repo: str, default_
     if len(candidates)>200:
         raise TaskError("workflow/template scan exceeds 200 files; refusing environment deletion")
     needle=re.compile(
-        r"(?m)^\\s*environment\\s*:\\s*(?:['\\\"]?"+re.escape(environment_name)+r"['\\\"]?\\s*(?:#.*)?|\\n\\s+name\\s*:\\s*['\\\"]?"+re.escape(environment_name)+r"['\\\"]?\\s*(?:#.*)?)$"
+        r"""(?m)^\s*environment\s*:\s*(?:['"]?"""
+        + re.escape(environment_name)
+        + r"""['"]?\s*(?:#.*)?|\n\s+name\s*:\s*['"]?"""
+        + re.escape(environment_name)
+        + r"""['"]?\s*(?:#.*)?)$"""
     )
     total_bytes=0
     for entry in candidates:
