@@ -335,13 +335,6 @@ def _assert_environment_unreferenced(client: "GitHubClient", repo: str, default_
         and entry["path"].lower().endswith((".yml",".yaml"))]
     if len(candidates)>200:
         raise TaskError("workflow/template scan exceeds 200 files; refusing environment deletion")
-    needle=re.compile(
-        r"""(?m)^\s*environment\s*:\s*(?:['"]?"""
-        + re.escape(environment_name)
-        + r"""['"]?\s*(?:#.*)?|\n\s+name\s*:\s*['"]?"""
-        + re.escape(environment_name)
-        + r"""['"]?\s*(?:#.*)?)$"""
-    )
     total_bytes=0
     for entry in candidates:
         blob=client.get(repo+"/git/blobs/"+entry["sha"])
@@ -354,8 +347,8 @@ def _assert_environment_unreferenced(client: "GitHubClient", repo: str, default_
         total_bytes+=len(content.encode("utf-8"))
         if total_bytes>5_000_000:
             raise TaskError("workflow/template scan exceeds 5 MB; refusing environment deletion")
-        if needle.search(content):
-            raise TaskError("environment is still referenced by workflow/template file "+entry["path"]+"; refusing deletion")
+        if environment_name in content:
+            raise TaskError("environment name is still referenced by workflow/template file "+entry["path"]+"; refusing deletion")
 
 
 def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
