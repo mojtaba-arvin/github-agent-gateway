@@ -32,7 +32,7 @@ In the account or organization that owns the Gateway fork:
 
 ### Permission selection
 
-The full endpoint-level map and official GitHub references are in [GitHub App permissions](gateway/github-app-permissions.md). This is a feature summary, not a request for blanket grants:
+The full endpoint-level map and official GitHub references are in [GitHub App permissions](../reference/gateway/github-app-permissions.md). This is a feature summary, not a request for blanket grants:
 
 | Feature | GitHub App permission |
 |---|---|
@@ -124,4 +124,4 @@ A preview or workflow dispatch alone is not acceptance. Do not move to writes un
 
 ## What a fork does not inherit
 
-A fork does not inherit the upstream owner's App registration, installation, repository secrets, trusted actor IDs, organization membership, external service configuration, or operational evidence. Each operator must configure and verify their own instance. Some capability groups are code-implemented but not yet independently live-verified; see the [capability status](capabilities.md).
+A fork does not inherit the upstream owner's App registration, installation, repository secrets, trusted actor IDs, organization membership, external service configuration, or operational evidence. Each operator must configure and verify their own instance. Some capability groups are code-implemented but not yet independently live-verified; see the [capability status](../product/capabilities.md).

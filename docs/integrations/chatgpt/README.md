@@ -39,8 +39,8 @@ For `workflow.dispatch`, the target workflow must declare the requested correlat
 
 ## Source documents
 
-- [Provider-neutral agent guide](../../agent-guide.md)
-- [User guide](../../user-guide.md)
-- [Gateway Protocol v1](../../protocol/gateway-protocol-v1.md)
+- [Provider-neutral agent guide](../../agent/agent-guide.md)
+- [User guide](../../operator/user-guide.md)
+- [Gateway Protocol v1](../../agent/protocol/gateway-protocol-v1.md)
 - [Connector capability inventory](github-connector-capabilities.json)
-- [Developer Agent capability requirements](../../agent-capabilities/developer-agent-capabilities.json)
+- [Developer Agent capability requirements](../../reference/agent-capabilities/developer-agent-capabilities.json)

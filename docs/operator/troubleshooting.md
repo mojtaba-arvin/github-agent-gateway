@@ -42,3 +42,13 @@ The GitHub Topics endpoint replaces the entire list. Read the current Topics, ap
 ## Ref deletion was blocked or uncertain
 
 GH-005 checks the expected SHA, branch protections, and open PR references before deletion. GitHub does not provide atomic compare-and-delete for refs, so an external concurrent update can race with the preflight. Verify the ref state before attempting another operation.
+
+## Why GitHub shows a Deployments section
+
+This repository does not deploy a hosted application. GitHub also records a Deployment when an Actions job targets a protected Environment, because Environments provide approval rules and deployment-branch restrictions.
+
+- `github-admin` is used by privileged Gateway jobs as an owner-approval/security gate. Its Deployment entries are workflow authorization records, not releases or running services.
+- `metadata-admin` belongs to the optional legacy `templates/metadata-admin.yml` workflow. It is not referenced by a currently active workflow in this repository; a historical Environment/Deployment entry may remain visible.
+- Do not remove or rename an Environment merely to clean up the Deployments view. Recreating it without the same required reviewers, self-review protection, and branch restrictions would change the authorization boundary. Historical Deployment records are separate from current workflow configuration.
+
+Use the Actions tab to inspect workflow runs. The Deployments tab is not a product health or application-release dashboard for this project.

@@ -16,7 +16,7 @@ The current interface is a GitHub Issue Inbox backed by GitHub Actions. It is no
 
 1. Confirm the target repository is included in your Gateway App installation.
 2. Confirm your GitHub account is in the Gateway fork's `.github/control-plane-policy.json` `trusted_actor_ids` list.
-3. Choose an operation from the [capability catalog](capabilities.md).
+3. Choose an operation from the [capability catalog](../product/capabilities.md).
 4. Create exactly one Issue in the Gateway fork.
 5. Set the title to `[Gateway Request] <operation> — <owner/repository>`.
 6. Start the Issue body with the literal marker `gateway-request:v1` on its own line. Put the JSON object immediately after it; do not wrap the JSON in Markdown fences.
@@ -36,7 +36,7 @@ The Issue Inbox envelope has exactly these top-level fields:
 
 There is no `requested_by`, actor, token, App ID, URL, host, or Authorization field. The Gateway derives the actor from the authenticated GitHub Issue event and checks its own allowlist.
 
-The Issue Inbox schema is [gateway-request-v1.schema.json](../schemas/gateway-request-v1.schema.json). The protocol adapter uses the equivalent [Gateway Protocol v1 schema](../schemas/gateway-protocol-v1.schema.json). The Python operation registry is authoritative for allowed parameter keys and values.
+The Issue Inbox schema is [gateway-request-v1.schema.json](../../schemas/gateway-request-v1.schema.json). The protocol adapter uses the equivalent [Gateway Protocol v1 schema](../../schemas/gateway-protocol-v1.schema.json). The Python operation registry is authoritative for allowed parameter keys and values.
 
 ## Example: read repository metadata
 
@@ -104,7 +104,7 @@ Request Issues are never automatically deleted. The Issue body, result, workflow
 
 ## Optional CLI adapter
 
-The repository includes a protocol CLI adapter. It requires Python 3.12+ and an already-installed, authenticated GitHub CLI; it does not install packages or require a local clone. See [Gateway Protocol v1](protocol/gateway-protocol-v1.md) for the exact command and adapter contract.
+The repository includes a protocol CLI adapter. It requires Python 3.12+ and an already-installed, authenticated GitHub CLI; it does not install packages or require a local clone. See [Gateway Protocol v1](../agent/protocol/gateway-protocol-v1.md) for the exact command and adapter contract.
 
 ## Safety rules
 

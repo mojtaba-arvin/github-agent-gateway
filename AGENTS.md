@@ -2,14 +2,14 @@
 
 ## Primary user documentation
 
-- Read `docs/agent-guide.md` before submitting any Gateway request.
-- Read `docs/fork-setup.md` for fork-local operator configuration.
-- Read `docs/capabilities.md` and the machine-readable contract before claiming an operation is supported.
+- Read `docs/agent/agent-guide.md` before submitting any Gateway request.
+- Read `docs/operator/fork-setup.md` for fork-local operator configuration.
+- Read `docs/product/capabilities.md` and the machine-readable contract before claiming an operation is supported.
 - Read the target repository's own `AGENTS.md` and local policy before consequential operations.
 
 ## Repository contribution contract
 
-- Read `docs/branch-naming-policy.md`, `docs/commit-message-policy.md`, and `.github/REPOSITORY-GOVERNANCE.md` before creating branches, commits, or pull requests.
+- Read `docs/contributing/branch-naming-policy.md`, `docs/contributing/commit-message-policy.md`, and `.github/REPOSITORY-GOVERNANCE.md` before creating branches, commits, or pull requests.
 - Every human-authored task branch must be linked to a real open Issue and match the canonical pattern. Validate it with `python3 scripts/check_branch_name.py <branch>`.
 - Validate each commit message with `python3 scripts/check_commit_message.py --message 'type(scope): summary'`.
 - Open a pull request against `main`; include `Closes #NUMBER` in its body.
@@ -29,7 +29,7 @@
 ## Request transport
 
 - Use the direct GitHub integration when it supports the operation and the connected identity is authorized.
-- Otherwise use the Gateway fork's Issue Inbox as described in `docs/agent-guide.md`.
+- Otherwise use the Gateway fork's Issue Inbox as described in `docs/agent/agent-guide.md`.
 - A request Issue title starts with `[Gateway Request]`; its body starts with `gateway-request:v1` and matches `schemas/gateway-request-v1.schema.json` plus the operation registry.
 - Create exactly one Issue per request and use a unique request_id.
 - Never include actor identity, URLs, hosts, headers, credentials, tokens, private keys, or secret workflow inputs in the request body.

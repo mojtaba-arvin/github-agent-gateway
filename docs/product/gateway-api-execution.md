@@ -1,6 +1,6 @@
 # Gateway API execution reference
 
-This document describes the implementation contract behind the end-user [User guide](user-guide.md) and [Agent guide](agent-guide.md).
+This document describes the implementation contract behind the end-user [User guide](../operator/user-guide.md) and [Agent guide](../agent/agent-guide.md).
 
 ## Transport
 
@@ -32,7 +32,7 @@ There is no caller-supplied actor, API host, URL, Authorization header, App ID, 
 
 ## Registered capability groups
 
-The machine-readable catalog is [docs/gateway/github-app-capabilities.json](gateway/github-app-capabilities.json). The current registry groups operations as follows:
+The machine-readable catalog is [docs/gateway/github-app-capabilities.json](../reference/gateway/github-app-capabilities.json). The current registry groups operations as follows:
 
 | Capability | Operation family |
 |---|---|
@@ -77,4 +77,4 @@ A preview comment is not a result. A workflow dispatch is not a successful workf
 
 ## Fork-specific configuration
 
-The fork owner must configure `GATEWAY_APP_ID` as a repository Actions variable and `GATEWAY_APP_PRIVATE_KEY` as a repository Actions secret, plus their own trusted actor IDs and target installations. No upstream App registration, secret, actor allowlist, or installation is inherited by a fork. See [Fork setup](fork-setup.md) and [GitHub App permissions](gateway/github-app-permissions.md).
+The fork owner must configure `GATEWAY_APP_ID` as a repository Actions variable and `GATEWAY_APP_PRIVATE_KEY` as a repository Actions secret, plus their own trusted actor IDs and target installations. No upstream App registration, secret, actor allowlist, or installation is inherited by a fork. See [Fork setup](../operator/fork-setup.md) and [GitHub App permissions](../reference/gateway/github-app-permissions.md).

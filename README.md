@@ -90,11 +90,11 @@ A preview marked `submitted_to_gateway_apply` means only that the Apply workflow
 
 Choose the path that matches your role—there is no need to read every document:
 
-- **Evaluate Gateway:** start with this README, then [capabilities](docs/capabilities.md) and [ChatGPT integration notes](docs/integrations/chatgpt/README.md).
-- **Operate your own Gateway:** follow [Fork and operator setup](docs/fork-setup.md).
-- **Submit a request:** use the [User guide](docs/user-guide.md).
-- **Integrate an AI agent/client:** use the [Agent guide](docs/agent-guide.md), then [Protocol v1](docs/protocol/gateway-protocol-v1.md).
-- **Review or extend the implementation:** use [Architecture](docs/architecture.md), [API execution reference](docs/gateway-api-execution.md), and [Capability contracts](docs/gateway/README.md).
+- **Evaluate Gateway:** start with this README, then [capabilities](docs/product/capabilities.md) and [ChatGPT integration notes](docs/integrations/chatgpt/README.md).
+- **Operate your own Gateway:** follow [Fork and operator setup](docs/operator/fork-setup.md).
+- **Submit a request:** use the [User guide](docs/operator/user-guide.md).
+- **Integrate an AI agent/client:** use the [Agent guide](docs/agent/agent-guide.md), then [Protocol v1](docs/agent/protocol/gateway-protocol-v1.md).
+- **Review or extend the implementation:** use [Architecture](docs/product/architecture.md), [API execution reference](docs/product/gateway-api-execution.md), and [Capability contracts](docs/reference/gateway/README.md).
 - **Contribute to this repository:** start with [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 [Complete documentation map](docs/README.md) identifies each document's intended reader, purpose, and whether it belongs to the current API Gateway or a separate legacy workflow.
@@ -109,15 +109,15 @@ Choose the path that matches your role—there is no need to read every document
 - Target repository protections and policy remain in force.
 - Installation tokens are short-lived and scoped to one target repository and minimum permissions.
 
-See [Architecture and trust boundaries](docs/architecture.md) and [Fork and operator setup](docs/fork-setup.md) before enabling write capabilities.
+See [Architecture and trust boundaries](docs/product/architecture.md) and [Fork and operator setup](docs/operator/fork-setup.md) before enabling write capabilities.
 
 ## Legacy maintainer-only workflow
 
-The separate personal Projects v2 provisioning workflow is an upstream-maintainer-specific legacy path, not part of the general forkable Issue Inbox service. See [the legacy owner quick start](docs/projects-v2.md#owner-quick-start-create-a-project-from-issues); do not copy its personal-account configuration or PAT exception into a fork.
+The separate personal Projects v2 provisioning workflow is an upstream-maintainer-specific legacy path, not part of the general forkable Issue Inbox service. See [the legacy owner quick start](docs/maintainers/projects-v2.md#owner-quick-start-create-a-project-from-issues); do not copy its personal-account configuration or PAT exception into a fork.
 
 ## Capability status
 
-The catalog distinguishes live-verified operations from bounded or code-only capabilities. Live evidence from the upstream maintainer's environment does not automatically verify a new fork's App, installation, actor policy, or Actions configuration. Every operator must complete the [first safe request](docs/fork-setup.md#6-run-a-first-safe-request).
+The catalog distinguishes live-verified operations from bounded or code-only capabilities. Live evidence from the upstream maintainer's environment does not automatically verify a new fork's App, installation, actor policy, or Actions configuration. Every operator must complete the [first safe request](docs/operator/fork-setup.md#6-run-a-first-safe-request).
 
 ## Development
 
