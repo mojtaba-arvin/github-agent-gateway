@@ -265,7 +265,40 @@ def _resolve_generic_graphql(params: dict[str, Any], repository: str) -> Operati
         for permission, level in permissions.items():
             if permission not in PERMISSION_INPUTS or permission == "organization_projects" or level != "read":
                 raise TaskError("GraphQL generic query permissions must be supported repository-scoped read permissions")
-        return Operation("GH-004", dict(permissions), frozenset({"query", "variables", "permissions"}), graphql=True)
+        pagination = params.get("pagination")
+        optional = frozenset()
+        if pagination is not None:
+            if not isinstance(pagination, dict) or set(pagination) != {"connection_path", "after_variable", "first_variable", "max_pages"}:
+                raise TaskError("GraphQL pagination must declare connection_path, after_variable, first_variable, and max_pages")
+            connection_path = pagination.get("connection_path")
+            after_variable = pagination.get("after_variable")
+            first_variable = pagination.get("first_variable")
+            max_pages = pagination.get("max_pages")
+            if (not isinstance(connection_path, list) or not 2 <= len(connection_path) <= 8
+                    or connection_path[0] != "repository"
+                    or any(not isinstance(part, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", part) for part in connection_path)):
+                raise TaskError("GraphQL pagination connection_path must identify a repository connection")
+            if (not isinstance(after_variable, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", after_variable)
+                    or not isinstance(first_variable, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", first_variable)
+                    or after_variable == first_variable):
+                raise TaskError("GraphQL pagination variable names are invalid")
+            if type(max_pages) is not int or max_pages < 1 or max_pages > MAX_PAGES:
+                raise TaskError(f"GraphQL pagination max_pages must be between 1 and {MAX_PAGES}")
+            if type(variables.get(first_variable)) is not int or not 1 <= variables[first_variable] <= 100:
+                raise TaskError("GraphQL pagination first variable must be an integer between 1 and 100")
+            after_value = variables.get(after_variable)
+            if after_value is not None and (not isinstance(after_value, str) or len(after_value) > 1024):
+                raise TaskError("GraphQL pagination after variable must be null or a bounded cursor string")
+            if (not re.search(r"\bfirst\s*:\s*\$" + re.escape(first_variable) + r"\b", clean)
+                    or not re.search(r"\bafter\s*:\s*\$" + re.escape(after_variable) + r"\b", clean)):
+                raise TaskError("GraphQL query must use the declared first and after variables")
+            if not all(re.search(r"\b" + re.escape(part) + r"\b", clean) for part in connection_path):
+                raise TaskError("GraphQL query does not contain the declared connection path")
+            if not re.search(r"\bpageInfo\b", clean) or not re.search(r"\bhasNextPage\b", clean) or not re.search(r"\bendCursor\b", clean):
+                raise TaskError("GraphQL pagination query must select pageInfo.hasNextPage and pageInfo.endCursor")
+            optional = frozenset({"pagination"})
+        return Operation("GH-004", dict(permissions), frozenset({"query", "variables", "permissions"}),
+                         optional=optional, graphql=True)
 
     # Mutations must carry the immutable GitHub node ID of the exact target
     # repository. The executor compares it with live repository metadata before
