@@ -144,7 +144,7 @@
             "source_issue": 246,
             "apply_workflow_run": 47978924050,
             "target_workflow_run": 47978956038,
-            "request_id": "gateway-20261208-workflow-dispatch-complete-02",
+            "request_id": "gateway-20261208-artifact-probe-01",
             "result": "dispatched_and_correlated",
             "target_conclusion": "success"
           },
@@ -154,7 +154,7 @@
             "apply_workflow_run": 47981452537,
             "target_workflow_run": 47981485357,
             "request_id": "gateway-20261208-workflow-queue-hold-01",
-            "result": "dispatched_hold_for_queue_acceptance"
+            "result": "dispatched"
           },
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
@@ -204,13 +204,12 @@
             "apply_workflow_run": 47979069561,
             "target_run_id": 47978724926,
             "operation": "workflow.run.cancel",
-            "result": "cancelled",
-            "target_conclusion": "cancelled"
+            "result": "cancelled"
           },
           {
             "target_repository": "mojtaba-arvin/django-api-versioning",
             "source_issue": 269,
-            "workflow_run": 47979916569,
+            "apply_workflow_run": 47979916569,
             "operation": "workflow.run.get",
             "result": "cross_repository_access_denied_http_404"
           },
@@ -255,7 +254,7 @@
       "required_behavior": "Execute explicitly registered GitHub REST operations with typed schemas, repository scope, method allowlists, API-version control, bounded response size, timeout, and read-after-write verification.",
       "safety_constraints": "Not a generic HTTP proxy. Reject unknown methods/endpoints, alternate hosts, caller-supplied Authorization headers, and operations outside the installation scope.",
       "acceptance_criteria": "Valid registered operation succeeds; unknown endpoint, host, method, oversized response, and missing permission fail closed.",
-      "implementation_notes": "PR #257 adds a permission-resolved generic REST transport over a reviewed endpoint catalog; PR #274 binds pagination continuation URLs to the exact target repository ID and endpoint. Initial routes cover Labels, Issues, Releases, Deployments/statuses, and Contents. Live read and write acceptance has run through both the Gateway and an independent Consumer. This is not an unrestricted HTTP proxy; broader route coverage remains incremental.",
+      "implementation_notes": "PR #257 adds permission-resolved generic REST over a reviewed endpoint catalog; PR #274 binds pagination continuation URLs to the exact target repository ID and endpoint. Initial routes cover Labels, Issues, Releases, Deployments/statuses, and Contents. Live read and write acceptance has run through the Gateway and an independent Consumer. This is not an unrestricted HTTP proxy; broader route coverage remains incremental.",
       "live_e2e_evidence": {
         "verified_operations": [
           "rest.labels.list",
@@ -273,7 +272,7 @@
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
             "source_issue": 213,
-            "workflow_run": 47974867528,
+            "apply_workflow_run": 47974867528,
             "operation": "rest.labels.list",
             "result": "success"
           },
@@ -372,7 +371,7 @@
       "required_behavior": "Delete a named branch ref only after checking default-branch status, branch protection, active rulesets, and open pull-request references. Require an explicit expected_sha and compare it before and immediately before deletion; report that the delete is not atomic.",
       "safety_constraints": "Never delete the default branch, protected refs, or refs referenced by open PRs. GitHub's delete-ref endpoint has no conditional SHA parameter, so expected_sha is a precondition guard, not an atomic compare-and-delete.",
       "acceptance_criteria": "Delete a disposable branch with matching expected_sha; reject mismatches, protected/default branches, and branches referenced by open PRs; verify absence and report atomic_sha_guard=false.",
-      "implementation_notes": "Requires Contents: write, Administration: read, and Pull requests: read. PR #264 fetches full ruleset definitions; PR #277 adds the missing PR inventory permission; PR #290 requires expected_sha; PR #302 adds bounded GET-only read-after-delete retries. A narrow concurrent-push race remains because GitHub exposes no atomic conditional delete-ref.",
+      "implementation_notes": "Requires Contents: write, Administration: read, and Pull requests: read. PR #264 fetches full ruleset definitions; PR #277 adds PR inventory permission; PR #290 requires expected_sha; PR #302 adds bounded GET-only read-after-delete retries. A narrow concurrent-push race remains because GitHub exposes no atomic conditional delete-ref.",
       "live_e2e_evidence": {
         "verified_operations": [
           "rest.refs.delete"
@@ -462,6 +461,13 @@
             "target_repository": "mojtaba-arvin/github-agent-gateway",
             "source_issue": 213,
             "workflow_run": 47974867528,
+            "operation": "rest.labels.list",
+            "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 213,
+            "apply_workflow_run": 47974867528,
             "operation": "rest.labels.list",
             "result": "success"
           }
@@ -628,6 +634,70 @@
             "operation": "rest.releases.delete",
             "release_id": 473205150,
             "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 253,
+            "apply_workflow_run": 47979128841,
+            "operation": "rest.releases.create",
+            "release_id": 473196462,
+            "draft": true,
+            "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 260,
+            "apply_workflow_run": 47979546438,
+            "operation": "rest.releases.asset_upload_from_artifact",
+            "release_id": 473196462,
+            "asset_id": 848562082,
+            "artifact_id": 16130649119,
+            "artifact_run_id": 47978956038,
+            "source_sha": "63db02dc5fe1bc4b8744102f87fff572cc780872",
+            "sha256": "a2e1a1633fb89cd4f2df050b2c0a910aae8cb303af828f2aa6dafa03b508bf80",
+            "remote_digest_verified": true,
+            "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 262,
+            "apply_workflow_run": 47979641815,
+            "operation": "rest.releases.delete",
+            "release_id": 473196462,
+            "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 283,
+            "apply_workflow_run": 47980777105,
+            "operation": "rest.releases.create",
+            "release_id": 473205150,
+            "draft": true,
+            "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 285,
+            "apply_workflow_run": 47980945033,
+            "operation": "rest.releases.update",
+            "release_id": 473205150,
+            "result": "success_readback_verified"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 286,
+            "apply_workflow_run": 47980964416,
+            "operation": "rest.releases.publish",
+            "release_id": 473205150,
+            "result": "success_readback_verified"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 289,
+            "apply_workflow_run": 47981049629,
+            "operation": "rest.releases.delete",
+            "release_id": 473205150,
+            "result": "success"
           }
         ],
         "cleanup_verified": true,
@@ -695,14 +765,14 @@
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
             "source_issue": 236,
-            "workflow_run": 47978610261,
+            "apply_workflow_run": 47978610261,
             "operation": "rest.deployments.list",
             "result": "success"
           },
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
             "source_issue": 238,
-            "workflow_run": 47978706530,
+            "apply_workflow_run": 47978706530,
             "operation": "rest.deployment_statuses.list",
             "result": "success"
           }
@@ -798,14 +868,14 @@
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
             "source_issue": 255,
-            "workflow_run": 47979357849,
+            "apply_workflow_run": 47979357849,
             "operation": "rest.rulesets.list",
             "result": "success"
           },
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
             "source_issue": 272,
-            "workflow_run": 47980036410,
+            "apply_workflow_run": 47980036410,
             "operation": "rest.rulesets.get",
             "result": "success"
           }
