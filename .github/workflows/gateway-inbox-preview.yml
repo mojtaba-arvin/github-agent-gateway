@@ -92,7 +92,7 @@ jobs:
               url=matches[0].get("html_url","")
               if url:
                   with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as output:
-                      output.write(f"url={url}\\n")
+                      output.write(f"url={url}\n")
                   raise SystemExit(0)
           raise SystemExit(1)
           PY
