@@ -110,9 +110,9 @@ class FakeClient:
         if path.endswith("/git/trees/"+SHA+"?recursive=1"):
             return {"truncated":False,"tree":[{"path":".github/workflows/ci.yml","type":"blob","sha":"workflow-blob"}]}
         if path.endswith("/git/blobs/workflow-blob"):
-            content="name: ci\\non: push\\n"
+            content="name: ci\non: push\n"
             if self.environment_referenced:
-                content+="jobs:\\n  apply:\\n    environment:\\n      name: old-env\\n"
+                content+="jobs:\n  apply:\n    environment:\n      name: old-env\n"
             return {"encoding":"base64","content":base64.b64encode(content.encode()).decode()}
         if "/actions/workflows/ci.yml" in path:
             return {"state": "active", "path": ".github/workflows/ci.yml"}
