@@ -64,6 +64,20 @@ The machine-readable operation mapping is maintained in `docs/gateway/github-app
 - GitHub's Delete a reference endpoint does not support an atomic expected-SHA conditional. GH-005 performs a preflight SHA comparison, checks branch protection and open PR references, then deletes once and verifies absence. The external race window is documented as `atomic_sha_guard: false`.
 - A 403 is not synonymous with a rate limit: permission denial remains `FORBIDDEN`; secondary/primary rate limiting is classified as `RATE_LIMITED` using provider signals. Rate-limit metadata is returned when available and the operation is not replayed.
 
+## Independent Consumer security E2E evidence
+
+All operations below ran through the protected Gateway Issue Inbox and App-backed Apply workflow against `mojtaba-arvin/resilient-delivery`, independently of the Gateway repository:
+
+- GH-012 metadata read: Issue #360, Apply run [47993680619](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/47993680619), successful read using a single-repository installation token.
+- GH-012 Topics update: Issue #361, Apply run [47993768742](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/47993768742), temporary topic added and read back; Issue #363, Apply run [47993872400](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/47993872400), original topic set restored and read back.
+- GH-016 inline review comment: Issue #362, Apply run [47993814098](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/47993814098), comment #4836328415 created at line 3 on the exact current PR head; [permalink](https://github.com/mojtaba-arvin/resilient-delivery/pull/126#discussion_r4836328415).
+- Stale review anchor: Issue #364, Apply run [47993882629](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/47993882629), rejected because the supplied commit SHA was not the current PR head; no comment was created.
+- Duplicate request replay: Issue #369, Apply run [47994142721](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/47994142721), rejected at duplicate-ID validation before the App token mint step.
+- Cross-repository path attempt: Issue #366, Preview run [47994002309](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/47994002309), rejected because `/repos/...` is not a canonical repository-relative path; Apply was not dispatched and no App token was minted.
+- Disposable Consumer branch cleanup: Issue #365, Apply run [47993929719](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/47993929719), exact expected-SHA branch deletion succeeded after the temporary PR was closed. The branch now returns 404.
+
+The temporary Consumer PR #126 was closed after comment verification. Its test branch was deleted through GH-005; no Consumer source change was merged. The original Topics list was restored exactly.
+
 ## Contract update procedure
 
 1. Start from the official endpoint reference and permission matrix; record the exact HTTP method, path, required permission(s), token types, and any additional permission.

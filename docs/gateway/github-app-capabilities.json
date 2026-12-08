@@ -1209,6 +1209,14 @@
             "supplied_commit_id": "e13c638cbecc600e7388455fd70bec4f66d1bf94",
             "result": "rejected_before_write",
             "reason": "review comment commit_id is not the current PR head SHA"
+          },
+          {
+            "target_repository": "mojtaba-arvin/resilient-delivery",
+            "source_issue": 369,
+            "workflow_run": 47994142721,
+            "target_pr": 126,
+            "result": "replay_rejected_before_token_mint",
+            "reason": "request_id is already present in another Gateway Issue"
           }
         ]
       }
