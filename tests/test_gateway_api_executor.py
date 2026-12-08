@@ -175,7 +175,7 @@ class GenericGraphQLMutationExecutionTests(unittest.TestCase):
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             result = execute(self.mutation_request("MDEwOlJlcG9zaXRvcnkx"), "app-token")
         self.assertEqual(result["status"], "ok")
-        self.assertEqual(result["data"]["createIssue"]["issue"]["number"], 1234)
+        self.assertEqual(result["data"]["data"]["createIssue"]["issue"]["number"], 1234)
         graphql_calls = [call for call in client.calls if call[1] == "/graphql"]
         self.assertEqual(len(graphql_calls), 1)
         self.assertEqual(graphql_calls[0][0], "POST")
