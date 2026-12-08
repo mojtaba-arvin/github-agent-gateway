@@ -196,7 +196,35 @@
       "required_behavior": "List, create, update, and delete repository label definitions; preserve repository-owned taxonomy and return canonical label state.",
       "safety_constraints": "Do not confuse label definitions with applying labels to issues/PRs; require explicit confirmation before destructive deletion; avoid deleting labels in active use without approval.",
       "acceptance_criteria": "Create/update/delete a test label and verify; reject malformed color/name and unauthorized repository.",
-      "implementation_notes": "Label definitions are managed through the typed REST registry."
+      "implementation_notes": "Label definitions are managed through the typed REST registry.",
+      "live_e2e_evidence": {
+        "verified_operations": [
+          "rest.labels.create",
+          "rest.labels.delete"
+        ],
+        "pending_operations": [
+          "rest.labels.update"
+        ],
+        "evidence": [
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 199,
+            "workflow_run": 47972974691,
+            "operation": "rest.labels.create",
+            "result": "success",
+            "resource": "gateway-acceptance-20261208"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 200,
+            "workflow_run": 47973073920,
+            "operation": "rest.labels.delete",
+            "result": "success",
+            "resource": "gateway-acceptance-20261208"
+          }
+        ],
+        "cleanup_verified": true
+      }
     },
     {
       "id": "GH-007",
@@ -282,23 +310,34 @@
       "implementation_notes": "Repository description and topics are updated through an allowlisted payload.",
       "live_e2e_evidence": {
         "verified_operations": [
-          "rest.repository.metadata.get"
+          "rest.repository.metadata.get",
+          "rest.repository.metadata.update.description"
         ],
         "pending_operations": [
-          "rest.repository.metadata.update"
+          "rest.repository.metadata.update.topics"
         ],
         "evidence": [
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
             "source_issue": 194,
             "workflow_run": 47972498713,
+            "operation": "rest.repository.metadata.get",
             "result": "success"
           },
           {
             "target_repository": "mojtaba-arvin/django-api-versioning",
             "source_issue": 193,
             "workflow_run": 47972393703,
+            "operation": "rest.repository.metadata.get",
             "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 198,
+            "workflow_run": 47972968953,
+            "operation": "rest.repository.metadata.update.description",
+            "result": "success",
+            "note": "Description was set to its existing value; read-back confirmed."
           }
         ],
         "negative_evidence": [
