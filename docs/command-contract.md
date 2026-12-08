@@ -1,5 +1,7 @@
 # Repository-local task contract v1
 
+> **Audience:** Developers maintaining the repository-local task runner or its adapter. **Status:** This defines agent-task:v1; it is not the current gateway-request:v1 API Gateway protocol. See [Protocol v1](protocol/gateway-protocol-v1.md) for the current request contract and the [documentation map](README.md) for workflow boundaries.
+
 The gateway validates a task request, not a privileged GitHub API command. Ordinary GitHub API operations are performed directly by ChatGPT through its connected GitHub integration.
 
 ## Envelope
