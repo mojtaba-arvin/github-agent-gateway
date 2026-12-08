@@ -1,0 +1,34 @@
+name: Gateway acceptance probe
+run-name: Gateway Acceptance Probe / ${{ inputs.gateway_request_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Correlation ID injected by the Gateway dispatcher
+        required: true
+        type: string
+      mode:
+        description: Complete immediately or hold for a cancellation acceptance test
+        required: true
+        type: choice
+        options:
+          - complete
+          - hold
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: read
+    steps:
+      - name: Hold until cancelled
+        if: inputs.mode == 'hold'
+        run: sleep 180
+      - name: Complete probe
+        if: inputs.mode == 'complete'
+        run: echo "Gateway workflow dispatch acceptance probe completed."
