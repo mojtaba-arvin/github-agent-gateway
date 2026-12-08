@@ -89,7 +89,7 @@ For generic REST, `method` and `path` are parameters of the registered `rest.req
 - For `status: error`, report the structured failure category; do not infer missing resources from permission-denied responses.
 - If the Apply workflow fails after a write may have reached GitHub, inspect the target before retrying. Do not create a new request ID until the prior outcome is understood.
 - Once the original requester has reviewed and verified the result, they may comment exactly `/gateway ack`. The Gateway records `gateway-ack:v1`; this is an acknowledgement, not a deletion command.
-- Keep ordinary public-target request Issues as the audit record. Privacy exception: the public Gateway automatically deletes private or unverified requests and schedules deletion of their screening run records/logs; do not rely on this cleanup to make an initially public Issue safe for private data.
+- Keep ordinary public-target request Issues as the audit record. Privacy exception: the public Gateway immediately redacts and closes private or unverified requests, deletes their comments, and schedules deletion of their screening run records/logs; do not rely on this cleanup to make an initially public Issue safe for private data.
 
 ## Security and policy
 

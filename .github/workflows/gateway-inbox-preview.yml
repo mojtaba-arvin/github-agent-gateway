@@ -150,19 +150,36 @@ jobs:
           )
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$body"
 
-      - name: Delete a private or unverified request and queue this run for log removal
+      - name: Redact a private or unverified request and queue this run for log removal
         if: always() && steps.target-visibility.outputs.private_target == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          ISSUE_NODE_ID: ${{ github.event.issue.node_id }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
           RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
-          mutation='mutation($issueId:ID!){deleteIssue(input:{issueId:$issueId}){clientMutationId}}'
-          gh api graphql -f query="$mutation" -F "issueId=$ISSUE_NODE_ID" >/dev/null 2>&1
+          python - <<'PY'
+          import json, os, subprocess
+          owner,repo=os.environ["GITHUB_REPOSITORY"].split("/",1)
+          path=f"repos/{owner}/{repo}/issues/{os.environ['ISSUE_NUMBER']}"
+          subprocess.run(["gh","api","--method","PATCH",path,
+              "-f","title=[Redacted] Request record removed under privacy policy",
+              "-f","body=This request record was redacted under the Gateway privacy policy. Operational identifiers and request payloads are no longer retained here.",
+              "-f","state=closed","-f","state_reason=not_planned"],
+              check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+          pages=json.loads(subprocess.check_output(
+              ["gh","api","--paginate","--slurp",f"{path}/comments?per_page=100"],
+              text=True,stderr=subprocess.DEVNULL
+          ))
+          for page in pages:
+              for comment in page:
+                  subprocess.run(["gh","api","--method","DELETE",
+                      f"repos/{owner}/{repo}/issues/comments/{comment['id']}"],
+                      check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+          PY
           gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/gateway-private-run-cleanup.yml/dispatches" \
             -f ref=main -f "inputs[run_id]=$RUN_ID" >/dev/null 2>&1
-          echo "Rejected request removed; Gateway run cleanup queued."
+          echo "Rejected request redacted; Gateway run cleanup queued."
 
       - name: Report rejected request without echoing its contents
         if: failure() && steps.target-visibility.outputs.private_target != 'true'
