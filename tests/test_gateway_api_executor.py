@@ -119,7 +119,13 @@ class FakeClient:
         if path.endswith("/deployments") or "/deployments?" in path:
             return [{"id": 2, "sha": SHA, "environment": "production"}]
         if path.endswith("/deployments/2/statuses"):
+            if any(m=="POST" and p.endswith("/deployments/2/statuses") for m,p,_,_ in self.calls):
+                return [{"state":"inactive","id":22}]
             return [{"state": "success"}]
+        if path.endswith("/deployments/2"):
+            if any(m=="DELETE" and p.endswith("/deployments/2") for m,p,_,_ in self.calls):
+                raise GitHubAPIError(404,"not found")
+            return {"id":2,"sha":SHA,"environment":"production"}
         if path.endswith("/pulls/7/files"):
             return [{"filename": "main.py", "patch": "@@ -1,2 +1,2 @@\n keep\n+added\n"}]
         if path.endswith("/pulls/7/comments"):
@@ -136,6 +142,10 @@ class FakeClient:
             return None, {}
         if path.endswith("/actions/runs/123/cancel"):
             self.cancelled_run = True
+            return None, {}
+        if path.endswith("/deployments/2/statuses") and method == "POST":
+            return {"id":22,"state":payload["state"]}, {}
+        if path.endswith("/deployments/2") and method == "DELETE":
             return None, {}
         if path.endswith("/git/refs/heads/old-branch") and method == "DELETE":
             self.deleted_ref = True
@@ -593,6 +603,23 @@ class P1RestCapabilityTests(unittest.TestCase):
         statuses = execute(request("rest.deployment_statuses.list", {"deployment_id": 2}), "app-token")
         self.assertEqual(deployments["data"][0]["sha"], SHA)
         self.assertEqual(statuses["data"][0]["state"], "success")
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_deployment_lifecycle_requires_inactive_status_and_verifies_delete(self):
+        client=FakeClient()
+        with patch("gateway.api_executor.GitHubClient",return_value=client):
+            status=execute(request("rest.deployment_statuses.create",{"deployment_id":2,"state":"inactive","description":"Retired by Gateway cleanup"}),"app-token")
+            deleted=execute(request("rest.deployments.delete",{"deployment_id":2,"expected_sha":SHA,"expected_environment":"production"}),"app-token")
+        self.assertTrue(status["data"]["verified"])
+        self.assertTrue(deleted["data"]["deleted"])
+        methods=[(m,p) for m,p,_,_ in client.calls]
+        self.assertLess(methods.index(("POST","/repos/example-org/example-repo/deployments/2/statuses")),methods.index(("DELETE","/repos/example-org/example-repo/deployments/2")))
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_deployment_delete_refuses_active_deployment(self):
+        result=execute(request("rest.deployments.delete",{"deployment_id":2,"expected_sha":SHA,"expected_environment":"production"}),"app-token")
+        self.assertEqual(result["status"],"error")
+        self.assertIn("inactive status",result["data"]["errors"][0]["message"])
 
     @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_inline_review_comment_rejects_stale_sha_and_posts_valid_anchor(self):
