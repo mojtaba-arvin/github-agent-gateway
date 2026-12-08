@@ -1010,7 +1010,7 @@
       "id": "GH-012",
       "name": "Repository metadata and topic management",
       "priority": "P2",
-      "status": "code_implemented_pending_ci_and_e2e",
+      "status": "live_e2e_verified",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -1025,11 +1025,10 @@
       "live_e2e_evidence": {
         "verified_operations": [
           "rest.repository.metadata.get",
-          "rest.repository.metadata.update.description"
-        ],
-        "pending_operations": [
+          "rest.repository.metadata.update.description",
           "rest.repository.metadata.update.topics"
         ],
+        "pending_operations": [],
         "evidence": [
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
@@ -1052,6 +1051,47 @@
             "operation": "rest.repository.metadata.update.description",
             "result": "success",
             "note": "Description was set to its existing value and read back."
+          },
+          {
+            "target_repository": "mojtaba-arvin/resilient-delivery",
+            "source_issue": 360,
+            "workflow_run": 47993680619,
+            "operation": "rest.repository.metadata.get",
+            "result": "success",
+            "note": "Independent Consumer read through a single-repository App installation token."
+          },
+          {
+            "target_repository": "mojtaba-arvin/resilient-delivery",
+            "source_issue": 361,
+            "workflow_run": 47993768742,
+            "operation": "rest.repository.metadata.update.topics",
+            "result": "success",
+            "topics_added": [
+              "gateway-acceptance-temporary"
+            ],
+            "read_after_write": "success",
+            "note": "Temporary topic added and read back; the repository's original topics were restored in a separate verified operation."
+          },
+          {
+            "target_repository": "mojtaba-arvin/resilient-delivery",
+            "source_issue": 363,
+            "workflow_run": 47993872400,
+            "operation": "rest.repository.metadata.update.topics",
+            "result": "success",
+            "topics_restored": [
+              "adaptive-routing",
+              "failover",
+              "fault-tolerance",
+              "high-availability",
+              "network-resilience",
+              "observability",
+              "offline-first",
+              "privacy",
+              "rust",
+              "sdk",
+              "typescript"
+            ],
+            "read_after_write": "success"
           }
         ],
         "negative_evidence": [
@@ -1129,7 +1169,7 @@
       "id": "GH-016",
       "name": "Pull request inline review comment creation",
       "priority": "P1",
-      "status": "contract_tested_pending_live_e2e",
+      "status": "live_e2e_verified",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -1139,7 +1179,39 @@
       "required_behavior": "Create line-anchored comments or multi-comment reviews against the current PR diff; return thread/permalink and anchor metadata.",
       "safety_constraints": "Connector-first: use the live connected GitHub integration if it supports the requested review shape; Gateway only for uncovered comment forms. Reject stale diff anchors and duplicate submissions.",
       "acceptance_criteria": "Create comment on disposable PR; reject stale commit/path/line anchor; verify exact file, line, and permalink.",
-      "implementation_notes": "Connector-first; use Gateway only when the live Connector cannot express the requested inline anchor."
+      "implementation_notes": "Connector-first; use Gateway only when the live Connector cannot express the requested inline anchor.",
+      "live_e2e_evidence": {
+        "verified_operations": [
+          "rest.pull_request.review_comment.create"
+        ],
+        "pending_operations": [],
+        "evidence": [
+          {
+            "target_repository": "mojtaba-arvin/resilient-delivery",
+            "source_issue": 362,
+            "workflow_run": 47993814098,
+            "target_pr": 126,
+            "commit_id": "6c1b62c07d10cbde45bbb608029f82a300f73a06",
+            "path": "gateway-acceptance/GH016-review-anchor.md",
+            "line": 3,
+            "side": "RIGHT",
+            "comment_id": 4836328415,
+            "permalink": "https://github.com/mojtaba-arvin/resilient-delivery/pull/126#discussion_r4836328415",
+            "result": "created_and_verified"
+          }
+        ],
+        "negative_evidence": [
+          {
+            "target_repository": "mojtaba-arvin/resilient-delivery",
+            "source_issue": 364,
+            "workflow_run": 47993882629,
+            "target_pr": 126,
+            "supplied_commit_id": "e13c638cbecc600e7388455fd70bec4f66d1bf94",
+            "result": "rejected_before_write",
+            "reason": "review comment commit_id is not the current PR head SHA"
+          }
+        ]
+      }
     },
     {
       "id": "GH-017",
