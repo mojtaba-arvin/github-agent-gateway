@@ -254,19 +254,25 @@
       "required_behavior": "Execute explicitly registered GitHub REST operations with typed schemas, repository scope, method allowlists, API-version control, bounded response size, timeout, and read-after-write verification.",
       "safety_constraints": "Not a generic HTTP proxy. Reject unknown methods/endpoints, alternate hosts, caller-supplied Authorization headers, and operations outside the installation scope.",
       "acceptance_criteria": "Valid registered operation succeeds; unknown endpoint, host, method, oversized response, and missing permission fail closed.",
-      "implementation_notes": "PR #257 adds permission-resolved generic REST over a reviewed endpoint catalog; PR #274 binds pagination continuation URLs to the exact target repository ID and endpoint. Initial routes cover Labels, Issues, Releases, Deployments/statuses, and Contents. Live read and write acceptance has run through the Gateway and an independent Consumer. This is not an unrestricted HTTP proxy; broader route coverage remains incremental.",
+      "implementation_notes": "PR #257 adds permission-resolved generic REST over a reviewed endpoint catalog; PR #274 binds pagination continuation URLs to the exact target repository ID and endpoint. Live read/write acceptance has run through Gateway and independent Consumer django-api-versioning for Labels and Issues, plus repository Contents, Releases, Deployments, and deployment statuses. This is a bounded endpoint catalog, not an unrestricted HTTP proxy; PUT Contents and additional route families remain.",
       "live_e2e_evidence": {
         "verified_operations": [
-          "rest.labels.list",
-          "rest.request GET /deployments",
-          "rest.request GET /labels on independent consumer",
+          "rest.request GET /labels",
           "rest.request POST /labels",
           "rest.request PATCH /labels/{name}",
-          "rest.request DELETE /labels/{name}"
+          "rest.request DELETE /labels/{name}",
+          "rest.request GET /deployments",
+          "rest.request GET /issues",
+          "rest.request POST /issues",
+          "rest.request PATCH /issues/{issue_number}",
+          "rest.request GET /contents/{path}",
+          "rest.request GET /releases",
+          "rest.request GET /labels on independent Consumer",
+          "rest.request POST /git/refs",
+          "rest.request PUT /contents/{path} with branch-specific read-back"
         ],
         "pending_acceptance": [
-          "broader_endpoint_catalog_coverage",
-          "live_unknown_endpoint_rejection"
+          "additional endpoint families"
         ],
         "evidence": [
           {
@@ -310,6 +316,58 @@
             "apply_workflow_run": 47982112032,
             "operation": "rest.request DELETE /labels/{name}",
             "result": "success_absence_verified"
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 325,
+            "apply_workflow_run": 47986170172,
+            "operation": "rest.request GET /issues",
+            "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 326,
+            "apply_workflow_run": 47986201321,
+            "operation": "rest.request GET /contents/README.md",
+            "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 327,
+            "apply_workflow_run": 47986272906,
+            "operation": "rest.request POST /issues",
+            "resource_issue": 350,
+            "result": "success_readback_verified"
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 328,
+            "apply_workflow_run": 47986345887,
+            "operation": "rest.request PATCH /issues/350",
+            "result": "success_readback_verified_closed"
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 329,
+            "apply_workflow_run": 47986433386,
+            "operation": "rest.request GET /releases",
+            "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 335,
+            "apply_workflow_run": 47987013080,
+            "operation": "rest.request POST /git/refs",
+            "resource": "gateway-acceptance-20261208",
+            "result": "success_readback_verified"
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 336,
+            "apply_workflow_run": 47987097003,
+            "operation": "rest.request PUT /contents/gateway-acceptance-20261208.txt",
+            "branch": "gateway-acceptance-20261208",
+            "result": "success_branch_specific_readback_verified"
           }
         ]
       }
@@ -432,6 +490,17 @@
             "resource": "gateway-acceptance-delete-20261208-v4",
             "expected_sha": "cb5772ad23267ecf0a5b21140d224f0dca130439",
             "result": "success",
+            "expected_sha_guard": true,
+            "atomic_sha_guard": false
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 337,
+            "apply_workflow_run": 47987186516,
+            "operation": "rest.refs.delete",
+            "resource": "gateway-acceptance-20261208",
+            "expected_sha": "f7cb6c95f98442deea226198dfb99d5972f78c0c",
+            "result": "success_absence_verified",
             "expected_sha_guard": true,
             "atomic_sha_guard": false
           }
