@@ -181,6 +181,49 @@ class PaginatedGraphQLClient(FakeClient):
         return super().request(method, path, payload, **kwargs)
 
 
+class GraphQLRateLimitExecutionTests(unittest.TestCase):
+    def test_graphql_secondary_rate_limit_is_structured_and_never_retried(self):
+        class Limited(FakeClient):
+            def request(self, method, path, payload=None, **kwargs):
+                if path == "/graphql":
+                    self.calls.append((method, path, payload, kwargs))
+                    raise GitHubAPIError(403, "You have exceeded a secondary rate limit", {
+                        "Retry-After": "60", "X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1796788800",
+                    })
+                return super().request(method, path, payload, **kwargs)
+        client = Limited()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(self_query_request(), "app-token")
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["data"]["errors"][0]["code"], "RATE_LIMITED")
+        self.assertEqual(result["data"]["rate_limit"]["retry_after"], "60")
+        self.assertEqual(len(client.calls), 1)
+
+    def test_graphql_permission_denial_is_not_misclassified_as_rate_limit(self):
+        class Denied(FakeClient):
+            def request(self, method, path, payload=None, **kwargs):
+                if path == "/graphql":
+                    self.calls.append((method, path, payload, kwargs))
+                    raise GitHubAPIError(403, "Resource not accessible by integration", {
+                        "X-RateLimit-Remaining": "4999",
+                    })
+                return super().request(method, path, payload, **kwargs)
+        client = Denied()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(self_query_request(), "app-token")
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["data"]["errors"][0]["code"], "FORBIDDEN")
+        self.assertEqual(len(client.calls), 1)
+
+
+def self_query_request():
+    query = "query RepoMeta($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { name } }"
+    return request("graphql.request", {
+        "query": query, "variables": {"owner": "example-org", "name": "example-repo"},
+        "permissions": {"metadata": "read"},
+    })
+
+
 class GenericGraphQLPaginationExecutionTests(unittest.TestCase):
     def pagination_request(self, max_pages=5):
         query = "query RepoLabels($owner: String!, $name: String!, $first: Int!, $after: String) { repository(owner: $owner, name: $name) { labels(first: $first, after: $after) { nodes { name } pageInfo { hasNextPage endCursor } } } }"
