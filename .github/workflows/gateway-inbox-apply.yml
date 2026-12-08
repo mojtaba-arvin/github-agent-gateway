@@ -141,6 +141,7 @@ jobs:
             --output-file gateway-result.json
 
       - name: Publish the sanitized result to the source Issue
+        id: publish-result
         if: success()
         env:
           GH_TOKEN: ${{ github.token }}
@@ -171,7 +172,32 @@ jobs:
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" \
             -F body="$(cat gateway-comment.txt)"
 
+      - name: Close a terminal successful result
+        if: steps.publish-result.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+          RESULT_FILE: gateway-result.json
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+          result=json.loads(Path(os.environ["RESULT_FILE"]).read_text(encoding="utf-8"))
+          status=result.get("status")
+          if status not in {"ok", "error"}:
+              print(f"Request remains open for follow-up: terminal status is {status!r}.")
+              raise SystemExit(0)
+          reason="completed" if status=="ok" else "not_planned"
+          subprocess.run([
+              "gh","api","--method","PATCH",
+              f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{os.environ['ISSUE_NUMBER']}",
+              "-f","state=closed","-f",f"state_reason={reason}"
+          ],check=True,stdout=subprocess.DEVNULL)
+          PY
+
       - name: Publish a sanitized failure result
+        id: publish-failure
         if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
@@ -191,3 +217,13 @@ jobs:
           EOF
           )
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$body"
+
+
+      - name: Close the Issue after a published terminal failure
+        if: steps.publish-failure.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+        run: |
+          set -euo pipefail
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" -f state=closed -f state_reason=not_planned
