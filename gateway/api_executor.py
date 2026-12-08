@@ -694,6 +694,12 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
         return _result(op,"ok",client.get(path))
 
     if op == "graphql.request":
+        if request.spec.graphql_mutation:
+            repository_node_id = target_info.get("node_id")
+            if not isinstance(repository_node_id, str) or not repository_node_id:
+                raise TaskError("target repository node ID is unavailable; refusing GraphQL mutation")
+            if p["variables"].get("repositoryId") != repository_node_id:
+                raise TaskError("GraphQL mutation repositoryId does not match the exact target repository")
         response, _ = client.request("POST", "/graphql", {"query": p["query"], "variables": p["variables"]})
         if not isinstance(response, dict):
             raise TaskError("GraphQL response has an unexpected shape")
