@@ -972,8 +972,8 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
             raise TaskError("milestone update must include at least one field to change")
         if "title" in payload and (not isinstance(payload["title"],str) or not payload["title"].strip() or len(payload["title"])>100):
             raise TaskError("milestone title must be a non-empty string of at most 100 characters")
-        if "description" in payload and (not isinstance(payload["description"],str) or len(payload["description"])>1000):
-            raise TaskError("milestone description must be a string of at most 1000 characters")
+        if "description" in payload and (not isinstance(payload["description"],str) or len(payload["description"])>500):
+            raise TaskError("milestone description must be a string of at most 500 characters")
         if "state" in payload and payload["state"] not in {"open","closed"}:
             raise TaskError("milestone state must be open or closed")
         result,_=client.request("PATCH",path,payload)
