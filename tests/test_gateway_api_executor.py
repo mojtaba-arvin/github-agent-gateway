@@ -345,6 +345,24 @@ class P1RestCapabilityTests(unittest.TestCase):
                 "side": "RIGHT", "body": "stale"}), "app-token")
 
     @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_generic_graphql_query_returns_data_and_sanitized_partial_errors(self):
+        client = FakeClient()
+        def request_call(method, path, payload=None, **kwargs):
+            client.calls.append((method, path, payload, kwargs))
+            return {"data": {"repository": {"name": "example-repo"}},
+                    "errors": [{"message": "field warning\nignored", "path": ["repository", "description"],
+                                "extensions": {"code": "FIELD_WARNING"}}]}, {}
+        client.request = request_call
+        query = "query RepoMeta($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { name } }"
+        params = {"query": query, "variables": {"owner": "example-org", "name": "example-repo"},
+                  "permissions": {"metadata": "read"}}
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("graphql.request", params), "app-token")
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual(result["data"]["data"]["repository"]["name"], "example-repo")
+        self.assertEqual(result["data"]["errors"][0]["message"], "field warning ignored")
+        self.assertEqual(client.calls[0][0:2], ("POST", "/graphql"))
+
     def test_graphql_projects_query_uses_registered_document(self):
         result = execute(request("graphql.projects.list", {"organization": "example-org"}), "app-token")
         self.assertEqual(result["status"], "ok")
