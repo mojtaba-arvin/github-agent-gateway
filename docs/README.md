@@ -9,6 +9,7 @@ For people deciding whether the Gateway solves their problem, and reviewers who 
 - [Product capabilities](product/capabilities.md) — supported operations, permission requirements, and evidence status.
 - [Architecture](product/architecture.md) — trust boundaries, request lifecycle, and execution model.
 - [Gateway API execution](product/gateway-api-execution.md) — API-backed execution details and constraints.
+- [Execution Runtime integration](product/execution-runtime-integration.md) — independent runtime boundary, task/result contract, async lifecycle and evidence requirements.
 
 ## Operating a Gateway
 
