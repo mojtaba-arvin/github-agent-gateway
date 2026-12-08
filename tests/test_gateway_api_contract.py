@@ -26,6 +26,12 @@ class GatewayRequestContractTests(unittest.TestCase):
             self.assertTrue(operations, capability_id)
             self.assertTrue(all(operation in OPERATIONS for operation in operations), capability_id)
 
+    def test_generic_transport_capabilities_exclude_typed_resource_adapters(self):
+        self.assertEqual(CAPABILITY_TRANSPORTS["GH-003"], ("rest.request",))
+        self.assertEqual(CAPABILITY_TRANSPORTS["GH-004"], ("graphql.request",))
+        self.assertTrue(all(name.startswith("rest.releases.") for name in CAPABILITY_TRANSPORTS["GH-008"]))
+        self.assertTrue(all(name.startswith("graphql.projects.") for name in CAPABILITY_TRANSPORTS["GH-018"]))
+
     def test_workflow_dispatch_requires_exact_correlation_input(self):
         parsed = parse_request(body("workflow.dispatch", {
             "workflow": "ci.yml",
