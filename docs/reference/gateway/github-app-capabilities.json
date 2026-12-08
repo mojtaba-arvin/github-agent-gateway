@@ -1300,7 +1300,7 @@
       "id": "GH-019",
       "name": "Repository Environment lifecycle management",
       "priority": "P1",
-      "status": "code_implemented_pending_live_acceptance",
+      "status": "live_e2e_verified",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -1314,13 +1314,94 @@
       "acceptance_criteria": "List/get Environment metadata; reject stale updated_at/config digest and missing confirmations; reject any deployment records or workflow/template references; delete an unused Environment and verify absence.",
       "implementation_notes": "GitHub documents GET Environment list/get under Actions:read and DELETE Environment under Administration:write. The deletion preflight additionally requests Contents:read and Deployments:read. Environment secret/variable management remains unexposed.",
       "live_e2e_evidence": {
-        "verified_operations": [],
-        "pending_acceptance": [
+        "verified_operations": [
           "rest.environments.list",
           "rest.environments.get",
           "rest.environments.delete"
         ],
-        "evidence": []
+        "pending_acceptance": [],
+        "evidence": [
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "request_id": "gateway-20261208-environments-list-gateway-01",
+            "operation": "rest.environments.list",
+            "status": "ok",
+            "issue": 468,
+            "workflow_run": 48017380431,
+            "source_gateway_sha": "7b4b916de9c36b75d8a385ef11b36c425fc66029",
+            "details": "Listed github-admin and metadata-admin; metadata-admin had zero protection rules and no deployment-branch policy."
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "request_id": "gateway-20261208-environments-get-metadata-admin-01",
+            "operation": "rest.environments.get",
+            "status": "ok",
+            "issue": 470,
+            "workflow_run": 48017539862,
+            "source_gateway_sha": "7b4b916de9c36b75d8a385ef11b36c425fc66029",
+            "details": "Read exact metadata-admin configuration and updated_at; configuration SHA-256 matched the deletion precondition."
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "request_id": "gateway-20261208-environments-delete-metadata-admin-01",
+            "operation": "rest.environments.delete",
+            "status": "ok",
+            "issue": 472,
+            "workflow_run": 48017732829,
+            "source_gateway_sha": "7b4b916de9c36b75d8a385ef11b36c425fc66029",
+            "details": "Deleted metadata-admin after zero Deployment records and no workflow/template references; verified HTTP 404."
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "request_id": "gateway-20261208-environments-verify-gateway-01",
+            "operation": "rest.environments.list",
+            "status": "ok",
+            "issue": 474,
+            "workflow_run": 48017921197,
+            "source_gateway_sha": "7b4b916de9c36b75d8a385ef11b36c425fc66029",
+            "details": "Post-delete inventory contains only github-admin; its protection rule and deployment-branch policy remain."
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "request_id": "gateway-20261208-environments-list-consumer-01",
+            "operation": "rest.environments.list",
+            "status": "ok",
+            "issue": 469,
+            "workflow_run": 48017404817,
+            "source_gateway_sha": "7b4b916de9c36b75d8a385ef11b36c425fc66029",
+            "details": "Listed gateway-smoke, github-pages, and pypi; github-smoke was a temporary prior acceptance artifact."
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "request_id": "gateway-20261208-environments-get-consumer-smoke-01",
+            "operation": "rest.environments.get",
+            "status": "ok",
+            "issue": 471,
+            "workflow_run": 48017542690,
+            "source_gateway_sha": "7b4b916de9c36b75d8a385ef11b36c425fc66029",
+            "details": "Read exact temporary gateway-smoke configuration and updated_at."
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "request_id": "gateway-20261208-environments-delete-consumer-smoke-01",
+            "operation": "rest.environments.delete",
+            "status": "ok",
+            "issue": 473,
+            "workflow_run": 48017737110,
+            "source_gateway_sha": "7b4b916de9c36b75d8a385ef11b36c425fc66029",
+            "details": "Deleted only the temporary gateway-smoke Environment after zero Deployment records and no workflow/template references; verified HTTP 404."
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "request_id": "gateway-20261208-environments-verify-consumer-01",
+            "operation": "rest.environments.list",
+            "status": "ok",
+            "issue": 475,
+            "workflow_run": 48017923604,
+            "source_gateway_sha": "7b4b916de9c36b75d8a385ef11b36c425fc66029",
+            "details": "Post-delete inventory contains only github-pages and pypi; both remain untouched."
+          }
+        ]
       }
     }
   ],
