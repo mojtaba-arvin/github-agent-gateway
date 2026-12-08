@@ -1015,5 +1015,66 @@ class P1RestCapabilityTests(unittest.TestCase):
         self.assertIn("projectsV2", result["data"]["data"]["organization"])
 
 
+class RepositoryMetadataExecutionTests(unittest.TestCase):
+    class MetadataClient:
+        def __init__(self, *, apply_template=True):
+            self.calls = []
+            self.metadata = {"full_name": REPO, "default_branch": "main",
+                "description": "Original description", "is_template": False}
+            self.topics = ["original-topic"]
+            self.apply_template = apply_template
+
+        def get(self, path):
+            if path == "/repos/" + REPO:
+                return dict(self.metadata)
+            if path == "/repos/" + REPO + "/topics":
+                return {"names": list(self.topics)}
+            raise AssertionError("unexpected GET " + path)
+
+        def request(self, method, path, payload=None, **kwargs):
+            self.calls.append((method, path, payload, kwargs))
+            if method == "PATCH" and path == "/repos/" + REPO:
+                for key, value in (payload or {}).items():
+                    if key != "is_template" or self.apply_template:
+                        self.metadata[key] = value
+                return dict(self.metadata), {}
+            if method == "PUT" and path == "/repos/" + REPO + "/topics":
+                self.topics = list(payload["names"])
+                return {"names": self.topics}, {}
+            raise AssertionError("unexpected request " + method + " " + path)
+
+    def test_template_flag_update_preserves_description_and_topics(self):
+        client = self.MetadataClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.repository.metadata.update", {"is_template": True}), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["data"]["repository"]["is_template"])
+        self.assertEqual(result["data"]["repository"]["description"], "Original description")
+        self.assertEqual(result["data"]["topics"], ["original-topic"])
+        self.assertEqual(result["data"]["verified_fields"], ["is_template"])
+        self.assertEqual([(m, p, body) for m, p, body, _ in client.calls],
+            [("PATCH", "/repos/" + REPO, {"is_template": True})])
+
+    def test_combined_metadata_update_changes_only_requested_fields(self):
+        client = self.MetadataClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.repository.metadata.update", {
+                "description": "Updated", "topics": ["new-topic"], "is_template": True}), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"]["repository"]["description"], "Updated")
+        self.assertTrue(result["data"]["repository"]["is_template"])
+        self.assertEqual(result["data"]["topics"], ["new-topic"])
+        self.assertEqual([call[:3] for call in client.calls], [
+            ("PATCH", "/repos/" + REPO, {"description": "Updated", "is_template": True}),
+            ("PUT", "/repos/" + REPO + "/topics", {"names": ["new-topic"]}),
+        ])
+
+    def test_template_flag_update_fails_when_readback_does_not_match(self):
+        client = self.MetadataClient(apply_template=False)
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "template flag did not match"):
+                execute(request("rest.repository.metadata.update", {"is_template": True}), "app-token")
+
+
 if __name__ == "__main__":
     unittest.main()
