@@ -170,6 +170,8 @@ class FakeClient:
         raise AssertionError("unexpected GET " + path)
 
     def paginate(self, path):
+        if path.endswith("/environments"):
+            return [{"name":"old-env","created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-08T08:00:00Z","protection_rules":[{"id":7,"type":"required_reviewers"}],"deployment_branch_policy":{"protected_branches":False,"custom_branch_policies":True},"can_admins_bypass":False}]
         if "/actions/workflows/" in path and path.endswith("/runs?event=workflow_dispatch"):
             self.workflow_runs_calls += 1
             if self.workflow_runs_calls == 1:
