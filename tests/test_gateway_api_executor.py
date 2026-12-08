@@ -917,7 +917,7 @@ class P1RestCapabilityTests(unittest.TestCase):
         class PersonalOwnerClient(FakeClient):
             def get(self,path):
                 if path=="/repos/mojtaba-arvin/example-repo":
-                    return {"node_id":"REPO_NODE","default_branch":"main"}
+                    return {"id":123,"node_id":"REPO_NODE","full_name":"mojtaba-arvin/example-repo","default_branch":"main"}
                 if path=="/orgs/mojtaba-arvin":
                     raise GitHubAPIError(404,"not an organization")
                 return super().get(path)
