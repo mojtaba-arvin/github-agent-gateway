@@ -70,22 +70,62 @@ jobs:
             -f "inputs[request_digest]=$REQUEST_DIGEST" \
             -f "inputs[actor_id]=$ACTOR_ID"
 
+      - name: Resolve exact Apply workflow run
+        id: apply-run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUEST_ID: ${{ steps.request.outputs.request_id }}
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 10); do
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/workflows/gateway-inbox-apply.yml/runs?event=workflow_dispatch&per_page=100" > apply-runs.json
+            if python - <<'PY'
+          import json, os
+          from pathlib import Path
+          pages=json.loads(Path("apply-runs.json").read_text(encoding="utf-8"))
+          runs=[item for page in pages for item in page] if pages and isinstance(pages[0],list) else pages
+          expected="Gateway Issue Inbox / "+os.environ["REQUEST_ID"]
+          matches=[run for run in runs if run.get("display_title")==expected and run.get("head_sha")==os.environ["EXPECTED_SHA"]]
+          if matches:
+              matches.sort(key=lambda run:str(run.get("created_at","")),reverse=True)
+              url=matches[0].get("html_url","")
+              if url:
+                  with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as output:
+                      output.write(f"url={url}\n")
+                  raise SystemExit(0)
+          raise SystemExit(1)
+          PY
+            then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "url=" >> "$GITHUB_OUTPUT"
+
       - name: Record that the request was dispatched
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           REQUEST_ID: ${{ steps.request.outputs.request_id }}
           OPERATION: ${{ steps.request.outputs.operation }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          APPLY_RUN_URL: ${{ steps.apply-run.outputs.url }}
+          PREVIEW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
+          if [[ -n "$APPLY_RUN_URL" ]]; then
+            apply_line="- Apply workflow run: $APPLY_RUN_URL"
+          else
+            apply_line="- Apply workflow run: not yet correlated (request ID: $REQUEST_ID)"
+          fi
           body=$(cat <<EOF
           gateway-preview:v1
 
-          - Request: \`$REQUEST_ID\`
-          - Operation: \`$OPERATION\`
-          - Status: \`submitted_to_gateway_apply\`
-          - Apply workflow: $RUN_URL
+          - Request: $REQUEST_ID
+          - Operation: $OPERATION
+          - Status: submitted_to_gateway_apply
+          - Preview workflow run: $PREVIEW_RUN_URL
+          $apply_line
 
           The request passed schema and actor validation and the App-backed apply workflow was dispatched. This comment is not evidence that the operation ran or succeeded.
           EOF
