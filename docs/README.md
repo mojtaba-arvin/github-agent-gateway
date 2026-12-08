@@ -24,6 +24,10 @@ This documentation is organized around independent adoption: fork the project, o
 - [GitHub App permission map and endpoint references](gateway/github-app-permissions.md)
 - [Machine-readable capability contract](gateway/github-app-capabilities.json)
 
+## Legacy maintainer-only workflows
+
+- [Personal Projects v2 owner workflow](projects-v2.md) — upstream-specific legacy provisioning path; not part of the general forkable Issue Inbox capability surface.
+
 ## Maintainers
 
 - [Contributing](../CONTRIBUTING.md)
