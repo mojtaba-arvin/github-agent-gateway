@@ -1,0 +1,87 @@
+name: Gateway Issue Inbox acknowledgement
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+
+jobs:
+  acknowledge:
+    if: >-
+      github.event.issue.pull_request == null &&
+      github.event.comment.body == '/gateway ack' &&
+      github.event.comment.user.id == github.event.issue.user.id &&
+      contains(github.event.issue.body || '', 'gateway-request:v1')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Validate requester acknowledgement against a published result
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          COMMENTER_ID: ${{ github.event.comment.user.id }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" > issue.json
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments?per_page=100" > comments.json
+          python - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          issue=json.loads(Path("issue.json").read_text(encoding="utf-8"))
+          if "pull_request" in issue or str((issue.get("user") or {}).get("id")) != os.environ["COMMENTER_ID"]:
+              raise SystemExit("only the original requester may acknowledge this request")
+          body=issue.get("body") or ""
+          marker="gateway-request:v1"
+          if not body.startswith(marker):
+              raise SystemExit("Issue is not a Gateway request")
+          payload=json.loads(body[len(marker):].strip())
+          request_id=payload.get("request_id")
+          pages=json.loads(Path("comments.json").read_text(encoding="utf-8"))
+          comments=[item for page in pages for item in page]
+          result=None
+          for item in comments:
+              text=item.get("body") or ""
+              if "gateway-result:v1" not in text:
+                  continue
+              if not re.search(rf"(?m)^Request: {re.escape(request_id)}$",text):
+                  continue
+              match=re.search(r"(?m)^Status: (ok|error|failed|dispatched|already_dispatched|partial)$",text)
+              if match:
+                  result=match.group(1)
+          if result is None:
+              raise SystemExit("no terminal Gateway result exists for this request ID")
+          if any("gateway-ack:v1" in str(x.get("body","")) and request_id in str(x.get("body","")) for x in comments):
+              print("requester acknowledgement already recorded")
+              raise SystemExit(0)
+          reason="completed" if result in {"ok","dispatched","already_dispatched"} else "not_planned"
+          Path("ack.json").write_text(json.dumps({"request_id":request_id,"result_status":result,"state_reason":reason}),encoding="utf-8")
+          PY
+      - name: Record requester acknowledgement
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          COMMENTER: ${{ github.event.comment.user.login }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          ack=json.loads(Path("ack.json").read_text(encoding="utf-8"))
+          body=("gateway-ack:v1\n\n"
+                f"Request: {ack['request_id']}\n"
+                f"Acknowledged by: @{__import__('os').environ['COMMENTER']}\n"
+                f"Result status reviewed: {ack['result_status']}\n\n"
+                "The original requester confirmed receipt of the Gateway result. The Issue remains as the audit record.")
+          Path("ack-comment.txt").write_text(body,encoding="utf-8")
+          PY
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat ack-comment.txt)"
+          state=$(gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" --jq .state)
+          if [[ "$state" == "open" ]]; then
+            reason=$(python -c 'import json; print(json.load(open("ack.json"))["state_reason"])')
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" -f state=closed -f "state_reason=$reason"
+          fi
