@@ -45,12 +45,22 @@ class GitHubAPIError(RuntimeError):
         self.retry_after = self.headers.get("retry-after")
         self.rate_limit_remaining = self.headers.get("x-ratelimit-remaining")
         self.rate_limit_reset = self.headers.get("x-ratelimit-reset")
+        self.stage: str | None = None
         lowered = message.lower()
         self.rate_limited = status == 429 or (
             status == 403 and (
                 self.rate_limit_remaining == "0" or "secondary rate limit" in lowered or bool(self.retry_after)
             )
         )
+
+
+def _call_with_stage(client: Any, stage: str, callback: Any, *args: Any, **kwargs: Any) -> Any:
+    """Attach a fixed, non-sensitive operation stage to a GitHub API failure."""
+    try:
+        return callback(*args, **kwargs)
+    except GitHubAPIError as exc:
+        exc.stage = stage
+        raise
 
 def _json_bytes(value: Any) -> bytes:
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
@@ -74,11 +84,11 @@ def _pagination_path_is_allowed(next_url: str, original_path: str, expected_repo
     return False
 
 
-def _verify_ref_absent(client: "GitHubClient", path: str, resource_label: str) -> None:
+def _verify_ref_absent(client: "GitHubClient", path: str, resource_label: str, stage: str = "read_after_delete") -> None:
     """Verify a deleted Git ref with bounded GET-only retries for eventual consistency."""
     for attempt in range(4):
         try:
-            client.get(path)
+            _call_with_stage(client, stage, client.get, path)
         except GitHubAPIError as exc:
             if exc.status == 404:
                 return
@@ -555,19 +565,22 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
             raise TaskError("only one named branch ref may be deleted")
         branch = ref[len("heads/"):]
         branch_q = urllib.parse.quote(branch, safe="")
-        repository = client.get(repo)
+        repository = _call_with_stage(client, "repository_metadata", client.get, repo)
         if branch == repository.get("default_branch"):
             raise TaskError("default branch cannot be deleted")
-        current = client.get(repo + "/git/ref/" + urllib.parse.quote(ref, safe="/"))
+        current = _call_with_stage(client, "branch_ref_lookup", client.get,
+            repo + "/git/ref/" + urllib.parse.quote(ref, safe="/"))
         expected_sha = p["expected_sha"].lower()
         if current.get("object", {}).get("sha") != expected_sha:
             raise TaskError("branch SHA differs from expected_sha; refusing deletion")
-        branch_metadata = client.get(repo + "/branches/" + branch_q)
+        branch_metadata = _call_with_stage(client, "branch_protection_lookup", client.get,
+            repo + "/branches/" + branch_q)
         if not isinstance(branch_metadata, dict) or type(branch_metadata.get("protected")) is not bool:
             raise TaskError("branch protection metadata is unavailable; refusing deletion")
         if branch_metadata["protected"]:
             raise TaskError("protected branch cannot be deleted")
-        ruleset_summaries = client.paginate(repo + "/rulesets?includes_parents=true")
+        ruleset_summaries = _call_with_stage(client, "active_ruleset_inventory", client.paginate,
+            repo + "/rulesets?includes_parents=true")
         full_ref = "refs/heads/" + branch
         for summary in ruleset_summaries:
             if summary.get("target") != "branch" or summary.get("enforcement") != "active":
@@ -575,7 +588,7 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
             ruleset_id = summary.get("id")
             if type(ruleset_id) is not int or ruleset_id <= 0:
                 raise TaskError("active ruleset identity is unavailable; refusing deletion")
-            ruleset = client.get(repo + "/rulesets/" + str(ruleset_id))
+            ruleset = _call_with_stage(client, "active_ruleset_detail", client.get, repo + "/rulesets/" + str(ruleset_id))
             if not isinstance(ruleset, dict) or not isinstance(ruleset.get("conditions"), dict):
                 raise TaskError("active ruleset conditions are inaccessible; refusing deletion")
             ref_conditions = (ruleset.get("conditions") or {}).get("ref_name") or {}
@@ -587,16 +600,16 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
                 return fnmatch.fnmatchcase(full_ref, pattern)
             if (not includes or any(matches(x) for x in includes)) and not any(matches(x) for x in excludes):
                 raise TaskError("branch may be protected by an active repository ruleset")
-        open_prs = client.paginate(repo + "/pulls?state=open&per_page=100")
+        open_prs = _call_with_stage(client, "open_pull_request_inventory", client.paginate, repo + "/pulls?state=open&per_page=100")
         if any((pr.get("head") or {}).get("ref") == branch or (pr.get("base") or {}).get("ref") == branch for pr in open_prs):
             raise TaskError("branch is referenced by an open pull request")
         # Record the latest observed SHA for audit; GitHub does not offer a conditional delete.
-        latest = client.get(repo + "/git/ref/" + urllib.parse.quote(ref, safe="/"))
+        latest = _call_with_stage(client, "pre_delete_ref_revalidation", client.get, repo + "/git/ref/" + urllib.parse.quote(ref, safe="/"))
         if latest.get("object", {}).get("sha") != expected_sha:
             raise TaskError("branch SHA changed during preflight; refusing deletion")
-        client.request("DELETE", repo + "/git/refs/" + urllib.parse.quote(ref, safe="/"))
+        _call_with_stage(client, "delete_ref", client.request, "DELETE", repo + "/git/refs/" + urllib.parse.quote(ref, safe="/"))
         ref_path = repo + "/git/ref/" + urllib.parse.quote(ref, safe="/")
-        _verify_ref_absent(client, ref_path, "branch ref")
+        _verify_ref_absent(client, ref_path, "branch ref", "read_after_delete")
         return _result(op, "ok", {"deleted_ref": ref, "previous_sha": latest.get("object", {}).get("sha"), "atomic_sha_guard": False, "expected_sha_guard": True})
 
     if op.startswith("rest.tags."):
