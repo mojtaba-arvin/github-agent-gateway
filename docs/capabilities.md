@@ -1,0 +1,66 @@
+# Capability catalog
+
+The machine-readable contract at [github-app-capabilities.json](gateway/github-app-capabilities.json) and executable registry at `gateway/api_contract.py` are authoritative. This page summarizes the current code/evidence distinction for operators and agents.
+
+## Status definitions
+
+- **Live verified:** listed operations passed end-to-end testing through the App-backed Gateway path. A new fork must still verify its own App and installation.
+- **Bounded live verified:** only explicitly listed REST routes/behaviors have live evidence; this is not unrestricted REST support.
+- **Live verified with limitation:** the operation works, but the stated safety/atomicity limitation remains.
+- **Code implemented / pending acceptance:** code or tests exist, but required live E2E evidence is incomplete. Do not present it as generally available.
+
+## Capability status
+
+| ID | Capability | Current evidence / boundary |
+|---|---|---|
+| GH-001 | Workflow dispatch | Live verified. Dispatch acceptance is not workflow success; target run must be correlated and inspected. |
+| GH-002 | Workflow run lookup and cancellation | Live verified. Cancellation requires Actions: write. |
+| GH-003 | Generic REST | Bounded live verified. Only exact registered method/path pairs and endpoint body/query fields are accepted. |
+| GH-004 | Generic GraphQL | Live verified for repository-bound reads, reviewed mutations, permission validation, and bounded pagination. Not an arbitrary GraphQL tunnel. |
+| GH-005 | Ref/branch deletion | Live verified with a non-atomic delete limitation. Preflight expected-SHA comparison and protection/PR checks reduce risk, but GitHub does not offer atomic compare-and-delete. |
+| GH-006 | Label lifecycle | Live verified. |
+| GH-007 | Tag lifecycle | Live verified. |
+| GH-008 | Release lifecycle | Live verified for listed operations; large assets use verified workflow-artifact upload. Inline Issue transport upload remains limited to 24 KB. |
+| GH-009 | Check-run diagnostics | Live verified for listed check-run and annotation readback behavior. |
+| GH-010 | Deployment visibility | Live verified; read-only. |
+| GH-012 | Repository metadata and Topics | Live verified for metadata read, description update, and Topics update with readback. Topics update replaces the full list. |
+| GH-013 | Governance inspection | Live verified for ruleset list/get. Missing or inaccessible governance data must not be interpreted as no protection. |
+| GH-014 | Governance mutation | Code implemented; treat as not production-enabled until required exact-head CI and live acceptance evidence is recorded. |
+| GH-016 | Inline PR review comment | Live verified for a current-head, changed-file line anchor. Stale anchors are rejected before write. |
+| GH-017 | Issue milestones | Code implemented; pending CI and live E2E acceptance. |
+| GH-018 | Organization Projects v2 | Code implemented; pending CI and live E2E acceptance. Personal user-owned Projects are not covered by this capability. |
+
+The catalog is not a promise that every capability is enabled in every installation. The GitHub App must be granted the corresponding permission, and the installation must include the exact target repository.
+
+## Operation names
+
+Common operations include:
+
+| Operation | Purpose |
+|---|---|
+| `rest.repository.metadata.get` | Read repository metadata |
+| `rest.repository.metadata.update` | Update description and/or complete Topics list |
+| `rest.labels.list/create/update/delete` | Manage label definitions |
+| `rest.tags.list/create/delete` | Manage Git tags |
+| `rest.releases.list/create/update/publish/delete` | Manage Releases |
+| `rest.releases.asset_upload_from_artifact` | Upload a release asset from a verified target workflow artifact |
+| `rest.check_runs.list` | Read check runs and annotations |
+| `rest.deployments.list` / `rest.deployment_statuses.list` | Read deployments and statuses |
+| `rest.refs.delete` | Delete a ref after safety checks |
+| `rest.pull_request.review_comment.create` | Create an inline review comment anchored to current PR diff |
+| `workflow.dispatch` / `workflow.run.get` / `workflow.run.cancel` | Dispatch and inspect/cancel target workflows |
+| `rest.request` | Execute a catalogued REST method/path pair |
+| `graphql.request` | Execute a bounded repository-bound GraphQL query or reviewed mutation |
+| `graphql.projects.*` | Organization-owned Projects v2 operations; acceptance pending |
+
+For exact required and optional parameter names, inspect the corresponding `Operation` entry in `gateway/api_contract.py`. Do not guess parameter names from GitHub REST endpoint documentation.
+
+## Permissions and installation
+
+Permission requirements are endpoint-specific and are defined in the executable registry and [permission reference](gateway/github-app-permissions.md). The token requested for a call is restricted to the exact target repository and minimum permissions for that operation. GitHub's approved App installation grant is the upper bound.
+
+Do not grant all optional permissions by default. Enable only the capability groups your users need. Re-approve App installation permissions after changing the App registration.
+
+## Evidence scope
+
+The live evidence currently recorded in the machine-readable catalog was collected against the upstream maintainer's own App and an independent Consumer repository. It proves those specific code paths in that environment; it does not prove that a new fork's App, actor allowlist, Actions settings, or target installations are configured correctly. Every fork must complete the [first safe request](fork-setup.md#6-run-a-first-safe-request).
