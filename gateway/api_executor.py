@@ -336,12 +336,11 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
         if branch == repository.get("default_branch"):
             raise TaskError("default branch cannot be deleted")
         current = client.get(repo + "/git/ref/" + urllib.parse.quote(ref, safe="/"))
-        try:
-            client.get(repo + "/branches/" + branch_q + "/protection")
+        branch_metadata = client.get(repo + "/branches/" + branch_q)
+        if not isinstance(branch_metadata, dict) or type(branch_metadata.get("protected")) is not bool:
+            raise TaskError("branch protection metadata is unavailable; refusing deletion")
+        if branch_metadata["protected"]:
             raise TaskError("protected branch cannot be deleted")
-        except GitHubAPIError as exc:
-            if exc.status != 404:
-                raise TaskError("branch protection state is inaccessible; refusing deletion") from exc
         rulesets = client.paginate(repo + "/rulesets?includes_parents=true")
         full_ref = "refs/heads/" + branch
         for ruleset in rulesets:
