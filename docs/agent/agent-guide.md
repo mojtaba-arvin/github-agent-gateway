@@ -98,4 +98,4 @@ For generic REST, `method` and `path` are parameters of the registered `rest.req
 
 ## Provider-specific notes
 
-Provider-specific discovery and UI behavior belong in `docs/integrations/<provider>/`. The shared protocol, schemas, operation registry, and security rules remain provider-neutral. See [ChatGPT integration notes](integrations/chatgpt/README.md) for ChatGPT-specific routing details.
+Provider-specific discovery and UI behavior belong in `docs/integrations/<provider>/`. The shared protocol, schemas, operation registry, and security rules remain provider-neutral. See [ChatGPT integration notes](../integrations/chatgpt/README.md) for ChatGPT-specific routing details.
