@@ -29,7 +29,7 @@ The machine-readable contract at [github-app-capabilities.json](../reference/gat
 | GH-016 | Inline PR review comment | Live verified for a current-head, changed-file line anchor. Stale anchors are rejected before write. |
 | GH-017 | Issue milestones | Code implemented; pending CI and live E2E acceptance. |
 | GH-018 | Organization Projects v2 | Code implemented; pending CI and live E2E acceptance. Personal user-owned Projects are not covered by this capability. |
-| GH-019 | Repository Environment lifecycle | Code implemented; pending live acceptance. List/get environment metadata; delete only when configuration is unchanged, no workflow/template references or Deployment records remain, and deletion of protection rules and Environment secrets/variables is explicitly confirmed. |
+| GH-019 | Repository Environment lifecycle | Live E2E verified on Gateway and independent Consumer. List/get and guarded deletion passed; retired `metadata-admin` and temporary `gateway-smoke` Environments were deleted, while active `github-admin`, `github-pages`, and `pypi` Environments were preserved. |
 
 The catalog is not a promise that every capability is enabled in every installation. The GitHub App must be granted the corresponding permission, and the installation must include the exact target repository.
 
