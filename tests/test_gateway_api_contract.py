@@ -223,6 +223,16 @@ class GatewayRequestContractTests(unittest.TestCase):
                 parse_request(body("rest.deployment_statuses.create",bad))
         with self.assertRaises(TaskError):
             parse_request(body("rest.deployments.delete",{"deployment_id":2,"expected_sha":"bad","expected_environment":"production"}))
+        create=parse_request(body("rest.deployments.create",{"ref":"main","environment":"gateway-smoke","auto_merge":False,"required_contexts":[]}))
+        self.assertEqual(create.permissions,{"deployments":"write"})
+        self.assertTrue(create.spec.high_risk)
+        for bad in (
+            {"ref":"main","environment":"gateway-smoke","required_contexts":[]},
+            {"ref":"main","environment":"gateway-smoke","auto_merge":False,"required_contexts":[{}]},
+            {"ref":"main","environment":"gateway-smoke","auto_merge":False,"required_contexts":[],"transient_environment":"yes"},
+        ):
+            with self.subTest(bad=bad), self.assertRaises(TaskError):
+                parse_request(body("rest.deployments.create",bad))
         batch=parse_request(body("rest.deployments.cleanup",{"deployments":[{"deployment_id":2,"expected_sha":"a"*40,"expected_environment":"production"}]}))
         self.assertEqual(batch.permissions,{"deployments":"write"})
         self.assertTrue(batch.spec.high_risk)
