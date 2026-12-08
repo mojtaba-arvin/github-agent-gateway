@@ -959,6 +959,18 @@ class P1RestCapabilityTests(unittest.TestCase):
         spec=request("graphql.projects.add_item",{"organization":"example-org","project_number":7,"content_node_id":"ISSUE_NODE"}).spec
         self.assertEqual(spec.permissions,{"organization_projects":"write","issues":"read","pull_requests":"read"})
 
+    def test_graphql_projects_require_target_repository_to_belong_to_organization(self):
+        payload={"schema_version":1,"request_id":"projects-owner-mismatch-01",
+            "operation":"graphql.projects.list",
+            "target":{"repository":"mojtaba-arvin/example-repo"},
+            "params":{"organization":"example-org"}}
+        client=FakeClient()
+        with patch("gateway.api_executor.GitHubClient",return_value=client):
+            with self.assertRaisesRegex(TaskError,"target repository must be owned"):
+                execute(parse_request(MARKER+"\n"+json.dumps(payload)),"app-token")
+        self.assertFalse(any(path.startswith("/orgs/") for path in client.get_calls))
+        self.assertFalse(any(path=="/graphql" for _,path,_,_ in client.calls))
+
     def test_graphql_projects_reject_personal_account_as_organization(self):
         class PersonalOwnerClient(FakeClient):
             def get(self,path):

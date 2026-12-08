@@ -1086,6 +1086,9 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
 
     if op.startswith("graphql.projects."):
         org=p["organization"]
+        target_owner=request.repository.split("/",1)[0]
+        if target_owner.casefold() != org.casefold():
+            raise TaskError("GH-018 target repository must be owned by the requested Organization")
         org_info=client.get("/orgs/"+_segment(org,"organization"))
         if not isinstance(org_info,dict): raise TaskError("organization could not be verified")
         if op == "graphql.projects.list":
