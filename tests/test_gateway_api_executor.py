@@ -121,7 +121,7 @@ class FakeClient:
         if path.endswith("/check-runs/9/annotations"):
             return [{"path": "main.py", "annotation_level": "warning"}]
         if path.endswith("/deployments") or "/deployments?" in path:
-            return [{"id": 2, "sha": SHA, "environment": "production"}]
+            return [{"id": 2, "sha": SHA, "environment": "production", "creator":{"login":"test-bot"}, "performed_via_github_app":{"permissions":{"deployments":"write"}}}]
         if path.endswith("/deployments/2/statuses"):
             if any(m=="POST" and p.endswith("/deployments/2/statuses") for m,p,_,_ in self.calls):
                 return [{"state":"inactive","id":22}]
@@ -606,6 +606,8 @@ class P1RestCapabilityTests(unittest.TestCase):
         deployments = execute(request("rest.deployments.list", {"ref": "main"}), "app-token")
         statuses = execute(request("rest.deployment_statuses.list", {"deployment_id": 2}), "app-token")
         self.assertEqual(deployments["data"][0]["sha"], SHA)
+        self.assertEqual(deployments["data"][0]["creator_login"], "test-bot")
+        self.assertNotIn("performed_via_github_app", deployments["data"][0])
         self.assertEqual(statuses["data"][0]["state"], "success")
 
     @patch("gateway.api_executor.GitHubClient", FakeClient)
