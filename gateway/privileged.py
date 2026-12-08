@@ -17,24 +17,13 @@ from urllib.request import urlopen
 
 from .task import REQUEST_ID_RE, SHA_RE, TaskError, strict_json_loads
 
-METADATA_MARKER = "agent-metadata:v1"
 RELEASE_MARKER = "agent-release:v1"
 POLICY_VERSION = "privileged-policy-v1"
-TOPIC_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$")
 SEMVER_RE = re.compile(
     r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
     r"(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$"
 )
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
-
-
-@dataclass(frozen=True)
-class MetadataRequest:
-    request_id: str
-    description_present: bool
-    description: str | None
-    topics_present: bool
-    topics: tuple[str, ...] | None
 
 
 @dataclass(frozen=True)
@@ -67,75 +56,6 @@ def _parse_marked_object(body: str, marker: str, *, max_bytes: int = 8192) -> di
     if not isinstance(payload, dict):
         raise TaskError("request payload must be a JSON object")
     return payload
-
-
-def parse_metadata_request(body: str) -> MetadataRequest:
-    payload = _parse_marked_object(body, METADATA_MARKER)
-    allowed = {"schema_version", "request_id", "description", "topics"}
-    if set(payload) - allowed or not {"schema_version", "request_id"}.issubset(payload):
-        raise TaskError("metadata request contains missing or unknown fields")
-    if type(payload["schema_version"]) is not int or payload["schema_version"] != 1:
-        raise TaskError("unsupported metadata schema_version")
-    request_id = payload["request_id"]
-    if not isinstance(request_id, str) or not REQUEST_ID_RE.fullmatch(request_id):
-        raise TaskError("invalid metadata request_id")
-    description_present = "description" in payload
-    description = payload.get("description")
-    if description_present and description is not None:
-        if not isinstance(description, str) or len(description) > 350:
-            raise TaskError("description must be null or a string of at most 350 characters")
-        if any(ord(char) < 32 or ord(char) == 127 for char in description):
-            raise TaskError("description must not contain control characters")
-    topics_present = "topics" in payload
-    topics_value = payload.get("topics")
-    topics: tuple[str, ...] | None = None
-    if topics_present:
-        if not isinstance(topics_value, list) or len(topics_value) > 20:
-            raise TaskError("topics must be an array containing at most 20 topics")
-        if any(not isinstance(topic, str) or not TOPIC_RE.fullmatch(topic) for topic in topics_value):
-            raise TaskError("each topic must be lowercase alphanumeric text with internal hyphens")
-        if len(set(topics_value)) != len(topics_value):
-            raise TaskError("topics must not contain duplicates")
-        topics = tuple(topics_value)
-    if not description_present and not topics_present:
-        raise TaskError("metadata request must explicitly set description and/or topics")
-    return MetadataRequest(
-        request_id=request_id,
-        description_present=description_present,
-        description=description,
-        topics_present=topics_present,
-        topics=topics,
-    )
-
-
-def metadata_preview(
-    repository: str,
-    before_description: str | None,
-    before_topics: list[str],
-    request: MetadataRequest,
-    *,
-    policy_version: str = POLICY_VERSION,
-) -> dict[str, Any]:
-    if not isinstance(repository, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
-        raise TaskError("repository identity must be resolved by the server")
-    if before_description is not None and (not isinstance(before_description, str) or len(before_description) > 350):
-        raise TaskError("current repository description is invalid")
-    if not isinstance(before_topics, list) or any(not isinstance(x, str) or not TOPIC_RE.fullmatch(x) for x in before_topics):
-        raise TaskError("current repository topics are invalid")
-    if len(before_topics) > 20 or len(set(before_topics)) != len(before_topics):
-        raise TaskError("current repository topics are invalid")
-    after_description = request.description if request.description_present else before_description
-    before_topics = sorted(before_topics)
-    after_topics = sorted(request.topics or ()) if request.topics_present else list(before_topics)
-    preview = {
-        "policy_version": policy_version,
-        "request_id": request.request_id,
-        "repository": repository.lower(),
-        "before": {"description": before_description, "topics": list(before_topics)},
-        "after": {"description": after_description, "topics": after_topics},
-    }
-    canonical = json.dumps(preview, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return {"preview": preview, "digest": hashlib.sha256(canonical.encode("utf-8")).hexdigest()}
 
 
 def parse_release_request(body: str) -> ReleaseRequest:
