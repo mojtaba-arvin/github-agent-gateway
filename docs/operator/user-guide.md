@@ -103,6 +103,8 @@ gateway-request:v1
 
 Then use `rest.deployments.delete` with `deployment_id`, `expected_sha` (the full 40-character source SHA), and `expected_environment` copied from the verified deployment record. Use a distinct request ID for each operation.
 
+For multiple records, `rest.deployments.cleanup` accepts a `deployments` array of 1–50 objects, each containing exactly `deployment_id`, `expected_sha`, and `expected_environment`. It automatically transitions only terminal `success`, `failure`, or `error` records to `inactive`, verifies the status, deletes the record, and verifies absence. Records in `queued` or `in_progress`, records without status history, unknown states, and any environment/SHA mismatch are skipped and reported. The result is `partial` when any record is skipped or fails; inspect every item before retrying.
+
 ## Dispatch a target workflow
 
 The `workflow.dispatch` operation requires `workflow`, `ref`, `inputs`, and `request_id_input`. The target workflow must declare the matching `workflow_dispatch` input and include it in its `run-name`, so Gateway can correlate the exact run. A dispatch accepted by GitHub is not a successful run. Read the correlated target run and verify its terminal conclusion.
