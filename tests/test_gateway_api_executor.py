@@ -150,6 +150,27 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         self.assertEqual(result["data"]["run_id"], 123)
         self.assertEqual(result["data"]["head_sha"], SHA)
 
+    def test_workflow_dispatch_waits_for_delayed_run_visibility(self):
+        class Delayed(FakeClient):
+            def paginate(self, path):
+                if path.endswith("/actions/workflows/ci.yml/runs?event=workflow_dispatch"):
+                    self.workflow_runs_calls += 1
+                    if self.workflow_runs_calls <= 4:
+                        return []
+                    return [{"id": 123, "head_branch": "main", "head_sha": SHA,
+                             "display_title": "ci / gateway-20261208-delayed-dispatch",
+                             "html_url": "https://github.com/example-org/example-repo/actions/runs/123"}]
+                return super().paginate(path)
+        client=Delayed()
+        with patch("gateway.api_executor.GitHubClient",return_value=client), patch("gateway.api_executor.time.sleep") as sleep:
+            result=execute(request("workflow.dispatch",{
+                "workflow":"ci.yml","ref":SHA,"inputs":{},"request_id_input":"gateway_request_id"
+            }),"app-token")
+        self.assertEqual(result["status"],"dispatched")
+        self.assertEqual(result["data"]["run_id"],123)
+        self.assertEqual(client.workflow_runs_calls,5)
+        self.assertEqual(sleep.call_count,4)
+
     @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_workflow_run_get_and_cancel_are_scoped_to_target_repository(self):
         client = FakeClient()
