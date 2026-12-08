@@ -1,5 +1,11 @@
 # GitHub Agent Gateway
 
+## Agent skill and target installation
+
+The canonical agent-invoked lifecycle skill is [`skills/github-agent-gateway/SKILL.md`](skills/github-agent-gateway/SKILL.md). It owns installation, upgrade, audit, repair, privileged API routing, and acceptance workflows for explicitly named target repositories.
+
+The complete read-only task-v1 installation bundle is maintained under [`templates/`](templates/README.md) and verified by `tests/test_agent_skill_contract.py`. Consumers should load the skill from this repository rather than maintain a separate copy. The skill does not install privileged workflows or copy Gateway credentials into targets.
+
 **Extend what AI agents can do with GitHub—through a self-hosted, GitHub-native execution boundary.**
 
 GitHub Agent Gateway gives developers and AI agents a reusable way to perform approved GitHub operations that may be missing from a direct GitHub integration, or that need a separate GitHub App identity and permission boundary.

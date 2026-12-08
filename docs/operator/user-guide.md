@@ -4,9 +4,9 @@ This guide explains how to use a running Gateway instance. Replace `YOUR_OWNER/g
 
 ## Is Gateway the right path?
 
-Use your connected GitHub integration directly when it supports the requested action and its identity has sufficient access. That is the simplest path.
+Use the connected GitHub integration for routine Issue/PR collaboration and ordinary operations when that is the intended identity and path.
 
-Use Gateway when the direct integration does not expose the operation you need, or when you want the operation to run under your Gateway operator's GitHub App identity and permission boundary.
+Use Gateway for privileged repository administration when the exact operation is registered and the target passes Gateway privacy/authorization preflight. Always honor an explicit request to use Gateway; do not silently substitute a direct connector/API/CLI mutation. Gateway also provides the repository-local read-only task-v1 integration, which is installed and maintained through the [canonical Gateway lifecycle skill](../../skills/github-agent-gateway/SKILL.md).
 
 Gateway is a reusable execution layer for approved GitHub operations—not a general HTTP proxy, shell runner, CI replacement, or project-policy engine. It accepts only operations registered in `gateway/api_contract.py`, with strict operation-specific parameters.
 
