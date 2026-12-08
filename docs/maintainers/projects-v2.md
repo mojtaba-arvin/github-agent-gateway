@@ -46,7 +46,7 @@ This target is a **personal-account-owned Project v2**, not an organization-owne
 - Store that PAT only as `GATEWAY_PROJECTS_TOKEN` in the Gateway repository's protected `github-admin` Environment. Never store it in the Bootstrap repository, issue body, workflow input, artifact, or log.
 - Use a short expiration (30 days or less) and rotate/revoke it when expired or no longer needed. The PAT is not used for repository reads or writes; the App installation token performs the Bootstrap Issue reads.
 
-The PAT is exposed only to the single protected Apply step that executes Projects GraphQL. Preview receives neither credential. This separate personal Projects workflow uses the Environment-scoped App key while it retains its approval gate. Separately, `GATEWAY_APP_PRIVATE_KEY` is configured as a repository-level Actions secret for the generic Issue Inbox. Keep the values synchronized until the legacy workflow is migrated. Neither it, its JWT, the App installation token, nor `GATEWAY_PROJECTS_TOKEN` may be copied to the Bootstrap/target repository, `commands`, issue/comments, workflow inputs, artifacts, or logs.
+The PAT is exposed only to the single protected Apply step that executes Projects GraphQL. Preview receives neither credential. This separate personal Projects workflow uses the Environment-scoped App key while it retains its approval gate. Separately, `GATEWAY_APP_PRIVATE_KEY` is configured as a repository-level Actions secret for the generic Issue Inbox. Keep the values synchronized while this separate maintainer provisioner remains in use. Neither it, its JWT, the App installation token, nor `GATEWAY_PROJECTS_TOKEN` may be copied to the Bootstrap/target repository, `commands`, issue/comments, workflow inputs, artifacts, or logs.
 
 GH-018 is the separate organization-owned path: it uses the Gateway App installation token with Organization Projects:read/write and the necessary repository read permission. It does not use this personal-account PAT flow. Do not silently switch project ownership or infer that one permission model authorizes the other.
 
@@ -87,7 +87,7 @@ There is no Projects permission in that installation grant. The real user-owned 
 
 In `mojtaba-arvin/github-agent-gateway`:
 
-- The legacy Projects workflow may continue using the existing `GATEWAY_APP_ID` and `GATEWAY_APP_PRIVATE_KEY` values from the protected `github-admin` Environment until migrated. The Issue Inbox uses repository-level App credentials. Never configure this private key in Bootstrap or another target repository.
+- The separate personal Projects provisioner may continue using the existing `GATEWAY_APP_ID` and `GATEWAY_APP_PRIVATE_KEY` values from the protected `github-admin` Environment until migrated. The Issue Inbox uses repository-level App credentials. Never configure this private key in Bootstrap or another target repository.
 - Create a classic PAT at https://github.com/settings/tokens/new with **only** the `project` scope and a short expiration.
 - Add the PAT as the `GATEWAY_PROJECTS_TOKEN` secret in this Gateway repository's protected `github-admin` Environment. Do not add it to Bootstrap or any target repository.
 - Keep the Environment's owner approval and `main` deployment restriction.
