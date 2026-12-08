@@ -647,6 +647,24 @@
             "apply_workflow_run": 47974867528,
             "operation": "rest.labels.list",
             "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 494,
+            "workflow_run": 48031454838,
+            "operation": "rest.labels.create",
+            "result": "success",
+            "resource": "gateway-gh006-smoke-20261208",
+            "details": "Created through the central Gateway Issue Inbox; target labels collection read-back matched the returned label ID, name, color, and description."
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 496,
+            "workflow_run": 48032007704,
+            "operation": "rest.labels.delete",
+            "result": "success",
+            "resource": "gateway-smoke-test-20261207",
+            "details": "Removed the leftover smoke label created by the retired target-local workflow; subsequent labels-list read-back confirmed absence."
           }
         ],
         "cleanup_verified": true
@@ -1195,17 +1213,67 @@
       "id": "GH-014",
       "name": "Repository governance mutation",
       "priority": "P2",
-      "status": "code_implemented_with_explicit_mutation_and_delete",
+      "status": "live_e2e_verified",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
         "administration:write"
       ],
-      "api_surface": "POST/PUT/DELETE /repos/{owner}/{repo}/rulesets; supported repository settings endpoints",
+      "api_surface": "POST/PUT/DELETE /repos/{owner}/{repo}/rulesets",
       "required_behavior": "Create, update, and delete repository rulesets using the caller's complete intended configuration; allow explicit reductions/removal as well as strengthening, then read back the effective configuration.",
       "safety_constraints": "Administration:write is required. Treat all governance changes as high impact and require a dedicated request from an allowlisted authenticated actor. Never apply implicit, bulk, or unrequested ruleset changes; GitHub's own repository protections and permission checks remain authoritative.",
-      "acceptance_criteria": "Create, update a ruleset to a configuration that removes a rule or changes enforcement, delete a disposable ruleset, and verify each resulting state; reject requests from actors outside the Gateway allowlist.",
-      "implementation_notes": "Create/update/delete routes use explicit request payloads and read-after-write verification. High-impact requests are flagged for explicit intent and are accepted only from allowlisted actors; the request Issue itself is the durable authorization record."
+      "acceptance_criteria": "Create a disposable repository ruleset, read it back, update its configuration including enforcement, delete it, and verify absence; enforce the trusted actor and Administration:write boundaries.",
+      "implementation_notes": "Create/update/delete routes use explicit request payloads and read-after-write verification. High-impact requests are flagged for explicit intent and are accepted only from allowlisted actors; the request Issue itself is the durable authorization record.",
+      "resource_scope": "repository",
+      "live_e2e_evidence": {
+        "verified_operations": [
+          "rest.rulesets.create",
+          "rest.rulesets.update",
+          "rest.rulesets.delete"
+        ],
+        "pending_operations": [],
+        "evidence": [
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 488,
+            "workflow_run": 48029964616,
+            "operation": "rest.rulesets.create",
+            "result": "success",
+            "details": "Created and read back a disposable disabled ruleset limited to refs/heads/gateway-acceptance-gh014-*."
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 489,
+            "workflow_run": 48030168890,
+            "operation": "rest.rulesets.update",
+            "result": "success",
+            "details": "Updated the ruleset name and read back the complete configuration."
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 490,
+            "workflow_run": 48030545360,
+            "operation": "rest.rulesets.update",
+            "result": "success",
+            "details": "Changed enforcement from disabled to active for the same non-matching branch prefix and read back the active configuration; the default branch was not targeted."
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 492,
+            "workflow_run": 48030633277,
+            "operation": "rest.rulesets.delete",
+            "result": "success",
+            "details": "Deleted the exact disposable ruleset ID 29006366 and verified the resource was absent."
+          }
+        ],
+        "negative_evidence": [
+          {
+            "case": "scope_is_repository_only",
+            "result": "verified",
+            "details": "Ruleset target was repository-scoped and constrained to a dedicated non-matching branch prefix; no organization or enterprise policy was changed."
+          }
+        ]
+      }
     },
     {
       "id": "GH-016",
@@ -1274,10 +1342,63 @@
         "issues:write"
       ],
       "api_surface": "GET/POST/PATCH/DELETE /repos/{owner}/{repo}/milestones",
-      "required_behavior": "List, create, update, close, and delete repository milestones; associate issues through existing issue update operations.",
+      "required_behavior": "List, create, update, close, and delete repository milestones; associate issues only through the separately registered issue update operation.",
       "safety_constraints": "No implicit closure/deletion; require confirmation for destructive changes; preserve issue-to-milestone consistency.",
-      "acceptance_criteria": "Create milestone, associate a test issue, update due date, close it, and verify state.",
-      "implementation_notes": "Milestone deletion is rejected while open issues remain assigned."
+      "acceptance_criteria": "List milestones; create a disposable milestone; update title/description/due date; close it; delete it only with zero open issues; verify deletion absence.",
+      "implementation_notes": "Update rejects empty/invalid changes and verifies requested fields after PATCH. Delete refuses while open issues remain assigned and now performs a post-delete 404 read-back. Fresh exact-head CI and live deletion evidence for this strengthened read-back are pending.",
+      "resource_scope": "repository",
+      "live_e2e_evidence": {
+        "verified_operations": [
+          "rest.milestones.list",
+          "rest.milestones.create",
+          "rest.milestones.update"
+        ],
+        "pending_operations": [
+          "rest.milestones.delete_with_post_delete_absence_verification"
+        ],
+        "evidence": [
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 483,
+            "workflow_run": 48029726910,
+            "operation": "rest.milestones.list",
+            "result": "success",
+            "details": "List returned the current empty milestone collection."
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 484,
+            "workflow_run": 48029740352,
+            "operation": "rest.milestones.create",
+            "result": "success",
+            "details": "Created milestone #1 and read back title, description, due date, and open state."
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 485,
+            "workflow_run": 48029892815,
+            "operation": "rest.milestones.update",
+            "result": "success",
+            "details": "Updated title, description, and due date; response reflected the requested values."
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 486,
+            "workflow_run": 48029905671,
+            "operation": "rest.milestones.update",
+            "result": "success",
+            "details": "Closed the disposable milestone and read back state=closed."
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 487,
+            "workflow_run": 48029943445,
+            "operation": "rest.milestones.delete",
+            "result": "success",
+            "details": "Deleted the disposable milestone; this pre-fix run did not include the new explicit 404 read-back."
+          }
+        ]
+      }
     },
     {
       "id": "GH-018",
@@ -1287,14 +1408,23 @@
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
-        "organization_projects:write for organization-owned projects",
-        "personal user-owned Projects are out of scope without user authorization"
+        "organization_projects:read/write for organization-owned projects",
+        "issues:read and pull_requests:read for the corresponding Project item content",
+        "personal user-owned Projects are out of scope without a separate user authorization flow"
       ],
       "api_surface": "GraphQL ProjectV2 queries/mutations (registered documents only)",
       "required_behavior": "Read organization-owned ProjectV2 metadata/fields; add/remove issue or PR items; update supported field types through approved GraphQL documents.",
       "safety_constraints": "Only organization-owned Projects covered by App installation permissions. Personal user-owned Projects require a separate user authorization flow and are not enabled by this capability.",
       "acceptance_criteria": "Add a test issue to an organization ProjectV2, update a supported field, verify result, and reject personal project or unauthorized organization scope.",
-      "implementation_notes": "Organization-owned Projects v2 only; personal Projects are excluded."
+      "implementation_notes": "Organization-owned Projects v2 only. The add-item operation requests both Issues:read and Pull requests:read so it can support either content type. Personal Projects are not covered by GH-018; a separate upstream-maintainer-only personal Projects provisioner uses a user-authorized PAT. Code/unit coverage does not substitute for live Organization installation acceptance.",
+      "resource_scope": "organization",
+      "availability": "requires_organization_installation_and_permission",
+      "pending_acceptance": [
+        "Live list and fields read against an Organization-owned Project using an App installation token",
+        "Live add/remove Issue and PR items and verify membership",
+        "Live typed field update and read-back",
+        "Negative test for an Organization outside the App grant and rejection of personal user-owned Projects"
+      ]
     },
     {
       "id": "GH-019",

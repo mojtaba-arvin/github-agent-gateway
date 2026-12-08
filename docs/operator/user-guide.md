@@ -113,6 +113,39 @@ Use `rest.environments.list` and `rest.environments.get` to inspect Environment 
 
 Deletion removes the Environment itself, all its protection rules and deployment-branch restrictions, and all Environment secrets/variables. It does not read or return secret plaintext. Do not use it to replace a required approval gate; migrate active workflows and verify their replacement security boundary first.
 
+## Manage repository governance rulesets (GH-014)
+
+GH-014 manages **repository-level rulesets only**. It does not expose arbitrary repository settings, organization rulesets, enterprise policies, or branch-protection mutation. The App installation must grant Administration: write, and the requester must be in the Gateway fork's trusted actor allowlist.
+
+Use `rest.rulesets.list` and `rest.rulesets.get` to inspect existing policy before writing. For a new disposable ruleset, use `rest.rulesets.create` with the complete intended configuration. `rest.rulesets.update` replaces the supplied ruleset configuration; do not omit rules that should remain. `rest.rulesets.delete` removes the exact ruleset ID. Create/update return a read-back; delete verifies that the ruleset is absent.
+
+For acceptance or experimentation, use a unique branch-name pattern and `enforcement: "disabled"`. Never test by weakening or deleting a ruleset that protects a real branch. GitHub remains the final authority for the actor's repository permissions and policy.
+
+## Manage Issue milestones (GH-017)
+
+GH-017 supports repository-scoped milestone listing, creation, updates, closure, and deletion through `rest.milestones.list/create/update/delete`. Closing is an update with `state: "closed"`; there is no separate close operation.
+
+- List milestones with `rest.milestones.list`.
+- Create with `rest.milestones.create` and a non-empty `title`; `description` and `due_on` are optional.
+- Update with `rest.milestones.update`, supplying `milestone_number` and at least one field to change.
+- Delete with `rest.milestones.delete`. Deletion is refused while open Issues remain assigned, and the Gateway verifies that the milestone is absent afterward.
+
+These operations require Issues: read/write as appropriate and the App installation must include the exact target repository.
+
+## Manage organization Projects v2 (GH-018)
+
+> **Status: live Organization acceptance pending; this capability is not production-enabled yet.**
+
+GH-018 is limited to **Organization-owned Projects v2**. It is not a personal Projects API. The GitHub App must have Organization Projects: read/write permission approved for the Organization, and the request must target an organization where the App has the required scope. The target repository installation must also provide the repository read permission needed for Issue/PR content.
+
+Registered operations are:
+
+- `graphql.projects.list` and `graphql.projects.fields` for organization Project discovery and field metadata.
+- `graphql.projects.add_item` and `graphql.projects.remove_item` for Issue/PR item membership.
+- `graphql.projects.update_field` for supported typed field values.
+
+This code is not generally production-enabled until a real Organization installation completes live list, field read, item add/remove, field update/read-back, and unauthorized-scope rejection. A personal-account-owned Project cannot be used as substitute evidence. The separate maintainer-only personal Projects provisioner is documented independently and uses a different authorization model.
+
 ## Dispatch a target workflow
 
 The `workflow.dispatch` operation requires `workflow`, `ref`, `inputs`, and `request_id_input`. The target workflow must declare the matching `workflow_dispatch` input and include it in its `run-name`, so Gateway can correlate the exact run. A dispatch accepted by GitHub is not a successful run. Read the correlated target run and verify its terminal conclusion.

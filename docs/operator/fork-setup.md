@@ -48,9 +48,9 @@ The full endpoint-level map and official GitHub references are in [GitHub App pe
 | Repository ruleset inspection | Administration: read |
 | Repository metadata description/Topics update and ruleset mutation | Administration: write |
 | Inline PR review comments | Pull requests: write |
-| Organization-owned Projects v2 | Organization-level Projects: read / write |
+| GH-018: Organization-owned Projects v2 | Organization-level Projects: read / write, plus the required repository read permission; install/authorize the App for the Organization |
 
-A feature may need more than one permission. GH-005 branch deletion, for example, needs Contents: write, Administration: read, and Pull requests: read. GH-018 uses an organization-level Projects permission and is limited to organization-owned Projects; it is not the personal Projects workflow. Configure and approve that organization permission only if you intend to use GH-018.
+A feature may need more than one permission. GH-005 branch deletion, for example, needs Contents: write, Administration: read, and Pull requests: read. GH-018 uses an organization-level Projects permission and is limited to organization-owned Projects; it is not the personal Projects workflow. Configure and approve that organization permission only if you intend to use GH-018. GH-018 is not available for personal user-owned Projects. The separate maintainer-only Personal Projects provisioner uses a different user-authorized PAT flow and is not part of a normal Gateway fork.
 
 After changing App permissions, approve the updated permissions on the App installation. The installation grant is the actual ceiling; Gateway cannot elevate it.
 
@@ -117,6 +117,8 @@ Confirm all of the following:
 A preview or workflow dispatch alone is not acceptance. Do not move to writes until the read path is verified.
 
 ## 7. Upgrade and backup
+
+This section is the canonical upgrade procedure for every Gateway fork. Do not follow older repository-local task-runner or target-local administrative templates as an installation or upgrade path.
 
 - Keep your fork's App ID, private key, and actor allowlist independent from upstream.
 - When syncing upstream changes, inspect workflow changes, permission changes, schema changes, and `gateway/api_contract.py` before merging.

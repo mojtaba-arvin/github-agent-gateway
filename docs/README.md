@@ -39,17 +39,4 @@ For implementers who need exact capability and permission inventories:
 - [Commit message policy](contributing/commit-message-policy.md) — commit title and message requirements.
 - [Projects v2 maintainer workflow](maintainers/projects-v2.md) — narrow upstream-maintainer-only provisioner; not a general fork capability.
 
-## Legacy workflows — not the current Gateway setup
-
-These documents describe separate or transitional workflows. They are retained only where they explain code or installations that may still exist; do not use them to install or operate the current Issue Inbox Gateway.
-
-- [Task Runner quick start](legacy/task-runner/quick-start.md) — repository-local agent-task:v1 workflow, separate from the Gateway API.
-- [Target repository setup](legacy/task-runner/target-repository-setup.md) — installs the Task Runner into a target repository.
-- [Task Runner command contract](legacy/task-runner/command-contract.md) — agent-task:v1; not gateway-request:v1.
-- [Task Runner removal](legacy/task-runner/removal.md) — removes the repository-local Task Runner.
-- [Privileged operations](legacy/administrative-workflows/privileged-operations.md) — older fixed-operation workflows; not the generic Issue Inbox API.
-- [Repository operations](legacy/administrative-workflows/repository-operations.md) — transitional compatibility workflow documentation.
-
-## Protocol and lifecycle boundaries
-
-The repository contains distinct execution paths. agent-task:v1, agent-admin:v1, and gateway-request:v1 are different protocols with different markers, workflows, credentials, and execution boundaries. Do not mix their setup instructions or assume one workflow installs another.
+The current Gateway is operated through the Issue Inbox and registered API operation contract. Do not use repository-local task-runner or retired target-local administrative workflows as a substitute for the current API.
