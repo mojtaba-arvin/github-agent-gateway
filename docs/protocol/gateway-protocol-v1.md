@@ -1,0 +1,48 @@
+# Gateway Protocol v1
+
+## Purpose
+
+Gateway Protocol v1 is the client-neutral JSON contract between an agent/client and the GitHub Agent Gateway. It is not tied to ChatGPT, a particular model, or a particular authoring interface. The GitHub Issue Inbox is the first deployed transport adapter; the protocol payload itself is plain JSON and can be produced and validated by any client.
+
+The canonical request and result schemas are:
+
+- `schemas/gateway-protocol-v1.schema.json`
+- `schemas/gateway-protocol-result-v1.schema.json`
+
+The Issue Inbox keeps its transport marker `gateway-request:v1`. The marker is not part of the protocol payload. Other adapters call `gateway.protocol.parse_protocol_payload` directly.
+
+## Request envelope
+
+A request contains exactly `schema_version`, `request_id`, `operation`, `target`, and `params`.
+
+- `schema_version` is the request schema version (1).
+- `request_id` is a unique idempotency/correlation key. Reusing an ID is rejected across the Gateway request inbox.
+- `operation` is a registered Gateway capability operation.
+- `target.repository` is the exact GitHub repository scope.
+- `params` is operation-specific and validated by the capability contract.
+
+The request does not contain an actor identity, token, App ID, private key, Authorization header, API host, or arbitrary URL. The authenticated actor is derived from the transport context and checked by the adapter before execution. Never trust a caller-supplied actor field.
+
+## Permission and execution semantics
+
+The Gateway resolves REST permissions from the endpoint/method catalog. Generic GraphQL is read-only and requires an explicit repository-scoped read permission subset. The Gateway never broadens permissions after a denial. Tokens are short-lived and scoped to one target repository. Non-idempotent operations are not automatically retried.
+
+A dispatch result means that GitHub accepted the dispatch; it does not mean the target workflow succeeded. Workflow status/cancellation are separate operations. Mutations are read back where the operation supports it. A failure after a remote mutation but before result publication can remain ambiguous; inspect the target resource before replaying.
+
+## Result envelope
+
+Every executor result includes `protocol_version: 1`, `request_id`, `operation`, `repository`, `capability_id`, and a status. Supported statuses are:
+
+- `ok`: operation completed and any required verification passed.
+- `dispatched`: workflow dispatch accepted and correlated to a target run.
+- `already_dispatched`: the same request ID is already represented by a target run.
+- `partial`: GraphQL returned partial data together with errors.
+- `error`: the operation returned a structured failure.
+
+The Issue Inbox renders the result as a `gateway-result:v1` comment. That comment wrapper is transport-specific; the JSON result is protocol-level.
+
+## Compatibility and adapters
+
+The v1 payload is independent of ChatGPT. ChatGPT-specific instructions live under `docs/integrations/chatgpt/`; they are not part of this protocol.
+
+The Issue Inbox adapter is implemented today. Additional adapters (CLI, another chatbot, or an authenticated service endpoint) must derive actor identity from their own authenticated context, call the same protocol parser, preserve request IDs, enforce the same actor/consumer policy, and publish the same result envelope. This PR provides the reusable protocol core and conformance tests; it does not claim that a public HTTP server or additional ingress adapter is deployed.
