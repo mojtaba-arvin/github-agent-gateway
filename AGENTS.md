@@ -9,7 +9,7 @@
 
 ## Repository contribution contract
 
-- Read `docs/branch-naming-policy.md`, `docs/commit-message-policy.md`, and `.github/REPOSITORY-GOVERNANCE.md` before creating branches, commits, or pull requests.
+- Read `docs/contributing/branch-naming-policy.md`, `docs/contributing/commit-message-policy.md`, and `.github/REPOSITORY-GOVERNANCE.md` before creating branches, commits, or pull requests.
 - Every human-authored task branch must be linked to a real open Issue and match the canonical pattern. Validate it with `python3 scripts/check_branch_name.py <branch>`.
 - Validate each commit message with `python3 scripts/check_commit_message.py --message 'type(scope): summary'`.
 - Open a pull request against `main`; include `Closes #NUMBER` in its body.
