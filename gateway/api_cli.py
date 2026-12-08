@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 
 from .api_contract import MARKER, PERMISSION_INPUTS, parse_request, permission_outputs, request_digest
-from .api_executor import execute
+from .api_executor import GitHubAPIError, execute
 from .protocol import build_protocol_result
 from .task import TaskError
 
@@ -17,6 +17,23 @@ def _safe_task_error(exc: TaskError) -> str:
     # responses. Normalize control characters and cap output to avoid log injection.
     message = " ".join(str(exc).split())
     return message[:240]
+
+
+def _safe_execution_error(exc: Exception) -> str:
+    """Expose bounded API diagnostics without leaking response bodies or request data."""
+    if isinstance(exc, GitHubAPIError):
+        details = [f"HTTP {exc.status}"]
+        if exc.stage:
+            details.append(f"stage={exc.stage}")
+        accepted = exc.headers.get("x-accepted-github-permissions")
+        if accepted:
+            details.append(f"accepted_permissions={' '.join(accepted.split())[:160]}")
+        if exc.rate_limited:
+            details.append("category=RATE_LIMITED")
+        elif exc.status == 403:
+            details.append("category=FORBIDDEN")
+        return "GitHubAPIError (" + "; ".join(details) + ")"
+    return type(exc).__name__
 
 
 def _write_outputs(values: dict[str, object]) -> None:
@@ -101,9 +118,7 @@ def main() -> int:
         print(f"GATEWAY_REQUEST_REJECTED: {type(exc).__name__}",file=sys.stderr)
         return 2
     except Exception as exc:
-        status=getattr(exc,"status",None)
-        suffix=f" (HTTP {status})" if isinstance(status,int) else ""
-        print(f"GATEWAY_EXECUTION_FAILED: {type(exc).__name__}{suffix}",file=sys.stderr)
+        print(f"GATEWAY_EXECUTION_FAILED: {_safe_execution_error(exc)}",file=sys.stderr)
         return 1
 
 if __name__=="__main__":
