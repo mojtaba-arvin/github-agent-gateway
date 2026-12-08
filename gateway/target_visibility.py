@@ -55,7 +55,6 @@ def check_target_visibility(
     opener: Callable[..., Any] = urllib.request.urlopen,
 ) -> str:
     """Public Gateway => public targets only; private Gateway fork => operator policy."""
-    _trusted_actor(policy, actor_id)
     request = parse_request(body)
     if not isinstance(gateway_repository, str) or gateway_repository.count("/") != 1:
         raise PrivateTargetRejected("Gateway installation visibility could not be verified")
@@ -76,9 +75,11 @@ def check_target_visibility(
         mode = "any"
 
     if mode == "any":
+        _trusted_actor(policy, actor_id)
         return "any"
 
     target_visibility = _repository_visibility(request.repository, None, opener)
     if target_visibility != "public":
         raise PrivateTargetRejected("target visibility is not permitted")
+    _trusted_actor(policy, actor_id)
     return "public"
