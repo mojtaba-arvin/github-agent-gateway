@@ -163,6 +163,15 @@
             "target_workflow_run": 47981565537,
             "request_id": "gateway-20261208-workflow-queue-hold-02",
             "result": "dispatched_then_pending"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 350,
+            "apply_workflow_run": 47988819149,
+            "target_workflow_run": 47988843498,
+            "operation": "workflow.dispatch",
+            "workflow": "capability-catalog-drift.yml",
+            "result": "dispatched_and_completed_success"
           }
         ]
       }
