@@ -736,14 +736,14 @@
           }
         ],
         "cleanup_verified": true,
-        "note": "Artifact-backed asset upload has deterministic CI coverage in PR #171; it has not yet been exercised through a live App request."
+        "note": "Artifact-backed asset upload was executed through a live App request in Issue #260; source Artifact and run were verified, the SHA-256 matched, and the uploaded GitHub Release Asset was read back. Inline asset upload remains a separate unverified operation."
       }
     },
     {
       "id": "GH-009",
       "name": "Check-run annotations and normalized CI diagnostics",
       "priority": "P1",
-      "status": "contract_tested_pending_live_e2e",
+      "status": "partial_live_e2e",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -757,19 +757,31 @@
       "implementation_notes": "Check runs and bounded annotation collections are normalized for a supplied full commit SHA.",
       "live_e2e_evidence": {
         "verified_operations": [
-          "rest.check_runs.list"
+          "rest.check_runs.list",
+          "check_run.annotation_readback"
         ],
         "pending_acceptance": [
-          "annotation_readback",
-          "permission_denied"
+          "checks_permission_denied_negative_case",
+          "stale_sha_rejection_negative_case"
         ],
         "evidence": [
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
             "source_issue": 216,
-            "workflow_run": 47974859306,
+            "apply_workflow_run": 47974859306,
             "operation": "rest.check_runs.list",
             "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 312,
+            "apply_workflow_run": 47982750665,
+            "target_sha": "63db02dc5fe1bc4b8744102f87fff572cc780872",
+            "operation": "rest.check_runs.list",
+            "result": "success",
+            "check_run_count": 28,
+            "annotation_count": 1,
+            "annotations_read_back": true
           }
         ]
       }
