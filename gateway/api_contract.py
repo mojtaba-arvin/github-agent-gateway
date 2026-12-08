@@ -41,6 +41,7 @@ class Operation:
     optional: frozenset[str] = frozenset()
     high_risk: bool = False
     graphql: bool = False
+    collection: bool = False
 
 # The registry is the only public API surface. Callers never submit an HTTP method,
 # URL, host, arbitrary GraphQL document, Authorization header, or token.
@@ -49,6 +50,7 @@ OPERATIONS: dict[str, Operation] = {
     "workflow.run.get": Operation("GH-002", {"actions":"read"}, frozenset({"run_id"})),
     "workflow.run.cancel": Operation("GH-002", {"actions":"write"}, frozenset({"run_id"}), high_risk=True),
     "rest.labels.list": Operation("GH-003", {"issues":"read"}, frozenset()),
+    "rest.request": Operation("GH-003", {}, frozenset({"method", "path"}), frozenset({"query", "body"})),
     "rest.labels.create": Operation("GH-006", {"issues":"write"}, frozenset({"name","color"}), frozenset({"description"})),
     "rest.labels.update": Operation("GH-006", {"issues":"write"}, frozenset({"name"}), frozenset({"new_name","color","description"})),
     "rest.labels.delete": Operation("GH-006", {"issues":"write"}, frozenset({"name"}), high_risk=True),
@@ -85,6 +87,71 @@ OPERATIONS: dict[str, Operation] = {
     "graphql.projects.update_field": Operation("GH-018", {"organization_projects":"write"}, frozenset({"organization","project_id","item_id","field_id","value"}), graphql=True, high_risk=True),
     "graphql.projects.remove_item": Operation("GH-018", {"organization_projects":"write"}, frozenset({"organization","project_id","item_id"}), graphql=True, high_risk=True),
 }
+
+
+_GENERIC_REST_ENDPOINTS = (
+    ("GET", re.compile(r"^/labels$"), {"issues": "read"}, True, frozenset(), frozenset()),
+    ("POST", re.compile(r"^/labels$"), {"issues": "write"}, False, frozenset({"name", "color", "description"}), frozenset({"name", "color"})),
+    ("GET", re.compile(r"^/labels/[A-Za-z0-9_.-]+$"), {"issues": "read"}, False, frozenset(), frozenset()),
+    ("PATCH", re.compile(r"^/labels/[A-Za-z0-9_.-]+$"), {"issues": "write"}, False, frozenset({"new_name", "color", "description"}), frozenset()),
+    ("DELETE", re.compile(r"^/labels/[A-Za-z0-9_.-]+$"), {"issues": "write"}, False, frozenset(), frozenset()),
+    ("GET", re.compile(r"^/issues$"), {"issues": "read"}, True, frozenset(), frozenset()),
+    ("POST", re.compile(r"^/issues$"), {"issues": "write"}, False, frozenset({"title", "body", "assignees", "labels", "milestone"}), frozenset({"title"})),
+    ("GET", re.compile(r"^/issues/[1-9][0-9]*$"), {"issues": "read"}, False, frozenset(), frozenset()),
+    ("PATCH", re.compile(r"^/issues/[1-9][0-9]*$"), {"issues": "write"}, False, frozenset({"title", "body", "state", "state_reason", "assignees", "labels", "milestone"}), frozenset()),
+    ("GET", re.compile(r"^/releases$"), {"contents": "read"}, True, frozenset(), frozenset()),
+    ("POST", re.compile(r"^/releases$"), {"contents": "write"}, False, frozenset({"tag_name", "name", "body", "draft", "prerelease", "target_commitish"}), frozenset({"tag_name", "name"})),
+    ("GET", re.compile(r"^/releases/[1-9][0-9]*$"), {"contents": "read"}, False, frozenset(), frozenset()),
+    ("PATCH", re.compile(r"^/releases/[1-9][0-9]*$"), {"contents": "write"}, False, frozenset({"name", "body", "draft", "prerelease"}), frozenset()),
+    ("DELETE", re.compile(r"^/releases/[1-9][0-9]*$"), {"contents": "write"}, False, frozenset(), frozenset()),
+    ("GET", re.compile(r"^/deployments$"), {"deployments": "read"}, True, frozenset(), frozenset()),
+    ("GET", re.compile(r"^/deployments/[1-9][0-9]*/statuses$"), {"deployments": "read"}, True, frozenset(), frozenset()),
+    ("GET", re.compile(r"^/contents/[A-Za-z0-9._~/-]+$"), {"contents": "read"}, False, frozenset(), frozenset()),
+    ("PUT", re.compile(r"^/contents/[A-Za-z0-9._~/-]+$"), {"contents": "write"}, False, frozenset({"message", "content", "sha", "branch", "committer", "author"}), frozenset({"message", "content"})),
+)
+
+
+def _resolve_generic_rest(params: dict[str, Any]) -> Operation:
+    method = params.get("method")
+    path = params.get("path")
+    if not isinstance(method, str) or method not in {"GET", "POST", "PATCH", "PUT", "DELETE"}:
+        raise TaskError("generic REST method is not supported")
+    if (not isinstance(path, str) or len(path) > 1024 or not path.startswith("/")
+            or path.startswith("//") or any(x in path for x in ("%", "?", "#", "\\\\"))
+            or not re.fullmatch(r"/[A-Za-z0-9._~/-]+", path)
+            or "//" in path or any(part in {".", ".."} for part in path.split("/"))
+            or path.lower().startswith("/repos/")):
+        raise TaskError("generic REST path must be a canonical repository-relative path")
+    match = next((entry for entry in _GENERIC_REST_ENDPOINTS
+                  if entry[0] == method and entry[1].fullmatch(path)), None)
+    if match is None:
+        raise TaskError("generic REST endpoint and method are not in the permission catalog")
+    _, _, permissions, collection, body_fields, required_body_fields = match
+    query = params.get("query", {})
+    if not isinstance(query, dict) or len(query) > 20:
+        raise TaskError("generic REST query must be a bounded object")
+    for key, value in query.items():
+        if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,63}", key):
+            raise TaskError("generic REST query contains an invalid key")
+        if re.search(r"(secret|token|password|credential|authorization)", key, re.I):
+            raise TaskError("generic REST query must not contain credentials")
+        values = value if isinstance(value, list) else [value]
+        if len(values) > 100 or any(not isinstance(item, (str, int, bool)) for item in values):
+            raise TaskError("generic REST query values must be bounded scalar values")
+        if key == "per_page" and (len(values) != 1 or not str(values[0]).isdigit() or int(values[0]) > 100):
+            raise TaskError("generic REST per_page must be between 1 and 100")
+    body = params.get("body")
+    if method in {"POST", "PATCH", "PUT"}:
+        if not isinstance(body, dict) or len(body) > 40 or set(body) - body_fields or required_body_fields - set(body):
+            raise TaskError("generic REST body has unsupported or missing endpoint fields")
+        if any(re.search(r"(secret|token|password|private.?key|credential|authorization)", key, re.I) for key in body):
+            raise TaskError("generic REST body must not contain credentials")
+        if len(json.dumps(body, ensure_ascii=False).encode("utf-8")) > 48_000:
+            raise TaskError("generic REST body exceeds 48 KB")
+    elif body is not None:
+        raise TaskError("generic REST body is not allowed for this method")
+    return Operation("GH-003", permissions, frozenset({"method", "path"}),
+                     frozenset({"query", "body"}), high_risk=method != "GET", collection=collection)
 
 # Capability-to-operation coverage is explicit so a new API family cannot silently
 # disappear from the implementation registry.
@@ -166,7 +233,7 @@ def parse_request(body: str) -> GatewayRequest:
     if not isinstance(params, dict):
         raise TaskError("params must be a JSON object")
     _check_json_depth(params)
-    spec = OPERATIONS[operation]
+    spec = _resolve_generic_rest(params) if operation == "rest.request" else OPERATIONS[operation]
     keys = set(params)
     allowed = spec.required | spec.optional
     if keys - allowed or spec.required - keys:

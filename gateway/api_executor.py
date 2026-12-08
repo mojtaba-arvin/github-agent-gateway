@@ -99,7 +99,7 @@ class GitHubClient:
     def paginate(self, path: str) -> list[dict[str, Any]]:
         results: list[dict[str, Any]] = []
         separator = "&" if "?" in path else "?"
-        next_path = path + separator + "per_page=100"
+        next_path = path if re.search(r"(?:[?&])per_page=", path) else path + separator + "per_page=100"
         for _ in range(MAX_PAGES):
             page, headers = self.request("GET", next_path)
             if isinstance(page, dict):
@@ -303,6 +303,43 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
                 return _result(op,"already_terminal",data,
                     warning="The workflow run completed without a cancelled conclusion.")
         return _result(op, "ok", data)
+
+    if op == "rest.request":
+        method = p["method"]
+        resource_path = repo + p["path"]
+        query = p.get("query", {})
+        if query:
+            resource_path += "?" + urllib.parse.urlencode(query, doseq=True)
+        if method == "GET" and request.spec.collection:
+            data = client.paginate(resource_path)
+            return _result(op, "ok", {"method": method, "path": p["path"], "data": data})
+        response, _ = client.request(method, resource_path, p.get("body"))
+        if method == "GET":
+            return _result(op, "ok", {"method": method, "path": p["path"], "data": response})
+        if method == "POST":
+            if p["path"] == "/labels" and isinstance(response, dict) and response.get("name"):
+                readback_path = repo + "/labels/" + _segment(response["name"], "label name")
+            elif p["path"] == "/issues" and isinstance(response, dict) and response.get("number"):
+                readback_path = repo + "/issues/" + str(int(response["number"]))
+            elif p["path"] == "/releases" and isinstance(response, dict) and response.get("id"):
+                readback_path = repo + "/releases/" + str(int(response["id"]))
+            else:
+                raise TaskError("generic REST create response has no safe read-back identity")
+            readback = client.get(readback_path)
+        elif method in {"PATCH", "PUT"}:
+            readback = client.get(repo + p["path"])
+        else:
+            try:
+                client.get(repo + p["path"])
+            except GitHubAPIError as exc:
+                if exc.status == 404:
+                    readback = {"deleted": True}
+                else:
+                    raise
+            else:
+                raise TaskError("generic REST resource still exists after deletion")
+        return _result(op, "ok", {"method": method, "path": p["path"], "response": response,
+                                 "readback": readback, "verified": True})
 
     if op.startswith("rest.labels."):
         if op.endswith(".list"):
