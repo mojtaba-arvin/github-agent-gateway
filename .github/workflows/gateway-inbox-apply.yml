@@ -253,16 +253,32 @@ jobs:
       issues: write
       actions: write
     steps:
-      - name: Delete the rejected request and queue run-log removal
+      - name: Redact the rejected request and queue run-log removal
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
-          issue_node_id="$(gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" --jq .node_id 2>/dev/null)"
-          mutation='mutation($issueId:ID!){deleteIssue(input:{issueId:$issueId}){clientMutationId}}'
-          gh api graphql -f query="$mutation" -F "issueId=$issue_node_id" >/dev/null 2>&1
+          python - <<'PY'
+          import json, os, subprocess
+          owner,repo=os.environ["GITHUB_REPOSITORY"].split("/",1)
+          path=f"repos/{owner}/{repo}/issues/{os.environ['ISSUE_NUMBER']}"
+          subprocess.run(["gh","api","--method","PATCH",path,
+              "-f","title=[Redacted] Request record removed under privacy policy",
+              "-f","body=This request record was redacted under the Gateway privacy policy. Operational identifiers and request payloads are no longer retained here.",
+              "-f","state=closed","-f","state_reason=not_planned"],
+              check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+          pages=json.loads(subprocess.check_output(
+              ["gh","api","--paginate","--slurp",f"{path}/comments?per_page=100"],
+              text=True,stderr=subprocess.DEVNULL
+          ))
+          for page in pages:
+              for comment in page:
+                  subprocess.run(["gh","api","--method","DELETE",
+                      f"repos/{owner}/{repo}/issues/comments/{comment['id']}"],
+                      check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+          PY
           gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/gateway-private-run-cleanup.yml/dispatches" \
             -f ref=main -f "inputs[run_id]=$RUN_ID" >/dev/null 2>&1
-          echo "Rejected request removed; Gateway run cleanup queued."
+          echo "Rejected request redacted; Gateway run cleanup queued."
