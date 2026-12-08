@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from gateway.api_contract import MARKER, parse_request
 from gateway.api_executor import GitHubAPIError, _pagination_path_is_allowed, execute
+from gateway.task import TaskError
 
 REPO = "example-org/example-repo"
 SHA = "a" * 40
