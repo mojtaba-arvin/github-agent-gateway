@@ -93,6 +93,10 @@
       {
         "permission": "contents:read",
         "purpose": "Read target workflow definitions and commit/ref metadata before dispatch."
+      },
+      {
+        "permission": "deployments:write",
+        "purpose": "Create deployment status transitions and delete only verified inactive deployment records after exact environment and source-SHA checks."
       }
     ],
     "installation_scope": "Repository-scoped installation access tokens only for repository operations. Organization-level operations require a separate explicitly authorized scope and must not be silently inherited from a repository request.",
