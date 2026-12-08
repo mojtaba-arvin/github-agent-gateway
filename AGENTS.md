@@ -18,6 +18,12 @@
 
 ## Gateway security invariants
 
+- Gateway is Personal-first: a Personal account and Personal-owned target repositories are sufficient for essential repository-scoped capabilities; no Organization is required.
+- Organization ownership is optional. GH-018 is an Organization-only Projects capability and requires an Organization-owned Project, a target repository owned by that same Organization, and the approved Organization Projects App grant. Do not let GH-018 constrain ordinary repository operations.
+- Gateway repository owner, GitHub App owner, and target repository owner are independent. Never infer the target owner from the Gateway owner.
+- Moving the Gateway repository must not require moving Personal-owned target repositories or changing their ownership/configuration. Treat App installation, Actions settings/secrets, Environments, and Issue Inbox checks as operator-side transfer acceptance.
+- Consumer transfer compatibility must preserve the configured Gateway instance locator through a stable repository-ID resolver or verified GitHub redirect. Transfer transparency is not live-verified until an end-to-end acceptance test proves it.
+
 - Each fork operator owns and configures their own GitHub App, App ID, private key, and trusted actor allowlist.
 - `GATEWAY_APP_ID` is stored only as a repository Actions variable in the Gateway fork; `GATEWAY_APP_PRIVATE_KEY` is stored only as a repository Actions secret in that same fork. Never require Gateway credentials in target repositories.
 - Gateway mints short-lived installation tokens scoped to one exact target repository and minimum endpoint permissions. Never expose them to agents, target workflows, Issues, artifacts, or logs.

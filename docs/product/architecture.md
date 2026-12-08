@@ -10,6 +10,45 @@ Gateway is intended for independent developers, open-source maintainers, and bui
 
 A Gateway operator runs a fork of this repository, owns a GitHub App, authorizes request actors, and installs that App on selected target repositories. The Gateway centralizes authentication and API execution. It does not centralize each target's product policy, and it does not execute arbitrary code in target repositories.
 
+## Ownership principles
+
+The Gateway instance, its GitHub App, and its target repositories are separate ownership and authorization surfaces. Do not infer one from another.
+
+### 1. Personal-first
+
+- A Personal GitHub account is a fully supported starting point for operating Gateway.
+- Essential repository-scoped capabilities must work with a Personal-owned Gateway repository and Personal-owned target repositories.
+- Core operations require the Gateway App to be installed on the exact target repository with the minimum required permission grant; they do not require Organization membership or an Organization-owned target.
+- Prefer the direct GitHub integration when it already provides the needed operation. Gateway remains an extension, not a mandatory intermediary.
+
+### 2. Organization-optional
+
+- Organization ownership is optional. Do not require operators to create an Organization merely to use Gateway's repository-scoped capabilities.
+- Organization-specific capabilities are enabled only when the resource and target satisfy that capability's Organization scope.
+- GH-018 is the Organization-only Projects v2 capability. Its Project must be Organization-owned, its target repository must belong to that same Organization, and the Gateway App installation must have the approved Organization Projects permission.
+- GH-018 must not constrain ordinary repository operations. Personal repositories and user-owned Projects are not substitutes for GH-018, and a Personal target must not be silently routed to an Organization Project.
+- When the target owner and Project owner do not match, fail closed before making the Organization Projects API call.
+
+### 3. No ownership coupling
+
+- The owner of the Gateway repository is not implicitly the owner of any target repository.
+- A Gateway instance may operate on Personal-owned or Organization-owned targets when its App installation is authorized for those exact targets. The App installation—not the Gateway repository's owner—determines target access.
+- Moving the Gateway repository into an Organization must not require moving Personal-owned targets, changing their ownership, or broadening their permissions.
+- Consumer configuration must identify the Gateway instance independently from the target repository. Never derive the target owner from the Gateway owner.
+- A Gateway repository transfer is an operator-side deployment change. The operator must re-verify the App installation, Actions variables/secrets, Environments, workflow permissions, actor policy, and request transport after the transfer. Target repositories and their App installation selections remain unchanged unless the operator separately chooses to change them.
+- Existing CLI adapters currently accept an owner/name Gateway locator. Transfer compatibility requires either a stable repository-ID resolver or verified GitHub redirect compatibility for the old locator. Do not claim that a transfer is consumer-transparent until an end-to-end transfer acceptance test proves it; this transfer behavior is not yet live-verified.
+
+### Ownership and authorization matrix
+
+| Gateway repository owner | Target repository owner | Core repository-scoped operations | GH-018 |
+|---|---|---|---|
+| Personal account | Personal account | Supported when the App is installed on the target | Not available |
+| Personal account | Organization | Supported when the App installation grants target access | Available only when the Project belongs to that same Organization and the App has its Projects grant |
+| Organization | Personal account | Supported only when the App can be installed on and authorized for that Personal target | Not available |
+| Organization | Organization | Supported when the App installation grants target access | Available only when the Project and target belong to that same Organization and the App has its Projects grant |
+
+The matrix describes independent ownership surfaces, not automatic access. GitHub App installation eligibility, selected repositories, and approved permissions remain authoritative.
+
 ## Components
 
 - **Client / agent:** chooses the direct GitHub integration when sufficient, or submits a Gateway request when additional capabilities or the Gateway App identity are needed.

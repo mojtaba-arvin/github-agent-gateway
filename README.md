@@ -22,6 +22,16 @@ Building a custom integration for every missing operation adds implementation, c
 
 This is not limited to private repositories, large teams, or enterprise environments. If a direct GitHub integration already supports the operation and its connected identity is sufficient, use that integration instead—Gateway is an extension, not a mandatory intermediary.
 
+## Ownership principles
+
+Gateway is **Personal-first, Organization-optional, and ownership-independent**:
+
+1. **Personal-first:** a Personal GitHub account and Personal-owned target repositories are sufficient for all essential repository-scoped capabilities. No Organization is required.
+2. **Organization-optional:** Organization-specific behavior is enabled only for matching Organization-owned resources. GH-018 is the optional Organization Projects v2 capability and requires the target repository and Project to belong to the same Organization.
+3. **No ownership coupling:** the Gateway repository owner does not determine the target repository owner. Moving the Gateway repository into an Organization must not require moving Personal-owned targets or changing their ownership/configuration.
+
+The GitHub App installation on each exact target repository is the authorization boundary. See [Architecture and trust boundaries](docs/product/architecture.md#ownership-principles) for the ownership matrix and transfer compatibility contract.
+
 ## How it works
 
 Gateway provides a central, GitHub-native execution path. The operator forks this repository, configures their own GitHub App, authorizes trusted request actors, and installs the App on selected target repositories.
