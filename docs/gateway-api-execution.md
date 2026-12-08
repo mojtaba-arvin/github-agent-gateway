@@ -15,7 +15,7 @@ For ChatGPT Free, the supported transport is the existing GitHub Connector. No C
 5. Preview dispatches `gateway-inbox-apply.yml` with the Issue number, request ID, body digest, and authenticated actor ID.
 6. The apply workflow re-fetches the Issue, verifies actor and body digest, and rejects duplicate request IDs/replays before creating an App token. The Gateway App private key is held only as a repository-level Actions secret in this Gateway repository; it is not copied to target repositories or exposed through the Issue transport. The workflow does not require an Environment or blanket Required Reviewer.
 7. `actions/create-github-app-token` mints a short-lived token scoped to exactly one target repository and the minimum permission subset for the selected operation. The token exists only in the Gateway job and is discarded by the action post step.
-8. The executor performs a permission-resolved REST request from the endpoint catalog or a registered GraphQL document, reads back mutations where supported, and writes a sanitized `gateway-result:v1` comment to the source Issue.
+8. The executor performs a permission-resolved REST request from the endpoint catalog or a repository-bound generic GraphQL query/reviewed mutation, reads back mutations where supported, and writes a sanitized `gateway-result:v1` comment to the source Issue.
 9. The agent reads Issue comments with the GitHub Connector. A preview comment with submitted_to_gateway_apply means only that the apply workflow was dispatched; it is not evidence that the operation ran or succeeded.
 
 ## Request format
@@ -50,7 +50,7 @@ Every operation has a strict required/optional parameter set in `gateway/api_con
 | GH-001 | `workflow.dispatch` |
 | GH-002 | `workflow.run.get`, `workflow.run.cancel` |
 | GH-003 | Permission-resolved REST transport over the reviewed endpoint catalog (`rest.request` plus typed compatibility operations) |
-| GH-004 | Repository-bound generic GraphQL read queries (`graphql.request`); mutations remain disabled pending consumer policy authorization |
+| GH-004 | Repository-bound generic GraphQL queries and reviewed mutations (`graphql.request`) |
 | GH-005 | `rest.refs.delete` |
 | GH-006 | `rest.labels.*` |
 | GH-007 | `rest.tags.*` |
@@ -64,7 +64,7 @@ Every operation has a strict required/optional parameter set in `gateway/api_con
 | GH-017 | `rest.milestones.*` |
 | GH-018 | `graphql.projects.*` for organization-owned Projects v2 |
 
-The REST transport is not an arbitrary HTTP proxy. The caller may select a method and repository-relative path only when the exact method/path pair exists in the endpoint permission catalog. The current first slice covers Labels, Issues, Releases, Deployments/statuses, and Contents read/write routes. The Gateway derives token permissions from that catalog, validates endpoint-specific body fields, fixes the API host/version and headers, bounds query/body sizes, rejects traversal and credential-like parameters, and reads back writes where the endpoint exposes a safe resource identity. New route support requires a reviewed permission descriptor and tests, but does not require a bespoke executor branch. Generic GraphQL query execution is repository-bound and read-only; mutations remain on the reviewed registered-document surface until a consumer-owned operation policy can bind mutation documents, resource IDs, and permissions.
+The REST transport is not an arbitrary HTTP proxy. The caller may select a method and repository-relative path only when the exact method/path pair exists in the endpoint permission catalog. The current first slice covers Labels, Issues, Releases, Deployments/statuses, Contents read/write, and branch-ref creation. `POST /git/refs` is restricted to `refs/heads/*` with a full commit SHA; tag operations remain on GH-007. Contents writes read back using the exact requested branch (`?ref=`), not the repository default branch. The Gateway derives token permissions from that catalog, validates endpoint-specific body fields, fixes the API host/version and headers, bounds query/body sizes, rejects traversal and credential-like parameters, and reads back writes where the endpoint exposes a safe resource identity. New route support requires a reviewed permission descriptor and tests, but does not require a bespoke executor branch. Generic GraphQL queries and reviewed mutations are repository-bound. Mutations require the exact target repository node ID and a root-specific minimum permission; consumer-specific product policy remains in the consumer, not in Gateway.
 
 For the authoritative permission map and GitHub API source links, see [GitHub App permissions](gateway/github-app-permissions.md).
 
