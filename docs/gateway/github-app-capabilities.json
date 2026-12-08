@@ -279,7 +279,43 @@
       "required_behavior": "Update description, homepage, and topics through typed fields with read-after-write verification.",
       "safety_constraints": "Explicit field allowlist; do not alter visibility, ownership, transfer, archive, or deletion through this operation.",
       "acceptance_criteria": "Update description/topics and verify; reject fields outside the allowlist and unauthorized changes.",
-      "implementation_notes": "Repository description and topics are updated through an allowlisted payload."
+      "implementation_notes": "Repository description and topics are updated through an allowlisted payload.",
+      "live_e2e_evidence": {
+        "verified_operations": [
+          "rest.repository.metadata.get"
+        ],
+        "pending_operations": [
+          "rest.repository.metadata.update"
+        ],
+        "evidence": [
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 194,
+            "workflow_run": 47972498713,
+            "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 193,
+            "workflow_run": 47972393703,
+            "result": "success"
+          }
+        ],
+        "negative_evidence": [
+          {
+            "case": "uninstalled_target",
+            "source_issue": 195,
+            "workflow_run": 47972601248,
+            "result": "denied_at_app_installation_lookup"
+          },
+          {
+            "case": "duplicate_request_id_replay",
+            "source_issue": 196,
+            "workflow_run": 47972607444,
+            "result": "rejected_before_token_mint"
+          }
+        ]
+      }
     },
     {
       "id": "GH-013",
