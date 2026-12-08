@@ -2,6 +2,8 @@
 
 ## Purpose
 
+For end-user request routing, use the [User guide](../user-guide.md) and [Agent guide](../agent-guide.md). Operators configuring an independent fork should follow the [Fork setup](../fork-setup.md).
+
 Gateway Protocol v1 is the client-neutral JSON contract between an agent/client and the GitHub Agent Gateway. It is not tied to ChatGPT, a particular model, or a particular authoring interface. The GitHub Issue Inbox is the first deployed transport adapter; the protocol payload itself is plain JSON and can be produced and validated by any client.
 
 The canonical request and result schemas are:
@@ -52,7 +54,7 @@ A target repository may enforce its own policy before submission. `examples/cons
 CLI usage from the repository root:
 
 ```bash
-cat request.json | python -m gateway.protocol_cli --gateway-repository mojtaba-arvin/github-agent-gateway
+cat request.json | python -m gateway.protocol_cli --gateway-repository YOUR_OWNER/github-agent-gateway
 ```
 
 Run the sample consumer policy check before submitting:
