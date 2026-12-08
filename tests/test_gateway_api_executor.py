@@ -301,6 +301,10 @@ class P1RestCapabilityTests(unittest.TestCase):
     @patch("gateway.api_executor.time.sleep")
     def test_tag_delete_retries_stale_readback_without_replaying_delete(self, _sleep):
         class EventuallyConsistentTagClient(FakeClient):
+            def paginate(self, path):
+                if path.endswith("/releases"):
+                    return []
+                return super().paginate(path)
             def __init__(self):
                 super().__init__()
                 self.deleted_tag = False
@@ -330,6 +334,10 @@ class P1RestCapabilityTests(unittest.TestCase):
     @patch("gateway.api_executor.time.sleep")
     def test_tag_delete_fails_closed_when_ref_persists(self, _sleep):
         class PersistentTagClient(FakeClient):
+            def paginate(self, path):
+                if path.endswith("/releases"):
+                    return []
+                return super().paginate(path)
             def get(self, path):
                 if path.endswith("/git/ref/tags/v1.0"):
                     return {"object": {"sha": "b" * 40}}
