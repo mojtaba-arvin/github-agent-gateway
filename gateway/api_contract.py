@@ -55,7 +55,7 @@ OPERATIONS: dict[str, Operation] = {
     "rest.labels.create": Operation("GH-006", {"issues":"write"}, frozenset({"name","color"}), frozenset({"description"})),
     "rest.labels.update": Operation("GH-006", {"issues":"write"}, frozenset({"name"}), frozenset({"new_name","color","description"})),
     "rest.labels.delete": Operation("GH-006", {"issues":"write"}, frozenset({"name"}), high_risk=True),
-    "rest.refs.delete": Operation("GH-005", {"contents":"write","administration":"read","pull_requests":"read"}, frozenset({"ref"}), high_risk=True),
+    "rest.refs.delete": Operation("GH-005", {"contents":"write","administration":"read","pull_requests":"read"}, frozenset({"ref","expected_sha"}), high_risk=True),
     "rest.tags.list": Operation("GH-007", {"contents":"read"}, frozenset()),
     "rest.tags.create": Operation("GH-007", {"contents":"write"}, frozenset({"tag","target_sha","message"}), frozenset({"tagger_name","tagger_email"}), high_risk=True),
     "rest.tags.delete": Operation("GH-007", {"contents":"write"}, frozenset({"tag","expected_sha"}), high_risk=True),
@@ -319,6 +319,10 @@ def parse_request(body: str) -> GatewayRequest:
     if not isinstance(params, dict):
         raise TaskError("params must be a JSON object")
     _check_json_depth(params)
+    if operation == "rest.refs.delete":
+        expected_sha = params.get("expected_sha")
+        if not isinstance(expected_sha, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", expected_sha):
+            raise TaskError("branch deletion requires an explicit 40-character expected_sha")
     if operation == "rest.request":
         spec = _resolve_generic_rest(params)
     elif operation == "graphql.request":
