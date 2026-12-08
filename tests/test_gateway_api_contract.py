@@ -21,7 +21,7 @@ def body(operation: str, params: dict, *, repository: str = REPOSITORY, request_
 
 class GatewayRequestContractTests(unittest.TestCase):
     def test_enabled_capabilities_have_registered_operations_and_sensitive_admin_is_excluded(self):
-        self.assertEqual(set(CAPABILITY_TRANSPORTS), {f"GH-{i:03d}" for i in range(1, 19)} - {"GH-011", "GH-015"})
+        self.assertEqual(set(CAPABILITY_TRANSPORTS), ({f"GH-{i:03d}" for i in range(1, 19)} - {"GH-011", "GH-015"}) | {"GH-019"})
         for capability_id, operations in CAPABILITY_TRANSPORTS.items():
             self.assertTrue(operations, capability_id)
             self.assertTrue(all(operation in OPERATIONS for operation in operations), capability_id)
@@ -292,10 +292,25 @@ class GatewayRequestContractTests(unittest.TestCase):
         parsed = parse_request(body("rest.tags.delete", {"tag": "v1.0", "expected_sha": SHA}))
         self.assertEqual(parsed.params["expected_sha"], SHA)
 
-    def test_secrets_variables_and_environment_operations_are_not_registered(self):
-        self.assertFalse(any("secrets" in name or "variables" in name or "environments" in name for name in OPERATIONS))
-        self.assertNotIn("GH-015", CAPABILITY_TRANSPORTS)
-        self.assertNotIn("GH-011", CAPABILITY_TRANSPORTS)
+    def test_environment_lifecycle_is_registered_without_secret_or_variable_access(self):
+        self.assertFalse(any("secrets" in name or "variables" in name for name in OPERATIONS))
+        self.assertEqual(CAPABILITY_TRANSPORTS["GH-019"],(
+            "rest.environments.list","rest.environments.get","rest.environments.delete"))
+        self.assertEqual(parse_request(body("rest.environments.list",{})).permissions,{"actions":"read"})
+        self.assertEqual(parse_request(body("rest.environments.get",{"environment_name":"staging"})).permissions,{"actions":"read"})
+        deletion=parse_request(body("rest.environments.delete",{
+            "environment_name":"stale-env","expected_updated_at":"2026-12-08T08:00:00Z",
+            "expected_config_sha256":"a"*64,"confirm_delete_protection_rules":True,
+            "confirm_delete_environment_secrets":True}))
+        self.assertEqual(deletion.permissions,{"actions":"read","administration":"write","deployments":"read","contents":"read"})
+        self.assertTrue(deletion.spec.high_risk)
+        for bad in (
+            {"environment_name":"stale-env","expected_updated_at":"2026-12-08T08:00:00Z","expected_config_sha256":"bad","confirm_delete_protection_rules":True,"confirm_delete_environment_secrets":True},
+            {"environment_name":"stale-env","expected_updated_at":"2026-12-08T08:00:00Z","expected_config_sha256":"a"*64,"confirm_delete_protection_rules":True},
+            {"environment_name":"stale-env","expected_updated_at":"2026-12-08T08:00:00Z","expected_config_sha256":"a"*64,"confirm_delete_protection_rules":True,"confirm_delete_environment_secrets":False},
+        ):
+            with self.subTest(bad=bad), self.assertRaises(TaskError):
+                parse_request(body("rest.environments.delete",bad))
 
     def test_release_asset_artifact_contract_is_bounded_and_minimum_permission(self):
         params = {
@@ -331,8 +346,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(parse_request(body("rest.labels.list", {})).permissions, {"issues": "read"})
         self.assertEqual(parse_request(body("rest.labels.create", {"name":"bug","color":"ff0000"})).permissions, {"issues":"write"})
         self.assertEqual(parse_request(body("rest.check_runs.list", {"sha":SHA})).permissions, {"checks":"read"})
-        with self.assertRaises(TaskError):
-            parse_request(body("rest.environments.list", {}))
+        self.assertEqual(parse_request(body("rest.environments.list", {})).permissions,{"actions":"read"})
 
 class GatewayTransportSafetyTests(unittest.TestCase):
     def test_client_rejects_untrusted_hosts_and_path_traversal(self):

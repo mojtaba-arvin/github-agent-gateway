@@ -29,6 +29,7 @@ The machine-readable contract at [github-app-capabilities.json](../reference/gat
 | GH-016 | Inline PR review comment | Live verified for a current-head, changed-file line anchor. Stale anchors are rejected before write. |
 | GH-017 | Issue milestones | Code implemented; pending CI and live E2E acceptance. |
 | GH-018 | Organization Projects v2 | Code implemented; pending CI and live E2E acceptance. Personal user-owned Projects are not covered by this capability. |
+| GH-019 | Repository Environment lifecycle | Code implemented; pending live acceptance. List/get environment metadata; delete only when configuration is unchanged, no workflow/template references or Deployment records remain, and deletion of protection rules and Environment secrets/variables is explicitly confirmed. |
 
 The catalog is not a promise that every capability is enabled in every installation. The GitHub App must be granted the corresponding permission, and the installation must include the exact target repository.
 
@@ -50,6 +51,8 @@ Common operations include:
 | `rest.deployment_statuses.create` | Create a deployment status; use `inactive` before deleting a deployment |
 | `rest.deployments.delete` | Delete only an inactive deployment after environment/SHA precondition checks |
 | `rest.deployments.cleanup` | Batch-retire up to 50 explicitly identified terminal deployments; active and unknown states are skipped |
+| `rest.environments.list` / `rest.environments.get` | Inspect Environment metadata and visible protection configuration; no secret values |
+| `rest.environments.delete` | Delete an unused Environment only after exact config preconditions, workflow/template reference scan, zero Deployment records, explicit destructive confirmations, and absence read-back |
 | `rest.refs.delete` | Delete a ref after safety checks |
 | `rest.pull_request.review_comment.create` | Create an inline review comment anchored to current PR diff |
 | `workflow.dispatch` / `workflow.run.get` / `workflow.run.cancel` | Dispatch and inspect/cancel target workflows |

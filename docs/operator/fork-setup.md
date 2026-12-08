@@ -43,6 +43,8 @@ The full endpoint-level map and official GitHub references are in [GitHub App pe
 | Tags, Releases, approved Contents and ref operations | Contents: read / write |
 | Check-run diagnostics | Checks: read |
 | Deployment visibility | Deployments: read |
+| Environment metadata inspection | Actions: read |
+| Guarded deletion of unused Environments | Administration: write; Contents: read and Deployments: read for reference/deployment preflight |
 | Repository ruleset inspection | Administration: read |
 | Repository metadata description/Topics update and ruleset mutation | Administration: write |
 | Inline PR review comments | Pull requests: write |

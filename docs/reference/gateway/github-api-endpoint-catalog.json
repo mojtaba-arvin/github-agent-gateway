@@ -6,9 +6,9 @@
     "spec_url": "https://raw.githubusercontent.com/github/rest-api-description/main/descriptions/api.github.com/api.github.com.json",
     "api_version": "2022-11-28",
     "checked_at": "2026-12-08",
-    "validation": "Live comparison on 2026-12-08 against the official OpenAPI description version 1.1.4 found every listed REST method/path. scripts/check_capability_openapi.py repeats this check against the latest published description.",
+    "validation": "OpenAPI path/method validation on 2026-12-08 includes all 47 registered REST endpoint records. scripts/check_capability_openapi.py repeats this check against the latest published description.",
     "verified_openapi_version": "1.1.4",
-    "verified_endpoint_count": 44,
+    "verified_endpoint_count": 47,
     "verified_missing_endpoint_count": 0
   },
   "endpoints": [
@@ -539,6 +539,39 @@
       "status": "registered_not_live_verified",
       "official_docs": "https://docs.github.com/en/rest/issues/milestones#delete-a-milestone",
       "notes": ""
+    },
+    {
+      "capability_id": "GH-019",
+      "api_kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/environments",
+      "permission": "actions:read",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/deployments/environments#list-environments-for-a-repository",
+      "notes": "Lists environment metadata and visible protection configuration; does not expose secret or variable values."
+    },
+    {
+      "capability_id": "GH-019",
+      "api_kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/environments/{environment_name}",
+      "permission": "actions:read",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/deployments/environments#get-an-environment",
+      "notes": "Returns visible configuration and updated_at used by the guarded deletion precondition."
+    },
+    {
+      "capability_id": "GH-019",
+      "api_kind": "rest",
+      "method": "DELETE",
+      "path": "/repos/{owner}/{repo}/environments/{environment_name}",
+      "permission": "administration:write",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/deployments/environments#delete-an-environment",
+      "notes": "High-risk. Executor additionally requires Contents:read and Deployments:read to prove no workflow/template references or deployment records remain; explicit confirmation acknowledges removal of protection rules and environment secrets/variables."
     }
   ],
   "non_exposed_families": [
@@ -555,9 +588,9 @@
       "official_docs": "https://docs.github.com/en/rest/packages"
     },
     {
-      "family": "Repository Environments and deployment protection rules",
+      "family": "Environment protection-rule mutations, approvals, and secret/variable management",
       "status": "not_exposed",
-      "reason": "Deployment visibility is read-only; environment protection mutations and approvals are intentionally excluded.",
+      "reason": "Environment metadata list/get and guarded deletion of unused environments are exposed through GH-019. Editing approval rules, deployment branch policies, protection rules, and reading/writing secrets or variables remains excluded.",
       "official_docs": "https://docs.github.com/en/rest/deployments/environments"
     },
     {

@@ -309,6 +309,51 @@ def _artifact_payload(client: GitHubClient, request: GatewayRequest, token: str)
                      "size":size,"sha256":digest}
 
 
+def _environment_config_sha256(environment: dict[str, Any]) -> str:
+    visible = {
+        "name": environment.get("name"),
+        "protection_rules": environment.get("protection_rules") or [],
+        "deployment_branch_policy": environment.get("deployment_branch_policy"),
+        "can_admins_bypass": environment.get("can_admins_bypass"),
+    }
+    return hashlib.sha256(json.dumps(visible,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def _assert_environment_unreferenced(client: "GitHubClient", repo: str, default_branch: str, environment_name: str) -> str:
+    if not isinstance(default_branch,str) or not default_branch:
+        raise TaskError("target repository default branch is unavailable; refusing environment deletion")
+    ref_path=repo+"/git/ref/heads/"+urllib.parse.quote(default_branch,safe="/")
+    ref=client.get(ref_path)
+    commit_sha=((ref or {}).get("object") or {}).get("sha")
+    if not isinstance(commit_sha,str) or not re.fullmatch(r"[0-9a-f]{40}",commit_sha):
+        raise TaskError("could not resolve the exact default-branch commit for environment reference scan")
+    tree=client.get(repo+"/git/trees/"+commit_sha+"?recursive=1")
+    if not isinstance(tree,dict) or tree.get("truncated") is True or not isinstance(tree.get("tree"),list):
+        raise TaskError("repository tree scan was incomplete; refusing environment deletion")
+    candidates=[entry for entry in tree["tree"] if entry.get("type")=="blob" and isinstance(entry.get("path"),str)
+        and (entry["path"].startswith(".github/workflows/") or entry["path"].startswith("templates/"))
+        and entry["path"].lower().endswith((".yml",".yaml"))]
+    if len(candidates)>200:
+        raise TaskError("workflow/template scan exceeds 200 files; refusing environment deletion")
+    total_bytes=0
+    for entry in candidates:
+        if not isinstance(entry.get("sha"),str) or not re.fullmatch(r"[0-9a-f]{40}",entry["sha"]):
+            raise TaskError("workflow/template tree entry has an invalid blob SHA; refusing environment deletion")
+        blob=client.get(repo+"/git/blobs/"+entry["sha"])
+        if not isinstance(blob,dict) or blob.get("encoding")!="base64" or not isinstance(blob.get("content"),str):
+            raise TaskError("workflow/template blob could not be inspected; refusing environment deletion")
+        try:
+            content=base64.b64decode(blob["content"],validate=False).decode("utf-8")
+        except (ValueError,UnicodeDecodeError) as exc:
+            raise TaskError("workflow/template source is not inspectable UTF-8; refusing environment deletion") from exc
+        total_bytes+=len(content.encode("utf-8"))
+        if total_bytes>5_000_000:
+            raise TaskError("workflow/template scan exceeds 5 MB; refusing environment deletion")
+        if environment_name in content:
+            raise TaskError("environment name is still referenced by workflow/template file "+entry["path"]+"; refusing deletion")
+    return commit_sha
+
+
 def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
     client = GitHubClient(token)
     p = request.params
@@ -757,6 +802,60 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
                 return _result(op,"ok",{"deployment_id":p["deployment_id"],"environment":deployment.get("environment"),"sha":deployment.get("sha"),"deleted":True,"verified":True})
             raise
         raise TaskError("deployment still exists after deletion")
+
+    if op == "rest.environments.list":
+        environments=client.paginate(repo+"/environments")
+        return _result(op,"ok",[{"name":item.get("name"),"updated_at":item.get("updated_at"),
+            "config_sha256":_environment_config_sha256(item),
+            "protection_rules_count":len(item.get("protection_rules") or []),
+            "has_deployment_branch_policy":bool(item.get("deployment_branch_policy")),
+            "can_admins_bypass":item.get("can_admins_bypass")} for item in environments])
+
+    if op == "rest.environments.get":
+        path=repo+"/environments/"+urllib.parse.quote(p["environment_name"],safe="")
+        environment=client.get(path)
+        if not isinstance(environment,dict) or environment.get("name")!=p["environment_name"]:
+            raise TaskError("environment lookup did not return the exact requested name")
+        return _result(op,"ok",{"environment":environment,"config_sha256":_environment_config_sha256(environment)})
+
+    if op == "rest.environments.delete":
+        name=p["environment_name"]
+        path=repo+"/environments/"+urllib.parse.quote(name,safe="")
+        try:
+            environment=client.get(path)
+        except GitHubAPIError as exc:
+            if exc.status==404:
+                return _result(op,"already_absent",{"environment_name":name,"deleted":False,"verified":True})
+            raise
+        if not isinstance(environment,dict) or environment.get("name")!=name:
+            raise TaskError("environment lookup did not return the exact requested name")
+        if environment.get("updated_at")!=p["expected_updated_at"]:
+            raise TaskError("environment updated_at changed since inspection; refusing deletion")
+        config_digest=_environment_config_sha256(environment)
+        if config_digest!=p["expected_config_sha256"]:
+            raise TaskError("environment protection configuration changed since inspection; refusing deletion")
+        deployments=client.paginate(repo+"/deployments?environment="+urllib.parse.quote(name,safe=""))
+        if deployments:
+            raise TaskError("environment still has deployment records; retire and delete those records first")
+        scanned_sha=_assert_environment_unreferenced(client,repo,target_info.get("default_branch"),name)
+        latest_ref=client.get(repo+"/git/ref/heads/"+urllib.parse.quote(target_info.get("default_branch"),safe="/"))
+        if ((latest_ref or {}).get("object") or {}).get("sha")!=scanned_sha:
+            raise TaskError("default branch changed during Environment deletion preflight; refusing deletion")
+        latest_environment=client.get(path)
+        if not isinstance(latest_environment,dict) or latest_environment.get("updated_at")!=p["expected_updated_at"] or _environment_config_sha256(latest_environment)!=config_digest:
+            raise TaskError("Environment changed during deletion preflight; refusing deletion")
+        if client.paginate(repo+"/deployments?environment="+urllib.parse.quote(name,safe="")):
+            raise TaskError("Deployment records appeared during Environment deletion preflight; refusing deletion")
+        client.request("DELETE",path)
+        try:
+            client.get(path)
+        except GitHubAPIError as exc:
+            if exc.status==404:
+                return _result(op,"ok",{"environment_name":name,"deleted":True,"verified":True,
+                    "deleted_protection_rules_count":len(environment.get("protection_rules") or []),
+                    "config_sha256":config_digest})
+            raise
+        raise TaskError("environment still exists after deletion verification")
 
     if op == "rest.repository.metadata.get":
         return _result(op,"ok",client.get(repo))

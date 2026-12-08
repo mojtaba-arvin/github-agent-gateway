@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import base64
+import hashlib
+import json
 import unittest
 from unittest.mock import patch
 
@@ -46,11 +48,39 @@ class FakeClient:
         self.release_assets = []
         self.workflow_runs_calls = 0
         self.cancelled_run = False
+        self.deleted_environment = False
+        self.environment_referenced = False
+        self.environment_has_deployments = False
+        self.default_branch_moved = False
+        self.default_branch_reads = 0
+        self.environment_changed_during_preflight = False
+        self.environment_reads = 0
 
     def get(self, path):
         self.get_calls.append(path)
         if path == "/repos/example-org/example-repo":
             return {"full_name": REPO, "default_branch": "main", "node_id": "MDEwOlJlcG9zaXRvcnkx"}
+        if path.endswith("/environments/old-env"):
+            if self.deleted_environment:
+                raise GitHubAPIError(404,"not found")
+            self.environment_reads+=1
+            updated="2026-12-08T09:00:00Z" if self.environment_changed_during_preflight and self.environment_reads>1 else "2026-12-08T08:00:00Z"
+            return {"name":"old-env","created_at":"2026-12-01T00:00:00Z","updated_at":updated,
+                "protection_rules":[{"id":7,"type":"required_reviewers"}],
+                "deployment_branch_policy":{"protected_branches":False,"custom_branch_policies":True},
+                "can_admins_bypass":False}
+        if path.endswith("/git/ref/heads/main"):
+            self.default_branch_reads+=1
+            if self.default_branch_moved and self.default_branch_reads>1:
+                return {"object":{"sha":"c"*40}}
+            return {"object":{"sha":SHA}}
+        if path.endswith("/git/trees/"+SHA+"?recursive=1"):
+            return {"truncated":False,"tree":[{"path":".github/workflows/ci.yml","type":"blob","sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}]}
+        if path.endswith("/git/blobs/"+"b"*40):
+            content="name: ci\non: push\n"
+            if self.environment_referenced:
+                content+="jobs:\n  apply:\n    environment:\n      name: old-env\n"
+            return {"encoding":"base64","content":base64.b64encode(content.encode()).decode()}
         if "/actions/workflows/ci.yml" in path:
             return {"state": "active", "path": ".github/workflows/ci.yml"}
         if "/commits/" in path:
@@ -107,6 +137,8 @@ class FakeClient:
         raise AssertionError("unexpected GET " + path)
 
     def paginate(self, path):
+        if path.endswith("/environments"):
+            return [{"name":"old-env","created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-08T08:00:00Z","protection_rules":[{"id":7,"type":"required_reviewers"}],"deployment_branch_policy":{"protected_branches":False,"custom_branch_policies":True},"can_admins_bypass":False}]
         if "/actions/workflows/" in path and path.endswith("/runs?event=workflow_dispatch"):
             self.workflow_runs_calls += 1
             if self.workflow_runs_calls == 1:
@@ -124,6 +156,8 @@ class FakeClient:
             return [{"id": 9, "name": "CI", "status": "completed", "conclusion": "success"}]
         if path.endswith("/check-runs/9/annotations"):
             return [{"path": "main.py", "annotation_level": "warning"}]
+        if "?environment=old-env" in path:
+            return [{"id":77,"sha":SHA,"environment":"old-env"}] if self.environment_has_deployments else []
         if path.endswith("/deployments") or "/deployments?" in path:
             return [{"id": 2, "sha": SHA, "environment": "production", "creator":{"login":"test-bot"}, "performed_via_github_app":{"permissions":{"deployments":"write"}}}]
         if path.endswith("/deployments/2/statuses"):
@@ -159,6 +193,9 @@ class FakeClient:
             return {"id":22,"state":payload["state"]}, {}
         if path.endswith("/deployments/2") and method == "DELETE":
             return None, {}
+        if path.endswith("/environments/old-env") and method == "DELETE":
+            self.deleted_environment=True
+            return None, {}
         if path.endswith("/git/refs/heads/old-branch") and method == "DELETE":
             self.deleted_ref = True
             return None, {}
@@ -192,6 +229,59 @@ class FakeClient:
             return {"data": {"organization": {"projectsV2": {
                 "nodes": [], "pageInfo": {"hasNextPage": False, "endCursor": None}}}}}, {}
         raise AssertionError("unexpected REQUEST " + method + " " + path)
+
+
+class EnvironmentLifecycleTests(unittest.TestCase):
+    def _delete_params(self):
+        environment={"name":"old-env","protection_rules":[{"id":7,"type":"required_reviewers"}],
+            "deployment_branch_policy":{"protected_branches":False,"custom_branch_policies":True},
+            "can_admins_bypass":False}
+        digest=hashlib.sha256(json.dumps(environment,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()).hexdigest()
+        return {"environment_name":"old-env","expected_updated_at":"2026-12-08T08:00:00Z",
+            "expected_config_sha256":digest,"confirm_delete_protection_rules":True,
+            "confirm_delete_environment_secrets":True}
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_environment_list_and_get_expose_configuration_digest(self):
+        client=FakeClient()
+        with patch("gateway.api_executor.GitHubClient",return_value=client):
+            listed=execute(request("rest.environments.list",{}),"app-token")
+            inspected=execute(request("rest.environments.get",{"environment_name":"old-env"}),"app-token")
+        self.assertEqual(listed["data"][0]["name"],"old-env")
+        self.assertEqual(inspected["data"]["environment"]["name"],"old-env")
+        self.assertEqual(len(inspected["data"]["config_sha256"]),64)
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_environment_delete_requires_no_deployments_or_workflow_references(self):
+        client=FakeClient()
+        with patch("gateway.api_executor.GitHubClient",return_value=client):
+            result=execute(request("rest.environments.delete",self._delete_params()),"app-token")
+        self.assertEqual(result["status"],"ok")
+        self.assertTrue(result["data"]["deleted"])
+        self.assertTrue(result["data"]["verified"])
+        self.assertTrue(client.deleted_environment)
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_environment_delete_refuses_workflow_references_and_deployment_records(self):
+        for reference,deployment in ((True,False),(False,True)):
+            client=FakeClient()
+            client.environment_referenced=reference
+            client.environment_has_deployments=deployment
+            with self.subTest(reference=reference,deployment=deployment), patch("gateway.api_executor.GitHubClient",return_value=client):
+                with self.assertRaises(TaskError):
+                    execute(request("rest.environments.delete",self._delete_params()),"app-token")
+            self.assertFalse(client.deleted_environment)
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_environment_delete_revalidates_default_branch_and_environment(self):
+        for changed_branch,changed_environment in ((True,False),(False,True)):
+            client=FakeClient()
+            client.default_branch_moved=changed_branch
+            client.environment_changed_during_preflight=changed_environment
+            with self.subTest(changed_branch=changed_branch,changed_environment=changed_environment), patch("gateway.api_executor.GitHubClient",return_value=client):
+                with self.assertRaises(TaskError):
+                    execute(request("rest.environments.delete",self._delete_params()),"app-token")
+            self.assertFalse(client.deleted_environment)
 
 
 class PaginatedGraphQLClient(FakeClient):

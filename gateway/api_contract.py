@@ -77,6 +77,9 @@ OPERATIONS: dict[str, Operation] = {
     "rest.deployments.cleanup": Operation("GH-010", {"deployments":"write"}, frozenset({"deployments"}), high_risk=True),
     "rest.repository.metadata.get": Operation("GH-012", {"metadata":"read"}, frozenset()),
     "rest.repository.metadata.update": Operation("GH-012", {"administration":"write"}, frozenset(), frozenset({"description","topics"}), high_risk=True),
+    "rest.environments.list": Operation("GH-019", {"actions":"read"}, frozenset()),
+    "rest.environments.get": Operation("GH-019", {"actions":"read"}, frozenset({"environment_name"})),
+    "rest.environments.delete": Operation("GH-019", {"actions":"read","administration":"write","deployments":"read","contents":"read"}, frozenset({"environment_name","expected_updated_at","expected_config_sha256","confirm_delete_protection_rules","confirm_delete_environment_secrets"}), high_risk=True),
     "rest.rulesets.list": Operation("GH-013", {"administration":"read"}, frozenset()),
     "rest.rulesets.get": Operation("GH-013", {"administration":"read"}, frozenset({"ruleset_id"})),
     "rest.branch_protection.get": Operation("GH-013", {"administration":"read"}, frozenset({"branch"})),
@@ -359,6 +362,7 @@ CAPABILITY_TRANSPORTS = {
     "GH-009": ("rest.check_runs.list",),
     "GH-010": ("rest.deployments.list", "rest.deployments.create", "rest.deployment_statuses.list", "rest.deployment_statuses.create", "rest.deployments.delete", "rest.deployments.cleanup"),
     "GH-012": ("rest.repository.metadata.get", "rest.repository.metadata.update"),
+    "GH-019": ("rest.environments.list", "rest.environments.get", "rest.environments.delete"),
     "GH-013": ("rest.rulesets.list", "rest.rulesets.get", "rest.branch_protection.get"),
     "GH-014": ("rest.rulesets.create", "rest.rulesets.update", "rest.rulesets.delete"),
     "GH-016": ("rest.pull_request.review_comment.create",),
@@ -441,6 +445,19 @@ def parse_request(body: str) -> GatewayRequest:
         missing = sorted(spec.required - keys)
         extra = sorted(keys - allowed)
         raise TaskError(f"invalid parameters; missing={missing}, unknown={extra}")
+    if operation in {"rest.environments.get","rest.environments.delete"}:
+        name=params.get("environment_name")
+        if not isinstance(name,str) or not name or name in {".",".."} or len(name)>255 or any(ord(c)<32 or ord(c)==127 for c in name):
+            raise TaskError("environment_name must be non-empty text of at most 255 characters")
+    if operation == "rest.environments.delete":
+        updated=params.get("expected_updated_at")
+        digest=params.get("expected_config_sha256")
+        if not isinstance(updated,str) or not updated or len(updated)>64:
+            raise TaskError("expected_updated_at must match the inspected environment")
+        if not isinstance(digest,str) or not re.fullmatch(r"[0-9a-f]{64}",digest):
+            raise TaskError("expected_config_sha256 must be a full lowercase SHA-256 digest")
+        if params.get("confirm_delete_protection_rules") is not True or params.get("confirm_delete_environment_secrets") is not True:
+            raise TaskError("environment deletion requires explicit confirmation that protection rules and environment secrets/variables will be removed")
     if operation == "rest.deployments.create":
         if not isinstance(params.get("ref"),str) or not params["ref"] or len(params["ref"])>255 or params["ref"].startswith("-"):
             raise TaskError("deployment ref must be a non-empty Git ref of at most 255 characters")
