@@ -166,7 +166,12 @@ def _resolve_generic_graphql(params: dict[str, Any], repository: str) -> Operati
     clean = re.sub(r'"(?:\\.|[^"\\])*"|#[^\n]*', " ", document)
     if re.search(r"\b__(?:schema|type)\b", clean):
         raise TaskError("GraphQL introspection is not enabled")
-    tokens = re.findall(r"[A-Za-z_][A-Za-z0-9_]*|[{}()\[\]]|[@$!:,]", clean)
+    tokens = re.findall(r"[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[{}()\[\]]|[@$!:,]", clean)
+    # A shallow selection-depth check alone does not bound GraphQL work: a query
+    # can request many sibling fields and nested connections. Keep both the
+    # parsed token budget and a conservative connection-cost estimate bounded.
+    if len(tokens) > 1600:
+        raise TaskError("GraphQL query exceeds the 1,600-token complexity budget")
     brace_depth = paren_depth = bracket_depth = 0
     max_depth = 0
     top_operations: list[str] = []
@@ -209,15 +214,28 @@ def _resolve_generic_graphql(params: dict[str, Any], repository: str) -> Operati
         raise TaskError("GraphQL query must bind repository(owner: $owner, name: $name)")
     if re.search(r"\b(nodes|edges)\b", clean) and not re.search(r"\b(first|last)\s*:", clean):
         raise TaskError("GraphQL connections must use first or last pagination")
-    for literal_page in re.finditer(r"\b(?:first|last)\s*:\s*(\d+)", clean):
-        if int(literal_page.group(1)) < 1 or int(literal_page.group(1)) > 100:
-            raise TaskError("GraphQL connection page size must be between 1 and 100")
+    page_sizes = [int(match.group(1)) for match in re.finditer(r"\b(?:first|last)\s*:\s*(\d+)", clean)]
+    if any(size < 1 or size > 100 for size in page_sizes):
+        raise TaskError("GraphQL connection page size must be between 1 and 100")
+    # Variable-based page sizes are resolved below. Limit the multiplicative
+    # upper bound across connections; GitHub's cost API remains authoritative,
+    # but a request must not be able to fan out unbounded nested collections.
+    variable_page_names = re.findall(r"\b(?:first|last)\s*:\s*\$([A-Za-z_][A-Za-z0-9_]*)", clean)
+    if len(page_sizes) + len(variable_page_names) > 3:
+        raise TaskError("GraphQL query may contain at most three paginated connections")
     if not isinstance(variables, dict) or len(variables) > 100:
         raise TaskError("GraphQL variables must be a bounded object")
+    resolved_page_sizes = list(page_sizes)
     for variable_page in re.finditer(r"\b(?:first|last)\s*:\s*\$([A-Za-z_][A-Za-z0-9_]*)", clean):
         page_size = variables.get(variable_page.group(1))
         if type(page_size) is not int or page_size < 1 or page_size > 100:
             raise TaskError("GraphQL connection page variables must be integers between 1 and 100")
+        resolved_page_sizes.append(page_size)
+    estimated_nodes = 1
+    for page_size in resolved_page_sizes:
+        estimated_nodes *= page_size
+        if estimated_nodes > 5000:
+            raise TaskError("GraphQL estimated connection fan-out exceeds the 5,000-node budget")
     owner, name = repository.split("/", 1)
     if variables.get("owner") != owner or variables.get("name") != name:
         raise TaskError("GraphQL owner/name variables must exactly match target.repository")
