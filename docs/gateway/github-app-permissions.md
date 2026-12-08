@@ -96,3 +96,12 @@ The temporary Consumer PR #126 was closed after comment verification. Its test b
 - Pagination continuation URLs are bound to the exact original endpoint and target repository ID.
 - Branch deletion uses a precondition SHA comparison but reports `atomic_sha_guard: false`; GitHub does not expose a conditional delete-ref parameter.
 - Ref deletion verification performs bounded GET-only retries for eventual consistency and never replays DELETE.
+
+## Fork and evidence scope
+
+The live E2E records in this document are evidence for the specific maintainer-operated Gateway instance and the named Consumer used during those tests. They are not inherited by a fork and do not prove that another operator's App registration, installation permissions, trusted actor list, or target selection is correct.
+
+A fork operator must create a separate GitHub App, configure `GATEWAY_APP_ID` and `GATEWAY_APP_PRIVATE_KEY` in the fork, update `.github/control-plane-policy.json` with their own trusted actor IDs, install the App on each target repository, and complete the safe metadata-read smoke test. See [Fork setup](../fork-setup.md).
+
+Do not copy the numeric App ID, private key, actor IDs, or installation settings from the upstream instance. Permission requirements in this document are endpoint-level guidance; GitHub's live App registration and installation grant remain authoritative.
+
