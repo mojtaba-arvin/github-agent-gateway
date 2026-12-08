@@ -397,6 +397,9 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
         if branch == repository.get("default_branch"):
             raise TaskError("default branch cannot be deleted")
         current = client.get(repo + "/git/ref/" + urllib.parse.quote(ref, safe="/"))
+        expected_sha = p["expected_sha"].lower()
+        if current.get("object", {}).get("sha") != expected_sha:
+            raise TaskError("branch SHA differs from expected_sha; refusing deletion")
         branch_metadata = client.get(repo + "/branches/" + branch_q)
         if not isinstance(branch_metadata, dict) or type(branch_metadata.get("protected")) is not bool:
             raise TaskError("branch protection metadata is unavailable; refusing deletion")
@@ -427,12 +430,14 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
             raise TaskError("branch is referenced by an open pull request")
         # Record the latest observed SHA for audit; GitHub does not offer a conditional delete.
         latest = client.get(repo + "/git/ref/" + urllib.parse.quote(ref, safe="/"))
+        if latest.get("object", {}).get("sha") != expected_sha:
+            raise TaskError("branch SHA changed during preflight; refusing deletion")
         client.request("DELETE", repo + "/git/refs/" + urllib.parse.quote(ref, safe="/"))
         try:
             client.get(repo + "/git/ref/" + urllib.parse.quote(ref, safe="/"))
         except GitHubAPIError as exc:
             if exc.status == 404:
-                return _result(op, "ok", {"deleted_ref": ref, "previous_sha": latest.get("object", {}).get("sha"), "atomic_sha_guard": False})
+                return _result(op, "ok", {"deleted_ref": ref, "previous_sha": latest.get("object", {}).get("sha"), "atomic_sha_guard": False, "expected_sha_guard": True})
             raise
         raise TaskError("branch ref still exists after deletion")
 
