@@ -209,12 +209,26 @@ def _resolve_generic_graphql(params: dict[str, Any], repository: str) -> Operati
         raise TaskError("GraphQL query must bind repository(owner: $owner, name: $name)")
     if re.search(r"\b(nodes|edges)\b", clean) and not re.search(r"\b(first|last)\s*:", clean):
         raise TaskError("GraphQL connections must use first or last pagination")
+    for literal_page in re.finditer(r"\b(?:first|last)\s*:\s*(\d+)", clean):
+        if int(literal_page.group(1)) < 1 or int(literal_page.group(1)) > 100:
+            raise TaskError("GraphQL connection page size must be between 1 and 100")
     if not isinstance(variables, dict) or len(variables) > 100:
         raise TaskError("GraphQL variables must be a bounded object")
+    for variable_page in re.finditer(r"\b(?:first|last)\s*:\s*\$([A-Za-z_][A-Za-z0-9_]*)", clean):
+        page_size = variables.get(variable_page.group(1))
+        if type(page_size) is not int or page_size < 1 or page_size > 100:
+            raise TaskError("GraphQL connection page variables must be integers between 1 and 100")
     owner, name = repository.split("/", 1)
     if variables.get("owner") != owner or variables.get("name") != name:
         raise TaskError("GraphQL owner/name variables must exactly match target.repository")
-    if any(re.search(r"(secret|token|password|private.?key|credential|authorization)", str(key), re.I) for key in variables):
+    def contains_credential_key(value: Any) -> bool:
+        if isinstance(value, dict):
+            return any(re.search(r"(secret|token|password|private.?key|credential|authorization)", str(key), re.I)
+                       or contains_credential_key(item) for key, item in value.items())
+        if isinstance(value, list):
+            return any(contains_credential_key(item) for item in value)
+        return False
+    if contains_credential_key(variables):
         raise TaskError("GraphQL variables must not contain credential-like keys")
     if len(json.dumps(variables, ensure_ascii=False).encode("utf-8")) > 32_000:
         raise TaskError("GraphQL variables exceed 32 KB")
