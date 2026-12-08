@@ -9,8 +9,6 @@ from urllib.error import HTTPError
 from gateway.privileged import (
     derive_python_release_facts,
     pypi_registry_state,
-    metadata_preview,
-    parse_metadata_request,
     parse_release_request,
     release_preview_digest,
 )
@@ -26,76 +24,11 @@ def marked(marker: str, payload: str) -> str:
 
 
 class PrivilegedSchemaTests(unittest.TestCase):
-    def test_metadata_and_release_schemas_reject_unknown_fields(self):
+    def test_release_schema_rejects_unknown_fields(self):
         root = Path(__file__).resolve().parents[1]
-        metadata = json.loads((root / "schemas/metadata-admin-v1.schema.json").read_text(encoding="utf-8"))
         release = json.loads((root / "schemas/release-v1.schema.json").read_text(encoding="utf-8"))
-        self.assertFalse(metadata["additionalProperties"])
         self.assertFalse(release["additionalProperties"])
-        self.assertEqual(metadata["properties"]["schema_version"]["const"], 1)
         self.assertEqual(release["properties"]["profile"]["const"], "python-pypi")
-
-
-class MetadataRequestTests(unittest.TestCase):
-    def test_description_and_topics_request(self):
-        request = parse_metadata_request(marked(
-            "agent-metadata:v1",
-            json.dumps({
-                "schema_version": 1,
-                "request_id": REQUEST_ID,
-                "description": "A concise project description",
-                "topics": ["django", "api-versioning"],
-            }),
-        ))
-        self.assertTrue(request.description_present)
-        self.assertEqual(request.description, "A concise project description")
-        self.assertEqual(request.topics, ("django", "api-versioning"))
-
-    def test_omitted_fields_mean_no_change_and_null_or_empty_explicitly_clear(self):
-        request = parse_metadata_request(marked(
-            "agent-metadata:v1",
-            json.dumps({"schema_version": 1, "request_id": REQUEST_ID, "description": None, "topics": []}),
-        ))
-        self.assertTrue(request.description_present)
-        self.assertIsNone(request.description)
-        self.assertEqual(request.topics, ())
-
-    def test_rejects_duplicate_unknown_and_noop_fields(self):
-        invalid = [
-            '{"schema_version":1,"request_id":"request-20261206-0001","description":"x","description":"y"}',
-            json.dumps({"schema_version": 1, "request_id": REQUEST_ID, "description": "x", "url": "https://evil.invalid"}),
-            json.dumps({"schema_version": 1, "request_id": REQUEST_ID}),
-        ]
-        for payload in invalid:
-            with self.subTest(payload=payload), self.assertRaises(TaskError):
-                parse_metadata_request(marked("agent-metadata:v1", payload))
-
-    def test_rejects_invalid_topics_and_description_controls(self):
-        invalid = [
-            {"schema_version": 1, "request_id": REQUEST_ID, "topics": ["UpperCase"]},
-            {"schema_version": 1, "request_id": REQUEST_ID, "topics": ["valid", "valid"]},
-            {"schema_version": 1, "request_id": REQUEST_ID, "topics": ["trailing-"]},
-            {"schema_version": 1, "request_id": REQUEST_ID, "topics": ["x" * 51]},
-            {"schema_version": 1, "request_id": REQUEST_ID, "topics": ["x"] * 21},
-            {"schema_version": 1, "request_id": REQUEST_ID, "description": "bad\nvalue"},
-            {"schema_version": 1, "request_id": REQUEST_ID, "description": "x" * 351},
-        ]
-        for payload in invalid:
-            with self.subTest(payload=payload), self.assertRaises(TaskError):
-                parse_metadata_request(marked("agent-metadata:v1", json.dumps(payload)))
-
-    def test_preview_digest_binds_repository_and_before_after_state(self):
-        request = parse_metadata_request(marked(
-            "agent-metadata:v1",
-            json.dumps({"schema_version": 1, "request_id": REQUEST_ID, "description": "new description"}),
-        ))
-        first = metadata_preview("owner/repo", "old description", ["old-topic"], request)
-        same = metadata_preview("OWNER/REPO", "old description", ["old-topic"], request)
-        changed = metadata_preview("owner/repo", "different old description", ["old-topic"], request)
-        self.assertEqual(first["digest"], same["digest"])
-        self.assertNotEqual(first["digest"], changed["digest"])
-        changed_policy = metadata_preview("owner/repo", "old description", ["old-topic"], request, policy_version="another-gateway-sha")
-        self.assertNotEqual(first["digest"], changed_policy["digest"])
 
 
 class ReleaseRequestTests(unittest.TestCase):
