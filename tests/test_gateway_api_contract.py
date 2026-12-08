@@ -103,8 +103,14 @@ class GatewayRequestContractTests(unittest.TestCase):
             with self.subTest(params=params), self.assertRaises(TaskError):
                 parse_request(body("rest.request", params))
 
+    def test_ref_delete_requires_a_valid_expected_sha(self):
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.refs.delete", {"ref": "heads/release-candidate"}))
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.refs.delete", {"ref": "heads/release-candidate", "expected_sha": "not-a-sha"}))
+
     def test_ref_delete_requests_permissions_for_all_preflight_reads(self):
-        parsed = parse_request(body("rest.refs.delete", {"ref": "heads/release-candidate"}))
+        parsed = parse_request(body("rest.refs.delete", {"ref": "heads/release-candidate", "expected_sha": SHA}))
         self.assertEqual(parsed.permissions, {
             "contents": "write",
             "administration": "read",
@@ -114,9 +120,9 @@ class GatewayRequestContractTests(unittest.TestCase):
     def test_ref_delete_requires_only_a_safe_branch_ref(self):
         with self.assertRaises(TaskError):
             parse_request(body("rest.refs.delete", {"ref": "tags/v1.0"}))
-        with self.assertRaises(TaskError):
-            parse_request(body("rest.refs.delete", {"ref": "heads/main", "expected_sha": SHA}))
-        parsed = parse_request(body("rest.refs.delete", {"ref": "heads/fix/old"}))
+        parsed_main = parse_request(body("rest.refs.delete", {"ref": "heads/main", "expected_sha": SHA}))
+        self.assertEqual(parsed_main.permissions["contents"], "write")
+        parsed = parse_request(body("rest.refs.delete", {"ref": "heads/fix/old", "expected_sha": SHA}))
         self.assertEqual(parsed.permissions, {
             "contents": "write",
             "administration": "read",
