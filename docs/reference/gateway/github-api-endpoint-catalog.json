@@ -547,7 +547,7 @@
       "path": "/repos/{owner}/{repo}/environments",
       "permission": "actions:read",
       "scope": "repository",
-      "status": "registered_not_live_verified",
+      "status": "live_verified",
       "official_docs": "https://docs.github.com/en/rest/deployments/environments#list-environments-for-a-repository",
       "notes": "Lists environment metadata and visible protection configuration; does not expose secret or variable values."
     },
@@ -558,7 +558,7 @@
       "path": "/repos/{owner}/{repo}/environments/{environment_name}",
       "permission": "actions:read",
       "scope": "repository",
-      "status": "registered_not_live_verified",
+      "status": "live_verified",
       "official_docs": "https://docs.github.com/en/rest/deployments/environments#get-an-environment",
       "notes": "Returns visible configuration and updated_at used by the guarded deletion precondition."
     },
@@ -569,7 +569,7 @@
       "path": "/repos/{owner}/{repo}/environments/{environment_name}",
       "permission": "administration:write",
       "scope": "repository",
-      "status": "registered_not_live_verified",
+      "status": "live_verified",
       "official_docs": "https://docs.github.com/en/rest/deployments/environments#delete-an-environment",
       "notes": "High-risk. Executor additionally requires Contents:read and Deployments:read to prove no workflow/template references or deployment records remain; explicit confirmation acknowledges removal of protection rules and environment secrets/variables."
     }
