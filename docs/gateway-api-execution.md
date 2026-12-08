@@ -15,7 +15,7 @@ For ChatGPT Free, the supported transport is the existing GitHub Connector. No C
 5. Preview dispatches `gateway-inbox-apply.yml` with the Issue number, request ID, body digest, and authenticated actor ID.
 6. The apply workflow re-fetches the Issue, verifies actor and body digest, and rejects duplicate request IDs/replays before creating an App token. The Gateway App private key is held only as a repository-level Actions secret in this Gateway repository; it is not copied to target repositories or exposed through the Issue transport. The workflow does not require an Environment or blanket Required Reviewer.
 7. `actions/create-github-app-token` mints a short-lived token scoped to exactly one target repository and the minimum permission subset for the selected operation. The token exists only in the Gateway job and is discarded by the action post step.
-8. The executor performs a registered REST operation or registered GraphQL document, reads back mutations where supported, and writes a sanitized `gateway-result:v1` comment to the source Issue.
+8. The executor performs a permission-resolved REST request from the endpoint catalog or a registered GraphQL document, reads back mutations where supported, and writes a sanitized `gateway-result:v1` comment to the source Issue.
 9. The agent reads Issue comments with the GitHub Connector. A preview comment with submitted_to_gateway_apply means only that the apply workflow was dispatched; it is not evidence that the operation ran or succeeded.
 
 ## Request format
@@ -49,7 +49,7 @@ Every operation has a strict required/optional parameter set in `gateway/api_con
 |---|---|
 | GH-001 | `workflow.dispatch` |
 | GH-002 | `workflow.run.get`, `workflow.run.cancel` |
-| GH-003 | Fixed REST operation registry; no caller-selected path or method |
+| GH-003 | Permission-resolved REST transport over the reviewed endpoint catalog (`rest.request` plus typed compatibility operations) |
 | GH-004 | Fixed GraphQL document registry; no caller-authored document |
 | GH-005 | `rest.refs.delete` |
 | GH-006 | `rest.labels.*` |
@@ -64,7 +64,7 @@ Every operation has a strict required/optional parameter set in `gateway/api_con
 | GH-017 | `rest.milestones.*` |
 | GH-018 | `graphql.projects.*` for organization-owned Projects v2 |
 
-The registry is deliberately narrower than GitHub's full REST/GraphQL APIs. It does not accept arbitrary paths, methods, hosts, redirects, authorization headers, or GraphQL documents.
+The REST transport is not an arbitrary HTTP proxy. The caller may select a method and repository-relative path only when the exact method/path pair exists in the endpoint permission catalog. The current first slice covers Labels, Issues, Releases, Deployments/statuses, and Contents read/write routes. The Gateway derives token permissions from that catalog, validates endpoint-specific body fields, fixes the API host/version and headers, bounds query/body sizes, rejects traversal and credential-like parameters, and reads back writes where the endpoint exposes a safe resource identity. New route support requires a reviewed permission descriptor and tests, but does not require a bespoke executor branch. GraphQL remains on its registered-document surface until its generic document validator, permission declaration contract, and rate-limit handling are accepted.
 
 ## Large Release Asset uploads
 
@@ -76,9 +76,9 @@ The Gateway verifies that the run belongs to the exact requested repository and 
 
 - **Actions Secrets and Variables management is out of scope.** No secret or variable list/read/create/update/rotate/delete operation is registered. This intentionally avoids credential lifecycle administration through a persistent Issue transport. Never put a secret, token, password, private key, or credential in an Issue body, workflow input, variable, or comment.
 - Workflow dispatch inputs must be non-secret strings. The target workflow must declare the reserved `gateway_request_id` (or the explicitly named `request_id_input`) input and include it in `run-name` so Gateway can correlate the exact run.
-- GitHub's delete-ref endpoint has no atomic expected-SHA compare-and-delete parameter. The request therefore takes only the branch ref. Gateway checks default/protected status, active rulesets, and open PR references, records the observed SHA, deletes, and verifies absence. A concurrent push can still race between preflight and deletion; this limitation is explicit.
+- GitHub's delete-ref endpoint has no atomic expected-SHA compare-and-delete parameter. The request therefore takes only the branch ref. Gateway checks the default branch, the branch metadata `protected` flag, active rulesets, and open PR references, records the observed SHA, deletes, and verifies absence. It does not require the detailed branch-protection configuration endpoint merely to determine the protected boolean. A concurrent push can still race between preflight and deletion; this limitation is explicit.
 - Tag creation never overwrites an existing tag. Tag deletion is rejected when a GitHub Release references the tag.
-- Release assets submitted through the Issue Inbox are limited to 24 KB. Do not paste larger binaries into Issues; they require a future artifact-backed upload workflow (workflow artifact or other bounded binary ingress) before large asset upload can be considered supported.
+- Inline Release assets submitted through the Issue Inbox are limited to 24 KB. Larger assets use `rest.releases.asset_upload_from_artifact`; live end-to-end acceptance must still verify a same-repository successful artifact, SHA-256, upload, and Release read-back.
 - Ruleset creation, update, and deletion are supported. Updates use the explicitly requested configuration and may remove rules or reduce enforcement; these are high-impact mutations and must be explicitly requested and authorized. GitHub's own repository protections and permission checks remain authoritative.
 - Pull request inline review comments are Connector-first. Use the Gateway operation only when the exact requested line/comment form is not supported by the live Connector.
 - Organization Projects v2 operations require the target repository owner to be the same organization. Personal user-owned Projects remain excluded and retain their separate project-only authorization path.
@@ -89,10 +89,7 @@ The Gateway verifies that the run belongs to the exact requested repository and 
 
 The apply workflow requests only the permission subset resolved from the operation registry, plus `Metadata: read`. The Gateway App registration and installation must grant the requested permissions; the workflow must never broaden permissions automatically after a denial.
 
-The App installation must grant only the permissions required by enabled operations. Actions Secrets/Variables and Environments permissions are not requested by the Issue Inbox executor. The live grant must be rechecked before enabling an operation. The following additions are expected for the optional surface:
-
-- Deployments: read
-- Organization Projects: read/write
+The App installation must grant only the permissions required by enabled operations. Actions Secrets/Variables and Environments permissions are not requested by the Issue Inbox executor. The live grant must be rechecked before enabling an operation. Live acceptance on 2026-12-08 verified `Deployments: read` for both deployment listing and deployment-status listing (Issues #236 and #238). Organization Projects: read/write remains an optional permission for the separate Projects v2 adapter.
 
 If an endpoint rejects the token because a permission is missing, stop and report the exact permission. Do not retry with a broader token. The owner must update the GitHub App registration and approve the installation permission change before retrying.
 
