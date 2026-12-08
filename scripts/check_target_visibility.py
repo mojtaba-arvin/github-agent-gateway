@@ -29,7 +29,13 @@ def main() -> int:
     try:
         policy = json.loads(Path(args.policy_file).read_text(encoding="utf-8"))
         body = Path(args.body_file).read_text(encoding="utf-8")
-        mode = check_target_visibility(body, policy, args.actor_id)
+        mode = check_target_visibility(
+            body,
+            policy,
+            args.actor_id,
+            os.environ.get("GITHUB_REPOSITORY", ""),
+            os.environ.get("GITHUB_TOKEN", ""),
+        )
     except PrivateTargetRejected:
         output("private_target", "true")
         print("GATEWAY_PRIVATE_OR_UNVERIFIED_TARGET: rejected before App token creation", file=sys.stderr)
