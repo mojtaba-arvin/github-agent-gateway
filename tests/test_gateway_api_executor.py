@@ -48,7 +48,7 @@ class FakeClient:
 
     def get(self, path):
         if path == "/repos/example-org/example-repo":
-            return {"full_name": REPO, "default_branch": "main"}
+            return {"full_name": REPO, "default_branch": "main", "node_id": "MDEwOlJlcG9zaXRvcnkx"}
         if "/actions/workflows/ci.yml" in path:
             return {"state": "active", "path": ".github/workflows/ci.yml"}
         if "/commits/" in path:
@@ -154,9 +154,38 @@ class FakeClient:
             self.release_assets.append({"id": 88, "name": "small.txt", "size": len(kwargs.get("raw") or b"")})
             return {"id": 88}, {}
         if path == "/graphql":
+            if payload and "mutation CreateIssue" in payload.get("query", ""):
+                return {"data": {"createIssue": {"issue": {"number": 1234, "title": "temporary"}}}}, {}
             return {"data": {"organization": {"projectsV2": {
                 "nodes": [], "pageInfo": {"hasNextPage": False, "endCursor": None}}}}}, {}
         raise AssertionError("unexpected REQUEST " + method + " " + path)
+
+
+class GenericGraphQLMutationExecutionTests(unittest.TestCase):
+    def mutation_request(self, repository_id: str):
+        query = "mutation CreateIssue($repositoryId: ID!, $title: String!, $body: String!) { createIssue(input: {repositoryId: $repositoryId, title: $title, body: $body}) { issue { number title } } }"
+        return request("graphql.request", {
+            "query": query,
+            "variables": {"repositoryId": repository_id, "title": "temporary", "body": "acceptance"},
+            "permissions": {"issues": "write"},
+        })
+
+    def test_graphql_mutation_is_bound_to_live_target_repository_node_id(self):
+        client = FakeClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(self.mutation_request("MDEwOlJlcG9zaXRvcnkx"), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"]["data"]["createIssue"]["issue"]["number"], 1234)
+        graphql_calls = [call for call in client.calls if call[1] == "/graphql"]
+        self.assertEqual(len(graphql_calls), 1)
+        self.assertEqual(graphql_calls[0][0], "POST")
+
+    def test_graphql_mutation_rejects_a_different_repository_node_id_before_network_write(self):
+        client = FakeClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "does not match the exact target repository"):
+                execute(self.mutation_request("MDEwOlJlcG9zaXRvcnky"), "app-token")
+        self.assertFalse(any(path == "/graphql" for _, path, _, _ in client.calls))
 
 
 class P0WorkflowExecutionTests(unittest.TestCase):
