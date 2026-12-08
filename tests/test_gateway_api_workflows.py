@@ -91,3 +91,14 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_acceptance_probe_is_read_only_and_correlatable(self):
+        probe=(ROOT/".github/workflows/gateway-acceptance-probe.yml").read_text(encoding="utf-8")
+        self.assertIn("workflow_dispatch:",probe)
+        self.assertIn("run-name: Gateway Acceptance Probe / ${{ inputs.gateway_request_id }}",probe)
+        self.assertIn("type: choice",probe)
+        self.assertIn("if: inputs.mode == 'hold'",probe)
+        self.assertIn("sleep 180",probe)
+        self.assertIn("contents: read",probe)
+        self.assertNotIn("secrets.",probe)
+        self.assertNotIn("actions: write",probe)
