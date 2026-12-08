@@ -135,6 +135,28 @@ class GatewayRequestContractTests(unittest.TestCase):
             with self.subTest(params=params), self.assertRaises(TaskError):
                 parse_request(body("graphql.request", params))
 
+    def test_generic_graphql_mutations_require_root_specific_minimum_permissions(self):
+        mutation = "mutation CreateIssue($repositoryId: ID!, $title: String!) { createIssue(input: {repositoryId: $repositoryId, title: $title}) { issue { number } } }"
+        variables = {"repositoryId": "MDEwOlJlcG9zaXRvcnkx", "title": "temporary"}
+        with self.assertRaisesRegex(TaskError, "requires exactly"):
+            parse_request(body("graphql.request", {
+                "query": mutation, "variables": variables, "permissions": {"contents": "write"},
+            }))
+        pull_request = "mutation CreatePullRequest($repositoryId: ID!, $title: String!) { createPullRequest(input: {repositoryId: $repositoryId, title: $title, headRefName: \"feature/test\", baseRefName: \"main\"}) { pullRequest { number } } }"
+        parsed = parse_request(body("graphql.request", {
+            "query": pull_request, "variables": variables, "permissions": {"pull_requests": "write"},
+        }))
+        self.assertEqual(parsed.permissions, {"pull_requests": "write"})
+
+    def test_generic_graphql_mutations_reject_unreviewed_dangerous_roots(self):
+        mutation = "mutation DeleteRepository($repositoryId: ID!) { deleteRepository(input: {repositoryId: $repositoryId}) { clientMutationId } }"
+        with self.assertRaisesRegex(TaskError, "not in the reviewed permission catalog"):
+            parse_request(body("graphql.request", {
+                "query": mutation,
+                "variables": {"repositoryId": "MDEwOlJlcG9zaXRvcnkx"},
+                "permissions": {"administration": "write"},
+            }))
+
     def test_generic_graphql_mutations_reject_multiple_root_fields(self):
         mutation = "mutation Multi($repositoryId: ID!, $title: String!) { createIssue(input: {repositoryId: $repositoryId, title: $title}) { issue { number } } closeIssue(input: {repositoryId: $repositoryId}) { clientMutationId } }"
         with self.assertRaisesRegex(TaskError, "exactly one root"):
