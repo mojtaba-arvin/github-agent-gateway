@@ -14,12 +14,21 @@ If the direct integration already does the job, prefer it. Do not route work thr
 
 Gateway's current request transport is a GitHub Issue Inbox backed by GitHub Actions. It is not automatically a native ChatGPT tool, MCP server, or connector. The client must have an authenticated way to create/read Issues in the operator's Gateway fork, or use the documented CLI adapter.
 
-## Before submitting
+## Mandatory privacy preflight — before creating a request Issue
 
-- Determine whether the Gateway repository itself is public or private. The public upstream Gateway accepts only targets verified as public. A private Gateway fork is an independent operator boundary and may use private targets.
-- Never submit a private repository name, private branch name, private Issue/PR identifier, or other private operational metadata to the public upstream Issue Inbox. GitHub Issues in a public repository are public immediately when created; the automated visibility screen is defense-in-depth and cannot prevent the initial disclosure window. Use a private Gateway fork for private repositories.
+This is a hard stop, not an optional recommendation. Perform these checks **before** creating an Issue, drafting its title/body for submission, commenting on the Inbox, or dispatching a request:
 
-- Identify the user's Gateway fork as `GATEWAY_REPOSITORY=owner/repository`; never silently send requests to the upstream author's repository.
+1. Identify the exact Gateway instance the operator configured as `GATEWAY_REPOSITORY=owner/repository`. Never silently use the upstream author's repository or fall back to it.
+2. Using the authenticated GitHub integration/API (not Gateway), fetch repository metadata for both the Gateway instance and the exact target repository. Read their actual `visibility` values; do not infer visibility from names, URLs, prior requests, App installation, or whether the repository is accessible.
+3. Apply the visibility rule:
+   - **Public Gateway:** proceed only if the target is positively verified as `public`.
+   - **Private Gateway fork:** private targets may be used under that fork's independent operator policy and App installation.
+   - **Private, internal, inaccessible, or unknown target with a public Gateway:** stop. Do not create an Issue, comment, preview, placeholder, or dispatch in the public Gateway.
+   - **Unknown Gateway visibility:** stop; do not submit until the exact Gateway visibility is verified.
+4. For a private target, use an authorized direct GitHub integration when it supports the operation, or the operator's private Gateway fork. If neither is available, explain the blocker without sending the private target identifier or metadata to the public upstream.
+
+**Never rely on the Gateway's automated visibility check, redaction, or log cleanup as permission to submit private requests.** GitHub makes an Issue in a public repository visible immediately upon creation, before any workflow can inspect it. Therefore the agent must enforce this preflight before the first write. Do not include private repository names, branch names, Issue/PR identifiers, or other private operational metadata in any public Gateway Issue title, body, comment, or dispatch input.
+
 - Confirm the target is exactly `owner/repository` and is installed in that Gateway fork's App installation.
 - Check the Gateway capability catalog and exact operation in `gateway/api_contract.py`.
 - Check target-local policy before any write, deletion, governance change, workflow dispatch, or other consequential operation.
