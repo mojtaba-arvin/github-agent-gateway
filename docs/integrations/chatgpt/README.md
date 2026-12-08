@@ -44,7 +44,9 @@ Follow the [Execution and CI capacity decision](../../product/execution-capacity
 - The agent's existing edit/test/fix loop and the target repository's GitHub Actions checks remain the canonical development workflow.
 - Use the connected GitHub integration directly for supported GitHub operations; use Gateway only when it adds concrete API, identity, authorization, audit, or orchestration value.
 - Do not provision or recommend a separate Developer Execution Runtime repository or service under the current decision.
-- Any future Codespaces or workstation runner experiment must be optional, no-cost, secure for the trust level of the repository, and preserve the original target-repository required-check and fallback behavior.
+- GitHub Codespaces and personal workstation/laptop runners are explicitly excluded from the capacity plan.
+- Evaluate external hosted CI/sandbox providers only when they have a durable recurring free plan, meaningful parallel capacity, and an integration path that reports exact-SHA results to the original GitHub PR. A trial or expiring credit is not a qualifying free plan.
+- No provider is approved yet; no paid infrastructure, automatic billing, or paid overage may be assumed.
 
 ## Source documents
 
