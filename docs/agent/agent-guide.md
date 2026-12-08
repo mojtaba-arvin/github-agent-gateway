@@ -1,5 +1,13 @@
 # AI agent guide
 
+## Canonical Gateway lifecycle skill
+
+The authoritative agent-invoked skill for installing, upgrading, auditing, repairing, and verifying Gateway in an explicitly named target repository is [`skills/github-agent-gateway/SKILL.md`](../../skills/github-agent-gateway/SKILL.md). Its install bundle is owned by this repository under `templates/` and is checked by Gateway CI. Do not maintain a second copy of Gateway lifecycle instructions or install assets in a consumer repository.
+
+For a Gateway lifecycle request, load and follow that skill before mutating a target. It covers target identity, privacy, authorization, governance preflight, immutable source qualification, exact template integrity, normal target PR-based installation, task-v1 acceptance, central privileged API routing, credential custody, troubleshooting, and fail-closed behavior.
+
+The operator documentation remains the operational reference: [User guide](../operator/user-guide.md), [Fork setup](../operator/fork-setup.md), and [Troubleshooting](../operator/troubleshooting.md).
+
 This is the provider-neutral operating contract for agents using a Gateway instance. It applies to ChatGPT, IDE agents, CLI agents, and other clients that can create/read GitHub Issues.
 
 ## When Gateway adds value
