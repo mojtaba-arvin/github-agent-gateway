@@ -161,6 +161,64 @@ class FakeClient:
         raise AssertionError("unexpected REQUEST " + method + " " + path)
 
 
+class PaginatedGraphQLClient(FakeClient):
+    def __init__(self, total_pages=2, repeat_cursor=False):
+        super().__init__()
+        self.graphql_page = 0
+        self.total_pages = total_pages
+        self.repeat_cursor = repeat_cursor
+
+    def request(self, method, path, payload=None, **kwargs):
+        if path == "/graphql":
+            self.calls.append((method, path, payload, kwargs))
+            self.graphql_page += 1
+            has_next = self.graphql_page < self.total_pages
+            cursor = "cursor-1" if self.repeat_cursor else f"cursor-{self.graphql_page}"
+            return {"data": {"repository": {"labels": {
+                "nodes": [{"name": f"label-{self.graphql_page}"}],
+                "pageInfo": {"hasNextPage": has_next, "endCursor": cursor if has_next else None},
+            }}}}, {"x-ratelimit-remaining": "4999", "x-ratelimit-reset": "1796788800"}
+        return super().request(method, path, payload, **kwargs)
+
+
+class GenericGraphQLPaginationExecutionTests(unittest.TestCase):
+    def pagination_request(self, max_pages=5):
+        query = "query RepoLabels($owner: String!, $name: String!, $first: Int!, $after: String) { repository(owner: $owner, name: $name) { labels(first: $first, after: $after) { nodes { name } pageInfo { hasNextPage endCursor } } } }"
+        return request("graphql.request", {
+            "query": query,
+            "variables": {"owner": "example-org", "name": "example-repo", "first": 1, "after": None},
+            "permissions": {"issues": "read"},
+            "pagination": {"connection_path": ["repository", "labels"], "after_variable": "after",
+                           "first_variable": "first", "max_pages": max_pages},
+        })
+
+    def test_graphql_cursor_helper_fetches_all_pages_and_preserves_rate_limit_headers(self):
+        client = PaginatedGraphQLClient(total_pages=2)
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(self.pagination_request(), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["data"]["pagination"]["complete"])
+        self.assertEqual(result["data"]["pagination"]["page_count"], 2)
+        self.assertEqual(len(result["data"]["pages"]), 2)
+        self.assertEqual(client.calls[1][2]["variables"]["after"], "cursor-1")
+        self.assertEqual(result["data"]["pages"][0]["rate_limit"]["x-ratelimit-remaining"], "4999")
+
+    def test_graphql_cursor_helper_returns_explicit_partial_result_at_page_limit(self):
+        client = PaginatedGraphQLClient(total_pages=3)
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(self.pagination_request(max_pages=1), "app-token")
+        self.assertEqual(result["status"], "partial")
+        self.assertFalse(result["data"]["pagination"]["complete"])
+        self.assertEqual(result["data"]["pagination"]["next_cursor"], "cursor-1")
+        self.assertEqual(result["data"]["pagination"]["page_count"], 1)
+
+    def test_graphql_cursor_helper_rejects_repeated_cursor(self):
+        client = PaginatedGraphQLClient(total_pages=3, repeat_cursor=True)
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "repeated cursor"):
+                execute(self.pagination_request(), "app-token")
+
+
 class GenericGraphQLMutationExecutionTests(unittest.TestCase):
     def mutation_request(self, repository_id: str):
         query = "mutation CreateIssue($repositoryId: ID!, $title: String!, $body: String!) { createIssue(input: {repositoryId: $repositoryId, title: $title, body: $body}) { issue { number title } } }"
