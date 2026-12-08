@@ -297,8 +297,8 @@ def _resolve_generic_graphql(params: dict[str, Any], repository: str) -> Operati
 CAPABILITY_TRANSPORTS = {
     "GH-001": ("workflow.dispatch",),
     "GH-002": ("workflow.run.get", "workflow.run.cancel"),
-    "GH-003": tuple(name for name in OPERATIONS if name.startswith("rest.")),
-    "GH-004": tuple(name for name in OPERATIONS if name.startswith("graphql.")),
+    "GH-003": ("rest.request",),
+    "GH-004": ("graphql.request",),
     "GH-005": ("rest.refs.delete",),
     "GH-006": ("rest.labels.list", "rest.labels.create", "rest.labels.update", "rest.labels.delete"),
     "GH-007": ("rest.tags.list", "rest.tags.create", "rest.tags.delete"),
