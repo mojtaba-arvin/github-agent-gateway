@@ -556,11 +556,17 @@
     "endpoint": "https://api.github.com/graphql",
     "transport": "POST",
     "docs_url": "https://docs.github.com/en/graphql",
-    "generic_status": "read_only",
+    "generic_status": "live_verified_queries_and_reviewed_mutations",
     "permission_rule": "Repository-rooted queries declare a repository-scoped read subset. Mutations use reviewed root-specific minimum App permissions (createIssue=issues:write, createPullRequest=pull_requests:write, createRef=contents:write), exact target repository node-ID binding, and no other resource-ID variables.",
     "projects_v2_status": "registered_adapter",
     "permission_rule_projects_v2": "organization_projects read/write; organization scope only.",
-    "pagination": "Optional cursor helper fetches at most 10 pages, retains every page, exposes complete/page_count/next_cursor, and returns partial when a cap is reached. Per-page X-RateLimit-* and Retry-After headers are surfaced; GraphQL POSTs are never retried."
+    "pagination": "Optional cursor helper fetches at most 10 pages, retains every page, exposes complete/page_count/next_cursor, and returns partial when a cap is reached. Per-page X-RateLimit-* and Retry-After headers are surfaced; GraphQL POSTs are never retried.",
+    "verified_mutation_roots": [
+      "createIssue",
+      "createPullRequest",
+      "createRef"
+    ],
+    "rate_limit_handling": "Unit-tested classification distinguishes FORBIDDEN from primary/secondary RATE_LIMITED responses, preserves retry/reset metadata, and never retries GraphQL POSTs."
   },
   "negative_acceptance": [
     {
