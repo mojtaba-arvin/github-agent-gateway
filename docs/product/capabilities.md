@@ -46,6 +46,7 @@ Common operations include:
 | `rest.releases.asset_upload_from_artifact` | Upload a release asset from a verified target workflow artifact |
 | `rest.check_runs.list` | Read check runs and annotations |
 | `rest.deployments.list` / `rest.deployment_statuses.list` | Read deployments and statuses |
+| `rest.deployments.create` | Create a deployment with explicit auto-merge and required-check settings; verify ref/environment/SHA |
 | `rest.deployment_statuses.create` | Create a deployment status; use `inactive` before deleting a deployment |
 | `rest.deployments.delete` | Delete only an inactive deployment after environment/SHA precondition checks |
 | `rest.deployments.cleanup` | Batch-retire up to 50 explicitly identified terminal deployments; active and unknown states are skipped |
