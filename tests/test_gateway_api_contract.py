@@ -223,6 +223,16 @@ class GatewayRequestContractTests(unittest.TestCase):
                 parse_request(body("rest.deployment_statuses.create",bad))
         with self.assertRaises(TaskError):
             parse_request(body("rest.deployments.delete",{"deployment_id":2,"expected_sha":"bad","expected_environment":"production"}))
+        batch=parse_request(body("rest.deployments.cleanup",{"deployments":[{"deployment_id":2,"expected_sha":"a"*40,"expected_environment":"production"}]}))
+        self.assertEqual(batch.permissions,{"deployments":"write"})
+        self.assertTrue(batch.spec.high_risk)
+        for items in (
+            [{"deployment_id":2,"expected_sha":"a"*40,"expected_environment":"production"},{"deployment_id":2,"expected_sha":"a"*40,"expected_environment":"production"}],
+            [{"deployment_id":2,"expected_sha":"bad","expected_environment":"production"}],
+            [{"deployment_id":2,"expected_sha":"a"*40,"expected_environment":"production","extra":True}],
+        ):
+            with self.subTest(items=items), self.assertRaises(TaskError):
+                parse_request(body("rest.deployments.cleanup",{"deployments":items}))
         write = parse_request(body("rest.request", {"method": "POST", "path": "/issues", "body": {"title": "test"}}))
         self.assertEqual(write.permissions, {"issues": "write"})
         self.assertTrue(write.spec.high_risk)
