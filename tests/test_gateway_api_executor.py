@@ -201,6 +201,41 @@ class P1RestCapabilityTests(unittest.TestCase):
         self.assertEqual(result["data"]["deleted_ref"], "heads/old-branch")
         self.assertFalse(result["data"]["atomic_sha_guard"])
 
+    def test_ref_delete_evaluates_full_ruleset_include_and_exclude_patterns(self):
+        class MainOnly(FakeClient):
+            def paginate(self, path):
+                if path.endswith("/rulesets?includes_parents=true"):
+                    return [{"id": 28862906, "target": "branch", "enforcement": "active"}]
+                return super().paginate(path)
+            def get(self, path):
+                if path.endswith("/rulesets/28862906"):
+                    return {"id": 28862906, "target": "branch", "enforcement": "active",
+                            "conditions": {"ref_name": {"include": ["refs/heads/main"], "exclude": []}}}
+                return super().get(path)
+        client = MainOnly()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.refs.delete", {"ref": "heads/old-branch"}), "app-token")
+        self.assertEqual(result["data"]["deleted_ref"], "heads/old-branch")
+
+        class AllBranches(MainOnly):
+            def get(self, path):
+                if path.endswith("/rulesets/28862906"):
+                    return {"id": 28862906, "target": "branch", "enforcement": "active",
+                            "conditions": {"ref_name": {"include": ["~ALL"], "exclude": []}}}
+                return super().get(path)
+        with patch("gateway.api_executor.GitHubClient", return_value=AllBranches()):
+            with self.assertRaises(Exception):
+                execute(request("rest.refs.delete", {"ref": "heads/old-branch"}), "app-token")
+
+        class UnknownConditions(MainOnly):
+            def get(self, path):
+                if path.endswith("/rulesets/28862906"):
+                    return {"id": 28862906, "target": "branch", "enforcement": "active"}
+                return super().get(path)
+        with patch("gateway.api_executor.GitHubClient", return_value=UnknownConditions()):
+            with self.assertRaises(Exception):
+                execute(request("rest.refs.delete", {"ref": "heads/old-branch"}), "app-token")
+
     def test_ref_delete_rejects_protected_branch_and_open_pr(self):
         from gateway.api_executor import TaskError
         request_to_delete=request("rest.refs.delete", {"ref": "heads/old-branch"})
