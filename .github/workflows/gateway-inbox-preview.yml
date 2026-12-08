@@ -35,10 +35,9 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Extract and validate the authenticated Issue request
-        id: request
+      - name: Extract the request without logging its contents
         env:
-          ACTOR_ID: ${{ github.event.issue.user.id }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           python - <<'PY'
@@ -50,9 +49,23 @@ jobs:
               raise SystemExit("Gateway requests must be open Issues, not pull requests")
           Path("gateway-request.txt").write_text(issue.get("body") or "",encoding="utf-8")
           PY
-          python -m gateway.api_cli validate \
-            --body-file gateway-request.txt \
-            --actor-id "$ACTOR_ID"
+
+      - name: Enforce visibility boundary before validation or dispatch
+        id: target-visibility
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ACTOR_ID: ${{ github.event.issue.user.id }}
+        run: |
+          set -euo pipefail
+          python scripts/check_target_visibility.py --body-file gateway-request.txt --actor-id "$ACTOR_ID"
+
+      - name: Validate the request contract and trusted actor
+        id: request
+        env:
+          ACTOR_ID: ${{ github.event.issue.user.id }}
+        run: |
+          set -euo pipefail
+          python -m gateway.api_cli validate --body-file gateway-request.txt --actor-id "$ACTOR_ID"
 
       - name: Dispatch the protected App-backed apply workflow
         env:
@@ -132,13 +145,27 @@ jobs:
           - Preview workflow run: $PREVIEW_RUN_URL
           $apply_line
 
-          The request passed schema and actor validation and the App-backed apply workflow was dispatched. This comment is not evidence that the operation ran or succeeded.
+          The request passed visibility, schema, and actor validation and the App-backed apply workflow was dispatched. This comment is not evidence that the operation ran or succeeded.
           EOF
           )
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$body"
 
+      - name: Delete a private or unverified request and queue this run for log removal
+        if: always() && steps.target-visibility.outputs.private_target == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NODE_ID: ${{ github.event.issue.node_id }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          mutation='mutation($issueId:ID!){deleteIssue(input:{issueId:$issueId}){clientMutationId}}'
+          gh api graphql -f query="$mutation" -F "issueId=$ISSUE_NODE_ID" >/dev/null 2>&1
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/gateway-private-run-cleanup.yml/dispatches" \
+            -f ref=main -f "inputs[run_id]=$RUN_ID" >/dev/null 2>&1
+          echo "Rejected request removed; Gateway run cleanup queued."
+
       - name: Report rejected request without echoing its contents
-        if: failure()
+        if: failure() && steps.target-visibility.outputs.private_target != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}

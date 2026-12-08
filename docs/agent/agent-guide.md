@@ -16,6 +16,9 @@ Gateway's current request transport is a GitHub Issue Inbox backed by GitHub Act
 
 ## Before submitting
 
+- Determine whether the Gateway repository itself is public or private. The public upstream Gateway accepts only targets verified as public. A private Gateway fork is an independent operator boundary and may use private targets.
+- Never submit a private repository name, private branch name, private Issue/PR identifier, or other private operational metadata to the public upstream Issue Inbox. GitHub Issues in a public repository are public immediately when created; the automated visibility screen is defense-in-depth and cannot prevent the initial disclosure window. Use a private Gateway fork for private repositories.
+
 - Identify the user's Gateway fork as `GATEWAY_REPOSITORY=owner/repository`; never silently send requests to the upstream author's repository.
 - Confirm the target is exactly `owner/repository` and is installed in that Gateway fork's App installation.
 - Check the Gateway capability catalog and exact operation in `gateway/api_contract.py`.
@@ -86,7 +89,7 @@ For generic REST, `method` and `path` are parameters of the registered `rest.req
 - For `status: error`, report the structured failure category; do not infer missing resources from permission-denied responses.
 - If the Apply workflow fails after a write may have reached GitHub, inspect the target before retrying. Do not create a new request ID until the prior outcome is understood.
 - Once the original requester has reviewed and verified the result, they may comment exactly `/gateway ack`. The Gateway records `gateway-ack:v1`; this is an acknowledgement, not a deletion command.
-- Never delete request Issues. They are the durable audit record; create a new Issue with a new request ID for follow-up work.
+- Keep ordinary public-target request Issues as the audit record. Privacy exception: the public Gateway automatically deletes private or unverified requests and schedules deletion of their screening run records/logs; do not rely on this cleanup to make an initially public Issue safe for private data.
 
 ## Security and policy
 

@@ -23,6 +23,7 @@
 - Gateway mints short-lived installation tokens scoped to one exact target repository and minimum endpoint permissions. Never expose them to agents, target workflows, Issues, artifacts, or logs.
 - The target repository owns product policy, workflow policy, branch protections, rulesets, and deployment controls. Gateway must not hardcode a target's business rules.
 - Gateway validates the request envelope, authenticated actor, target identity, App installation, endpoint permission, payload safety, replay state, and result integrity.
+- The public upstream Gateway is strictly public-target-only: it determines its own repository visibility at runtime and rejects private or unverified targets before minting an App token. A private Gateway fork is independently controlled and may use private targets under its own policy; the public upstream must never be configured to allow private targets.
 - Never expose arbitrary external URLs, hosts, shell commands, unrestricted GraphQL, or unrestricted network execution.
 - Do not route privileged API requests through repository-local task-runner workflows or retired target-local administrative templates. The current Issue Inbox contract is the only supported path for privileged Gateway API execution.
 

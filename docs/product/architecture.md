@@ -41,6 +41,12 @@ The App private key is used only by Gateway-owned workflows. Short-lived install
 
 A target repository needs only the operator's Gateway GitHub App installed on that repository with the required approved permissions. It must not store a Gateway PAT, App private key, JWT, installation token, or any other Gateway credential.
 
+## Public upstream and private-fork boundary
+
+The public upstream Gateway may operate only on repositories whose visibility is verified as `public`. Before request validation proceeds to dispatch, and again in Apply immediately before App token creation, the workflow checks the Gateway installation's own visibility and the target repository's visibility. A public Gateway rejects private, inaccessible, or unverified targets; rejection deletes the public request Issue and schedules deletion of the screening workflow run and its logs. It must not publish the target repository name, branch, Issue metadata, or raw request in comments or logs. GitHub makes a public Issue visible immediately on creation, before any workflow can inspect it, so this automated screen is defense-in-depth only: clients must never submit private identifiers or private operational data to the public upstream. Router/provider integrations inherit the same restriction and cannot bypass it.
+
+A private fork is an independently controlled installation. The visibility policy defaults to `auto`: if the Gateway fork itself is private, it may operate on private targets using its own App installation and credentials. The fork operator may set `target_visibility_policy` to `public-only` for a stricter boundary. The public upstream cannot override its public-only rule by setting `any`.
+
 ## Authorization boundaries
 
 - The Gateway fork's `trusted_actor_ids` allowlist controls who may submit privileged requests to that Gateway instance.
