@@ -213,6 +213,16 @@ class GatewayRequestContractTests(unittest.TestCase):
         parsed = parse_request(body("rest.request", {"method": "GET", "path": "/deployments"}))
         self.assertEqual(parsed.permissions, {"deployments": "read"})
         self.assertTrue(parsed.spec.collection)
+        status_write=parse_request(body("rest.deployment_statuses.create",{"deployment_id":2,"state":"inactive","description":"retired"}))
+        self.assertEqual(status_write.permissions,{"deployments":"write"})
+        self.assertTrue(status_write.spec.high_risk)
+        delete=parse_request(body("rest.deployments.delete",{"deployment_id":2,"expected_sha":"a"*40,"expected_environment":"production"}))
+        self.assertEqual(delete.permissions,{"deployments":"write"})
+        for bad in ({"deployment_id":0,"state":"inactive"},{"deployment_id":2,"state":"unknown"},{"deployment_id":2,"state":"inactive","environment_url":"http://bad"}):
+            with self.subTest(bad=bad), self.assertRaises(TaskError):
+                parse_request(body("rest.deployment_statuses.create",bad))
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.deployments.delete",{"deployment_id":2,"expected_sha":"bad","expected_environment":"production"}))
         write = parse_request(body("rest.request", {"method": "POST", "path": "/issues", "body": {"title": "test"}}))
         self.assertEqual(write.permissions, {"issues": "write"})
         self.assertTrue(write.spec.high_risk)
