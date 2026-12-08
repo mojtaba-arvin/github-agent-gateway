@@ -12,13 +12,11 @@ This is the provider-neutral operating contract for agents using a Gateway insta
 
 ## When Gateway adds value
 
-Use the connected GitHub integration directly when it supports the requested operation and the connected identity is authorized. Gateway is an extension path—not a mandatory intermediary.
+Use the connected GitHub integration for routine Issue/PR collaboration and ordinary operations when that is the intended identity and path.
 
-Use Gateway only when:
-- the direct integration does not expose the GitHub operation the task requires; or
-- the task explicitly requires the Gateway operator's GitHub App identity, its permission boundary, or its audit/result path.
+For privileged repository administration (such as guarded ref deletion, repository metadata/template flags, rulesets, milestones, Environment lifecycle, and workflow dispatch), inspect the live Gateway capability catalog and exact operation registry before choosing a mutation path. When the exact operation is registered and the target passes Gateway privacy/authorization preflight, use Gateway. Always honor an explicit user request to use Gateway; do not silently substitute a direct connector/API/CLI mutation.
 
-If the direct integration already does the job, prefer it. Do not route work through Gateway merely to make Gateway appear involved.
+Gateway is not a mandatory intermediary for every GitHub action. Keep routine collaboration direct and use target-local task-v1 only for repository-local inspect/test/build execution. Never use task-v1 for privileged mutations.
 
 Gateway's current request transport is a GitHub Issue Inbox backed by GitHub Actions. It is not automatically a native ChatGPT tool, MCP server, or connector. The client must have an authenticated way to create/read Issues in the operator's Gateway fork, or use the documented CLI adapter.
 
