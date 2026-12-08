@@ -449,7 +449,7 @@ def parse_request(body: str) -> GatewayRequest:
         if type(params.get("auto_merge")) is not bool:
             raise TaskError("auto_merge must be explicitly true or false")
         contexts=params.get("required_contexts")
-        if not isinstance(contexts,list) or len(contexts)>100 or len(set(contexts))!=len(contexts) or any(not isinstance(x,str) or not x or len(x)>255 for x in contexts):
+        if not isinstance(contexts,list) or len(contexts)>100 or any(not isinstance(x,str) or not x or len(x)>255 for x in contexts) or len(set(contexts))!=len(contexts):
             raise TaskError("required_contexts must be a list of up to 100 unique non-empty context names")
         if "description" in params and (not isinstance(params["description"],str) or len(params["description"])>255):
             raise TaskError("deployment description must be at most 255 characters")
