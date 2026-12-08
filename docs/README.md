@@ -1,0 +1,35 @@
+# Documentation
+
+This documentation is organized around independent adoption: fork the project, operate your own Gateway, connect your repositories, and let users or agents submit safe GitHub API requests.
+
+## End users
+
+- [Fork and operator setup](fork-setup.md)
+- [User guide](user-guide.md)
+- [Capability catalog and verification status](capabilities.md)
+
+## AI agents and integrations
+
+- [Provider-neutral agent guide](agent-guide.md)
+- [Gateway Protocol v1](protocol/gateway-protocol-v1.md)
+- [Issue Inbox request schema](../schemas/gateway-request-v1.schema.json)
+- [Protocol request schema](../schemas/gateway-protocol-v1.schema.json)
+- [Result schema](../schemas/gateway-protocol-result-v1.schema.json)
+- [ChatGPT integration notes](integrations/chatgpt/README.md)
+
+## Architecture and security
+
+- [Architecture and trust boundaries](architecture.md)
+- [Gateway API execution details](gateway-api-execution.md)
+- [GitHub App permission map and endpoint references](gateway/github-app-permissions.md)
+- [Machine-readable capability contract](gateway/github-app-capabilities.json)
+
+## Maintainers
+
+- [Contributing](../CONTRIBUTING.md)
+- [Repository governance](../.github/REPOSITORY-GOVERNANCE.md)
+- [Branch naming policy](branch-naming-policy.md)
+- [Commit message policy](commit-message-policy.md)
+- [Agent contribution rules](../AGENTS.md)
+
+The JSON capability contract and executable registry in `gateway/api_contract.py` are authoritative for operation availability and parameter validation. This index is a navigation aid, not a second API registry.
