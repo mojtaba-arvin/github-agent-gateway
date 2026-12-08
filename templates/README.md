@@ -23,3 +23,7 @@ The machine-readable mapping is [target-installation-manifest.json](target-insta
 - Do not copy any Gateway App credential, PAT, Environment secret, or installation token to a target.
 - Do not add target-local privileged workflows. Privileged GitHub API operations use the central Gateway Issue Inbox and its registered operation permissions.
 - Apply changes through a target feature branch and normal PR governance; preserve target-owned files and stronger controls.
+
+## Optional release bundle
+
+The Python/PyPI release workflows are also Gateway-owned templates, but they are **not** part of the standard task-v1 installation. They are listed separately under `optional_capabilities` in the manifest and may be installed only after explicit user authorization and the independent release-approval, protected-tag, and single-repository Release App prerequisites have been verified. Follow [the maintainer release guide](../docs/maintainers/python-pypi-release.md) and the release section of the canonical skill. Template presence is not release acceptance.
