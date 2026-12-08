@@ -928,7 +928,7 @@ class P1RestCapabilityTests(unittest.TestCase):
         client=PersonalOwnerClient()
         with patch("gateway.api_executor.GitHubClient",return_value=client):
             with self.assertRaises(GitHubAPIError):
-                execute(parse_request(MARKER+"\\n"+json.dumps(payload)),"app-token")
+                execute(parse_request(MARKER+"\n"+json.dumps(payload)),"app-token")
         self.assertFalse(any(path=="/graphql" for _,path,_,_ in client.calls))
 
     @patch("gateway.api_executor.GitHubClient", FakeClient)
