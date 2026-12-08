@@ -66,7 +66,12 @@ class GitHubClient:
         if data is not None:
             headers["Content-Type"] = content_type
         req = urllib.request.Request(host + path, data=data, method=method, headers=headers)
-        for attempt in range(3):
+        # A transport error or transient 5xx can occur after GitHub has already
+        # applied a write. Retry only methods whose HTTP semantics are idempotent;
+        # never replay POST/PATCH mutations implicitly.
+        retryable = method.upper() in {"GET", "HEAD", "OPTIONS", "PUT", "DELETE"}
+        max_attempts = 3 if retryable else 1
+        for attempt in range(max_attempts):
             try:
                 with urllib.request.build_opener(_GitHubRedirectHandler()).open(req, timeout=TIMEOUT) as response:
                     body = response.read(MAX_RESPONSE + 1)
@@ -76,13 +81,13 @@ class GitHubClient:
                     return decoded, {k.lower(): v for k, v in response.headers.items()}
             except urllib.error.HTTPError as exc:
                 detail = exc.read(MAX_RESPONSE).decode("utf-8", "replace")
-                if exc.code in {429, 502, 503, 504} and attempt < 2:
+                if retryable and exc.code in {429, 502, 503, 504} and attempt + 1 < max_attempts:
                     delay = min(int(exc.headers.get("Retry-After", "2") or "2"), 10)
                     time.sleep(max(delay, 1))
                     continue
                 raise GitHubAPIError(exc.code, detail) from exc
             except urllib.error.URLError as exc:
-                if attempt < 2:
+                if retryable and attempt + 1 < max_attempts:
                     time.sleep(attempt + 1)
                     continue
                 raise RuntimeError("GitHub API transport failed") from exc
