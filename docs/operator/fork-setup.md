@@ -2,6 +2,16 @@
 
 This guide configures an independent Gateway instance. Every value belongs to the person or organization operating the fork. Do not reuse the upstream project's App ID, private key, actor ID, installation, or secrets.
 
+## Ownership and Personal-first operation
+
+A Personal GitHub account is sufficient to operate Gateway and manage Personal-owned target repositories. Organization ownership is optional; use it only when you need Organization team/governance features or GH-018.
+
+The Gateway repository owner, GitHub App owner, and target repository owner are separate identity surfaces. The App must be installable on and explicitly authorized for each target. Do not assume the Gateway owner grants access to targets.
+
+Moving the Gateway repository is an operator-side deployment change. Re-verify the Gateway App installation, Actions variables/secrets, Environments, workflow permissions, actor policy, and Issue Inbox after transfer. Do not move Personal-owned target repositories just because the Gateway repository moved.
+
+The CLI adapter currently accepts an owner/name Gateway locator. Transfer transparency requires either a stable repository-ID resolver or verified GitHub redirect compatibility for the existing locator. This has not yet been live-verified; do not claim clients need no configuration change until an end-to-end transfer acceptance test proves it.
+
 ## 1. Fork the repository
 
 1. Fork this repository into the GitHub account or organization that will own the Gateway.
