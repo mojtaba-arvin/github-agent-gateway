@@ -76,7 +76,7 @@ OPERATIONS: dict[str, Operation] = {
     "rest.deployments.delete": Operation("GH-010", {"deployments":"write"}, frozenset({"deployment_id","expected_sha","expected_environment"}), high_risk=True),
     "rest.deployments.cleanup": Operation("GH-010", {"deployments":"write"}, frozenset({"deployments"}), high_risk=True),
     "rest.repository.metadata.get": Operation("GH-012", {"metadata":"read"}, frozenset()),
-    "rest.repository.metadata.update": Operation("GH-012", {"administration":"write"}, frozenset(), frozenset({"description","topics"}), high_risk=True),
+    "rest.repository.metadata.update": Operation("GH-012", {"administration":"write"}, frozenset(), frozenset({"description","topics","is_template"}), high_risk=True),
     "rest.environments.list": Operation("GH-019", {"actions":"read"}, frozenset()),
     "rest.environments.get": Operation("GH-019", {"actions":"read"}, frozenset({"environment_name"})),
     "rest.environments.delete": Operation("GH-019", {"actions":"read","administration":"write","deployments":"read","contents":"read"}, frozenset({"environment_name","expected_updated_at","expected_config_sha256","confirm_delete_protection_rules","confirm_delete_environment_secrets"}), high_risk=True),
@@ -445,6 +445,11 @@ def parse_request(body: str) -> GatewayRequest:
         missing = sorted(spec.required - keys)
         extra = sorted(keys - allowed)
         raise TaskError(f"invalid parameters; missing={missing}, unknown={extra}")
+    if operation == "rest.repository.metadata.update":
+        if not keys:
+            raise TaskError("metadata update must include description, topics, and/or is_template")
+        if "is_template" in params and type(params["is_template"]) is not bool:
+            raise TaskError("is_template must be a boolean")
     if operation in {"rest.environments.get","rest.environments.delete"}:
         name=params.get("environment_name")
         if not isinstance(name,str) or not name or name in {".",".."} or len(name)>255 or any(ord(c)<32 or ord(c)==127 for c in name):

@@ -1090,17 +1090,19 @@
         "endpoint-specific permission preflight"
       ],
       "api_surface": "PATCH /repos/{owner}/{repo}; PUT /repos/{owner}/{repo}/topics",
-      "required_behavior": "Update repository description and topics through typed fields with read-after-write verification.",
-      "safety_constraints": "Explicit field allowlist; do not alter visibility, ownership, transfer, archive, or deletion through this operation.",
-      "acceptance_criteria": "Update description and/or topics and verify; reject fields outside the allowlist and unauthorized changes.",
-      "implementation_notes": "Repository description and topics are updated through an allowlisted payload.",
+      "required_behavior": "Update repository description, topics, and the boolean is_template flag through typed fields with read-after-write verification; omitted fields remain unchanged.",
+      "safety_constraints": "Explicit field allowlist for description, topics, and boolean is_template only; do not alter visibility, ownership, transfer, archive, or deletion through this operation.",
+      "acceptance_criteria": "Update description and/or topics and/or is_template; verify every requested field; reject invalid booleans and fields outside the allowlist.",
+      "implementation_notes": "Description, Topics, and is_template are updated through an allowlisted payload. Description and Topics have live E2E evidence; is_template is implemented with contract/executor coverage and awaits live E2E acceptance.",
       "live_e2e_evidence": {
         "verified_operations": [
           "rest.repository.metadata.get",
           "rest.repository.metadata.update.description",
           "rest.repository.metadata.update.topics"
         ],
-        "pending_operations": [],
+        "pending_operations": [
+          "rest.repository.metadata.update.is_template"
+        ],
         "evidence": [
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",

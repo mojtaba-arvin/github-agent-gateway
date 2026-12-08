@@ -23,7 +23,7 @@ The machine-readable contract at [github-app-capabilities.json](../reference/gat
 | GH-008 | Release lifecycle | Live verified for listed operations; large assets use verified workflow-artifact upload. Inline Issue transport upload remains limited to 24 KB. |
 | GH-009 | Check-run diagnostics | Live verified for listed check-run and annotation readback behavior. |
 | GH-010 | Deployment lifecycle and visibility | Live E2E verified on Gateway and independent Consumer. Create, list, status transitions, guarded delete, and terminal-only batch cleanup passed; Gateway cleanup removed 22 historical records and Consumer smoke lifecycle was created, retired, deleted, and read-back verified. |
-| GH-012 | Repository metadata and Topics | Live verified for metadata read, description update, and Topics update with readback. Topics update replaces the full list. |
+| GH-012 | Repository metadata and Topics | Description and Topics updates are live verified; the typed `is_template` update is implemented and pending live acceptance. Topics update replaces the full list. |
 | GH-013 | Governance inspection | Live verified for ruleset list/get. Missing or inaccessible governance data must not be interpreted as no protection. |
 | GH-014 | Repository governance mutation | Live E2E verified on the Gateway and independent Consumer `django-api-versioning`: create/read-back, enforcement update, delete, and absence verification. Only repository rulesets are exposed; no arbitrary repository settings or organization/enterprise governance. |
 | GH-016 | Inline PR review comment | Live verified for a current-head, changed-file line anchor. Stale anchors are rejected before write. |
@@ -40,7 +40,7 @@ Common operations include:
 | Operation | Purpose |
 |---|---|
 | `rest.repository.metadata.get` | Read repository metadata |
-| `rest.repository.metadata.update` | Update description and/or complete Topics list |
+| `rest.repository.metadata.update` | Update description, complete Topics list, and/or the boolean `is_template` flag; omitted fields are preserved and requested values are read back |
 | `rest.labels.list/create/update/delete` | Manage label definitions |
 | `rest.tags.list/create/delete` | Manage Git tags |
 | `rest.releases.list/create/update/publish/delete` | Manage Releases |
