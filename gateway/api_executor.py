@@ -960,10 +960,27 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
             if int(milestone.get("open_issues",0))>0:
                 raise TaskError("cannot delete a milestone while open issues remain assigned")
             client.request("DELETE",path)
-            return _result(op,"ok",{"milestone_number":number,"deleted":True})
+            try:
+                client.get(path)
+            except GitHubAPIError as exc:
+                if exc.status==404:
+                    return _result(op,"ok",{"milestone_number":number,"deleted":True,"verified":True})
+                raise
+            raise TaskError("milestone still exists after deletion")
         payload={k:p[k] for k in ("title","description","due_on","state") if k in p}
+        if not payload:
+            raise TaskError("milestone update must include at least one field to change")
+        if "title" in payload and (not isinstance(payload["title"],str) or not payload["title"].strip() or len(payload["title"])>100):
+            raise TaskError("milestone title must be a non-empty string of at most 100 characters")
+        if "description" in payload and (not isinstance(payload["description"],str) or len(payload["description"])>1000):
+            raise TaskError("milestone description must be a string of at most 1000 characters")
+        if "state" in payload and payload["state"] not in {"open","closed"}:
+            raise TaskError("milestone state must be open or closed")
         result,_=client.request("PATCH",path,payload)
-        return _result(op,"ok",client.get(path))
+        readback=client.get(path)
+        if any(readback.get(key)!=value for key,value in payload.items()):
+            raise TaskError("milestone update read-back does not match the requested fields")
+        return _result(op,"ok",readback)
 
     if op == "graphql.request":
         if request.spec.graphql_mutation:
