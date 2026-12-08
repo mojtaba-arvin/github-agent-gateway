@@ -264,8 +264,8 @@ def _resolve_generic_graphql(params: dict[str, Any], repository: str) -> Operati
     # so a repository-scoped token cannot be used as a confused-deputy proxy.
     if len(root_fields) != 1:
         raise TaskError("GraphQL mutation must select exactly one root mutation field")
-    if not re.search(r"\brepositoryId\s*:\s*\$repositoryId\b", clean):
-        raise TaskError("GraphQL mutation must bind input.repositoryId to $repositoryId")
+    if not re.search(r"\$repositoryId\s*:\s*ID!?", clean) or not re.search(r"\brepositoryId\s*:\s*\$repositoryId\b", clean):
+        raise TaskError("GraphQL mutation must declare and bind input.repositoryId to $repositoryId")
     repository_id = variables.get("repositoryId")
     if not isinstance(repository_id, str) or not repository_id or len(repository_id) > 256:
         raise TaskError("GraphQL mutation requires the target repository node ID variable")
