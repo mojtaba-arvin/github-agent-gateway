@@ -101,5 +101,25 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("secrets.",probe)
         self.assertNotIn("actions: write",probe)
 
+    def test_terminal_results_close_requests_only_after_result_publication(self):
+        self.assertIn("id: publish-result", self.apply)
+        self.assertIn("steps.publish-result.outcome == 'success'", self.apply)
+        self.assertIn('status not in {"ok", "error"}', self.apply)
+        self.assertIn('state_reason={reason}', self.apply)
+        self.assertIn("id: publish-failure", self.apply)
+        self.assertIn("steps.publish-failure.outcome == 'success'", self.apply)
+        self.assertIn("state_reason=not_planned", self.apply)
+
+    def test_requester_ack_is_author_authenticated_and_preserves_audit_issue(self):
+        ack=(ROOT/".github/workflows/gateway-inbox-ack.yml").read_text(encoding="utf-8")
+        self.assertIn("issue_comment:", ack)
+        self.assertIn("github.event.comment.user.id == github.event.issue.user.id", ack)
+        self.assertIn("only the original requester", ack)
+        self.assertIn("gateway-result:v1", ack)
+        self.assertIn("gateway-ack:v1", ack)
+        self.assertIn("state=closed", ack)
+        self.assertNotIn("state=deleted", ack)
+        self.assertIn("Issue remains as the audit record", ack)
+
 if __name__ == "__main__":
     unittest.main()
