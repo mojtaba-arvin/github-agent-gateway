@@ -1,6 +1,6 @@
 # Capability catalog
 
-The machine-readable contract at [github-app-capabilities.json](gateway/github-app-capabilities.json) and executable registry at `gateway/api_contract.py` are authoritative. This page summarizes the current code/evidence distinction for operators and agents.
+The machine-readable contract at [github-app-capabilities.json](../reference/gateway/github-app-capabilities.json) and executable registry at `gateway/api_contract.py` are authoritative. This page summarizes the current code/evidence distinction for operators and agents.
 
 ## Status definitions
 
