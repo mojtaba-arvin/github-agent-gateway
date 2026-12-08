@@ -383,7 +383,7 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
             except GitHubAPIError as exc:
                 if exc.status != 404:
                     raise
-            tag_obj = {"tag":p["tag"],"message":p["message"],"object":{"type":"commit","sha":p["target_sha"]}}
+            tag_obj = {"tag":p["tag"],"message":p["message"],"object":p["target_sha"],"type":"commit"}
             if "tagger_name" in p or "tagger_email" in p:
                 if not p.get("tagger_name") or not p.get("tagger_email"):
                     raise TaskError("tagger_name and tagger_email must be supplied together")
