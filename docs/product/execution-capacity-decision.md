@@ -46,4 +46,4 @@ If a safe fallback cannot be demonstrated without an additional paid or always-o
 
 ## Superseded proposal
 
-The former [Execution Runtime integration proposal](execution-runtime-integration.md), including DEV-004 through DEV-007 as Runtime-owned work and the Runtime task/result schemas, is superseded and is not an implementation plan. Do not recommend creating a separate Runtime repository or service again unless the user explicitly revises this decision or a new, concrete requirement cannot be met by the existing agent workflow, GitHub Connector, Gateway API operations, or target-repository CI.
+The former independent Runtime integration proposal, including DEV-004 through DEV-007 as Runtime-owned work and the Runtime task/result schemas, has been removed from the active documentation and implementation plan. Its historical commits and pull requests remain only as GitHub audit history. Do not recommend creating a separate Runtime repository or service again unless the user explicitly revises this decision or a new, concrete requirement cannot be met by the existing agent workflow, GitHub Connector, Gateway API operations, or target-repository CI.
