@@ -25,7 +25,7 @@ The request does not contain an actor identity, token, App ID, private key, Auth
 
 ## Permission and execution semantics
 
-The Gateway resolves REST permissions from the endpoint/method catalog. Generic GraphQL is read-only and requires an explicit repository-scoped read permission subset. The Gateway never broadens permissions after a denial. Tokens are short-lived and scoped to one target repository. Non-idempotent operations are not automatically retried.
+The Gateway resolves REST permissions from the endpoint/method catalog. Generic GraphQL is read-only and requires an explicit repository-scoped read permission subset. Its static complexity guard caps documents at 1,600 lexical tokens, three paginated connections, and an estimated fan-out of 5,000 nodes; GitHub's returned query cost remains authoritative. The Gateway never broadens permissions after a denial. Tokens are short-lived and scoped to one target repository. Non-idempotent operations are not automatically retried.
 
 A dispatch result means that GitHub accepted the dispatch; it does not mean the target workflow succeeded. Workflow status/cancellation are separate operations. Mutations are read back where the operation supports it. A failure after a remote mutation but before result publication can remain ambiguous; inspect the target resource before replaying.
 
