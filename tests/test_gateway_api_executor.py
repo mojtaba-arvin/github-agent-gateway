@@ -243,6 +243,10 @@ class P1RestCapabilityTests(unittest.TestCase):
                 "tag": "v1.0", "target_sha": SHA, "message": "test release"}), "app-token")
         self.assertEqual(result["data"]["tag"], "v1.0")
         self.assertTrue(result["data"]["verified"])
+        tag_payload=next(payload for method,path,payload,_ in client.calls if method=="POST" and path.endswith("/git/tags"))
+        self.assertEqual(tag_payload["object"],SHA)
+        self.assertEqual(tag_payload["type"],"commit")
+        self.assertNotIsInstance(tag_payload["object"],dict)
         self.assertTrue(any(path.endswith("/git/refs") and method == "POST"
                             for method, path, _, _ in client.calls))
 
