@@ -681,6 +681,51 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
         if not statuses or statuses[0].get("state") != body["state"]:
             raise TaskError("deployment status read-back did not confirm the requested state")
         return _result(op,"ok",{"deployment_id":p["deployment_id"],"deployment_environment":deployment.get("environment"),"created":created,"latest_status":statuses[0],"verified":True})
+    if op == "rest.deployments.cleanup":
+        deleted=[]
+        skipped=[]
+        failed=[]
+        for item in p["deployments"]:
+            deployment_id=item["deployment_id"]
+            deployment_path=repo+"/deployments/"+str(deployment_id)
+            try:
+                deployment=client.get(deployment_path)
+                if str(deployment.get("sha","")).lower()!=item["expected_sha"].lower():
+                    skipped.append({"deployment_id":deployment_id,"reason":"sha_mismatch"}); continue
+                if deployment.get("environment")!=item["expected_environment"]:
+                    skipped.append({"deployment_id":deployment_id,"reason":"environment_mismatch"}); continue
+                statuses=client.paginate(deployment_path+"/statuses")
+                if not statuses:
+                    skipped.append({"deployment_id":deployment_id,"reason":"no_status_history"}); continue
+                latest_state=statuses[0].get("state")
+                if latest_state in {"queued","in_progress"}:
+                    skipped.append({"deployment_id":deployment_id,"reason":"active"}); continue
+                if latest_state not in {"success","failure","error","inactive"}:
+                    skipped.append({"deployment_id":deployment_id,"reason":"unknown_or_nonterminal_state"}); continue
+                if latest_state!="inactive":
+                    client.request("POST",deployment_path+"/statuses",{"state":"inactive","description":"Retired by authorized Gateway cleanup"})
+                    statuses=client.paginate(deployment_path+"/statuses")
+                    if not statuses or statuses[0].get("state")!="inactive":
+                        failed.append({"deployment_id":deployment_id,"reason":"inactive_status_readback_failed"}); continue
+                client.request("DELETE",deployment_path)
+                try:
+                    client.get(deployment_path)
+                except GitHubAPIError as exc:
+                    if exc.status==404:
+                        deleted.append({"deployment_id":deployment_id,"environment":deployment.get("environment"),"sha":deployment.get("sha"),"previous_state":latest_state,"verified":True})
+                        continue
+                    raise
+                failed.append({"deployment_id":deployment_id,"reason":"deployment_still_exists_after_delete"})
+            except GitHubAPIError as exc:
+                if exc.status==404:
+                    skipped.append({"deployment_id":deployment_id,"reason":"already_absent"})
+                else:
+                    failed.append({"deployment_id":deployment_id,"reason":"github_api_error","http_status":exc.status})
+            except TaskError:
+                failed.append({"deployment_id":deployment_id,"reason":"gateway_validation_error"})
+        outcome="partial" if skipped or failed else "ok"
+        return _result(op,outcome,{"requested":len(p["deployments"]),"deleted":deleted,"skipped":skipped,"failed":failed,"verified":not failed})
+
     if op == "rest.deployments.delete":
         deployment_path=repo+f"/deployments/{p['deployment_id']}"
         deployment=client.get(deployment_path)

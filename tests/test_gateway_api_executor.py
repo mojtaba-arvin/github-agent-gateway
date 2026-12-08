@@ -100,6 +100,8 @@ class FakeClient:
             if any(m=="DELETE" and p.endswith("/deployments/2") for m,p,_,_ in self.calls):
                 raise GitHubAPIError(404,"not found")
             return {"id":2,"sha":SHA,"environment":"production"}
+        if path.endswith("/deployments/3"):
+            return {"id":3,"sha":SHA,"environment":"production"}
         raise AssertionError("unexpected GET " + path)
 
     def paginate(self, path):
@@ -126,6 +128,8 @@ class FakeClient:
             if any(m=="POST" and p.endswith("/deployments/2/statuses") for m,p,_,_ in self.calls):
                 return [{"state":"inactive","id":22}]
             return [{"state": "success"}]
+        if path.endswith("/deployments/3/statuses"):
+            return [{"state":"in_progress"}]
         if path.endswith("/deployments/2"):
             if any(m=="DELETE" and p.endswith("/deployments/2") for m,p,_,_ in self.calls):
                 raise GitHubAPIError(404,"not found")
@@ -620,6 +624,21 @@ class P1RestCapabilityTests(unittest.TestCase):
         self.assertTrue(deleted["data"]["deleted"])
         methods=[(m,p) for m,p,_,_ in client.calls]
         self.assertLess(methods.index(("POST","/repos/example-org/example-repo/deployments/2/statuses")),methods.index(("DELETE","/repos/example-org/example-repo/deployments/2")))
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_batch_cleanup_retires_terminal_and_skips_active_deployments(self):
+        client=FakeClient()
+        payload={"deployments":[
+            {"deployment_id":2,"expected_sha":SHA,"expected_environment":"production"},
+            {"deployment_id":3,"expected_sha":SHA,"expected_environment":"production"}]}
+        with patch("gateway.api_executor.GitHubClient",return_value=client):
+            result=execute(request("rest.deployments.cleanup",payload),"app-token")
+        self.assertEqual(result["status"],"partial")
+        self.assertEqual([x["deployment_id"] for x in result["data"]["deleted"]],[2])
+        self.assertEqual(result["data"]["skipped"][0]["reason"],"active")
+        self.assertTrue(any(m=="POST" and p.endswith("/deployments/2/statuses") for m,p,_,_ in client.calls))
+        self.assertTrue(any(m=="DELETE" and p.endswith("/deployments/2") for m,p,_,_ in client.calls))
+        self.assertFalse(any(m=="DELETE" and p.endswith("/deployments/3") for m,p,_,_ in client.calls))
 
     @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_deployment_delete_refuses_active_deployment(self):

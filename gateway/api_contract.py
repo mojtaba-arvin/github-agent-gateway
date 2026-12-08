@@ -73,6 +73,7 @@ OPERATIONS: dict[str, Operation] = {
     "rest.deployment_statuses.list": Operation("GH-010", {"deployments":"read"}, frozenset({"deployment_id"})),
     "rest.deployment_statuses.create": Operation("GH-010", {"deployments":"write"}, frozenset({"deployment_id","state"}), frozenset({"description","environment_url","log_url","auto_inactive"}), high_risk=True),
     "rest.deployments.delete": Operation("GH-010", {"deployments":"write"}, frozenset({"deployment_id","expected_sha","expected_environment"}), high_risk=True),
+    "rest.deployments.cleanup": Operation("GH-010", {"deployments":"write"}, frozenset({"deployments"}), high_risk=True),
     "rest.repository.metadata.get": Operation("GH-012", {"metadata":"read"}, frozenset()),
     "rest.repository.metadata.update": Operation("GH-012", {"administration":"write"}, frozenset(), frozenset({"description","topics"}), high_risk=True),
     "rest.rulesets.list": Operation("GH-013", {"administration":"read"}, frozenset()),
@@ -355,7 +356,7 @@ CAPABILITY_TRANSPORTS = {
     "GH-007": ("rest.tags.list", "rest.tags.create", "rest.tags.delete"),
     "GH-008": tuple(name for name in OPERATIONS if name.startswith("rest.releases.")),
     "GH-009": ("rest.check_runs.list",),
-    "GH-010": ("rest.deployments.list", "rest.deployment_statuses.list", "rest.deployment_statuses.create", "rest.deployments.delete"),
+    "GH-010": ("rest.deployments.list", "rest.deployment_statuses.list", "rest.deployment_statuses.create", "rest.deployments.delete", "rest.deployments.cleanup"),
     "GH-012": ("rest.repository.metadata.get", "rest.repository.metadata.update"),
     "GH-013": ("rest.rulesets.list", "rest.rulesets.get", "rest.branch_protection.get"),
     "GH-014": ("rest.rulesets.create", "rest.rulesets.update", "rest.rulesets.delete"),
@@ -439,6 +440,21 @@ def parse_request(body: str) -> GatewayRequest:
         missing = sorted(spec.required - keys)
         extra = sorted(keys - allowed)
         raise TaskError(f"invalid parameters; missing={missing}, unknown={extra}")
+    if operation == "rest.deployments.cleanup":
+        items = params.get("deployments")
+        if not isinstance(items,list) or not 1 <= len(items) <= 50:
+            raise TaskError("deployments must contain between 1 and 50 exact deployment preconditions")
+        seen=set()
+        for item in items:
+            if not isinstance(item,dict) or set(item)!={"deployment_id","expected_sha","expected_environment"}:
+                raise TaskError("each cleanup item must contain only deployment_id, expected_sha, and expected_environment")
+            if type(item["deployment_id"]) is not int or item["deployment_id"] <= 0 or item["deployment_id"] in seen:
+                raise TaskError("cleanup deployment IDs must be positive unique integers")
+            seen.add(item["deployment_id"])
+            if not isinstance(item["expected_sha"],str) or not re.fullmatch(r"[0-9a-fA-F]{40}",item["expected_sha"]):
+                raise TaskError("each cleanup item requires a full 40-character expected_sha")
+            if not isinstance(item["expected_environment"],str) or not item["expected_environment"] or len(item["expected_environment"])>255:
+                raise TaskError("each cleanup item requires a bounded expected_environment")
     if operation in {"rest.deployment_statuses.list","rest.deployment_statuses.create","rest.deployments.delete"}:
         deployment_id = params.get("deployment_id")
         if type(deployment_id) is not int or deployment_id <= 0:
