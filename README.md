@@ -48,7 +48,7 @@ Your Gateway fork (Issue Inbox)
 Your target repository
 ```
 
-The operator's GitHub App is installed on each target repository. Its private key and App ID are configured only in the Gateway fork. Target repositories do not receive Gateway credentials.
+The operator's GitHub App is installed on each target repository. In each Gateway fork, `GATEWAY_APP_ID` is a repository Actions variable and `GATEWAY_APP_PRIVATE_KEY` is a repository Actions secret. Both are configured only in the Gateway fork; target repositories do not receive Gateway credentials.
 
 ## Important boundaries
 
@@ -57,6 +57,10 @@ The operator's GitHub App is installed on each target repository. Its private ke
 - A workflow dispatch result is not a successful workflow conclusion. Verify the correlated target run.
 - GitHub App permissions, installation selection, branch protection, rulesets, and target policy remain authoritative.
 - The capability catalog distinguishes live-verified operations from code-only or partially verified features. A fork must verify its own App and installation.
+
+## Legacy maintainer-only workflow
+
+The separate personal Projects v2 provisioning workflow is an upstream-maintainer-specific legacy path, not part of the general forkable Issue Inbox service. See [the legacy owner quick start](docs/projects-v2.md#owner-quick-start-create-a-project-from-issues); do not copy its personal-account configuration or PAT exception into a fork.
 
 ## Development
 
