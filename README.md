@@ -88,12 +88,16 @@ A preview marked `submitted_to_gateway_apply` means only that the Apply workflow
 
 ## Start here
 
-1. [Fork setup](docs/fork-setup.md) — create your own GitHub App, configure your fork, authorize actors, and install the App on target repositories.
-2. [User guide](docs/user-guide.md) — submit requests, understand results, and verify operations.
-3. [Agent guide](docs/agent-guide.md) — routing and request-authoring rules for AI agents.
-4. [Capability catalog](docs/capabilities.md) — supported operations, permissions, and evidence status.
-5. [Architecture](docs/architecture.md) — trust boundaries and request lifecycle.
-6. [Documentation index](docs/README.md) — user, operator, agent, and maintainer references.
+Choose the path that matches your role—there is no need to read every document:
+
+- **Evaluate Gateway:** start with this README, then [capabilities](docs/capabilities.md) and [ChatGPT integration notes](docs/integrations/chatgpt/README.md).
+- **Operate your own Gateway:** follow [Fork and operator setup](docs/fork-setup.md).
+- **Submit a request:** use the [User guide](docs/user-guide.md).
+- **Integrate an AI agent/client:** use the [Agent guide](docs/agent-guide.md), then [Protocol v1](docs/protocol/gateway-protocol-v1.md).
+- **Review or extend the implementation:** use [Architecture](docs/architecture.md), [API execution reference](docs/gateway-api-execution.md), and [Capability contracts](docs/gateway/README.md).
+- **Contribute to this repository:** start with [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
+
+[Complete documentation map](docs/README.md) identifies each document's intended reader, purpose, and whether it belongs to the current API Gateway or a separate legacy workflow.
 
 ## Security model
 

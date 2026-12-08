@@ -1,5 +1,7 @@
 # GitHub Projects v2 operations
 
+> **Audience:** Upstream maintainer operating the dedicated Projects v2 provisioner. **Status:** Narrow maintainer-only exception; not available as a general capability in a fresh Gateway fork. Do not follow this guide when setting up the normal Gateway App.
+
 ## Purpose
 
 The Projects v2 capability provisions a private, user-owned planning board populated with a bounded set of Issues from an allowlisted repository. It is separate from task-v1 and from the repository administration control plane.
