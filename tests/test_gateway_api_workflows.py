@@ -84,6 +84,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("run-name: Gateway Issue Inbox / ${{ inputs.request_id }}",apply)
         self.assertIn("Resolve exact Apply workflow run",preview)
         self.assertIn('run.get("display_title")==expected',preview)
+        self.assertIn('runs.extend(page.get("workflow_runs",[]))',preview)
         self.assertIn("APPLY_RUN_URL: ${{ steps.apply-run.outputs.url }}",preview)
         self.assertIn("Preview workflow run: $PREVIEW_RUN_URL",preview)
         self.assertIn("not yet correlated (request ID:",preview)

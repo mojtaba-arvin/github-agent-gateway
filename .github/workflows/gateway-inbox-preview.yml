@@ -84,7 +84,12 @@ jobs:
           import json, os
           from pathlib import Path
           pages=json.loads(Path("apply-runs.json").read_text(encoding="utf-8"))
-          runs=[item for page in pages for item in page] if pages and isinstance(pages[0],list) else pages
+          runs=[]
+          for page in pages:
+              if isinstance(page,dict):
+                  runs.extend(page.get("workflow_runs",[]))
+              elif isinstance(page,list):
+                  runs.extend(page)
           expected="Gateway Issue Inbox / "+os.environ["REQUEST_ID"]
           matches=[run for run in runs if run.get("display_title")==expected and run.get("head_sha")==os.environ["EXPECTED_SHA"]]
           if matches:
