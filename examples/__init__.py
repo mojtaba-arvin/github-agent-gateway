@@ -1,0 +1,1 @@
+"""Executable consumer integration examples."""
