@@ -6,6 +6,7 @@ import unittest
 import urllib.error
 
 from gateway.target_visibility import PrivateTargetRejected, check_target_visibility
+from gateway.task import TaskError
 
 
 BODY = """gateway-request:v1
@@ -84,6 +85,19 @@ class TargetVisibilityTests(unittest.TestCase):
         with self.assertRaises(PrivateTargetRejected):
             check_target_visibility(BODY, self.policy, 123, "octo/public-gateway", "token", opener=missing)
 
+
+    def test_public_gateway_rejects_target_that_is_private_or_inaccessible(self):
+        def target_missing(*args, **kwargs):
+            raise urllib.error.HTTPError("https://api.github.com/", 404, "Not Found", {}, io.BytesIO())
+        calls = {"count": 0}
+        def lookup(*args, **kwargs):
+            calls["count"] += 1
+            if calls["count"] == 1:
+                return Response({"visibility": "public"})
+            return target_missing()
+        with self.assertRaises(PrivateTargetRejected):
+            check_target_visibility(BODY, self.policy, 123, "octo/public-gateway", "token", opener=lookup)
+
     def test_untrusted_actor_is_rejected_before_visibility_lookup(self):
         with self.assertRaises(TaskError):
             check_target_visibility(
@@ -91,8 +105,6 @@ class TargetVisibilityTests(unittest.TestCase):
                 opener=lambda *a, **k: self.fail("unexpected lookup"),
             )
 
-
-from gateway.task import TaskError
 
 if __name__ == "__main__":
     unittest.main()
