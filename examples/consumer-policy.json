@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "repository": "example-org/example-repo",
+  "allowed_operations": [
+    "rest.request",
+    "graphql.request"
+  ],
+  "rest_allowlist": [
+    {
+      "method": "GET",
+      "path": "/issues"
+    },
+    {
+      "method": "GET",
+      "path": "/labels"
+    }
+  ],
+  "graphql_documents": [
+    "query RepositoryIssues($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { issues(first: 20) { nodes { number title state } } } }"
+  ],
+  "allow_graphql_mutations": false
+}
