@@ -52,7 +52,7 @@ jobs:
           Path("privacy-cleanup.json").write_text(json.dumps(manifest))
           PY
 
-      - name: Delete specified public Gateway issues and their comments
+      - name: Redact legacy request issues and remove their comments
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBERS_FILE: privacy-cleanup.json
@@ -63,13 +63,28 @@ jobs:
           from pathlib import Path
           manifest=json.loads(Path(os.environ["ISSUE_NUMBERS_FILE"]).read_text())
           owner,repo=os.environ["GITHUB_REPOSITORY"].split("/",1)
-          query="query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){id}}}"
-          mutation="mutation($issueId:ID!){deleteIssue(input:{issueId:$issueId}){clientMutationId}}"
+          generic_title="[Redacted] Request record removed under privacy policy"
+          generic_body="This request record was redacted under the Gateway privacy policy. Operational identifiers, request payloads, and comments are no longer retained here."
+          def redact_and_close(number):
+              path=f"repos/{owner}/{repo}/issues/{number}"
+              subprocess.run(["gh","api","--method","PATCH",path,
+                  "-f",f"title={generic_title}","-f",f"body={generic_body}",
+                  "-f","state=closed","-f","state_reason=not_planned"],
+                  check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+              pages=json.loads(subprocess.check_output(
+                  ["gh","api","--paginate","--slurp",f"{path}/comments?per_page=100"],
+                  text=True,stderr=subprocess.DEVNULL
+              ))
+              comments=[comment for page in pages for comment in page]
+              for comment in comments:
+                  subprocess.run(["gh","api","--method","DELETE",
+                      f"repos/{owner}/{repo}/issues/comments/{comment['id']}"],
+                      check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
           for number in manifest["issue_numbers"]:
-              raw=subprocess.check_output(["gh","api",f"repos/{owner}/{repo}/issues/{number}","--jq",".node_id"],text=True,stderr=subprocess.DEVNULL).strip()
-              subprocess.run(["gh","api","graphql","-f",f"query={mutation}","-F",f"issueId={raw}"],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-          current=json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["issue"]["node_id"]
-          subprocess.run(["gh","api","graphql","-f",f"query={mutation}","-F",f"issueId={current}"],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+              redact_and_close(number)
+          event=json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+          redact_and_close(event["issue"]["number"])
+          print("Legacy request contents and comments redacted; issues closed.")
           PY
 
       - name: Delete specified public Gateway workflow runs and logs
