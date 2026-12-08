@@ -1,8 +1,10 @@
 # Repository operations — legacy compatibility paths
 
+> **Audience:** Maintainers auditing old target-local workflow templates. **Status:** Transitional compatibility material only. Do not use these templates for new capabilities; follow the current [Architecture](architecture.md) and [Fork setup](fork-setup.md).
+
 > **Status: transitional.** This document describes the existing target-local templates. They are not the desired central Gateway App architecture and must not be used as the design for new privileged capabilities.
 
-The long-term contract is documented in [architecture](architecture.md), [control-plane architecture](control-plane-architecture.md), and Issues #132–#137. A target repository must need only the Gateway GitHub App installed; it must not store a Gateway PAT, App key, JWT, installation token, or other Gateway secret.
+The long-term contract is documented in [architecture](architecture.md), [current Gateway architecture](architecture.md), and Issues #132–#137. A target repository must need only the Gateway GitHub App installed; it must not store a Gateway PAT, App key, JWT, installation token, or other Gateway secret.
 
 ## Existing templates
 
