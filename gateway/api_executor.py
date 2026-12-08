@@ -401,10 +401,30 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
         query = p.get("query", {})
         if query:
             resource_path += "?" + urllib.parse.urlencode(query, doseq=True)
-        if method == "GET" and request.spec.collection:
-            data = client.paginate(resource_path)
-            return _result(op, "ok", {"method": method, "path": p["path"], "data": data})
-        response, _ = client.request(method, resource_path, p.get("body"))
+        try:
+            if method == "GET" and request.spec.collection:
+                data = client.paginate(resource_path)
+                return _result(op, "ok", {"method": method, "path": p["path"], "data": data})
+            response, _ = client.request(method, resource_path, p.get("body"))
+        except GitHubAPIError as exc:
+            if exc.status in {403, 429}:
+                code = "RATE_LIMITED" if exc.rate_limited else "FORBIDDEN"
+                message = ("GitHub rate limit reached; request was not retried"
+                           if exc.rate_limited else
+                           "GitHub denied this REST operation; verify the endpoint permission and App installation grant")
+                return _result(op, "error", {
+                    "method": method,
+                    "path": p["path"],
+                    "errors": [{"message": message, "code": code}],
+                    "rate_limit": {
+                        key: value for key, value in {
+                            "retry_after": exc.retry_after,
+                            "remaining": exc.rate_limit_remaining,
+                            "reset": exc.rate_limit_reset,
+                        }.items() if value is not None
+                    },
+                })
+            raise
         if method == "GET":
             return _result(op, "ok", {"method": method, "path": p["path"], "data": response})
         if method == "POST":
