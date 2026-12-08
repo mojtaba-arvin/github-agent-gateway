@@ -71,9 +71,16 @@ Do not add prose, Markdown fences, shell commands, URLs, actor IDs, or extra fie
 - GH-001 workflow dispatch: exact allowlisted workflow path, typed inputs, Actions:write on the exact target installation, and exact run read-back.
 - GH-005 guarded branch deletion: exact ref and expected SHA; rejects default/protected branches, active ruleset matches, and open PR references; verifies ref absence.
 - GH-006 repository label definitions: list/create/update/delete through the Gateway with Issues:read/write; distinct from applying/removing an existing Issue/PR label.
-- GH-012 repository metadata: Description, complete Topics list, and boolean `is_template` get/update; template flag is live E2E verified.
+- GH-012 repository metadata: `rest.repository.metadata.get/update` for Description, complete Topics list, and boolean `is_template`; template flag is live E2E verified.
 - GH-014 governance: repository rulesets only; Administration:write; no arbitrary repository settings or Organization/Enterprise governance.
 - GH-017 milestones: repository-scoped list/create/update/delete; close via state update; deletion refuses open assigned Issues and verifies absence.
 - GH-018 Projects v2: Organization-owned Projects only; requires Organization Projects read/write on the exact Organization plus relevant repository read permissions. Personal user-owned Projects are excluded and use a separate maintainer-only provisioner.
 
 The Gateway mints a short-lived, least-privilege App installation token for the exact target. No App private key, JWT, installation token, PAT, local policy, or privileged Environment is copied into the target repository. Report each operation's exact target, permission scope, terminal result, and read-back.
+
+## Optional Python/PyPI release
+
+- Status: `RELEASE_NOT_IMPLEMENTED` until the target-specific release workflow, independent `release-approval` Environment, protected tag rules, single-repository Release App, adversarial checks, and exact publication read-back are verified.
+- Release workflows are not part of standard task-v1 and must be installed only after explicit user authorization.
+- Qualification and approval must bind the exact current protected default-branch SHA; never move or overwrite an existing tag.
+- A template, preview, or successful qualification alone does not prove a published release.
