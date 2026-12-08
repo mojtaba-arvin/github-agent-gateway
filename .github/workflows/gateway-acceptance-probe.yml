@@ -31,4 +31,16 @@ jobs:
         run: sleep 180
       - name: Complete probe
         if: inputs.mode == 'complete'
-        run: echo "Gateway workflow dispatch acceptance probe completed."
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          printf 'gateway release upload acceptance fixture\\n' > dist/gateway-release-acceptance.txt
+          echo "Gateway workflow dispatch acceptance probe completed."
+      - name: Upload release acceptance artifact
+        if: inputs.mode == 'complete'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gateway-release-acceptance
+          path: dist/gateway-release-acceptance.txt
+          if-no-files-found: error
+          retention-days: 1
