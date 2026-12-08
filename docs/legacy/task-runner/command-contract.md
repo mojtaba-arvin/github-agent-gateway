@@ -1,6 +1,6 @@
 # Repository-local task contract v1
 
-> **Audience:** Developers maintaining the repository-local task runner or its adapter. **Status:** This defines agent-task:v1; it is not the current gateway-request:v1 API Gateway protocol. See [Protocol v1](../../agent/protocol/gateway-protocol-v1.md) for the current request contract and the [documentation map](README.md) for workflow boundaries.
+> **Audience:** Developers maintaining the repository-local task runner or its adapter. **Status:** This defines agent-task:v1; it is not the current gateway-request:v1 API Gateway protocol. See [Protocol v1](../../agent/protocol/gateway-protocol-v1.md) for the current request contract and the [documentation map](../../README.md) for workflow boundaries.
 
 The gateway validates a task request, not a privileged GitHub API command. Ordinary GitHub API operations are performed directly by ChatGPT through its connected GitHub integration.
 
@@ -55,4 +55,4 @@ The selected script must exist at the exact requested commit. The task body cann
 
 Every task job uses `contents: read` only and receives no secrets. There is no write-capable task type in task-v1. Operations that modify repository state, create releases, publish packages, or administer repository metadata are outside this contract and require a separately designed privileged workflow with independent approval and adversarial tests. Scripts should be idempotent because workflow reruns may execute them again.
 
-See [target repository setup](target-repository-setup.md) for installation and [security and operations](security-and-operations.md) for trust boundaries.
+See [target repository setup](target-repository-setup.md) for installation and [security and operations](../administrative-workflows/privileged-operations.md) for trust boundaries.
