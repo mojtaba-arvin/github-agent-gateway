@@ -1,38 +1,39 @@
-# GitHub Agent Capabilities
+# GitHub Agent Gateway capabilities
 
-This file describes the capabilities of the gateway repository itself. Copy [the target capability template](../templates/agent-capabilities.md) into a target repository when opting in.
+This repository implements the self-hosted GitHub Agent Gateway. The current public execution surface is the Gateway Issue Inbox, backed by GitHub Actions and the operation registry in `gateway/api_contract.py`.
 
-## Direct GitHub API operations
+## Current execution model
 
-ChatGPT should use its connected GitHub integration directly for supported GitHub API operations. The gateway does not proxy those operations and does not expand connector permissions.
+- Request transport: one Issue in the operator's Gateway fork, using the `gateway-request:v1` marker and `schemas/gateway-request-v1.schema.json`.
+- Authentication: actor identity is derived from the GitHub Issue event and checked against the fork-local trusted actor allowlist.
+- Target authorization: the Gateway verifies the exact target repository is included in the operator's GitHub App installation.
+- Credential handling: a short-lived installation token is minted for one target repository and the minimum permissions required by the registered operation.
+- Execution: only registered REST and bounded GraphQL operations are accepted; no arbitrary URL, host, shell command, or unrestricted GraphQL is exposed.
+- Results: the request Issue receives a sanitized result and exact workflow correlation. A preview or dispatch is not operation success.
 
-## Public gateway implementation
+## Capability source of truth
 
-- Strict task-v1 parser and schema: implemented.
-- Duplicate JSON key rejection: implemented by the Python parser.
-- Numeric event-actor and target-policy validation: implemented.
-- Target-local Issue/Issue-comment workflow template: implemented.
-- Fixed task-type allowlist (test, build, inspect): implemented.
-- Target execution: runs only in an opted-in target repository's own Actions workflow.
-- Task-v1 does not use a private control repository, central inbox, global scheduler, App credentials, PATs, external runner, MCP server, or hosted service.
-- The separate privileged control-plane workflow uses the owner's App only through the protected github-admin Environment for its fixed allowlist; task-v1 never receives those credentials.
+- Human-readable status: `docs/product/capabilities.md`.
+- Machine-readable capability contract: `docs/reference/gateway/github-app-capabilities.json`.
+- Exact API and parameter registry: `gateway/api_contract.py`.
+- Endpoint-level status and official API references: `docs/reference/gateway/github-api-endpoint-catalog.json`.
 
-## Verification status
+A capability is not generally available merely because code exists. Check its evidence status, required App permission, target installation scope, and owner/organization scope before claiming support.
 
-The gateway repository's CI validates this repository's own parser, policy, and tests. It does not prove that any other repository has opted in or can execute tasks.
+## Security boundary
 
-A target repository must independently add its policy, workflow, and fixed scripts, enable Actions, submit a harmless request, and read back the exact workflow run before marking its capability AVAILABLE_VERIFIED.
+- The operator owns the GitHub App, App ID, private key, and trusted actor allowlist.
+- Target repositories never receive the Gateway private key, JWT, installation token, or project PAT.
+- Repository operations use repository-scoped installation tokens; organization-owned Projects v2 additionally requires an explicit Organization Projects permission grant.
+- GitHub repository rules, branch protections, organization policies, and target-owned workflow controls remain authoritative.
+- Missing permissions are denied; Gateway never retries by broadening permissions.
 
-## Important limitations
+## Verification
 
-- No global queue, priority scheduler, preemption, exactly-once delivery, or automatic stale-run recovery.
-- No execution when Actions are disabled in the target repository.
-- Matching public Issue/comment events can start a read-only validation run before actor authorization; unauthorized actors cannot reach task execution.
-- Task scripts are repository code executed at the requested immutable SHA without secrets. Protect them and make them idempotent.
+Run the repository test suite with Python 3.12+:
 
-## Privileged GitHub control plane
+```bash
+python3 -m unittest discover -s tests -v
+```
 
-- State: `PREPARED_NOT_APPLIED` until the owner configures the `github-admin` Environment and its App ID/private-key values, required reviewer, Prevent self-review, and main-only deployment branch policy.
-- Initial executable operation: one-time public MIT template seed only.
-- General metadata updates and repository creation from the resulting template are not yet enabled.
-- Task-v1 remains read-only and never receives App credentials.
+Live acceptance evidence is recorded in the machine-readable capability contract. Evidence from the upstream operator's App does not configure or verify a new fork.

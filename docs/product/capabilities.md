@@ -25,11 +25,11 @@ The machine-readable contract at [github-app-capabilities.json](../reference/gat
 | GH-010 | Deployment lifecycle and visibility | Live E2E verified on Gateway and independent Consumer. Create, list, status transitions, guarded delete, and terminal-only batch cleanup passed; Gateway cleanup removed 22 historical records and Consumer smoke lifecycle was created, retired, deleted, and read-back verified. |
 | GH-012 | Repository metadata and Topics | Live verified for metadata read, description update, and Topics update with readback. Topics update replaces the full list. |
 | GH-013 | Governance inspection | Live verified for ruleset list/get. Missing or inaccessible governance data must not be interpreted as no protection. |
-| GH-014 | Governance mutation | Code implemented; treat as not production-enabled until required exact-head CI and live acceptance evidence is recorded. |
+| GH-014 | Repository governance mutation | Live E2E verified on the Gateway repository: created/read back, updated (including enforcement change on a non-matching branch prefix), and deleted a disposable repository ruleset. Only repository rulesets are exposed; no arbitrary repository settings or organization/enterprise governance. |
 | GH-016 | Inline PR review comment | Live verified for a current-head, changed-file line anchor. Stale anchors are rejected before write. |
-| GH-017 | Issue milestones | Code implemented; pending CI and live E2E acceptance. |
-| GH-018 | Organization Projects v2 | Code implemented; pending CI and live E2E acceptance. Personal user-owned Projects are not covered by this capability. |
-| GH-019 | Repository Environment lifecycle | Live E2E verified on Gateway and independent Consumer. List/get and guarded deletion passed; retired `metadata-admin` and temporary `gateway-smoke` Environments were deleted, while active `github-admin`, `github-pages`, and `pypi` Environments were preserved. |
+| GH-017 | Issue milestones | Live list/create/update/close/delete exercised through the App-backed Gateway. This PR adds strict update validation and mandatory post-delete 404 verification; fresh exact-head CI and live delete verification are required before final acceptance. |
+| GH-018 | Organization Projects v2 | Code and unit coverage exist for discovery, fields, item mutations, and Organization ownership checks. Not production-enabled: live acceptance requires an Organization installation with Organization Projects permission. Personal user-owned Projects are excluded and are not substitute evidence. |
+| GH-019 | Repository Environment lifecycle | Live E2E verified on Gateway and independent Consumer. List/get and guarded deletion passed; retired unused and temporary test Environments were deleted, while active protected Environments were preserved. |
 
 The catalog is not a promise that every capability is enabled in every installation. The GitHub App must be granted the corresponding permission, and the installation must include the exact target repository.
 
@@ -54,13 +54,27 @@ Common operations include:
 | `rest.environments.list` / `rest.environments.get` | Inspect Environment metadata and visible protection configuration; no secret values |
 | `rest.environments.delete` | Delete an unused Environment only after exact config preconditions, workflow/template reference scan, zero Deployment records, explicit destructive confirmations, and absence read-back |
 | `rest.refs.delete` | Delete a ref after safety checks |
+| `rest.rulesets.list/get/create/update/delete` | Inspect and mutate repository-level rulesets only; mutation requires Administration: write |
+| `rest.milestones.list/create/update/delete` | Manage repository milestones; closing is an update with `state: closed` |
 | `rest.pull_request.review_comment.create` | Create an inline review comment anchored to current PR diff |
 | `workflow.dispatch` / `workflow.run.get` / `workflow.run.cancel` | Dispatch and inspect/cancel target workflows |
 | `rest.request` | Execute a catalogued REST method/path pair |
 | `graphql.request` | Execute a bounded repository-bound GraphQL query or reviewed mutation |
-| `graphql.projects.*` | Organization-owned Projects v2 operations; acceptance pending |
+| `graphql.projects.list/fields` | Discover Organization-owned Projects v2 and inspect field definitions |
+| `graphql.projects.add_item/remove_item/update_field` | Manage Project items and supported typed fields; Organization live acceptance pending |
 
 For exact required and optional parameter names, inspect the corresponding `Operation` entry in `gateway/api_contract.py`. Do not guess parameter names from GitHub REST endpoint documentation.
+
+## Resource scope
+
+| Capability surface | Scope | Authorization boundary |
+|---|---|---|
+| GH-014 governance rulesets | One repository | Administration: write on the exact target repository installation; trusted Gateway actor; repository rulesets only |
+| GH-017 milestones | One repository | Issues: read/write on the exact target repository installation |
+| GH-018 Projects v2 | One Organization | Organization Projects: read/write approved for that Organization, plus required target repository read permissions; organization-owned Projects only |
+| Maintainer-only Personal Projects provisioner | One upstream maintainer's personal account | Separate user-authorized PAT workflow; not part of GH-018 and not inherited by a fork |
+
+Repository-scoped permissions do not imply Organization scope. A repository installation cannot silently authorize organization-owned Project operations. Likewise, a personal Project and an Organization Project are different resource owners and must not share acceptance evidence or credential assumptions.
 
 ## Permissions and installation
 

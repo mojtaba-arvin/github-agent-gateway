@@ -24,7 +24,7 @@
 - The target repository owns product policy, workflow policy, branch protections, rulesets, and deployment controls. Gateway must not hardcode a target's business rules.
 - Gateway validates the request envelope, authenticated actor, target identity, App installation, endpoint permission, payload safety, replay state, and result integrity.
 - Never expose arbitrary external URLs, hosts, shell commands, unrestricted GraphQL, or unrestricted network execution.
-- Keep legacy task-v1 read-only and separate from privileged API execution.
+- Do not route privileged API requests through repository-local task-runner workflows or retired target-local administrative templates. The current Issue Inbox contract is the only supported path for privileged Gateway API execution.
 
 ## Request transport
 
