@@ -82,13 +82,25 @@ class GatewayRequestContractTests(unittest.TestCase):
             with self.subTest(params=params), self.assertRaises(TaskError):
                 parse_request(body("rest.request", params))
 
+    def test_ref_delete_requests_permissions_for_all_preflight_reads(self):
+        parsed = parse_request(body("rest.refs.delete", {"ref": "heads/release-candidate"}))
+        self.assertEqual(parsed.permissions, {
+            "contents": "write",
+            "administration": "read",
+            "pull_requests": "read",
+        })
+
     def test_ref_delete_requires_only_a_safe_branch_ref(self):
         with self.assertRaises(TaskError):
             parse_request(body("rest.refs.delete", {"ref": "tags/v1.0"}))
         with self.assertRaises(TaskError):
             parse_request(body("rest.refs.delete", {"ref": "heads/main", "expected_sha": SHA}))
         parsed = parse_request(body("rest.refs.delete", {"ref": "heads/fix/old"}))
-        self.assertEqual(parsed.permissions, {"contents": "write", "administration": "read"})
+        self.assertEqual(parsed.permissions, {
+            "contents": "write",
+            "administration": "read",
+            "pull_requests": "read",
+        })
         self.assertTrue(parsed.spec.high_risk)
 
     def test_tag_delete_keeps_its_supported_expected_sha_precondition(self):
