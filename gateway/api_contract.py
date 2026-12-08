@@ -51,6 +51,7 @@ OPERATIONS: dict[str, Operation] = {
     "workflow.run.cancel": Operation("GH-002", {"actions":"write"}, frozenset({"run_id"}), high_risk=True),
     "rest.labels.list": Operation("GH-003", {"issues":"read"}, frozenset()),
     "rest.request": Operation("GH-003", {}, frozenset({"method", "path"}), frozenset({"query", "body"})),
+    "graphql.request": Operation("GH-004", {}, frozenset({"query", "variables", "permissions"}), graphql=True),
     "rest.labels.create": Operation("GH-006", {"issues":"write"}, frozenset({"name","color"}), frozenset({"description"})),
     "rest.labels.update": Operation("GH-006", {"issues":"write"}, frozenset({"name"}), frozenset({"new_name","color","description"})),
     "rest.labels.delete": Operation("GH-006", {"issues":"write"}, frozenset({"name"}), high_risk=True),
@@ -153,6 +154,77 @@ def _resolve_generic_rest(params: dict[str, Any]) -> Operation:
     return Operation("GH-003", permissions, frozenset({"method", "path"}),
                      frozenset({"query", "body"}), high_risk=method != "GET", collection=collection)
 
+
+def _resolve_generic_graphql(params: dict[str, Any], repository: str) -> Operation:
+    document = params.get("query")
+    variables = params.get("variables")
+    permissions = params.get("permissions")
+    if not isinstance(document, str) or not document.strip() or len(document.encode("utf-8")) > 32_000:
+        raise TaskError("GraphQL query document must be non-empty and no larger than 32 KB")
+    if '"""' in document:
+        raise TaskError("GraphQL block strings are not supported by the safe query validator")
+    clean = re.sub(r'"(?:\\.|[^"\\])*"|#[^\\n]*', " ", document)
+    if re.search(r"\\b__(?:schema|type)\\b", clean):
+        raise TaskError("GraphQL introspection is not enabled")
+    tokens = re.findall(r"[A-Za-z_][A-Za-z0-9_]*|[{}()\\[\\]]|[@$!:,]", clean)
+    brace_depth = paren_depth = bracket_depth = 0
+    max_depth = 0
+    top_operations: list[str] = []
+    root_fields: list[str] = []
+    previous = ""
+    for token in tokens:
+        if brace_depth == 0 and paren_depth == 0 and token in {"query", "mutation", "subscription", "fragment"}:
+            top_operations.append(token)
+        if token == "{":
+            brace_depth += 1
+            max_depth = max(max_depth, brace_depth)
+        elif token == "}":
+            brace_depth -= 1
+            if brace_depth < 0:
+                raise TaskError("GraphQL query has unbalanced selection braces")
+        elif token == "(":
+            paren_depth += 1
+        elif token == ")":
+            paren_depth -= 1
+            if paren_depth < 0:
+                raise TaskError("GraphQL query has unbalanced argument parentheses")
+        elif token == "[":
+            bracket_depth += 1
+        elif token == "]":
+            bracket_depth -= 1
+            if bracket_depth < 0:
+                raise TaskError("GraphQL query has unbalanced list brackets")
+        elif brace_depth == 1 and paren_depth == 0 and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", token) and previous not in {"@", "$"}:
+            root_fields.append(token)
+        previous = token
+    if brace_depth or paren_depth or bracket_depth or max_depth > 12:
+        raise TaskError("GraphQL query has unbalanced delimiters or exceeds the selection-depth limit")
+    if top_operations != ["query"]:
+        raise TaskError("generic GraphQL accepts exactly one read-only query operation")
+    if len(tokens) < 3 or tokens[1] == "{":
+        raise TaskError("GraphQL query must have a named operation")
+    if not root_fields or "repository" not in root_fields or any(x not in {"repository", "rateLimit"} for x in root_fields):
+        raise TaskError("GraphQL query root must be limited to the target repository and optional rateLimit")
+    if not re.search(r"\\brepository\\s*\\(\\s*owner\\s*:\\s*\\$owner\\s*,\\s*name\\s*:\\s*\\$name\\s*\\)", clean):
+        raise TaskError("GraphQL query must bind repository(owner: $owner, name: $name)")
+    if re.search(r"\\b(nodes|edges)\\b", clean) and not re.search(r"\\b(first|last)\\s*:", clean):
+        raise TaskError("GraphQL connections must use first or last pagination")
+    if not isinstance(variables, dict) or len(variables) > 100:
+        raise TaskError("GraphQL variables must be a bounded object")
+    owner, name = repository.split("/", 1)
+    if variables.get("owner") != owner or variables.get("name") != name:
+        raise TaskError("GraphQL owner/name variables must exactly match target.repository")
+    if any(re.search(r"(secret|token|password|private.?key|credential|authorization)", str(key), re.I) for key in variables):
+        raise TaskError("GraphQL variables must not contain credential-like keys")
+    if len(json.dumps(variables, ensure_ascii=False).encode("utf-8")) > 32_000:
+        raise TaskError("GraphQL variables exceed 32 KB")
+    if not isinstance(permissions, dict) or not permissions or len(permissions) > 8:
+        raise TaskError("GraphQL query must declare a bounded read-only permission subset")
+    for permission, level in permissions.items():
+        if permission not in PERMISSION_INPUTS or permission == "organization_projects" or level != "read":
+            raise TaskError("GraphQL generic query permissions must be supported repository-scoped read permissions")
+    return Operation("GH-004", dict(permissions), frozenset({"query", "variables", "permissions"}), graphql=True)
+
 # Capability-to-operation coverage is explicit so a new API family cannot silently
 # disappear from the implementation registry.
 CAPABILITY_TRANSPORTS = {
@@ -233,7 +305,12 @@ def parse_request(body: str) -> GatewayRequest:
     if not isinstance(params, dict):
         raise TaskError("params must be a JSON object")
     _check_json_depth(params)
-    spec = _resolve_generic_rest(params) if operation == "rest.request" else OPERATIONS[operation]
+    if operation == "rest.request":
+        spec = _resolve_generic_rest(params)
+    elif operation == "graphql.request":
+        spec = _resolve_generic_graphql(params, repository)
+    else:
+        spec = OPERATIONS[operation]
     keys = set(params)
     allowed = spec.required | spec.optional
     if keys - allowed or spec.required - keys:
