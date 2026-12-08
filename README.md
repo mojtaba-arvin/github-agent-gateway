@@ -91,13 +91,13 @@ A preview marked `submitted_to_gateway_apply` means only that the Apply workflow
 Choose the path that matches your role—there is no need to read every document:
 
 - **Evaluate Gateway:** start with this README, then [capabilities](docs/product/capabilities.md) and [ChatGPT integration notes](docs/integrations/chatgpt/README.md).
-- **Operate your own Gateway:** follow [Fork and operator setup](docs/operator/fork-setup.md).
+- **Install or upgrade your own Gateway:** use the single [Fork and operator setup](docs/operator/fork-setup.md) guide. It is the canonical sequence for App setup, installation, first-request verification, and upgrades.
 - **Submit a request:** use the [User guide](docs/operator/user-guide.md).
 - **Integrate an AI agent/client:** use the [Agent guide](docs/agent/agent-guide.md), then [Protocol v1](docs/agent/protocol/gateway-protocol-v1.md).
 - **Review or extend the implementation:** use [Architecture](docs/product/architecture.md), [API execution reference](docs/product/gateway-api-execution.md), and [Capability contracts](docs/reference/gateway/README.md).
 - **Contribute to this repository:** start with [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
-[Complete documentation map](docs/README.md) identifies each document's intended reader, purpose, and whether it belongs to the current API Gateway or a separate legacy workflow.
+[Complete documentation map](docs/README.md) identifies the current product, operator, agent, and reference documentation.
 
 ## Security model
 
@@ -111,9 +111,9 @@ Choose the path that matches your role—there is no need to read every document
 
 See [Architecture and trust boundaries](docs/product/architecture.md) and [Fork and operator setup](docs/operator/fork-setup.md) before enabling write capabilities.
 
-## Legacy maintainer-only workflow
+## Maintainer-only Personal Projects workflow
 
-The separate personal Projects v2 provisioning workflow is an upstream-maintainer-specific legacy path, not part of the general forkable Issue Inbox service. See [the legacy owner quick start](docs/maintainers/projects-v2.md#owner-quick-start-create-a-project-from-issues); do not copy its personal-account configuration or PAT exception into a fork.
+The separate personal-account Projects v2 provisioner is a maintainer-only exception, not GH-018 and not part of the general forkable Issue Inbox capability. GH-018 is organization-owned Projects v2 and requires an Organization Projects App grant. See [the maintainer-only personal Projects guide](docs/maintainers/projects-v2.md#owner-quick-start-create-a-project-from-issues) only when operating that separate upstream workflow; never copy its PAT exception into a fork.
 
 ## Capability status
 

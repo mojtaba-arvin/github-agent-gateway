@@ -48,12 +48,12 @@ The machine-readable catalog is [docs/gateway/github-app-capabilities.json](../r
 | GH-010 | `rest.deployments.list`, `rest.deployment_statuses.list` |
 | GH-012 | `rest.repository.metadata.get`, `rest.repository.metadata.update` |
 | GH-013 | `rest.rulesets.list`, `rest.rulesets.get`, `rest.branch_protection.get` |
-| GH-014 | `rest.rulesets.create/update/delete` (acceptance pending) |
+| GH-014 | `rest.rulesets.create/update/delete` (repository-scoped; live E2E verified) |
 | GH-016 | `rest.pull_request.review_comment.create` |
-| GH-017 | `rest.milestones.*` (acceptance pending) |
-| GH-018 | `graphql.projects.*` for organization-owned Projects v2 (acceptance pending) |
+| GH-017 | `rest.milestones.list/create/update/delete` (repository-scoped; live lifecycle verified) |
+| GH-018 | `graphql.projects.*` for organization-owned Projects v2 only (code implemented; live Organization acceptance pending) |
 
-A group name does not imply that every conceivable endpoint in that GitHub resource family is supported. Consult the exact operation registry and capability evidence.
+A group name does not imply that every conceivable endpoint in that GitHub resource family is supported. GH-014 currently exposes repository ruleset create/update/delete only; it does not expose arbitrary repository settings, organization rulesets, or enterprise governance. GH-017 exposes the registered milestone lifecycle. GH-018 is organization-scoped and is not available for personal Projects. Consult the exact operation registry and capability evidence.
 
 ## Permission resolution and token lifecycle
 

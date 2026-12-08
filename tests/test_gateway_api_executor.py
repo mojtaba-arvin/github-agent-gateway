@@ -55,6 +55,12 @@ class FakeClient:
         self.default_branch_reads = 0
         self.environment_changed_during_preflight = False
         self.environment_reads = 0
+        self.milestone_deleted = False
+        self.milestone = {"number":3,"open_issues":0,"closed_issues":0,"title":"test","description":"","state":"open","due_on":None}
+        self.ruleset_deleted = False
+        self.ruleset = {"id":17,"name":"Gateway acceptance","target":"branch","enforcement":"disabled",
+            "conditions":{"ref_name":{"include":["refs/heads/gateway-acceptance-*"],"exclude":[]}},
+            "rules":[{"type":"required_signatures"}]}
 
     def get(self, path):
         self.get_calls.append(path)
@@ -125,7 +131,13 @@ class FakeClient:
                 raise GitHubAPIError(404, "not found")
             return {"id": 7, "assets": list(self.release_assets)}
         if path.endswith("/milestones/3"):
-            return {"number": 3, "open_issues": 0, "title": "test"}
+            if self.milestone_deleted:
+                raise GitHubAPIError(404,"not found")
+            return dict(self.milestone)
+        if path.endswith("/rulesets/17"):
+            if self.ruleset_deleted:
+                raise GitHubAPIError(404,"not found")
+            return dict(self.ruleset)
         if path.endswith("/deployments/2"):
             if any(m=="DELETE" and p.endswith("/deployments/2") for m,p,_,_ in self.calls):
                 raise GitHubAPIError(404,"not found")
@@ -199,6 +211,24 @@ class FakeClient:
         if path.endswith("/git/refs/heads/old-branch") and method == "DELETE":
             self.deleted_ref = True
             return None, {}
+        if path.endswith("/rulesets") and method == "POST":
+            self.ruleset.update(payload or {})
+            return dict(self.ruleset), {}
+        if path.endswith("/rulesets/17") and method == "PUT":
+            self.ruleset.update(payload or {})
+            return dict(self.ruleset), {}
+        if path.endswith("/rulesets/17") and method == "DELETE":
+            self.ruleset_deleted = True
+            return None, {}
+        if path.endswith("/milestones") and method == "POST":
+            self.milestone.update(payload or {})
+            return dict(self.milestone), {}
+        if path.endswith("/milestones/3") and method == "PATCH":
+            self.milestone.update(payload or {})
+            return dict(self.milestone), {}
+        if path.endswith("/milestones/3") and method == "DELETE":
+            self.milestone_deleted = True
+            return None, {}
         if path.endswith("/labels") and method == "POST":
             return {"name": "bug", "color": "ff0000"}, {}
         if path.endswith("/git/tags") and method == "POST":
@@ -224,7 +254,21 @@ class FakeClient:
             self.release_assets.append({"id": 88, "name": "small.txt", "size": len(kwargs.get("raw") or b"")})
             return {"id": 88}, {}
         if path == "/graphql":
-            if payload and "mutation CreateIssue" in payload.get("query", ""):
+            query=(payload or {}).get("query","")
+            if "projectV2(number:" in query and "fields(first:100)" in query:
+                return {"data":{"organization":{"projectV2":{"id":"PVT_1","number":7,"title":"Planning",
+                    "fields":{"nodes":[{"id":"FIELD_1","name":"Status","dataType":"SINGLE_SELECT"}]}}}}}, {}
+            if "projectV2(number:" in query:
+                return {"data":{"organization":{"projectV2":{"id":"PVT_1"}}}}, {}
+            if "projectsV2(first:100)" in query:
+                return {"data":{"organization":{"projectsV2":{"nodes":[{"id":"PVT_1"}]}}}}, {}
+            if "mutation" in query and "addProjectV2Item" in query:
+                return {"data":{"addProjectV2Item":{"item":{"id":"ITEM_1"}}}}, {}
+            if "mutation" in query and "updateProjectV2ItemFieldValue" in query:
+                return {"data":{"updateProjectV2ItemFieldValue":{"projectV2Item":{"id":"ITEM_1"}}}}, {}
+            if "mutation" in query and "deleteProjectV2Item" in query:
+                return {"data":{"deleteProjectV2Item":{"deletedItemId":"ITEM_1"}}}, {}
+            if "mutation CreateIssue" in query:
                 return {"data": {"createIssue": {"issue": {"number": 1234, "title": "temporary"}}}}, {}
             return {"data": {"organization": {"projectsV2": {
                 "nodes": [], "pageInfo": {"hasNextPage": False, "endCursor": None}}}}}, {}
@@ -764,6 +808,65 @@ class P1RestCapabilityTests(unittest.TestCase):
                 "side": "RIGHT", "body": "stale"}), "app-token")
 
     @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_governance_ruleset_create_update_delete_read_back(self):
+        client=FakeClient()
+        ruleset={"name":"Gateway acceptance updated","target":"branch","enforcement":"disabled",
+            "conditions":{"ref_name":{"include":["refs/heads/gateway-acceptance-gh014-*"],"exclude":[]}},
+            "rules":[{"type":"required_signatures"}]}
+        with patch("gateway.api_executor.GitHubClient",return_value=client):
+            created=execute(request("rest.rulesets.create",{"ruleset":ruleset}),"app-token")
+            updated=execute(request("rest.rulesets.update",{"ruleset_id":17,"ruleset":ruleset}),"app-token")
+            deleted=execute(request("rest.rulesets.delete",{"ruleset_id":17}),"app-token")
+        self.assertEqual(created["data"]["id"],17)
+        self.assertEqual(updated["data"]["name"],"Gateway acceptance updated")
+        self.assertTrue(deleted["data"]["deleted"])
+        self.assertTrue(any(m=="POST" and p.endswith("/rulesets") for m,p,_,_ in client.calls))
+        self.assertTrue(any(m=="PUT" and p.endswith("/rulesets/17") for m,p,_,_ in client.calls))
+        self.assertTrue(any(m=="DELETE" and p.endswith("/rulesets/17") for m,p,_,_ in client.calls))
+        self.assertTrue(client.ruleset_deleted)
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_milestone_create_and_update_read_back_requested_fields(self):
+        client=FakeClient()
+        with patch("gateway.api_executor.GitHubClient",return_value=client):
+            created=execute(request("rest.milestones.create",{
+                "title":"Gateway acceptance","description":"temporary test milestone",
+                "due_on":"2027-01-15T00:00:00Z"}),"app-token")
+            updated=execute(request("rest.milestones.update",{
+                "milestone_number":3,"title":"Gateway acceptance updated",
+                "description":"updated description","due_on":"2027-02-01T00:00:00Z"}),"app-token")
+        self.assertEqual(created["data"]["number"],3)
+        self.assertEqual(updated["data"]["title"],"Gateway acceptance updated")
+        self.assertEqual(updated["data"]["description"],"updated description")
+        self.assertEqual(updated["data"]["due_on"],"2027-02-01T00:00:00Z")
+        self.assertTrue(any(m=="PATCH" and p.endswith("/milestones/3") for m,p,_,_ in client.calls))
+        self.assertGreaterEqual(sum(p.endswith("/milestones/3") for p in client.get_calls),2)
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_milestone_delete_verifies_absence_and_refuses_assigned_open_issues(self):
+        client=FakeClient()
+        with patch("gateway.api_executor.GitHubClient",return_value=client):
+            deleted=execute(request("rest.milestones.delete",{"milestone_number":3}),"app-token")
+        self.assertTrue(deleted["data"]["deleted"])
+        self.assertTrue(deleted["data"]["verified"])
+        self.assertTrue(client.milestone_deleted)
+        delete_index=next(i for i,(m,p,_,_) in enumerate(client.calls) if m=="DELETE" and p.endswith("/milestones/3"))
+        self.assertTrue(any(p.endswith("/milestones/3") for p in client.get_calls))
+        blocked=FakeClient()
+        blocked.milestone["open_issues"]=1
+        with patch("gateway.api_executor.GitHubClient",return_value=blocked):
+            with self.assertRaisesRegex(TaskError,"open issues remain assigned"):
+                execute(request("rest.milestones.delete",{"milestone_number":3}),"app-token")
+        self.assertFalse(blocked.milestone_deleted)
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_milestone_update_rejects_empty_or_invalid_changes(self):
+        with self.assertRaisesRegex(TaskError,"at least one field"):
+            execute(request("rest.milestones.update",{"milestone_number":3}),"app-token")
+        with self.assertRaisesRegex(TaskError,"state must be open or closed"):
+            execute(request("rest.milestones.update",{"milestone_number":3,"state":"pending"}),"app-token")
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_generic_graphql_query_returns_data_and_sanitized_partial_errors(self):
         client = FakeClient()
         def request_call(method, path, payload=None, **kwargs):
@@ -781,6 +884,52 @@ class P1RestCapabilityTests(unittest.TestCase):
         self.assertEqual(result["data"]["data"]["repository"]["name"], "example-repo")
         self.assertEqual(result["data"]["errors"][0]["message"], "field warning ignored")
         self.assertEqual(client.calls[0][0:2], ("POST", "/graphql"))
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_graphql_projects_fields_and_item_mutations_are_organization_scoped(self):
+        client=FakeClient()
+        with patch("gateway.api_executor.GitHubClient",return_value=client):
+            fields=execute(request("graphql.projects.fields",{"organization":"example-org","project_number":7}),"app-token")
+            added=execute(request("graphql.projects.add_item",{"organization":"example-org","project_number":7,"content_node_id":"ISSUE_NODE"}),"app-token")
+            updated=execute(request("graphql.projects.update_field",{"organization":"example-org","project_id":"PVT_1",
+                "item_id":"ITEM_1","field_id":"FIELD_1","value":{"text":"In progress"}}),"app-token")
+            removed=execute(request("graphql.projects.remove_item",{"organization":"example-org","project_id":"PVT_1","item_id":"ITEM_1"}),"app-token")
+        self.assertEqual(fields["data"]["data"]["organization"]["projectV2"]["fields"]["nodes"][0]["id"],"FIELD_1")
+        self.assertEqual(added["data"]["data"]["addProjectV2Item"]["item"]["id"],"ITEM_1")
+        self.assertEqual(updated["data"]["data"]["updateProjectV2ItemFieldValue"]["projectV2Item"]["id"],"ITEM_1")
+        self.assertEqual(removed["data"]["data"]["deleteProjectV2Item"]["deletedItemId"],"ITEM_1")
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_graphql_projects_reject_project_ids_outside_requested_organization(self):
+        client=FakeClient()
+        with patch("gateway.api_executor.GitHubClient",return_value=client):
+            with self.assertRaisesRegex(TaskError,"does not belong to the requested organization"):
+                execute(request("graphql.projects.update_field",{"organization":"example-org","project_id":"PVT_OTHER",
+                    "item_id":"ITEM_1","field_id":"FIELD_1","value":{"text":"In progress"}}),"app-token")
+        self.assertFalse(any("updateProjectV2ItemFieldValue" in (payload or {}).get("query","")
+                             for method,path,payload,_ in client.calls if path=="/graphql"))
+
+    def test_graphql_projects_add_item_requires_issue_and_pull_request_read_permissions(self):
+        spec=request("graphql.projects.add_item",{"organization":"example-org","project_number":7,"content_node_id":"ISSUE_NODE"}).spec
+        self.assertEqual(spec.permissions,{"organization_projects":"write","issues":"read","pull_requests":"read"})
+
+    def test_graphql_projects_reject_personal_account_as_organization(self):
+        class PersonalOwnerClient(FakeClient):
+            def get(self,path):
+                if path=="/repos/mojtaba-arvin/example-repo":
+                    return {"id":123,"node_id":"REPO_NODE","full_name":"mojtaba-arvin/example-repo","default_branch":"main"}
+                if path=="/orgs/mojtaba-arvin":
+                    raise GitHubAPIError(404,"not an organization")
+                return super().get(path)
+        payload={"schema_version":1,"request_id":"personal-project-rejection-01",
+            "operation":"graphql.projects.list",
+            "target":{"repository":"mojtaba-arvin/example-repo"},
+            "params":{"organization":"mojtaba-arvin"}}
+        client=PersonalOwnerClient()
+        with patch("gateway.api_executor.GitHubClient",return_value=client):
+            with self.assertRaises(GitHubAPIError):
+                execute(parse_request(MARKER+"\n"+json.dumps(payload)),"app-token")
+        self.assertFalse(any(path=="/graphql" for _,path,_,_ in client.calls))
 
     @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_graphql_projects_query_uses_registered_document(self):
