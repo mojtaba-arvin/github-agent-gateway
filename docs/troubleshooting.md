@@ -1,59 +1,44 @@
 # Troubleshooting
 
-## No workflow run appears
+## The Issue does not trigger Preview
 
-Check all of the following:
+- Confirm the Issue was opened in the Gateway fork, not the upstream repository.
+- Confirm its title starts with `[Gateway Request]`.
+- Confirm the body starts with the exact `gateway-request:v1` marker.
+- Confirm GitHub Actions are enabled and the Preview workflow exists on the default branch.
 
-1. Actions are enabled in the target repository and allowed by any organization policy.
-2. `.github/workflows/agent-task.yml` exists on the target repository's default branch.
-3. The event is a new Issue or new Issue comment, not a PR or PR comment.
-4. The complete Issue/comment body starts with the exact `agent-task:v1` marker.
-5. The event was created after the workflow was merged to the default branch.
+## Preview rejects the requester
 
-If Actions are disabled, execution is unavailable; there is no cross-repository fallback.
+- Check the authenticated GitHub user's numeric ID with `gh api user --jq .id`.
+- Confirm that exact numeric ID is in the fork's `.github/control-plane-policy.json` `trusted_actor_ids`.
+- Do not use a login, display name, or caller-supplied actor field.
 
-## Validation job fails
+## Apply cannot mint an App token
 
-Inspect the validation job log. Common causes:
+- Confirm `GATEWAY_APP_ID` is a repository Actions variable in the Gateway fork.
+- Confirm `GATEWAY_APP_PRIVATE_KEY` is a repository Actions secret in the Gateway fork.
+- Confirm the App is installed on the exact target repository.
+- Confirm the installation approved the permissions required by the operation.
+- Do not solve this by adding the private key or a PAT to the target repository.
 
-- `GATEWAY_ACTOR_ID` is missing, not numeric, or absent from `trusted_actor_ids`.
-- `.github/agent-policy.json` is missing from the target default branch or contains unknown/missing fields.
-- `gateway_ref` is not a full lowercase 40-character SHA or is not accessible.
-- The request has invalid JSON, duplicate keys, unknown fields, or a body larger than 8 KiB.
-- `schema_version` is not integer `1`.
-- `request_id` is too short/long or contains disallowed characters.
-- `task_type` is not exactly `test`, `build`, or `inspect`, or is not enabled by policy.
-- `ref` is a branch/tag/name instead of a full lowercase commit SHA.
-- `ref` is not an ancestor of the current protected default-branch HEAD. Only already-merged commits can execute; merge the change through normal PR governance and submit a new request using its merged SHA.
+## GitHub returns 403, 404, or RATE_LIMITED
 
-The body must contain only the marker and JSON payload. Do not include Markdown code fences or explanatory prose.
+These responses are not interchangeable. A 403 can be a permission denial or a provider rate limit; the Gateway classifies rate limiting from provider signals. A 404 may indicate a missing resource or that the App cannot see it. Inspect the sanitized result and workflow run, then verify the App installation and endpoint-specific permission.
 
-## Execution job fails before running the script
+Never retry by broadening permissions automatically.
 
-- Confirm the requested target SHA exists in the same target repository and is an ancestor of the current default branch.
-- Confirm that commit contains `.github/agent-tasks/<task-type>.sh`.
-- Confirm the path is exactly named and the script is valid Bash.
-- Remember the workflow checks out the requested SHA, not the current default branch. A script added after that SHA will not exist in the checked-out tree.
+## A write may have succeeded but no result appeared
 
-## Script exits unsuccessfully
+A remote write can succeed before result publication fails. Inspect the target resource and the exact Apply run before retrying. Do not replay the same request ID, and do not create a new request ID until the prior outcome is understood.
 
-The gateway does not install dependencies or guess repository commands. The target-owned script must invoke the correct test/build/inspect commands for that repository. Check the script's output and make the command deterministic and safe to rerun.
+## A workflow dispatch returned success
 
-## A task appears to run twice
+Dispatch acceptance is not workflow completion. Find the exact correlated target run and inspect its terminal conclusion.
 
-GitHub events and manual workflow reruns do not provide exactly-once semantics. Use a unique request ID and make scripts idempotent. Do not assume a rerun is harmless if the script changes external state.
+## Topics unexpectedly changed
 
-## Actor is trusted but rejected
+The GitHub Topics endpoint replaces the entire list. Read the current Topics, apply the intended delta while preserving all existing entries, and read back the final list.
 
-Check the numeric GitHub user ID from the authenticated event and compare it with the JSON numeric values in `trusted_actor_ids`. A username string, quoted number, actor ID in the body, or `author_association` does not satisfy this check.
+## Ref deletion was blocked or uncertain
 
-## Need to rotate or upgrade the gateway pin
-
-Review the public gateway commit diff, then update `gateway_ref` in the target repository's `.github/agent-policy.json` through a normal PR. Do not change the pin to `main` or another mutable ref.
-
-## Where to find evidence
-
-- Request: target repository Issue or Issue comment.
-- Validation/execution: target repository Actions run.
-- Exact target revision: `TASK_REF` and the run checkout.
-- Task summary: run summary and logs.
+GH-005 checks the expected SHA, branch protections, and open PR references before deletion. GitHub does not provide atomic compare-and-delete for refs, so an external concurrent update can race with the preflight. Verify the ref state before attempting another operation.
