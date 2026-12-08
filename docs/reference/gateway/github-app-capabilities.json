@@ -93,6 +93,10 @@
       {
         "permission": "contents:read",
         "purpose": "Read target workflow definitions and commit/ref metadata before dispatch."
+      },
+      {
+        "permission": "deployments:write",
+        "purpose": "Create deployment status transitions and delete only verified inactive deployment records after exact environment and source-SHA checks."
       }
     ],
     "installation_scope": "Repository-scoped installation access tokens only for repository operations. Organization-level operations require a separate explicitly authorized scope and must not be silently inherited from a repository request.",
@@ -968,26 +972,29 @@
     },
     {
       "id": "GH-010",
-      "name": "Deployment status visibility",
+      "name": "Deployment lifecycle and status visibility",
       "priority": "P1",
-      "status": "live_e2e_verified",
+      "status": "code_implemented_pending_ci_and_e2e",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
-        "deployments:read"
+        "deployments:read for discovery; deployments:write for status creation and deletion"
       ],
-      "api_surface": "GET /repos/{owner}/{repo}/deployments; GET /repos/{owner}/{repo}/deployments/{deployment_id}/statuses",
-      "required_behavior": "List deployments, environments, statuses, URLs, and source SHAs; correlate deployment outcome to the intended commit.",
-      "safety_constraints": "Read-only in this capability; never infer production health from a deployment status alone; respect repository visibility and access.",
-      "acceptance_criteria": "Read deployment history and statuses; correlate to exact source SHA; represent pending, inactive, failure, and success distinctly.",
-      "implementation_notes": "Deployment records and statuses are read-only.",
+      "api_surface": "GET /repos/{owner}/{repo}/deployments; GET/POST /repos/{owner}/{repo}/deployments/{deployment_id}/statuses; DELETE /repos/{owner}/{repo}/deployments/{deployment_id}",
+      "required_behavior": "List deployments and statuses; create explicit status transitions; delete only a deployment whose expected environment and source SHA match and whose latest status is verified inactive.",
+      "safety_constraints": "Never delete an active deployment. Require exact deployment ID, expected environment, and expected SHA; verify inactive status before DELETE and verify 404 after deletion. This does not delete a GitHub Environment or change its protection rules.",
+      "acceptance_criteria": "Read deployment history; create and read back an inactive status; reject active deletion, SHA/environment mismatch, and malformed IDs; delete an inactive matching deployment and verify absence.",
+      "implementation_notes": "Deployment lifecycle operations are reusable through the Issue Inbox for independent Consumer repositories. The protected github-admin Environment remains a separate owner-approval control and is not removed by deployment-record cleanup.",
       "live_e2e_evidence": {
         "verified_operations": [
           "rest.deployments.list",
           "rest.deployment_statuses.list"
         ],
         "blocked_operations": [],
-        "pending_acceptance": [],
+        "pending_acceptance": [
+          "rest.deployment_statuses.create",
+          "rest.deployments.delete"
+        ],
         "evidence": [
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",

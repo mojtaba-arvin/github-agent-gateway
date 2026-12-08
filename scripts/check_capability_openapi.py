@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_CATALOG = ROOT / "docs/gateway/github-api-endpoint-catalog.json"
+DEFAULT_CATALOG = ROOT / "docs/reference/gateway/github-api-endpoint-catalog.json"
 OPENAPI_URL = "https://raw.githubusercontent.com/github/rest-api-description/main/descriptions/api.github.com/api.github.com.json"
 MAX_SPEC_BYTES = 60 * 1024 * 1024
 

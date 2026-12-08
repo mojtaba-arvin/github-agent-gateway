@@ -71,6 +71,8 @@ OPERATIONS: dict[str, Operation] = {
     "rest.check_runs.list": Operation("GH-009", {"checks":"read"}, frozenset({"sha"})),
     "rest.deployments.list": Operation("GH-010", {"deployments":"read"}, frozenset(), frozenset({"ref","environment","task"})),
     "rest.deployment_statuses.list": Operation("GH-010", {"deployments":"read"}, frozenset({"deployment_id"})),
+    "rest.deployment_statuses.create": Operation("GH-010", {"deployments":"write"}, frozenset({"deployment_id","state"}), frozenset({"description","environment_url","log_url","auto_inactive"}), high_risk=True),
+    "rest.deployments.delete": Operation("GH-010", {"deployments":"write"}, frozenset({"deployment_id","expected_sha","expected_environment"}), high_risk=True),
     "rest.repository.metadata.get": Operation("GH-012", {"metadata":"read"}, frozenset()),
     "rest.repository.metadata.update": Operation("GH-012", {"administration":"write"}, frozenset(), frozenset({"description","topics"}), high_risk=True),
     "rest.rulesets.list": Operation("GH-013", {"administration":"read"}, frozenset()),
@@ -353,7 +355,7 @@ CAPABILITY_TRANSPORTS = {
     "GH-007": ("rest.tags.list", "rest.tags.create", "rest.tags.delete"),
     "GH-008": tuple(name for name in OPERATIONS if name.startswith("rest.releases.")),
     "GH-009": ("rest.check_runs.list",),
-    "GH-010": ("rest.deployments.list", "rest.deployment_statuses.list"),
+    "GH-010": ("rest.deployments.list", "rest.deployment_statuses.list", "rest.deployment_statuses.create", "rest.deployments.delete"),
     "GH-012": ("rest.repository.metadata.get", "rest.repository.metadata.update"),
     "GH-013": ("rest.rulesets.list", "rest.rulesets.get", "rest.branch_protection.get"),
     "GH-014": ("rest.rulesets.create", "rest.rulesets.update", "rest.rulesets.delete"),
@@ -421,10 +423,10 @@ def parse_request(body: str) -> GatewayRequest:
     if not isinstance(params, dict):
         raise TaskError("params must be a JSON object")
     _check_json_depth(params)
-    if operation == "rest.refs.delete":
+    if operation in {"rest.refs.delete", "rest.deployments.delete"}:
         expected_sha = params.get("expected_sha")
         if not isinstance(expected_sha, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", expected_sha):
-            raise TaskError("branch deletion requires an explicit 40-character expected_sha")
+            raise TaskError("deletion requires an explicit 40-character expected_sha")
     if operation == "rest.request":
         spec = _resolve_generic_rest(params)
     elif operation == "graphql.request":
@@ -437,6 +439,23 @@ def parse_request(body: str) -> GatewayRequest:
         missing = sorted(spec.required - keys)
         extra = sorted(keys - allowed)
         raise TaskError(f"invalid parameters; missing={missing}, unknown={extra}")
+    if operation in {"rest.deployment_statuses.list","rest.deployment_statuses.create","rest.deployments.delete"}:
+        deployment_id = params.get("deployment_id")
+        if type(deployment_id) is not int or deployment_id <= 0:
+            raise TaskError("deployment_id must be a positive integer")
+        if operation == "rest.deployment_statuses.create":
+            if params.get("state") not in {"queued","in_progress","success","failure","error","inactive"}:
+                raise TaskError("deployment status state is invalid")
+            if "description" in params and (not isinstance(params["description"],str) or len(params["description"])>140):
+                raise TaskError("deployment status description must be at most 140 characters")
+            for key in ("environment_url","log_url"):
+                if key in params and params[key] is not None and (not isinstance(params[key],str) or len(params[key])>2048 or not params[key].startswith("https://")):
+                    raise TaskError(f"{key} must be an HTTPS URL")
+            if "auto_inactive" in params and type(params["auto_inactive"]) is not bool:
+                raise TaskError("auto_inactive must be boolean")
+        if operation == "rest.deployments.delete":
+            if not isinstance(params.get("expected_environment"),str) or not params["expected_environment"] or len(params["expected_environment"])>255:
+                raise TaskError("expected_environment is required")
     for key, value in params.items():
         if isinstance(value, str) and any(ord(c) < 32 and c not in "\n\t" for c in value):
             raise TaskError(f"parameter {key} contains control characters")

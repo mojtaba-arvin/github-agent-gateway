@@ -664,9 +664,41 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
     if op == "rest.deployments.list":
         query={k:p[k] for k in ("ref","environment","task") if k in p}
         suffix=("?"+urllib.parse.urlencode(query)) if query else ""
-        return _result(op,"ok",client.paginate(repo+"/deployments"+suffix))
+        deployments=client.paginate(repo+"/deployments"+suffix)
+        fields=("id","environment","original_environment","sha","ref","task","created_at","updated_at","statuses_url","description","production_environment","transient_environment")
+        normalized=[{**{key:item.get(key) for key in fields if key in item},
+                     "creator_login":(item.get("creator") or {}).get("login")}
+                    for item in deployments if isinstance(item,dict)]
+        return _result(op,"ok",normalized)
     if op == "rest.deployment_statuses.list":
         return _result(op,"ok",client.paginate(repo+f"/deployments/{p['deployment_id']}/statuses"))
+    if op == "rest.deployment_statuses.create":
+        deployment_path=repo+f"/deployments/{p['deployment_id']}"
+        deployment=client.get(deployment_path)
+        body={k:p[k] for k in ("state","description","environment_url","log_url","auto_inactive") if k in p}
+        created,_=client.request("POST",deployment_path+"/statuses",body)
+        statuses=client.paginate(deployment_path+"/statuses")
+        if not statuses or statuses[0].get("state") != body["state"]:
+            raise TaskError("deployment status read-back did not confirm the requested state")
+        return _result(op,"ok",{"deployment_id":p["deployment_id"],"deployment_environment":deployment.get("environment"),"created":created,"latest_status":statuses[0],"verified":True})
+    if op == "rest.deployments.delete":
+        deployment_path=repo+f"/deployments/{p['deployment_id']}"
+        deployment=client.get(deployment_path)
+        if str(deployment.get("sha","")).lower() != p["expected_sha"].lower():
+            raise TaskError("deployment SHA differs from expected_sha; refusing deletion")
+        if deployment.get("environment") != p["expected_environment"]:
+            raise TaskError("deployment environment differs from expected_environment; refusing deletion")
+        statuses=client.paginate(deployment_path+"/statuses")
+        if not statuses or statuses[0].get("state") != "inactive":
+            raise TaskError("deployment must have a verified latest inactive status before deletion")
+        client.request("DELETE",deployment_path)
+        try:
+            client.get(deployment_path)
+        except GitHubAPIError as exc:
+            if exc.status == 404:
+                return _result(op,"ok",{"deployment_id":p["deployment_id"],"environment":deployment.get("environment"),"sha":deployment.get("sha"),"deleted":True,"verified":True})
+            raise
+        raise TaskError("deployment still exists after deletion")
 
     if op == "rest.repository.metadata.get":
         return _result(op,"ok",client.get(repo))

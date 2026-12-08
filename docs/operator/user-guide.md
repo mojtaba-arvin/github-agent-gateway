@@ -80,6 +80,29 @@ gateway-request:v1
 
 Do not reuse a request ID. If execution becomes ambiguous after a remote write, inspect the target repository before submitting a new request.
 
+## Manage deployment records (GH-010)
+
+The Gateway can list deployments and statuses, create status transitions, and delete retired deployment records. These operations are repository-scoped and require the App installation to grant Deployments: read or write as appropriate. To delete a record, first create an `inactive` status, then submit `rest.deployments.delete` with the exact deployment ID, expected source SHA, and expected environment. The Gateway re-reads the deployment and latest status, rejects a mismatch or active record, performs deletion, and verifies absence. This removes a Deployment record only; it does not delete a GitHub Environment or alter its protection rules. Never use this capability to make a failed deployment look successful.
+
+Example status request:
+
+```text
+gateway-request:v1
+{
+  "schema_version": 1,
+  "request_id": "gateway-20261208-deployment-inactive-0001",
+  "operation": "rest.deployment_statuses.create",
+  "target": {"repository": "YOUR_OWNER/YOUR_TARGET_REPOSITORY"},
+  "params": {
+    "deployment_id": 123,
+    "state": "inactive",
+    "description": "Retired after verifying the deployment is no longer active"
+  }
+}
+```
+
+Then use `rest.deployments.delete` with `deployment_id`, `expected_sha` (the full 40-character source SHA), and `expected_environment` copied from the verified deployment record. Use a distinct request ID for each operation.
+
 ## Dispatch a target workflow
 
 The `workflow.dispatch` operation requires `workflow`, `ref`, `inputs`, and `request_id_input`. The target workflow must declare the matching `workflow_dispatch` input and include it in its `run-name`, so Gateway can correlate the exact run. A dispatch accepted by GitHub is not a successful run. Read the correlated target run and verify its terminal conclusion.

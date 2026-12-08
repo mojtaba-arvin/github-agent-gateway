@@ -47,8 +47,8 @@ GH-005 checks the expected SHA, branch protections, and open PR references befor
 
 This repository does not deploy a hosted application. GitHub also records a Deployment when an Actions job targets a protected Environment, because Environments provide approval rules and deployment-branch restrictions.
 
-- `github-admin` is used by privileged Gateway jobs as an owner-approval/security gate. Its Deployment entries are workflow authorization records, not releases or running services.
-- `metadata-admin` belongs to the optional legacy `templates/metadata-admin.yml` workflow. It is not referenced by a currently active workflow in this repository; a historical Environment/Deployment entry may remain visible.
-- Do not remove or rename an Environment merely to clean up the Deployments view. Recreating it without the same required reviewers, self-review protection, and branch restrictions would change the authorization boundary. Historical Deployment records are separate from current workflow configuration.
+- `github-admin` is an Environment protection boundary used by privileged Gateway jobs. Its required reviewers, self-review prevention, and `main`-only deployment branch policy are independently verified by the control-plane workflow. Its Deployment entries are workflow authorization records, not releases or running services.
+- `metadata-admin` is a legacy Environment referenced only by the optional `templates/metadata-admin.yml` consumer template. Its historical records are not active product deployments. Do not remove its protection or secrets while a consumer still uses that template.
+- Deployment records and Environments are separate resources. GH-010 can mark a deployment `inactive` and delete that exact record after environment/SHA checks; this does not remove an Environment or its protection rules. Use this to clean obsolete records rather than weakening approval controls. Never relabel a failed record as successful.
 
 Use the Actions tab to inspect workflow runs. The Deployments tab is not a product health or application-release dashboard for this project.
