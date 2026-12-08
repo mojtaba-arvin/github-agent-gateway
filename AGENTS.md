@@ -19,7 +19,7 @@
 ## Gateway security invariants
 
 - Each fork operator owns and configures their own GitHub App, App ID, private key, and trusted actor allowlist.
-- App ID and private key are stored only in the Gateway fork's own repository Actions variable/secret. Never require Gateway credentials in target repositories.
+- `GATEWAY_APP_ID` is stored only as a repository Actions variable in the Gateway fork; `GATEWAY_APP_PRIVATE_KEY` is stored only as a repository Actions secret in that same fork. Never require Gateway credentials in target repositories.
 - Gateway mints short-lived installation tokens scoped to one exact target repository and minimum endpoint permissions. Never expose them to agents, target workflows, Issues, artifacts, or logs.
 - The target repository owns product policy, workflow policy, branch protections, rulesets, and deployment controls. Gateway must not hardcode a target's business rules.
 - Gateway validates the request envelope, authenticated actor, target identity, App installation, endpoint permission, payload safety, replay state, and result integrity.
