@@ -42,6 +42,7 @@ class Operation:
     high_risk: bool = False
     graphql: bool = False
     collection: bool = False
+    graphql_mutation: bool = False
 
 # The registry is the only public API surface. Callers never submit an HTTP method,
 # URL, host, arbitrary GraphQL document, Authorization header, or token.
@@ -160,16 +161,13 @@ def _resolve_generic_graphql(params: dict[str, Any], repository: str) -> Operati
     variables = params.get("variables")
     permissions = params.get("permissions")
     if not isinstance(document, str) or not document.strip() or len(document.encode("utf-8")) > 32_000:
-        raise TaskError("GraphQL query document must be non-empty and no larger than 32 KB")
+        raise TaskError("GraphQL document must be non-empty and no larger than 32 KB")
     if '"""' in document:
         raise TaskError("GraphQL block strings are not supported by the safe query validator")
-    clean = re.sub(r'"(?:\\.|[^"\\])*"|#[^\n]*', " ", document)
-    if re.search(r"\b__(?:schema|type)\b", clean):
+    clean = re.sub(r'"(?:\\.|[^"\\])*"|#[^\\n]*', " ", document)
+    if re.search(r"\\b__(?:schema|type)\\b", clean):
         raise TaskError("GraphQL introspection is not enabled")
-    tokens = re.findall(r"[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[{}()\[\]]|[@$!:,]", clean)
-    # A shallow selection-depth check alone does not bound GraphQL work: a query
-    # can request many sibling fields and nested connections. Keep both the
-    # parsed token budget and a conservative connection-cost estimate bounded.
+    tokens = re.findall(r"[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[{}()\\[\\]]|[@$!:,]", clean)
     if len(tokens) > 1600:
         raise TaskError("GraphQL query exceeds the 1,600-token complexity budget")
     brace_depth = paren_depth = bracket_depth = 0
@@ -204,41 +202,16 @@ def _resolve_generic_graphql(params: dict[str, Any], repository: str) -> Operati
         previous = token
     if brace_depth or paren_depth or bracket_depth or max_depth > 12:
         raise TaskError("GraphQL query has unbalanced delimiters or exceeds the selection-depth limit")
-    if top_operations != ["query"]:
-        raise TaskError("generic GraphQL accepts exactly one read-only query operation")
     if len(tokens) < 3 or tokens[1] == "{":
-        raise TaskError("GraphQL query must have a named operation")
-    if not root_fields or "repository" not in root_fields or any(x not in {"repository", "rateLimit"} for x in root_fields):
-        raise TaskError("GraphQL query root must be limited to the target repository and optional rateLimit")
-    if not re.search(r"\brepository\s*\(\s*owner\s*:\s*\$owner\s*,\s*name\s*:\s*\$name\s*\)", clean):
-        raise TaskError("GraphQL query must bind repository(owner: $owner, name: $name)")
-    if re.search(r"\b(nodes|edges)\b", clean) and not re.search(r"\b(first|last)\s*:", clean):
-        raise TaskError("GraphQL connections must use first or last pagination")
-    page_sizes = [int(match.group(1)) for match in re.finditer(r"\b(?:first|last)\s*:\s*(\d+)", clean)]
-    if any(size < 1 or size > 100 for size in page_sizes):
-        raise TaskError("GraphQL connection page size must be between 1 and 100")
-    # Variable-based page sizes are resolved below. Limit the multiplicative
-    # upper bound across connections; GitHub's cost API remains authoritative,
-    # but a request must not be able to fan out unbounded nested collections.
-    variable_page_names = re.findall(r"\b(?:first|last)\s*:\s*\$([A-Za-z_][A-Za-z0-9_]*)", clean)
-    if len(page_sizes) + len(variable_page_names) > 3:
-        raise TaskError("GraphQL query may contain at most three paginated connections")
+        raise TaskError("GraphQL operation must be named")
+
+    is_query = top_operations == ["query"]
+    is_mutation = top_operations == ["mutation"]
+    if not (is_query or is_mutation):
+        raise TaskError("generic GraphQL accepts exactly one named query or mutation operation")
+
     if not isinstance(variables, dict) or len(variables) > 100:
         raise TaskError("GraphQL variables must be a bounded object")
-    resolved_page_sizes = list(page_sizes)
-    for variable_page in re.finditer(r"\b(?:first|last)\s*:\s*\$([A-Za-z_][A-Za-z0-9_]*)", clean):
-        page_size = variables.get(variable_page.group(1))
-        if type(page_size) is not int or page_size < 1 or page_size > 100:
-            raise TaskError("GraphQL connection page variables must be integers between 1 and 100")
-        resolved_page_sizes.append(page_size)
-    estimated_nodes = 1
-    for page_size in resolved_page_sizes:
-        estimated_nodes *= page_size
-        if estimated_nodes > 5000:
-            raise TaskError("GraphQL estimated connection fan-out exceeds the 5,000-node budget")
-    owner, name = repository.split("/", 1)
-    if variables.get("owner") != owner or variables.get("name") != name:
-        raise TaskError("GraphQL owner/name variables must exactly match target.repository")
     def contains_credential_key(value: Any) -> bool:
         if isinstance(value, dict):
             return any(re.search(r"(secret|token|password|private.?key|credential|authorization)", str(key), re.I)
@@ -250,12 +223,74 @@ def _resolve_generic_graphql(params: dict[str, Any], repository: str) -> Operati
         raise TaskError("GraphQL variables must not contain credential-like keys")
     if len(json.dumps(variables, ensure_ascii=False).encode("utf-8")) > 32_000:
         raise TaskError("GraphQL variables exceed 32 KB")
+
+    if is_query:
+        if not root_fields or "repository" not in root_fields or any(x not in {"repository", "rateLimit"} for x in root_fields):
+            raise TaskError("GraphQL query root must be limited to the target repository and optional rateLimit")
+        if not re.search(r"\\brepository\\s*\\(\\s*owner\\s*:\\s*\\$owner\\s*,\\s*name\\s*:\\s*\\$name\\s*\\)", clean):
+            raise TaskError("GraphQL query must bind repository(owner: $owner, name: $name)")
+        if re.search(r"\\b(nodes|edges)\\b", clean) and not re.search(r"\\b(first|last)\\s*:", clean):
+            raise TaskError("GraphQL connections must use first or last pagination")
+        page_sizes = [int(match.group(1)) for match in re.finditer(r"\\b(?:first|last)\\s*:\\s*(\\d+)", clean)]
+        if any(size < 1 or size > 100 for size in page_sizes):
+            raise TaskError("GraphQL connection page size must be between 1 and 100")
+        variable_page_names = re.findall(r"\\b(?:first|last)\\s*:\\s*\\$([A-Za-z_][A-Za-z0-9_]*)", clean)
+        if len(page_sizes) + len(variable_page_names) > 3:
+            raise TaskError("GraphQL query may contain at most three paginated connections")
+        resolved_page_sizes = list(page_sizes)
+        for variable_page in variable_page_names:
+            page_size = variables.get(variable_page)
+            if type(page_size) is not int or page_size < 1 or page_size > 100:
+                raise TaskError("GraphQL connection page variables must be integers between 1 and 100")
+            resolved_page_sizes.append(page_size)
+        estimated_nodes = 1
+        for page_size in resolved_page_sizes:
+            estimated_nodes *= page_size
+            if estimated_nodes > 5000:
+                raise TaskError("GraphQL estimated connection fan-out exceeds the 5,000-node budget")
+        owner, name = repository.split("/", 1)
+        if variables.get("owner") != owner or variables.get("name") != name:
+            raise TaskError("GraphQL owner/name variables must exactly match target.repository")
+        if not isinstance(permissions, dict) or not permissions or len(permissions) > 8:
+            raise TaskError("GraphQL query must declare a bounded read-only permission subset")
+        for permission, level in permissions.items():
+            if permission not in PERMISSION_INPUTS or permission == "organization_projects" or level != "read":
+                raise TaskError("GraphQL generic query permissions must be supported repository-scoped read permissions")
+        return Operation("GH-004", dict(permissions), frozenset({"query", "variables", "permissions"}), graphql=True)
+
+    # Mutations must carry the immutable GitHub node ID of the exact target
+    # repository. The executor compares it with live repository metadata before
+    # creating the App token's GraphQL request. Other resource IDs are rejected
+    # so a repository-scoped token cannot be used as a confused-deputy proxy.
+    if len(root_fields) != 1:
+        raise TaskError("GraphQL mutation must select exactly one root mutation field")
+    if not re.search(r"\\brepositoryId\\s*:\\s*\\$repositoryId\\b", clean):
+        raise TaskError("GraphQL mutation must bind input.repositoryId to $repositoryId")
+    repository_id = variables.get("repositoryId")
+    if not isinstance(repository_id, str) or not repository_id or len(repository_id) > 256:
+        raise TaskError("GraphQL mutation requires the target repository node ID variable")
+    def contains_unscoped_id(value: Any) -> bool:
+        if isinstance(value, dict):
+            for key, item in value.items():
+                normalized = re.sub(r"([a-z0-9])([A-Z])", r"\\1_\\2", str(key)).lower()
+                if normalized.endswith("_id") and normalized not in {"repository_id", "client_mutation_id"}:
+                    return True
+                if contains_unscoped_id(item):
+                    return True
+        elif isinstance(value, list):
+            return any(contains_unscoped_id(item) for item in value)
+        return False
+    if contains_unscoped_id({k: v for k, v in variables.items() if k != "repositoryId"}):
+        raise TaskError("GraphQL mutation variables must not contain other resource IDs")
     if not isinstance(permissions, dict) or not permissions or len(permissions) > 8:
-        raise TaskError("GraphQL query must declare a bounded read-only permission subset")
-    for permission, level in permissions.items():
-        if permission not in PERMISSION_INPUTS or permission == "organization_projects" or level != "read":
-            raise TaskError("GraphQL generic query permissions must be supported repository-scoped read permissions")
-    return Operation("GH-004", dict(permissions), frozenset({"query", "variables", "permissions"}), graphql=True)
+        raise TaskError("GraphQL mutation must declare a bounded repository permission subset")
+    if any(permission not in PERMISSION_INPUTS or permission == "organization_projects" or level not in {"read", "write"}
+           for permission, level in permissions.items()):
+        raise TaskError("GraphQL mutation permissions must be supported repository-scoped permissions")
+    if not any(level == "write" for level in permissions.values()):
+        raise TaskError("GraphQL mutation requires at least one write permission")
+    return Operation("GH-004", dict(permissions), frozenset({"query", "variables", "permissions"}),
+                     high_risk=True, graphql=True, graphql_mutation=True)
 
 # Capability-to-operation coverage is explicit so a new API family cannot silently
 # disappear from the implementation registry.
