@@ -114,7 +114,28 @@
       "required_behavior": "Dispatch only a named workflow at an explicit ref with schema-validated inputs; return a correlation record and verify the resulting run/ref.",
       "safety_constraints": "No arbitrary workflow URL, no untrusted ref escalation, no implicit environment approval, and no claim that dispatch acceptance means success.",
       "acceptance_criteria": "Dispatch an allowed workflow at a known SHA; reject unknown workflow/ref/input; correlate the exact run and terminal result.",
-      "implementation_notes": "Requires target workflow to expose gateway_request_id in run-name for exact run correlation."
+      "implementation_notes": "Requires target workflow to expose gateway_request_id in run-name for exact run correlation.",
+      "live_e2e_evidence": {
+        "verified_operations": [
+          "workflow.dispatch"
+        ],
+        "pending_acceptance": [
+          "reject_unknown_workflow",
+          "reject_invalid_ref",
+          "reject_invalid_inputs"
+        ],
+        "evidence": [
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 222,
+            "apply_workflow_run": 47975583820,
+            "target_workflow_run": 47975630876,
+            "request_id": "gateway-20261208-workflow-dispatch-complete-02",
+            "result": "dispatched_and_correlated",
+            "target_conclusion": "success"
+          }
+        ]
+      }
     },
     {
       "id": "GH-002",
@@ -131,7 +152,37 @@
       "required_behavior": "Expose durable operation status and correlate Gateway request IDs with GitHub run IDs; inspect jobs and terminal conclusions; cancel only authorized runs.",
       "safety_constraints": "Distinguish accepted, queued, in_progress, completed, cancelled, timed_out, and unknown; authorize every lookup and cancellation.",
       "acceptance_criteria": "Observe queued/running/terminal states; cancel a test run; reject cross-repository or unauthorized run access.",
-      "implementation_notes": "Run lookup and cancellation are registered; terminal conclusion must be read from the exact run."
+      "implementation_notes": "Run lookup and cancellation are registered; terminal conclusion must be read from the exact run.",
+      "live_e2e_evidence": {
+        "verified_operations": [
+          "workflow.run.cancel",
+          "workflow.run.get"
+        ],
+        "pending_acceptance": [
+          "queued_state_observation",
+          "cross_repository_run_access_denial",
+          "unauthorized_run_access"
+        ],
+        "evidence": [
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 219,
+            "apply_workflow_run": 47975109734,
+            "target_run_id": 47975026454,
+            "operation": "workflow.run.cancel",
+            "result": "cancelled",
+            "target_conclusion": "cancelled"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 220,
+            "apply_workflow_run": 47975239268,
+            "target_run_id": 47975026454,
+            "operation": "workflow.run.get",
+            "result": "completed_cancelled"
+          }
+        ]
+      }
     },
     {
       "id": "GH-003",
@@ -147,7 +198,26 @@
       "required_behavior": "Execute explicitly registered GitHub REST operations with typed schemas, repository scope, method allowlists, API-version control, bounded response size, timeout, and read-after-write verification.",
       "safety_constraints": "Not a generic HTTP proxy. Reject unknown methods/endpoints, alternate hosts, caller-supplied Authorization headers, and operations outside the installation scope.",
       "acceptance_criteria": "Valid registered operation succeeds; unknown endpoint, host, method, oversized response, and missing permission fail closed.",
-      "implementation_notes": "Fixed REST operation registry only; caller cannot choose host, URL, method, or headers."
+      "implementation_notes": "Fixed REST operation registry only; caller cannot choose host, URL, method, or headers.",
+      "live_e2e_evidence": {
+        "verified_operations": [
+          "rest.labels.list"
+        ],
+        "pending_acceptance": [
+          "unknown_endpoint_rejection",
+          "cross_repository_path_confusion",
+          "other_registered_rest_operation_families"
+        ],
+        "evidence": [
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 213,
+            "workflow_run": 47974867528,
+            "operation": "rest.labels.list",
+            "result": "success"
+          }
+        ]
+      }
     },
     {
       "id": "GH-004",
@@ -180,7 +250,20 @@
       "required_behavior": "Delete a named branch ref only after checking default-branch status, branch protection, active rulesets, and open pull-request references; report the observed SHA for audit without claiming an atomic SHA precondition.",
       "safety_constraints": "Never delete the default branch, protected refs, or refs referenced by open PRs. GitHub's delete-ref endpoint does not accept an expected-SHA condition; preflight/read-back reduce risk but cannot eliminate a race with concurrent pushes.",
       "acceptance_criteria": "Delete a disposable branch without supplying an expected SHA; reject protected/default branches and branches referenced by open PRs; verify ref absence and report the observed prior SHA.",
-      "implementation_notes": "The API has no atomic expected-SHA delete condition. Preflight checks and post-delete verification are implemented; concurrent push race remains documented."
+      "implementation_notes": "The API has no atomic expected-SHA delete condition. Preflight checks and post-delete verification are implemented; concurrent push race remains documented.",
+      "live_e2e_evidence": {
+        "verified_operations": [],
+        "blocked_operations": [
+          "rest.refs.delete"
+        ],
+        "permission_blocker": {
+          "required_permission": "administration:read",
+          "observed": "branch-protection lookup returned HTTP 403 Resource not accessible by integration; Gateway correctly refused to delete when protection state was inaccessible",
+          "source_issue": 223,
+          "workflow_run": 47975718305
+        },
+        "safety_note": "A disposable acceptance branch remains present because the Gateway fail-closed preflight could not read its protection state. Do not retry deletion until the App grant or the protected-state read path is corrected."
+      }
     },
     {
       "id": "GH-006",
@@ -265,7 +348,34 @@
       "required_behavior": "Resolve, create, and inspect annotated/lightweight tags at an immutable commit SHA; support safe tag verification.",
       "safety_constraints": "Do not overwrite or move existing release tags by default; no force update; require explicit approval for tag deletion or replacement.",
       "acceptance_criteria": "Create tag at exact commit; verify peeled target; reject existing tag mutation and invalid target SHA.",
-      "implementation_notes": "Tags are never overwritten; deletion is rejected when a GitHub Release references the tag."
+      "implementation_notes": "Tags are never overwritten; deletion is rejected when a GitHub Release references the tag.",
+      "live_e2e_evidence": {
+        "verified_operations": [
+          "rest.tags.list"
+        ],
+        "pending_acceptance": [
+          "rest.tags.create",
+          "rest.tags.delete"
+        ],
+        "evidence": [
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 214,
+            "workflow_run": 47974849570,
+            "operation": "rest.tags.list",
+            "result": "success"
+          }
+        ],
+        "attempts": [
+          {
+            "source_issue": 224,
+            "workflow_run": 47976094781,
+            "operation": "rest.tags.create",
+            "result": "failed_http_422",
+            "note": "No successful tag lifecycle acceptance recorded."
+          }
+        ]
+      }
     },
     {
       "id": "GH-008",
@@ -282,7 +392,29 @@
       "required_behavior": "Create, edit, publish, and delete release records; upload small release assets within the Issue Inbox transport limit. Larger binaries must be produced as workflow artifacts and attached by a dedicated bounded workflow path, not pasted into Issue bodies.",
       "safety_constraints": "Publishing is consequential and requires approval policy; do not claim artifact provenance unless verified; never silently replace published release assets.",
       "acceptance_criteria": "Create draft, upload approved asset, verify checksum/source, publish only after approval, and read back release state.",
-      "implementation_notes": "Release assets can be uploaded from a successful same-repository Actions artifact (Actions: read + Contents: write); inline Issue transport remains capped at 24 KB."
+      "implementation_notes": "Release assets can be uploaded from a successful same-repository Actions artifact (Actions: read + Contents: write); inline Issue transport remains capped at 24 KB.",
+      "live_e2e_evidence": {
+        "verified_operations": [
+          "rest.releases.list"
+        ],
+        "pending_acceptance": [
+          "rest.releases.create",
+          "rest.releases.update",
+          "rest.releases.publish",
+          "rest.releases.delete",
+          "rest.releases.asset_upload"
+        ],
+        "evidence": [
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 215,
+            "workflow_run": 47974855767,
+            "operation": "rest.releases.list",
+            "result": "success"
+          }
+        ],
+        "note": "Artifact-backed asset upload has deterministic CI coverage in PR #171; this is not live App E2E evidence."
+      }
     },
     {
       "id": "GH-009",
@@ -299,7 +431,25 @@
       "required_behavior": "Normalize check runs, conclusions, timestamps, app identity, annotations, and links; correlate checks to exact commit and PR head.",
       "safety_constraints": "Do not treat skipped/neutral/queued as passed; reject stale-head evidence; distinguish unavailable data from no failures.",
       "acceptance_criteria": "Return all checks for exact SHA; demonstrate stale SHA is flagged; preserve failed, skipped, neutral, and missing states.",
-      "implementation_notes": "Check runs and bounded annotation collections are normalized for a supplied full commit SHA."
+      "implementation_notes": "Check runs and bounded annotation collections are normalized for a supplied full commit SHA.",
+      "live_e2e_evidence": {
+        "verified_operations": [
+          "rest.check_runs.list"
+        ],
+        "pending_acceptance": [
+          "annotation_readback",
+          "permission_denied"
+        ],
+        "evidence": [
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 216,
+            "workflow_run": 47974859306,
+            "operation": "rest.check_runs.list",
+            "result": "success"
+          }
+        ]
+      }
     },
     {
       "id": "GH-010",
@@ -315,7 +465,23 @@
       "required_behavior": "List deployments, environments, statuses, URLs, and source SHAs; correlate deployment outcome to the intended commit.",
       "safety_constraints": "Read-only in this capability; never infer production health from a deployment status alone; respect repository visibility and access.",
       "acceptance_criteria": "Read deployment history and statuses; correlate to exact source SHA; represent pending, inactive, failure, and success distinctly.",
-      "implementation_notes": "Deployment records and statuses are read-only."
+      "implementation_notes": "Deployment records and statuses are read-only.",
+      "live_e2e_evidence": {
+        "verified_operations": [],
+        "blocked_operations": [
+          "rest.deployments.list",
+          "rest.deployment_statuses.list"
+        ],
+        "permission_blocker": {
+          "required_permission": "deployments:read",
+          "observed": "App installation rejected token mint because requested permissions were not granted to this installation",
+          "source_issue": 217,
+          "workflow_run": 47974860142
+        },
+        "pending_acceptance": [
+          "grant_deployments_read_and_repeat_live_test"
+        ]
+      }
     },
     {
       "id": "GH-012",
