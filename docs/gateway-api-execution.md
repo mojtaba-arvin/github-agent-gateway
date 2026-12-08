@@ -50,7 +50,7 @@ Every operation has a strict required/optional parameter set in `gateway/api_con
 | GH-001 | `workflow.dispatch` |
 | GH-002 | `workflow.run.get`, `workflow.run.cancel` |
 | GH-003 | Permission-resolved REST transport over the reviewed endpoint catalog (`rest.request` plus typed compatibility operations) |
-| GH-004 | Fixed GraphQL document registry; no caller-authored document |
+| GH-004 | Repository-bound generic GraphQL read queries (`graphql.request`); mutations remain disabled pending consumer policy authorization |
 | GH-005 | `rest.refs.delete` |
 | GH-006 | `rest.labels.*` |
 | GH-007 | `rest.tags.*` |
@@ -65,6 +65,10 @@ Every operation has a strict required/optional parameter set in `gateway/api_con
 | GH-018 | `graphql.projects.*` for organization-owned Projects v2 |
 
 The REST transport is not an arbitrary HTTP proxy. The caller may select a method and repository-relative path only when the exact method/path pair exists in the endpoint permission catalog. The current first slice covers Labels, Issues, Releases, Deployments/statuses, and Contents read/write routes. The Gateway derives token permissions from that catalog, validates endpoint-specific body fields, fixes the API host/version and headers, bounds query/body sizes, rejects traversal and credential-like parameters, and reads back writes where the endpoint exposes a safe resource identity. New route support requires a reviewed permission descriptor and tests, but does not require a bespoke executor branch. GraphQL remains on its registered-document surface until its generic document validator, permission declaration contract, and rate-limit handling are accepted.
+
+## Generic GraphQL read queries
+
+`graphql.request` accepts one bounded, named, read-only GraphQL query. The document must select the exact target repository through `repository(owner: $owner, name: $name)`, and the corresponding variables must match `target.repository`. Root fields are limited to that repository and optional `rateLimit`; organization/user roots, node lookups, mutations, subscriptions, fragments, introspection, excessive selection depth, and unpaginated `nodes`/`edges` connections are rejected. Callers must declare only repository-scoped read permissions; the Gateway never retries GraphQL POSTs or broadens permissions. Partial data and sanitized GraphQL errors are returned with a distinct `partial` status. Generic GraphQL mutations remain disabled until a consumer-owned operation policy can bind mutation documents, target resource IDs, and required permissions.
 
 ## Large Release Asset uploads
 
