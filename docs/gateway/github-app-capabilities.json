@@ -333,10 +333,10 @@
         "verified_operations": [
           "graphql.request repository read",
           "graphql.request createIssue mutation on independent Consumer",
-          "graphql.request under-declared permission rejected before apply"
+          "graphql.request under-declared permission rejected before apply",
+          "graphql.request bounded cursor pagination on independent Consumer"
         ],
         "pending_acceptance": [
-          "live_multi_page_cursor_pagination",
           "live_secondary_rate_limit_response"
         ],
         "evidence": [
@@ -379,6 +379,24 @@
             "result": "rejected_before_apply",
             "apply_dispatched": false,
             "target_issue_created": false
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 323,
+            "preview_workflow_run": 47985975171,
+            "apply_workflow_run": 47985992355,
+            "operation": "graphql.request",
+            "result": "cursor_pagination_complete",
+            "connection_path": [
+              "repository",
+              "labels"
+            ],
+            "page_size": 2,
+            "page_count": 9,
+            "total_items": 18,
+            "complete": true,
+            "next_cursor": null,
+            "rate_limit_headers_captured": true
           }
         ]
       }
