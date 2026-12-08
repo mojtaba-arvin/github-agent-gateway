@@ -107,9 +107,14 @@
       "path": "/repos/{owner}/{repo}/issues",
       "permission": "issues:read",
       "scope": "repository",
-      "status": "registered_not_live_verified",
+      "status": "live_verified",
       "official_docs": "https://docs.github.com/en/rest/issues/issues#list-repository-issues",
-      "notes": ""
+      "notes": "",
+      "live_evidence": {
+        "source_issue": 325,
+        "apply_workflow_run": 47986170172,
+        "result": "success_on_independent_consumer"
+      }
     },
     {
       "capability_id": "GH-003",
@@ -118,9 +123,15 @@
       "path": "/repos/{owner}/{repo}/issues",
       "permission": "issues:write",
       "scope": "repository",
-      "status": "registered_not_live_verified",
+      "status": "live_verified",
       "official_docs": "https://docs.github.com/en/rest/issues/issues#create-an-issue",
-      "notes": "Read-after-write by returned issue number."
+      "notes": "Read-after-write by returned issue number.",
+      "live_evidence": {
+        "source_issue": 327,
+        "apply_workflow_run": 47986272906,
+        "resource_issue": 350,
+        "result": "success_readback_verified"
+      }
     },
     {
       "capability_id": "GH-003",
@@ -140,9 +151,15 @@
       "path": "/repos/{owner}/{repo}/issues/{issue_number}",
       "permission": "issues:write",
       "scope": "repository",
-      "status": "registered_not_live_verified",
+      "status": "live_verified",
       "official_docs": "https://docs.github.com/en/rest/issues/issues#update-an-issue",
-      "notes": "Read-after-write."
+      "notes": "Read-after-write.",
+      "live_evidence": {
+        "source_issue": 328,
+        "apply_workflow_run": 47986345887,
+        "resource_issue": 350,
+        "result": "success_readback_verified_closed"
+      }
     },
     {
       "capability_id": "GH-003",
@@ -153,7 +170,12 @@
       "scope": "repository",
       "status": "live_verified",
       "official_docs": "https://docs.github.com/en/rest/releases#list-releases",
-      "notes": ""
+      "notes": "",
+      "live_evidence": {
+        "source_issue": 329,
+        "apply_workflow_run": 47986433386,
+        "result": "success_on_independent_consumer"
+      }
     },
     {
       "capability_id": "GH-003",
@@ -228,9 +250,15 @@
       "path": "/repos/{owner}/{repo}/contents/{path}",
       "permission": "contents:read",
       "scope": "repository",
-      "status": "registered_not_live_verified",
+      "status": "live_verified",
       "official_docs": "https://docs.github.com/en/rest/repos/contents#get-repository-content",
-      "notes": ""
+      "notes": "",
+      "live_evidence": {
+        "source_issue": 326,
+        "apply_workflow_run": 47986201321,
+        "resource_path": "README.md",
+        "result": "success"
+      }
     },
     {
       "capability_id": "GH-003",
@@ -462,17 +490,6 @@
       "status": "registered_not_live_verified",
       "official_docs": "https://docs.github.com/en/rest/issues/milestones#delete-a-milestone",
       "notes": ""
-    },
-    {
-      "capability_id": "GH-003",
-      "api_kind": "rest",
-      "method": "POST",
-      "path": "/repos/{owner}/{repo}/git/refs",
-      "permission": "contents:write",
-      "scope": "repository",
-      "status": "registered_not_live_verified",
-      "official_docs": "https://docs.github.com/en/rest/git/refs#create-a-reference",
-      "notes": "Generic REST ref creation is restricted to refs/heads/* and requires a full 40-character commit SHA; response is read back before success."
     }
   ],
   "non_exposed_families": [
@@ -528,5 +545,14 @@
     "projects_v2_status": "registered_adapter",
     "permission_rule_projects_v2": "organization_projects read/write; organization scope only.",
     "pagination": "Optional cursor helper fetches at most 10 pages, retains every page, exposes complete/page_count/next_cursor, and returns partial when a cap is reached. Per-page X-RateLimit-* and Retry-After headers are surfaced; GraphQL POSTs are never retried."
-  }
+  },
+  "negative_acceptance": [
+    {
+      "source_issue": 330,
+      "preview_workflow_run": 47986407787,
+      "operation": "rest.request GET /admin/permissions",
+      "result": "rejected_before_apply",
+      "reason": "endpoint and method absent from reviewed permission catalog"
+    }
+  ]
 }
