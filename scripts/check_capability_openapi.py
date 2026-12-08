@@ -96,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Catalog drift check could not complete: {exc}", file=sys.stderr)
         return 2
     if errors:
-        print("\\n".join(errors), file=sys.stderr)
+        print("\n".join(errors), file=sys.stderr)
         return 1
     print(f"Validated {len(catalog['endpoints'])} REST endpoint records against GitHub's OpenAPI paths.")
     return 0
