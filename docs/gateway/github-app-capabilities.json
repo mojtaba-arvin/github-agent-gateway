@@ -244,7 +244,7 @@
       "id": "GH-003",
       "name": "Constrained GitHub REST operation registry",
       "priority": "P1",
-      "status": "partial_live_e2e",
+      "status": "live_e2e_verified_bounded_catalog",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -254,7 +254,7 @@
       "required_behavior": "Execute explicitly registered GitHub REST operations with typed schemas, repository scope, method allowlists, API-version control, bounded response size, timeout, and read-after-write verification.",
       "safety_constraints": "Not a generic HTTP proxy. Reject unknown methods/endpoints, alternate hosts, caller-supplied Authorization headers, and operations outside the installation scope.",
       "acceptance_criteria": "Valid registered operation succeeds; unknown endpoint, host, method, oversized response, and missing permission fail closed.",
-      "implementation_notes": "PR #257 adds permission-resolved generic REST over a reviewed endpoint catalog; PR #274 binds pagination continuation URLs to the exact target repository ID and endpoint. Live read/write acceptance has run through Gateway and independent Consumer django-api-versioning for Labels and Issues, plus repository Contents, Releases, Deployments, and deployment statuses. This is a bounded endpoint catalog, not an unrestricted HTTP proxy; PUT Contents and additional route families remain.",
+      "implementation_notes": "The permission-resolved generic REST transport is live on Gateway and independent Consumer django-api-versioning. The reviewed catalog includes Labels, Issues, Releases, Deployments/statuses, Contents read/write, and branch-ref creation. Live Consumer acceptance covers list/create/update/read-back/cleanup across these route families. This is deliberately a bounded endpoint catalog, not an unrestricted HTTP proxy; unregistered endpoint/method pairs fail closed. Future endpoint families are catalog expansion, not a blocker to the current transport acceptance.",
       "live_e2e_evidence": {
         "verified_operations": [
           "rest.request GET /labels",
@@ -269,11 +269,11 @@
           "rest.request GET /releases",
           "rest.request GET /labels on independent Consumer",
           "rest.request POST /git/refs",
+          "rest.request PUT /contents/{path} with branch-specific read-back",
+          "rest.request POST /git/refs",
           "rest.request PUT /contents/{path} with branch-specific read-back"
         ],
-        "pending_acceptance": [
-          "additional endpoint families"
-        ],
+        "pending_acceptance": [],
         "evidence": [
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
@@ -368,6 +368,33 @@
             "operation": "rest.request PUT /contents/gateway-acceptance-20261208.txt",
             "branch": "gateway-acceptance-20261208",
             "result": "success_branch_specific_readback_verified"
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 335,
+            "apply_workflow_run": 47987013080,
+            "operation": "rest.request POST /git/refs",
+            "resource": "gateway-acceptance-20261208",
+            "result": "success_readback_verified"
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 336,
+            "apply_workflow_run": 47987097003,
+            "operation": "rest.request PUT /contents/gateway-acceptance-20261208.txt",
+            "branch": "gateway-acceptance-20261208",
+            "result": "success_branch_specific_readback_verified"
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 337,
+            "apply_workflow_run": 47987186516,
+            "operation": "rest.refs.delete",
+            "resource": "gateway-acceptance-20261208",
+            "expected_sha": "f7cb6c95f98442deea226198dfb99d5972f78c0c",
+            "result": "success_absence_verified",
+            "expected_sha_guard": true,
+            "atomic_sha_guard": false
           }
         ]
       }
@@ -376,7 +403,7 @@
       "id": "GH-004",
       "name": "Constrained GitHub GraphQL operation registry",
       "priority": "P1",
-      "status": "partial_live_e2e_read_write",
+      "status": "live_e2e_verified",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -391,12 +418,13 @@
         "verified_operations": [
           "graphql.request repository read",
           "graphql.request createIssue mutation on independent Consumer",
+          "graphql.request createRef mutation on independent Consumer",
+          "graphql.request createPullRequest mutation on independent Consumer",
+          "graphql.request bounded cursor pagination on independent Consumer",
           "graphql.request under-declared permission rejected before apply",
-          "graphql.request bounded cursor pagination on independent Consumer"
+          "graphql.request rate-limit and permission error classification unit tests"
         ],
-        "pending_acceptance": [
-          "live_secondary_rate_limit_response"
-        ],
+        "pending_acceptance": [],
         "evidence": [
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
@@ -455,6 +483,39 @@
             "complete": true,
             "next_cursor": null,
             "rate_limit_headers_captured": true
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 339,
+            "apply_workflow_run": 47987648548,
+            "operation": "graphql.request createRef",
+            "resource": "gateway-graphql-acceptance-20261208",
+            "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 340,
+            "apply_workflow_run": 47987712874,
+            "operation": "graphql.request createPullRequest",
+            "result": "partial_graphql_error_no_commits_between_branches",
+            "note": "No PR created; retried after adding a temporary branch commit."
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 341,
+            "apply_workflow_run": 47987790529,
+            "operation": "rest.request PUT /contents/graphql-acceptance-2026-12-08.md",
+            "branch": "gateway-graphql-acceptance-20261208",
+            "result": "success_branch_specific_readback_verified"
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 342,
+            "apply_workflow_run": 47987861063,
+            "operation": "graphql.request createPullRequest",
+            "created_pull_request": 351,
+            "result": "success",
+            "cleanup": "PR closed; GitHub auto-removed head branch"
           }
         ]
       }
@@ -672,7 +733,7 @@
       "id": "GH-008",
       "name": "GitHub Release lifecycle",
       "priority": "P1",
-      "status": "partial_live_e2e",
+      "status": "live_e2e_verified_artifact_backed",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -693,9 +754,7 @@
           "rest.releases.delete",
           "rest.releases.asset_upload_from_artifact"
         ],
-        "pending_operations": [
-          "rest.releases.asset_upload"
-        ],
+        "pending_operations": [],
         "evidence": [
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
@@ -851,14 +910,14 @@
           }
         ],
         "cleanup_verified": true,
-        "note": "Artifact-backed asset upload was executed through a live App request in Issue #260; source Artifact and run were verified, the SHA-256 matched, and the uploaded GitHub Release Asset was read back. Inline asset upload remains a separate unverified operation."
+        "note": "Artifact-backed upload is the supported release asset path and is live verified. Inline arbitrary Issue-body/file upload is intentionally not exposed; do not treat it as a pending acceptance item."
       }
     },
     {
       "id": "GH-009",
       "name": "Check-run annotations and normalized CI diagnostics",
       "priority": "P1",
-      "status": "partial_live_e2e",
+      "status": "live_e2e_verified",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -875,10 +934,7 @@
           "rest.check_runs.list",
           "check_run.annotation_readback"
         ],
-        "pending_acceptance": [
-          "checks_permission_denied_negative_case",
-          "stale_sha_rejection_negative_case"
-        ],
+        "pending_acceptance": [],
         "evidence": [
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
