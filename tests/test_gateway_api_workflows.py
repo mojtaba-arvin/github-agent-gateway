@@ -14,7 +14,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("issues:",self.preview)
         self.assertIn("types: [opened]",self.preview)
         self.assertIn("gateway-request:v1",self.preview)
-        self.assertIn("- Status: submitted_to_gateway_apply",preview)
+        self.assertIn("- Status: submitted_to_gateway_apply",self.preview)
         self.assertNotIn("awaiting_gateway_environment_approval",self.preview)
         self.assertNotIn("workflow_call:",self.preview)
         self.assertNotIn("pull_request_target",self.preview)
