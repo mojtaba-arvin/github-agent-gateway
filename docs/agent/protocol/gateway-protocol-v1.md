@@ -2,7 +2,7 @@
 
 ## Purpose
 
-For end-user request routing, use the [User guide](../user-guide.md) and [Agent guide](../agent-guide.md). Operators configuring an independent fork should follow the [Fork setup](../fork-setup.md).
+For end-user request routing, use the [User guide](../../operator/user-guide.md) and [Agent guide](../agent-guide.md). Operators configuring an independent fork should follow the [Fork setup](../../operator/fork-setup.md).
 
 Gateway Protocol v1 is the client-neutral JSON contract between an agent/client and the GitHub Agent Gateway. It is not tied to ChatGPT, a particular model, or a particular authoring interface. The GitHub Issue Inbox is the first deployed transport adapter; the protocol payload itself is plain JSON and can be produced and validated by any client.
 
