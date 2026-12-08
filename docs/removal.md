@@ -1,5 +1,7 @@
 # Remove the gateway from a target repository
 
+> **Audience:** Repository owner removing the separate repository-local task runner. **Status:** This does not remove or uninstall a central GitHub App Gateway fork. See the [documentation map](README.md) to identify the workflow being removed.
+
 Removal is a normal target-repository change. No central account, private repository, token, or external service needs cleanup.
 
 1. Open a PR in the target repository.
