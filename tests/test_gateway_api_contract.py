@@ -76,6 +76,7 @@ class GatewayRequestContractTests(unittest.TestCase):
             {"method": "GET", "path": "/issues/../secrets"},
             {"method": "GET", "path": "/issues/%2e%2e/secrets"},
             {"method": "POST", "path": "/issues", "body": {"title": "x", "token": "secret"}},
+            {"method": "GET", "path": "/issues", "query": {"access_token": "secret"}},
             {"method": "POST", "path": "/issues", "body": {"body": "missing title"}},
         ):
             with self.subTest(params=params), self.assertRaises(TaskError):
