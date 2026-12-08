@@ -22,7 +22,7 @@ The machine-readable contract at [github-app-capabilities.json](../reference/gat
 | GH-007 | Tag lifecycle | Live verified. |
 | GH-008 | Release lifecycle | Live verified for listed operations; large assets use verified workflow-artifact upload. Inline Issue transport upload remains limited to 24 KB. |
 | GH-009 | Check-run diagnostics | Live verified for listed check-run and annotation readback behavior. |
-| GH-010 | Deployment lifecycle and visibility | Read/list and status listing live verified. Create, status transition, guarded delete, and terminal-only batch cleanup are implemented; independent Consumer write acceptance pending. Create requires explicit auto_merge/required_contexts; delete requires matching environment/SHA and inactive status. |
+| GH-010 | Deployment lifecycle and visibility | Live E2E verified on Gateway and independent Consumer. Create, list, status transitions, guarded delete, and terminal-only batch cleanup passed; Gateway cleanup removed 22 historical records and Consumer smoke lifecycle was created, retired, deleted, and read-back verified. |
 | GH-012 | Repository metadata and Topics | Live verified for metadata read, description update, and Topics update with readback. Topics update replaces the full list. |
 | GH-013 | Governance inspection | Live verified for ruleset list/get. Missing or inaccessible governance data must not be interpreted as no protection. |
 | GH-014 | Governance mutation | Code implemented; treat as not production-enabled until required exact-head CI and live acceptance evidence is recorded. |
