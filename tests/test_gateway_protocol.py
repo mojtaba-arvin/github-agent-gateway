@@ -89,6 +89,7 @@ class GatewayProtocolTests(unittest.TestCase):
         request = parse_protocol_payload(json.dumps({
             **PAYLOAD,
             "operation": "workflow.dispatch",
+            "params": {"workflow": "ci.yml", "ref": "main", "inputs": {}, "request_id_input": "gateway_request_id"},
         }))
         result = build_protocol_result(request, {
             "operation": request.operation,
