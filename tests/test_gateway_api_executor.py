@@ -55,6 +55,8 @@ class FakeClient:
         self.default_branch_reads = 0
         self.environment_changed_during_preflight = False
         self.environment_reads = 0
+        self.milestone_deleted = False
+        self.milestone = {"number":3,"open_issues":0,"closed_issues":0,"title":"test","description":"","state":"open","due_on":None}
 
     def get(self, path):
         self.get_calls.append(path)
@@ -125,7 +127,9 @@ class FakeClient:
                 raise GitHubAPIError(404, "not found")
             return {"id": 7, "assets": list(self.release_assets)}
         if path.endswith("/milestones/3"):
-            return {"number": 3, "open_issues": 0, "title": "test"}
+            if self.milestone_deleted:
+                raise GitHubAPIError(404,"not found")
+            return dict(self.milestone)
         if path.endswith("/deployments/2"):
             if any(m=="DELETE" and p.endswith("/deployments/2") for m,p,_,_ in self.calls):
                 raise GitHubAPIError(404,"not found")
@@ -198,6 +202,15 @@ class FakeClient:
             return None, {}
         if path.endswith("/git/refs/heads/old-branch") and method == "DELETE":
             self.deleted_ref = True
+            return None, {}
+        if path.endswith("/milestones") and method == "POST":
+            self.milestone.update(payload or {})
+            return dict(self.milestone), {}
+        if path.endswith("/milestones/3") and method == "PATCH":
+            self.milestone.update(payload or {})
+            return dict(self.milestone), {}
+        if path.endswith("/milestones/3") and method == "DELETE":
+            self.milestone_deleted = True
             return None, {}
         if path.endswith("/labels") and method == "POST":
             return {"name": "bug", "color": "ff0000"}, {}
@@ -762,6 +775,47 @@ class P1RestCapabilityTests(unittest.TestCase):
             execute(request("rest.pull_request.review_comment.create", {
                 "pull_number": 7, "commit_id": "c" * 40, "path": "main.py", "line": 2,
                 "side": "RIGHT", "body": "stale"}), "app-token")
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_milestone_create_and_update_read_back_requested_fields(self):
+        client=FakeClient()
+        with patch("gateway.api_executor.GitHubClient",return_value=client):
+            created=execute(request("rest.milestones.create",{
+                "title":"Gateway acceptance","description":"temporary test milestone",
+                "due_on":"2027-01-15T00:00:00Z"}),"app-token")
+            updated=execute(request("rest.milestones.update",{
+                "milestone_number":3,"title":"Gateway acceptance updated",
+                "description":"updated description","due_on":"2027-02-01T00:00:00Z"}),"app-token")
+        self.assertEqual(created["data"]["number"],3)
+        self.assertEqual(updated["data"]["title"],"Gateway acceptance updated")
+        self.assertEqual(updated["data"]["description"],"updated description")
+        self.assertEqual(updated["data"]["due_on"],"2027-02-01T00:00:00Z")
+        self.assertTrue(any(m=="PATCH" and p.endswith("/milestones/3") for m,p,_,_ in client.calls))
+        self.assertGreaterEqual(sum(p.endswith("/milestones/3") for p in client.get_calls),2)
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_milestone_delete_verifies_absence_and_refuses_assigned_open_issues(self):
+        client=FakeClient()
+        with patch("gateway.api_executor.GitHubClient",return_value=client):
+            deleted=execute(request("rest.milestones.delete",{"milestone_number":3}),"app-token")
+        self.assertTrue(deleted["data"]["deleted"])
+        self.assertTrue(deleted["data"]["verified"])
+        self.assertTrue(client.milestone_deleted)
+        delete_index=next(i for i,(m,p,_,_) in enumerate(client.calls) if m=="DELETE" and p.endswith("/milestones/3"))
+        self.assertTrue(any(p.endswith("/milestones/3") for p in client.get_calls))
+        blocked=FakeClient()
+        blocked.milestone["open_issues"]=1
+        with patch("gateway.api_executor.GitHubClient",return_value=blocked):
+            with self.assertRaisesRegex(TaskError,"open issues remain assigned"):
+                execute(request("rest.milestones.delete",{"milestone_number":3}),"app-token")
+        self.assertFalse(blocked.milestone_deleted)
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_milestone_update_rejects_empty_or_invalid_changes(self):
+        with self.assertRaisesRegex(TaskError,"at least one field"):
+            execute(request("rest.milestones.update",{"milestone_number":3}),"app-token")
+        with self.assertRaisesRegex(TaskError,"state must be open or closed"):
+            execute(request("rest.milestones.update",{"milestone_number":3,"state":"pending"}),"app-token")
 
     @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_generic_graphql_query_returns_data_and_sanitized_partial_errors(self):
