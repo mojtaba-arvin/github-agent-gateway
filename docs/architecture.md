@@ -31,9 +31,7 @@ Preview dispatch is not operation success. For asynchronous workflow dispatch, t
 
 ## Credential custody
 
-The Gateway fork stores:
-- `GATEWAY_APP_ID`: repository Actions variable.
-- `GATEWAY_APP_PRIVATE_KEY`: repository Actions secret.
+The Gateway fork stores `GATEWAY_APP_ID` as a repository Actions variable and `GATEWAY_APP_PRIVATE_KEY` as a repository Actions secret. The private key exists only in the Gateway fork's repository Actions secret and must never be copied into any target repository.
 
 The App private key is used only by Gateway-owned workflows. Short-lived installation tokens are minted for one target repository and used only inside the Apply job. They are not passed to target workflows, agents, artifacts, Issues, or logs.
 
