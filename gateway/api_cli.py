@@ -11,6 +11,13 @@ from .api_contract import MARKER, PERMISSION_INPUTS, parse_request, permission_o
 from .api_executor import execute
 from .task import TaskError
 
+def _safe_task_error(exc: TaskError) -> str:
+    # TaskError messages are curated validation/guardrail reasons, not raw API
+    # responses. Normalize control characters and cap output to avoid log injection.
+    message = " ".join(str(exc).split())
+    return message[:240]
+
+
 def _write_outputs(values: dict[str, object]) -> None:
     target=os.environ.get("GITHUB_OUTPUT")
     if not target:
@@ -87,6 +94,9 @@ def main() -> int:
     args=parser.parse_args()
     try:
         return args.func(args)
+    except TaskError as exc:
+        print(f"GATEWAY_REQUEST_REJECTED: TaskError: {_safe_task_error(exc)}",file=sys.stderr)
+        return 2
     except (OSError,ValueError,KeyError,TypeError) as exc:
         # Never echo request payloads or API response bodies to Actions logs.
         print(f"GATEWAY_REQUEST_REJECTED: {type(exc).__name__}",file=sys.stderr)
