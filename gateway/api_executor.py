@@ -99,7 +99,7 @@ class GitHubClient:
     def paginate(self, path: str) -> list[dict[str, Any]]:
         results: list[dict[str, Any]] = []
         separator = "&" if "?" in path else "?"
-        next_path = path + separator + "per_page=100"
+        next_path = path if re.search(r"(?:[?&])per_page=", path) else path + separator + "per_page=100"
         for _ in range(MAX_PAGES):
             page, headers = self.request("GET", next_path)
             if isinstance(page, dict):
