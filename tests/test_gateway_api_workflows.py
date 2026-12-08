@@ -77,5 +77,16 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("Sensitive request data",self.apply)
         self.assertNotIn("GATEWAY_APP_PRIVATE_KEY",self.apply.split("Publish the sanitized result",1)[-1])
 
+
+    def test_preview_links_the_exact_apply_run_not_its_own_run(self):
+        preview=(ROOT/".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
+        apply=(ROOT/".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
+        self.assertIn("run-name: Gateway Issue Inbox / ${{ inputs.request_id }}",apply)
+        self.assertIn("Resolve exact Apply workflow run",preview)
+        self.assertIn('run.get("display_title")==expected',preview)
+        self.assertIn("APPLY_RUN_URL: ${{ steps.apply-run.outputs.url }}",preview)
+        self.assertIn("Preview workflow run: $PREVIEW_RUN_URL",preview)
+        self.assertIn("not yet correlated (request ID:",preview)
+
 if __name__ == "__main__":
     unittest.main()

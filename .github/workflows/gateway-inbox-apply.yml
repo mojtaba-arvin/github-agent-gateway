@@ -1,5 +1,7 @@
 name: Gateway Issue Inbox App execution
 
+run-name: Gateway Issue Inbox / ${{ inputs.request_id }}
+
 on:
   workflow_dispatch:
     inputs:
