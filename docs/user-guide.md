@@ -1,0 +1,108 @@
+# User guide
+
+This guide explains how to use a running Gateway instance. Replace `YOUR_OWNER/github-agent-gateway` with the full name of the Gateway fork operated by your team.
+
+## When to use Gateway
+
+Prefer the connected GitHub integration directly when it supports the requested action and its identity has sufficient access. Use Gateway when the direct integration does not expose the operation or when the Gateway App identity and audit boundary are required.
+
+Gateway is not a general HTTP proxy. It accepts only operations registered in `gateway/api_contract.py`, with strict operation-specific parameters.
+
+## Request lifecycle
+
+1. Confirm the target repository is included in your Gateway App installation.
+2. Confirm your GitHub account is in the Gateway fork's `.github/control-plane-policy.json` `trusted_actor_ids` list.
+3. Choose an operation from the [capability catalog](capabilities.md).
+4. Create exactly one Issue in the Gateway fork.
+5. Set the title to `[Gateway Request] <operation> — <owner/repository>`.
+6. Start the Issue body with the literal marker `gateway-request:v1` on its own line. Put the JSON object immediately after it; do not wrap the JSON in Markdown fences.
+7. Read the preview and final result comments. Verify the target state or target workflow run before reporting success.
+
+The Issue body is persistent GitHub content. Never include secrets, tokens, passwords, private keys, authorization headers, secret workflow inputs, or other credentials.
+
+## Request envelope
+
+The Issue Inbox envelope has exactly these top-level fields:
+
+- `schema_version`: integer `1`.
+- `request_id`: unique 8–128 character identifier. Use a new value for every distinct request.
+- `operation`: exact registered operation name.
+- `target.repository`: exact `owner/repository` of the target.
+- `params`: operation-specific object.
+
+There is no `requested_by`, actor, token, App ID, URL, host, or Authorization field. The Gateway derives the actor from the authenticated GitHub Issue event and checks its own allowlist.
+
+The Issue Inbox schema is [gateway-request-v1.schema.json](../schemas/gateway-request-v1.schema.json). The protocol adapter uses the equivalent [Gateway Protocol v1 schema](../schemas/gateway-protocol-v1.schema.json). The Python operation registry is authoritative for allowed parameter keys and values.
+
+## Example: read repository metadata
+
+Create an Issue in your Gateway fork with this body (replace the target repository and request ID):
+
+```text
+gateway-request:v1
+{
+  "schema_version": 1,
+  "request_id": "gateway-20261208-metadata-0001",
+  "operation": "rest.repository.metadata.get",
+  "target": {
+    "repository": "YOUR_OWNER/YOUR_TARGET_REPOSITORY"
+  },
+  "params": {}
+}
+```
+
+The App installation must include the target repository and have Metadata: read. Check that the returned repository is exactly the one requested.
+
+## Example: create a repository label
+
+This is a write operation. First confirm that the target repository's own policy permits the change and that the Gateway App installation has Issues: write.
+
+```text
+gateway-request:v1
+{
+  "schema_version": 1,
+  "request_id": "gateway-20261208-label-0001",
+  "operation": "rest.labels.create",
+  "target": {
+    "repository": "YOUR_OWNER/YOUR_TARGET_REPOSITORY"
+  },
+  "params": {
+    "name": "agent-triage",
+    "color": "1d76db",
+    "description": "Issues triaged by an authorized agent"
+  }
+}
+```
+
+Do not reuse a request ID. If execution becomes ambiguous after a remote write, inspect the target repository before submitting a new request.
+
+## Dispatch a target workflow
+
+The `workflow.dispatch` operation requires `workflow`, `ref`, `inputs`, and `request_id_input`. The target workflow must declare the matching `workflow_dispatch` input and include it in its `run-name`, so Gateway can correlate the exact run. A dispatch accepted by GitHub is not a successful run. Read the correlated target run and verify its terminal conclusion.
+
+## Preview and result comments
+
+- `gateway-preview:v1` with `submitted_to_gateway_apply`: validation passed and the Apply workflow was dispatched. No target operation success is implied.
+- `gateway-result:v1`: terminal Gateway result for the request. Read its request ID, operation, repository, capability ID, status, data, and workflow run URL.
+- `ok`: operation completed and required verification passed.
+- `dispatched`: workflow dispatch accepted and correlated to a target run; inspect the run's conclusion.
+- `already_dispatched`: an existing dispatch is associated with the request ID; inspect that run rather than submitting again.
+- `partial`: a bounded GraphQL response is incomplete or contains partial data; use continuation metadata and do not treat it as complete.
+- `error`: execution failed or was denied; inspect the sanitized failure category and workflow run.
+
+A failed Apply workflow is not proof that no remote mutation happened. For ambiguous failures, inspect the target resource before retrying.
+
+## Optional CLI adapter
+
+The repository includes a protocol CLI adapter. It requires Python 3.12+ and an already-installed, authenticated GitHub CLI; it does not install packages or require a local clone. See [Gateway Protocol v1](protocol/gateway-protocol-v1.md) for the exact command and adapter contract.
+
+## Safety rules
+
+- Never submit credentials or secrets through an Issue.
+- Never ask a target repository to store the Gateway App key, JWT, installation token, or PAT.
+- Do not use arbitrary URLs, hosts, shell commands, or unregistered REST routes.
+- Generic REST requires a catalogued repository-relative method/path pair; `/repos/...`, absolute URLs, traversal, and unsupported methods are rejected.
+- Generic GraphQL is constrained to the target repository and reviewed operations. Unknown mutation roots fail closed.
+- GH-005 ref deletion has an external race window: GitHub's delete-ref endpoint does not provide an atomic expected-SHA compare-and-delete.
+- Topics updates replace the complete Topics list. Preserve existing topics when adding or removing one.
+- Permission denial and rate limiting are different errors. Do not retry by broadening permissions.
