@@ -21,48 +21,6 @@ def request(operation: str, params: dict, request_id: str = "gateway-20261207-ac
     return parse_request(MARKER + "\n" + json.dumps(payload))
 
 
-class EnvironmentLifecycleTests(unittest.TestCase):
-    def _delete_params(self):
-        environment={"name":"old-env","protection_rules":[{"id":7,"type":"required_reviewers"}],
-            "deployment_branch_policy":{"protected_branches":False,"custom_branch_policies":True},
-            "can_admins_bypass":False}
-        digest=hashlib.sha256(json.dumps(environment,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()).hexdigest()
-        return {"environment_name":"old-env","expected_updated_at":"2026-12-08T08:00:00Z",
-            "expected_config_sha256":digest,"confirm_delete_protection_rules":True,
-            "confirm_delete_environment_secrets":True}
-
-    @patch("gateway.api_executor.GitHubClient", FakeClient)
-    def test_environment_list_and_get_expose_configuration_digest(self):
-        client=FakeClient()
-        with patch("gateway.api_executor.GitHubClient",return_value=client):
-            listed=execute(request("rest.environments.list",{}),"app-token")
-            inspected=execute(request("rest.environments.get",{"environment_name":"old-env"}),"app-token")
-        self.assertEqual(listed["data"][0]["name"],"old-env")
-        self.assertEqual(inspected["data"]["environment"]["name"],"old-env")
-        self.assertEqual(len(inspected["data"]["config_sha256"]),64)
-
-    @patch("gateway.api_executor.GitHubClient", FakeClient)
-    def test_environment_delete_requires_no_deployments_or_workflow_references(self):
-        client=FakeClient()
-        with patch("gateway.api_executor.GitHubClient",return_value=client):
-            result=execute(request("rest.environments.delete",self._delete_params()),"app-token")
-        self.assertEqual(result["status"],"ok")
-        self.assertTrue(result["data"]["deleted"])
-        self.assertTrue(result["data"]["verified"])
-        self.assertTrue(client.deleted_environment)
-
-    @patch("gateway.api_executor.GitHubClient", FakeClient)
-    def test_environment_delete_refuses_workflow_references_and_deployment_records(self):
-        for reference,deployment in ((True,False),(False,True)):
-            client=FakeClient()
-            client.environment_referenced=reference
-            client.environment_has_deployments=deployment
-            with self.subTest(reference=reference,deployment=deployment), patch("gateway.api_executor.GitHubClient",return_value=client):
-                with self.assertRaises(TaskError):
-                    execute(request("rest.environments.delete",self._delete_params()),"app-token")
-            self.assertFalse(client.deleted_environment)
-
-
 class PaginationLinkSecurityTests(unittest.TestCase):
     def test_pagination_links_are_bound_to_exact_repository_and_endpoint(self):
         original = "/repos/owner/repo/deployments?per_page=5"
@@ -262,6 +220,48 @@ class FakeClient:
             return {"data": {"organization": {"projectsV2": {
                 "nodes": [], "pageInfo": {"hasNextPage": False, "endCursor": None}}}}}, {}
         raise AssertionError("unexpected REQUEST " + method + " " + path)
+
+
+class EnvironmentLifecycleTests(unittest.TestCase):
+    def _delete_params(self):
+        environment={"name":"old-env","protection_rules":[{"id":7,"type":"required_reviewers"}],
+            "deployment_branch_policy":{"protected_branches":False,"custom_branch_policies":True},
+            "can_admins_bypass":False}
+        digest=hashlib.sha256(json.dumps(environment,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()).hexdigest()
+        return {"environment_name":"old-env","expected_updated_at":"2026-12-08T08:00:00Z",
+            "expected_config_sha256":digest,"confirm_delete_protection_rules":True,
+            "confirm_delete_environment_secrets":True}
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_environment_list_and_get_expose_configuration_digest(self):
+        client=FakeClient()
+        with patch("gateway.api_executor.GitHubClient",return_value=client):
+            listed=execute(request("rest.environments.list",{}),"app-token")
+            inspected=execute(request("rest.environments.get",{"environment_name":"old-env"}),"app-token")
+        self.assertEqual(listed["data"][0]["name"],"old-env")
+        self.assertEqual(inspected["data"]["environment"]["name"],"old-env")
+        self.assertEqual(len(inspected["data"]["config_sha256"]),64)
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_environment_delete_requires_no_deployments_or_workflow_references(self):
+        client=FakeClient()
+        with patch("gateway.api_executor.GitHubClient",return_value=client):
+            result=execute(request("rest.environments.delete",self._delete_params()),"app-token")
+        self.assertEqual(result["status"],"ok")
+        self.assertTrue(result["data"]["deleted"])
+        self.assertTrue(result["data"]["verified"])
+        self.assertTrue(client.deleted_environment)
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_environment_delete_refuses_workflow_references_and_deployment_records(self):
+        for reference,deployment in ((True,False),(False,True)):
+            client=FakeClient()
+            client.environment_referenced=reference
+            client.environment_has_deployments=deployment
+            with self.subTest(reference=reference,deployment=deployment), patch("gateway.api_executor.GitHubClient",return_value=client):
+                with self.assertRaises(TaskError):
+                    execute(request("rest.environments.delete",self._delete_params()),"app-token")
+            self.assertFalse(client.deleted_environment)
 
 
 class PaginatedGraphQLClient(FakeClient):
