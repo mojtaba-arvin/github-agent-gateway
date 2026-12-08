@@ -134,7 +134,7 @@ These operations require Issues: read/write as appropriate and the App installat
 
 ## Manage organization Projects v2 (GH-018)
 
-<badge color="warning">Live Organization acceptance pending</badge>
+> **Status: live Organization acceptance pending; this capability is not production-enabled yet.**
 
 GH-018 is limited to **Organization-owned Projects v2**. It is not a personal Projects API. The GitHub App must have Organization Projects: read/write permission approved for the Organization, and the request must target an organization where the App has the required scope. The target repository installation must also provide the repository read permission needed for Issue/PR content.
 
