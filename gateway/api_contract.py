@@ -445,6 +445,11 @@ def parse_request(body: str) -> GatewayRequest:
         missing = sorted(spec.required - keys)
         extra = sorted(keys - allowed)
         raise TaskError(f"invalid parameters; missing={missing}, unknown={extra}")
+    if operation == "rest.repository.metadata.update":
+        if not keys:
+            raise TaskError("metadata update must include description, topics, and/or is_template")
+        if "is_template" in params and type(params["is_template"]) is not bool:
+            raise TaskError("is_template must be a boolean")
     if operation in {"rest.environments.get","rest.environments.delete"}:
         name=params.get("environment_name")
         if not isinstance(name,str) or not name or name in {".",".."} or len(name)>255 or any(ord(c)<32 or ord(c)==127 for c in name):
