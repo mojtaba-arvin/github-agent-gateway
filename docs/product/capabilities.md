@@ -48,6 +48,7 @@ Common operations include:
 | `rest.deployments.list` / `rest.deployment_statuses.list` | Read deployments and statuses |
 | `rest.deployment_statuses.create` | Create a deployment status; use `inactive` before deleting a deployment |
 | `rest.deployments.delete` | Delete only an inactive deployment after environment/SHA precondition checks |
+| `rest.deployments.cleanup` | Batch-retire up to 50 explicitly identified terminal deployments; active and unknown states are skipped |
 | `rest.refs.delete` | Delete a ref after safety checks |
 | `rest.pull_request.review_comment.create` | Create an inline review comment anchored to current PR diff |
 | `workflow.dispatch` / `workflow.run.get` / `workflow.run.cancel` | Dispatch and inspect/cancel target workflows |
