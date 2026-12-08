@@ -1,0 +1,517 @@
+{
+  "schema_version": 1,
+  "source": {
+    "name": "GitHub REST API OpenAPI description",
+    "url": "https://github.com/github/rest-api-description",
+    "spec_url": "https://raw.githubusercontent.com/github/rest-api-description/main/descriptions/api.github.com/api.github.com.json",
+    "api_version": "2022-11-28",
+    "checked_at": "2026-12-08",
+    "validation": "scripts/check_capability_openapi.py compares every REST endpoint below against the official OpenAPI paths; GraphQL is documented separately."
+  },
+  "endpoints": [
+    {
+      "capability_id": "GH-001",
+      "api_kind": "rest",
+      "method": "POST",
+      "path": "/repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches",
+      "permission": "actions:write + contents:read",
+      "scope": "repository",
+      "status": "live_verified",
+      "official_docs": "https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event",
+      "notes": "Requires request ID correlation input in target workflow run-name."
+    },
+    {
+      "capability_id": "GH-002",
+      "api_kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/actions/runs/{run_id}",
+      "permission": "actions:read",
+      "scope": "repository",
+      "status": "live_verified",
+      "official_docs": "https://docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run",
+      "notes": ""
+    },
+    {
+      "capability_id": "GH-002",
+      "api_kind": "rest",
+      "method": "POST",
+      "path": "/repos/{owner}/{repo}/actions/runs/{run_id}/cancel",
+      "permission": "actions:write",
+      "scope": "repository",
+      "status": "live_verified",
+      "official_docs": "https://docs.github.com/en/rest/actions/workflow-runs#cancel-a-workflow-run",
+      "notes": "Cancellation is asynchronous; verify terminal state."
+    },
+    {
+      "capability_id": "GH-003",
+      "api_kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/labels",
+      "permission": "issues:read",
+      "scope": "repository",
+      "status": "live_verified",
+      "official_docs": "https://docs.github.com/en/rest/issues/labels#list-labels-for-a-repository",
+      "notes": ""
+    },
+    {
+      "capability_id": "GH-003",
+      "api_kind": "rest",
+      "method": "POST",
+      "path": "/repos/{owner}/{repo}/labels",
+      "permission": "issues:write",
+      "scope": "repository",
+      "status": "live_verified",
+      "official_docs": "https://docs.github.com/en/rest/issues/labels#create-a-label",
+      "notes": "Read-after-write by returned label name."
+    },
+    {
+      "capability_id": "GH-003",
+      "api_kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/labels/{name}",
+      "permission": "issues:read",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/issues/labels#get-a-label",
+      "notes": ""
+    },
+    {
+      "capability_id": "GH-003",
+      "api_kind": "rest",
+      "method": "PATCH",
+      "path": "/repos/{owner}/{repo}/labels/{name}",
+      "permission": "issues:write",
+      "scope": "repository",
+      "status": "live_verified",
+      "official_docs": "https://docs.github.com/en/rest/issues/labels#update-a-label",
+      "notes": "Read-after-write."
+    },
+    {
+      "capability_id": "GH-003",
+      "api_kind": "rest",
+      "method": "DELETE",
+      "path": "/repos/{owner}/{repo}/labels/{name}",
+      "permission": "issues:write",
+      "scope": "repository",
+      "status": "live_verified",
+      "official_docs": "https://docs.github.com/en/rest/issues/labels#delete-a-label",
+      "notes": "Read-after-delete."
+    },
+    {
+      "capability_id": "GH-003",
+      "api_kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/issues",
+      "permission": "issues:read",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/issues/issues#list-repository-issues",
+      "notes": ""
+    },
+    {
+      "capability_id": "GH-003",
+      "api_kind": "rest",
+      "method": "POST",
+      "path": "/repos/{owner}/{repo}/issues",
+      "permission": "issues:write",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/issues/issues#create-an-issue",
+      "notes": "Read-after-write by returned issue number."
+    },
+    {
+      "capability_id": "GH-003",
+      "api_kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/issues/{issue_number}",
+      "permission": "issues:read",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/issues/issues#get-an-issue",
+      "notes": ""
+    },
+    {
+      "capability_id": "GH-003",
+      "api_kind": "rest",
+      "method": "PATCH",
+      "path": "/repos/{owner}/{repo}/issues/{issue_number}",
+      "permission": "issues:write",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/issues/issues#update-an-issue",
+      "notes": "Read-after-write."
+    },
+    {
+      "capability_id": "GH-003",
+      "api_kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/releases",
+      "permission": "contents:read",
+      "scope": "repository",
+      "status": "live_verified",
+      "official_docs": "https://docs.github.com/en/rest/releases#list-releases",
+      "notes": ""
+    },
+    {
+      "capability_id": "GH-003",
+      "api_kind": "rest",
+      "method": "POST",
+      "path": "/repos/{owner}/{repo}/releases",
+      "permission": "contents:write",
+      "scope": "repository",
+      "status": "live_verified",
+      "official_docs": "https://docs.github.com/en/rest/releases#create-a-release",
+      "notes": "Read-after-write."
+    },
+    {
+      "capability_id": "GH-003",
+      "api_kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/releases/{release_id}",
+      "permission": "contents:read",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/releases#get-a-release",
+      "notes": ""
+    },
+    {
+      "capability_id": "GH-003",
+      "api_kind": "rest",
+      "method": "PATCH",
+      "path": "/repos/{owner}/{repo}/releases/{release_id}",
+      "permission": "contents:write",
+      "scope": "repository",
+      "status": "live_verified",
+      "official_docs": "https://docs.github.com/en/rest/releases#update-a-release",
+      "notes": "Read-after-write."
+    },
+    {
+      "capability_id": "GH-003",
+      "api_kind": "rest",
+      "method": "DELETE",
+      "path": "/repos/{owner}/{repo}/releases/{release_id}",
+      "permission": "contents:write",
+      "scope": "repository",
+      "status": "live_verified",
+      "official_docs": "https://docs.github.com/en/rest/releases#delete-a-release",
+      "notes": "Deletion is not replayed after ambiguous transport failures."
+    },
+    {
+      "capability_id": "GH-003",
+      "api_kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/deployments",
+      "permission": "deployments:read",
+      "scope": "repository",
+      "status": "live_verified",
+      "official_docs": "https://docs.github.com/en/rest/deployments/deployments#list-deployments",
+      "notes": ""
+    },
+    {
+      "capability_id": "GH-003",
+      "api_kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/deployments/{deployment_id}/statuses",
+      "permission": "deployments:read",
+      "scope": "repository",
+      "status": "live_verified",
+      "official_docs": "https://docs.github.com/en/rest/deployments/statuses#list-deployment-statuses",
+      "notes": ""
+    },
+    {
+      "capability_id": "GH-003",
+      "api_kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/contents/{path}",
+      "permission": "contents:read",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/repos/contents#get-repository-content",
+      "notes": ""
+    },
+    {
+      "capability_id": "GH-003",
+      "api_kind": "rest",
+      "method": "PUT",
+      "path": "/repos/{owner}/{repo}/contents/{path}",
+      "permission": "contents:write",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/repos/contents#create-or-update-file-contents",
+      "notes": "Read-after-write; caller must supply expected SHA for updates."
+    },
+    {
+      "capability_id": "GH-005",
+      "api_kind": "rest",
+      "method": "DELETE",
+      "path": "/repos/{owner}/{repo}/git/refs/{ref}",
+      "permission": "contents:write + administration:read + pull_requests:read",
+      "scope": "repository",
+      "status": "live_verified",
+      "official_docs": "https://docs.github.com/en/rest/git/refs#delete-a-reference",
+      "notes": "Branch deletion has a non-atomic expected-SHA precondition."
+    },
+    {
+      "capability_id": "GH-007",
+      "api_kind": "rest",
+      "method": "POST",
+      "path": "/repos/{owner}/{repo}/git/tags",
+      "permission": "contents:write",
+      "scope": "repository",
+      "status": "live_verified",
+      "official_docs": "https://docs.github.com/en/rest/git/tags#create-a-tag-object",
+      "notes": "Tag object creation is followed by ref creation."
+    },
+    {
+      "capability_id": "GH-007",
+      "api_kind": "rest",
+      "method": "DELETE",
+      "path": "/repos/{owner}/{repo}/git/refs/{ref}",
+      "permission": "contents:write",
+      "scope": "repository",
+      "status": "live_verified",
+      "official_docs": "https://docs.github.com/en/rest/git/refs#delete-a-reference",
+      "notes": "Tag deletion requires expected SHA."
+    },
+    {
+      "capability_id": "GH-008",
+      "api_kind": "rest",
+      "method": "POST",
+      "path": "/repos/{owner}/{repo}/releases/{release_id}/assets",
+      "permission": "contents:write",
+      "scope": "repository",
+      "status": "live_verified_artifact_path",
+      "official_docs": "https://docs.github.com/en/rest/releases/assets#upload-a-release-asset",
+      "notes": "Artifact-backed path verified live; inline Issue-body upload remains a distinct pending operation."
+    },
+    {
+      "capability_id": "GH-009",
+      "api_kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/commits/{ref}/check-runs",
+      "permission": "checks:read",
+      "scope": "repository",
+      "status": "live_verified",
+      "official_docs": "https://docs.github.com/en/rest/checks/runs#list-check-runs-for-a-git-reference",
+      "notes": "Exact full commit SHA; normalized annotations."
+    },
+    {
+      "capability_id": "GH-010",
+      "api_kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/deployments",
+      "permission": "deployments:read",
+      "scope": "repository",
+      "status": "live_verified",
+      "official_docs": "https://docs.github.com/en/rest/deployments/deployments#list-deployments",
+      "notes": ""
+    },
+    {
+      "capability_id": "GH-010",
+      "api_kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/deployments/{deployment_id}/statuses",
+      "permission": "deployments:read",
+      "scope": "repository",
+      "status": "live_verified",
+      "official_docs": "https://docs.github.com/en/rest/deployments/statuses#list-deployment-statuses",
+      "notes": ""
+    },
+    {
+      "capability_id": "GH-012",
+      "api_kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}",
+      "permission": "metadata:read",
+      "scope": "repository",
+      "status": "live_verified",
+      "official_docs": "https://docs.github.com/en/rest/repos/repos#get-a-repository",
+      "notes": ""
+    },
+    {
+      "capability_id": "GH-012",
+      "api_kind": "rest",
+      "method": "PATCH",
+      "path": "/repos/{owner}/{repo}",
+      "permission": "administration:write",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/repos/repos#update-a-repository",
+      "notes": "Only explicitly allowlisted description/topics fields."
+    },
+    {
+      "capability_id": "GH-012",
+      "api_kind": "rest",
+      "method": "PUT",
+      "path": "/repos/{owner}/{repo}/topics",
+      "permission": "administration:write",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/repos/repos#replace-all-repository-topics",
+      "notes": ""
+    },
+    {
+      "capability_id": "GH-013",
+      "api_kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/rulesets",
+      "permission": "administration:read",
+      "scope": "repository",
+      "status": "live_verified",
+      "official_docs": "https://docs.github.com/en/rest/repos/rules#list-repository-rulesets",
+      "notes": ""
+    },
+    {
+      "capability_id": "GH-013",
+      "api_kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/rulesets/{ruleset_id}",
+      "permission": "administration:read",
+      "scope": "repository",
+      "status": "live_verified",
+      "official_docs": "https://docs.github.com/en/rest/repos/rules#get-a-repository-ruleset",
+      "notes": ""
+    },
+    {
+      "capability_id": "GH-014",
+      "api_kind": "rest",
+      "method": "POST",
+      "path": "/repos/{owner}/{repo}/rulesets",
+      "permission": "administration:write",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/repos/rules#create-a-repository-ruleset",
+      "notes": "High-impact policy mutation."
+    },
+    {
+      "capability_id": "GH-014",
+      "api_kind": "rest",
+      "method": "PUT",
+      "path": "/repos/{owner}/{repo}/rulesets/{ruleset_id}",
+      "permission": "administration:write",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/repos/rules#update-a-repository-ruleset",
+      "notes": "High-impact policy mutation."
+    },
+    {
+      "capability_id": "GH-014",
+      "api_kind": "rest",
+      "method": "DELETE",
+      "path": "/repos/{owner}/{repo}/rulesets/{ruleset_id}",
+      "permission": "administration:write",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/repos/rules#delete-a-repository-ruleset",
+      "notes": "High-impact policy mutation."
+    },
+    {
+      "capability_id": "GH-016",
+      "api_kind": "rest",
+      "method": "POST",
+      "path": "/repos/{owner}/{repo}/pulls/{pull_number}/comments",
+      "permission": "pull_requests:write",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/pulls/comments#create-a-review-comment-for-a-pull-request",
+      "notes": "Line/commit must be validated against the PR diff."
+    },
+    {
+      "capability_id": "GH-017",
+      "api_kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/milestones",
+      "permission": "issues:read",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/issues/milestones#list-milestones",
+      "notes": ""
+    },
+    {
+      "capability_id": "GH-017",
+      "api_kind": "rest",
+      "method": "POST",
+      "path": "/repos/{owner}/{repo}/milestones",
+      "permission": "issues:write",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/issues/milestones#create-a-milestone",
+      "notes": ""
+    },
+    {
+      "capability_id": "GH-017",
+      "api_kind": "rest",
+      "method": "PATCH",
+      "path": "/repos/{owner}/{repo}/milestones/{milestone_number}",
+      "permission": "issues:write",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/issues/milestones#update-a-milestone",
+      "notes": ""
+    },
+    {
+      "capability_id": "GH-017",
+      "api_kind": "rest",
+      "method": "DELETE",
+      "path": "/repos/{owner}/{repo}/milestones/{milestone_number}",
+      "permission": "issues:write",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/issues/milestones#delete-a-milestone",
+      "notes": ""
+    }
+  ],
+  "non_exposed_families": [
+    {
+      "family": "Repository and organization Discussions",
+      "status": "not_exposed",
+      "reason": "No Gateway operation is registered; add only after a permission/read-back review.",
+      "official_docs": "https://docs.github.com/en/rest/discussions"
+    },
+    {
+      "family": "Packages",
+      "status": "not_exposed",
+      "reason": "Package APIs can have organization/account scope and distinct authorization semantics; not part of the repository-scoped MVP.",
+      "official_docs": "https://docs.github.com/en/rest/packages"
+    },
+    {
+      "family": "Repository Environments and deployment protection rules",
+      "status": "not_exposed",
+      "reason": "Deployment visibility is read-only; environment protection mutations and approvals are intentionally excluded.",
+      "official_docs": "https://docs.github.com/en/rest/deployments/environments"
+    },
+    {
+      "family": "Actions Secrets and Variables",
+      "status": "not_exposed",
+      "reason": "Secret plaintext and credential lifecycle are excluded from the Issue Inbox transport.",
+      "official_docs": "https://docs.github.com/en/rest/actions/secrets"
+    },
+    {
+      "family": "Security advisories, code scanning, and secret scanning",
+      "status": "not_exposed",
+      "reason": "Security-sensitive operations need a separate threat model and endpoint-specific acceptance.",
+      "official_docs": "https://docs.github.com/en/rest"
+    },
+    {
+      "family": "Organization and user administration",
+      "status": "not_exposed",
+      "reason": "The generic REST transport is repository-scoped; account/organization-wide administration is outside its token boundary.",
+      "official_docs": "https://docs.github.com/en/rest/orgs"
+    },
+    {
+      "family": "Personal user-owned Projects v2",
+      "status": "separate_adapter",
+      "reason": "The existing personal Projects credential path is not generalized into repository App-token execution.",
+      "official_docs": "https://docs.github.com/en/graphql/reference/objects#projectv2"
+    }
+  ],
+  "graphql": {
+    "endpoint": "https://api.github.com/graphql",
+    "transport": "POST",
+    "docs_url": "https://docs.github.com/en/graphql",
+    "generic_status": "read_only",
+    "permission_rule": "Caller declares a repository-scoped read subset; GitHub remains authoritative. Generic mutations are not currently exposed.",
+    "projects_v2_status": "registered_adapter",
+    "permission_rule_projects_v2": "organization_projects read/write; organization scope only."
+  }
+}
