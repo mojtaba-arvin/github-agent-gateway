@@ -37,6 +37,15 @@ The Gateway derives the actor from GitHub's authenticated Issue event. The reque
 
 For `workflow.dispatch`, the target workflow must declare the requested correlation input under `workflow_dispatch` and include it in `run-name`. Verify the exact correlated target run and its terminal conclusion before reporting success.
 
+## Execution and CI
+
+Follow the [Execution and CI capacity decision](../../product/execution-capacity-decision.md).
+
+- The agent's existing edit/test/fix loop and the target repository's GitHub Actions checks remain the canonical development workflow.
+- Use the connected GitHub integration directly for supported GitHub operations; use Gateway only when it adds concrete API, identity, authorization, audit, or orchestration value.
+- Do not provision or recommend a separate Developer Execution Runtime repository or service under the current decision.
+- Any future Codespaces or workstation runner experiment must be optional, no-cost, secure for the trust level of the repository, and preserve the original target-repository required-check and fallback behavior.
+
 ## Source documents
 
 - [Provider-neutral agent guide](../../agent/agent-guide.md)
@@ -44,11 +53,3 @@ For `workflow.dispatch`, the target workflow must declare the requested correlat
 - [Gateway Protocol v1](../../agent/protocol/gateway-protocol-v1.md)
 - [Connector capability inventory](github-connector-capabilities.json)
 - [Developer Agent capability requirements](../../reference/agent-capabilities/developer-agent-capabilities.json)
-
-## Independent developer Execution Runtime
-
-DEV-004 through DEV-007 (multi-file patch/diff, project-aware checks, debugging, and dependency/toolchain bootstrap) belong to a separately deployed Execution Runtime, not Gateway. Gateway remains the GitHub Issue Inbox, authorization, GitHub API and audit/orchestration boundary; it must not become a shell runner or code-execution host.
-
-The Runtime handoff and result schemas are documented in [the Runtime integration contract](../../product/execution-runtime-integration.md). They are contract definitions only: do not claim a Runtime endpoint, OCI image, or ChatGPT-native Gateway tool is available until a separately deployed implementation passes the documented security and acceptance gates.
-
-For asynchronous requests, correlate every preview/result by the exact request_id. Dispatch or a queued/running result is not success. Poll until a terminal state, then verify the exact repository, base/head SHA, check outcomes, artifact digests, and target GitHub state. Cancellation is not complete until the task reports cancelled or another terminal outcome.
