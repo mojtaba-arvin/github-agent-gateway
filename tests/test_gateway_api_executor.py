@@ -254,7 +254,21 @@ class FakeClient:
             self.release_assets.append({"id": 88, "name": "small.txt", "size": len(kwargs.get("raw") or b"")})
             return {"id": 88}, {}
         if path == "/graphql":
-            if payload and "mutation CreateIssue" in payload.get("query", ""):
+            query=(payload or {}).get("query","")
+            if "projectV2(number:" in query and "fields(first:100)" in query:
+                return {"data":{"organization":{"projectV2":{"id":"PVT_1","number":7,"title":"Planning",
+                    "fields":{"nodes":[{"id":"FIELD_1","name":"Status","dataType":"SINGLE_SELECT"}]}}}}}, {}
+            if "projectV2(number:" in query:
+                return {"data":{"organization":{"projectV2":{"id":"PVT_1"}}}}, {}
+            if "projectsV2(first:100)" in query:
+                return {"data":{"organization":{"projectsV2":{"nodes":[{"id":"PVT_1"}]}}}}, {}
+            if "mutation" in query and "addProjectV2Item" in query:
+                return {"data":{"addProjectV2Item":{"item":{"id":"ITEM_1"}}}}, {}
+            if "mutation" in query and "updateProjectV2ItemFieldValue" in query:
+                return {"data":{"updateProjectV2ItemFieldValue":{"projectV2Item":{"id":"ITEM_1"}}}}, {}
+            if "mutation" in query and "deleteProjectV2Item" in query:
+                return {"data":{"deleteProjectV2Item":{"deletedItemId":"ITEM_1"}}}, {}
+            if "mutation CreateIssue" in query:
                 return {"data": {"createIssue": {"issue": {"number": 1234, "title": "temporary"}}}}, {}
             return {"data": {"organization": {"projectsV2": {
                 "nodes": [], "pageInfo": {"hasNextPage": False, "endCursor": None}}}}}, {}
@@ -870,6 +884,46 @@ class P1RestCapabilityTests(unittest.TestCase):
         self.assertEqual(result["data"]["data"]["repository"]["name"], "example-repo")
         self.assertEqual(result["data"]["errors"][0]["message"], "field warning ignored")
         self.assertEqual(client.calls[0][0:2], ("POST", "/graphql"))
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_graphql_projects_fields_and_item_mutations_are_organization_scoped(self):
+        client=FakeClient()
+        with patch("gateway.api_executor.GitHubClient",return_value=client):
+            fields=execute(request("graphql.projects.fields",{"organization":"example-org","project_number":7}),"app-token")
+            added=execute(request("graphql.projects.add_item",{"organization":"example-org","project_number":7,"content_node_id":"ISSUE_NODE"}),"app-token")
+            updated=execute(request("graphql.projects.update_field",{"organization":"example-org","project_id":"PVT_1",
+                "item_id":"ITEM_1","field_id":"FIELD_1","value":{"text":"In progress"}}),"app-token")
+            removed=execute(request("graphql.projects.remove_item",{"organization":"example-org","project_id":"PVT_1","item_id":"ITEM_1"}),"app-token")
+        self.assertEqual(fields["data"]["data"]["organization"]["projectV2"]["fields"]["nodes"][0]["id"],"FIELD_1")
+        self.assertEqual(added["data"]["data"]["addProjectV2Item"]["item"]["id"],"ITEM_1")
+        self.assertEqual(updated["data"]["data"]["updateProjectV2ItemFieldValue"]["projectV2Item"]["id"],"ITEM_1")
+        self.assertEqual(removed["data"]["data"]["deleteProjectV2Item"]["deletedItemId"],"ITEM_1")
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_graphql_projects_reject_project_ids_outside_requested_organization(self):
+        client=FakeClient()
+        with patch("gateway.api_executor.GitHubClient",return_value=client):
+            with self.assertRaisesRegex(TaskError,"does not belong to the requested organization"):
+                execute(request("graphql.projects.update_field",{"organization":"example-org","project_id":"PVT_OTHER",
+                    "item_id":"ITEM_1","field_id":"FIELD_1","value":{"text":"In progress"}}),"app-token")
+        self.assertFalse(any("updateProjectV2ItemFieldValue" in (payload or {}).get("query","")
+                             for method,path,payload,_ in client.calls if path=="/graphql"))
+
+    def test_graphql_projects_add_item_requires_issue_and_pull_request_read_permissions(self):
+        spec=request("graphql.projects.add_item",{"organization":"example-org","project_number":7,"content_node_id":"ISSUE_NODE"}).spec
+        self.assertEqual(spec.permissions,{"organization_projects":"write","issues":"read","pull_requests":"read"})
+
+    def test_graphql_projects_reject_personal_account_as_organization(self):
+        class PersonalOwnerClient(FakeClient):
+            def get(self,path):
+                if path=="/orgs/mojtaba-arvin":
+                    raise GitHubAPIError(404,"not an organization")
+                return super().get(path)
+        client=PersonalOwnerClient()
+        with patch("gateway.api_executor.GitHubClient",return_value=client):
+            with self.assertRaises(GitHubAPIError):
+                execute(request("graphql.projects.list",{"organization":"mojtaba-arvin"}),"app-token")
+        self.assertFalse(any(path=="/graphql" for _,path,_,_ in client.calls))
 
     @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_graphql_projects_query_uses_registered_document(self):
