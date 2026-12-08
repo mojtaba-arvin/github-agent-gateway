@@ -661,6 +661,19 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
                 "output":check.get("output"),"annotations":annotations})
         return _result(op,"ok",{"sha":sha,"check_runs":normalized})
 
+    if op == "rest.deployments.create":
+        body={k:p[k] for k in ("ref","environment","auto_merge","required_contexts","task","payload","description","transient_environment","production_environment") if k in p}
+        created,_=client.request("POST",repo+"/deployments",body)
+        if not isinstance(created,dict) or type(created.get("id")) is not int or created["id"]<=0:
+            raise TaskError("deployment creation response did not contain a valid deployment ID")
+        deployment_path=repo+"/deployments/"+str(created["id"])
+        current=client.get(deployment_path)
+        if current.get("environment")!=p["environment"] or current.get("ref")!=p["ref"]:
+            raise TaskError("created deployment read-back differs from requested environment or ref")
+        if not isinstance(current.get("sha"),str) or not re.fullmatch(r"[0-9a-fA-F]{40}",current["sha"]):
+            raise TaskError("created deployment read-back did not contain a full source SHA")
+        return _result(op,"ok",{"deployment_id":created["id"],"environment":current["environment"],"ref":current["ref"],"sha":current["sha"],"task":current.get("task"),"verified":True})
+
     if op == "rest.deployments.list":
         query={k:p[k] for k in ("ref","environment","task") if k in p}
         suffix=("?"+urllib.parse.urlencode(query)) if query else ""
