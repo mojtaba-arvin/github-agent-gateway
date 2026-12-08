@@ -102,6 +102,42 @@ class GatewayRequestContractTests(unittest.TestCase):
             parse_request(body("graphql.request", {"query": oversized, "variables": variables,
                 "permissions": {"metadata": "read"}}))
 
+    def test_generic_graphql_accepts_repository_bound_write_mutation(self):
+        mutation = "mutation CreateIssue($repositoryId: ID!, $title: String!, $body: String!) { createIssue(input: {repositoryId: $repositoryId, title: $title, body: $body}) { issue { number title url } } }"
+        parsed = parse_request(body("graphql.request", {
+            "query": mutation,
+            "variables": {"repositoryId": "MDEwOlJlcG9zaXRvcnkx", "title": "Gateway acceptance", "body": "temporary"},
+            "permissions": {"issues": "write"},
+        }))
+        self.assertEqual(parsed.permissions, {"issues": "write"})
+        self.assertTrue(parsed.spec.graphql)
+        self.assertTrue(parsed.spec.graphql_mutation)
+        self.assertTrue(parsed.spec.high_risk)
+
+    def test_generic_graphql_mutations_fail_closed_without_repository_scope_or_write_permission(self):
+        base = "mutation CreateIssue($repositoryId: ID!, $title: String!) { createIssue(input: {repositoryId: $repositoryId, title: $title}) { issue { number } } }"
+        variables = {"repositoryId": "MDEwOlJlcG9zaXRvcnkx", "title": "temporary"}
+        invalid = [
+            {"query": base.replace("repositoryId: $repositoryId", "title: $title"),
+             "variables": variables, "permissions": {"issues": "write"}},
+            {"query": base, "variables": {**variables, "issueId": "MDU6SXNzdWU="},
+             "permissions": {"issues": "write"}},
+            {"query": base, "variables": variables, "permissions": {"issues": "read"}},
+            {"query": base, "variables": variables, "permissions": {"organization_projects": "write"}},
+        ]
+        for params in invalid:
+            with self.subTest(params=params), self.assertRaises(TaskError):
+                parse_request(body("graphql.request", params))
+
+    def test_generic_graphql_mutations_reject_multiple_root_fields(self):
+        mutation = "mutation Multi($repositoryId: ID!, $title: String!) { createIssue(input: {repositoryId: $repositoryId, title: $title}) { issue { number } } closeIssue(input: {repositoryId: $repositoryId}) { clientMutationId } }"
+        with self.assertRaisesRegex(TaskError, "exactly one root"):
+            parse_request(body("graphql.request", {
+                "query": mutation,
+                "variables": {"repositoryId": "MDEwOlJlcG9zaXRvcnkx", "title": "temporary"},
+                "permissions": {"issues": "write"},
+            }))
+
     def test_generic_rest_resolves_endpoint_permissions_and_rejects_arbitrary_routes(self):
         parsed = parse_request(body("rest.request", {"method": "GET", "path": "/deployments"}))
         self.assertEqual(parsed.permissions, {"deployments": "read"})
