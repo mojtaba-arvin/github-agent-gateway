@@ -11,7 +11,7 @@ The long-term contract is documented in [architecture](architecture.md), [contro
 
 These templates do not authenticate as the Gateway GitHub App. Their effective authority is the target repository's own Actions token permissions. The target-local policy allowlist in these templates is not the policy model for the future Gateway API engine.
 
-The `repository-operations.yml` template checks out the target repository at the event SHA with `persist-credentials: false`, then reads the full immutable `gateway_ref` from that target's `.github/agent-policy.json` and checks out the Gateway validator at exactly that SHA. It does not rely on a static Gateway SHA baked into the template and does not perform an anonymous clone of the target repository, so private target repositories can use the template without storing extra credentials. Update `gateway_ref` through a reviewed target-repository change when adopting a new Gateway contract revision.
+The `repository-operations.yml` template checks out the target repository at the event SHA with `persist-credentials: false`, then reads the full immutable `gateway_ref` from that target's `.github/agent-policy.json` and checks out the Gateway validator at exactly that SHA. It does not rely on a static Gateway SHA baked into the template and does not perform an anonymous clone of the target repository, so private target repositories can use the template without storing extra credentials. Update `gateway_ref` through a reviewed target-repository change when adopting a new Gateway contract revision. The revision is read from the exact target commit being processed, so later changes to the consumer's default branch cannot silently alter an in-flight request's validator version.
 
 ## Current request distinctions
 
