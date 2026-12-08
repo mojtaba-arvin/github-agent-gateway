@@ -23,7 +23,7 @@ The machine-readable contract at [github-app-capabilities.json](../reference/gat
 | GH-008 | Release lifecycle | Live verified for listed operations; large assets use verified workflow-artifact upload. Inline Issue transport upload remains limited to 24 KB. |
 | GH-009 | Check-run diagnostics | Live verified for listed check-run and annotation readback behavior. |
 | GH-010 | Deployment lifecycle and visibility | Live E2E verified on Gateway and independent Consumer. Create, list, status transitions, guarded delete, and terminal-only batch cleanup passed; Gateway cleanup removed 22 historical records and Consumer smoke lifecycle was created, retired, deleted, and read-back verified. |
-| GH-012 | Repository metadata and Topics | Description and Topics updates are live verified; the typed `is_template` update is implemented and pending live acceptance. Topics update replaces the full list. |
+| GH-012 | Repository metadata and Topics | Description, Topics, and the typed boolean `is_template` update are live E2E verified with read-back. Topics update replaces the full list. |
 | GH-013 | Governance inspection | Live verified for ruleset list/get. Missing or inaccessible governance data must not be interpreted as no protection. |
 | GH-014 | Repository governance mutation | Live E2E verified on the Gateway and independent Consumer `django-api-versioning`: create/read-back, enforcement update, delete, and absence verification. Only repository rulesets are exposed; no arbitrary repository settings or organization/enterprise governance. |
 | GH-016 | Inline PR review comment | Live verified for a current-head, changed-file line anchor. Stale anchors are rejected before write. |
