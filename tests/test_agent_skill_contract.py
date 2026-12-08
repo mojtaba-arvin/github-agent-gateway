@@ -33,7 +33,7 @@ class GatewaySkillContractTests(unittest.TestCase):
         self.assertIn("Never route privileged mutations through task-v1", self.skill)
 
     def test_public_gateway_fails_closed_for_private_or_unknown_targets(self):
-        self.assertIn("public Gateway Inbox is **not eligible for private target repositories**", self.skill)
+        self.assertIn("public Gateway Issue Inbox is **not eligible for private target repositories**", self.skill)
         self.assertIn("PRIVATE_GATEWAY_REQUIRED", self.skill)
         self.assertIn("Never send private/internal/unknown target identifiers", self.skill)
         self.assertIn("privacy scrub after submission is not an acceptable protection boundary", self.skill)
@@ -133,7 +133,7 @@ class GatewaySkillContractTests(unittest.TestCase):
         agent_guide = (ROOT / "docs/agent/agent-guide.md").read_text(encoding="utf-8")
         legacy = (ROOT / "docs/legacy/task-runner/target-repository-setup.md").read_text(encoding="utf-8")
         self.assertIn("skills/github-agent-gateway/SKILL.md", agent_guide)
-        self.assertIn("canonical GitHub Agent Gateway lifecycle skill", legacy)
+        self.assertIn("GitHub Agent Gateway lifecycle skill", legacy)
         self.assertIn("superseded", legacy.lower())
 
 
