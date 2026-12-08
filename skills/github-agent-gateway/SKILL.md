@@ -1,0 +1,209 @@
+---
+name: github-agent-gateway
+description: Install, upgrade, audit, repair, and verify the read-only Gateway task baseline in an explicitly named target repository. Route privileged repository operations through the central Gateway API, qualify immutable source revisions, and verify PR/CI and live capability evidence. Also invoked by GitHub Ecosystem Bootstrap for the Gateway phase.
+---
+
+# GitHub Agent Gateway
+
+## Mission and boundaries
+
+Own the complete Gateway lifecycle for one explicitly named target repository: discover current state, qualify a reviewed immutable Gateway source revision, prepare and merge target-local files through normal PR governance, run safe acceptance tests, and report verified operational capability.
+
+This skill is independently invocable. It is also a required child skill of `github-ecosystem-bootstrap`; Bootstrap delegates all Gateway-specific source, installation, upgrade, and operational verification work here rather than maintaining a second implementation.
+
+Canonical source: this repository, under `skills/github-agent-gateway/`. This skill and the complete Gateway-owned target installation bundle are versioned and tested here. Consumers load this skill from this repository; no external instruction library is a runtime or installation dependency.
+
+## Modes
+
+- **INSTALL**: add the standard read-only task-v1 Gateway baseline to a target that does not have it.
+- **UPGRADE**: update an existing installation to a newly reviewed immutable Gateway commit.
+- **AUDIT/REPAIR**: inspect drift, preserve local/project-owned state, and repair only the Gateway-owned paths through a PR.
+- **CAPABILITY OPT-IN**: use an explicitly requested central Gateway API operation with its registered permission and resource scope. Never install a target-local privileged workflow or infer opt-in from an unrelated Gateway installation.
+
+The current user request is the scope authority. Work only on the named target repository. Never broaden to a portfolio unless explicitly requested.
+
+## Mandatory routing decision
+
+- If the user explicitly requests Gateway for an operation, invoke this skill and use the configured Gateway when the exact operation is registered and the target passes the Gateway privacy and authorization preflight. Do not silently substitute a direct connector call, raw API request, or owner CLI command merely because one is available.
+- For privileged repository administration (for example branch/ref deletion, repository metadata or template flags, rulesets, milestones, Environment lifecycle, and workflow dispatch), inspect the live Gateway capability catalog and exact operation registry before choosing a mutation path. When the exact operation is registered and the target is eligible, prefer the central Gateway Issue Inbox so its App identity, minimum-permission token, request correlation, and audit/read-back path are used.
+- Keep routine Issue/PR collaboration, ordinary repository reads, and repository-local inspect/test/build execution on the connected GitHub integration or target-local task-v1 as appropriate. Do not route every GitHub action through Gateway.
+- If the exact operation is not registered, state the precise missing capability. When the user has asked to extend Gateway and the change is within scope, implement and test the bounded capability instead of silently bypassing Gateway. Use a direct connector only when the user explicitly authorizes that fallback or Gateway is ineligible and the operation is not being required to pass through Gateway.
+- Public Gateway Inbox requests are allowed only for a target independently verified as public. Never send private/internal/unknown target identifiers or metadata to a public Gateway; use an authorized direct integration or the operator's private Gateway fork.
+- Never route privileged mutations through task-v1. Its allowlist remains exactly `inspect`, `test`, and `build`, with `contents: read` only.
+
+
+## Non-negotiable safety
+
+- Never push directly to the target default branch, force-push, bypass branch protection, add bypass actors, or weaken required checks.
+- Resolve the actual default branch and exact current HEAD before planning or writing.
+- Use an issue-linked feature branch and a normal PR. Keep all existing stronger controls.
+- Gateway/task-v1 jobs remain read-only: exactly `contents: read`, no secrets, PATs, App private keys, installation tokens, production credentials, or write-capable task credentials.
+- Do not use this repository's privileged Actions, or any other repository, as a runner relay for target task execution. Target execution runs only in the target repository's Actions.
+- Never install target-local privileged repository-operation workflows or policies. Use the central Gateway Issue Inbox and require explicit user intent for each operation.
+- Do not claim a feature is operational from a file, successful API write, queued run, historical run, or source README. Verify exact merged SHA, exact workflow run, terminal conclusion, and read-back.
+- Never ask the user to paste a token, private key, or secret into chat. Do not retrieve secret values.
+- Preserve project-owned files and target-local customizations. For managed paths, inspect diffs and use three-way reconciliation; fail closed on conflicts.
+
+### Credential custody invariant — mandatory for every target
+
+- The Gateway App private key (`GATEWAY_APP_PRIVATE_KEY`) is configured and consumed only in the operator's Gateway repository as a repository Actions secret; `GATEWAY_APP_ID` is a Gateway-repository Actions variable. Neither credential is ever configured in a target repository or instruction library. The central Issue Inbox uses the Gateway repository's protected workflow and actor/permission policy; it does not require an Environment approval gate unless the specific workflow explicitly declares one. The separate maintainer-only personal Projects provisioner has its own Environment contract.
+- Never ask the user to paste the key into chat, terminal output, an Issue/comment, or a PR. Never retrieve or print secret values.
+- The App JWT is created only inside the Gateway workflow. Use the official pinned `actions/create-github-app-token` action to mint a short-lived installation token scoped to one explicitly authorized repository and the minimum operation-specific permissions. Do not invent an Environment approval requirement for workflows that do not declare one.
+- The Gateway consumes that installation token inside its own workflow. Never forward the key, JWT, or installation token to the target repository, target Actions, task-v1, agent-controlled code, artifacts, logs, or request payloads.
+- Target task-v1 remains independent: it receives only its own read-only `GITHUB_TOKEN` and never needs the Gateway App identity.
+- Do not confuse the Gateway App's installation grant with the connected GitHub integration's user authorization. Inspect the actual installed permissions and test the exact operation; documentation that an API supports App tokens does not prove that this installation has the required permission.
+
+## Phase 1 — Discover target and installed state
+
+1. Confirm exact `OWNER/REPO` from the request; do not infer a target from the current connected repository.
+2. Read target root `AGENTS.md`, `.github/agent-capabilities.md`, `.github/agent-capability-status.md`, bootstrap manifest, and relevant workflows/policies when present.
+3. Resolve default branch and exact HEAD. Inspect PRs, open branches, current CI/check contexts, Actions enabled state, Issues availability, and target governance.
+4. Inventory Gateway-owned paths and classify each as MATCH, MISSING, MODIFIED, CONFLICT, or NOT_APPLICABLE. Do not overwrite an unknown file merely because its name matches a conventional path.
+5. Distinguish:
+   - connector-direct API operations (e.g. creating Issues, applying/removing an existing label);
+   - task-v1 repository execution;
+   - central Gateway API operations with operation-specific permissions and resource scope.
+   These are separate capabilities and credentials.
+
+## Phase 2 — Qualify the canonical Gateway source
+
+1. Read the Gateway README, architecture, security/operations docs, target setup guide, relevant schemas, validators, templates, tests, and release notes at one candidate commit.
+2. Resolve and pin a full 40-character lowercase commit SHA. Never pin `main`, a branch, or a floating tag in a target workflow/policy.
+3. Confirm parser, schema, policy example, workflow template, validator source pin, tests, and docs agree at that exact Gateway commit.
+4. Qualify the standard generic inspect/test/build scripts and capability template under this repository's `templates/` directory. They are Gateway-owned distribution assets and are covered by this repository's manifest and regression tests.
+5. For central API operations, verify the registered operation, required permissions, resource scope, adversarial tests, and live evidence in the capability catalog. Do not install a target-local operation template or policy.
+6. Inspect current source commit and CI evidence. Do not trust a previously reviewed SHA or README claim without reading current implementation.
+7. If source components disagree, tests are missing, permissions are broader than documented, or the candidate commit is not fully qualified, stop with `GATEWAY_SOURCE_NOT_QUALIFIED`. Do not pin or install it.
+
+The Gateway's task-v1 contract is limited to `inspect`, `test`, and `build`. The target task job receives `contents: read` only and invokes a fixed target-owned script. Requests cannot supply commands, paths, URLs, refs other than the exact commit field, or credentials.
+
+## Phase 3 — Install or upgrade standard task-v1
+
+For every standard installation, use the same canonical profile; do not vary actor model, permissions, task types, workflow, or generic scripts by project language.
+
+1. Copy `.github/agent-policy.example.json` (or its byte-identical `templates/target-agent-policy.json` mirror), `templates/target-agent-task.yml`, `templates/agent-capabilities.md`, and all three `templates/agent-tasks/*.sh` files byte-for-byte from the qualified immutable Gateway source. Verify the template manifest and Gateway-local regression tests before installation.
+2. Set `gateway_ref` to the exact qualified source SHA and use the authenticated owner's numeric GitHub actor ID. Do not accept actor identity from request bodies.
+3. Keep the task allowlist exactly `inspect`, `test`, and `build`; the task job has `contents: read` only.
+4. Add/update root `AGENTS.md` with a concise pointer to the capability contract and the connector/Gateway routing distinction. Preserve unrelated instructions and validate target-specific character limits.
+5. Update `.github/agent-capabilities.md` and `.github/agent-capability-status.md` with the exact installed SHA and separately classified observed states. Do not claim `AVAILABLE_VERIFIED` before the smoke test.
+6. Use the target repository's issue-linked branch naming and commit conventions. Open a PR containing only intended Gateway-owned changes plus necessary capability documentation.
+7. Validate exact template blob parity against the pinned source; run target-local tests and CI on the exact PR head.
+8. Merge only after required checks pass and normal protection permits it. Re-read the merged default-branch files and exact SHA.
+
+For an upgrade, compare the pinned old source and candidate source, show the full relevant diff, preserve target-owned changes, and upgrade through a normal PR. Never synchronize by blind overwrite.
+
+## Phase 4 — Central Gateway API capabilities
+
+Privileged repository API operations are executed through the central Gateway Issue Inbox using the registered `gateway-request:v1` contract. They do not install a target-local workflow, parser, policy, or secret. The operation registry and capability catalog are the source of truth; never route these requests through the repository-local read-only task runner.
+
+### Public Inbox privacy boundary — mandatory
+
+Before creating a Gateway request, verify the target repository visibility. The public Gateway Issue Inbox is **not eligible for private target repositories**. A privacy scrub after submission is not an acceptable protection boundary.
+
+- If the target is private, do not place its owner/repository name, branch/ref, Issue/PR numbers, SHAs, metadata, or operation payload in an Issue/comment on the public Gateway repository.
+- Stop with `PRIVATE_GATEWAY_REQUIRED` unless an explicitly configured private Gateway deployment and private request inbox are available.
+- Use only that private Gateway's own protected workflow and App installation. Never copy App keys or installation tokens into any target repository or instruction library.
+- For public targets, continue only after verifying that the exact operation is active in the public Gateway's live capability catalog.
+
+
+- **GH-001 — workflow dispatch:** `workflow.dispatch` requires Actions:write on the exact target installation, a registered workflow allowlist, typed inputs, and exact run correlation. A successful dispatch response is not a successful target workflow.
+- **GH-005 — guarded branch deletion:** `rest.refs.delete` requires Contents:write, Administration:read, and Pull requests:read. Supply the exact expected SHA. The Gateway rejects the default/protected branch, active ruleset matches, and branches referenced by open PRs, then verifies ref absence. GitHub's delete-ref endpoint has no atomic compare-and-delete; do not weaken protections to force deletion.
+- **GH-006 — repository label definitions:** `rest.labels.list/create/update/delete` uses Issues:read/write on the exact target repository. Distinguish creating a repository label definition from applying/removing an existing Issue/PR label.
+- **GH-012 — repository metadata:** description, complete Topics list, and boolean `is_template` get/update; the template flag is live E2E verified. Use the central Gateway's fixed operation and its App permission boundary. Do not install a target-local metadata workflow or copy App credentials.
+- **GH-014 — Governance:** repository-level rulesets only; Administration:write; never imply arbitrary repository settings or Organization/Enterprise governance.
+- **GH-017 — Milestones:** repository-scoped milestone list/create/update/delete; closing is an update with `state: "closed"`; deletion is refused while open Issues remain assigned and must verify absence.
+- **GH-018 — Projects v2:** Organization-owned Projects only. Requires Organization Projects read/write approved for the exact Organization plus the relevant repository read permission. Personal user-owned Projects are not covered by GH-018. If no Organization installation/grant is available, mark live acceptance pending rather than substituting a PAT or a personal Project.
+
+For every operation, verify the target owner/repository, actor allowlist, installed permission, exact request ID, terminal result, and read-back. Missing permission or out-of-scope owner fails closed; never broaden a token to make a request pass.
+
+### Projects v2 scope and provisioning
+
+Projects v2 has two distinct ownership models. Never treat them as interchangeable, and never describe the personal provisioner as GH-018.
+
+#### GH-018 — Organization-owned Projects v2
+
+GH-018 is the general Gateway API capability for **Organization-owned Projects v2 only**. It uses the central Gateway Issue Inbox and the registered GraphQL operations:
+
+- `graphql.projects.list` and `graphql.projects.fields` for discovery and field metadata.
+- `graphql.projects.add_item` and `graphql.projects.remove_item` for Issue/PR membership.
+- `graphql.projects.update_field` for supported typed values.
+
+Before using GH-018, verify that the exact target is an Organization, the Gateway App is installed/authorized for that Organization, Organization Projects:read/write is granted, and the relevant repository read permission is present. Adding an Issue or PR requires the corresponding read permission. Personal user-owned Projects are out of scope. If no Organization installation/grant is available, mark live acceptance pending; do not substitute a personal PAT or a personal Project as evidence.
+
+#### Maintainer-only Personal Projects v2 provisioner
+
+The separate personal-account provisioner is a narrow upstream-maintainer exception, not GH-018 and not a general fork capability. It is intentionally restricted to `mojtaba-arvin/github-repository-bootstrap`, Gateway Issue #109, and the trusted numeric actor ID enforced by the protected Gateway workflow. Use it only when the user explicitly requests a personal user-owned Project and the request matches that allowlist.
+
+1. Read the maintainer-only [Personal Projects v2 provisioner guide](https://github.com/mojtaba-arvin/github-agent-gateway/blob/main/docs/maintainers/projects-v2.md) and inspect the active workflow at the same Gateway revision. The private instruction library is an agent instruction source only, never a runtime dependency.
+2. Confirm requested Issues are open, belong to the allowlisted target repository, and are not pull requests. Reject duplicates, invalid numbers, unknown fields, stale digests, replay, and title collisions.
+3. Ensure credentials are already configured in the Gateway protected `github-admin` Environment. Never ask for credential values in chat or copy credentials into any target repository or instruction library.
+4. Post the exact `gateway-project-v2-remote:v1` request from the maintainer guide as a comment on Gateway Issue #109. Do not post it to the target repository.
+5. Inspect and approve the pending `github-admin` Environment deployment only after confirming the repository, title, request ID, and Issue numbers.
+6. Wait for terminal workflow success and read back the Project URL, privacy, linked Issue numbers, Priority and Workstream options, and sanitized completion audit comment.
+7. Never claim operational until the real Project URL, all requested Issue items, configured fields, and read-back are verified.
+
+The personal provisioner uses a classic PAT with **only** the `project` scope because the verified App installation did not have personal Projects permission. Store `GATEWAY_PROJECTS_TOKEN` only in the Gateway repository's protected `github-admin` Environment. Expose it only to the single protected Apply step that performs the fixed Projects GraphQL operations. Preview, ordinary task-v1, pull-request code, target workflows, and agents receive neither the PAT nor the App installation token. Missing credentials fail closed.
+
+The Gateway App private key remains only as a repository Actions secret in the Gateway repository. The Gateway creates its App JWT and one-repository installation token internally; it does not forward either to the target. For an Organization-owned Project, use an App installation token only when Organization Projects permission is explicitly granted and the exact operation passes a real test. Never broaden either path by accepting arbitrary repository names or actor IDs from the request body.
+
+### App-backed repository metadata operations
+
+These operations execute inside the Gateway through the central `gateway-request:v1` Issue Inbox, separate from task-v1. The Gateway App private key is held only as a repository Actions secret in the Gateway repository; the target receives no App private key, JWT, or installation token. Never copy secret references into a target-local workflow.
+
+GH-012 exposes only the typed repository metadata fields documented in the live capability catalog. It is not a generic admin/API proxy. The current supported update fields are Description, the complete Topics list, and the boolean `is_template` flag. The template flag is implemented and live E2E verified; consult the capability catalog for the current evidence and supported field contract.
+
+- GitHub App permissions are high-impact: `Administration: write` for repository metadata updates, with the required metadata read boundary, installed only on explicitly selected repositories. Disclose that Administration: write is broader than these fields.
+- Never expose the key, JWT, or installation token to the agent, task jobs, repository files, logs, artifacts, or target repositories.
+- Use fixed schemas and endpoints; reject unknown fields, malformed values, oversized payloads, untrusted actors, stale digests, replay, and unauthorized repositories.
+- Preview binds the exact repository, requested fields, request ID, authenticated event/actor, policy version, and before-state into the request digest. Apply re-fetches and revalidates the request and state before minting the one-repository, minimum-permission token.
+- Preserve omitted fields. Read back every requested field and publish a sanitized audit result; do not report success from a successful HTTP write alone.
+- Do not impose an independent Environment reviewer as a blanket precondition for Issue Inbox GH-012. Follow the exact current workflow and capability contract: the current Issue Inbox Apply workflow does not declare a protected Environment. Separate workflows such as one-time template seeding or release publication may have their own explicit Environment gates; do not conflate them with GH-012.
+- If the trusted actor, public-target privacy check, App installation, permission grant, request validation, or read-back is not verified, fail closed and report the exact blocker.
+
+### Python/PyPI release capability
+
+The release adapter uses the strict `agent-release:v1` request marker and is a separate explicit opt-in; it is not part of standard task-v1 and is not implied by Gateway installation.
+
+- Support only the fixed `python-pypi` profile. Derive package/version/tag from trusted repository files; reject dynamic versions and unsupported release layouts.
+- Require exact source SHA, stable SemVer, matching changelog heading, non-empty `uv.lock` with `uv lock --check`, canonical existing OIDC/Trusted Publishing tag-push publisher, and release-evidence verifier.
+- Verify the exact protected-default-branch PR gate and exact-source qualification workflow; confirm the target package/version is absent from PyPI and the candidate is not a downgrade.
+- Require protected `release-approval` Environment, independent required reviewer, Prevent self-review, default-branch-only deployment policy, and a separate single-repository Release App with only Contents:write plus Metadata:read.
+- The Release App credential and sentinel exist only in the protected Environment and become available only after approval. The App creates only the exact annotated tag; the existing publisher performs publication.
+- Never add a bypass actor, weaken tag rules, move/delete an existing tag, run interactive `make release` through task-v1, or expose release credentials to agent-controlled code.
+- Verify exact tag target, publish workflow run, PyPI package/version, and GitHub Release by read-back. Report `RELEASE_NOT_IMPLEMENTED`, `BLOCKED_NO_INDEPENDENT_APPROVER`, `BLOCKED_TAG_PROTECTION`, `PUBLISHED`, or the exact failure state honestly.
+
+## Phase 5 — Acceptance and operational verification
+
+After merge:
+
+1. Verify the exact immutable Gateway SHA in target policy/workflow and confirm every managed file matches its source blob.
+2. Verify Actions and Issues are enabled. If Actions are disabled, keep canonical files installed but report `TARGET_ACTIONS_NOT_ENABLED`; never use a different runner.
+3. Submit one harmless `inspect` task against an exact reviewed target commit SHA that contains the installed script.
+4. Locate the exact Actions run created by that Issue/comment. Verify validation and execution jobs, request ID, task type, checked-out SHA, terminal conclusion, and expected output.
+5. For GH-006 repository label creation, submit a harmless uniquely named smoke-test label only when the user explicitly authorizes creating it. Verify the central Gateway Apply result and target API read-back. Do not install a local label workflow.
+6. Keep these states distinct:
+   - `GATEWAY_SOURCE_QUALIFIED`
+   - `GATEWAY_REF_PINNED`
+   - `TARGET_POLICY_PRESENT`
+   - `TARGET_WORKFLOW_PRESENT`
+   - `TARGET_TASK_SCRIPTS_PRESENT`
+   - `TARGET_ACTIONS_ENABLED`
+   - `TARGET_WORKFLOW_RUN`
+   - `END_TO_END_VERIFIED`
+   - optional operation-specific installed/verified states.
+7. A workflow file or successful dispatch is not a successful execution. A successful task run does not prove optional operations. Each capability needs its own evidence.
+
+## Phase 6 — Reporting
+
+Return a concise but complete report:
+
+- Target repository, default branch, exact pre/post HEAD.
+- Mode: INSTALL, UPGRADE, AUDIT/REPAIR, or CAPABILITY OPT-IN.
+- Canonical Gateway source SHA and qualification evidence.
+- PR URL, merge commit SHA, changed paths, and exact-head CI result.
+- Task-v1 policy, workflow, scripts, actor ID policy, and permission read-back.
+- Exact smoke-test workflow run ID/URL, request ID, checked-out SHA, terminal conclusion, and output verification.
+- Central API operations used and verified independently, with exact permissions, resource scope, and read-back.
+- Remaining blockers and precise state: `PREPARED_NOT_APPLIED`, `APPLIED_UNVERIFIED`, `AVAILABLE_VERIFIED`, or `BLOCKED`.
+
+Never report a target as Gateway-ready unless its exact merged files, Actions availability, and harmless end-to-end run are verified.
