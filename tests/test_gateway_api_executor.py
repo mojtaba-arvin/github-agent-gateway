@@ -966,7 +966,7 @@ class P1RestCapabilityTests(unittest.TestCase):
             "params":{"organization":"example-org"}}
         client=FakeClient()
         with patch("gateway.api_executor.GitHubClient",return_value=client):
-            with self.assertRaisesRegex(TaskError,"target repository must be owned"):
+            with self.assertRaisesRegex(TaskError,"organization must match the target repository owner"):
                 execute(parse_request(MARKER+"\n"+json.dumps(payload)),"app-token")
         self.assertFalse(any(path.startswith("/orgs/") for path in client.get_calls))
         self.assertFalse(any(path=="/graphql" for _,path,_,_ in client.calls))
