@@ -414,11 +414,21 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
                 readback_path = repo + "/issues/" + str(int(response["number"]))
             elif p["path"] == "/releases" and isinstance(response, dict) and response.get("id"):
                 readback_path = repo + "/releases/" + str(int(response["id"]))
+            elif p["path"] == "/git/refs" and isinstance(response, dict) and isinstance(response.get("ref"), str):
+                created_ref = response["ref"]
+                if not created_ref.startswith("refs/heads/"):
+                    raise TaskError("generic REST ref creation returned a non-branch ref")
+                readback_path = repo + "/git/ref/" + created_ref[len("refs/"):]
             else:
                 raise TaskError("generic REST create response has no safe read-back identity")
             readback = client.get(readback_path)
         elif method in {"PATCH", "PUT"}:
-            readback = client.get(repo + p["path"])
+            readback_path = repo + p["path"]
+            if method == "PUT" and p["path"].startswith("/contents/") and isinstance(p.get("body"), dict):
+                branch_name = p["body"].get("branch")
+                if isinstance(branch_name, str) and branch_name:
+                    readback_path += "?" + urllib.parse.urlencode({"ref": branch_name})
+            readback = client.get(readback_path)
         else:
             try:
                 client.get(repo + p["path"])
