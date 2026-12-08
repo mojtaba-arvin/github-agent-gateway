@@ -101,6 +101,7 @@ _GENERIC_REST_ENDPOINTS = (
     ("GET", re.compile(r"^/issues$"), {"issues": "read"}, True, frozenset(), frozenset()),
     ("POST", re.compile(r"^/issues$"), {"issues": "write"}, False, frozenset({"title", "body", "assignees", "labels", "milestone"}), frozenset({"title"})),
     ("GET", re.compile(r"^/issues/[1-9][0-9]*$"), {"issues": "read"}, False, frozenset(), frozenset()),
+    ("POST", re.compile(r"^/git/refs$"), {"contents": "write"}, False, frozenset({"ref", "sha"}), frozenset({"ref", "sha"})),
     ("PATCH", re.compile(r"^/issues/[1-9][0-9]*$"), {"issues": "write"}, False, frozenset({"title", "body", "state", "state_reason", "assignees", "labels", "milestone"}), frozenset()),
     ("GET", re.compile(r"^/releases$"), {"contents": "read"}, True, frozenset(), frozenset()),
     ("POST", re.compile(r"^/releases$"), {"contents": "write"}, False, frozenset({"tag_name", "name", "body", "draft", "prerelease", "target_commitish"}), frozenset({"tag_name", "name"})),
@@ -147,6 +148,11 @@ def _resolve_generic_rest(params: dict[str, Any]) -> Operation:
     if method in {"POST", "PATCH", "PUT"}:
         if not isinstance(body, dict) or len(body) > 40 or set(body) - body_fields or required_body_fields - set(body):
             raise TaskError("generic REST body has unsupported or missing endpoint fields")
+        if method == "POST" and path == "/git/refs":
+            if (not isinstance(body.get("ref"), str) or not re.fullmatch(r"refs/heads/[A-Za-z0-9._/-]{1,200}", body["ref"])
+                    or any(part in {"", ".", ".."} for part in body["ref"].split("/")[2:])
+                    or not isinstance(body.get("sha"), str) or not re.fullmatch(r"[0-9a-f]{40}", body["sha"])):
+                raise TaskError("generic REST ref creation is limited to a named branch and a full 40-character commit SHA")
         if any(re.search(r"(secret|token|password|private.?key|credential|authorization)", key, re.I) for key in body):
             raise TaskError("generic REST body must not contain credentials")
         if len(json.dumps(body, ensure_ascii=False).encode("utf-8")) > 48_000:
