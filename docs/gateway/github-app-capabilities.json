@@ -338,7 +338,7 @@
       "id": "GH-007",
       "name": "Git tag lifecycle",
       "priority": "P1",
-      "status": "contract_tested_pending_live_e2e",
+      "status": "live_e2e_verified",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -351,12 +351,11 @@
       "implementation_notes": "Tags are never overwritten; deletion is rejected when a GitHub Release references the tag.",
       "live_e2e_evidence": {
         "verified_operations": [
-          "rest.tags.list"
-        ],
-        "pending_acceptance": [
+          "rest.tags.list",
           "rest.tags.create",
           "rest.tags.delete"
         ],
+        "pending_operations": [],
         "evidence": [
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
@@ -364,17 +363,35 @@
             "workflow_run": 47974849570,
             "operation": "rest.tags.list",
             "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 233,
+            "workflow_run": 47977138459,
+            "operation": "rest.tags.create",
+            "result": "success",
+            "resource": "gateway-acceptance-20261208-v2",
+            "tag_object_sha": "cb6dcfa87fff11a6e9cba36cd82bcdf8813f1ee2"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 234,
+            "workflow_run": 47977223025,
+            "operation": "rest.tags.delete",
+            "result": "success",
+            "resource": "gateway-acceptance-20261208-v2"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 227,
+            "workflow_run": 47976521521,
+            "operation": "rest.tags.list",
+            "result": "success",
+            "note": "No tag remained after the earlier failed create attempt."
           }
         ],
-        "attempts": [
-          {
-            "source_issue": 224,
-            "workflow_run": 47976094781,
-            "operation": "rest.tags.create",
-            "result": "failed_http_422",
-            "note": "No successful tag lifecycle acceptance recorded."
-          }
-        ]
+        "cleanup_verified": true,
+        "implementation_fix": "PR #231 corrected the annotated tag object payload to the GitHub API's documented object-string plus type fields."
       }
     },
     {
@@ -395,14 +412,15 @@
       "implementation_notes": "Release assets can be uploaded from a successful same-repository Actions artifact (Actions: read + Contents: write); inline Issue transport remains capped at 24 KB.",
       "live_e2e_evidence": {
         "verified_operations": [
-          "rest.releases.list"
-        ],
-        "pending_acceptance": [
+          "rest.releases.list",
           "rest.releases.create",
+          "rest.releases.delete"
+        ],
+        "pending_operations": [
           "rest.releases.update",
           "rest.releases.publish",
-          "rest.releases.delete",
-          "rest.releases.asset_upload"
+          "rest.releases.asset_upload",
+          "rest.releases.asset_upload_from_artifact"
         ],
         "evidence": [
           {
@@ -411,9 +429,27 @@
             "workflow_run": 47974855767,
             "operation": "rest.releases.list",
             "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 229,
+            "workflow_run": 47976593531,
+            "operation": "rest.releases.create",
+            "result": "success",
+            "release_id": 473182909,
+            "draft": true
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 230,
+            "workflow_run": 47976712293,
+            "operation": "rest.releases.delete",
+            "result": "success",
+            "release_id": 473182909
           }
         ],
-        "note": "Artifact-backed asset upload has deterministic CI coverage in PR #171; this is not live App E2E evidence."
+        "cleanup_verified": true,
+        "note": "Artifact-backed asset upload has deterministic CI coverage in PR #171; it has not yet been exercised through a live App request."
       }
     },
     {
