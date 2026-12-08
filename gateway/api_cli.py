@@ -9,6 +9,7 @@ import sys
 
 from .api_contract import MARKER, PERMISSION_INPUTS, parse_request, permission_outputs, request_digest
 from .api_executor import execute
+from .protocol import build_protocol_result
 from .task import TaskError
 
 def _safe_task_error(exc: TaskError) -> str:
@@ -69,9 +70,7 @@ def run_execute(args: argparse.Namespace) -> int:
     token=os.environ.get("GH_APP_TOKEN","")
     if not token:
         raise TaskError("GH_APP_TOKEN is unavailable")
-    result=execute(request,token)
-    result.update({"request_id":request.request_id,"repository":request.repository,
-                   "capability_id":request.spec.capability_id})
+    result=build_protocol_result(request,execute(request,token))
     encoded=json.dumps(result,ensure_ascii=False,indent=2,sort_keys=True)
     Path(args.output_file).write_text(encoded+"\n",encoding="utf-8")
     print(json.dumps({"request_id":request.request_id,"operation":request.operation,
