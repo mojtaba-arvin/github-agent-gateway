@@ -579,6 +579,26 @@ class P0WorkflowExecutionTests(unittest.TestCase):
 
 
 class P1RestCapabilityTests(unittest.TestCase):
+    def test_ref_delete_attaches_fixed_stage_to_forbidden_api_error(self):
+        class DeniedRulesets(FakeClient):
+            def paginate(self, path):
+                if path.endswith("/rulesets?includes_parents=true"):
+                    raise GitHubAPIError(403, "sensitive private response body", {
+                        "X-Accepted-GitHub-Permissions": "administration=read"
+                    })
+                return super().paginate(path)
+
+        client = DeniedRulesets()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaises(GitHubAPIError) as raised:
+                execute(request("rest.refs.delete", {
+                    "ref": "heads/old-branch", "expected_sha": SHA
+                }), "app-token")
+        self.assertEqual(raised.exception.status, 403)
+        self.assertEqual(raised.exception.stage, "active_ruleset_inventory")
+        self.assertNotIn("sensitive private response body", str(raised.exception.headers))
+
+
     @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_safe_ref_delete_rejects_protection_and_verifies_absence(self):
         result = execute(request("rest.refs.delete", {"ref": "heads/old-branch", "expected_sha": SHA}), "app-token")
