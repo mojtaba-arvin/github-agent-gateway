@@ -237,6 +237,26 @@ def _run_name_contains_request_input(yaml_text: str, input_name: str) -> bool:
     pattern = r"\$\{\{\s*inputs\." + re.escape(input_name) + r"\s*\}\}"
     return "workflow_dispatch:" in yaml_text and bool(re.search(pattern, run_name))
 
+def _require_organization_project(client: GitHubClient, organization: str, project_id: str) -> None:
+    query = "query($id:ID!){node(id:$id){... on ProjectV2{id owner{... on Organization{login}}}}}"
+    result = _graphql(client, query, {"id": project_id})
+    node = result["data"].get("node")
+    owner = node.get("owner") if isinstance(node, dict) else None
+    login = owner.get("login") if isinstance(owner, dict) else None
+    if not isinstance(login, str) or login.casefold() != organization.casefold():
+        raise TaskError("project_id does not belong to the requested organization")
+
+
+def _require_target_repository_content(client: GitHubClient, content_node_id: str, repository: str) -> None:
+    query = ("query($id:ID!){node(id:$id){... on Issue{repository{nameWithOwner}} "
+             "... on PullRequest{repository{nameWithOwner}}}}")
+    result = _graphql(client, query, {"id": content_node_id})
+    node = result["data"].get("node")
+    actual = node.get("repository", {}).get("nameWithOwner") if isinstance(node, dict) else None
+    if not isinstance(actual, str) or actual.casefold() != repository.casefold():
+        raise TaskError("content_node_id must reference an Issue or Pull Request in the requested target repository")
+
+
 def _graphql(client: GitHubClient, query: str, variables: dict[str, Any]) -> dict[str, Any]:
     payload, _ = client.request("POST", "/graphql", {"query": query, "variables": variables})
     if not isinstance(payload, dict):
@@ -1076,27 +1096,22 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
             query="query($login:String!,$number:Int!){organization(login:$login){projectV2(number:$number){id number title fields(first:100){nodes{... on ProjectV2FieldCommon{id name dataType} ... on ProjectV2SingleSelectField{id name options{id name}} ... on ProjectV2IterationField{id name configuration{iterations{id title startDate duration}}}}}}}}"
             return _result(op,"ok",_graphql(client,query,{"login":org,"number":int(p["project_number"])}))
         if op == "graphql.projects.add_item":
+            _require_target_repository_content(client, p["content_node_id"], request.repository)
             lookup="query($login:String!,$number:Int!){organization(login:$login){projectV2(number:$number){id}}}"
             project_data=_graphql(client,lookup,{"login":org,"number":int(p["project_number"])})
-            project_id=project_data["data"]["organization"]["projectV2"]["id"]
+            project=project_data["data"]["organization"].get("projectV2")
+            if not isinstance(project,dict) or not isinstance(project.get("id"),str):
+                raise TaskError("Project was not found in the requested organization")
             query="mutation($project:ID!,$content:ID!){addProjectV2Item(input:{projectId:$project,contentId:$content}){item{id}}}"
-            return _result(op,"ok",_graphql(client,query,{"project":project_id,"content":p["content_node_id"]}))
+            return _result(op,"ok",_graphql(client,query,{"project":project["id"],"content":p["content_node_id"]}))
         if op == "graphql.projects.update_field":
-            project_check="query($login:String!){organization(login:$login){projectsV2(first:100){nodes{id}}}}"
-            visible=_graphql(client,project_check,{"login":org})
-            visible_ids={x.get("id") for x in visible["data"]["organization"]["projectsV2"]["nodes"]}
-            if p["project_id"] not in visible_ids:
-                raise TaskError("project_id does not belong to the requested organization")
+            _require_organization_project(client, org, p["project_id"])
             value=_require_object(p["value"],"ProjectV2 field value")
             if len(value)!=1 or set(value)-{"text","number","date","singleSelectOptionId","iterationId"}:
                 raise TaskError("ProjectV2 field value must contain exactly one supported typed value")
             query="mutation($project:ID!,$item:ID!,$field:ID!,$value:ProjectV2FieldValue!){updateProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,fieldId:$field,value:$value}){projectV2Item{id}}}"
             return _result(op,"ok",_graphql(client,query,{"project":p["project_id"],"item":p["item_id"],"field":p["field_id"],"value":value}))
-        project_check="query($login:String!){organization(login:$login){projectsV2(first:100){nodes{id}}}}"
-        visible=_graphql(client,project_check,{"login":org})
-        visible_ids={x.get("id") for x in visible["data"]["organization"]["projectsV2"]["nodes"]}
-        if p["project_id"] not in visible_ids:
-            raise TaskError("project_id does not belong to the requested organization")
+        _require_organization_project(client, org, p["project_id"])
         query="mutation($project:ID!,$item:ID!){deleteProjectV2Item(input:{projectId:$project,itemId:$item}){deletedItemId}}"
         return _result(op,"ok",_graphql(client,query,{"project":p["project_id"],"item":p["item_id"]}))
 
