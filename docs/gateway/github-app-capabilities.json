@@ -325,20 +325,19 @@
         "Per-query/mutation permissions determined from GitHub object and operation"
       ],
       "api_surface": "POST https://api.github.com/graphql using registered documents and validated variables",
-      "required_behavior": "Execute one bounded, named GraphQL query or mutation against the exact target repository. Queries bind owner/name variables to target.repository; mutations bind input.repositoryId to the target repository's live immutable node ID. Callers declare the minimum repository-scoped App permission subset.",
-      "safety_constraints": "No alternate endpoint/host, introspection, subscriptions, fragments, unbounded selection depth, or oversized documents/variables. Queries are repository-rooted with bounded pagination and estimated fan-out. Mutations require exactly one reviewed root, exact target repository node ID, no other resource-ID variables, and a root-specific minimum App permission inferred by Gateway. Unreviewed/destructive roots and permission mismatches fail closed. Never retry GraphQL POSTs or broaden permissions. Consumer product policy remains outside Gateway.",
+      "required_behavior": "Execute bounded repository-bound GraphQL queries and reviewed mutations. Queries bind owner/name variables to target.repository and support bounded cursor pagination. Mutations bind input.repositoryId to the live target repository node ID and use root-specific minimum App permissions.",
+      "safety_constraints": "No alternate endpoint/host, introspection, subscriptions, fragments, unbounded selection depth, or oversized documents/variables. Queries are repository-rooted with bounded pagination and estimated fan-out. Mutations require exactly one reviewed root, exact target repository node ID, no other resource-ID variables, and exact root-specific minimum App permission. Unreviewed/destructive roots and permission mismatches fail closed. Never retry GraphQL POSTs or broaden permissions. Consumer product policy remains outside Gateway.",
       "acceptance_criteria": "Query and mutation E2E on Gateway and independent Consumer; wrong repository node ID, unscoped resource IDs, malformed/oversized documents, unsupported permission levels, and permission denial fail closed; partial data/errors remain distinct.",
-      "implementation_notes": "Generic query transport is live on Gateway (#284) and independent Consumer django-api-versioning (#292). PR #282 introduced read-only queries; PR #317 added repository-bound mutations. A live createIssue mutation succeeded on the independent Consumer (Issue #318, created Consumer Issue #348, read-back verified, then closed). A negative permission probe exposed caller under-declaration: `contents:write` was accepted for createIssue. This follow-up adds a root-to-minimum-permission catalog (`createIssue` → issues:write, `createPullRequest` → pull_requests:write, `createRef` → contents:write); the unsafe probe's created test Issue #349 was closed. A new post-fix negative E2E is still required before acceptance.",
+      "implementation_notes": "Generic query transport is live on Gateway (#284) and independent Consumer django-api-versioning (#292). Repository-bound createIssue mutation succeeded on the independent Consumer (#318; target Issue #348 read back and closed). Permission under-declaration was exposed by #319 and fixed by PR #320; post-fix under-declaration was rejected before Apply in #321 (preview run #47985588619; no Consumer Issue created). Bounded cursor pagination and rate-limit result handling are implemented with contract/executor tests; live multi-page acceptance remains.",
       "live_e2e_evidence": {
         "verified_operations": [
           "graphql.request repository read",
-          "graphql.request createIssue mutation on independent Consumer"
+          "graphql.request createIssue mutation on independent Consumer",
+          "graphql.request under-declared permission rejected before apply"
         ],
         "pending_acceptance": [
-          "post_fix_permission_under_declaration_rejection",
-          "permission_denied_negative_case",
-          "cursor_pagination_helper",
-          "rate_limit_header_normalization"
+          "live_multi_page_cursor_pagination",
+          "live_secondary_rate_limit_response"
         ],
         "evidence": [
           {
@@ -370,7 +369,16 @@
             "operation": "graphql.request createIssue with contents:write",
             "created_issue": 349,
             "result": "unsafe_underdeclared_permission_probe_created_issue_then_closed",
-            "note": "This exposed the need for root-specific permission inference; not accepted as a passing security test."
+            "note": "Discovered permission mismatch; not an accepted negative test."
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 321,
+            "preview_workflow_run": 47985588619,
+            "operation": "graphql.request createIssue with contents:write",
+            "result": "rejected_before_apply",
+            "apply_dispatched": false,
+            "target_issue_created": false
           }
         ]
       }

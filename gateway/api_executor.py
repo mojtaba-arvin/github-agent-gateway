@@ -28,6 +28,7 @@ API_VERSION = "2022-11-28"
 MAX_RESPONSE = 1_000_000
 TIMEOUT = 25
 MAX_PAGES = 10
+MAX_GRAPHQL_RESULT_BYTES = 4_000_000
 
 class _GitHubRedirectHandler(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -37,9 +38,19 @@ class _GitHubRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 class GitHubAPIError(RuntimeError):
-    def __init__(self, status: int, message: str):
+    def __init__(self, status: int, message: str, headers: Any = None):
         super().__init__(f"GitHub API {status}: {message[:800]}")
         self.status = status
+        self.headers = {str(k).lower(): str(v) for k, v in (headers or {}).items()}
+        self.retry_after = self.headers.get("retry-after")
+        self.rate_limit_remaining = self.headers.get("x-ratelimit-remaining")
+        self.rate_limit_reset = self.headers.get("x-ratelimit-reset")
+        lowered = message.lower()
+        self.rate_limited = status == 429 or (
+            status == 403 and (
+                self.rate_limit_remaining == "0" or "secondary rate limit" in lowered or bool(self.retry_after)
+            )
+        )
 
 def _json_bytes(value: Any) -> bytes:
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
@@ -119,7 +130,7 @@ class GitHubClient:
                     delay = min(int(exc.headers.get("Retry-After", "2") or "2"), 10)
                     time.sleep(max(delay, 1))
                     continue
-                raise GitHubAPIError(exc.code, detail) from exc
+                raise GitHubAPIError(exc.code, detail, exc.headers) from exc
             except urllib.error.URLError as exc:
                 if retryable and attempt + 1 < max_attempts:
                     time.sleep(attempt + 1)
@@ -178,6 +189,48 @@ def _require_object(value: Any, label: str) -> dict[str, Any]:
 
 def _result(operation: str, status: str, data: Any = None, **extra: Any) -> dict[str, Any]:
     return {"operation": operation, "status": status, "data": data, **extra}
+
+def _sanitize_graphql_errors(raw_errors: Any) -> list[dict[str, Any]]:
+    if raw_errors is not None and not isinstance(raw_errors, list):
+        raise TaskError("GraphQL errors field has an unexpected shape")
+    safe_errors = []
+    for error in (raw_errors or [])[:20]:
+        if not isinstance(error, dict):
+            continue
+        message = error.get("message")
+        if isinstance(message, str):
+            safe = {"message": " ".join(message.split())[:400]}
+            path = error.get("path")
+            if isinstance(path, list) and len(path) <= 12 and all(isinstance(x, (str, int)) for x in path):
+                safe["path"] = path
+            code = (error.get("extensions") or {}).get("code") if isinstance(error.get("extensions"), dict) else None
+            if isinstance(code, str):
+                safe["code"] = code[:80]
+            safe_errors.append(safe)
+    return safe_errors
+
+
+def _graphql_connection(data: Any, path: list[str]) -> dict[str, Any]:
+    current = data
+    for part in path:
+        if not isinstance(current, dict) or part not in current:
+            raise TaskError("GraphQL pagination connection path is missing from response data")
+        current = current[part]
+    if not isinstance(current, dict):
+        raise TaskError("GraphQL pagination connection response is not an object")
+    page_info = current.get("pageInfo")
+    if not isinstance(page_info, dict) or type(page_info.get("hasNextPage")) is not bool:
+        raise TaskError("GraphQL pagination response must include boolean pageInfo.hasNextPage")
+    cursor = page_info.get("endCursor")
+    if cursor is not None and not isinstance(cursor, str):
+        raise TaskError("GraphQL pagination endCursor has an unexpected type")
+    return {"connection": current, "has_next": page_info["hasNextPage"], "cursor": cursor}
+
+
+def _graphql_rate_limit(headers: dict[str, str]) -> dict[str, str]:
+    keys = ("x-ratelimit-limit", "x-ratelimit-remaining", "x-ratelimit-reset", "retry-after")
+    return {key: headers[key] for key in keys if key in headers}
+
 
 def _run_name_contains_request_input(yaml_text: str, input_name: str) -> bool:
     run_name = next((line for line in yaml_text.splitlines() if line.strip().startswith("run-name:")), "")
@@ -700,30 +753,80 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
                 raise TaskError("target repository node ID is unavailable; refusing GraphQL mutation")
             if p["variables"].get("repositoryId") != repository_node_id:
                 raise TaskError("GraphQL mutation repositoryId does not match the exact target repository")
-        response, _ = client.request("POST", "/graphql", {"query": p["query"], "variables": p["variables"]})
-        if not isinstance(response, dict):
-            raise TaskError("GraphQL response has an unexpected shape")
-        raw_errors = response.get("errors")
-        if raw_errors is not None and not isinstance(raw_errors, list):
-            raise TaskError("GraphQL errors field has an unexpected shape")
-        errors = raw_errors or []
-        safe_errors = []
-        for error in errors[:20]:
-            if not isinstance(error, dict):
-                continue
-            message = error.get("message")
-            if isinstance(message, str):
-                safe = {"message": " ".join(message.split())[:400]}
-                path = error.get("path")
-                if isinstance(path, list) and len(path) <= 12 and all(isinstance(x, (str, int)) for x in path):
-                    safe["path"] = path
-                code = (error.get("extensions") or {}).get("code") if isinstance(error.get("extensions"), dict) else None
-                if isinstance(code, str):
-                    safe["code"] = code[:80]
-                safe_errors.append(safe)
-        data = response.get("data")
-        status = "partial" if errors and data is not None else "error" if errors else "ok"
-        return _result(op, status, {"data": data, "errors": safe_errors})
+        pagination = p.get("pagination")
+        variables = dict(p["variables"])
+        max_pages = pagination["max_pages"] if pagination else 1
+        pages = []
+        seen_cursors = set()
+        if pagination and isinstance(variables.get(pagination["after_variable"]), str):
+            seen_cursors.add(variables[pagination["after_variable"]])
+        for page_number in range(max_pages):
+            try:
+                response, response_headers = client.request(
+                    "POST", "/graphql", {"query": p["query"], "variables": variables}
+                )
+            except GitHubAPIError as exc:
+                if exc.status in {403, 429}:
+                    code = "RATE_LIMITED" if exc.rate_limited else "FORBIDDEN"
+                    message = ("GitHub rate limit reached; GraphQL POST was not retried"
+                               if exc.rate_limited else
+                               "GitHub denied this GraphQL operation; verify the root permission and App installation grant")
+                    return _result(op, "error", {
+                        "data": None,
+                        "errors": [{"message": message, "code": code}],
+                        "rate_limit": {
+                            key: value for key, value in {
+                                "retry_after": exc.retry_after,
+                                "remaining": exc.rate_limit_remaining,
+                                "reset": exc.rate_limit_reset,
+                            }.items() if value is not None
+                        },
+                    })
+                raise
+            if not isinstance(response, dict):
+                raise TaskError("GraphQL response has an unexpected shape")
+            safe_errors = _sanitize_graphql_errors(response.get("errors"))
+            data = response.get("data")
+            rate_limit = _graphql_rate_limit(response_headers)
+            if not pagination:
+                status = "partial" if safe_errors and data is not None else "error" if safe_errors else "ok"
+                return _result(op, status, {"data": data, "errors": safe_errors},
+                               **({"rate_limit": rate_limit} if rate_limit else {}))
+            if data is None:
+                return _result(op, "error", {
+                    "pages": [{"data": None, "errors": safe_errors, "rate_limit": rate_limit}],
+                    "pagination": {"complete": False, "page_count": page_number + 1, "next_cursor": None},
+                })
+            page_state = _graphql_connection(data, pagination["connection_path"])
+            pages.append({"data": data, "errors": safe_errors, "rate_limit": rate_limit})
+            if len(_json_bytes(pages)) > MAX_GRAPHQL_RESULT_BYTES:
+                return _result(op, "partial", {
+                    "pages": pages,
+                    "pagination": {"complete": False, "page_count": len(pages), "next_cursor": page_state["cursor"]},
+                }, warning="GraphQL pagination stopped at the 4 MB accumulated-result limit.")
+            if safe_errors:
+                return _result(op, "partial", {
+                    "pages": pages,
+                    "pagination": {"complete": False, "page_count": len(pages),
+                                   "next_cursor": page_state["cursor"] if page_state["has_next"] else None},
+                })
+            if not page_state["has_next"]:
+                return _result(op, "ok", {
+                    "pages": pages,
+                    "pagination": {"complete": True, "page_count": len(pages), "next_cursor": None},
+                })
+            cursor = page_state["cursor"]
+            if not isinstance(cursor, str) or not cursor:
+                raise TaskError("GraphQL connection hasNextPage is true but endCursor is missing")
+            if cursor in seen_cursors:
+                raise TaskError("GraphQL pagination returned a repeated cursor; refusing an infinite loop")
+            seen_cursors.add(cursor)
+            variables[pagination["after_variable"]] = cursor
+        next_cursor = page_state["cursor"]
+        return _result(op, "partial", {
+            "pages": pages,
+            "pagination": {"complete": False, "page_count": len(pages), "next_cursor": next_cursor},
+        }, warning="GraphQL pagination reached max_pages; continue with next_cursor to retrieve remaining pages.")
 
     if op.startswith("graphql.projects."):
         org=p["organization"]

@@ -76,6 +76,12 @@ Mutations are repository-bound: exactly one reviewed mutation root is accepted, 
 
 For both operation types, documents are capped at 1,600 lexical tokens and selection depth 12. Read queries additionally allow at most three paginated connections and a conservative estimated fan-out of 5,000 nodes; GitHub's returned query cost and rate-limit errors remain authoritative. The Gateway does not interpret repository-specific product policy. Consumers enforce their own policy locally before submission; see the executable example in `examples/consumer_policy.py`. Partial data and sanitized GraphQL errors are returned with a distinct `partial` status. GraphQL POSTs are not retried and permissions are never broadened after a denial.
 
+### Cursor pagination and rate limits
+
+A read query may include a `pagination` descriptor with `connection_path`, `after_variable`, `first_variable`, and `max_pages` (1–10). The document must use the named `first`/`after` variables and select `pageInfo { hasNextPage endCursor }` at the declared repository connection. The executor fetches pages sequentially, retains each page, and returns `pagination.complete`, `page_count`, and `next_cursor`. Repeated/missing cursors fail closed. If `max_pages` or the 4 MB accumulated-result limit is reached while more data remains, the result is `partial` and includes the continuation cursor; it never reports an incomplete collection as complete.
+
+Each page includes available `X-RateLimit-*` and `Retry-After` response headers. HTTP 403 permission denials are reported as `FORBIDDEN`; primary/secondary rate limits (HTTP 429 or rate-limit headers/body) are reported as `RATE_LIMITED` with available retry/reset metadata. GraphQL POSTs are never automatically retried, including after rate-limit or ambiguous transport responses.
+
 ## Large Release Asset uploads
 
 For assets larger than the 24 KB Issue transport limit, use `rest.releases.asset_upload_from_artifact`. The request carries only a successful target workflow run ID, artifact name, relative file path, release ID, content type, asset name, and expected SHA-256. It never carries the binary, an external URL, or credentials.
