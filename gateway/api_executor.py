@@ -664,7 +664,12 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
     if op == "rest.deployments.list":
         query={k:p[k] for k in ("ref","environment","task") if k in p}
         suffix=("?"+urllib.parse.urlencode(query)) if query else ""
-        return _result(op,"ok",client.paginate(repo+"/deployments"+suffix))
+        deployments=client.paginate(repo+"/deployments"+suffix)
+        fields=("id","environment","original_environment","sha","ref","task","created_at","updated_at","statuses_url","description","production_environment","transient_environment")
+        normalized=[{**{key:item.get(key) for key in fields if key in item},
+                     "creator_login":(item.get("creator") or {}).get("login")}
+                    for item in deployments if isinstance(item,dict)]
+        return _result(op,"ok",normalized)
     if op == "rest.deployment_statuses.list":
         return _result(op,"ok",client.paginate(repo+f"/deployments/{p['deployment_id']}/statuses"))
     if op == "rest.deployment_statuses.create":
