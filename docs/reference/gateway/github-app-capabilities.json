@@ -974,7 +974,7 @@
       "id": "GH-010",
       "name": "Deployment lifecycle and status visibility",
       "priority": "P1",
-      "status": "code_implemented_pending_live_acceptance",
+      "status": "live_e2e_verified",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -988,29 +988,74 @@
       "live_e2e_evidence": {
         "verified_operations": [
           "rest.deployments.list",
-          "rest.deployment_statuses.list"
-        ],
-        "blocked_operations": [],
-        "pending_acceptance": [
           "rest.deployments.create",
+          "rest.deployment_statuses.list",
           "rest.deployment_statuses.create",
           "rest.deployments.delete",
           "rest.deployments.cleanup"
         ],
+        "blocked_operations": [],
+        "pending_acceptance": [],
         "evidence": [
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
-            "source_issue": 236,
-            "apply_workflow_run": 47978610261,
-            "operation": "rest.deployments.list",
-            "result": "success"
+            "request_id": "gateway-20261208-retire-old-deployments-01",
+            "operation": "rest.deployments.cleanup",
+            "status": "ok",
+            "issue_url": "https://github.com/mojtaba-arvin/github-agent-gateway/issues/453",
+            "workflow_run_url": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/48010567752",
+            "source_gateway_sha": "bea9ad3f68fa3961d920007c7e705bae5aaa762e",
+            "details": "Deleted 22 historical deployment records (20 github-admin, 2 metadata-admin); 0 skipped, 0 failed; every inactive transition and deletion was read back."
           },
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
-            "source_issue": 238,
-            "apply_workflow_run": 47978706530,
-            "operation": "rest.deployment_statuses.list",
-            "result": "success"
+            "request_id": "gateway-20261208-deployments-verify-empty-01",
+            "operation": "rest.deployments.list",
+            "status": "ok",
+            "issue_url": "https://github.com/mojtaba-arvin/github-agent-gateway/issues/454",
+            "workflow_run_url": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/48010811370",
+            "source_gateway_sha": "bea9ad3f68fa3961d920007c7e705bae5aaa762e",
+            "details": "Post-cleanup inventory returned an empty deployment list."
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "request_id": "gateway-20261208-consumer-deployment-create-01",
+            "operation": "rest.deployments.create",
+            "status": "ok",
+            "issue_url": "https://github.com/mojtaba-arvin/github-agent-gateway/issues/457",
+            "workflow_run_url": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/48011324404",
+            "source_gateway_sha": "24073f30a103a885e77de641a4771bee4eb3a4e3",
+            "details": "Created transient gateway-smoke deployment with explicit auto_merge=false and required_contexts=[]; read-back verified exact ref, environment, and source SHA."
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "request_id": "gateway-20261208-consumer-deployment-inactive-01",
+            "operation": "rest.deployment_statuses.create",
+            "status": "ok",
+            "issue_url": "https://github.com/mojtaba-arvin/github-agent-gateway/issues/458",
+            "workflow_run_url": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/48011435893",
+            "source_gateway_sha": "24073f30a103a885e77de641a4771bee4eb3a4e3",
+            "details": "Created and read back an inactive status for the exact smoke deployment."
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "request_id": "gateway-20261208-consumer-deployment-delete-01",
+            "operation": "rest.deployments.delete",
+            "status": "ok",
+            "issue_url": "https://github.com/mojtaba-arvin/github-agent-gateway/issues/459",
+            "workflow_run_url": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/48011559580",
+            "source_gateway_sha": "24073f30a103a885e77de641a4771bee4eb3a4e3",
+            "details": "Deleted only deployment 8371822002 after exact environment/SHA and inactive-status checks; verified absence."
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "request_id": "gateway-20261208-consumer-deployment-verify-01",
+            "operation": "rest.deployments.list",
+            "status": "ok",
+            "issue_url": "https://github.com/mojtaba-arvin/github-agent-gateway/issues/460",
+            "workflow_run_url": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/48011718692",
+            "source_gateway_sha": "24073f30a103a885e77de641a4771bee4eb3a4e3",
+            "details": "Filtered gateway-smoke inventory returned an empty deployment list; existing Consumer deployment records were not modified."
           }
         ]
       }
