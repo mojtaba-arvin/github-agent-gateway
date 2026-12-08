@@ -1,25 +1,31 @@
 # Documentation
 
-This documentation is organized around independent adoption: fork the project, operate your own Gateway, connect your repositories, and let users or agents submit safe GitHub API requests.
+GitHub Agent Gateway is a self-hosted, GitHub-native execution layer for AI agents and developer tools that need approved GitHub operations beyond a direct integration's available surface, or need an independent GitHub App identity and permission boundary.
 
-## End users
+This documentation is organized around adoption: understand when Gateway adds value, fork and configure your own instance, connect target repositories, and submit verifiable requests.
+
+## Understand the product
+
+- [Project overview and quick start](../README.md)
+- [Architecture and trust boundaries](architecture.md)
+- [Capability catalog and verification status](capabilities.md)
+
+## Adopt and operate
 
 - [Fork and operator setup](fork-setup.md)
 - [User guide](user-guide.md)
-- [Capability catalog and verification status](capabilities.md)
 
 ## AI agents and integrations
 
 - [Provider-neutral agent guide](agent-guide.md)
+- [ChatGPT integration notes](integrations/chatgpt/README.md)
 - [Gateway Protocol v1](protocol/gateway-protocol-v1.md)
 - [Issue Inbox request schema](../schemas/gateway-request-v1.schema.json)
 - [Protocol request schema](../schemas/gateway-protocol-v1.schema.json)
 - [Result schema](../schemas/gateway-protocol-result-v1.schema.json)
-- [ChatGPT integration notes](integrations/chatgpt/README.md)
 
 ## Architecture and security
 
-- [Architecture and trust boundaries](architecture.md)
 - [Gateway API execution details](gateway-api-execution.md)
 - [GitHub App permission map and endpoint references](gateway/github-app-permissions.md)
 - [Machine-readable capability contract](gateway/github-app-capabilities.json)
