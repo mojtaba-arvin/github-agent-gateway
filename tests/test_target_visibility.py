@@ -98,11 +98,11 @@ class TargetVisibilityTests(unittest.TestCase):
         with self.assertRaises(PrivateTargetRejected):
             check_target_visibility(BODY, self.policy, 123, "octo/public-gateway", "token", opener=lookup)
 
-    def test_untrusted_actor_is_rejected_before_visibility_lookup(self):
+    def test_untrusted_actor_is_rejected_after_private_target_screening(self):
         with self.assertRaises(TaskError):
             check_target_visibility(
                 BODY, self.policy, 999, "octo/public-gateway", "token",
-                opener=lambda *a, **k: self.fail("unexpected lookup"),
+                opener=self.sequence({"visibility": "public"}, {"visibility": "public", "private": False}),
             )
 
 
