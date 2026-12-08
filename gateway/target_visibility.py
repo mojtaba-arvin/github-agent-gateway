@@ -22,13 +22,13 @@ def _trusted_actor(policy: dict[str, Any], actor_id: int) -> None:
         raise TaskError("request actor is not trusted")
 
 
-def _repository_visibility(repository: str, token: str, opener: Callable[..., Any]) -> str:
+def _repository_visibility(repository: str, token: str | None, opener: Callable[..., Any]) -> str:
     owner, name = repository.split("/", 1)
     req = urllib.request.Request(
         f"https://api.github.com/repos/{owner}/{name}",
         headers={
             "Accept": "application/vnd.github+json",
-            "Authorization": f"Bearer {token}",
+            **({"Authorization": f"Bearer {token}"} if token else {}),
             "X-GitHub-Api-Version": "2022-11-28",
             "User-Agent": "github-agent-gateway-visibility-check",
         },
@@ -78,7 +78,7 @@ def check_target_visibility(
     if mode == "any":
         return "any"
 
-    target_visibility = _repository_visibility(request.repository, token, opener)
+    target_visibility = _repository_visibility(request.repository, None, opener)
     if target_visibility != "public":
         raise PrivateTargetRejected("target visibility is not permitted")
     return "public"
