@@ -258,20 +258,21 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
             raise TaskError("request ID input is reserved and cannot be supplied by the caller")
         inputs[request_input] = request.request_id
         client.request("POST", f"{repo}/actions/workflows/{workflow}/dispatches", {"ref": ref, "inputs": inputs})
-        time.sleep(2)
-        # The API returns 204. Correlation is only authoritative if the target workflow
-        # exposes the injected request ID in its run-name; otherwise return dispatched
-        # without inventing a run ID.
-        runs = client.paginate(runs_path)
-        candidates = [r for r in runs if r.get("head_sha") == resolved.get("sha") and
-                      request.request_id in str(r.get("display_title") or r.get("name") or "")]
-        candidates.sort(key=lambda r: str(r.get("created_at", "")), reverse=True)
-        if candidates:
-            run = candidates[0]
-            return _result(op, "dispatched", {"run_id": run.get("id"), "run_url": run.get("html_url"),
-                             "head_sha": run.get("head_sha"), "head_branch": run.get("head_branch")})
+        # The dispatch API returns 204 before the Actions run is always visible in
+        # the list endpoint. Poll for a bounded window so a slow scheduler does not
+        # turn a successful dispatch into a false unmatched result.
+        for _ in range(15):
+            time.sleep(2)
+            runs = client.paginate(runs_path)
+            candidates = [r for r in runs if r.get("head_sha") == resolved.get("sha") and
+                          request.request_id in str(r.get("display_title") or r.get("name") or "")]
+            candidates.sort(key=lambda r: str(r.get("created_at", "")), reverse=True)
+            if candidates:
+                run = candidates[0]
+                return _result(op, "dispatched", {"run_id": run.get("id"), "run_url": run.get("html_url"),
+                                 "head_sha": run.get("head_sha"), "head_branch": run.get("head_branch")})
         return _result(op, "dispatched_unmatched", {"workflow_id": wf.get("id"), "ref": ref},
-                       warning="Dispatch accepted; the target workflow did not expose a correlatable run name.")
+                       warning="Dispatch was accepted, but no matching run appeared within the bounded correlation window.")
 
     if op in {"workflow.run.get", "workflow.run.cancel"}:
         run_id = p["run_id"]
