@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
   "owner": "mojtaba-arvin",
+  "target_visibility_policy": "auto",
   "trusted_actor_ids": [
     6056661
   ],
