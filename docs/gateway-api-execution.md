@@ -59,7 +59,7 @@ A group name does not imply that every conceivable endpoint in that GitHub resou
 
 The executor resolves permissions from the registered operation or exact REST method/path descriptor. The App token is scoped to the exact target repository and minimum required permissions, no greater than the approved App installation grant. It is created inside the Gateway Apply job and is not exposed to the target, client, agent, Issue, artifact, or log.
 
-A missing App permission or installation does not cause a retry with a broader token. The App registration and installation must be updated by the operator, and the installation owner must approve permission changes.
+A missing App permission or installation does not cause a retry with a broader token. The App registration and installation must be updated by the operator, and the installation owner must approve permission changes. Artifact-backed Release asset upload (`rest.releases.asset_upload_from_artifact`) requires Actions: read and Contents: write so the executor can verify the exact successful target run, artifact, file path, and SHA-256 before uploading.
 
 ## REST and GraphQL constraints
 
