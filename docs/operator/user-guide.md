@@ -105,6 +105,14 @@ Then use `rest.deployments.delete` with `deployment_id`, `expected_sha` (the ful
 
 For multiple records, `rest.deployments.cleanup` accepts a `deployments` array of 1–50 objects, each containing exactly `deployment_id`, `expected_sha`, and `expected_environment`. It automatically transitions only terminal `success`, `failure`, or `error` records to `inactive`, verifies the status, deletes the record, and verifies absence. Records in `queued` or `in_progress`, records without status history, unknown states, and any environment/SHA mismatch are skipped and reported. The result is `partial` when any record is skipped or fails; inspect every item before retrying.
 
+## Manage repository Environments (GH-019)
+
+Use `rest.environments.list` and `rest.environments.get` to inspect Environment metadata and visible protection configuration. These operations do not expose secret or variable values.
+
+`rest.environments.delete` is only for an Environment that is no longer needed. First inspect it and copy its exact `updated_at` and `config_sha256`. Then submit those values with `confirm_delete_protection_rules: true` and `confirm_delete_environment_secrets: true`. The Gateway independently scans the target's default-branch `.github/workflows/` and `templates/` files and refuses deletion if the name appears, if the scan is incomplete, or if any Deployment records remain for that Environment. After deletion it verifies that the Environment returns 404.
+
+Deletion removes the Environment itself, all its protection rules and deployment-branch restrictions, and all Environment secrets/variables. It does not read or return secret plaintext. Do not use it to replace a required approval gate; migrate active workflows and verify their replacement security boundary first.
+
 ## Dispatch a target workflow
 
 The `workflow.dispatch` operation requires `workflow`, `ref`, `inputs`, and `request_id_input`. The target workflow must declare the matching `workflow_dispatch` input and include it in its `run-name`, so Gateway can correlate the exact run. A dispatch accepted by GitHub is not a successful run. Read the correlated target run and verify its terminal conclusion.
