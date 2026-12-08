@@ -71,7 +71,7 @@ For exact required and optional parameter names, inspect the corresponding `Oper
 |---|---|---|
 | GH-014 governance rulesets | One repository | Administration: write on the exact target repository installation; trusted Gateway actor; repository rulesets only |
 | GH-017 milestones | One repository | Issues: read/write on the exact target repository installation |
-| GH-018 Projects v2 | One Organization | Organization Projects: read/write approved for that Organization, plus required target repository read permissions; organization-owned Projects only |
+| GH-018 Projects v2 | One Organization | Organization Projects: read/write approved for that Organization; the target repository must also be owned by that same Organization and grant required Issues/Pull requests read permissions; organization-owned Projects only |
 | Maintainer-only Personal Projects provisioner | One upstream maintainer's personal account | Separate user-authorized PAT workflow; not part of GH-018 and not inherited by a fork |
 
 Repository-scoped permissions do not imply Organization scope. A repository installation cannot silently authorize organization-owned Project operations. Likewise, a personal Project and an Organization Project are different resource owners and must not share acceptance evidence or credential assumptions.
