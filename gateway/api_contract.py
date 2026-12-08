@@ -93,7 +93,7 @@ OPERATIONS: dict[str, Operation] = {
     "rest.milestones.delete": Operation("GH-017", {"issues":"write"}, frozenset({"milestone_number"}), high_risk=True),
     "graphql.projects.list": Operation("GH-018", {"organization_projects":"read"}, frozenset({"organization"}), frozenset({"first","after"}), graphql=True),
     "graphql.projects.fields": Operation("GH-018", {"organization_projects":"read"}, frozenset({"organization","project_number"}), graphql=True),
-    "graphql.projects.add_item": Operation("GH-018", {"organization_projects":"write","issues":"read"}, frozenset({"organization","project_number","content_node_id"}), graphql=True, high_risk=True),
+    "graphql.projects.add_item": Operation("GH-018", {"organization_projects":"write","issues":"read","pull_requests":"read"}, frozenset({"organization","project_number","content_node_id"}), graphql=True, high_risk=True),
     "graphql.projects.update_field": Operation("GH-018", {"organization_projects":"write"}, frozenset({"organization","project_id","item_id","field_id","value"}), graphql=True, high_risk=True),
     "graphql.projects.remove_item": Operation("GH-018", {"organization_projects":"write"}, frozenset({"organization","project_id","item_id"}), graphql=True, high_risk=True),
 }
