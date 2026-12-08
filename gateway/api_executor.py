@@ -44,11 +44,31 @@ class GitHubAPIError(RuntimeError):
 def _json_bytes(value: Any) -> bytes:
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
+def _pagination_path_is_allowed(next_url: str, original_path: str, expected_repository_id: int | None) -> bool:
+    parsed = urllib.parse.urlparse(next_url)
+    if parsed.scheme != "https" or parsed.netloc != "api.github.com":
+        return False
+    original = urllib.parse.urlparse(original_path).path
+    parts = original.split("/")
+    if len(parts) < 5 or parts[1] != "repos" or not parts[2] or not parts[3]:
+        return False
+    repo_prefix = "/repos/" + parts[2] + "/" + parts[3]
+    suffix = original[len(repo_prefix):]
+    if not suffix.startswith("/"):
+        return False
+    if parsed.path == original:
+        return True
+    if type(expected_repository_id) is int and expected_repository_id > 0:
+        return parsed.path == f"/repositories/{expected_repository_id}{suffix}"
+    return False
+
+
 class GitHubClient:
     def __init__(self, token: str):
         if not token or "\n" in token or "\r" in token:
             raise TaskError("missing or invalid GitHub App token")
         self.token = token
+        self.expected_repository_id: int | None = None
 
     def request(self, method: str, path: str, payload: Any = None, *, host: str = API,
                 content_type: str = "application/json", raw: bytes | None = None) -> tuple[Any, dict[str, str]]:
@@ -116,9 +136,9 @@ class GitHubClient:
             match = re.search(r'<([^>]+)>;\s*rel="next"', link)
             if not match:
                 return results
+            if not _pagination_path_is_allowed(match.group(1), path, self.expected_repository_id):
+                raise TaskError("GitHub pagination returned an unexpected host, repository, or path")
             parsed = urllib.parse.urlparse(match.group(1))
-            if parsed.netloc != "api.github.com" or not parsed.path.startswith("/repos/"):
-                raise TaskError("GitHub pagination returned an unexpected host or path")
             next_path = parsed.path + ("?" + parsed.query if parsed.query else "")
         raise TaskError("GitHub API pagination exceeded the 10-page safety limit")
 
@@ -230,6 +250,10 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
     target_info = client.get(repo)
     if not isinstance(target_info,dict) or str(target_info.get("full_name", "")).lower() != request.repository.lower():
         raise TaskError("App token does not resolve to the requested target repository")
+
+    repository_id = target_info.get("id")
+    if type(repository_id) is int and repository_id > 0:
+        client.expected_repository_id = repository_id
 
     if op == "workflow.dispatch":
         workflow = _segment(p["workflow"], "workflow")
