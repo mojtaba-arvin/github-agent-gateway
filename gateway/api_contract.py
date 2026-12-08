@@ -133,6 +133,8 @@ def _resolve_generic_rest(params: dict[str, Any]) -> Operation:
     for key, value in query.items():
         if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,63}", key):
             raise TaskError("generic REST query contains an invalid key")
+        if re.search(r"(secret|token|password|credential|authorization)", key, re.I):
+            raise TaskError("generic REST query must not contain credentials")
         values = value if isinstance(value, list) else [value]
         if len(values) > 100 or any(not isinstance(item, (str, int, bool)) for item in values):
             raise TaskError("generic REST query values must be bounded scalar values")
