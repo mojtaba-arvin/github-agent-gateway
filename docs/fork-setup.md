@@ -34,7 +34,7 @@ In the account or organization that owns the Gateway fork:
 
 The full endpoint-level map and official GitHub references are in [GitHub App permissions](gateway/github-app-permissions.md). This is a feature summary, not a request for blanket grants:
 
-| Feature | App repository permission |
+| Feature | GitHub App permission |
 |---|---|
 | All repository operations | Metadata: read |
 | Workflow dispatch | Actions: write; Contents: read |
@@ -46,9 +46,9 @@ The full endpoint-level map and official GitHub references are in [GitHub App pe
 | Repository ruleset inspection | Administration: read |
 | Repository metadata description/Topics update and ruleset mutation | Administration: write |
 | Inline PR review comments | Pull requests: write |
-| Organization-owned Projects v2 | Organization Projects: read / write |
+| Organization-owned Projects v2 | Organization-level Projects: read / write |
 
-A feature may need more than one permission. GH-005 branch deletion, for example, needs Contents: write, Administration: read, and Pull requests: read. GH-018 is limited to organization-owned Projects; it is not the personal Projects workflow.
+A feature may need more than one permission. GH-005 branch deletion, for example, needs Contents: write, Administration: read, and Pull requests: read. GH-018 uses an organization-level Projects permission and is limited to organization-owned Projects; it is not the personal Projects workflow. Configure and approve that organization permission only if you intend to use GH-018.
 
 After changing App permissions, approve the updated permissions on the App installation. The installation grant is the actual ceiling; Gateway cannot elevate it.
 
