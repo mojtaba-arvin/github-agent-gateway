@@ -38,6 +38,7 @@ Every executor result includes `protocol_version: 1`, `request_id`, `operation`,
 - `ok`: operation completed and any required verification passed.
 - `dispatched`: workflow dispatch accepted and correlated to a target run.
 - `already_dispatched`: the same request ID is already represented by a target run.
+- `dispatched_unmatched`: GitHub accepted the dispatch, but no correlated run appeared within the bounded lookup window. This is nonterminal and ambiguous; keep the request open, reconcile by exact request ID, and never treat it as success or blindly redispatch.
 - `partial`: GraphQL returned partial data together with errors.
 - `error`: the operation returned a structured failure.
 

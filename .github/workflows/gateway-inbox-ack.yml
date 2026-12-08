@@ -55,7 +55,7 @@ jobs:
                   continue
               if not re.search(rf"(?m)^Request: {re.escape(request_id)}$",text):
                   continue
-              match=re.search(r"(?m)^Status: (ok|error|failed|dispatched|already_dispatched|partial)$",text)
+              match=re.search(r"(?m)^Status: (ok|error|failed|dispatched|already_dispatched|dispatched_unmatched|partial)$",text)
               if match:
                   result=match.group(1)
           if result is None:

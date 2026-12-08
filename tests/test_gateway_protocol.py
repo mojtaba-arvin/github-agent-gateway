@@ -85,6 +85,22 @@ class GatewayProtocolTests(unittest.TestCase):
             submit_protocol_issue(json.dumps(PAYLOAD), "example-org/gateway")
         self.assertEqual(run.call_count, 1)
 
+    def test_result_envelope_preserves_unmatched_dispatch_as_nonterminal(self):
+        request = parse_protocol_payload(json.dumps({
+            **PAYLOAD,
+            "operation": "workflow.dispatch",
+        }))
+        result = build_protocol_result(request, {
+            "operation": request.operation,
+            "status": "dispatched_unmatched",
+            "data": {"workflow_id": 123, "ref": "main"},
+            "warning": "Dispatch accepted but no correlated run appeared yet.",
+        })
+        self.assertEqual(result["status"], "dispatched_unmatched")
+        self.assertEqual(result["request_id"], request.request_id)
+        self.assertEqual(result["data"]["workflow_id"], 123)
+        self.assertIn("no correlated run", result["warning"])
+
     def test_result_rejects_mismatched_operation_or_unknown_status(self):
         request = parse_protocol_payload(json.dumps(PAYLOAD))
         with self.assertRaises(TaskError):

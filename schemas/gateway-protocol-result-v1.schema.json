@@ -11,7 +11,7 @@
     "operation": {"type": "string"},
     "repository": {"type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"},
     "capability_id": {"type": "string", "pattern": "^GH-[0-9]{3}$"},
-    "status": {"enum": ["ok", "dispatched", "already_dispatched", "partial", "error"]},
+    "status": {"enum": ["ok", "dispatched", "already_dispatched", "dispatched_unmatched", "partial", "error"]},
     "data": {}
   }
 }

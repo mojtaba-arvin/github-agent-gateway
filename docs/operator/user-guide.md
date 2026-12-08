@@ -20,7 +20,7 @@ The current interface is a GitHub Issue Inbox backed by GitHub Actions. It is no
 4. Create exactly one Issue in the Gateway fork.
 5. Set the title to `[Gateway Request] <operation> — <owner/repository>`.
 6. Start the Issue body with the literal marker `gateway-request:v1` on its own line. Put the JSON object immediately after it; do not wrap the JSON in Markdown fences.
-7. Read the preview and final result comments. Verify the target state or target workflow run before reporting success. Requests with a terminal `ok` or `error` result are closed automatically after the result comment is published. Failed Apply runs are closed after a sanitized failure result is published. Requests with `dispatched`, `already_dispatched`, or `partial` remain open for follow-up.
+7. Read the preview and final result comments. Verify the target state or target workflow run before reporting success. Requests with a terminal `ok` or `error` result are closed automatically after the result comment is published. Failed Apply runs are closed after a sanitized failure result is published. Requests with `dispatched`, `already_dispatched`, `dispatched_unmatched`, or `partial` remain open for follow-up.
 
 The Issue body is persistent GitHub content. Never include secrets, tokens, passwords, private keys, authorization headers, secret workflow inputs, or other credentials.
 
@@ -157,6 +157,7 @@ The `workflow.dispatch` operation requires `workflow`, `ref`, `inputs`, and `req
 - `ok`: operation completed and required verification passed.
 - `dispatched`: workflow dispatch accepted and correlated to a target run; inspect the run's conclusion.
 - `already_dispatched`: an existing dispatch is associated with the request ID; inspect that run rather than submitting again.
+- `dispatched_unmatched`: GitHub accepted the dispatch but the run was not visible during bounded correlation. Search the target Actions runs for the exact request ID, verify workflow/ref/head SHA and terminal conclusion, and do not blindly redispatch.
 - `partial`: a bounded GraphQL response is incomplete or contains partial data; use continuation metadata and do not treat it as complete.
 - `error`: execution failed or was denied; inspect the sanitized failure category and workflow run.
 
