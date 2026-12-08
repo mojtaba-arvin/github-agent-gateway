@@ -1,6 +1,6 @@
 # Enable the gateway in a target repository
 
-> **Audience:** Maintainer installing the separate repository-local task workflow. **Status:** This configures a target-local task runner, not the central GitHub App-backed API Gateway. For the current product, use [Fork and operator setup](../../operator/fork-setup.md). See the [documentation map](README.md).
+> **Audience:** Maintainer installing the separate repository-local task workflow. **Status:** This configures a target-local task runner, not the central GitHub App-backed API Gateway. For the current product, use [Fork and operator setup](../../operator/fork-setup.md). See the [documentation map](../../README.md).
 
 This guide installs the optional task workflow in one repository. It does not configure a central service. All policy, workflow runs, task scripts, Issues/comments, and logs stay in the target repository.
 
@@ -29,7 +29,7 @@ When upgrading, review the gateway diff and update the pin through a target-repo
 
 ## 2. Add the target policy
 
-Create `.github/agent-policy.json` on a feature branch. Start from [agent-policy.example.json](../.github/agent-policy.example.json), then replace the placeholder values.
+Create `.github/agent-policy.json` on a feature branch. Start from [agent-policy.example.json](../../../.github/agent-policy.example.json), then replace the placeholder values.
 
 Example:
 
@@ -51,7 +51,7 @@ Requirements:
 
 ## 3. Add the workflow
 
-Copy [target-agent-task.yml](../templates/target-agent-task.yml) to:
+Copy [target-agent-task.yml](../../../templates/target-agent-task.yml) to:
 
 ```text
 .github/workflows/agent-task.yml
@@ -104,7 +104,7 @@ Create/update `.github/agent-capabilities.md` and root `AGENTS.md` to explain:
 - Exact verified workflow run evidence or the current unverified/disabled status.
 - The fact that no private control repository or central credential is used.
 
-Copy [templates/agent-capabilities.md](../templates/agent-capabilities.md) into the target repository and replace its placeholders. See the [security model](security-and-operations.md).
+Copy [templates/agent-capabilities.md](../../../templates/agent-capabilities.md) into the target repository and replace its placeholders. See the [security model](../administrative-workflows/privileged-operations.md).
 
 ## 6. Open a PR and verify setup
 
