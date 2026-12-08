@@ -164,7 +164,7 @@ jobs:
             -f ref=main -f "inputs[run_id]=$RUN_ID" >/dev/null 2>&1
           echo "Rejected request removed; Gateway run cleanup queued."
 
-      - name: Report ordinary validation rejection without echoing request contents
+      - name: Report rejected request without echoing its contents
         if: failure() && steps.target-visibility.outputs.private_target != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
