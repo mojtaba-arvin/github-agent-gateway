@@ -1,34 +1,79 @@
-# Target Repository GitHub Agent Capabilities
+# GitHub Agent Capabilities — Standard Contract
 
-## Direct GitHub API operations
+This document describes the canonical Gateway installation for this repository. The exact target files are defined by `templates/target-installation-manifest.json` and are copied from one reviewed immutable Gateway commit.
 
-Use the connected GitHub integration directly for supported operations. It does not require Actions and does not depend on this gateway.
+## Routine GitHub collaboration
 
-## Repository-local execution
+Use the connected GitHub integration for ordinary Issue/PR collaboration and other routine operations it supports. These operations do not consume target Actions runners.
 
-- Status: `NOT_ENABLED`
-- Gateway repository: `mojtaba-arvin/github-agent-gateway`
-- Pinned gateway commit: `<40-character reviewed SHA or NOT_CONFIGURED>`
-- Target policy: `.github/agent-policy.json`
-- Target workflow: `.github/workflows/agent-task.yml`
-- Enabled task types: `<test/build/inspect or none>`
-- Fixed scripts: `.github/agent-tasks/<task-type>.sh`
+## Privileged repository administration
 
-Only set status to `AVAILABLE_VERIFIED` after a harmless request has completed successfully and the exact target workflow run and result have been read back.
+Check the live central Gateway capability catalog and exact operation registry before privileged repository-administration mutations. When the user explicitly requests Gateway, or the exact operation is registered and the target is eligible, use the central Gateway Issue Inbox. Do not silently substitute a direct connector/API/CLI mutation.
 
-## Request and audit
+Public Gateway Inbox requests are allowed only for independently verified public targets. Never send private, internal, or unknown target identifiers or metadata to a public Gateway. Private targets require an authorized private Gateway instance or an explicitly authorized non-Gateway fallback.
 
-- Submit a new Issue or comment on an existing non-PR Issue using the exact `agent-task:v1` envelope.
-- Authorized numeric actor IDs are maintained in `.github/agent-policy.json`.
-- Request ID: `<unique request ID>`
-- Workflow run ID: `<run ID>`
-- Target commit SHA: `<full SHA>`
-- Run conclusion and result: `<verified outcome>`
+The central Gateway API supports only registered, typed operations with operation-specific permissions and resource scope. It is not a generic shell, arbitrary REST/GraphQL proxy, or target-local privileged workflow.
 
-## Security boundaries
+## Repository-local task-v1 execution
 
-- This target repository's own Actions workflow executes the task; no private control repository or central credential is used.
-- Task scripts receive no secrets and have read-only repository permissions.
-- Task scripts execute repository code at the requested SHA. Protect policy, workflow, and scripts with PR governance.
-- Reruns may execute scripts again; scripts must be idempotent.
-- If Actions are disabled, status is `NOT_ENABLED`; do not route execution through another repository.
+The canonical target installation contains:
+
+- `.github/agent-policy.json`
+- `.github/workflows/agent-task.yml`
+- `.github/agent-tasks/inspect.sh`
+- `.github/agent-tasks/test.sh`
+- `.github/agent-tasks/build.sh`
+
+The policy uses a reviewed immutable Gateway commit SHA, explicit numeric trusted actor IDs, and exactly `inspect`, `test`, and `build`.
+
+The target repository's own Actions workflow validates Issue/Issue-comment task envelopes and invokes only the fixed repository-owned script for the selected task type. Generic scripts autodetect supported repository conventions and fail closed when no supported convention is detected. Do not customize the canonical scripts per project.
+
+## Security and permissions
+
+- Target task jobs have `contents: read` only.
+- Validation and execution receive no repository or Environment secrets.
+- No PAT, GitHub App key, installation token, write token, central secret, private control repository, external runner, MCP server, hosted service, permanent worker, or cross-repository dispatch is used for task-v1.
+- Authenticated identity comes from `github.actor_id`, not task text.
+- The policy, workflow, and scripts stay on the protected default branch and are changed only through the target repository's normal PR governance.
+- Task requests use the strict `agent-task:v1` JSON contract with a full immutable target commit SHA that is already merged into the protected default branch.
+
+## Operational availability
+
+Keep the canonical files and policy identical even when Actions are unavailable. Record the observed state:
+
+- `AVAILABLE_VERIFIED`: harmless task completed and exact run/result were read back.
+- `AVAILABLE_LIMITED`: standard integration exists but an evidenced organization/plan limitation prevents full operation.
+- `NOT_ENABLED`: GitHub Actions are disabled in this repository or by organization policy.
+- `NOT_GRANTED`: the requester cannot create the request Issue/comment or a required repository permission is denied.
+- `UNVERIFIED`: canonical files exist but no successful end-to-end run/read-back exists.
+- `NOT_IMPLEMENTED`: one or more canonical files are missing or differ from the standard.
+
+Record the Gateway SHA, canonical file hashes, task request ID, exact workflow run ID, requested target SHA, conclusion, and result read-back. A file or template alone is not proof of availability.
+
+## Task request format
+
+Submit the following as the complete body of a non-PR Issue or Issue comment, replacing only the unique request ID and full target commit SHA:
+
+```text
+agent-task:v1
+{
+  "schema_version": 1,
+  "request_id": "task-20261206-000001",
+  "task_type": "inspect",
+  "ref": "0123456789abcdef0123456789abcdef01234567"
+}
+```
+
+Do not add prose, Markdown fences, shell commands, URLs, actor IDs, or extra fields.
+
+## Current central capability examples
+
+- GH-001 workflow dispatch: exact allowlisted workflow path, typed inputs, Actions:write on the exact target installation, and exact run read-back.
+- GH-005 guarded branch deletion: exact ref and expected SHA; rejects default/protected branches, active ruleset matches, and open PR references; verifies ref absence.
+- GH-006 repository label definitions: list/create/update/delete through the Gateway with Issues:read/write; distinct from applying/removing an existing Issue/PR label.
+- GH-012 repository metadata: Description, complete Topics list, and boolean `is_template` get/update; template flag is live E2E verified.
+- GH-014 governance: repository rulesets only; Administration:write; no arbitrary repository settings or Organization/Enterprise governance.
+- GH-017 milestones: repository-scoped list/create/update/delete; close via state update; deletion refuses open assigned Issues and verifies absence.
+- GH-018 Projects v2: Organization-owned Projects only; requires Organization Projects read/write on the exact Organization plus relevant repository read permissions. Personal user-owned Projects are excluded and use a separate maintainer-only provisioner.
+
+The Gateway mints a short-lived, least-privilege App installation token for the exact target. No App private key, JWT, installation token, PAT, local policy, or privileged Environment is copied into the target repository. Report each operation's exact target, permission scope, terminal result, and read-back.
