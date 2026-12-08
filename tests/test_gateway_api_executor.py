@@ -39,6 +39,7 @@ class PaginationLinkSecurityTests(unittest.TestCase):
 class FakeClient:
     def __init__(self, token=None):
         self.calls = []
+        self.get_calls = []
         self.deleted_ref = False
         self.deleted_label = False
         self.deleted_release = False
@@ -47,6 +48,7 @@ class FakeClient:
         self.cancelled_run = False
 
     def get(self, path):
+        self.get_calls.append(path)
         if path == "/repos/example-org/example-repo":
             return {"full_name": REPO, "default_branch": "main", "node_id": "MDEwOlJlcG9zaXRvcnkx"}
         if "/actions/workflows/ci.yml" in path:
@@ -62,6 +64,10 @@ class FakeClient:
                     "head_sha": SHA, "head_branch": "main", "html_url": "https://github.com/example-org/example-repo/actions/runs/123"}
         if path.endswith("/orgs/example-org"):
             return {"login": "example-org"}
+        if path.endswith("/git/ref/heads/gateway-acceptance"):
+            return {"ref": "refs/heads/gateway-acceptance", "object": {"sha": SHA}}
+        if path.endswith("/contents/gateway-acceptance.txt?ref=gateway-acceptance"):
+            return {"path": "gateway-acceptance.txt", "sha": "file-blob-sha"}
         if "/git/ref/heads/old-branch" in path:
             if self.deleted_ref:
                 raise GitHubAPIError(404, "not found")
@@ -139,7 +145,12 @@ class FakeClient:
         if path.endswith("/git/tags") and method == "POST":
             return {"sha": "b" * 40, "object": {"type": "commit", "sha": SHA}}, {}
         if path.endswith("/git/refs") and method == "POST":
+            if payload and payload.get("ref") == "refs/heads/gateway-acceptance":
+                return {"ref": "refs/heads/gateway-acceptance", "object": {"sha": SHA}}, {}
             return {"ref": "refs/tags/v1.0", "object": {"sha": "b" * 40}}, {}
+        if path.endswith("/contents/gateway-acceptance.txt") and method == "PUT":
+            return {"content": {"path": "gateway-acceptance.txt"},
+                    "commit": {"sha": SHA}}, {}
         if path.endswith("/pulls/7/comments") and method == "POST":
             return {"id": 42, "path": "main.py", "line": 2}, {}
         if path.endswith("/labels/bug") and method == "PATCH":
@@ -260,6 +271,28 @@ class GenericGraphQLPaginationExecutionTests(unittest.TestCase):
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             with self.assertRaisesRegex(TaskError, "repeated cursor"):
                 execute(self.pagination_request(), "app-token")
+
+
+class GenericRestRefAndContentsExecutionTests(unittest.TestCase):
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_generic_ref_create_and_contents_put_read_back_on_selected_branch(self):
+        client = FakeClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            created = execute(request("rest.request", {
+                "method": "POST", "path": "/git/refs",
+                "body": {"ref": "refs/heads/gateway-acceptance", "sha": SHA},
+            }), "app-token")
+            written = execute(request("rest.request", {
+                "method": "PUT", "path": "/contents/gateway-acceptance.txt",
+                "body": {"message": "gateway acceptance", "content": "Z2F0ZXdheQ==",
+                         "branch": "gateway-acceptance"},
+            }), "app-token")
+        self.assertTrue(created["data"]["verified"])
+        self.assertEqual(created["data"]["readback"]["object"]["sha"], SHA)
+        self.assertTrue(written["data"]["verified"])
+        self.assertEqual(written["data"]["readback"]["sha"], "file-blob-sha")
+        self.assertIn("/repos/example-org/example-repo/contents/gateway-acceptance.txt?ref=gateway-acceptance",
+                      client.get_calls)
 
 
 class GenericGraphQLMutationExecutionTests(unittest.TestCase):
