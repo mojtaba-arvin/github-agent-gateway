@@ -164,10 +164,10 @@ def _resolve_generic_graphql(params: dict[str, Any], repository: str) -> Operati
         raise TaskError("GraphQL document must be non-empty and no larger than 32 KB")
     if '"""' in document:
         raise TaskError("GraphQL block strings are not supported by the safe query validator")
-    clean = re.sub(r'"(?:\\.|[^"\\])*"|#[^\\n]*', " ", document)
-    if re.search(r"\\b__(?:schema|type)\\b", clean):
+    clean = re.sub(r'"(?:\\.|[^"\\])*"|#[^\n]*', " ", document)
+    if re.search(r"\b__(?:schema|type)\b", clean):
         raise TaskError("GraphQL introspection is not enabled")
-    tokens = re.findall(r"[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[{}()\\[\\]]|[@$!:,]", clean)
+    tokens = re.findall(r"[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[{}()\[\]]|[@$!:,]", clean)
     if len(tokens) > 1600:
         raise TaskError("GraphQL query exceeds the 1,600-token complexity budget")
     brace_depth = paren_depth = bracket_depth = 0
@@ -227,14 +227,14 @@ def _resolve_generic_graphql(params: dict[str, Any], repository: str) -> Operati
     if is_query:
         if not root_fields or "repository" not in root_fields or any(x not in {"repository", "rateLimit"} for x in root_fields):
             raise TaskError("GraphQL query root must be limited to the target repository and optional rateLimit")
-        if not re.search(r"\\brepository\\s*\\(\\s*owner\\s*:\\s*\\$owner\\s*,\\s*name\\s*:\\s*\\$name\\s*\\)", clean):
+        if not re.search(r"\brepository\s*\(\s*owner\s*:\s*\$owner\s*,\s*name\s*:\s*\$name\s*\)", clean):
             raise TaskError("GraphQL query must bind repository(owner: $owner, name: $name)")
-        if re.search(r"\\b(nodes|edges)\\b", clean) and not re.search(r"\\b(first|last)\\s*:", clean):
+        if re.search(r"\b(nodes|edges)\b", clean) and not re.search(r"\b(first|last)\s*:", clean):
             raise TaskError("GraphQL connections must use first or last pagination")
-        page_sizes = [int(match.group(1)) for match in re.finditer(r"\\b(?:first|last)\\s*:\\s*(\\d+)", clean)]
+        page_sizes = [int(match.group(1)) for match in re.finditer(r"\b(?:first|last)\s*:\s*(\d+)", clean)]
         if any(size < 1 or size > 100 for size in page_sizes):
             raise TaskError("GraphQL connection page size must be between 1 and 100")
-        variable_page_names = re.findall(r"\\b(?:first|last)\\s*:\\s*\\$([A-Za-z_][A-Za-z0-9_]*)", clean)
+        variable_page_names = re.findall(r"\b(?:first|last)\s*:\s*\$([A-Za-z_][A-Za-z0-9_]*)", clean)
         if len(page_sizes) + len(variable_page_names) > 3:
             raise TaskError("GraphQL query may contain at most three paginated connections")
         resolved_page_sizes = list(page_sizes)
@@ -264,7 +264,7 @@ def _resolve_generic_graphql(params: dict[str, Any], repository: str) -> Operati
     # so a repository-scoped token cannot be used as a confused-deputy proxy.
     if len(root_fields) != 1:
         raise TaskError("GraphQL mutation must select exactly one root mutation field")
-    if not re.search(r"\\brepositoryId\\s*:\\s*\\$repositoryId\\b", clean):
+    if not re.search(r"\brepositoryId\s*:\s*\$repositoryId\b", clean):
         raise TaskError("GraphQL mutation must bind input.repositoryId to $repositoryId")
     repository_id = variables.get("repositoryId")
     if not isinstance(repository_id, str) or not repository_id or len(repository_id) > 256:
@@ -272,7 +272,7 @@ def _resolve_generic_graphql(params: dict[str, Any], repository: str) -> Operati
     def contains_unscoped_id(value: Any) -> bool:
         if isinstance(value, dict):
             for key, item in value.items():
-                normalized = re.sub(r"([a-z0-9])([A-Z])", r"\\1_\\2", str(key)).lower()
+                normalized = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", str(key)).lower()
                 if normalized.endswith("_id") and normalized not in {"repository_id", "client_mutation_id"}:
                     return True
                 if contains_unscoped_id(item):
