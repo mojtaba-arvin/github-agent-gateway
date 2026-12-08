@@ -84,7 +84,7 @@ jobs:
 
           - Request: \`$REQUEST_ID\`
           - Operation: \`$OPERATION\`
-          - Status: `submitted_to_gateway_apply`
+          - Status: \`submitted_to_gateway_apply\`
           - Apply workflow: $RUN_URL
 
           The request passed schema and actor validation and the App-backed apply workflow was dispatched. This comment is not evidence that the operation ran or succeeded.
@@ -98,6 +98,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
         run: |
-          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" \
           body=$(printf 'gateway-preview:v1\n\nStatus: rejected. The request failed validation or dispatch. Sensitive request contents are intentionally not copied into this comment.')
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$body"
