@@ -96,6 +96,10 @@ class FakeClient:
             return {"id": 7, "assets": list(self.release_assets)}
         if path.endswith("/milestones/3"):
             return {"number": 3, "open_issues": 0, "title": "test"}
+        if path.endswith("/deployments/2"):
+            if any(m=="DELETE" and p.endswith("/deployments/2") for m,p,_,_ in self.calls):
+                raise GitHubAPIError(404,"not found")
+            return {"id":2,"sha":SHA,"environment":"production"}
         raise AssertionError("unexpected GET " + path)
 
     def paginate(self, path):
