@@ -45,11 +45,15 @@ Follow the [Execution and CI capacity decision](../../product/execution-capacity
 - Use the connected GitHub integration directly for supported GitHub operations; use Gateway only when it adds concrete API, identity, authorization, audit, or orchestration value.
 - Do not provision or recommend a separate Developer Execution Runtime repository or service under the current decision.
 - GitHub Codespaces and personal workstation/laptop runners are explicitly excluded from the capacity plan.
-- Evaluate external hosted CI/sandbox providers only when they have a durable recurring free plan, meaningful parallel capacity, and an integration path that reports exact-SHA results to the original GitHub PR. A trial or expiring credit is not a qualifying free plan.
-- No provider is approved yet; no paid infrastructure, automatic billing, or paid overage may be assumed.
+- External CI providers and Router are optional, disabled by default, and not prerequisites for using this repository. A user must not need a Cloudflare, CircleCI, or other provider account to use the default Gateway.
+- A future single Gateway-level setting may route Gateway-originated operational requests through an optional Router. It must leave the current Actions-based path unchanged when disabled and automatically fall back to that path when Router/Provider is unavailable.
+- A Gateway setting alone cannot redirect push/PR CI events in 100 existing repositories. Repository-native CI migration requires one-time enrollment of event triggers or a one-time workflow integration change; this must be automatable, reversible, and preserve existing required-check semantics.
+- CircleCI's documented GitHub App pipeline model supports a central config source, a separate checkout source, multiple repository event triggers, and API-triggered pipeline runs. This is a feasible candidate architecture, not yet a live-verified 100-repository solution.
+- No provider is approved yet; no paid infrastructure, automatic billing, paid overage, trial credit, Codespaces, or workstation runner may be assumed.
 
 ## Source documents
 
+- [Execution and CI capacity decision](../../product/execution-capacity-decision.md)
 - [Provider-neutral agent guide](../../agent/agent-guide.md)
 - [User guide](../../operator/user-guide.md)
 - [Gateway Protocol v1](../../agent/protocol/gateway-protocol-v1.md)
