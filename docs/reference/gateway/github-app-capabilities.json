@@ -565,6 +565,18 @@
             "result": "success_absence_verified",
             "expected_sha_guard": true,
             "atomic_sha_guard": false
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 498,
+            "apply_workflow_run": 48033114399,
+            "operation": "rest.refs.delete",
+            "resource": "fix/label-workflow-path-clean",
+            "expected_sha": "14e80a368f0b2563d227c88dcdb7e73650027f98",
+            "result": "success_absence_verified",
+            "expected_sha_guard": true,
+            "atomic_sha_guard": false,
+            "details": "Deleted the closed-PR branch left by the superseded local label workflow; no open PR referenced it and a subsequent branch-list read-back confirmed absence."
           }
         ],
         "safety_note": "The SHA is checked before and immediately before DELETE but the server-side mutation is not atomic. The ref absence was verified."
@@ -1264,6 +1276,33 @@
             "operation": "rest.rulesets.delete",
             "result": "success",
             "details": "Deleted the exact disposable ruleset ID 29006366 and verified the resource was absent."
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 499,
+            "workflow_run": 48033100024,
+            "operation": "rest.rulesets.create",
+            "resource": 29007603,
+            "result": "success",
+            "details": "Created and read back a disposable disabled repository ruleset limited to a non-matching branch prefix; this independently verified Administration:write on a Consumer installation."
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 500,
+            "workflow_run": 48033232520,
+            "operation": "rest.rulesets.update",
+            "resource": 29007603,
+            "result": "success",
+            "details": "Changed enforcement from disabled to active and read back the effective configuration for the same non-matching branch prefix."
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 502,
+            "workflow_run": 48033424530,
+            "operation": "rest.rulesets.delete",
+            "resource": 29007603,
+            "result": "success_absence_verified",
+            "details": "Deleted the exact disposable ruleset and verified that it no longer appeared in the target repository's ruleset collection."
           }
         ],
         "negative_evidence": [
@@ -1335,7 +1374,7 @@
       "id": "GH-017",
       "name": "Issue milestone lifecycle",
       "priority": "P2",
-      "status": "code_implemented_pending_ci_and_e2e",
+      "status": "live_e2e_verified",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -1345,17 +1384,16 @@
       "required_behavior": "List, create, update, close, and delete repository milestones; associate issues only through the separately registered issue update operation.",
       "safety_constraints": "No implicit closure/deletion; require confirmation for destructive changes; preserve issue-to-milestone consistency.",
       "acceptance_criteria": "List milestones; create a disposable milestone; update title/description/due date; close it; delete it only with zero open issues; verify deletion absence.",
-      "implementation_notes": "Update rejects empty/invalid changes and verifies requested fields after PATCH. Delete refuses while open issues remain assigned and now performs a post-delete 404 read-back. Fresh exact-head CI and live deletion evidence for this strengthened read-back are pending.",
+      "implementation_notes": "Update rejects empty/invalid changes and verifies requested fields after PATCH. Delete refuses while open issues remain assigned and performs a post-delete 404 read-back; the merged implementation passed exact-main push CI and a fresh live delete returned verified=true.",
       "resource_scope": "repository",
       "live_e2e_evidence": {
         "verified_operations": [
           "rest.milestones.list",
           "rest.milestones.create",
-          "rest.milestones.update"
-        ],
-        "pending_operations": [
+          "rest.milestones.update",
           "rest.milestones.delete_with_post_delete_absence_verification"
         ],
+        "pending_operations": [],
         "evidence": [
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
@@ -1396,6 +1434,44 @@
             "operation": "rest.milestones.delete",
             "result": "success",
             "details": "Deleted the disposable milestone; this pre-fix run did not include the new explicit 404 read-back."
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 501,
+            "workflow_run": 48033393763,
+            "operation": "rest.milestones.create",
+            "resource": "milestone #2",
+            "result": "success",
+            "details": "Post-merge create/read-back of title, description, due date, and open state."
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 503,
+            "workflow_run": 48033500827,
+            "operation": "rest.milestones.update",
+            "resource": "milestone #2",
+            "result": "success",
+            "details": "Post-merge update/read-back of title, description, and due date."
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 506,
+            "workflow_run": 48034877559,
+            "operation": "rest.milestones.update",
+            "resource": "milestone #2",
+            "result": "success",
+            "details": "Post-merge close/read-back returned state=closed."
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 507,
+            "workflow_run": 48035002770,
+            "ci_run": 48034907723,
+            "operation": "rest.milestones.delete",
+            "resource": "milestone #2",
+            "result": "success_absence_verified",
+            "verified": true,
+            "details": "Post-merge delete performed a GET read-back; the milestone was absent and the executor returned verified=true. Exact-main push policy tests passed on the merged commit."
           }
         ]
       }
@@ -1404,7 +1480,7 @@
       "id": "GH-018",
       "name": "Organization Projects v2 item and field management",
       "priority": "P2",
-      "status": "code_implemented_pending_ci_and_e2e",
+      "status": "code_implemented_pending_organization_live_acceptance",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -1416,7 +1492,7 @@
       "required_behavior": "Read organization-owned ProjectV2 metadata/fields; add/remove issue or PR items; update supported field types through approved GraphQL documents.",
       "safety_constraints": "Only organization-owned Projects covered by App installation permissions. Personal user-owned Projects require a separate user authorization flow and are not enabled by this capability.",
       "acceptance_criteria": "Add a test issue to an organization ProjectV2, update a supported field, verify result, and reject personal project or unauthorized organization scope.",
-      "implementation_notes": "Organization-owned Projects v2 only. The add-item operation requests both Issues:read and Pull requests:read so it can support either content type. Personal Projects are not covered by GH-018; a separate upstream-maintainer-only personal Projects provisioner uses a user-authorized PAT. Code/unit coverage does not substitute for live Organization installation acceptance.",
+      "implementation_notes": "Organization-owned Projects v2 only. The add-item operation requests both Issues:read and Pull requests:read so it can support either content type. Personal Projects are not covered by GH-018; a separate upstream-maintainer-only personal Projects provisioner uses a user-authorized PAT. Code and unit coverage are merged and exact-main CI passed; live Organization installation acceptance remains pending.",
       "resource_scope": "organization",
       "availability": "requires_organization_installation_and_permission",
       "pending_acceptance": [
