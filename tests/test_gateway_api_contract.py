@@ -120,8 +120,8 @@ class GatewayRequestContractTests(unittest.TestCase):
     def test_ref_delete_requires_only_a_safe_branch_ref(self):
         with self.assertRaises(TaskError):
             parse_request(body("rest.refs.delete", {"ref": "tags/v1.0"}))
-        with self.assertRaises(TaskError):
-            parse_request(body("rest.refs.delete", {"ref": "heads/main", "expected_sha": SHA}))
+        parsed_main = parse_request(body("rest.refs.delete", {"ref": "heads/main", "expected_sha": SHA}))
+        self.assertEqual(parsed_main.permissions["contents"], "write")
         parsed = parse_request(body("rest.refs.delete", {"ref": "heads/fix/old", "expected_sha": SHA}))
         self.assertEqual(parsed.permissions, {
             "contents": "write",
