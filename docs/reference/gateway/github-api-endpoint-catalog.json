@@ -239,7 +239,7 @@
       "path": "/repos/{owner}/{repo}/deployments",
       "permission": "deployments:write",
       "scope": "repository",
-      "status": "registered_not_live_verified",
+      "status": "live_verified",
       "official_docs": "https://docs.github.com/en/rest/deployments/deployments#create-a-deployment",
       "notes": "Typed operation requires explicit auto_merge and required_contexts, then verifies ref/environment/SHA read-back."
     },
@@ -261,7 +261,7 @@
       "path": "/repos/{owner}/{repo}/deployments/{deployment_id}/statuses",
       "permission": "deployments:write",
       "scope": "repository",
-      "status": "registered_not_live_verified",
+      "status": "live_verified",
       "official_docs": "https://docs.github.com/en/rest/deployments/statuses#create-a-deployment-status",
       "notes": "Typed operation validates status state and verifies read-back."
     },
@@ -272,7 +272,7 @@
       "path": "/repos/{owner}/{repo}/deployments/{deployment_id}",
       "permission": "deployments:write",
       "scope": "repository",
-      "status": "registered_not_live_verified",
+      "status": "live_verified",
       "official_docs": "https://docs.github.com/en/rest/deployments/deployments#delete-a-deployment",
       "notes": "Typed operation requires matching expected environment/SHA and latest inactive status; verifies 404 after deletion."
     },
@@ -415,7 +415,7 @@
       "path": "/repos/{owner}/{repo}",
       "permission": "administration:write",
       "scope": "repository",
-      "status": "registered_not_live_verified",
+      "status": "live_verified",
       "official_docs": "https://docs.github.com/en/rest/repos/repos#update-a-repository",
       "notes": "Only explicitly allowlisted description/topics fields."
     },
@@ -426,7 +426,7 @@
       "path": "/repos/{owner}/{repo}/topics",
       "permission": "administration:write",
       "scope": "repository",
-      "status": "registered_not_live_verified",
+      "status": "live_verified",
       "official_docs": "https://docs.github.com/en/rest/repos/repos#replace-all-repository-topics",
       "notes": ""
     },
@@ -459,7 +459,7 @@
       "path": "/repos/{owner}/{repo}/rulesets",
       "permission": "administration:write",
       "scope": "repository",
-      "status": "registered_not_live_verified",
+      "status": "live_verified",
       "official_docs": "https://docs.github.com/en/rest/repos/rules#create-a-repository-ruleset",
       "notes": "High-impact policy mutation."
     },
@@ -470,7 +470,7 @@
       "path": "/repos/{owner}/{repo}/rulesets/{ruleset_id}",
       "permission": "administration:write",
       "scope": "repository",
-      "status": "registered_not_live_verified",
+      "status": "live_verified",
       "official_docs": "https://docs.github.com/en/rest/repos/rules#update-a-repository-ruleset",
       "notes": "High-impact policy mutation."
     },
@@ -481,7 +481,7 @@
       "path": "/repos/{owner}/{repo}/rulesets/{ruleset_id}",
       "permission": "administration:write",
       "scope": "repository",
-      "status": "registered_not_live_verified",
+      "status": "live_verified",
       "official_docs": "https://docs.github.com/en/rest/repos/rules#delete-a-repository-ruleset",
       "notes": "High-impact policy mutation."
     },
@@ -492,7 +492,7 @@
       "path": "/repos/{owner}/{repo}/pulls/{pull_number}/comments",
       "permission": "pull_requests:write",
       "scope": "repository",
-      "status": "registered_not_live_verified",
+      "status": "live_verified",
       "official_docs": "https://docs.github.com/en/rest/pulls/comments#create-a-review-comment-for-a-pull-request",
       "notes": "Line/commit must be validated against the PR diff."
     },
@@ -624,8 +624,8 @@
     "docs_url": "https://docs.github.com/en/graphql",
     "generic_status": "live_verified_queries_and_reviewed_mutations",
     "permission_rule": "Repository-rooted queries declare a repository-scoped read subset. Mutations use reviewed root-specific minimum App permissions (createIssue=issues:write, createPullRequest=pull_requests:write, createRef=contents:write), exact target repository node-ID binding, and no other resource-ID variables.",
-    "projects_v2_status": "registered_adapter",
-    "permission_rule_projects_v2": "organization_projects read/write; organization scope only.",
+    "projects_v2_status": "code_implemented_pending_organization_live_acceptance",
+    "permission_rule_projects_v2": "Organization-owned Projects only. App installation must grant organization_projects read/write for the exact Organization; item creation additionally requires Issues:read and Pull requests:read for the supported content type. Personal user-owned Projects are not covered.",
     "pagination": "Optional cursor helper fetches at most 10 pages, retains every page, exposes complete/page_count/next_cursor, and returns partial when a cap is reached. Per-page X-RateLimit-* and Retry-After headers are surfaced; GraphQL POSTs are never retried.",
     "verified_mutation_roots": [
       "createIssue",
