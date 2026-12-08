@@ -51,6 +51,10 @@ class FakeClient:
         self.deleted_environment = False
         self.environment_referenced = False
         self.environment_has_deployments = False
+        self.default_branch_moved = False
+        self.default_branch_reads = 0
+        self.environment_changed_during_preflight = False
+        self.environment_reads = 0
 
     def get(self, path):
         self.get_calls.append(path)
@@ -59,11 +63,16 @@ class FakeClient:
         if path.endswith("/environments/old-env"):
             if self.deleted_environment:
                 raise GitHubAPIError(404,"not found")
-            return {"name":"old-env","created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-08T08:00:00Z",
+            self.environment_reads+=1
+            updated="2026-12-08T09:00:00Z" if self.environment_changed_during_preflight and self.environment_reads>1 else "2026-12-08T08:00:00Z"
+            return {"name":"old-env","created_at":"2026-12-01T00:00:00Z","updated_at":updated,
                 "protection_rules":[{"id":7,"type":"required_reviewers"}],
                 "deployment_branch_policy":{"protected_branches":False,"custom_branch_policies":True},
                 "can_admins_bypass":False}
         if path.endswith("/git/ref/heads/main"):
+            self.default_branch_reads+=1
+            if self.default_branch_moved and self.default_branch_reads>1:
+                return {"object":{"sha":"c"*40}}
             return {"object":{"sha":SHA}}
         if path.endswith("/git/trees/"+SHA+"?recursive=1"):
             return {"truncated":False,"tree":[{"path":".github/workflows/ci.yml","type":"blob","sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}]}
@@ -259,6 +268,17 @@ class EnvironmentLifecycleTests(unittest.TestCase):
             client.environment_referenced=reference
             client.environment_has_deployments=deployment
             with self.subTest(reference=reference,deployment=deployment), patch("gateway.api_executor.GitHubClient",return_value=client):
+                with self.assertRaises(TaskError):
+                    execute(request("rest.environments.delete",self._delete_params()),"app-token")
+            self.assertFalse(client.deleted_environment)
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_environment_delete_revalidates_default_branch_and_environment(self):
+        for changed_branch,changed_environment in ((True,False),(False,True)):
+            client=FakeClient()
+            client.default_branch_moved=changed_branch
+            client.environment_changed_during_preflight=changed_environment
+            with self.subTest(changed_branch=changed_branch,changed_environment=changed_environment), patch("gateway.api_executor.GitHubClient",return_value=client):
                 with self.assertRaises(TaskError):
                     execute(request("rest.environments.delete",self._delete_params()),"app-token")
             self.assertFalse(client.deleted_environment)
