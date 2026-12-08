@@ -48,5 +48,28 @@
     "privileged_workflows": false,
     "gateway_ref": "full_40_character_immutable_commit_sha",
     "trusted_actor_ids": "explicit_numeric_ids_only"
-  }
+  },
+  "optional_capabilities": [
+    {
+      "name": "python-pypi-release",
+      "opt_in": true,
+      "prerequisites": [
+        "explicit user authorization",
+        "independent release-approval Environment",
+        "protected v* tag rules",
+        "single-repository Release App"
+      ],
+      "files": [
+        {
+          "source": "templates/python-pypi-release.yml",
+          "destination": ".github/workflows/agent-python-pypi-release.yml"
+        },
+        {
+          "source": "templates/python-pypi-release-qualification.yml",
+          "destination": ".github/workflows/release-qualification.yml"
+        }
+      ],
+      "verification": "Follow the Python/PyPI release capability contract in skills/github-agent-gateway/SKILL.md; installation alone is not operational acceptance."
+    }
+  ]
 }
