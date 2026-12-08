@@ -1,0 +1,110 @@
+from __future__ import annotations
+
+import io
+import json
+import unittest
+import urllib.error
+
+from gateway.target_visibility import PrivateTargetRejected, check_target_visibility
+from gateway.task import TaskError
+
+
+BODY = """gateway-request:v1
+{
+  "schema_version": 1,
+  "request_id": "visibility-check-0001",
+  "operation": "rest.repository.metadata.get",
+  "target": {"repository": "octo/public-repo"},
+  "params": {}
+}
+"""
+
+
+class Response:
+    def __init__(self, payload):
+        self.payload = json.dumps(payload).encode()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self, limit):
+        return self.payload[:limit]
+
+
+class TargetVisibilityTests(unittest.TestCase):
+    def setUp(self):
+        self.policy = {"trusted_actor_ids": [123], "target_visibility_policy": "auto"}
+
+    def sequence(self, *payloads):
+        values = iter(payloads)
+        return lambda *a, **k: Response(next(values))
+
+    def test_public_gateway_accepts_public_target(self):
+        result = check_target_visibility(
+            BODY, self.policy, 123, "octo/public-gateway", "token",
+            opener=self.sequence({"visibility": "public"}, {"visibility": "public", "private": False}),
+        )
+        self.assertEqual(result, "public")
+
+    def test_public_gateway_rejects_private_target(self):
+        with self.assertRaises(PrivateTargetRejected):
+            check_target_visibility(
+                BODY, self.policy, 123, "octo/public-gateway", "token",
+                opener=self.sequence({"visibility": "public"}, {"visibility": "private", "private": True}),
+            )
+
+    def test_private_gateway_fork_auto_allows_private_target_without_target_lookup(self):
+        result = check_target_visibility(
+            BODY, self.policy, 123, "octo/private-gateway-fork", "token",
+            opener=self.sequence({"visibility": "private"}),
+        )
+        self.assertEqual(result, "any")
+
+    def test_public_gateway_cannot_override_policy_to_any(self):
+        policy = {**self.policy, "target_visibility_policy": "any"}
+        with self.assertRaises(TaskError):
+            check_target_visibility(
+                BODY, policy, 123, "octo/public-gateway", "token",
+                opener=self.sequence({"visibility": "public"}),
+            )
+
+    def test_private_gateway_can_be_configured_public_only(self):
+        policy = {**self.policy, "target_visibility_policy": "public-only"}
+        with self.assertRaises(PrivateTargetRejected):
+            check_target_visibility(
+                BODY, policy, 123, "octo/private-gateway-fork", "token",
+                opener=self.sequence({"visibility": "private"}, {"visibility": "private"}),
+            )
+
+    def test_missing_or_inaccessible_gateway_or_target_fails_closed(self):
+        def missing(*args, **kwargs):
+            raise urllib.error.HTTPError("https://api.github.com/", 404, "Not Found", {}, io.BytesIO())
+        with self.assertRaises(PrivateTargetRejected):
+            check_target_visibility(BODY, self.policy, 123, "octo/public-gateway", "token", opener=missing)
+
+
+    def test_public_gateway_rejects_target_that_is_private_or_inaccessible(self):
+        def target_missing(*args, **kwargs):
+            raise urllib.error.HTTPError("https://api.github.com/", 404, "Not Found", {}, io.BytesIO())
+        calls = {"count": 0}
+        def lookup(*args, **kwargs):
+            calls["count"] += 1
+            if calls["count"] == 1:
+                return Response({"visibility": "public"})
+            return target_missing()
+        with self.assertRaises(PrivateTargetRejected):
+            check_target_visibility(BODY, self.policy, 123, "octo/public-gateway", "token", opener=lookup)
+
+    def test_untrusted_actor_is_rejected_before_visibility_lookup(self):
+        with self.assertRaises(TaskError):
+            check_target_visibility(
+                BODY, self.policy, 999, "octo/public-gateway", "token",
+                opener=lambda *a, **k: self.fail("unexpected lookup"),
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
