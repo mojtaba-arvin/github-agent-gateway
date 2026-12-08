@@ -363,6 +363,7 @@ class P1RestCapabilityTests(unittest.TestCase):
         self.assertEqual(result["data"]["errors"][0]["message"], "field warning ignored")
         self.assertEqual(client.calls[0][0:2], ("POST", "/graphql"))
 
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_graphql_projects_query_uses_registered_document(self):
         result = execute(request("graphql.projects.list", {"organization": "example-org"}), "app-token")
         self.assertEqual(result["status"], "ok")
