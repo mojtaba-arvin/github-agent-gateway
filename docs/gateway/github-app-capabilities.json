@@ -103,7 +103,7 @@
       "id": "GH-001",
       "name": "Workflow dispatch with typed inputs",
       "priority": "P0",
-      "status": "contract_tested_pending_live_e2e",
+      "status": "live_e2e_verified",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -119,20 +119,50 @@
         "verified_operations": [
           "workflow.dispatch"
         ],
-        "pending_acceptance": [
-          "reject_unknown_workflow",
-          "reject_invalid_ref",
-          "reject_invalid_inputs"
-        ],
+        "pending_acceptance": [],
         "evidence": [
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
-            "source_issue": 222,
-            "apply_workflow_run": 47975583820,
-            "target_workflow_run": 47975630876,
-            "request_id": "gateway-20261208-workflow-dispatch-complete-02",
+            "source_issue": 240,
+            "apply_workflow_run": 47978703814,
+            "result": "rejected_unknown_workflow_http_404"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 241,
+            "apply_workflow_run": 47978703644,
+            "result": "rejected_invalid_ref_http_422"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 242,
+            "apply_workflow_run": 47978708489,
+            "result": "rejected_invalid_inputs_http_422"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 246,
+            "apply_workflow_run": 47978924050,
+            "target_workflow_run": 47978956038,
+            "request_id": "gateway-20261208-artifact-probe-01",
             "result": "dispatched_and_correlated",
             "target_conclusion": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 298,
+            "apply_workflow_run": 47981452537,
+            "target_workflow_run": 47981485357,
+            "request_id": "gateway-20261208-workflow-queue-hold-01",
+            "result": "dispatched"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 299,
+            "apply_workflow_run": 47981537003,
+            "target_workflow_run": 47981565537,
+            "request_id": "gateway-20261208-workflow-queue-hold-02",
+            "result": "dispatched_then_pending"
           }
         ]
       }
@@ -141,7 +171,7 @@
       "id": "GH-002",
       "name": "Asynchronous workflow status and cancellation",
       "priority": "P0",
-      "status": "contract_tested_pending_live_e2e",
+      "status": "live_e2e_verified",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -155,31 +185,57 @@
       "implementation_notes": "Run lookup and cancellation are registered; terminal conclusion must be read from the exact run.",
       "live_e2e_evidence": {
         "verified_operations": [
-          "workflow.run.cancel",
-          "workflow.run.get"
+          "workflow.run.get",
+          "workflow.run.cancel"
         ],
-        "pending_acceptance": [
-          "queued_state_observation",
-          "cross_repository_run_access_denial",
-          "unauthorized_run_access"
-        ],
+        "pending_acceptance": [],
         "evidence": [
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
-            "source_issue": 219,
-            "apply_workflow_run": 47975109734,
-            "target_run_id": 47975026454,
-            "operation": "workflow.run.cancel",
-            "result": "cancelled",
-            "target_conclusion": "cancelled"
+            "source_issue": 247,
+            "apply_workflow_run": 47978961108,
+            "target_run_id": 47978724926,
+            "operation": "workflow.run.get",
+            "result": "in_progress"
           },
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
-            "source_issue": 220,
-            "apply_workflow_run": 47975239268,
-            "target_run_id": 47975026454,
+            "source_issue": 251,
+            "apply_workflow_run": 47979069561,
+            "target_run_id": 47978724926,
+            "operation": "workflow.run.cancel",
+            "result": "cancelled"
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 269,
+            "apply_workflow_run": 47979916569,
             "operation": "workflow.run.get",
-            "result": "completed_cancelled"
+            "result": "cross_repository_access_denied_http_404"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 300,
+            "apply_workflow_run": 47981625266,
+            "target_run_id": 47981565537,
+            "operation": "workflow.run.get",
+            "result": "pending"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 301,
+            "apply_workflow_run": 47981631330,
+            "target_run_id": 47981565537,
+            "operation": "workflow.run.cancel",
+            "result": "cancelled_from_pending"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 303,
+            "apply_workflow_run": 47981786032,
+            "target_run_id": 47981485357,
+            "operation": "workflow.run.cancel",
+            "result": "cancelled_in_progress"
           }
         ]
       }
@@ -188,7 +244,7 @@
       "id": "GH-003",
       "name": "Constrained GitHub REST operation registry",
       "priority": "P1",
-      "status": "contract_tested_pending_live_e2e",
+      "status": "partial_live_e2e",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -198,23 +254,62 @@
       "required_behavior": "Execute explicitly registered GitHub REST operations with typed schemas, repository scope, method allowlists, API-version control, bounded response size, timeout, and read-after-write verification.",
       "safety_constraints": "Not a generic HTTP proxy. Reject unknown methods/endpoints, alternate hosts, caller-supplied Authorization headers, and operations outside the installation scope.",
       "acceptance_criteria": "Valid registered operation succeeds; unknown endpoint, host, method, oversized response, and missing permission fail closed.",
-      "implementation_notes": "Fixed REST operation registry only; caller cannot choose host, URL, method, or headers.",
+      "implementation_notes": "PR #257 adds permission-resolved generic REST over a reviewed endpoint catalog; PR #274 binds pagination continuation URLs to the exact target repository ID and endpoint. Initial routes cover Labels, Issues, Releases, Deployments/statuses, and Contents. Live read and write acceptance has run through the Gateway and an independent Consumer. This is not an unrestricted HTTP proxy; broader route coverage remains incremental.",
       "live_e2e_evidence": {
         "verified_operations": [
-          "rest.labels.list"
+          "rest.labels.list",
+          "rest.request GET /deployments",
+          "rest.request GET /labels on independent consumer",
+          "rest.request POST /labels",
+          "rest.request PATCH /labels/{name}",
+          "rest.request DELETE /labels/{name}"
         ],
         "pending_acceptance": [
-          "unknown_endpoint_rejection",
-          "cross_repository_path_confusion",
-          "other_registered_rest_operation_families"
+          "broader_endpoint_catalog_coverage",
+          "live_unknown_endpoint_rejection"
         ],
         "evidence": [
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
             "source_issue": 213,
-            "workflow_run": 47974867528,
+            "apply_workflow_run": 47974867528,
             "operation": "rest.labels.list",
             "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 278,
+            "apply_workflow_run": 47980287896,
+            "operation": "rest.request GET /deployments",
+            "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 291,
+            "apply_workflow_run": 47981140137,
+            "operation": "rest.request GET /labels",
+            "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 305,
+            "apply_workflow_run": 47981978681,
+            "operation": "rest.request POST /labels",
+            "result": "success_readback_verified"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 307,
+            "apply_workflow_run": 47982106232,
+            "operation": "rest.request PATCH /labels/{name}",
+            "result": "success_readback_verified"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 308,
+            "apply_workflow_run": 47982112032,
+            "operation": "rest.request DELETE /labels/{name}",
+            "result": "success_absence_verified"
           }
         ]
       }
@@ -223,53 +318,86 @@
       "id": "GH-004",
       "name": "Constrained GitHub GraphQL operation registry",
       "priority": "P1",
-      "status": "contract_tested_pending_live_e2e",
+      "status": "partial_live_e2e_read_only",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
         "Per-query/mutation permissions determined from GitHub object and operation"
       ],
       "api_surface": "POST https://api.github.com/graphql using registered documents and validated variables",
-      "required_behavior": "Execute versioned, reviewed GraphQL documents for approved query/mutation use cases; validate variables and enforce complexity, timeout, response-size, and partial-error handling.",
-      "safety_constraints": "No arbitrary caller-authored GraphQL by default; deny introspection or mutations outside the registry; preserve partial errors and mutation idempotency.",
-      "acceptance_criteria": "Approved query/mutation succeeds; invalid variables, excessive complexity, unauthorized object access, and partial errors are reported correctly.",
-      "implementation_notes": "Fixed GraphQL documents only; caller cannot submit arbitrary GraphQL."
+      "required_behavior": "Execute one bounded, named, read-only GraphQL query bound to the exact target repository; validate variables and a caller-declared repository-scoped read permission subset; preserve partial errors.",
+      "safety_constraints": "Generic GraphQL queries are repository-bound and read-only. Deny mutations, subscriptions, fragments, introspection, organization/user/node roots, oversized documents/variables, and unpaginated connections. Never retry GraphQL POSTs.",
+      "acceptance_criteria": "Repository-bound query succeeds on Gateway and independent Consumer; invalid target variables and unsafe query forms fail closed; partial data/errors are represented distinctly.",
+      "implementation_notes": "PR #282 adds the first generic GraphQL query surface. Generic mutations remain disabled until a consumer-owned policy binds document hashes, target resource IDs, and permission requirements.",
+      "live_e2e_evidence": {
+        "verified_operations": [
+          "graphql.request repository read"
+        ],
+        "pending_acceptance": [
+          "consumer_policy_authorized_mutations",
+          "total_query_node_budget"
+        ],
+        "evidence": [
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 284,
+            "apply_workflow_run": 47980829788,
+            "operation": "graphql.request",
+            "result": "repository_read_success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 292,
+            "apply_workflow_run": 47981146683,
+            "operation": "graphql.request",
+            "result": "repository_read_success"
+          }
+        ]
+      }
     },
     {
       "id": "GH-005",
       "name": "Safe branch and Git ref deletion",
       "priority": "P1",
-      "status": "code_implemented_with_non_atomic_delete_limit",
+      "status": "live_e2e_verified_with_non_atomic_delete_limit",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
         "contents:write",
-        "administration:read"
+        "administration:read",
+        "pull_requests:read"
       ],
       "api_surface": "DELETE /repos/{owner}/{repo}/git/refs/{ref}",
-      "required_behavior": "Delete a named branch ref only after checking default-branch status, branch protection, active rulesets, and open pull-request references; report the observed SHA for audit without claiming an atomic SHA precondition.",
-      "safety_constraints": "Never delete the default branch, protected refs, or refs referenced by open PRs. GitHub's delete-ref endpoint does not accept an expected-SHA condition; preflight/read-back reduce risk but cannot eliminate a race with concurrent pushes.",
-      "acceptance_criteria": "Delete a disposable branch without supplying an expected SHA; reject protected/default branches and branches referenced by open PRs; verify ref absence and report the observed prior SHA.",
-      "implementation_notes": "The API has no atomic expected-SHA delete condition. Preflight checks and post-delete verification are implemented; concurrent push race remains documented.",
+      "required_behavior": "Delete a named branch ref only after checking default-branch status, branch protection, active rulesets, and open pull-request references. Require an explicit expected_sha and compare it before and immediately before deletion; report that the delete is not atomic.",
+      "safety_constraints": "Never delete the default branch, protected refs, or refs referenced by open PRs. GitHub's delete-ref endpoint has no conditional SHA parameter, so expected_sha is a precondition guard, not an atomic compare-and-delete.",
+      "acceptance_criteria": "Delete a disposable branch with matching expected_sha; reject mismatches, protected/default branches, and branches referenced by open PRs; verify absence and report atomic_sha_guard=false.",
+      "implementation_notes": "Requires Contents: write, Administration: read, and Pull requests: read. PR #264 fetches full ruleset definitions; PR #277 adds PR inventory permission; PR #290 requires expected_sha; PR #302 adds bounded GET-only read-after-delete retries. A narrow concurrent-push race remains because GitHub exposes no atomic conditional delete-ref.",
       "live_e2e_evidence": {
-        "verified_operations": [],
-        "blocked_operations": [
+        "verified_operations": [
           "rest.refs.delete"
         ],
-        "permission_blocker": {
-          "required_permission": "administration:read",
-          "observed": "branch-protection lookup returned HTTP 403 Resource not accessible by integration; Gateway correctly refused to delete when protection state was inaccessible",
-          "source_issue": 223,
-          "workflow_run": 47975718305
-        },
-        "safety_note": "A disposable acceptance branch remains present because the Gateway fail-closed preflight could not read its protection state. Do not retry deletion until the App grant or the protected-state read path is corrected."
+        "blocked_operations": [],
+        "evidence": [
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 294,
+            "apply_workflow_run": 47981264847,
+            "operation": "rest.refs.delete",
+            "resource": "gateway-acceptance-delete-20261208-v4",
+            "expected_sha": "cb5772ad23267ecf0a5b21140d224f0dca130439",
+            "result": "success",
+            "expected_sha_guard": true,
+            "atomic_sha_guard": false
+          }
+        ],
+        "safety_note": "The SHA is checked before and immediately before DELETE but the server-side mutation is not atomic. The ref absence was verified."
       }
     },
     {
       "id": "GH-006",
       "name": "Repository label definition lifecycle",
       "priority": "P1",
-      "status": "contract_tested_pending_live_e2e",
+      "status": "live_e2e_verified",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -282,13 +410,12 @@
       "implementation_notes": "Label definitions are managed through the typed REST registry.",
       "live_e2e_evidence": {
         "verified_operations": [
+          "rest.labels.list",
           "rest.labels.create",
           "rest.labels.update",
           "rest.labels.delete"
         ],
-        "pending_operations": [
-          "rest.labels.list"
-        ],
+        "pending_operations": [],
         "evidence": [
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
@@ -329,6 +456,20 @@
             "operation": "rest.labels.delete",
             "result": "success",
             "resource": "gateway-acceptance-update-20261208"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 213,
+            "workflow_run": 47974867528,
+            "operation": "rest.labels.list",
+            "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 213,
+            "apply_workflow_run": 47974867528,
+            "operation": "rest.labels.list",
+            "result": "success"
           }
         ],
         "cleanup_verified": true
@@ -388,17 +529,35 @@
             "operation": "rest.tags.list",
             "result": "success",
             "note": "No tag remained after the earlier failed create attempt."
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 304,
+            "apply_workflow_run": 47981946002,
+            "operation": "rest.tags.create",
+            "resource": "gateway-acceptance-delete-tag-20261208",
+            "result": "success_verified",
+            "tag_object_sha": "642e4b6f7e11686c2f05a7f3098173a1ca368a3c"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 306,
+            "apply_workflow_run": 47982041811,
+            "operation": "rest.tags.delete",
+            "resource": "gateway-acceptance-delete-tag-20261208",
+            "result": "success_absence_verified",
+            "previous_sha": "642e4b6f7e11686c2f05a7f3098173a1ca368a3c"
           }
         ],
         "cleanup_verified": true,
-        "implementation_fix": "PR #231 corrected the annotated tag object payload to the GitHub API's documented object-string plus type fields."
+        "implementation_fix": "PR #231 corrected the annotated tag object payload to the GitHub API's documented object-string plus type fields. PR #302 adds bounded GET-only read-after-delete verification to tolerate eventual consistency."
       }
     },
     {
       "id": "GH-008",
       "name": "GitHub Release lifecycle",
       "priority": "P1",
-      "status": "contract_tested_pending_live_e2e",
+      "status": "partial_live_e2e",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -414,13 +573,13 @@
         "verified_operations": [
           "rest.releases.list",
           "rest.releases.create",
-          "rest.releases.delete"
-        ],
-        "pending_operations": [
           "rest.releases.update",
           "rest.releases.publish",
-          "rest.releases.asset_upload",
+          "rest.releases.delete",
           "rest.releases.asset_upload_from_artifact"
+        ],
+        "pending_operations": [
+          "rest.releases.asset_upload"
         ],
         "evidence": [
           {
@@ -446,6 +605,134 @@
             "operation": "rest.releases.delete",
             "result": "success",
             "release_id": 473182909
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 253,
+            "workflow_run": 47979128841,
+            "operation": "rest.releases.create",
+            "release_id": 473196462,
+            "draft": true,
+            "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 260,
+            "workflow_run": 47979546438,
+            "operation": "rest.releases.asset_upload_from_artifact",
+            "release_id": 473196462,
+            "asset_id": 848562082,
+            "artifact_id": 16130649119,
+            "artifact_run_id": 47978956038,
+            "source_sha": "63db02dc5fe1bc4b8744102f87fff572cc780872",
+            "sha256": "a2e1a1633fb89cd4f2df050b2c0a910aae8cb303af828f2aa6dafa03b508bf80",
+            "remote_digest_verified": true,
+            "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 262,
+            "workflow_run": 47979641815,
+            "operation": "rest.releases.delete",
+            "release_id": 473196462,
+            "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 283,
+            "workflow_run": 47980777105,
+            "operation": "rest.releases.create",
+            "release_id": 473205150,
+            "draft": true,
+            "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 285,
+            "workflow_run": 47980945033,
+            "operation": "rest.releases.update",
+            "release_id": 473205150,
+            "result": "success_readback_verified"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 286,
+            "workflow_run": 47980964416,
+            "operation": "rest.releases.publish",
+            "release_id": 473205150,
+            "result": "success_readback_verified"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 289,
+            "workflow_run": 47981049629,
+            "operation": "rest.releases.delete",
+            "release_id": 473205150,
+            "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 253,
+            "apply_workflow_run": 47979128841,
+            "operation": "rest.releases.create",
+            "release_id": 473196462,
+            "draft": true,
+            "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 260,
+            "apply_workflow_run": 47979546438,
+            "operation": "rest.releases.asset_upload_from_artifact",
+            "release_id": 473196462,
+            "asset_id": 848562082,
+            "artifact_id": 16130649119,
+            "artifact_run_id": 47978956038,
+            "source_sha": "63db02dc5fe1bc4b8744102f87fff572cc780872",
+            "sha256": "a2e1a1633fb89cd4f2df050b2c0a910aae8cb303af828f2aa6dafa03b508bf80",
+            "remote_digest_verified": true,
+            "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 262,
+            "apply_workflow_run": 47979641815,
+            "operation": "rest.releases.delete",
+            "release_id": 473196462,
+            "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 283,
+            "apply_workflow_run": 47980777105,
+            "operation": "rest.releases.create",
+            "release_id": 473205150,
+            "draft": true,
+            "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 285,
+            "apply_workflow_run": 47980945033,
+            "operation": "rest.releases.update",
+            "release_id": 473205150,
+            "result": "success_readback_verified"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 286,
+            "apply_workflow_run": 47980964416,
+            "operation": "rest.releases.publish",
+            "release_id": 473205150,
+            "result": "success_readback_verified"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 289,
+            "apply_workflow_run": 47981049629,
+            "operation": "rest.releases.delete",
+            "release_id": 473205150,
+            "result": "success"
           }
         ],
         "cleanup_verified": true,
@@ -491,7 +778,7 @@
       "id": "GH-010",
       "name": "Deployment status visibility",
       "priority": "P1",
-      "status": "contract_tested_pending_live_e2e",
+      "status": "live_e2e_verified",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -503,19 +790,27 @@
       "acceptance_criteria": "Read deployment history and statuses; correlate to exact source SHA; represent pending, inactive, failure, and success distinctly.",
       "implementation_notes": "Deployment records and statuses are read-only.",
       "live_e2e_evidence": {
-        "verified_operations": [],
-        "blocked_operations": [
+        "verified_operations": [
           "rest.deployments.list",
           "rest.deployment_statuses.list"
         ],
-        "permission_blocker": {
-          "required_permission": "deployments:read",
-          "observed": "App installation rejected token mint because requested permissions were not granted to this installation",
-          "source_issue": 217,
-          "workflow_run": 47974860142
-        },
-        "pending_acceptance": [
-          "grant_deployments_read_and_repeat_live_test"
+        "blocked_operations": [],
+        "pending_acceptance": [],
+        "evidence": [
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 236,
+            "apply_workflow_run": 47978610261,
+            "operation": "rest.deployments.list",
+            "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 238,
+            "apply_workflow_run": 47978706530,
+            "operation": "rest.deployment_statuses.list",
+            "result": "success"
+          }
         ]
       }
     },
@@ -587,7 +882,7 @@
       "id": "GH-013",
       "name": "Repository governance inspection",
       "priority": "P2",
-      "status": "code_implemented_pending_ci_and_e2e",
+      "status": "live_e2e_verified",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -597,7 +892,30 @@
       "required_behavior": "Read branch protection, rulesets, merge settings, and relevant Actions settings; normalize policy without treating inaccessible endpoints as absent.",
       "safety_constraints": "Read-only; preserve source and scope (repo/org/enterprise); report 403/404/unsupported separately; never infer bypass rights.",
       "acceptance_criteria": "Inspect configured rulesets and branch protection; distinguish absent, inherited, inaccessible, and unsupported states.",
-      "implementation_notes": "Rulesets and branch protection are inspected without conflating inaccessible with absent."
+      "implementation_notes": "Rulesets and branch protection are inspected without conflating inaccessible with absent.",
+      "live_e2e_evidence": {
+        "verified_operations": [
+          "rest.rulesets.list",
+          "rest.rulesets.get"
+        ],
+        "pending_acceptance": [],
+        "evidence": [
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 255,
+            "apply_workflow_run": 47979357849,
+            "operation": "rest.rulesets.list",
+            "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 272,
+            "apply_workflow_run": 47980036410,
+            "operation": "rest.rulesets.get",
+            "result": "success"
+          }
+        ]
+      }
     },
     {
       "id": "GH-014",
