@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "document_type": "gateway_target_installation_bundle",
+  "owner": "github-agent-gateway",
+  "policy": "../.github/agent-policy.example.json",
+  "files": [
+    {
+      "source": "templates/target-agent-policy.json",
+      "destination": ".github/agent-policy.json",
+      "kind": "policy_template"
+    },
+    {
+      "source": "templates/target-agent-task.yml",
+      "destination": ".github/workflows/agent-task.yml",
+      "kind": "workflow"
+    },
+    {
+      "source": "templates/agent-capabilities.md",
+      "destination": ".github/agent-capabilities.md",
+      "kind": "capability_documentation"
+    },
+    {
+      "source": "templates/agent-tasks/inspect.sh",
+      "destination": ".github/agent-tasks/inspect.sh",
+      "kind": "fixed_task_script"
+    },
+    {
+      "source": "templates/agent-tasks/test.sh",
+      "destination": ".github/agent-tasks/test.sh",
+      "kind": "fixed_task_script"
+    },
+    {
+      "source": "templates/agent-tasks/build.sh",
+      "destination": ".github/agent-tasks/build.sh",
+      "kind": "fixed_task_script"
+    }
+  ],
+  "invariants": {
+    "task_types": [
+      "inspect",
+      "test",
+      "build"
+    ],
+    "permissions": [
+      "contents:read"
+    ],
+    "secrets": false,
+    "privileged_workflows": false,
+    "gateway_ref": "full_40_character_immutable_commit_sha",
+    "trusted_actor_ids": "explicit_numeric_ids_only"
+  }
+}
