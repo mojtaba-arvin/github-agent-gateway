@@ -10,9 +10,9 @@ class AppCredentialCustodyDocumentationTests(unittest.TestCase):
         paths = (
             "README.md",
             "AGENTS.md",
-            "docs/architecture.md",
-            "docs/fork-setup.md",
-            "docs/gateway-api-execution.md",
+            "docs/product/architecture.md",
+            "docs/operator/fork-setup.md",
+            "docs/product/gateway-api-execution.md",
         )
         for relative in paths:
             text = (ROOT / relative).read_text(encoding="utf-8")
@@ -20,7 +20,7 @@ class AppCredentialCustodyDocumentationTests(unittest.TestCase):
                 self.assertIn("GATEWAY_APP_PRIVATE_KEY", text)
                 self.assertIn("GATEWAY_APP_ID", text)
 
-        architecture = (ROOT / "docs/architecture.md").read_text(encoding="utf-8")
+        architecture = (ROOT / "docs/product/architecture.md").read_text(encoding="utf-8")
         self.assertIn("only in the Gateway fork's repository Actions secret", architecture)
         self.assertIn("never be copied into any target repository", architecture)
 
@@ -33,7 +33,7 @@ class AppCredentialCustodyDocumentationTests(unittest.TestCase):
         self.assertNotIn("create-github-app-token", target_workflow)
 
     def test_personal_projects_credential_remains_isolated_legacy_exception(self):
-        docs = (ROOT / "docs/projects-v2.md").read_text(encoding="utf-8")
+        docs = (ROOT / "docs/maintainers/projects-v2.md").read_text(encoding="utf-8")
         workflow = (ROOT / ".github/workflows/projects-v2-app.yml").read_text(encoding="utf-8")
         self.assertIn("only the `project` scope", docs)
         self.assertIn("GATEWAY_PROJECTS_TOKEN", docs)
