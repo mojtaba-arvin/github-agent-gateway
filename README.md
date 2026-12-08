@@ -111,7 +111,7 @@ Choose the path that matches your role—there is no need to read every document
 
 See [Architecture and trust boundaries](docs/product/architecture.md) and [Fork and operator setup](docs/operator/fork-setup.md) before enabling write capabilities.
 
-## Legacy maintainer-only workflow
+## Maintainer-only Personal Projects workflow
 
 The separate personal-account Projects v2 provisioner is a maintainer-only exception, not GH-018 and not part of the general forkable Issue Inbox capability. GH-018 is organization-owned Projects v2 and requires an Organization Projects App grant. See [the maintainer-only personal Projects guide](docs/maintainers/projects-v2.md) only when operating that separate upstream workflow; never copy its PAT exception into a fork.
 
