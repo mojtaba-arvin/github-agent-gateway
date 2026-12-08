@@ -25,9 +25,9 @@ This is a platform constraint, not a missing YAML option. The selected no-extern
 1. **Connector-direct GitHub operations:** use the connected GitHub integration for operations it supports.
 2. **Legacy target-local workflows:** existing task-v1 and repository-operation templates run in the target repository using its built-in `GITHUB_TOKEN`. They do not use the Gateway App identity and are transitional compatibility paths, not the desired central privileged architecture. Do not add target secrets to them.
 3. **Gateway App control plane:** the Gateway-owned Issue Inbox validates authenticated requests and uses the repository-level App credentials to execute the registered cross-repository REST/GraphQL operations.
-4. **Gateway Issue Inbox:** registered REST/GraphQL operations execute centrally through the Gateway GitHub App. The supported surface is defined by `gateway/api_contract.py` and `docs/gateway/github-app-capabilities.json`; live App permissions and exact-head CI remain prerequisites.
+4. **Gateway Issue Inbox:** permission-resolved generic REST and repository-bound generic GraphQL read operations execute centrally through the Gateway GitHub App. The supported surface is defined by `gateway/api_contract.py` and `docs/gateway/github-app-capabilities.json`; live App permissions and exact-head CI remain prerequisites.
 
-For ChatGPT-specific Connector inventory, see [ChatGPT integration specifications](docs/integrations/chatgpt/README.md). The provider-neutral [Developer Agent requirements](docs/agent-capabilities/developer-agent-capabilities.json) and [Gateway GitHub App capability contract](docs/gateway/github-app-capabilities.json) live in separate directories.
+For the client-neutral request/result contract, see [Gateway Protocol v1](docs/protocol/gateway-protocol-v1.md) and its [request schema](schemas/gateway-protocol-v1.schema.json) and [result schema](schemas/gateway-protocol-result-v1.schema.json). For ChatGPT-specific Connector inventory, see [ChatGPT integration specifications](docs/integrations/chatgpt/README.md). The provider-neutral [Developer Agent requirements](docs/agent-capabilities/developer-agent-capabilities.json) and [Gateway GitHub App capability contract](docs/gateway/github-app-capabilities.json) live in separate directories.
 
 ## Roadmap
 

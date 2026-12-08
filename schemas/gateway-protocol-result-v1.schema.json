@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mojtaba-arvin/github-agent-gateway/blob/main/schemas/gateway-protocol-result-v1.schema.json",
+  "title": "Gateway Protocol result v1",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["protocol_version", "request_id", "operation", "repository", "capability_id", "status"],
+  "properties": {
+    "protocol_version": {"const": 1},
+    "request_id": {"type": "string", "minLength": 8, "maxLength": 128},
+    "operation": {"type": "string"},
+    "repository": {"type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"},
+    "capability_id": {"type": "string", "pattern": "^GH-[0-9]{3}$"},
+    "status": {"enum": ["ok", "dispatched", "already_dispatched", "partial", "error"]},
+    "data": {}
+  }
+}
