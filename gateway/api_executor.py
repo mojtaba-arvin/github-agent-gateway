@@ -319,7 +319,7 @@ def _environment_config_sha256(environment: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(visible,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
-def _assert_environment_unreferenced(client: "GitHubClient", repo: str, default_branch: str, environment_name: str) -> None:
+def _assert_environment_unreferenced(client: "GitHubClient", repo: str, default_branch: str, environment_name: str) -> str:
     if not isinstance(default_branch,str) or not default_branch:
         raise TaskError("target repository default branch is unavailable; refusing environment deletion")
     ref_path=repo+"/git/ref/heads/"+urllib.parse.quote(default_branch,safe="/")
@@ -351,6 +351,7 @@ def _assert_environment_unreferenced(client: "GitHubClient", repo: str, default_
             raise TaskError("workflow/template scan exceeds 5 MB; refusing environment deletion")
         if environment_name in content:
             raise TaskError("environment name is still referenced by workflow/template file "+entry["path"]+"; refusing deletion")
+    return commit_sha
 
 
 def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
@@ -836,7 +837,15 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
         deployments=client.paginate(repo+"/deployments?environment="+urllib.parse.quote(name,safe=""))
         if deployments:
             raise TaskError("environment still has deployment records; retire and delete those records first")
-        _assert_environment_unreferenced(client,repo,target_info.get("default_branch"),name)
+        scanned_sha=_assert_environment_unreferenced(client,repo,target_info.get("default_branch"),name)
+        latest_ref=client.get(repo+"/git/ref/heads/"+urllib.parse.quote(target_info.get("default_branch"),safe="/"))
+        if ((latest_ref or {}).get("object") or {}).get("sha")!=scanned_sha:
+            raise TaskError("default branch changed during Environment deletion preflight; refusing deletion")
+        latest_environment=client.get(path)
+        if latest_environment.get("updated_at")!=p["expected_updated_at"] or _environment_config_sha256(latest_environment)!=config_digest:
+            raise TaskError("Environment changed during deletion preflight; refusing deletion")
+        if client.paginate(repo+"/deployments?environment="+urllib.parse.quote(name,safe="")):
+            raise TaskError("Deployment records appeared during Environment deletion preflight; refusing deletion")
         client.request("DELETE",path)
         try:
             client.get(path)
