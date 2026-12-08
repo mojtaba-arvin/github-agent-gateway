@@ -36,7 +36,7 @@ The Issue Inbox envelope has exactly these top-level fields:
 
 There is no `requested_by`, actor, token, App ID, URL, host, or Authorization field. The Gateway derives the actor from the authenticated GitHub Issue event and checks its own allowlist.
 
-The Issue Inbox schema is [gateway-request-v1.schema.json](../schemas/gateway-request-v1.schema.json). The protocol adapter uses the equivalent [Gateway Protocol v1 schema](../schemas/gateway-protocol-v1.schema.json). The Python operation registry is authoritative for allowed parameter keys and values.
+The Issue Inbox schema is [gateway-request-v1.schema.json](../../schemas/gateway-request-v1.schema.json). The protocol adapter uses the equivalent [Gateway Protocol v1 schema](../../schemas/gateway-protocol-v1.schema.json). The Python operation registry is authoritative for allowed parameter keys and values.
 
 ## Example: read repository metadata
 
