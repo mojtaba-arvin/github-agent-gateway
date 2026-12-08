@@ -14,7 +14,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("issues:",self.preview)
         self.assertIn("types: [opened]",self.preview)
         self.assertIn("gateway-request:v1",self.preview)
-        self.assertIn("submitted_to_gateway_apply",self.preview)
+        self.assertIn("- Status: submitted_to_gateway_apply",preview)
         self.assertNotIn("awaiting_gateway_environment_approval",self.preview)
         self.assertNotIn("workflow_call:",self.preview)
         self.assertNotIn("pull_request_target",self.preview)
@@ -68,7 +68,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
 
     def test_preview_comment_renders_literal_status_and_posts_rejection_once(self):
         preview=(ROOT/".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
-        self.assertIn(r"\`submitted_to_gateway_apply\`",preview)
+        self.assertIn("- Status: submitted_to_gateway_apply",preview)
         rejected=preview.split("Report rejected request without echoing its contents",1)[1]
         self.assertEqual(rejected.count('gh api --method POST'),1)
 
