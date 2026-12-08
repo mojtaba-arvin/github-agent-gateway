@@ -687,7 +687,10 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
         response, _ = client.request("POST", "/graphql", {"query": p["query"], "variables": p["variables"]})
         if not isinstance(response, dict):
             raise TaskError("GraphQL response has an unexpected shape")
-        errors = response.get("errors") if isinstance(response.get("errors"), list) else []
+        raw_errors = response.get("errors")
+        if raw_errors is not None and not isinstance(raw_errors, list):
+            raise TaskError("GraphQL errors field has an unexpected shape")
+        errors = raw_errors or []
         safe_errors = []
         for error in errors[:20]:
             if not isinstance(error, dict):
@@ -703,7 +706,7 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
                     safe["code"] = code[:80]
                 safe_errors.append(safe)
         data = response.get("data")
-        status = "partial" if safe_errors and data is not None else "error" if safe_errors else "ok"
+        status = "partial" if errors and data is not None else "error" if errors else "ok"
         return _result(op, status, {"data": data, "errors": safe_errors})
 
     if op.startswith("graphql.projects."):
