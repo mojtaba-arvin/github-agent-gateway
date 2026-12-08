@@ -28,7 +28,7 @@ def submit_protocol_issue(payload_text: str, gateway_repository: str) -> str:
         raise TaskError("GitHub CLI is not authenticated for github.com")
 
     title = f"[Gateway Protocol] {request.operation} {request.request_id}"
-    body = MARKER + "\\n" + payload_text.strip()
+    body = MARKER + "\n" + payload_text.strip()
     created = subprocess.run(
         ["gh", "issue", "create", "--repo", gateway_repository, "--title", title, "--body", body],
         capture_output=True, text=True, timeout=30, check=False,
