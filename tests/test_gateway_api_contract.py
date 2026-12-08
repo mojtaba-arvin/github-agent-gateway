@@ -103,6 +103,12 @@ class GatewayRequestContractTests(unittest.TestCase):
             with self.subTest(params=params), self.assertRaises(TaskError):
                 parse_request(body("rest.request", params))
 
+    def test_ref_delete_requires_a_valid_expected_sha(self):
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.refs.delete", {"ref": "heads/release-candidate"}))
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.refs.delete", {"ref": "heads/release-candidate", "expected_sha": "not-a-sha"}))
+
     def test_ref_delete_requests_permissions_for_all_preflight_reads(self):
         parsed = parse_request(body("rest.refs.delete", {"ref": "heads/release-candidate"}))
         self.assertEqual(parsed.permissions, {
