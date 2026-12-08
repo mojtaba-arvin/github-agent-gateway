@@ -8,6 +8,9 @@ import os
 from pathlib import Path
 import sys
 
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
 from gateway.target_visibility import PrivateTargetRejected, check_target_visibility
 from gateway.task import TaskError
 
