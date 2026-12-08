@@ -341,12 +341,18 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
             raise TaskError("branch protection metadata is unavailable; refusing deletion")
         if branch_metadata["protected"]:
             raise TaskError("protected branch cannot be deleted")
-        rulesets = client.paginate(repo + "/rulesets?includes_parents=true")
+        ruleset_summaries = client.paginate(repo + "/rulesets?includes_parents=true")
         full_ref = "refs/heads/" + branch
-        for ruleset in rulesets:
-            if ruleset.get("target") != "branch" or ruleset.get("enforcement") != "active":
+        for summary in ruleset_summaries:
+            if summary.get("target") != "branch" or summary.get("enforcement") != "active":
                 continue
-            ref_conditions = ((ruleset.get("conditions") or {}).get("ref_name") or {})
+            ruleset_id = summary.get("id")
+            if type(ruleset_id) is not int or ruleset_id <= 0:
+                raise TaskError("active ruleset identity is unavailable; refusing deletion")
+            ruleset = client.get(repo + "/rulesets/" + str(ruleset_id))
+            if not isinstance(ruleset, dict) or not isinstance(ruleset.get("conditions"), dict):
+                raise TaskError("active ruleset conditions are inaccessible; refusing deletion")
+            ref_conditions = (ruleset.get("conditions") or {}).get("ref_name") or {}
             includes = ref_conditions.get("include") or []
             excludes = ref_conditions.get("exclude") or []
             def matches(pattern: str) -> bool:
