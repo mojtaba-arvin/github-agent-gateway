@@ -1,6 +1,6 @@
 # Privileged metadata and release capability contracts
 
-> **Audience:** Maintainers investigating older fixed-operation workflows. **Status:** Legacy/separate execution paths; do not use this as the contract for new Gateway API capabilities. The current API is defined by [Protocol v1](protocol/gateway-protocol-v1.md), [Capability catalog](capabilities.md), and the executable registry.
+> **Audience:** Maintainers investigating older fixed-operation workflows. **Status:** Legacy/separate execution paths; do not use this as the contract for new Gateway API capabilities. The current API is defined by [Protocol v1](../../agent/protocol/gateway-protocol-v1.md), [Capability catalog](../../product/capabilities.md), and the executable registry.
 
 The public Gateway's ordinary task-v1 remains exactly `inspect`, `test`, and `build`. It is read-only, secret-free, and never receives a write-capable credential.
 
