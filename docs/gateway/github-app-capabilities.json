@@ -1405,7 +1405,7 @@
   ],
   "source_of_truth": "docs/gateway/github-app-capabilities.json",
   "implementation_evidence": {
-    "code_status": "implemented_in_gateway_branch_pending_ci_and_live_end_to_end_verification",
+    "code_status": "merged_on_main; live evidence is recorded per capability entry",
     "code_paths": [
       "gateway/api_contract.py",
       "gateway/api_executor.py",
@@ -1417,18 +1417,36 @@
       "tests/test_gateway_api_contract.py",
       "tests/test_gateway_api_workflows.py"
     ],
-    "end_to_end_status": "previous smoke test validated Issue submission and preview dispatch; apply was blocked by the old mandatory Environment reviewer rule. This branch removes that gate; rerun end-to-end after merge.",
+    "end_to_end_status": "Independent Consumer acceptance completed for GH-012 metadata read/topics update and restore, GH-016 inline review comment creation, stale-anchor rejection, duplicate-request replay rejection, cross-repository path rejection before Apply/token minting, and exact-SHA branch cleanup. Other capability evidence is recorded on each capability entry. Forks must repeat setup and smoke verification with their own App.",
     "live_prerequisites": [
-      "The App must be installed on the target repository; the apply workflow mints a token scoped to that single repository.",
-      "The Gateway repository must have the GitHub App private key configured as the repository Actions secret GATEWAY_APP_PRIVATE_KEY and the App ID as the repository variable GATEWAY_APP_ID. Do not store either credential in target repositories."
+      "The operator's own GitHub App must be installed on the exact target repository with the endpoint permissions required by the requested operation.",
+      "The Gateway fork must store its own GATEWAY_APP_PRIVATE_KEY repository Actions secret and GATEWAY_APP_ID repository Actions variable.",
+      "The Gateway fork's .github/control-plane-policy.json trusted_actor_ids must include the authenticated Issue author."
     ],
-    "smoke_test": {
-      "request_issue": 159,
-      "request_id": "gateway-smoke-20261207-002",
-      "preview_run_id": 47876591928,
-      "apply_run_id": 47876619867,
-      "result": "historical run: Issue submission, actor/schema validation, workflow_dispatch, and preview comment succeeded; apply stopped before App token minting because the previous implementation required a github-admin Required Reviewer. No target API mutation occurred. Re-run after the Environment gate removal.",
-      "target_api_mutation": false
+    "independent_consumer_evidence": {
+      "target_repository": "mojtaba-arvin/resilient-delivery",
+      "gateway_issues": [
+        360,
+        361,
+        362,
+        363,
+        364,
+        365,
+        366,
+        369
+      ],
+      "workflow_runs": [
+        47993680619,
+        47993768742,
+        47993814098,
+        47993872400,
+        47993882629,
+        47993929719,
+        47994002309,
+        47994142721
+      ],
+      "verified": "GH-012 read/update/readback and restore; GH-016 current-head inline comment; stale anchor rejected; replay rejected before token mint; cross-repository path rejected before Apply; exact-SHA branch cleanup verified.",
+      "scope_note": "These are acceptance records for the upstream instance only. They are not evidence for a new fork's credentials or installation."
     }
   },
   "transport_limitations": [
