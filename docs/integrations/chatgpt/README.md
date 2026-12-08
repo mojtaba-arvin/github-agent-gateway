@@ -10,11 +10,15 @@ Do not describe Gateway as a native ChatGPT tool or MCP server. Its current tran
 
 ## Using Gateway from ChatGPT
 
-1. Confirm that the current ChatGPT session has an authenticated GitHub connection that can create and read Issues in the user's own Gateway fork. Do not assume a connection, repository selection, or write permission is available.
+1. Confirm that the current ChatGPT session has an authenticated GitHub connection and the required repository access. Do not assume a connection, repository selection, or write permission is available.
 2. Use the direct GitHub integration if it supports the requested operation.
-3. If the operation is missing from the direct integration or needs the Gateway App identity, identify the user's configured Gateway fork. Never assume that the upstream author's repository is the correct Inbox.
-4. Create one request Issue in that Gateway fork using the exact `gateway-request:v1` envelope and a unique request ID.
-5. Read both preview and result comments. Preview dispatch is not operation success; verify the returned result and target state.
+3. If Gateway is needed, identify the user's configured Gateway fork. Never assume that the upstream author's repository is the correct Inbox.
+4. **Before creating any Issue**, use the authenticated GitHub integration/API to fetch metadata for both the exact Gateway repository and exact target repository. Check their actual `visibility` values; do not infer visibility from accessibility or names.
+5. Apply this hard gate: a public Gateway may receive requests only for targets positively verified as `public`. If the target is private, internal, inaccessible, or its visibility is unknown—or if Gateway visibility is unknown—do not create an Issue, comment, placeholder, or dispatch in the public Gateway. Use a private Gateway fork for private targets, or use the direct integration if it supports the operation. Never fall back to the public upstream.
+6. Only after the preflight passes, create one request Issue in the verified Gateway fork using the exact `gateway-request:v1` envelope and a unique request ID.
+7. Read both preview and result comments. Preview dispatch is not operation success; verify the returned result and target state.
+
+A public Issue is visible immediately when created. The Gateway's later visibility screening and cleanup are defense-in-depth only and do not make it safe to submit private metadata. The agent—not a post-creation workflow—must prevent that first disclosure.
 
 If the connected GitHub integration cannot create Issues, the agent cannot submit a Gateway request through that connection. Use another authenticated client path, such as the documented CLI adapter, rather than implying the Gateway can be invoked directly from the chat.
 
