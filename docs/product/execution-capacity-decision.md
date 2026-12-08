@@ -51,6 +51,10 @@ Do not conflate these two use cases:
 
 The first class can be switched centrally in Gateway. The second class cannot be promised as a pure Gateway-only toggle unless the repositories have already been prepared with a common integration point. This distinction must be shown clearly in all future UX and documentation.
 
+### Public Gateway privacy boundary
+
+The public upstream Gateway is public-target-only. It must verify that the Gateway installation itself is public and that each target repository is explicitly public before dispatch, then repeat the target check immediately before App token creation. Private, inaccessible, or unknown targets fail closed. No Router, CircleCI, or other provider route may bypass this restriction. Rejected private-target requests are removed from the public Issue inbox and their screening run logs are scheduled for deletion. A private fork of Gateway is a separate operator-controlled installation and may use private targets under its own App and policy; the upstream's public-only rule is not inherited as a universal restriction on private forks.
+
 ### Required default and opt-in behavior
 
 - Default mode remains exactly the current GitHub Actions / Issue Inbox / target-repository CI flow. No Cloudflare, CircleCI, external account, token, hosted endpoint, or additional user registration is required.
