@@ -131,6 +131,8 @@ See [Architecture and trust boundaries](docs/product/architecture.md) and [Fork 
 
 The separate personal-account Projects v2 provisioner is a maintainer-only exception, not GH-018 and not part of the general forkable Issue Inbox capability. GH-018 is organization-owned Projects v2 and requires an Organization Projects App grant. See [the maintainer-only personal Projects guide](docs/maintainers/projects-v2.md#owner-quick-start-create-a-project-from-issues) only when operating that separate upstream workflow; never copy its PAT exception into a fork.
 
+For the distinction between organization-owned GH-018 and the maintainer-only personal provisioner, see the [Projects v2 guide](docs/maintainers/projects-v2.md).
+
 ## Capability status
 
 The catalog distinguishes live-verified operations from bounded or code-only capabilities. Live evidence from the upstream maintainer's environment does not automatically verify a new fork's App, installation, actor policy, or Actions configuration. Every operator must complete the [first safe request](docs/operator/fork-setup.md#6-run-a-first-safe-request).

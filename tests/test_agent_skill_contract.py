@@ -113,6 +113,36 @@ class GatewaySkillContractTests(unittest.TestCase):
         self.assertIn("source_sha", qualification)
         self.assertIn("Full release qualification passed", qualification)
 
+    def test_projects_v2_scope_and_maintainer_provisioner_are_distinct(self):
+        self.assertIn("GH-018 — Organization-owned Projects v2", self.skill)
+        self.assertIn("Maintainer-only Personal Projects v2 provisioner", self.skill)
+        self.assertIn("personal user-owned Project", self.skill)
+        self.assertIn("Organization Projects permission", self.skill)
+        self.assertIn("classic PAT with **only** the `project` scope", self.skill)
+        self.assertIn("GATEWAY_PROJECTS_TOKEN", self.skill)
+        self.assertIn("single protected Apply step", self.skill)
+        self.assertIn("Never claim operational until the real Project URL", self.skill)
+        self.assertIn("Gateway Issue #109", self.skill)
+        self.assertIn("gateway-project-v2-remote:v1", self.skill)
+
+    def test_gateway_request_protocol_is_the_only_privileged_api_transport(self):
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("gateway-request:v1", self.skill)
+        self.assertIn("gateway-request:v1", readme)
+        self.assertNotIn("agent-admin:v1", readme)
+        self.assertIn("private instruction library is an agent instruction source only", self.skill)
+
+    def test_capability_template_fails_closed_for_release_and_metadata(self):
+        content = (ROOT / "templates/agent-capabilities.md").read_text(encoding="utf-8")
+        self.assertIn("RELEASE_NOT_IMPLEMENTED", content)
+        self.assertIn("rest.repository.metadata.get/update", content)
+        self.assertIn("expected SHA", content)
+        self.assertIn("independent `release-approval` Environment", content)
+
+    def test_projects_v2_guide_is_discoverable(self):
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("[Projects v2 guide](docs/maintainers/projects-v2.md)", readme)
+
     def test_generic_task_scripts_have_valid_bash_syntax(self):
         for task_type in TASK_TYPES:
             path = ROOT / f"templates/agent-tasks/{task_type}.sh"
@@ -125,7 +155,7 @@ class GatewaySkillContractTests(unittest.TestCase):
         content = (ROOT / "templates/agent-capabilities.md").read_text(encoding="utf-8")
         self.assertIn("Privileged repository administration", content)
         self.assertIn("Never send private, internal, or unknown target identifiers", content)
-        self.assertIn("boolean `is_template` get/update", content)
+        self.assertIn("rest.repository.metadata.get/update", content)
         self.assertIn("contents: read", content)
         self.assertIn("No App private key, JWT, installation token, PAT", content)
 
