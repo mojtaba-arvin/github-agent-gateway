@@ -62,6 +62,27 @@ class GatewayRequestContractTests(unittest.TestCase):
         with self.assertRaises(TaskError):
             parse_request(duplicate)
 
+    def test_generic_graphql_accepts_repository_bound_read_query_and_rejects_mutations(self):
+        query = "query RepoMeta($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { name } rateLimit { cost remaining } }"
+        parsed = parse_request(body("graphql.request", {"query": query,
+            "variables": {"owner": "example-org", "name": "example-repo"},
+            "permissions": {"metadata": "read"}}))
+        self.assertEqual(parsed.permissions, {"metadata": "read"})
+        self.assertTrue(parsed.spec.graphql)
+        invalid = [
+            {"query": "mutation X { createIssue(input: {}) { issue { id } } }", "variables": {"owner": "example-org", "name": "example-repo"}, "permissions": {"issues": "read"}},
+            {"query": "query X { viewer { login } }", "variables": {"owner": "example-org", "name": "example-repo"}, "permissions": {"metadata": "read"}},
+            {"query": "query X($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { nodes { id } } }", "variables": {"owner": "other", "name": "example-repo"}, "permissions": {"contents": "read"}},
+            {"query": "query X($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { nodes { id } } }", "variables": {"owner": "example-org", "name": "example-repo"}, "permissions": {"contents": "write"}},
+            {"query": "query X($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { issues(first: 101) { nodes { id } } } }", "variables": {"owner": "example-org", "name": "example-repo"}, "permissions": {"issues": "read"}},
+            {"query": "query X($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { issues(first: $page) { nodes { id } } } }", "variables": {"owner": "example-org", "name": "example-repo", "page": 101}, "permissions": {"issues": "read"}},
+            {"query": "query X($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { id } }", "variables": {"owner": "example-org", "name": "example-repo", "filters": {"api_token": "x"}}, "permissions": {"metadata": "read"}},
+            {"query": "query X($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { __schema { types { name } } } }", "variables": {"owner": "example-org", "name": "example-repo"}, "permissions": {"metadata": "read"}},
+        ]
+        for params in invalid:
+            with self.subTest(params=params), self.assertRaises(TaskError):
+                parse_request(body("graphql.request", params))
+
     def test_generic_rest_resolves_endpoint_permissions_and_rejects_arbitrary_routes(self):
         parsed = parse_request(body("rest.request", {"method": "GET", "path": "/deployments"}))
         self.assertEqual(parsed.permissions, {"deployments": "read"})
