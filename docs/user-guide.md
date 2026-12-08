@@ -1,12 +1,16 @@
 # User guide
 
-This guide explains how to use a running Gateway instance. Replace `YOUR_OWNER/github-agent-gateway` with the full name of the Gateway fork operated by your team.
+This guide explains how to use a running Gateway instance. Replace `YOUR_OWNER/github-agent-gateway` with the full name of the Gateway fork operated by you or your team.
 
-## When to use Gateway
+## Is Gateway the right path?
 
-Prefer the connected GitHub integration directly when it supports the requested action and its identity has sufficient access. Use Gateway when the direct integration does not expose the operation or when the Gateway App identity and audit boundary are required.
+Use your connected GitHub integration directly when it supports the requested action and its identity has sufficient access. That is the simplest path.
 
-Gateway is not a general HTTP proxy. It accepts only operations registered in `gateway/api_contract.py`, with strict operation-specific parameters.
+Use Gateway when the direct integration does not expose the operation you need, or when you want the operation to run under your Gateway operator's GitHub App identity and permission boundary.
+
+Gateway is a reusable execution layer for approved GitHub operations—not a general HTTP proxy, shell runner, CI replacement, or project-policy engine. It accepts only operations registered in `gateway/api_contract.py`, with strict operation-specific parameters.
+
+The current interface is a GitHub Issue Inbox backed by GitHub Actions. It is not a direct ChatGPT tool or native MCP endpoint. Your agent/client needs an authenticated way to create and read Issues in your Gateway fork, or you can use the documented CLI adapter.
 
 ## Request lifecycle
 

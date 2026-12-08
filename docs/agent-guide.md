@@ -2,12 +2,17 @@
 
 This is the provider-neutral operating contract for agents using a Gateway instance. It applies to ChatGPT, IDE agents, CLI agents, and other clients that can create/read GitHub Issues.
 
-## Routing decision
+## When Gateway adds value
 
-1. Inspect the target repository's `AGENTS.md`, local policy, and requested outcome.
-2. Use the connected GitHub integration directly if it supports the operation and the connected identity is authorized.
-3. Use Gateway only when the direct integration lacks the operation or the task explicitly requires the Gateway App identity, its permission boundary, or its audit/result path.
-4. Never infer that reading this file grants a tool or API connection. The agent still needs an authenticated GitHub integration or the documented CLI adapter.
+Use the connected GitHub integration directly when it supports the requested operation and the connected identity is authorized. Gateway is an extension path—not a mandatory intermediary.
+
+Use Gateway only when:
+- the direct integration does not expose the GitHub operation the task requires; or
+- the task explicitly requires the Gateway operator's GitHub App identity, its permission boundary, or its audit/result path.
+
+If the direct integration already does the job, prefer it. Do not route work through Gateway merely to make Gateway appear involved.
+
+Gateway's current request transport is a GitHub Issue Inbox backed by GitHub Actions. It is not automatically a native ChatGPT tool, MCP server, or connector. The client must have an authenticated way to create/read Issues in the operator's Gateway fork, or use the documented CLI adapter.
 
 ## Before submitting
 
