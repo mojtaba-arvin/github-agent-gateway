@@ -83,6 +83,25 @@ class GatewayRequestContractTests(unittest.TestCase):
             with self.subTest(params=params), self.assertRaises(TaskError):
                 parse_request(body("graphql.request", params))
 
+    def test_generic_graphql_enforces_connection_fanout_budget(self):
+        nested = "query Bounded($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { issues(first: 100) { nodes { comments(first: 100) { nodes { id } } } } } }"
+        params = {"query": nested, "variables": {"owner": "example-org", "name": "example-repo"},
+                  "permissions": {"issues": "read"}}
+        with self.assertRaisesRegex(TaskError, "5,000-node budget"):
+            parse_request(body("graphql.request", params))
+
+    def test_generic_graphql_rejects_too_many_connections_and_tokens(self):
+        too_many = "query Bounded($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { issues(first: 10) { nodes { id } } pullRequests(first: 10) { nodes { id } } releases(first: 10) { nodes { id } } deployments(first: 10) { nodes { id } } } }"
+        variables = {"owner": "example-org", "name": "example-repo"}
+        with self.assertRaisesRegex(TaskError, "at most three"):
+            parse_request(body("graphql.request", {"query": too_many, "variables": variables,
+                "permissions": {"issues": "read"}}))
+        many_fields = " ".join(f"field{i}" for i in range(1650))
+        oversized = f"query Bounded($owner: String!, $name: String!) {{ repository(owner: $owner, name: $name) {{ {many_fields} }} }}"
+        with self.assertRaisesRegex(TaskError, "1,600-token"):
+            parse_request(body("graphql.request", {"query": oversized, "variables": variables,
+                "permissions": {"metadata": "read"}}))
+
     def test_generic_rest_resolves_endpoint_permissions_and_rejects_arbitrary_routes(self):
         parsed = parse_request(body("rest.request", {"method": "GET", "path": "/deployments"}))
         self.assertEqual(parsed.permissions, {"deployments": "read"})
