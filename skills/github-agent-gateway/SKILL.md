@@ -144,7 +144,7 @@ The separate personal-account provisioner is a narrow upstream-maintainer except
 
 The personal provisioner uses a classic PAT with **only** the `project` scope because the verified App installation did not have personal Projects permission. Store `GATEWAY_PROJECTS_TOKEN` only in the Gateway repository's protected `github-admin` Environment. Expose it only to the single protected Apply step that performs the fixed Projects GraphQL operations. Preview, ordinary task-v1, pull-request code, target workflows, and agents receive neither the PAT nor the App installation token. Missing credentials fail closed.
 
-The Gateway App private key remains only in the Gateway protected Environment. The Gateway creates its App JWT and one-repository installation token internally; it does not forward either to the target. For an Organization-owned Project, use an App installation token only when Organization Projects permission is explicitly granted and the exact operation passes a real test. Never broaden either path by accepting arbitrary repository names or actor IDs from the request body.
+The Gateway App private key remains only as a repository Actions secret in the Gateway repository. The Gateway creates its App JWT and one-repository installation token internally; it does not forward either to the target. For an Organization-owned Project, use an App installation token only when Organization Projects permission is explicitly granted and the exact operation passes a real test. Never broaden either path by accepting arbitrary repository names or actor IDs from the request body.
 
 ### App-backed repository metadata operations
 
