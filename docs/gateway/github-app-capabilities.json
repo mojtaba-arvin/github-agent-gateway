@@ -492,11 +492,44 @@
       "implementation_notes": "Tags are never overwritten; deletion is rejected when a GitHub Release references the tag.",
       "live_e2e_evidence": {
         "verified_operations": [
+          "rest.tags.list",
           "rest.tags.create",
           "rest.tags.delete"
         ],
         "pending_operations": [],
         "evidence": [
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 214,
+            "workflow_run": 47974849570,
+            "operation": "rest.tags.list",
+            "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 233,
+            "workflow_run": 47977138459,
+            "operation": "rest.tags.create",
+            "result": "success",
+            "resource": "gateway-acceptance-20261208-v2",
+            "tag_object_sha": "cb6dcfa87fff11a6e9cba36cd82bcdf8813f1ee2"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 234,
+            "workflow_run": 47977223025,
+            "operation": "rest.tags.delete",
+            "result": "success",
+            "resource": "gateway-acceptance-20261208-v2"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 227,
+            "workflow_run": 47976521521,
+            "operation": "rest.tags.list",
+            "result": "success",
+            "note": "No tag remained after the earlier failed create attempt."
+          },
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
             "source_issue": 304,
@@ -515,7 +548,9 @@
             "result": "success_absence_verified",
             "previous_sha": "642e4b6f7e11686c2f05a7f3098173a1ca368a3c"
           }
-        ]
+        ],
+        "cleanup_verified": true,
+        "implementation_fix": "PR #231 corrected the annotated tag object payload to the GitHub API's documented object-string plus type fields. PR #302 adds bounded GET-only read-after-delete verification to tolerate eventual consistency."
       }
     },
     {
