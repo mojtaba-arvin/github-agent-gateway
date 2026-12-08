@@ -58,7 +58,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("artifact_run_id",executor)
         self.assertIn("sha256",executor)
         self.assertIn("TemporaryDirectory",executor)
-        self.assertIn("Actions: read", (ROOT/"docs/gateway-api-execution.md").read_text(encoding="utf-8"))
+        self.assertIn("Actions: read", (ROOT/"docs/product/gateway-api-execution.md").read_text(encoding="utf-8"))
 
     def test_release_artifact_upload_uses_only_actions_read_and_contents_write(self):
         contract=(ROOT/"gateway/api_contract.py").read_text(encoding="utf-8")
