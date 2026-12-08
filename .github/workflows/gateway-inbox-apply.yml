@@ -33,10 +33,12 @@ jobs:
   execute:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      private_target: ${{ steps.target-visibility.outputs.private_target }}
     permissions:
       contents: read
       issues: write
-      actions: write
+      actions: read
     steps:
       - name: Check out protected Gateway source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -210,21 +212,6 @@ jobs:
               "-f","state=closed","-f",f"state_reason={reason}"],check=True,stdout=subprocess.DEVNULL)
           PY
 
-      - name: Delete a private or unverified request and queue this run for log removal
-        if: always() && steps.target-visibility.outputs.private_target == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ISSUE_NUMBER: ${{ inputs.issue_number }}
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          set -euo pipefail
-          issue_node_id="$(gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" --jq .node_id 2>/dev/null)"
-          mutation='mutation($issueId:ID!){deleteIssue(input:{issueId:$issueId}){clientMutationId}}'
-          gh api graphql -f query="$mutation" -F "issueId=$issue_node_id" >/dev/null 2>&1
-          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/gateway-private-run-cleanup.yml/dispatches" \
-            -f ref=main -f "inputs[run_id]=$RUN_ID" >/dev/null 2>&1
-          echo "Rejected request removed; Gateway run cleanup queued."
-
       - name: Publish a sanitized failure result
         id: publish-failure
         if: failure() && steps.target-visibility.outputs.private_target != 'true'
@@ -255,3 +242,27 @@ jobs:
         run: |
           set -euo pipefail
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" -f state=closed -f state_reason=not_planned
+
+  privacy-cleanup:
+    needs: [execute]
+    if: always() && needs.execute.outputs.private_target == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      actions: write
+    steps:
+      - name: Delete the rejected request and queue run-log removal
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          issue_node_id="$(gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" --jq .node_id 2>/dev/null)"
+          mutation='mutation($issueId:ID!){deleteIssue(input:{issueId:$issueId}){clientMutationId}}'
+          gh api graphql -f query="$mutation" -F "issueId=$issue_node_id" >/dev/null 2>&1
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/gateway-private-run-cleanup.yml/dispatches" \
+            -f ref=main -f "inputs[run_id]=$RUN_ID" >/dev/null 2>&1
+          echo "Rejected request removed; Gateway run cleanup queued."
