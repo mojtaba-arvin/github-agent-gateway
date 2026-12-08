@@ -298,6 +298,61 @@ class P1RestCapabilityTests(unittest.TestCase):
             result = execute(request("rest.labels.delete", {"name": "bug"}), "app-token")
         self.assertTrue(result["data"]["deleted"])
 
+    @patch("gateway.api_executor.time.sleep")
+    def test_tag_delete_retries_stale_readback_without_replaying_delete(self, _sleep):
+        class EventuallyConsistentTagClient(FakeClient):
+            def paginate(self, path):
+                if path.endswith("/releases"):
+                    return []
+                return super().paginate(path)
+            def __init__(self):
+                super().__init__()
+                self.deleted_tag = False
+                self.reads_after_delete = 0
+            def get(self, path):
+                if path.endswith("/git/ref/tags/v1.0"):
+                    if not self.deleted_tag:
+                        return {"object": {"sha": "b" * 40}}
+                    self.reads_after_delete += 1
+                    if self.reads_after_delete == 1:
+                        return {"object": {"sha": "b" * 40}}
+                    raise GitHubAPIError(404, "not found")
+                return super().get(path)
+            def request(self, method, path, payload=None, **kwargs):
+                self.calls.append((method, path, payload, kwargs))
+                if method == "DELETE" and path.endswith("/git/refs/tags/v1.0"):
+                    self.deleted_tag = True
+                    return None, {}
+                return super().request(method, path, payload, **kwargs)
+        client = EventuallyConsistentTagClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.tags.delete", {"tag": "v1.0", "expected_sha": "b" * 40}), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(client.reads_after_delete, 2)
+        self.assertEqual(sum(call[0] == "DELETE" for call in client.calls), 1)
+
+    @patch("gateway.api_executor.time.sleep")
+    def test_tag_delete_fails_closed_when_ref_persists(self, _sleep):
+        class PersistentTagClient(FakeClient):
+            def paginate(self, path):
+                if path.endswith("/releases"):
+                    return []
+                return super().paginate(path)
+            def get(self, path):
+                if path.endswith("/git/ref/tags/v1.0"):
+                    return {"object": {"sha": "b" * 40}}
+                return super().get(path)
+            def request(self, method, path, payload=None, **kwargs):
+                self.calls.append((method, path, payload, kwargs))
+                if method == "DELETE" and path.endswith("/git/refs/tags/v1.0"):
+                    return None, {}
+                return super().request(method, path, payload, **kwargs)
+        client = PersistentTagClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaises(TaskError):
+                execute(request("rest.tags.delete", {"tag": "v1.0", "expected_sha": "b" * 40}), "app-token")
+        self.assertEqual(sum(call[0] == "DELETE" for call in client.calls), 1)
+
     def test_tag_create_uses_immutable_tag_object_and_ref(self):
         client = FakeClient()
         with patch("gateway.api_executor.GitHubClient", return_value=client):
