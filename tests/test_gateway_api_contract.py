@@ -62,6 +62,25 @@ class GatewayRequestContractTests(unittest.TestCase):
         with self.assertRaises(TaskError):
             parse_request(duplicate)
 
+    def test_generic_rest_resolves_endpoint_permissions_and_rejects_arbitrary_routes(self):
+        parsed = parse_request(body("rest.request", {"method": "GET", "path": "/deployments"}))
+        self.assertEqual(parsed.permissions, {"deployments": "read"})
+        self.assertTrue(parsed.spec.collection)
+        write = parse_request(body("rest.request", {"method": "POST", "path": "/issues", "body": {"title": "test"}}))
+        self.assertEqual(write.permissions, {"issues": "write"})
+        self.assertTrue(write.spec.high_risk)
+        for params in (
+            {"method": "GET", "path": "https://evil.invalid"},
+            {"method": "GET", "path": "/repos/other/repo/issues"},
+            {"method": "DELETE", "path": "/issues/1"},
+            {"method": "GET", "path": "/issues/../secrets"},
+            {"method": "GET", "path": "/issues/%2e%2e/secrets"},
+            {"method": "POST", "path": "/issues", "body": {"title": "x", "token": "secret"}},
+            {"method": "POST", "path": "/issues", "body": {"body": "missing title"}},
+        ):
+            with self.subTest(params=params), self.assertRaises(TaskError):
+                parse_request(body("rest.request", params))
+
     def test_ref_delete_requires_only_a_safe_branch_ref(self):
         with self.assertRaises(TaskError):
             parse_request(body("rest.refs.delete", {"ref": "tags/v1.0"}))
