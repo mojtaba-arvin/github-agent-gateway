@@ -318,24 +318,26 @@
       "id": "GH-004",
       "name": "Constrained GitHub GraphQL operation registry",
       "priority": "P1",
-      "status": "partial_live_e2e_read_only",
+      "status": "partial_live_e2e_read_write",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
         "Per-query/mutation permissions determined from GitHub object and operation"
       ],
       "api_surface": "POST https://api.github.com/graphql using registered documents and validated variables",
-      "required_behavior": "Execute one bounded, named, read-only GraphQL query bound to the exact target repository; validate variables and a caller-declared repository-scoped read permission subset; preserve partial errors.",
-      "safety_constraints": "Generic GraphQL queries are repository-bound and read-only. Deny mutations, subscriptions, fragments, introspection, organization/user/node roots, oversized documents/variables, and unpaginated connections. Never retry GraphQL POSTs.",
-      "acceptance_criteria": "Repository-bound query succeeds on Gateway and independent Consumer; invalid target variables and unsafe query forms fail closed; partial data/errors are represented distinctly.",
-      "implementation_notes": "PR #282 adds the first generic GraphQL query surface. Generic mutations remain disabled until a consumer-owned policy binds document hashes, target resource IDs, and permission requirements.",
+      "required_behavior": "Execute one bounded, named GraphQL query or mutation against the exact target repository. Queries bind owner/name variables to target.repository; mutations bind input.repositoryId to the target repository's live immutable node ID. Callers declare the minimum repository-scoped App permission subset.",
+      "safety_constraints": "No alternate endpoint/host, introspection, subscriptions, fragments, unbounded selection depth, or oversized documents/variables. Queries are repository-rooted with bounded pagination and estimated fan-out. Mutations require exactly one root field, exact target repository node ID, no other resource-ID variables, and at least one repository-scoped write permission. Never retry GraphQL POSTs or broaden permissions. Consumer product policy remains outside Gateway.",
+      "acceptance_criteria": "Query and mutation E2E on Gateway and independent Consumer; wrong repository node ID, unscoped resource IDs, malformed/oversized documents, unsupported permission levels, and permission denial fail closed; partial data/errors remain distinct.",
+      "implementation_notes": "Generic query transport is live on Gateway (#284) and independent Consumer django-api-versioning (#292). PR #282 introduced read-only queries; the current implementation adds repository-bound mutations with explicit write permissions and high-impact classification. Mutation persistence read-back is caller-owned and must use a separate query. The existing Projects v2 adapter remains a separate GH-018 organization-scoped operation family.",
       "live_e2e_evidence": {
         "verified_operations": [
           "graphql.request repository read"
         ],
         "pending_acceptance": [
-          "consumer_policy_authorized_mutations",
-          "total_query_node_budget"
+          "repository_bound_mutation_live_e2e",
+          "permission_denied_negative_case",
+          "cursor_pagination_helper",
+          "rate_limit_header_normalization"
         ],
         "evidence": [
           {
