@@ -156,6 +156,15 @@ def _resolve_generic_rest(params: dict[str, Any]) -> Operation:
                      frozenset({"query", "body"}), high_risk=method != "GET", collection=collection)
 
 
+GRAPHQL_MUTATION_PERMISSION_CATALOG = {
+    # Root-field permission requirements are Gateway transport security, not
+    # consumer product policy. Unknown mutation roots fail closed until reviewed.
+    "createIssue": {"issues": "write"},
+    "createPullRequest": {"pull_requests": "write"},
+    "createRef": {"contents": "write"},
+}
+
+
 def _resolve_generic_graphql(params: dict[str, Any], repository: str) -> Operation:
     document = params.get("query")
     variables = params.get("variables")
@@ -264,6 +273,9 @@ def _resolve_generic_graphql(params: dict[str, Any], repository: str) -> Operati
     # so a repository-scoped token cannot be used as a confused-deputy proxy.
     if len(root_fields) != 1:
         raise TaskError("GraphQL mutation must select exactly one root mutation field")
+    required_permissions = GRAPHQL_MUTATION_PERMISSION_CATALOG.get(root_fields[0])
+    if required_permissions is None:
+        raise TaskError("GraphQL mutation root is not in the reviewed permission catalog")
     if not re.search(r"\$repositoryId\s*:\s*ID!?", clean) or not re.search(r"\brepositoryId\s*:\s*\$repositoryId\b", clean):
         raise TaskError("GraphQL mutation must declare and bind input.repositoryId to $repositoryId")
     repository_id = variables.get("repositoryId")
@@ -282,14 +294,9 @@ def _resolve_generic_graphql(params: dict[str, Any], repository: str) -> Operati
         return False
     if contains_unscoped_id({k: v for k, v in variables.items() if k != "repositoryId"}):
         raise TaskError("GraphQL mutation variables must not contain other resource IDs")
-    if not isinstance(permissions, dict) or not permissions or len(permissions) > 8:
-        raise TaskError("GraphQL mutation must declare a bounded repository permission subset")
-    if any(permission not in PERMISSION_INPUTS or permission == "organization_projects" or level not in {"read", "write"}
-           for permission, level in permissions.items()):
-        raise TaskError("GraphQL mutation permissions must be supported repository-scoped permissions")
-    if not any(level == "write" for level in permissions.values()):
-        raise TaskError("GraphQL mutation requires at least one write permission")
-    return Operation("GH-004", dict(permissions), frozenset({"query", "variables", "permissions"}),
+    if not isinstance(permissions, dict) or permissions != required_permissions:
+        raise TaskError(f"GraphQL mutation {root_fields[0]} requires exactly {required_permissions}")
+    return Operation("GH-004", dict(required_permissions), frozenset({"query", "variables", "permissions"}),
                      high_risk=True, graphql=True, graphql_mutation=True)
 
 # Capability-to-operation coverage is explicit so a new API family cannot silently
