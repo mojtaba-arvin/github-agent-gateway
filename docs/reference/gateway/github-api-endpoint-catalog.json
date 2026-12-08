@@ -328,6 +328,15 @@
           "resource": "gateway-acceptance-20261208",
           "expected_sha": "f7cb6c95f98442deea226198dfb99d5972f78c0c",
           "result": "success_absence_verified"
+        },
+        {
+          "source_issue": 498,
+          "apply_workflow_run": 48033114399,
+          "resource": "fix/label-workflow-path-clean",
+          "expected_sha": "14e80a368f0b2563d227c88dcdb7e73650027f98",
+          "result": "success_absence_verified",
+          "expected_sha_guard": true,
+          "atomic_sha_guard": false
         }
       ]
     },
@@ -536,9 +545,19 @@
       "path": "/repos/{owner}/{repo}/milestones/{milestone_number}",
       "permission": "issues:write",
       "scope": "repository",
-      "status": "registered_not_live_verified",
+      "status": "live_verified",
       "official_docs": "https://docs.github.com/en/rest/issues/milestones#delete-a-milestone",
-      "notes": ""
+      "notes": "Post-delete GET read-back returned 404; the executor returned verified=true. Live evidence: Gateway Issue #507 / Apply run 48035002770.",
+      "live_evidence": [
+        {
+          "source_issue": 507,
+          "apply_workflow_run": 48035002770,
+          "ci_run": 48034907723,
+          "resource": "milestone #2",
+          "result": "success_absence_verified",
+          "verified": true
+        }
+      ]
     },
     {
       "capability_id": "GH-019",
