@@ -77,4 +77,4 @@ A preview comment is not a result. A workflow dispatch is not a successful workf
 
 ## Fork-specific configuration
 
-The fork owner must configure its own App ID, private key, trusted actor IDs, and target installations. No upstream App registration, secret, actor allowlist, or installation is inherited by a fork. See [Fork setup](fork-setup.md) and [GitHub App permissions](gateway/github-app-permissions.md).
+The fork owner must configure `GATEWAY_APP_ID` as a repository Actions variable and `GATEWAY_APP_PRIVATE_KEY` as a repository Actions secret, plus their own trusted actor IDs and target installations. No upstream App registration, secret, actor allowlist, or installation is inherited by a fork. See [Fork setup](fork-setup.md) and [GitHub App permissions](gateway/github-app-permissions.md).
