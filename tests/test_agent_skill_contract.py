@@ -155,7 +155,7 @@ class GatewaySkillContractTests(unittest.TestCase):
         content = (ROOT / "templates/agent-capabilities.md").read_text(encoding="utf-8")
         self.assertIn("Privileged repository administration", content)
         self.assertIn("Never send private, internal, or unknown target identifiers", content)
-        self.assertIn("boolean `is_template` get/update", content)
+        self.assertIn("rest.repository.metadata.get/update", content)
         self.assertIn("contents: read", content)
         self.assertIn("No App private key, JWT, installation token, PAT", content)
 
