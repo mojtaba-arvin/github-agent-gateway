@@ -974,7 +974,7 @@
       "id": "GH-010",
       "name": "Deployment lifecycle and status visibility",
       "priority": "P1",
-      "status": "live_e2e_verified",
+      "status": "code_implemented_pending_ci_and_e2e",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
