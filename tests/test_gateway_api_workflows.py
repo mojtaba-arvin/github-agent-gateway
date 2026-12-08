@@ -89,8 +89,6 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("Preview workflow run: $PREVIEW_RUN_URL",preview)
         self.assertIn("not yet correlated (request ID:",preview)
 
-if __name__ == "__main__":
-    unittest.main()
 
     def test_acceptance_probe_is_read_only_and_correlatable(self):
         probe=(ROOT/".github/workflows/gateway-acceptance-probe.yml").read_text(encoding="utf-8")
@@ -102,3 +100,6 @@ if __name__ == "__main__":
         self.assertIn("contents: read",probe)
         self.assertNotIn("secrets.",probe)
         self.assertNotIn("actions: write",probe)
+
+if __name__ == "__main__":
+    unittest.main()
