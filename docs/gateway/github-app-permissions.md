@@ -13,6 +13,9 @@ This document records the authoritative GitHub sources used by the Gateway's per
 - [REST pagination](https://docs.github.com/en/rest/using-the-rest-api/using-pagination-in-the-rest-api): `Link` header semantics, `per_page` limits, and canonical `/repositories/{id}` continuation URLs.
 - [GraphQL rate and query limits](https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api): primary/secondary limits, connection page sizes, node limits and query timeouts.
 - [GitHub Actions concurrency](https://docs.github.com/en/actions/concepts/workflows-and-actions/concurrency): pending runs and concurrency-group queue behavior.
+- [Update a repository](https://docs.github.com/en/rest/repos/repos#update-a-repository): repository metadata updates and Administration permission.
+- [Replace all repository topics](https://docs.github.com/en/rest/repos/repos#replace-all-repository-topics): Topics replacement semantics and Administration permission.
+- [Create a review comment for a pull request](https://docs.github.com/en/rest/pulls/comments#create-a-review-comment-for-a-pull-request): line-anchored review comment contract and Pull requests permission.
 
 ## Permission resolution rules
 
@@ -22,6 +25,9 @@ This document records the authoritative GitHub sources used by the Gateway's per
 4. Generic REST permissions are derived from the exact method/path descriptor in `gateway/api_contract.py`. Callers cannot request a wider permission set.
 5. Generic GraphQL is repository-bound and read-only. The caller declares a repository-scoped read subset because GitHub does not publish one static permission matrix that can resolve every GraphQL field selection. Mutations remain disabled until a consumer policy can bind document, target resource, and permissions.
 6. GH-005 requires `contents:write`, `administration:read`, and `pull_requests:read`: ref deletion mutates Contents, inspects active rulesets/branch metadata, and checks open PR head/base references.
+7. GH-012 metadata reads use `metadata:read`; description and Topics writes use `administration:write` for the specific repository. `metadata:write` is not a substitute. The Topics endpoint is `PUT /repos/{owner}/{repo}/topics` and replaces the complete topic set; callers must preserve existing topics when adding/removing one.
+8. GH-016 inline review comment creation uses `pull_requests:write`. The Gateway binds the comment to the current PR head SHA and a changed file's patch, then validates the requested `line` and `side` before posting. A stale `commit_id` is rejected before the write.
+9. The Issue Inbox mints an installation token for exactly one target repository and the minimum operation permission subset. A request cannot use that token to address a second repository; generic REST accepts only repository-relative catalogued paths and rejects `/repos/...` paths. Permission grants are capped by the App installation's approved permissions; the Gateway never broadens them automatically.
 
 ## Pinned REST API contract
 
@@ -40,9 +46,37 @@ The API host, version, Accept header, authentication header, and request method 
 | GH-005 Branch deletion | Contents: write; Administration: read; Pull requests: read | Requires caller-supplied expected SHA; GitHub delete-ref is not atomic compare-and-delete. |
 | GH-008 Release lifecycle | Contents: write; Actions: read for artifact-backed upload | Artifact upload verifies source run, repository, artifact path, digest and read-back. |
 | GH-010 Deployment visibility | Deployments: read | Read-only. |
+| GH-012 Repository metadata read | Metadata: read | Repository metadata GET only. |
+| GH-012 Description and Topics update | Administration: write | Repository-scoped; Topics PUT replaces the full list and is read back. |
+| GH-016 PR inline review comment | Pull requests: write | Requires current PR head SHA, changed-file path, valid diff line and side; stale anchors fail closed. |
 | GH-013 Governance inspection | Administration: read | Missing/inaccessible ruleset data fails closed. |
 
 The machine-readable operation mapping is maintained in `docs/gateway/github-app-capabilities.json` and the executable permission registry in `gateway/api_contract.py`. Keep both synchronized in the same change.
+
+## Endpoint-specific exceptions and API boundaries
+
+- Repository metadata GET and metadata mutation are not covered by one generic permission: reads use `metadata:read`; description and Topics writes use `administration:write`.
+- `PUT /repos/{owner}/{repo}/topics` replaces the entire topic collection. It is not an additive operation; read the current set, apply the intended delta, and verify the resulting set. The Gateway's typed metadata operation returns repository metadata and Topics after the write.
+- `POST /repos/{owner}/{repo}/pulls/{pull_number}/comments` requires `pull_requests:write`. A new inline comment is anchored by the current `commit_id`, a file in the PR diff, `line`, and `side`. The Gateway rejects a stale commit SHA and lines that are not in the current patch before issuing the write. It returns the created comment ID, anchor metadata, and permalink.
+- Installation tokens are scoped to one repository and cannot exceed the App installation's approved grant. An installation missing `administration:write` or `pull_requests:write` must fail closed; no automatic permission expansion or retry with a broader token is allowed.
+- Generic REST paths are relative to the selected repository. `/repos/...`, absolute URLs, path traversal, unsupported methods, and unregistered endpoint paths are rejected before execution. This prevents a caller from using a repository-scoped token as a cross-repository proxy.
+- Generic GraphQL remains repository-bound and read-only except for explicitly registered, permission-reviewed mutation operations; it is not an arbitrary GraphQL tunnel.
+- GitHub's Delete a reference endpoint does not support an atomic expected-SHA conditional. GH-005 performs a preflight SHA comparison, checks branch protection and open PR references, then deletes once and verifies absence. The external race window is documented as `atomic_sha_guard: false`.
+- A 403 is not synonymous with a rate limit: permission denial remains `FORBIDDEN`; secondary/primary rate limiting is classified as `RATE_LIMITED` using provider signals. Rate-limit metadata is returned when available and the operation is not replayed.
+
+## Independent Consumer security E2E evidence
+
+All operations below ran through the protected Gateway Issue Inbox and App-backed Apply workflow against `mojtaba-arvin/resilient-delivery`, independently of the Gateway repository:
+
+- GH-012 metadata read: Issue #360, Apply run [47993680619](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/47993680619), successful read using a single-repository installation token.
+- GH-012 Topics update: Issue #361, Apply run [47993768742](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/47993768742), temporary topic added and read back; Issue #363, Apply run [47993872400](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/47993872400), original topic set restored and read back.
+- GH-016 inline review comment: Issue #362, Apply run [47993814098](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/47993814098), comment #4836328415 created at line 3 on the exact current PR head; [permalink](https://github.com/mojtaba-arvin/resilient-delivery/pull/126#discussion_r4836328415).
+- Stale review anchor: Issue #364, Apply run [47993882629](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/47993882629), rejected because the supplied commit SHA was not the current PR head; no comment was created.
+- Duplicate request replay: Issue #369, Apply run [47994142721](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/47994142721), rejected at duplicate-ID validation before the App token mint step.
+- Cross-repository path attempt: Issue #366, Preview run [47994002309](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/47994002309), rejected because `/repos/...` is not a canonical repository-relative path; Apply was not dispatched and no App token was minted.
+- Disposable Consumer branch cleanup: Issue #365, Apply run [47993929719](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/47993929719), exact expected-SHA branch deletion succeeded after the temporary PR was closed. The branch now returns 404.
+
+The temporary Consumer PR #126 was closed after comment verification. Its test branch was deleted through GH-005; no Consumer source change was merged. The original Topics list was restored exactly.
 
 ## Contract update procedure
 
