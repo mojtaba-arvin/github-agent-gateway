@@ -44,6 +44,9 @@ def main() -> int:
         print("GATEWAY_PRIVATE_OR_UNVERIFIED_TARGET: rejected before App token creation", file=sys.stderr)
         return 3
     except (TaskError, OSError, ValueError, TypeError):
+        # The target could not be proven safe; remove the public request rather than
+        # retaining an unverified repository identifier or malformed payload.
+        output("private_target", "true")
         print("GATEWAY_TARGET_PREFLIGHT_REJECTED", file=sys.stderr)
         return 2
     print("Gateway target visibility preflight passed.")
