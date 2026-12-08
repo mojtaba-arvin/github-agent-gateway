@@ -255,6 +255,18 @@ class FakeClient:
             return {"id": 88}, {}
         if path == "/graphql":
             query=(payload or {}).get("query","")
+            variables=(payload or {}).get("variables",{})
+            if "node(id:$id)" in query and "repository{nameWithOwner}" in query:
+                node_id=variables.get("id")
+                if node_id == "MISSING_NODE":
+                    return {"data":{"node":None}}, {}
+                repository="other-org/other-repo" if node_id == "CROSS_REPO_NODE" else "example-org/example-repo"
+                return {"data":{"node":{"repository":{"nameWithOwner":repository}}}}, {}
+            if "node(id:$id)" in query and "owner{... on Organization{login}}" in query:
+                project_id=variables.get("id")
+                owner={"login":"other-org"} if project_id == "PVT_OTHER" else (
+                    None if project_id == "PVT_USER" else {"login":"example-org"})
+                return {"data":{"node":{"id":project_id,"owner":owner}}}, {}
             if "projectV2(number:" in query and "fields(first:100)" in query:
                 return {"data":{"organization":{"projectV2":{"id":"PVT_1","number":7,"title":"Planning",
                     "fields":{"nodes":[{"id":"FIELD_1","name":"Status","dataType":"SINGLE_SELECT"}]}}}}}, {}
@@ -921,6 +933,26 @@ class P1RestCapabilityTests(unittest.TestCase):
                 execute(request("graphql.projects.update_field",{"organization":"example-org","project_id":"PVT_OTHER",
                     "item_id":"ITEM_1","field_id":"FIELD_1","value":{"text":"In progress"}}),"app-token")
         self.assertFalse(any("updateProjectV2ItemFieldValue" in (payload or {}).get("query","")
+                             for method,path,payload,_ in client.calls if path=="/graphql"))
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_graphql_projects_add_item_rejects_content_from_another_repository(self):
+        client=FakeClient()
+        with patch("gateway.api_executor.GitHubClient",return_value=client):
+            with self.assertRaisesRegex(TaskError,"requested target repository"):
+                execute(request("graphql.projects.add_item",{"organization":"example-org","project_number":7,
+                    "content_node_id":"CROSS_REPO_NODE"}),"app-token")
+        self.assertFalse(any("addProjectV2Item" in (payload or {}).get("query","")
+                             for method,path,payload,_ in client.calls if path=="/graphql"))
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_graphql_projects_reject_user_owned_project_ids(self):
+        client=FakeClient()
+        with patch("gateway.api_executor.GitHubClient",return_value=client):
+            with self.assertRaisesRegex(TaskError,"does not belong to the requested organization"):
+                execute(request("graphql.projects.remove_item",{"organization":"example-org","project_id":"PVT_USER",
+                    "item_id":"ITEM_1"}),"app-token")
+        self.assertFalse(any("deleteProjectV2Item" in (payload or {}).get("query","")
                              for method,path,payload,_ in client.calls if path=="/graphql"))
 
     def test_graphql_projects_add_item_requires_issue_and_pull_request_read_permissions(self):
