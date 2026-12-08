@@ -66,12 +66,7 @@ class GitHubClient:
         if data is not None:
             headers["Content-Type"] = content_type
         req = urllib.request.Request(host + path, data=data, method=method, headers=headers)
-        # A transport error or transient 5xx can occur after GitHub has already
-        # applied a write. Retry only methods whose HTTP semantics are idempotent;
-        # never replay POST/PATCH mutations implicitly.
-        retryable = method.upper() in {"GET", "HEAD", "OPTIONS", "PUT", "DELETE"}
-        max_attempts = 3 if retryable else 1
-        for attempt in range(max_attempts):
+        for attempt in range(3):
             try:
                 with urllib.request.build_opener(_GitHubRedirectHandler()).open(req, timeout=TIMEOUT) as response:
                     body = response.read(MAX_RESPONSE + 1)
@@ -81,13 +76,13 @@ class GitHubClient:
                     return decoded, {k.lower(): v for k, v in response.headers.items()}
             except urllib.error.HTTPError as exc:
                 detail = exc.read(MAX_RESPONSE).decode("utf-8", "replace")
-                if retryable and exc.code in {429, 502, 503, 504} and attempt + 1 < max_attempts:
+                if exc.code in {429, 502, 503, 504} and attempt < 2:
                     delay = min(int(exc.headers.get("Retry-After", "2") or "2"), 10)
                     time.sleep(max(delay, 1))
                     continue
                 raise GitHubAPIError(exc.code, detail) from exc
             except urllib.error.URLError as exc:
-                if retryable and attempt + 1 < max_attempts:
+                if attempt < 2:
                     time.sleep(attempt + 1)
                     continue
                 raise RuntimeError("GitHub API transport failed") from exc
@@ -275,16 +270,33 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
 
     if op in {"workflow.run.get", "workflow.run.cancel"}:
         run_id = p["run_id"]
-        if op.endswith(".cancel"):
-            client.request("POST", f"{repo}/actions/runs/{run_id}/cancel")
-        run = client.get(f"{repo}/actions/runs/{run_id}")
+        run_path=f"{repo}/actions/runs/{run_id}"
+        run = client.get(run_path)
         if not isinstance(run, dict):
             raise TaskError("workflow run response is invalid")
+        if op.endswith(".cancel") and run.get("status") != "completed":
+            client.request("POST", run_path + "/cancel")
+            for _ in range(15):
+                time.sleep(2)
+                run=client.get(run_path)
+                if not isinstance(run,dict):
+                    raise TaskError("workflow run response became invalid during cancellation")
+                if run.get("status") == "completed":
+                    break
         jobs = client.paginate(f"{repo}/actions/runs/{run_id}/jobs")
-        return _result(op, "ok", {"run_id": run_id, "status": run.get("status"),
+        data={"run_id": run_id, "status": run.get("status"),
             "conclusion": run.get("conclusion"), "head_sha": run.get("head_sha"),
             "head_branch": run.get("head_branch"), "html_url": run.get("html_url"),
-            "jobs": [{"name":j.get("name"),"status":j.get("status"),"conclusion":j.get("conclusion")} for j in jobs]})
+            "jobs": [{"name":j.get("name"),"status":j.get("status"),"conclusion":j.get("conclusion")} for j in jobs]}
+        if op.endswith(".cancel"):
+            data["cancelled"] = run.get("status") == "completed" and run.get("conclusion") == "cancelled"
+            if run.get("status") != "completed":
+                return _result(op,"cancel_requested",data,
+                    warning="GitHub accepted the cancellation request, but the run has not reached a terminal state yet.")
+            if not data["cancelled"] and run.get("conclusion") != "cancelled":
+                return _result(op,"already_terminal",data,
+                    warning="The workflow run completed without a cancelled conclusion.")
+        return _result(op, "ok", data)
 
     if op.startswith("rest.labels."):
         if op.endswith(".list"):
