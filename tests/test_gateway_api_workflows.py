@@ -116,6 +116,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("github.event.comment.user.id == github.event.issue.user.id", ack)
         self.assertIn("only the original requester", ack)
         self.assertIn("gateway-result:v1", ack)
+        self.assertIn("dispatched_unmatched", ack)
         self.assertIn("gateway-ack:v1", ack)
         self.assertIn("state=closed", ack)
         self.assertNotIn("state=deleted", ack)

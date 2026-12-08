@@ -77,10 +77,11 @@ For generic REST, `method` and `path` are parameters of the registered `rest.req
 ## Result handling
 
 - Do not report success from Issue creation, Preview, or workflow dispatch alone.
-- A terminal `ok` or `error` result closes the request Issue automatically after publication; a failed Apply run is also closed after its failure result is published. `dispatched`, `already_dispatched`, and `partial` remain open for follow-up.
+- A terminal `ok` or `error` result closes the request Issue automatically after publication; a failed Apply run is also closed after its failure result is published. `dispatched`, `already_dispatched`, `dispatched_unmatched`, and `partial` remain open for follow-up.
 - Wait for a `gateway-result:v1` comment with the same `request_id`.
 - For `status: ok`, inspect returned data and verify the intended target.
-- For `status: dispatched` or `already_dispatched`, inspect the correlated target workflow run and its terminal conclusion.
+- For `status: dispatched` or `already_dispatched`, inspect the correlated target workflow run and its terminal conclusion. A dispatch is not a successful run.
+- For `status: dispatched_unmatched`, GitHub accepted the dispatch but Gateway did not observe a correlated run within its bounded lookup window. Keep the Issue open, search the target workflow runs for the exact request ID, verify the ref and head SHA, and inspect the terminal conclusion. Do not redispatch with a new request ID merely because run visibility was delayed.
 - For `status: partial`, state that the data is incomplete and use returned pagination metadata if continuation is supported.
 - For `status: error`, report the structured failure category; do not infer missing resources from permission-denied responses.
 - If the Apply workflow fails after a write may have reached GitHub, inspect the target before retrying. Do not create a new request ID until the prior outcome is understood.
