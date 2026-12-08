@@ -439,7 +439,7 @@ def parse_request(body: str) -> GatewayRequest:
         missing = sorted(spec.required - keys)
         extra = sorted(keys - allowed)
         raise TaskError(f"invalid parameters; missing={missing}, unknown={extra}")
-    if operation.startswith("rest.deployment") or operation == "rest.deployments.delete":
+    if operation in {"rest.deployment_statuses.list","rest.deployment_statuses.create","rest.deployments.delete"}:
         deployment_id = params.get("deployment_id")
         if type(deployment_id) is not int or deployment_id <= 0:
             raise TaskError("deployment_id must be a positive integer")
