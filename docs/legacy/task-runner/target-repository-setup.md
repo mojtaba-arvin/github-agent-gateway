@@ -104,7 +104,7 @@ Create/update `.github/agent-capabilities.md` and root `AGENTS.md` to explain:
 - Exact verified workflow run evidence or the current unverified/disabled status.
 - The fact that no private control repository or central credential is used.
 
-Copy [templates/agent-capabilities.md](../../../templates/agent-capabilities.md) into the target repository and replace its placeholders. See the [security model](../administrative-workflows/privileged-operations.md).
+Copy [templates/agent-capabilities.md](../../../templates/agent-capabilities.md) into the target repository and replace its placeholders. See the [security model](../../product/architecture.md).
 
 ## 6. Open a PR and verify setup
 

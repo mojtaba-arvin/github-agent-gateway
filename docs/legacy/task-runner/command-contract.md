@@ -55,4 +55,4 @@ The selected script must exist at the exact requested commit. The task body cann
 
 Every task job uses `contents: read` only and receives no secrets. There is no write-capable task type in task-v1. Operations that modify repository state, create releases, publish packages, or administer repository metadata are outside this contract and require a separately designed privileged workflow with independent approval and adversarial tests. Scripts should be idempotent because workflow reruns may execute them again.
 
-See [target repository setup](target-repository-setup.md) for installation and [security and operations](../administrative-workflows/privileged-operations.md) for trust boundaries.
+See [target repository setup](target-repository-setup.md) for installation and [security and operations](../../product/architecture.md) for trust boundaries.

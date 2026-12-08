@@ -37,6 +37,7 @@ For implementers who need exact capability and permission inventories:
 
 - [Branch naming policy](contributing/branch-naming-policy.md) — branch naming requirements.
 - [Commit message policy](contributing/commit-message-policy.md) — commit title and message requirements.
-- [Projects v2 maintainer workflow](maintainers/projects-v2.md) — narrow upstream-maintainer-only provisioner; not a general fork capability.
+- [Projects v2 maintainer workflow](maintainers/projects-v2.md) — narrow upstream-maintainer-only personal-account provisioner; not GH-018 or a general fork capability.
+- [Python/PyPI release](maintainers/python-pypi-release.md) — separate opt-in release path, approval boundary, and publication evidence.
 
-The current Gateway is operated through the Issue Inbox and registered API operation contract. Do not use repository-local task-runner or retired target-local administrative workflows as a substitute for the current API.
+Privileged repository API operations use the central Gateway Issue Inbox and registered operation catalog. The repository-local task runner remains read-only.
