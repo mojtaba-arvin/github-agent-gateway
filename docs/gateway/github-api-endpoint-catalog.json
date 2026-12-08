@@ -267,9 +267,16 @@
       "path": "/repos/{owner}/{repo}/contents/{path}",
       "permission": "contents:write",
       "scope": "repository",
-      "status": "registered_not_live_verified",
+      "status": "live_verified",
       "official_docs": "https://docs.github.com/en/rest/repos/contents#create-or-update-file-contents",
-      "notes": "Read-after-write; caller must supply expected SHA for updates."
+      "notes": "Read-after-write; caller must supply expected SHA for updates.",
+      "live_evidence": {
+        "source_issue": 336,
+        "apply_workflow_run": 47987097003,
+        "path": "gateway-acceptance-20261208.txt",
+        "branch": "gateway-acceptance-20261208",
+        "result": "success_branch_specific_readback_verified"
+      }
     },
     {
       "capability_id": "GH-005",
@@ -280,7 +287,16 @@
       "scope": "repository",
       "status": "live_verified",
       "official_docs": "https://docs.github.com/en/rest/git/refs#delete-a-reference",
-      "notes": "Branch deletion has a non-atomic expected-SHA precondition."
+      "notes": "Branch deletion has a non-atomic expected-SHA precondition.",
+      "live_evidence": [
+        {
+          "source_issue": 337,
+          "apply_workflow_run": 47987186516,
+          "resource": "gateway-acceptance-20261208",
+          "expected_sha": "f7cb6c95f98442deea226198dfb99d5972f78c0c",
+          "result": "success_absence_verified"
+        }
+      ]
     },
     {
       "capability_id": "GH-007",
@@ -547,6 +563,13 @@
     "pagination": "Optional cursor helper fetches at most 10 pages, retains every page, exposes complete/page_count/next_cursor, and returns partial when a cap is reached. Per-page X-RateLimit-* and Retry-After headers are surfaced; GraphQL POSTs are never retried."
   },
   "negative_acceptance": [
+    {
+      "source_issue": 330,
+      "preview_workflow_run": 47986407787,
+      "operation": "rest.request GET /admin/permissions",
+      "result": "rejected_before_apply",
+      "reason": "endpoint and method absent from reviewed permission catalog"
+    },
     {
       "source_issue": 330,
       "preview_workflow_run": 47986407787,
