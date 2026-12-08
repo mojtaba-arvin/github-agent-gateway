@@ -192,6 +192,23 @@ class GatewayRequestContractTests(unittest.TestCase):
                 "permissions": {"issues": "write"},
             }))
 
+    def test_generic_rest_allows_only_valid_branch_ref_creation(self):
+        parsed = parse_request(body("rest.request", {
+            "method": "POST", "path": "/git/refs",
+            "body": {"ref": "refs/heads/gateway-acceptance", "sha": "a" * 40},
+        }))
+        self.assertEqual(parsed.permissions, {"contents": "write"})
+        self.assertTrue(parsed.spec.high_risk)
+        for ref, sha in [
+            ("refs/tags/v1.0", "a" * 40),
+            ("refs/heads/../main", "a" * 40),
+            ("refs/heads/bad", "not-a-full-sha"),
+        ]:
+            with self.subTest(ref=ref, sha=sha), self.assertRaises(TaskError):
+                parse_request(body("rest.request", {
+                    "method": "POST", "path": "/git/refs", "body": {"ref": ref, "sha": sha},
+                }))
+
     def test_generic_rest_resolves_endpoint_permissions_and_rejects_arbitrary_routes(self):
         parsed = parse_request(body("rest.request", {"method": "GET", "path": "/deployments"}))
         self.assertEqual(parsed.permissions, {"deployments": "read"})
