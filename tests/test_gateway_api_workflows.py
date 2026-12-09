@@ -122,6 +122,27 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("secrets.",probe)
         self.assertNotIn("actions: write",probe)
 
+    def test_bootstrap_adoption_apply_is_target_serialized_and_idempotency_checked(self):
+        guard=self.apply.split("Reject duplicate request IDs and completed replays",1)[1].split("Mint a single-repository",1)[0]
+        self.assertIn("BOOTSTRAP_ADOPTION_REPLAY_REJECTED",guard)
+        self.assertIn('params.get("idempotency_key") == idempotency_key',guard)
+        self.assertIn('params.get("operation") == "apply"',guard)
+        self.assertIn("gateway-bootstrap-adoption-",self.apply)
+        self.assertIn("inputs.operation == 'bootstrap.adoption'",self.apply)
+        self.assertIn("inputs[repository]",self.preview)
+        self.assertIn("inputs[idempotency_key]",self.preview)
+
+    def test_bootstrap_adoption_checks_out_only_the_gateway_approved_source(self):
+        checkout=self.apply.split("Check out the exact public Bootstrap source commit",1)[1].split("Execute only the registered GitHub API operation",1)[0]
+        self.assertIn("repository: mojtaba-arvin/github-repository-bootstrap",checkout)
+        self.assertIn("ref: ${{ steps.validate-request.outputs.source_commit }}",checkout)
+        self.assertIn("fetch-depth: 0",checkout)
+        self.assertIn("persist-credentials: false",checkout)
+        executor=(ROOT/"gateway/bootstrap_adoption.py").read_text(encoding="utf-8")
+        self.assertIn("BOOTSTRAP_SOURCE_COMMIT",executor)
+        self.assertIn("canonical_plan_document",executor)
+        self.assertIn("read_back_verified",executor)
+
     def test_request_id_deduplication_uses_exact_identifiers_not_prefix_matches(self):
         guard=self.apply.split("Reject duplicate request IDs and completed replays",1)[1].split("Mint a single-repository",1)[0]
         self.assertIn('re.escape(rid)',guard)

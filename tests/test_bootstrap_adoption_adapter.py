@@ -1,0 +1,89 @@
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import sys
+import tempfile
+import types
+import unittest
+from unittest.mock import Mock, patch
+from types import SimpleNamespace
+
+from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT
+from gateway.bootstrap_adoption import execute
+
+BASE="b"*40
+DIGEST="c"*64
+GATEWAY_SHA="d"*40
+
+class BootstrapAdoptionAdapterTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.root=Path(self.temp.name)
+        scripts=self.root/"scripts"/"github-repository-bootstrap"
+        scripts.mkdir(parents=True)
+        (scripts/"adoption.py").write_text("# pinned test stub\n",encoding="utf-8")
+        (scripts/"adoption_contract.py").write_text("# pinned test stub\n",encoding="utf-8")
+        self.preview={
+            "status":"READY","default_branch":"main","destination_base_sha":BASE,
+            "operations":[],"source_verification":[],"destination_verification":[],
+            "adopt_identical":[],"preserved_destination_paths":[],"conflicts":[],
+            "summary":{"create":0,"adopt_identical":0,"conflicts":0},
+        }
+        self.adoption=types.ModuleType("adoption")
+        self.adoption.inspect_adoption=lambda *args: self.preview
+        self.contract=types.ModuleType("adoption_contract")
+        self.contract.canonical_plan_document=Mock(side_effect=lambda **kwargs: kwargs)
+        self.contract.plan_digest=Mock(return_value=DIGEST)
+        self.apply_module=types.ModuleType("adoption_apply")
+        self.apply_calls=0
+        def apply(*args):
+            self.apply_calls+=1
+            if self.apply_calls==1:
+                raise RuntimeError("simulated uncertain post-write failure")
+            return {"status":"EXISTING_PR","pull_request_number":99,"head_sha":"e"*40}
+        self.apply_module.create_adoption_pr=apply
+        self.modules={"adoption":self.adoption,"adoption_contract":self.contract,"adoption_apply":self.apply_module}
+        self.env=patch.dict(os.environ,{
+            "BOOTSTRAP_SOURCE_ROOT":str(self.root),
+            "GITHUB_REPOSITORY":"example/gateway",
+            "GITHUB_SHA":GATEWAY_SHA,
+        })
+        self.env.start()
+        self.git=patch("gateway.bootstrap_adoption._git",side_effect=lambda root,*args: BOOTSTRAP_SOURCE_COMMIT if args == ("rev-parse","HEAD") else "https://github.com/mojtaba-arvin/github-repository-bootstrap")
+        self.git.start()
+        self.module_patch=patch.dict(sys.modules,self.modules)
+        self.module_patch.start()
+
+    def tearDown(self):
+        self.module_patch.stop()
+        self.git.stop()
+        self.env.stop()
+        self.temp.cleanup()
+
+    def request(self, operation, **extra):
+        params={"source_commit":BOOTSTRAP_SOURCE_COMMIT,"operation":operation,**extra}
+        return SimpleNamespace(repository="example/target",params=params)
+
+    def test_preview_binds_digest_to_exact_gateway_source(self):
+        result=execute(self.request("preview"))
+        self.assertEqual(result["status"],"ok")
+        self.assertEqual(result["data"]["plan_digest"],DIGEST)
+        self.assertEqual(self.contract.canonical_plan_document.call_args.kwargs["gateway_source"],{
+            "repository":"example/gateway","commit":GATEWAY_SHA,"version":"gateway-protocol-v1"
+        })
+
+    def test_ambiguous_apply_failure_is_partial_and_retry_reconciles_exact_pr(self):
+        first=execute(self.request("apply",destination_base_sha=BASE,
+            plan_digest=DIGEST,idempotency_key="adoption-run-0001"))
+        self.assertEqual(first["status"],"partial")
+        self.assertTrue(first["data"]["reconciliation_required"])
+        self.assertTrue(first["data"]["writes_may_have_occurred"])
+        second=execute(self.request("apply",destination_base_sha=BASE,
+            plan_digest=DIGEST,idempotency_key="adoption-run-0002"))
+        self.assertEqual(second["status"],"ok")
+        self.assertEqual(second["data"]["adoption_status"],"EXISTING_PR")
+        self.assertTrue(second["data"]["read_back_verified"])
+
+if __name__=="__main__":
+    unittest.main()
