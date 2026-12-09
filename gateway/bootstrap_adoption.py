@@ -116,7 +116,7 @@ def _compact_preview(preview: dict[str, Any]) -> dict[str, Any]:
         "source_verification_summary": verification_summary("source_verification"),
         "destination_verification_summary": verification_summary("destination_verification"),
         "operation_paths": operation_paths,
-        "operation_count": len(operations),
+        "operation_count": len(operation_paths),
         "plan_id": preview.get("plan_id"),
         "adopt_identical": preview.get("adopt_identical", []),
         "preserved_destination_paths": preview.get("preserved_destination_paths", []),
