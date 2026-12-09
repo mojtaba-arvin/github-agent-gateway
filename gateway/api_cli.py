@@ -9,6 +9,7 @@ import sys
 
 from .api_contract import MARKER, PERMISSION_INPUTS, parse_request, permission_outputs, request_digest
 from .api_executor import GitHubAPIError, execute
+from .bootstrap_adoption import BootstrapAdapterError
 from .protocol import build_protocol_result
 from .task import TaskError
 
@@ -26,7 +27,10 @@ def _execution_error_details(exc: Exception) -> dict[str, str]:
         "retryable": "false", "accepted_permissions": "",
         "summary": "Gateway execution failed unexpectedly. Inspect the correlated workflow run.",
     }
-    if isinstance(exc, GitHubAPIError):
+    if isinstance(exc, BootstrapAdapterError):
+        details.update(category=exc.category, stage=exc.stage, retryable=str(exc.retryable).lower(),
+            summary=exc.summary)
+    elif isinstance(exc, GitHubAPIError):
         status = exc.status
         details["http_status"] = str(status)
         details["stage"] = exc.stage or ""
