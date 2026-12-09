@@ -294,19 +294,21 @@ jobs:
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           REQUEST_ID: ${{ inputs.request_id }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          ERROR_CATEGORY: ${{ steps.execute.outputs.error_category || 'EXECUTION_FAILED' }}
+          ERROR_CATEGORY: ${{ steps.execute.outputs.error_category || (steps.execute.outcome == 'failure' && 'EXECUTOR_FAILURE_UNCLASSIFIED' || 'PRE_EXECUTION_FAILURE') }}
+          ERROR_CODE: ${{ steps.execute.outputs.error_code }}
           ERROR_HTTP_STATUS: ${{ steps.execute.outputs.error_http_status }}
           ERROR_STAGE: ${{ steps.execute.outputs.error_stage }}
           ERROR_RETRYABLE: ${{ steps.execute.outputs.error_retryable || 'false' }}
           ERROR_ACCEPTED_PERMISSIONS: ${{ steps.execute.outputs.error_accepted_permissions }}
-          ERROR_SUMMARY: ${{ steps.execute.outputs.error_summary || 'Execution failed before a structured diagnostic was available.' }}
+          ERROR_SUMMARY: ${{ steps.execute.outputs.error_summary || (steps.execute.outcome == 'failure' && 'The executor failed without publishing structured diagnostics. Inspect the exact workflow step and logs; do not retry an ambiguous Apply.' || 'Execution stopped before the registered executor ran. Inspect the first failed preflight, validation, token, or source-checkout step.') }}
         run: |
           set -euo pipefail
           python - <<'PY'
           import os
           from pathlib import Path
           fields = [
-              ("Error category", os.environ.get("ERROR_CATEGORY", "EXECUTION_FAILED")),
+              ("Error category", os.environ.get("ERROR_CATEGORY", "PRE_EXECUTION_FAILURE")),
+              ("Error code", os.environ.get("ERROR_CODE", "")),
               ("HTTP status", os.environ.get("ERROR_HTTP_STATUS", "")),
               ("Stage", os.environ.get("ERROR_STAGE", "")),
               ("Retryable", os.environ.get("ERROR_RETRYABLE", "false")),
