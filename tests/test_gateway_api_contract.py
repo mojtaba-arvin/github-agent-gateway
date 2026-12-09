@@ -209,6 +209,23 @@ class GatewayRequestContractTests(unittest.TestCase):
                     "method": "POST", "path": "/git/refs", "body": {"ref": ref, "sha": sha},
                 }))
 
+    def test_generic_rest_allows_effective_collaborator_permission_lookup_with_metadata_read(self):
+        parsed = parse_request(body("rest.request", {
+            "method": "GET", "path": "/collaborators/example-user/permission",
+        }))
+        self.assertEqual(parsed.permissions, {"metadata": "read"})
+        self.assertFalse(parsed.spec.collection)
+        for username in ("", "../admin", "user/name", "user?x=1", "%2e%2e"):
+            with self.subTest(username=username), self.assertRaises(TaskError):
+                parse_request(body("rest.request", {
+                    "method": "GET", "path": f"/collaborators/{username}/permission",
+                }))
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.request", {
+                "method": "GET", "path": "/collaborators/example-user/permission",
+                "query": {"username": "different-user"},
+            }))
+
     def test_generic_rest_resolves_endpoint_permissions_and_rejects_arbitrary_routes(self):
         parsed = parse_request(body("rest.request", {"method": "GET", "path": "/deployments"}))
         self.assertEqual(parsed.permissions, {"deployments": "read"})
