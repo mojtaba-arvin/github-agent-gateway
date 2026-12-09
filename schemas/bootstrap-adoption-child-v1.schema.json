@@ -1,0 +1,249 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mojtaba-arvin/github-agent-gateway/blob/main/schemas/bootstrap-child-v1.schema.json",
+  "title": "Gateway BOOTSTRAP_CHILD result v1 (Bootstrap adoption contract)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "mode",
+    "status",
+    "qualification",
+    "source_qualification",
+    "target_scope",
+    "target",
+    "source",
+    "files",
+    "execution"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "mode": { "const": "BOOTSTRAP_CHILD" },
+    "status": { "const": "READY" },
+    "qualification": { "$ref": "#/$defs/qualification" },
+    "source_qualification": { "$ref": "#/$defs/sourceQualification" },
+    "target_scope": { "$ref": "#/$defs/targetScope" },
+    "target": { "$ref": "#/$defs/target" },
+    "source": { "$ref": "#/$defs/source" },
+    "files": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": { "$ref": "#/$defs/file" }
+    },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "creates_issue",
+        "creates_branch",
+        "creates_commit",
+        "creates_pull_request",
+        "starts_workflow",
+        "merges"
+      ],
+      "properties": {
+        "creates_issue": { "const": false },
+        "creates_branch": { "const": false },
+        "creates_commit": { "const": false },
+        "creates_pull_request": { "const": false },
+        "starts_workflow": { "const": false },
+        "merges": { "const": false }
+      }
+    }
+  },
+  "$defs": {
+    "sha": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "repository": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$" },
+    "visibility": { "enum": ["public", "private", "internal"] },
+    "gateway": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository_id", "repository", "visibility", "ref", "skill_version"],
+      "properties": {
+        "repository_id": { "type": "integer", "minimum": 1 },
+        "repository": { "$ref": "#/$defs/repository" },
+        "visibility": { "enum": ["public", "private"] },
+        "ref": { "$ref": "#/$defs/sha" },
+        "skill_version": { "type": "string", "minLength": 5 }
+      }
+    },
+    "sourceEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["commit", "skill", "capability_catalog", "routing_document"],
+      "properties": {
+        "commit": { "$ref": "#/$defs/sha" },
+        "skill": { "$ref": "#/$defs/sourceFileEvidence" },
+        "capability_catalog": { "$ref": "#/$defs/sourceFileEvidence" },
+        "routing_document": { "$ref": "#/$defs/sourceFileEvidence" }
+      }
+    },
+    "sourceFileEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "targetEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository_id", "repository", "visibility"],
+      "properties": {
+        "repository_id": { "type": "integer", "minimum": 1 },
+        "repository": { "$ref": "#/$defs/repository" },
+        "visibility": { "$ref": "#/$defs/visibility" }
+      }
+    },
+    "installation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verified", "app_id", "installation_id", "permissions"],
+      "properties": {
+        "verified": { "const": true },
+        "app_id": { "type": "integer", "minimum": 1 },
+        "installation_id": { "type": "integer", "minimum": 1 },
+        "permissions": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": { "enum": ["read", "write", "admin"] }
+        }
+      }
+    },
+    "digest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["algorithm", "value"],
+      "properties": {
+        "algorithm": { "const": "sha256" },
+        "value": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "attestation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "predicate_type", "gateway", "source", "target", "installation", "digest"],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "predicate_type": {
+          "const": "https://github.com/mojtaba-arvin/github-agent-gateway/attestations/gateway-instance-qualification/v1"
+        },
+        "gateway": { "$ref": "#/$defs/gateway" },
+        "source": { "$ref": "#/$defs/sourceEvidence" },
+        "target": { "$ref": "#/$defs/targetEvidence" },
+        "installation": { "$ref": "#/$defs/installation" },
+        "digest": { "$ref": "#/$defs/digest" }
+      }
+    },
+    "qualification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "qualified",
+        "status",
+        "gateway",
+        "source",
+        "target",
+        "installation",
+        "attestation",
+        "required_permissions"
+      ],
+      "properties": {
+        "qualified": { "const": true },
+        "status": { "const": "GATEWAY_INSTANCE_QUALIFIED" },
+        "gateway": { "$ref": "#/$defs/gateway" },
+        "source": { "$ref": "#/$defs/sourceEvidence" },
+        "target": { "$ref": "#/$defs/targetEvidence" },
+        "installation": { "$ref": "#/$defs/installation" },
+        "attestation": { "$ref": "#/$defs/attestation" },
+        "required_permissions": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["contents"],
+          "properties": { "contents": { "const": "read" } }
+        }
+      }
+    },
+    "sourceQualification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "repository", "commit", "repository_id", "visibility", "app_id", "version"],
+      "properties": {
+        "status": { "const": "VERIFIED" },
+        "repository": { "$ref": "#/$defs/repository" },
+        "commit": { "$ref": "#/$defs/sha" },
+        "repository_id": { "type": "integer", "minimum": 1 },
+        "visibility": { "enum": ["public", "private"] },
+        "app_id": { "type": "integer", "minimum": 1 },
+        "version": { "type": "string", "minLength": 5 }
+      }
+    },
+    "targetScope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "repository", "destination_base_sha", "repository_id", "visibility", "installation_id"],
+      "properties": {
+        "status": { "const": "VERIFIED" },
+        "repository": { "$ref": "#/$defs/repository" },
+        "destination_base_sha": { "$ref": "#/$defs/sha" },
+        "repository_id": { "type": "integer", "minimum": 1 },
+        "visibility": { "$ref": "#/$defs/visibility" },
+        "installation_id": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository", "default_branch", "destination_base_sha", "repository_id", "visibility"],
+      "properties": {
+        "repository": { "$ref": "#/$defs/repository" },
+        "default_branch": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "destination_base_sha": { "$ref": "#/$defs/sha" },
+        "repository_id": { "type": "integer", "minimum": 1 },
+        "visibility": { "$ref": "#/$defs/visibility" }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository", "commit", "repository_id", "visibility", "app_id", "version"],
+      "properties": {
+        "repository": { "$ref": "#/$defs/repository" },
+        "commit": { "$ref": "#/$defs/sha" },
+        "repository_id": { "type": "integer", "minimum": 1 },
+        "visibility": { "enum": ["public", "private"] },
+        "app_id": { "type": "integer", "minimum": 1 },
+        "version": { "type": "string", "minLength": 5 }
+      }
+    },
+    "file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "source_path", "owner", "mode", "sha256", "content_base64"],
+      "properties": {
+        "path": {
+          "enum": [
+            ".github/agent-gateway.json",
+            ".github/agent-gateway-skill.json",
+            ".github/agent-capabilities.md"
+          ]
+        },
+        "source_path": {
+          "enum": [
+            "templates/target-agent-gateway.json",
+            "templates/target-agent-skill.json",
+            "templates/agent-capabilities.md"
+          ]
+        },
+        "owner": { "const": "externally-managed" },
+        "mode": { "enum": ["100644", "100755"] },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "content_base64": { "type": "string", "minLength": 1, "contentEncoding": "base64" }
+      }
+    }
+  }
+}
