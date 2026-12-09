@@ -15,7 +15,7 @@ The machine-readable contract at [github-app-capabilities.json](../reference/gat
 |---|---|---|
 | GH-001 | Workflow dispatch | Live verified. Dispatch acceptance is not workflow success; target run must be correlated and inspected. |
 | GH-002 | Workflow run lookup and cancellation | Live verified. Cancellation requires Actions: write. |
-| GH-003 | Generic REST | Bounded live verified. Only exact registered method/path pairs and endpoint body/query fields are accepted. Collaborator effective-role lookup is registered with `metadata:read` and minimized output; live E2E acceptance is pending. |
+| GH-003 | Generic REST | Bounded live verified. Only exact registered method/path pairs and endpoint body/query fields are accepted. Collaborator effective-role lookup is live E2E verified through the Issue Inbox against the Bootstrap template repository using only `metadata:read`; the effective owner permission returned `admin`. |
 | GH-004 | Generic GraphQL | Live verified for repository-bound reads, reviewed mutations, permission validation, and bounded pagination. Not an arbitrary GraphQL tunnel. |
 | GH-005 | Ref/branch deletion | Live verified with a non-atomic delete limitation. Preflight expected-SHA comparison and protection/PR checks reduce risk, but GitHub does not offer atomic compare-and-delete. |
 | GH-006 | Repository label-definition lifecycle | Live E2E verified on Gateway and independent Consumer; create/read-back and deletion were exercised through the central Issue Inbox. The retired consumer-local label workflow artifact was removed through GH-006. |

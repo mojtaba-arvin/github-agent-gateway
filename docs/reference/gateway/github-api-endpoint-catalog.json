@@ -599,7 +599,7 @@
       "path": "/repos/{owner}/{repo}/collaborators/{username}/permission",
       "permission": "metadata:read",
       "scope": "repository",
-      "status": "registered_not_live_verified",
+      "status": "live_verified",
       "official_docs": "https://docs.github.com/en/rest/collaborators/collaborators#get-repository-permissions-for-a-user",
       "notes": "Returns the named collaborator's calculated effective repository permission, including repository, team, organization, and enterprise grants. Gateway response is minimized to permission, role_name, login, and numeric user ID."
     }
