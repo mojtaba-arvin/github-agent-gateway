@@ -52,6 +52,22 @@ def verify_qualification_attestation(attestation: Any) -> bool:
         "schema_version", "predicate_type", "gateway", "source", "target", "installation", "digest"
     }:
         return False
+    if attestation.get("schema_version") != 1 or attestation.get("predicate_type") != ATTESTATION_PREDICATE:
+        return False
+    gateway = attestation.get("gateway")
+    source = attestation.get("source")
+    target = attestation.get("target")
+    installation = attestation.get("installation")
+    if not all(isinstance(item, dict) for item in (gateway, source, target, installation)):
+        return False
+    if source.get("commit") != gateway.get("ref"):
+        return False
+    for entry, expected_path in (
+        (source.get("skill"), "skills/github-agent-gateway/SKILL.md"),
+        (source.get("capability_catalog"), ".github/agent-capabilities.md"),
+    ):
+        if not isinstance(entry, dict) or entry.get("path") != expected_path or not isinstance(entry.get("sha256"), str) or not DIGEST_RE.fullmatch(entry["sha256"]):
+            return False
     digest = attestation.get("digest")
     if not isinstance(digest, dict) or set(digest) != {"algorithm", "value"} or digest.get("algorithm") != "sha256":
         return False
