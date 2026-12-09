@@ -327,6 +327,7 @@ def discover_gateway_instance(
         "target_repository": target,
         "target_installation": {
             "installed": True,
+            "app_id": installation.get("app_id"),
             "repository_id": target_id,
             "permissions": installation.get("permissions"),
         },
