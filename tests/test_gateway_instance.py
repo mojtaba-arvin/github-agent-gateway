@@ -233,15 +233,22 @@ class GatewayInstanceQualificationTests(unittest.TestCase):
         )
         self.assertEqual(result["status"], GATEWAY_INSTANCE_UNCONFIGURED)
         self.assertEqual(result["files"], [])
+        self.assertEqual(result["error"]["code"], GATEWAY_INSTANCE_UNCONFIGURED)
+        self.assertEqual(result["error"]["stage"], "qualification")
 
     def test_bootstrap_child_rejects_non_gateway_paths_and_invalid_digest(self):
         qualified = qualify_gateway_instance(CONFIG, EVIDENCE, required_permissions={"contents": "read"})
-        with self.assertRaises(ValueError):
-            build_bootstrap_child_result(qualified, [{"path": "README.md", "content": "x", "sha256": "d" * 64}])
-        with self.assertRaises(ValueError):
-            build_bootstrap_child_result(qualified, [{"path": ".github/x", "content": "x", "sha256": "bad"}])
-        with self.assertRaises(ValueError):
-            build_bootstrap_child_result(qualified, [{"path": ".github/agent-gateway.json", "content": "{}", "sha256": hashlib.sha256(b"{}").hexdigest()}])
+        invalid_path = build_bootstrap_child_result(qualified, [{"path": "README.md", "content": "x", "sha256": "d" * 64}])
+        self.assertEqual(invalid_path["status"], "BOOTSTRAP_CHILD_FILES_INVALID")
+        self.assertEqual(invalid_path["error"]["stage"], "child_files")
+        invalid_digest = build_bootstrap_child_result(qualified, [{"path": ".github/x", "content": "x", "sha256": "bad"}])
+        self.assertEqual(invalid_digest["status"], "BOOTSTRAP_CHILD_FILES_INVALID")
+        incomplete = build_bootstrap_child_result(qualified, [{"path": ".github/agent-gateway.json", "content": "{}", "sha256": hashlib.sha256(b"{}").hexdigest()}])
+        self.assertEqual(incomplete["error"]["code"], "BOOTSTRAP_CHILD_FILES_INVALID")
+
+        tampered = {**qualified["attestation"], "target": {**qualified["attestation"]["target"], "repository_id": 1}}
+        invalid_attestation = build_bootstrap_child_result({**qualified, "attestation": tampered}, [])
+        self.assertEqual(invalid_attestation["status"], "BOOTSTRAP_CHILD_ATTESTATION_INVALID")
 
 
 if __name__ == "__main__":
