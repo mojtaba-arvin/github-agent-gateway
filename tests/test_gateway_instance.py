@@ -93,6 +93,9 @@ class GatewayInstanceQualificationTests(unittest.TestCase):
             GATEWAY_PERMISSION_INSUFFICIENT,
         )
 
+    def test_permission_scope_must_be_explicit(self):
+        self.assertEqual(qualify_gateway_instance(CONFIG, EVIDENCE)["status"], GATEWAY_PERMISSION_INSUFFICIENT)
+
     def test_gateway_sha_and_skill_version_are_independently_verified(self):
         evidence = {**EVIDENCE, "gateway_commit": {"sha": "b" * 40}}
         self.assertEqual(qualify_gateway_instance(CONFIG, evidence)["status"], GATEWAY_REF_NOT_VERIFIED)
@@ -119,7 +122,7 @@ class GatewayInstanceQualificationTests(unittest.TestCase):
         self.assertEqual(result["files"], [])
 
     def test_bootstrap_child_rejects_non_gateway_paths_and_invalid_digest(self):
-        qualified = qualify_gateway_instance(CONFIG, EVIDENCE)
+        qualified = qualify_gateway_instance(CONFIG, EVIDENCE, required_permissions={"contents": "read"})
         with self.assertRaises(ValueError):
             build_bootstrap_child_result(qualified, [{"path": "README.md", "content": "x", "sha256": "d" * 64}])
         with self.assertRaises(ValueError):
