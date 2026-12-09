@@ -387,6 +387,7 @@ def discover_gateway_instance(
     required_permissions: dict[str, str] | None = None,
     target_app_id: int | None = None,
     target_installation_id: int | None = None,
+    expected_target_repository_id: int | None = None,
 ) -> dict[str, Any]:
     """Fetch live GitHub evidence, then apply the pure qualification contract.
 
@@ -454,6 +455,12 @@ def discover_gateway_instance(
     try:
         target_path = _repo_path(target_repository)
         target, _ = _api_get(target_path, target_app_token)
+        if expected_target_repository_id is not None and (
+            type(expected_target_repository_id) is not int or expected_target_repository_id <= 0
+            or not isinstance(target, dict) or type(target.get("id")) is not int
+            or target.get("id") != expected_target_repository_id
+        ):
+            return _failure(GATEWAY_IDENTITY_MISMATCH, "The live target repository ID does not match the Bootstrap child request.", stage="target_identity")
         repositories, _ = _api_get("/installation/repositories?per_page=100", target_app_token)
     except DiscoveryAPIError as exc:
         code = GATEWAY_PERMISSION_INSUFFICIENT if exc.status == 403 else GATEWAY_INSTALLATION_NOT_VERIFIED
