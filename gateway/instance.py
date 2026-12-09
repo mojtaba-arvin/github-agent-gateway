@@ -44,7 +44,8 @@ def _valid_config(config: Any) -> tuple[dict[str, Any] | None, dict[str, Any] | 
     ref = config.get("gateway_ref")
     visibility = config.get("gateway_visibility")
     skill_version = config.get("gateway_skill_version")
-    if repository is None or repository_id is None or ref is None or visibility is None or skill_version is None:
+    app_id = config.get("gateway_app_id")
+    if repository is None or repository_id is None or ref is None or visibility is None or skill_version is None or app_id is None:
         return None, _failure(GATEWAY_INSTANCE_UNCONFIGURED,
             "Gateway instance configuration is incomplete; select and qualify an instance explicitly. No upstream or owner-based default is used.",
             stage="operator_configuration")
@@ -54,6 +55,9 @@ def _valid_config(config: Any) -> tuple[dict[str, Any] | None, dict[str, Any] | 
     if type(repository_id) is not int or repository_id <= 0:
         return None, _failure(GATEWAY_INSTANCE_UNCONFIGURED,
             "gateway_repository_id must be a positive numeric GitHub repository ID.", stage="operator_configuration")
+    if type(app_id) is not int or app_id <= 0:
+        return None, _failure(GATEWAY_INSTALLATION_NOT_VERIFIED,
+            "gateway_app_id must be the positive numeric ID of the operator-owned GitHub App.", stage="operator_configuration")
     if not isinstance(ref, str) or not SHA_RE.fullmatch(ref):
         return None, _failure(GATEWAY_REF_NOT_VERIFIED,
             "gateway_ref must be a full lowercase 40-character commit SHA.", stage="operator_configuration")
@@ -113,6 +117,9 @@ def qualify_gateway_instance(config: Any, evidence: Any, *, required_permissions
         return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED, "The Gateway App installation on the exact target repository is not verified.", stage="app_installation")
     if type(installation.get("repository_id")) is not int or installation.get("repository_id") != target["id"]:
         return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED, "The App installation evidence belongs to a different target repository.", stage="app_installation")
+
+    if type(installation.get("app_id")) is not int or installation.get("app_id") != normalized["gateway_app_id"]:
+        return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED, "The target installation belongs to a different GitHub App than the operator-selected Gateway App.", stage="app_installation")
 
     required = required_permissions or {}
     if not required:
