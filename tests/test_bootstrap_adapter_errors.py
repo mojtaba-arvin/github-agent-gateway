@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+from pathlib import Path
 
 from gateway.bootstrap_adoption import BootstrapAdapterError, _adapter_error
 from gateway.api_cli import _execution_error_details
@@ -32,6 +33,20 @@ class BootstrapAdapterErrorTests(unittest.TestCase):
         self.assertEqual(details["category"], "GRAPHQL_ERROR")
         self.assertEqual(details["stage"], "bootstrap_preview")
         self.assertEqual(details["summary"], "GraphQL operation failed")
+
+    def test_source_preflight_errors_keep_a_stable_category(self):
+        from gateway.bootstrap_adoption import BootstrapAdapterError
+        error = BootstrapAdapterError("SOURCE_INCOMPATIBLE", "bootstrap_source_preflight",
+                                      "Pinned Bootstrap source checkout is unavailable.")
+        details = _execution_error_details(error)
+        self.assertEqual(details["category"], "SOURCE_INCOMPATIBLE")
+        self.assertEqual(details["stage"], "bootstrap_source_preflight")
+
+    def test_issue_failure_fallback_never_uses_generic_execution_failed(self):
+        workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/gateway-inbox-apply.yml").read_text()
+        self.assertNotIn("EXECUTION_FAILED", workflow)
+        self.assertIn("PRE_EXECUTION_FAILURE", workflow)
+        self.assertIn("EXECUTOR_FAILURE_UNCLASSIFIED", workflow)
 
     def test_unknown_exception_does_not_expose_raw_message(self):
         result = _adapter_error(RuntimeError("secret token and raw response body"), "bootstrap_apply")
