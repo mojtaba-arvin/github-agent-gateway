@@ -8,6 +8,7 @@ The versioned input contract is [gateway-instance-config-v1.schema.json](../../s
 
 - `gateway_repository`: selected owner/name locator used for operator visibility and troubleshooting.
 - `gateway_repository_id`: numeric immutable GitHub repository identity. Discovery resolves by ID and verifies the returned identity.
+- `gateway_app_id`: numeric ID of the operator-owned GitHub App. The target installation's live `app_id` must match.
 - `gateway_ref`: full lowercase 40-character commit SHA.
 - `gateway_visibility`: expected `public`, `private`, or `internal`; live metadata remains authoritative.
 - `gateway_skill_version`: expected semantic version read from `VERSION` at the pinned SHA.
