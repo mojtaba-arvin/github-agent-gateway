@@ -4,7 +4,7 @@
 
 The operator selects a Gateway instance. The target repository does not select one by guessing its owner, using an upstream default, or consulting an untrusted public Inbox. The operator configuration is supplied to Bootstrap out of band and is not a credential.
 
-The versioned input contract is [gateway-instance-config-v1.schema.json](../../schemas/gateway-instance-config-v1.schema.json); [the example](../../examples/gateway-operator-config.json) is deliberately unconfigured. Its null values are safe placeholders, not defaults. An operator must explicitly supply:
+The versioned input contract is [gateway-instance-config-v1.schema.json](../../../schemas/gateway-instance-config-v1.schema.json); [the example](../../../examples/gateway-operator-config.json) is deliberately unconfigured. Its null values are safe placeholders, not defaults. An operator must explicitly supply:
 
 - `gateway_repository`: selected owner/name locator used for operator visibility and troubleshooting.
 - `gateway_repository_id`: numeric immutable GitHub repository identity. Discovery resolves by ID and verifies the returned identity.
