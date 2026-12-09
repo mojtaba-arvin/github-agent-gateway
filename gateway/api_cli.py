@@ -87,7 +87,18 @@ def run_execute(args: argparse.Namespace) -> int:
     token=os.environ.get("GH_APP_TOKEN","")
     if not token:
         raise TaskError("GH_APP_TOKEN is unavailable")
-    result=build_protocol_result(request,execute(request,token))
+    source_issue_number=os.environ.get("GATEWAY_SOURCE_ISSUE_NUMBER")
+    actor_id=os.environ.get("GATEWAY_ACTOR_ID")
+    actor_login=os.environ.get("GATEWAY_ACTOR_LOGIN")
+    try:
+        source_issue_number_int=int(source_issue_number) if source_issue_number else None
+        actor_id_int=int(actor_id) if actor_id else None
+    except ValueError as exc:
+        raise TaskError("authenticated Gateway source Issue context is malformed") from exc
+    result=build_protocol_result(request,execute(
+        request,token,source_issue_number=source_issue_number_int,
+        actor_id=actor_id_int,actor_login=actor_login,
+    ))
     encoded=json.dumps(result,ensure_ascii=False,indent=2,sort_keys=True)
     Path(args.output_file).write_text(encoded+"\n",encoding="utf-8")
     print(json.dumps({"request_id":request.request_id,"operation":request.operation,
