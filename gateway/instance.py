@@ -11,6 +11,7 @@ from typing import Any
 
 REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
 VISIBILITIES = {"public", "private", "internal"}
 
 GATEWAY_INSTANCE_UNCONFIGURED = "GATEWAY_INSTANCE_UNCONFIGURED"
@@ -76,7 +77,7 @@ def qualify_gateway_instance(config: Any, evidence: Any, *, required_permissions
     gateway = evidence.get("gateway_repository")
     if not isinstance(gateway, dict):
         return _failure(GATEWAY_INSTANCE_NOT_FOUND, "The configured Gateway repository could not be resolved.", stage="discovery")
-    if gateway.get("id") != normalized["gateway_repository_id"]:
+    if type(gateway.get("id")) is not int or gateway.get("id") != normalized["gateway_repository_id"]:
         return _failure(GATEWAY_IDENTITY_MISMATCH, "Resolved Gateway repository ID does not match the operator-selected instance.", stage="identity")
     canonical_name = gateway.get("full_name")
     if not isinstance(canonical_name, str) or not REPOSITORY_RE.fullmatch(canonical_name):
@@ -93,7 +94,7 @@ def qualify_gateway_instance(config: Any, evidence: Any, *, required_permissions
         return _failure(GATEWAY_SKILL_VERSION_MISMATCH, "The Skill version at the pinned Gateway ref does not match the operator's Skill lock.", stage="skill_version")
 
     target = evidence.get("target_repository")
-    if not isinstance(target, dict) or type(target.get("id")) is not int or target["id"] <= 0:
+    if (not isinstance(target, dict) or type(target.get("id")) is not int or target["id"] <= 0\n            or not isinstance(target.get("full_name"), str) or not REPOSITORY_RE.fullmatch(target["full_name"])):
         return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED, "The exact target repository identity and visibility could not be verified.", stage="target_qualification")
     target_visibility = target.get("visibility")
     if target_visibility not in VISIBILITIES:
@@ -104,7 +105,7 @@ def qualify_gateway_instance(config: Any, evidence: Any, *, required_permissions
     installation = evidence.get("target_installation")
     if not isinstance(installation, dict) or installation.get("installed") is not True:
         return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED, "The Gateway App installation on the exact target repository is not verified.", stage="app_installation")
-    if installation.get("repository_id") != target["id"]:
+    if type(installation.get("repository_id")) is not int or installation.get("repository_id") != target["id"]:
         return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED, "The App installation evidence belongs to a different target repository.", stage="app_installation")
 
     required = required_permissions or {}
@@ -149,7 +150,7 @@ def build_bootstrap_child_result(qualification: dict[str, Any], files: list[dict
         or not item["path"].startswith(".github/")
         or not isinstance(item.get("content"), str)
         or not isinstance(item.get("sha256"), str)
-        or not SHA_RE.fullmatch(item["sha256"])
+        or not DIGEST_RE.fullmatch(item["sha256"])
         for item in files
     ):
         raise ValueError("Bootstrap child file plan must contain .github paths, exact contents, and SHA-256 digests")
