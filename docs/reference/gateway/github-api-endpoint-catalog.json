@@ -5,8 +5,8 @@
     "url": "https://github.com/github/rest-api-description",
     "spec_url": "https://raw.githubusercontent.com/github/rest-api-description/main/descriptions/api.github.com/api.github.com.json",
     "api_version": "2022-11-28",
-    "checked_at": "2026-12-08",
-    "validation": "OpenAPI path/method validation on 2026-12-08 includes all 47 registered REST endpoint records. scripts/check_capability_openapi.py repeats this check against the latest published description.",
+    "checked_at": "2026-12-09",
+    "validation": "OpenAPI path/method validation on 2026-12-08 includes all 48 registered REST endpoint records. scripts/check_capability_openapi.py repeats this check against the latest published description.",
     "verified_openapi_version": "1.1.4",
     "verified_endpoint_count": 48,
     "verified_missing_endpoint_count": 0
