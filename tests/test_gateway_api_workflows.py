@@ -128,7 +128,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn('status not in {"ok", "error"}', self.apply)
         self.assertIn('state_reason={reason}', self.apply)
         self.assertIn("id: publish-failure", self.apply)
-        self.assertIn("steps.publish-failure.outcome == 'success'", self.apply)
+        self.assertIn("always() && steps.publish-failure.outcome == 'success'", self.apply)
         self.assertIn("state_reason=not_planned", self.apply)
 
     def test_requester_ack_is_author_authenticated_and_preserves_audit_issue(self):
