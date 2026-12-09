@@ -74,6 +74,8 @@ jobs:
           REQUEST_ID: ${{ steps.request.outputs.request_id }}
           REQUEST_DIGEST: ${{ steps.request.outputs.request_digest }}
           ACTOR_ID: ${{ github.event.issue.user.id }}
+          TARGET_REPOSITORY: ${{ steps.request.outputs.repository }}
+          IDEMPOTENCY_KEY: ${{ steps.request.outputs.idempotency_key }}
         run: |
           set -euo pipefail
           gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/gateway-inbox-apply.yml/dispatches" \
@@ -81,7 +83,9 @@ jobs:
             -f "inputs[issue_number]=$ISSUE_NUMBER" \
             -f "inputs[request_id]=$REQUEST_ID" \
             -f "inputs[request_digest]=$REQUEST_DIGEST" \
-            -f "inputs[actor_id]=$ACTOR_ID"
+            -f "inputs[actor_id]=$ACTOR_ID" \
+            -f "inputs[repository]=$TARGET_REPOSITORY" \
+            -f "inputs[idempotency_key]=$IDEMPOTENCY_KEY"
 
       - name: Resolve exact Apply workflow run
         id: apply-run
