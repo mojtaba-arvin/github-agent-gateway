@@ -67,7 +67,7 @@ def submit_protocol_issue(
 
     qualified_repository = qualification["gateway"]["repository"]
     title = f"[Gateway Protocol] {request.operation} {request.request_id}"
-    body = MARKER + "\\n" + payload_text.strip()
+    body = MARKER + "\n" + payload_text.strip()
     created = subprocess.run(
         ["gh", "issue", "create", "--repo", qualified_repository, "--title", title, "--body", body],
         capture_output=True, text=True, timeout=30, check=False,
