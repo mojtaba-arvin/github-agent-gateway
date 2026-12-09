@@ -61,7 +61,7 @@ class GatewayRequestContractTests(unittest.TestCase):
             {"source_issue_number_input": "gateway_source_issue_number"},
             {"source_issue_number_input": "gateway_source_issue_number", "actor_id_input": "gateway_requester_id"},
             {"source_issue_number_input": "gateway_request_id", "actor_id_input": "gateway_requester_id", "actor_login_input": "gateway_requester_login"},
-            {"source_issue_number_input": "gateway_source_issue_number", "actor_id_input": "gateway_requester_id", "actor_login_input": "gateway_requester_login"},
+            {"source_issue_number_input": "gateway_source_issue_number", "actor_id_input": "gateway_requester_id", "actor_login_input": "gateway_requester_login", "inputs": {"gateway_source_issue_number": "spoofed"}},
         ):
             params = {
                 "workflow": "initialize-template.yml", "ref": SHA,
