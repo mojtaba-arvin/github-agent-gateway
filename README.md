@@ -22,9 +22,10 @@ Building a custom integration for every missing operation adds implementation, c
 
 ## Who it is for
 
-- **Independent developers** using AI assistants to maintain and operate their GitHub repositories.
-- **Open-source maintainers** who want agents to handle more repository-management and development operations.
-- **AI developer-tool builders** who need a reusable, controlled GitHub execution layer for their tools or agents.
+**AI-powered Repository Operators & Tool Builders** use AI assistants, agents, or AI-enabled products to perform operations on GitHub repositories.
+
+- **Repository operators** use AI to maintain and operate repositories they own or maintain.
+- **Tool builders** build AI assistants, agents, or products that need a reusable, controlled execution layer for GitHub operations.
 
 This is not limited to private repositories, large teams, or enterprise environments. If a direct GitHub integration already supports the operation and its connected identity is sufficient, use that integration instead—Gateway is an extension, not a mandatory intermediary.
 
@@ -42,29 +43,27 @@ The GitHub App installation on each exact target repository is the authorization
 
 Gateway provides a central, GitHub-native execution path. The operator forks this repository, configures their own GitHub App, authorizes trusted request actors, and installs the App on selected target repositories.
 
-```text
-Developer / AI agent
-        |
-        | Create a versioned request Issue
-        v
-Your Gateway fork (Issue Inbox)
-        |
-        +--> authenticate Issue author
-        +--> check trusted actor and request policy
-        +--> validate target, operation, and parameters
-        |
-        v
-Gateway-owned GitHub Actions
-        |
-        +--> mint a short-lived, single-repository App token
-        +--> execute a registered GitHub API operation
-        +--> verify/read back the result where supported
-        |
-        v
-Target GitHub repository
-        |
-        v
-Sanitized result + workflow correlation in the request Issue
+```mermaid
+flowchart TB
+    USERS["AI-powered Repository Operators & Tool Builders"]
+    CLIENT["AI Assistant / Agent / Developer Tool"]
+    DIRECT["Direct GitHub Integration"]
+    TARGET["Target GitHub Repositories"]
+    INBOX["Your Gateway Fork<br/>Issue Inbox"]
+    ACTIONS["Gateway-owned GitHub Actions<br/>Preview · Apply"]
+    APP["Operator-owned GitHub App<br/>Short-lived, repository-scoped token"]
+    RESULT["Sanitized result<br/>Request Issue · Workflow correlation"]
+
+    USERS --> CLIENT
+    CLIENT -->|"Use when the integration supports the operation"| DIRECT
+    DIRECT --> TARGET
+    CLIENT -->|"Submit a versioned request when extra capability or App identity is needed"| INBOX
+    INBOX -->|"Issue event"| ACTIONS
+    ACTIONS -->|"Validate actor, target, operation and policy"| APP
+    APP -->|"Execute registered GitHub API operation"| TARGET
+    TARGET -->|"Execution outcome"| ACTIONS
+    ACTIONS -->|"Verify/read back where supported; publish result"| RESULT
+    RESULT -->|"Read through authenticated Issue access"| CLIENT
 ```
 
 The GitHub App belongs to the Gateway operator. Its installation determines which repositories and permissions are available. The operation registry determines which API operations and parameter shapes Gateway accepts. Target repository protections and policy remain authoritative.
