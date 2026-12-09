@@ -102,6 +102,7 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         self.assertEqual(compact["source_verification_summary"], {
             "count": 120, "status_counts": {"MATCH": 120},
         })
+        self.assertEqual(compact["gateway_child_validation"], {"status": "NOT_RUN"})
         self.assertNotIn("destination_verification", compact)
         self.assertIs(self.contract.canonical_plan_document.call_args.kwargs["plan"], self.preview)
         self.assertFalse(result["data"]["writes_performed"])
