@@ -87,6 +87,7 @@ OPERATIONS: dict[str, Operation] = {
     "rest.rulesets.update": Operation("GH-014", {"administration":"write"}, frozenset({"ruleset_id","ruleset"}), high_risk=True),
     "rest.rulesets.delete": Operation("GH-014", {"administration":"write"}, frozenset({"ruleset_id"}), high_risk=True),
     "rest.pull_request.review_comment.create": Operation("GH-016", {"pull_requests":"write"}, frozenset({"pull_number","commit_id","path","line","side","body"}), frozenset({"start_line","start_side"})),
+    "rest.pull_requests.update_branch": Operation("GH-020", {"pull_requests":"write","contents":"write"}, frozenset({"pull_number","expected_head_sha"}), high_risk=True),
     "rest.milestones.list": Operation("GH-017", {"issues":"read"}, frozenset()),
     "rest.milestones.create": Operation("GH-017", {"issues":"write"}, frozenset({"title"}), frozenset({"description","due_on","state"})),
     "rest.milestones.update": Operation("GH-017", {"issues":"write"}, frozenset({"milestone_number"}), frozenset({"title","description","due_on","state"}), high_risk=True),
@@ -369,6 +370,7 @@ CAPABILITY_TRANSPORTS = {
     "GH-016": ("rest.pull_request.review_comment.create",),
     "GH-017": tuple(name for name in OPERATIONS if name.startswith("rest.milestones.")),
     "GH-018": tuple(name for name in OPERATIONS if name.startswith("graphql.projects.")),
+    "GH-020": ("rest.pull_requests.update_branch",),
 }
 
 @dataclass(frozen=True)
@@ -434,6 +436,12 @@ def parse_request(body: str) -> GatewayRequest:
         expected_sha = params.get("expected_sha")
         if not isinstance(expected_sha, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", expected_sha):
             raise TaskError("deletion requires an explicit 40-character expected_sha")
+    if operation == "rest.pull_requests.update_branch":
+        if type(params.get("pull_number")) is not int or params["pull_number"] <= 0:
+            raise TaskError("pull_number must be a positive integer")
+        expected_head_sha = params.get("expected_head_sha")
+        if not isinstance(expected_head_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", expected_head_sha):
+            raise TaskError("expected_head_sha must be a full lowercase 40-character commit SHA")
     if operation == "rest.request":
         spec = _resolve_generic_rest(params)
     elif operation == "graphql.request":

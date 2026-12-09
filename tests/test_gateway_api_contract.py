@@ -482,6 +482,27 @@ class ArtifactBackedReleaseUploadTests(unittest.TestCase):
             with self.assertRaises(TaskError):
                 _artifact_payload(Client(),request,"app-token")
 
+    def test_pull_request_branch_update_requires_positive_number_and_full_lowercase_head_sha(self):
+        params = {"pull_number": 12, "expected_head_sha": SHA}
+        parsed = parse_request(body("rest.pull_requests.update_branch", params))
+        self.assertEqual(parsed.permissions, {"pull_requests": "write", "contents": "write"})
+        self.assertTrue(parsed.spec.high_risk)
+        invalid = [
+            {"pull_number": 0, "expected_head_sha": SHA},
+            {"pull_number": True, "expected_head_sha": SHA},
+            {"pull_number": 12, "expected_head_sha": "A" * 40},
+            {"pull_number": 12, "expected_head_sha": "not-a-sha"},
+        ]
+        for params in invalid:
+            with self.subTest(params=params), self.assertRaises(TaskError):
+                parse_request(body("rest.pull_requests.update_branch", params))
+
+    def test_pull_request_branch_update_rejects_unknown_parameters(self):
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.pull_requests.update_branch", {
+                "pull_number": 12, "expected_head_sha": SHA, "base_branch": "main",
+            }))
+
     def test_repository_metadata_update_accepts_only_boolean_template_flag(self):
         parsed = parse_request(body("rest.repository.metadata.update", {"is_template": True}))
         self.assertEqual(parsed.permissions, {"administration": "write"})
@@ -496,6 +517,110 @@ class ArtifactBackedReleaseUploadTests(unittest.TestCase):
             with self.subTest(params=params), self.assertRaises(TaskError):
                 parse_request(body("rest.repository.metadata.update", params))
 
+
+
+class PullRequestBranchUpdateExecutorTests(unittest.TestCase):
+    def _request(self, expected_head_sha=SHA):
+        return parse_request(body("rest.pull_requests.update_branch", {
+            "pull_number": 7, "expected_head_sha": expected_head_sha,
+        }))
+
+    @staticmethod
+    def _pull(head_sha=SHA, *, head_repository=REPOSITORY, state="open", merged=False):
+        return {
+            "number": 7, "state": state, "merged": merged,
+            "head": {"sha": head_sha, "repo": {"full_name": head_repository}},
+            "base": {"sha": "b" * 40, "ref": "main"},
+        }
+
+    def test_update_branch_polls_202_and_verifies_head_is_no_longer_behind(self):
+        from unittest.mock import patch
+        from gateway.api_executor import execute
+        updated_sha = "c" * 40
+        class Client:
+            def __init__(self):
+                self.pull_reads = 0
+                self.compare_reads = 0
+                self.writes = []
+            def get(self, path):
+                if path == "/repos/example-org/example-repo":
+                    return {"id": 123, "full_name": REPOSITORY}
+                if path.endswith("/pulls/7"):
+                    self.pull_reads += 1
+                    return PullRequestBranchUpdateExecutorTests._pull(
+                        SHA if self.pull_reads == 1 else updated_sha
+                    )
+                if "/compare/" in path:
+                    self.compare_reads += 1
+                    return {"behind_by": 2 if self.compare_reads == 1 else 0}
+                raise AssertionError(path)
+            def request(self, method, path, payload=None, **kwargs):
+                self.writes.append((method, path, payload, kwargs.get("retryable")))
+                return ({"message": "Updating pull request branch."}, {})
+        client = Client()
+        with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep"):
+            result = execute(self._request(), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["data"]["verified"])
+        self.assertEqual(result["data"]["head_sha"], updated_sha)
+        self.assertEqual(client.writes, [("PUT", "/repos/example-org/example-repo/pulls/7/update-branch",
+                                         {"expected_head_sha": SHA}, False)])
+
+    def test_update_branch_returns_partial_when_202_is_not_verified(self):
+        from unittest.mock import patch
+        from gateway.api_executor import execute
+        class Client:
+            def get(self, path):
+                if path == "/repos/example-org/example-repo":
+                    return {"id": 123, "full_name": REPOSITORY}
+                if path.endswith("/pulls/7"):
+                    return PullRequestBranchUpdateExecutorTests._pull()
+                if "/compare/" in path:
+                    return {"behind_by": 1}
+                raise AssertionError(path)
+            def request(self, method, path, payload=None):
+                return ({"message": "Updating pull request branch."}, {})
+        with patch("gateway.api_executor.GitHubClient", return_value=Client()), patch("gateway.api_executor.time.sleep"):
+            result = execute(self._request(), "app-token")
+        self.assertEqual(result["status"], "partial")
+        self.assertFalse(result["data"]["verified"])
+
+    def test_update_branch_rejects_fork_head_before_write(self):
+        from unittest.mock import patch
+        from gateway.api_executor import execute
+        class Client:
+            writes = 0
+            def get(self, path):
+                if path == "/repos/example-org/example-repo":
+                    return {"id": 123, "full_name": REPOSITORY}
+                return PullRequestBranchUpdateExecutorTests._pull(head_repository="fork-owner/example-repo")
+            def request(self, *args, **kwargs):
+                self.writes += 1
+                raise AssertionError("must not write")
+        client = Client()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "exact target repository"):
+                execute(self._request(), "app-token")
+        self.assertEqual(client.writes, 0)
+
+    def test_update_branch_rejects_stale_head_without_write(self):
+        from unittest.mock import patch
+        from gateway.api_executor import execute
+        class Client:
+            writes = 0
+            def get(self, path):
+                if path == "/repos/example-org/example-repo":
+                    return {"id": 123, "full_name": REPOSITORY}
+                return PullRequestBranchUpdateExecutorTests._pull(head_sha="d" * 40)
+            def request(self, *args, **kwargs):
+                self.writes += 1
+                raise AssertionError("must not write")
+        client = Client()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(self._request(), "app-token")
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["data"]["errors"][0]["code"], "STALE_HEAD")
+        self.assertEqual(client.writes, 0)
 
 if __name__ == "__main__":
     unittest.main()
