@@ -78,7 +78,14 @@ def check_target_visibility(
         _trusted_actor(policy, actor_id)
         return "any"
 
-    target_visibility = _repository_visibility(request.repository, None, opener)
+    # Use the Gateway repository's own token first. It is not installed on the
+    # target, so it cannot grant access to private targets; for a public target
+    # it uses the authenticated API quota. If cross-repository token access is
+    # denied, retry anonymously. Both paths must positively prove public.
+    try:
+        target_visibility = _repository_visibility(request.repository, token, opener)
+    except PrivateTargetRejected:
+        target_visibility = _repository_visibility(request.repository, None, opener)
     if target_visibility != "public":
         raise PrivateTargetRejected("target visibility is not permitted")
     _trusted_actor(policy, actor_id)
