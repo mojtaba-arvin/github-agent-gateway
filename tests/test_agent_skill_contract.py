@@ -22,7 +22,7 @@ class GatewaySkillContractTests(unittest.TestCase):
         for mode in ("INSTALL", "UPGRADE", "AUDIT/REPAIR", "CAPABILITY OPT-IN"):
             with self.subTest(mode=mode):
                 self.assertIn(mode, self.skill)
-        self.assertIn("Canonical source: this repository", self.skill)
+        self.assertIn("Canonical source: `skills/github-agent-gateway/SKILL.md`", self.skill)
         self.assertIn("Phase 1 — Discover target", self.skill)
         self.assertIn("Phase 5 — Acceptance", self.skill)
 
@@ -70,6 +70,7 @@ class GatewaySkillContractTests(unittest.TestCase):
             ".github/agent-tasks/test.sh",
             ".github/agent-tasks/build.sh",
             ".github/agent-gateway.json",
+            ".github/agent-gateway-skill.json",
         }
         entries = self.manifest["files"]
         self.assertEqual({entry["destination"] for entry in entries}, expected)
@@ -170,6 +171,39 @@ class GatewaySkillContractTests(unittest.TestCase):
         self.assertIn("GitHub Agent Gateway lifecycle skill", legacy)
         self.assertIn("superseded", legacy.lower())
 
+    def test_consumer_skill_lock_is_versioned_and_shares_the_policy_pin(self):
+        lock = json.loads((ROOT / "templates/target-agent-skill.json").read_text(encoding="utf-8"))
+        policy = json.loads((ROOT / "templates/target-agent-policy.json").read_text(encoding="utf-8"))
+        version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        self.assertEqual(lock["document_type"], "gateway_agent_skill_lock")
+        self.assertEqual(lock["skill"], "github-agent-gateway")
+        self.assertEqual(lock["source"]["repository_config"], ".github/agent-gateway.json")
+        self.assertEqual(lock["source"]["repository_field"], "gateway_repository")
+        self.assertEqual(lock["source"]["path"], "skills/github-agent-gateway/SKILL.md")
+        self.assertEqual(lock["source"]["version_file"], "VERSION")
+        self.assertEqual(lock["source"]["ref"], policy["gateway_ref"])
+        self.assertRegex(lock["source"]["ref"], r"^REPLACE_WITH_REVIEWED_40_CHARACTER_GATEWAY_COMMIT_SHA$")
+        self.assertEqual(lock["version"], version)
+        entries = [item for item in self.manifest["files"] if item["destination"] == ".github/agent-gateway-skill.json"]
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["kind"], "generated_skill_lock")
+        self.assertEqual(entries[0]["generated_fields"], ["source.ref", "version"])
+
+    def test_skill_upgrade_contract_is_pinned_and_pr_based(self):
+        for phrase in (
+            "Consumer Skill source lock",
+            "### UPGRADE procedure",
+            "### AUDIT behavior",
+            "SKILL_VERSION_NOT_ADVANCED",
+            "three-way comparison",
+            "No scheduled cross-repository writer is installed",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, self.skill)
+        capabilities = (ROOT / "templates/agent-capabilities.md").read_text(encoding="utf-8")
+        self.assertIn("Canonical Gateway lifecycle Skill", capabilities)
+        self.assertIn("source.ref", capabilities)
+        self.assertIn("gateway_ref", capabilities)
 
 if __name__ == "__main__":
     unittest.main()

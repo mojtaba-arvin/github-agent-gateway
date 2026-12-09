@@ -11,7 +11,7 @@ Own the complete Gateway lifecycle for one explicitly named target repository: d
 
 This skill is independently invocable. It is also a required child skill of `github-ecosystem-bootstrap`; Bootstrap delegates all Gateway-specific source, installation, upgrade, and operational verification work here rather than maintaining a second implementation.
 
-Canonical source: this repository, under `skills/github-agent-gateway/`. This skill and the complete Gateway-owned target installation bundle are versioned and tested here. Consumers load this skill from this repository; no external instruction library is a runtime or installation dependency.
+Canonical source: `skills/github-agent-gateway/SKILL.md` in the exact Gateway repository configured by the consumer. This Skill and the complete Gateway-owned target installation bundle are versioned and tested together. Consumers do not copy this Skill into their repositories; `.github/agent-gateway-skill.json` pins its source path, immutable commit SHA, and version. The configured repository is resolved through `.github/agent-gateway.json`; never infer it or silently default to the upstream repository.
 
 ## Modes
 
@@ -60,7 +60,7 @@ The current user request is the scope authority. Work only on the named target r
 ## Phase 1 — Discover target and installed state
 
 1. Confirm exact `OWNER/REPO` from the request; do not infer a target from the current connected repository.
-2. Read target root `AGENTS.md`, `.github/agent-capabilities.md`, `.github/agent-capability-status.md`, bootstrap manifest, and relevant workflows/policies when present.
+2. Read target root `AGENTS.md`, `.github/agent-capabilities.md`, `.github/agent-capability-status.md`, `.github/agent-gateway.json`, `.github/agent-gateway-skill.json`, bootstrap manifest, and relevant workflows/policies when present. For an existing installation, classify the Skill lock as MATCH, MISSING, MODIFIED, CONFLICT, or NOT_APPLICABLE. A missing lock is expected for first-time INSTALL; use only the already-loaded immutable qualified Skill source and an explicitly selected Gateway repository to create it.
 3. Resolve default branch and exact HEAD. Inspect PRs, open branches, current CI/check contexts, Actions enabled state, Issues availability, and target governance.
 4. Inventory Gateway-owned paths and classify each as MATCH, MISSING, MODIFIED, CONFLICT, or NOT_APPLICABLE. Do not overwrite an unknown file merely because its name matches a conventional path.
 5. Distinguish:
@@ -71,27 +71,58 @@ The current user request is the scope authority. Work only on the named target r
 
 ## Phase 2 — Qualify the canonical Gateway source
 
-1. Read the Gateway README, architecture, security/operations docs, target setup guide, relevant schemas, validators, templates, tests, and release notes at one candidate commit.
+1. Read the Gateway README, `VERSION`, canonical Skill, architecture, security/operations docs, target setup guide, relevant schemas, validators, templates, tests, and release notes at one candidate commit.
 2. Resolve and pin a full 40-character lowercase commit SHA. Never pin `main`, a branch, or a floating tag in a target workflow/policy.
 3. Confirm parser, schema, policy example, workflow template, validator source pin, tests, and docs agree at that exact Gateway commit.
-4. Qualify the standard generic inspect/test/build scripts and capability template under this repository's `templates/` directory. They are Gateway-owned distribution assets and are covered by this repository's manifest and regression tests.
+4. Qualify the standard generic inspect/test/build scripts, capability template, and consumer Skill-lock template under this repository's `templates/` directory. They are Gateway-owned distribution assets and are covered by this repository's manifest and regression tests. Confirm the lock version equals `VERSION` at the candidate commit.
 5. For central API operations, verify the registered operation, required permissions, resource scope, adversarial tests, and live evidence in the capability catalog. Do not install a target-local operation template or policy.
 6. Inspect current source commit and CI evidence. Do not trust a previously reviewed SHA or README claim without reading current implementation.
 7. If source components disagree, tests are missing, permissions are broader than documented, or the candidate commit is not fully qualified, stop with `GATEWAY_SOURCE_NOT_QUALIFIED`. Do not pin or install it.
 
 The Gateway's task-v1 contract is limited to `inspect`, `test`, and `build`. The target task job receives `contents: read` only and invokes a fixed target-owned script. Requests cannot supply commands, paths, URLs, refs other than the exact commit field, or credentials.
 
+## Consumer Skill source lock
+
+The consumer lock is `.github/agent-gateway-skill.json`. It is metadata, not a copied Skill. Its `source.repository_config` and `source.repository_field` identify where to resolve the Gateway repository (currently `.github/agent-gateway.json#gateway_repository`); `source.path` identifies the canonical Skill; `source.ref` is a full immutable commit SHA; and `version` must equal the Gateway `VERSION` file at that same commit.
+
+The lock's `source.ref` and `.github/agent-policy.json` `gateway_ref` must always be identical. The Skill, standard installation bundle, tests, and `VERSION` are one release unit. A Skill-only update still advances both pins to the reviewed Gateway commit; if any managed template changed, reconcile it in the same target PR.
+
+### INSTALL lock creation
+
+1. Copy `templates/target-agent-skill.json` to `.github/agent-gateway-skill.json`.
+2. Replace its source-ref placeholder with the exact qualified 40-character Gateway commit SHA and set `version` to that commit's `VERSION`.
+3. Set `source.ref` to exactly the same SHA written to `.github/agent-policy.json` `gateway_ref`.
+4. Keep the configured repository reference pointed at `.github/agent-gateway.json#gateway_repository`; do not duplicate an owner/name value or default it to the upstream repository.
+5. Add a compact root `AGENTS.md` instruction to read this lock and load the canonical Skill at the exact configured repository/ref/path before Gateway lifecycle work. Preserve unrelated instructions. The installed routing block in `templates/agent-capabilities.md` contains the same rule.
+
+### UPGRADE procedure
+
+1. Read the existing lock, `.github/agent-gateway.json`, and `.github/agent-policy.json`. Resolve the exact configured `OWNER/REPOSITORY`; if it is null, invalid, inaccessible, or not the intended Gateway instance, stop with `SKILL_SOURCE_UNCONFIGURED` or the precise source error. Never fall back to the public upstream.
+2. Verify the current lock is structurally valid and that its source SHA equals `gateway_ref`. Resolve the candidate Gateway default-branch HEAD to a full commit SHA. A branch name is used only for discovery; never write a branch or tag into the consumer lock.
+3. Inspect the complete diff from the installed source SHA to the candidate. Confirm the candidate is merged on the configured Gateway's default branch, its exact-head CI is green, the manifest and tests qualify, and its Skill, templates, policy, workflow, and docs agree at that exact commit.
+4. Read `VERSION` at both commits. Require a strictly newer SemVer version at the candidate. If the SHA changed but the version did not increase, or if the candidate is a downgrade, stop with `SKILL_VERSION_NOT_ADVANCED`; do not infer a release from commit date or branch movement. If the candidate SHA and version already match, report `UP_TO_DATE` without creating a PR.
+5. Reconcile every Gateway-owned path in `templates/target-installation-manifest.json` against the candidate. Preserve consumer-owned state and stronger controls. Use a three-way comparison against the installed source; classify each path as MATCH, MISSING, MODIFIED, or CONFLICT. Never blindly overwrite a modified file. Resolve safe non-conflicting changes and stop for an actual conflict.
+6. In one issue-linked target feature branch and normal PR, update all changed Gateway-managed files, `.github/agent-policy.json` `gateway_ref`, `.github/agent-gateway-skill.json` `source.ref` and `version`, and the installed capability-status source SHA when present. Keep the two SHA pins identical. Do not add a target-local privileged workflow, updater workflow, token, or secret.
+7. Run target-local validation and CI on the exact PR head. Merge only through normal target governance. Re-read the merged files and verify both pins, version, and managed-file parity against the exact candidate Gateway commit.
+8. After merge, load the newly pinned Skill. Report the source repository, old/new versions and SHAs, PR/merge SHA, exact-head checks, preserved local changes, and any remaining operational acceptance gap.
+
+### AUDIT behavior
+
+AUDIT is read-only. Validate the lock shape, configured source, immutable SHA, source availability, source version, equality with `gateway_ref`, and managed-file parity. Report one of `SKILL_LOCK_MISSING`, `SKILL_SOURCE_UNCONFIGURED`, `SKILL_PIN_MISMATCH`, `SKILL_VERSION_DRIFT`, `SKILL_SOURCE_UNAVAILABLE`, `MANAGED_FILE_DRIFT`, `CONFLICT`, or `UP_TO_DATE`. Do not create branches, update files, or open PRs during AUDIT. REPAIR/UPGRADE writes only after explicit user intent and uses the normal PR process.
+
+No scheduled cross-repository writer is installed. Consumers request UPGRADE when they want to adopt a reviewed release; this avoids distributing a write-capable updater or broad token to every target.
+
 ## Phase 3 — Install or upgrade standard task-v1
 
 For every standard installation, use the same canonical profile; do not vary actor model, permissions, task types, workflow, or generic scripts by project language.
 
-1. Copy `.github/agent-policy.example.json` (or its byte-identical `templates/target-agent-policy.json` mirror), `templates/target-agent-task.yml`, `templates/agent-capabilities.md`, `templates/target-agent-gateway.json`, and all three `templates/agent-tasks/*.sh` files byte-for-byte from the qualified immutable Gateway source. Verify the template manifest and Gateway-local regression tests before installation.
+1. Copy `.github/agent-policy.example.json` (or its byte-identical `templates/target-agent-policy.json` mirror), `templates/target-agent-task.yml`, `templates/agent-capabilities.md`, `templates/target-agent-gateway.json`, `templates/target-agent-skill.json`, and all three `templates/agent-tasks/*.sh` files byte-for-byte from the qualified immutable Gateway source. Verify the template manifest and Gateway-local regression tests before installation; apply only the documented generated-field substitutions to the Skill lock.
 2. Set `gateway_ref` to the exact qualified source SHA and use the authenticated owner's numeric GitHub actor ID. Do not accept actor identity from request bodies.
 3. Keep the task allowlist exactly `inspect`, `test`, and `build`; the task job has `contents: read` only.
 4. Add/update root `AGENTS.md` with the complete **Required operation routing** section from `templates/agent-capabilities.md` (including the rule that a missing direct Connector action for a registered privileged operation triggers Gateway routing), plus a pointer to `.github/agent-capabilities.md` and `.github/agent-gateway.json`. Do not replace this with a vague pointer or a one-line summary. Preserve unrelated instructions and validate target-specific character limits.
 
 5. Set `.github/agent-gateway.json` `gateway_repository` to the exact operator-selected Gateway fork. The template is intentionally `null`; never default it to the upstream repository or infer it from the target owner. If the operator has not identified the Gateway instance, leave it null, report that Gateway Inbox routing is not yet configured, and request the exact `OWNER/REPOSITORY` before any privileged Inbox write.
-6. Update `.github/agent-capabilities.md` and `.github/agent-capability-status.md` with the exact installed SHA and separately classified observed states. Do not claim `AVAILABLE_VERIFIED` before the smoke test.
+6. Update `.github/agent-capabilities.md` and `.github/agent-capability-status.md` with the exact installed SHA and separately classified observed states. Ensure `.github/agent-gateway-skill.json` `source.ref` equals `.github/agent-policy.json` `gateway_ref` and its `version` matches `VERSION` at that source SHA. Do not claim `AVAILABLE_VERIFIED` before the smoke test.
 7. Use the target repository's issue-linked branch naming and commit conventions. Open a PR containing only intended Gateway-owned changes plus necessary capability documentation.
 8. Validate exact template blob parity against the pinned source; run target-local tests and CI on the exact PR head.
 9. Merge only after required checks pass and normal protection permits it. Re-read the merged default-branch files and exact SHA.
@@ -190,6 +221,8 @@ After merge:
 6. Keep these states distinct:
    - `GATEWAY_SOURCE_QUALIFIED`
    - `GATEWAY_REF_PINNED`
+   - `SKILL_LOCK_VALID`
+   - `SKILL_SOURCE_VERSION_PINNED`
    - `TARGET_POLICY_PRESENT`
    - `TARGET_WORKFLOW_PRESENT`
    - `TARGET_TASK_SCRIPTS_PRESENT`
