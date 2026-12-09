@@ -181,7 +181,7 @@ jobs:
                   if item.get("number") == current or "pull_request" in item:
                       continue
                   try:
-                      payload=json.loads((item.get("body") or "").split("\\n",1)[1])
+                      payload=json.loads((item.get("body") or "").split("\n",1)[1])
                   except (IndexError,json.JSONDecodeError):
                       continue
                   params=payload.get("params") if isinstance(payload,dict) else None
