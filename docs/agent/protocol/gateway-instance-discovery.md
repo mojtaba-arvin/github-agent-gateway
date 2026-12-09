@@ -16,7 +16,9 @@ Do not store App credentials, tokens, private keys, or installation tokens in th
 
 ## Qualification order
 
-The Gateway instance qualification contract is implemented in `gateway.instance.qualify_gateway_instance`. Its evidence must come from authenticated GitHub API reads, not from operator-supplied assertions.
+The live, GET-only discovery adapter is `gateway.instance.discover_gateway_instance`; the pure qualification contract is `gateway.instance.qualify_gateway_instance`. Its evidence must come from authenticated GitHub API reads, not from operator-supplied assertions. The adapter resolves the Gateway by `/repositories/{id}`, reads the pinned commit, `VERSION`, and canonical Skill file, then verifies target metadata, the installation token's installation/repository scope, and an explicit minimum-permission map. It never creates an Inbox Issue.
+
+Run it with `python -m gateway.instance_cli --config operator-gateway.json --target-repository OWNER/REPOSITORY --required-permissions-json '{"contents":"read"}'`. Set `GH_TOKEN` (or `GATEWAY_DISCOVERY_TOKEN`) when the selected Gateway is private, and provide a short-lived target-scoped App installation token through `GH_APP_TOKEN` (or `GATEWAY_TARGET_APP_TOKEN`). These are process environment inputs only; never place them in the config or target files. The command returns a structured JSON status and performs GET requests only. A successful discovery result is a qualification input to Bootstrap, not permission to create a PR.
 
 1. Reject missing or malformed operator configuration as `GATEWAY_INSTANCE_UNCONFIGURED`.
 2. Resolve the repository by the configured numeric ID. Missing repository evidence returns `GATEWAY_INSTANCE_NOT_FOUND`; a different ID returns `GATEWAY_IDENTITY_MISMATCH`.
