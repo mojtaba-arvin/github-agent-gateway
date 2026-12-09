@@ -48,6 +48,7 @@ class Operation:
 # The registry is the only public API surface. Callers never submit an HTTP method,
 # URL, host, arbitrary GraphQL document, Authorization header, or token.
 OPERATIONS: dict[str, Operation] = {
+    "bootstrap.adoption": Operation("GH-021", {"contents":"read"}, frozenset({"contract_version","operation","source_commit","profile"}), frozenset({"destination_base_sha","plan_digest","idempotency_key"})),
     "workflow.dispatch": Operation("GH-001", {"actions":"write","contents":"read"}, frozenset({"workflow","ref","inputs","request_id_input"}), frozenset({"source_issue_number_input","actor_id_input","actor_login_input"})),
     "workflow.run.get": Operation("GH-002", {"actions":"read"}, frozenset({"run_id"})),
     "workflow.run.cancel": Operation("GH-002", {"actions":"write"}, frozenset({"run_id"}), high_risk=True),
@@ -371,6 +372,7 @@ CAPABILITY_TRANSPORTS = {
     "GH-017": tuple(name for name in OPERATIONS if name.startswith("rest.milestones.")),
     "GH-018": tuple(name for name in OPERATIONS if name.startswith("graphql.projects.")),
     "GH-020": ("rest.pull_requests.update_branch",),
+    "GH-021": ("bootstrap.adoption",),
 }
 
 @dataclass(frozen=True)
@@ -432,6 +434,27 @@ def parse_request(body: str) -> GatewayRequest:
     if not isinstance(params, dict):
         raise TaskError("params must be a JSON object")
     _check_json_depth(params)
+    if operation == "bootstrap.adoption":
+        if type(params.get("contract_version")) is not int or params["contract_version"] != 1:
+            raise TaskError("unsupported Bootstrap adoption contract version")
+        if params.get("operation") not in {"preview", "apply"}:
+            raise TaskError("Bootstrap adoption operation must be preview or apply")
+        if params.get("profile") != "standard-agent":
+            raise TaskError("unsupported Bootstrap adoption profile")
+        if not isinstance(params.get("source_commit"), str) or not re.fullmatch(r"[0-9a-f]{40}", params["source_commit"]):
+            raise TaskError("source_commit must be a full lowercase 40-character SHA")
+        if params["operation"] == "preview":
+            if set(params) != {"contract_version","operation","source_commit","profile"}:
+                raise TaskError("Preview accepts only contract_version, operation, source_commit, and profile")
+        else:
+            if set(params) != {"contract_version","operation","source_commit","profile","destination_base_sha","plan_digest","idempotency_key"}:
+                raise TaskError("Apply requires the exact Preview base SHA, plan digest, and idempotency key")
+            if not isinstance(params.get("destination_base_sha"), str) or not re.fullmatch(r"[0-9a-f]{40}", params["destination_base_sha"]):
+                raise TaskError("destination_base_sha must be a full lowercase 40-character SHA")
+            if not isinstance(params.get("plan_digest"), str) or not re.fullmatch(r"[0-9a-f]{64}", params["plan_digest"]):
+                raise TaskError("plan_digest must be a full lowercase SHA-256 digest")
+            if not isinstance(params.get("idempotency_key"), str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,127}", params["idempotency_key"]):
+                raise TaskError("idempotency_key must be 8-128 safe characters")
     if operation in {"rest.refs.delete", "rest.deployments.delete"}:
         expected_sha = params.get("expected_sha")
         if not isinstance(expected_sha, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", expected_sha):
@@ -442,7 +465,13 @@ def parse_request(body: str) -> GatewayRequest:
         expected_head_sha = params.get("expected_head_sha")
         if not isinstance(expected_head_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", expected_head_sha):
             raise TaskError("expected_head_sha must be a full lowercase 40-character commit SHA")
-    if operation == "rest.request":
+    if operation == "bootstrap.adoption":
+        if params["operation"] == "preview":
+            spec = Operation("GH-021", {"contents":"read"}, frozenset({"contract_version","operation","source_commit","profile"}))
+        else:
+            spec = Operation("GH-021", {"contents":"write","issues":"write","pull_requests":"write"},
+                             frozenset({"contract_version","operation","source_commit","profile","destination_base_sha","plan_digest","idempotency_key"}), high_risk=True)
+    elif operation == "rest.request":
         spec = _resolve_generic_rest(params)
     elif operation == "graphql.request":
         spec = _resolve_generic_graphql(params, repository)

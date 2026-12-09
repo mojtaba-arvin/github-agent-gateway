@@ -429,6 +429,10 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
     if type(repository_id) is int and repository_id > 0:
         client.expected_repository_id = repository_id
 
+    if op == "bootstrap.adoption":
+        from .bootstrap_adoption import execute as execute_bootstrap_adoption
+        return execute_bootstrap_adoption(request)
+
     if op == "rest.pull_requests.update_branch":
         pull_number = p["pull_number"]
         expected_head_sha = p["expected_head_sha"]
