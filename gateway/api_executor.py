@@ -247,6 +247,37 @@ def _run_name_contains_request_input(yaml_text: str, input_name: str) -> bool:
     pattern = r"\$\{\{\s*inputs\." + re.escape(input_name) + r"\s*\}\}"
     return "workflow_dispatch:" in yaml_text and bool(re.search(pattern, run_name))
 
+def _workflow_declares_dispatch_input(yaml_text: str, input_name: str) -> bool:
+    in_dispatch = False
+    dispatch_indent = -1
+    inputs_indent = -1
+    in_inputs = False
+    for line in yaml_text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip())
+        if stripped == "workflow_dispatch:":
+            in_dispatch = True
+            dispatch_indent = indent
+            continue
+        if not in_dispatch:
+            continue
+        if indent <= dispatch_indent:
+            break
+        if stripped == "inputs:" and not in_inputs:
+            in_inputs = True
+            inputs_indent = indent
+            continue
+        if in_inputs:
+            if indent <= inputs_indent:
+                break
+            key = stripped.split(":", 1)[0].strip()
+            if key == input_name:
+                return True
+    return False
+
+
 def _require_organization_project(client: GitHubClient, organization: str, project_id: str) -> None:
     query = "query($id:ID!){node(id:$id){... on ProjectV2{id owner{... on Organization{login}}}}}"
     result = _graphql(client, query, {"id": project_id})
@@ -415,6 +446,14 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         yaml_text = base64.b64decode(workflow_file["content"]).decode("utf-8")
         if not _run_name_contains_request_input(yaml_text, request_input):
             raise TaskError("workflow must include the injected request ID in run-name for exact run correlation")
+        reserved_inputs = [request_input]
+        for selector in ("source_issue_number_input", "actor_id_input", "actor_login_input"):
+            if selector in p:
+                reserved_inputs.append(p[selector])
+        if "source_issue_number_input" in p:
+            missing_inputs = [name for name in reserved_inputs if not _workflow_declares_dispatch_input(yaml_text, name)]
+            if missing_inputs:
+                raise TaskError(f"workflow does not declare Gateway-injected dispatch inputs: {missing_inputs}")
         runs_path = f"{repo}/actions/workflows/{workflow}/runs?event=workflow_dispatch"
         previous_runs = client.paginate(runs_path)
         if any(request.request_id in str(run.get("display_title") or run.get("name") or "") for run in previous_runs):
