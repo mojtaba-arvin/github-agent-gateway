@@ -550,8 +550,15 @@ class PullRequestBranchUpdateExecutorTests(unittest.TestCase):
                     return PullRequestBranchUpdateExecutorTests._pull(
                         SHA if self.pull_reads == 1 else updated_sha
                     )
+                if path.endswith("/git/ref/heads/main"):
+                    # Deliberately differs from pull.base.sha ("b" * 40):
+                    # the executor must resolve the live base branch tip.
+                    return {"object": {"sha": "a" * 40}}
                 if "/compare/" in path:
                     self.compare_reads += 1
+                    self.assert_live_base_path = path.startswith(
+                        "/repos/example-org/example-repo/compare/" + "a" * 40 + "..."
+                    )
                     return {"behind_by": 2 if self.compare_reads == 1 else 0}
                 raise AssertionError(path)
             def request(self, method, path, payload=None, **kwargs):
@@ -563,6 +570,8 @@ class PullRequestBranchUpdateExecutorTests(unittest.TestCase):
         self.assertEqual(result["status"], "ok")
         self.assertTrue(result["data"]["verified"])
         self.assertEqual(result["data"]["head_sha"], updated_sha)
+        self.assertTrue(client.assert_live_base_path)
+        self.assertEqual(result["data"]["base_sha"], "a" * 40)
         self.assertEqual(client.writes, [("PUT", "/repos/example-org/example-repo/pulls/7/update-branch",
                                          {"expected_head_sha": SHA}, False)])
 
@@ -575,6 +584,8 @@ class PullRequestBranchUpdateExecutorTests(unittest.TestCase):
                     return {"id": 123, "full_name": REPOSITORY}
                 if path.endswith("/pulls/7"):
                     return PullRequestBranchUpdateExecutorTests._pull()
+                if path.endswith("/git/ref/heads/main"):
+                    return {"object": {"sha": "a" * 40}}
                 if "/compare/" in path:
                     return {"behind_by": 1}
                 raise AssertionError(path)
