@@ -253,13 +253,13 @@ jobs:
               ("Accepted permissions", os.environ.get("ERROR_ACCEPTED_PERMISSIONS", "")),
               ("Recommended action", os.environ.get("ERROR_SUMMARY", "Execution failed.")),
           ]
-          details = "\\n".join(f"{label}: {value}" for label, value in fields if value)
+          details = "\n".join(f"{label}: {value}" for label, value in fields if value)
           body = (
-              "gateway-result:v1\\n\\n"
-              f"Request: {os.environ['REQUEST_ID']}\\n"
-              "Status: failed\\n"
-              f"Workflow run: {os.environ['RUN_URL']}\\n\\n"
-              f"{details}\\n\\n"
+              "gateway-result:v1\n\n"
+              f"Request: {os.environ['REQUEST_ID']}\n"
+              "Status: failed\n"
+              f"Workflow run: {os.environ['RUN_URL']}\n\n"
+              f"{details}\n\n"
               "This is a terminal failure result. Sensitive request data, credentials, and raw API response bodies are not copied into this Issue."
           )
           Path("gateway-failure-comment.txt").write_text(body, encoding="utf-8")
