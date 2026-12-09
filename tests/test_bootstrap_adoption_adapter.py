@@ -85,6 +85,28 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
             "repository":"example/gateway","commit":GATEWAY_SHA,"version":"gateway-protocol-v1"
         })
 
+    def test_already_adopted_preview_is_successful_read_only_noop(self):
+        self.preview = {
+            "status": "ALREADY_ADOPTED",
+            "default_branch": "main",
+            "destination_base_sha": BASE,
+            "manifest_schema_version": 2,
+            "conflicts": [],
+            "operations": [],
+            "next_action": "Use the existing pinned template-update workflow; do not run adoption.",
+        }
+        result = execute(self.request("preview"))
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"]["adoption_status"], "ALREADY_ADOPTED")
+        self.assertEqual(result["data"]["destination_base_sha"], BASE)
+        self.assertEqual(result["data"]["next_action"],
+            "Use the existing pinned template-update workflow; do not run adoption.")
+        self.assertFalse(result["data"]["apply_required"])
+        self.assertFalse(result["data"]["writes_performed"])
+        self.assertNotIn("plan_digest", result["data"])
+        self.assertEqual(self.apply_calls, 0)
+        self.contract.canonical_plan_document.assert_not_called()
+
     def test_large_preview_keeps_digest_and_all_operation_paths_visible(self):
         self.preview["operations"] = [
             {"path": f".agents/skills/generated-{index:03d}/SKILL.md", "mode": "100644",
