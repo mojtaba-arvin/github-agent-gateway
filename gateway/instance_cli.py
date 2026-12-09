@@ -39,6 +39,8 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError("BOOTSTRAP_CHILD requires exactly contents:read")
             if args.config or args.target_repository:
                 raise ValueError("Do not mix BOOTSTRAP_CHILD request JSON with standalone config/target arguments")
+            if not args.bootstrap_child_files_json:
+                raise ValueError("BOOTSTRAP_CHILD request requires --bootstrap-child-files-json")
         else:
             if not args.config or not args.target_repository:
                 raise ValueError("provide --bootstrap-child-request-json or both --config and --target-repository")
