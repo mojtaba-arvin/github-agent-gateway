@@ -25,7 +25,7 @@ The current user request is the scope authority. Work only on the named target r
 
 ## Gateway instance discovery contract
 
-The operator, not the target repository, selects the Gateway instance. When Gateway setup is not yet present in the target, obtain the explicit operator configuration defined by `schemas/gateway-instance-config-v1.schema.json`; do not ask the target to discover Gateway from its own files. Require the selected owner/name locator, numeric repository ID, numeric operator-owned App ID, full immutable commit SHA, expected visibility, and Skill version. Resolve the repository by ID and compare live metadata. Verify the commit and Skill version independently, then verify the exact target repository identity, target visibility, App installation, and required App permissions. Missing evidence returns a stable `GATEWAY_*` status and stops before target metadata is submitted to an Inbox. The null values in `examples/gateway-operator-config.json` are placeholders only; they are not defaults. See [Gateway Instance Discovery](../../docs/agent/protocol/gateway-instance-discovery.md) for the status/remediation contract.
+The operator, not the target repository, selects the Gateway instance. When Gateway setup is not yet present in the target, obtain the explicit operator configuration defined by `schemas/gateway-instance-config-v1.schema.json`; do not ask the target to discover Gateway from its own files. Require the selected owner/name locator, numeric repository ID, numeric operator-owned App ID, full immutable commit SHA, expected visibility, and Skill version. Resolve the repository by ID and compare live metadata. Verify the commit and Skill version independently, then verify the exact target repository identity, target visibility, App installation, and required App permissions. When operating through the central Inbox, use GH-022 `gateway.instance.qualify` for this live check; it returns a structured `GATEWAY_*` result and stops before any subsequent operation if qualification fails. Missing evidence returns a stable `GATEWAY_*` status and stops before target metadata is submitted to an Inbox. The null values in `examples/gateway-operator-config.json` are placeholders only; they are not defaults. See [Gateway Instance Discovery](../../docs/agent/protocol/gateway-instance-discovery.md) for the status/remediation contract.
 
 ## Bootstrap child invocation contract
 
@@ -278,3 +278,14 @@ Return a concise but complete report:
 - Remaining blockers and precise state: `PREPARED_NOT_APPLIED`, `APPLIED_UNVERIFIED`, `AVAILABLE_VERIFIED`, or `BLOCKED`.
 
 Never report a target as Gateway-ready unless its exact merged files, Actions availability, and harmless end-to-end run are verified.
+
+
+### GH-022 — Gateway instance qualification
+
+- **Operation:** `gateway.instance.qualify` over the central Gateway Protocol v1 Inbox.
+- **Use:** qualify the exact operator-selected Gateway repository, immutable commit, canonical Skill version, target repository identity/visibility, App installation identity, and operation-specific minimum permissions before a parent Bootstrap flow consumes Gateway-owned files or performs a later operation.
+- **Parameters:** the complete non-secret `instance_config` from `schemas/gateway-instance-config-v1.schema.json` plus an explicit `required_permissions` map. Never put tokens, private keys, installation IDs, or credentials in the request.
+- **Execution:** Gateway reads its own pinned source using the workflow token and verifies the target using the short-lived App token already minted for that exact repository. It checks `/installation` and `/installation/repositories` so a token for another repository cannot qualify the target.
+- **Result:** `GATEWAY_INSTANCE_QUALIFIED` on complete success; otherwise preserve the exact `GATEWAY_*` status and stage. Treat every failure as a stop condition.
+- **Safety:** GET-only; no Issue, branch, ref, commit, PR, workflow run, or merge is created by the operation. Existing public-Inbox visibility preflight remains authoritative; a public Gateway does not qualify private, internal, or unknown targets.
+- **Boundary:** GH-022 qualifies Gateway and App identity; it does not authorize or execute a later privileged mutation. The parent still applies its own policy and obtains explicit intent for high-impact operations.
