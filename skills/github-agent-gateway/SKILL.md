@@ -91,10 +91,10 @@ For every standard installation, use the same canonical profile; do not vary act
 4. Add/update root `AGENTS.md` with the complete **Required operation routing** section from `templates/agent-capabilities.md` (including the rule that a missing direct Connector action for a registered privileged operation triggers Gateway routing), plus a pointer to `.github/agent-capabilities.md` and `.github/agent-gateway.json`. Do not replace this with a vague pointer or a one-line summary. Preserve unrelated instructions and validate target-specific character limits.
 
 5. Set `.github/agent-gateway.json` `gateway_repository` to the exact operator-selected Gateway fork. The template is intentionally `null`; never default it to the upstream repository or infer it from the target owner. If the operator has not identified the Gateway instance, leave it null, report that Gateway Inbox routing is not yet configured, and request the exact `OWNER/REPOSITORY` before any privileged Inbox write.
-5. Update `.github/agent-capabilities.md` and `.github/agent-capability-status.md` with the exact installed SHA and separately classified observed states. Do not claim `AVAILABLE_VERIFIED` before the smoke test.
-6. Use the target repository's issue-linked branch naming and commit conventions. Open a PR containing only intended Gateway-owned changes plus necessary capability documentation.
-7. Validate exact template blob parity against the pinned source; run target-local tests and CI on the exact PR head.
-8. Merge only after required checks pass and normal protection permits it. Re-read the merged default-branch files and exact SHA.
+6. Update `.github/agent-capabilities.md` and `.github/agent-capability-status.md` with the exact installed SHA and separately classified observed states. Do not claim `AVAILABLE_VERIFIED` before the smoke test.
+7. Use the target repository's issue-linked branch naming and commit conventions. Open a PR containing only intended Gateway-owned changes plus necessary capability documentation.
+8. Validate exact template blob parity against the pinned source; run target-local tests and CI on the exact PR head.
+9. Merge only after required checks pass and normal protection permits it. Re-read the merged default-branch files and exact SHA.
 
 For an upgrade, compare the pinned old source and candidate source, show the full relevant diff, preserve target-owned changes, and upgrade through a normal PR. Never synchronize by blind overwrite.
 
