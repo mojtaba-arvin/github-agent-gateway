@@ -30,8 +30,8 @@ class ConsumerGatewayRoutingContractTests(unittest.TestCase):
         skill = (ROOT / "skills/github-agent-gateway/SKILL.md").read_text()
         self.assertIn("Required operation routing", skill)
         self.assertIn("gateway_repository", skill)
-        self.assertIn("Do not treat a missing direct Connector action", skill)
-        self.assertIn("copy the complete Required operation routing block", skill)
+        self.assertIn("A missing direct Connector action is not a stop condition", skill)
+        self.assertIn("complete **Required operation routing** block", skill)
 
     def test_manifest_includes_gateway_locator_and_remains_read_only(self):
         manifest = json.loads((ROOT / "templates/target-installation-manifest.json").read_text())
