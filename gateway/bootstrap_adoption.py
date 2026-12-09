@@ -73,15 +73,9 @@ def _adapter_error(exc: Exception, stage: str) -> BootstrapAdapterError:
                 "The Bootstrap GitHub GraphQL operation failed.")
         return BootstrapAdapterError("GITHUB_API_ERROR", stage,
             "The Bootstrap GitHub API operation failed.")
-    if isinstance(exc, ValueError):
-        if any(token in message for token in ("manifest", "schema", "contract", "profile")):
-            return BootstrapAdapterError("SOURCE_CONTRACT_INVALID", stage,
-                "The pinned Bootstrap source contract is missing or invalid.")
-        if any(token in message for token in ("source", "checkout", "commit", "ancestry")):
-            return BootstrapAdapterError("SOURCE_VALIDATION_FAILED", stage,
-                "The pinned Bootstrap source checkout or revision could not be verified.")
-        return BootstrapAdapterError("DESTINATION_VALIDATION_FAILED", stage,
-            "Bootstrap rejected the destination state or adoption input.")
+    # Only explicit, allow-listed Bootstrap codes are classified as expected
+    # source/destination failures. A bare ValueError is not evidence of a
+    # destination validation problem; preserve it as an internal failure.
     if isinstance(exc, OSError):
         return BootstrapAdapterError("DESTINATION_UNAVAILABLE", stage,
             "A required repository resource could not be read.")
