@@ -12,6 +12,8 @@ from typing import Any
 from .task import REQUEST_ID_RE, SHA_RE, TaskError, strict_json_loads
 
 MARKER = "gateway-request:v1"
+BOOTSTRAP_SOURCE_REPOSITORY = "mojtaba-arvin/github-repository-bootstrap"
+BOOTSTRAP_SOURCE_COMMIT = "3d8288cf57b31ab246a545bb4ec1f973a4940737"
 MAX_BODY_BYTES = 60_000
 MAX_PARAM_DEPTH = 8
 MAX_GRAPHQL_PAGES = 10
@@ -441,8 +443,8 @@ def parse_request(body: str) -> GatewayRequest:
             raise TaskError("Bootstrap adoption operation must be preview or apply")
         if params.get("profile") != "standard-agent":
             raise TaskError("unsupported Bootstrap adoption profile")
-        if not isinstance(params.get("source_commit"), str) or not re.fullmatch(r"[0-9a-f]{40}", params["source_commit"]):
-            raise TaskError("source_commit must be a full lowercase 40-character SHA")
+        if params.get("source_commit") != BOOTSTRAP_SOURCE_COMMIT:
+            raise TaskError("source_commit must match the Gateway-approved immutable Bootstrap revision")
         if params["operation"] == "preview":
             if set(params) != {"contract_version","operation","source_commit","profile"}:
                 raise TaskError("Preview accepts only contract_version, operation, source_commit, and profile")
