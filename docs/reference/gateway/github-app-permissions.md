@@ -19,13 +19,14 @@ This document records the authoritative GitHub sources used by the Gateway's per
 - [Delete an Environment](https://docs.github.com/en/rest/deployments/environments#delete-an-environment): Administration: write permission; deletion removes the Environment and its protection configuration.
 - [Create a review comment for a pull request](https://docs.github.com/en/rest/pulls/comments#create-a-review-comment-for-a-pull-request): line-anchored review comment contract and Pull requests permission.
 - [Get repository permissions for a user](https://docs.github.com/en/rest/collaborators/collaborators#get-repository-permissions-for-a-user): effective collaborator role lookup using Metadata: read; the response includes grants inherited from repository, teams, organization, and enterprise.
+- [Create or update file contents](https://docs.github.com/en/rest/repos/contents#create-or-update-file-contents): workflow files under `.github/workflows/` require the separate Workflows: write permission in addition to Contents: write.
 
 ## Permission resolution rules
 
 1. A GitHub App installation token cannot exceed the permissions granted to the App installation. When App permissions change, the installation owner must approve the change before the new grant is effective.
 2. REST permission requirements are endpoint-specific. Prefer the endpoint reference and `X-Accepted-GitHub-Permissions` over assumptions based on HTTP method or resource name.
 3. A REST permission denial commonly appears as HTTP 403; a GraphQL permission failure commonly appears as HTTP 401. A 404 can also mean the token cannot see a resource. Do not treat 401, 403, and 404 as equivalent.
-4. Generic REST permissions are derived from the exact method/path descriptor in `gateway/api_contract.py`. Callers cannot request a wider permission set.
+4. Generic REST permissions are derived from the exact method/path descriptor in `gateway/api_contract.py`. Callers cannot request a wider permission set. `PUT /contents/.github/workflows/...` additionally requires `workflows:write`; the resolver adds it only for that exact path prefix. The App installation owner must approve this grant before it is usable.
 5. Generic GraphQL queries are repository-bound and use an explicit repository-scoped read subset because GitHub does not publish one static permission matrix that can resolve every GraphQL field selection. Mutations are limited to reviewed root fields, require the exact target repository node ID, and derive a root-specific minimum permission; unknown roots and mismatched permission declarations fail closed.
 6. GH-005 requires `contents:write`, `administration:read`, and `pull_requests:read`: ref deletion mutates Contents, inspects active rulesets/branch metadata, and checks open PR head/base references.
 7. GH-012 metadata reads use `metadata:read`; description, Topics, and the boolean `is_template` flag use `administration:write` for the specific repository. `metadata:write` is not a substitute. The Topics endpoint is `PUT /repos/{owner}/{repo}/topics` and replaces the complete topic set; callers must preserve existing topics when adding/removing one. The `is_template` field is updated only through the typed GH-012 adapter and read back before success.
@@ -45,7 +46,7 @@ The API host, version, Accept header, authentication header, and request method 
 |---|---|---|
 | GH-001 Workflow dispatch | Actions: write; Contents: read | Dispatch acceptance is not workflow success. |
 | GH-002 Run lookup/cancel | Actions: read; Actions: write for cancel | Every run is resolved under the exact target repository. |
-| GH-003 Generic REST | Derived per method/path | Initial catalog includes Labels, Issues, Releases, Deployments/statuses, and Contents routes. |
+| GH-003 Generic REST | Derived per method/path | Workflow-file writes under `.github/workflows/` additionally require Workflows: write; installation approval is required. |
 | GH-004 Generic GraphQL | Explicit repository-scoped read subset | Queries only; no generic mutations. |
 | GH-005 Branch deletion | Contents: write; Administration: read; Pull requests: read | Requires caller-supplied expected SHA; GitHub delete-ref is not atomic compare-and-delete. |
 | GH-008 Release lifecycle | Contents: write; Actions: read for artifact-backed upload | Artifact upload verifies source run, repository, artifact path, digest and read-back. |
