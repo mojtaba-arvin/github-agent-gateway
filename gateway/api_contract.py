@@ -459,7 +459,7 @@ def parse_request(body: str) -> GatewayRequest:
             raise TaskError("gateway_ref must be a full lowercase 40-character commit SHA")
         if config.get("gateway_visibility") not in {"public", "private", "internal"}:
             raise TaskError("gateway_visibility must be public, private, or internal")
-        if not isinstance(config.get("gateway_skill_version"), str) or not re.fullmatch(r"[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?", config["gateway_skill_version"]):
+        if not isinstance(config.get("gateway_skill_version"), str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?", config["gateway_skill_version"]):
             raise TaskError("gateway_skill_version must be an explicit semantic version")
         required = params.get("required_permissions")
         if not isinstance(required, dict) or not required or len(required) > len(PERMISSION_INPUTS):
