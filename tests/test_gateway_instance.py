@@ -28,6 +28,7 @@ CONFIG = {
 
 EVIDENCE = {
     "gateway_repository": {"id": 12345, "full_name": "operator/gateway-renamed", "visibility": "private"},
+    "gateway_locator_resolution": {"id": 12345, "full_name": "operator/gateway-renamed"},
     "gateway_commit": {"sha": "a" * 40},
     "gateway_skill_version": "1.2.3",
     "target_repository": {"id": 98765, "full_name": "target/project", "visibility": "private"},
@@ -61,6 +62,10 @@ class GatewayInstanceQualificationTests(unittest.TestCase):
 
     def test_repository_id_mismatch_fails_closed(self):
         evidence = {**EVIDENCE, "gateway_repository": {**EVIDENCE["gateway_repository"], "id": 54321}}
+        self.assertEqual(qualify_gateway_instance(CONFIG, evidence)["status"], GATEWAY_IDENTITY_MISMATCH)
+
+    def test_stale_locator_must_redirect_to_the_same_repository_id(self):
+        evidence = {**EVIDENCE, "gateway_locator_resolution": {"id": 54321, "full_name": "other/repository"}}
         self.assertEqual(qualify_gateway_instance(CONFIG, evidence)["status"], GATEWAY_IDENTITY_MISMATCH)
 
     def test_gateway_visibility_must_match_live_metadata(self):
