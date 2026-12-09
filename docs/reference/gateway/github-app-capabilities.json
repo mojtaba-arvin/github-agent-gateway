@@ -1732,6 +1732,52 @@
           "App-backed Apply with exact PR/tree/blob read-back",
           "target privacy and installation permission gates"
         ]
+      },
+      "parameters": {
+        "preview": {
+          "required": [
+            "contract_version",
+            "operation",
+            "source_commit",
+            "profile"
+          ],
+          "values": {
+            "contract_version": 1,
+            "operation": "preview",
+            "source_commit": "3d8288cf57b31ab246a545bb4ec1f973a4940737",
+            "profile": "standard-agent"
+          },
+          "permissions": {
+            "contents": "read"
+          }
+        },
+        "apply": {
+          "required": [
+            "contract_version",
+            "operation",
+            "source_commit",
+            "profile",
+            "destination_base_sha",
+            "plan_digest",
+            "idempotency_key"
+          ],
+          "values": {
+            "contract_version": 1,
+            "operation": "apply",
+            "source_commit": "3d8288cf57b31ab246a545bb4ec1f973a4940737",
+            "profile": "standard-agent"
+          },
+          "constraints": {
+            "destination_base_sha": "full lowercase 40-character SHA from the READY Preview",
+            "plan_digest": "full lowercase SHA-256 digest from the READY Preview",
+            "idempotency_key": "unique 8-128 character key"
+          },
+          "permissions": {
+            "contents": "write",
+            "issues": "write",
+            "pull_requests": "write"
+          }
+        }
       }
     }
   ],
