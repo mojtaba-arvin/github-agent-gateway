@@ -1,0 +1,54 @@
+from __future__ import annotations
+import json
+import unittest
+from gateway.api_contract import parse_request
+from gateway.task import TaskError
+
+SOURCE="a"*40
+BASE="b"*40
+DIGEST="c"*64
+
+def make(params):
+    return "gateway-request:v1\n"+json.dumps({
+        "schema_version":1,"request_id":"bootstrap-adopt-0001",
+        "operation":"bootstrap.adoption","target":{"repository":"example/project"},
+        "params":params})
+
+class BootstrapAdoptionContractTests(unittest.TestCase):
+    def test_preview_is_read_only(self):
+        req=parse_request(make({"contract_version":1,"operation":"preview",
+            "source_commit":SOURCE,"profile":"standard-agent"}))
+        self.assertEqual(req.spec.capability_id,"GH-021")
+        self.assertEqual(req.permissions,{"contents":"read"})
+        self.assertFalse(req.spec.high_risk)
+
+    def test_apply_has_minimum_write_permissions(self):
+        req=parse_request(make({"contract_version":1,"operation":"apply",
+            "source_commit":SOURCE,"profile":"standard-agent",
+            "destination_base_sha":BASE,"plan_digest":DIGEST,
+            "idempotency_key":"adoption-run-0001"}))
+        self.assertEqual(req.permissions,{"contents":"write","issues":"write","pull_requests":"write"})
+        self.assertTrue(req.spec.high_risk)
+
+    def test_preview_rejects_apply_fields(self):
+        with self.assertRaises(TaskError):
+            parse_request(make({"contract_version":1,"operation":"preview",
+                "source_commit":SOURCE,"profile":"standard-agent",
+                "idempotency_key":"not-allowed-01"}))
+
+    def test_apply_rejects_invalid_sha_and_missing_idempotency(self):
+        params={"contract_version":1,"operation":"apply","source_commit":"A"*40,
+            "profile":"standard-agent","destination_base_sha":BASE,
+            "plan_digest":DIGEST,"idempotency_key":"adoption-run-0001"}
+        with self.assertRaises(TaskError): parse_request(make(params))
+        params["source_commit"]=SOURCE
+        params.pop("idempotency_key")
+        with self.assertRaises(TaskError): parse_request(make(params))
+
+    def test_profile_and_unknown_source_fields_fail_closed(self):
+        with self.assertRaises(TaskError):
+            parse_request(make({"contract_version":1,"operation":"preview",
+                "source_commit":SOURCE,"profile":"custom","source_repository":"attacker/repo"}))
+
+if __name__=="__main__":
+    unittest.main()
