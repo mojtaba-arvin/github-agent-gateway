@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mojtaba-arvin/github-agent-gateway/blob/main/schemas/bootstrap-child-request-v1.schema.json",
+  "title": "Gateway BOOTSTRAP_CHILD request v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract",
+    "mode",
+    "target",
+    "instance_config",
+    "required_permissions"
+  ],
+  "properties": {
+    "contract": {
+      "const": {
+        "name": "BOOTSTRAP_CHILD",
+        "version": 1
+      }
+    },
+    "mode": {
+      "const": "BOOTSTRAP_CHILD"
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repository",
+        "repository_id"
+      ],
+      "properties": {
+        "repository": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+        },
+        "repository_id": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "instance_config": {
+      "$ref": "gateway-instance-config-v1.schema.json"
+    },
+    "required_permissions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contents"
+      ],
+      "properties": {
+        "contents": {
+          "const": "read"
+        }
+      }
+    }
+  }
+}
