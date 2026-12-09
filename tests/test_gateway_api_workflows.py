@@ -75,7 +75,14 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
     def test_only_sanitized_result_is_written_back(self):
         self.assertIn("gateway-result:v1",self.apply)
         self.assertIn("Sensitive request data",self.apply)
-        self.assertNotIn("GATEWAY_APP_PRIVATE_KEY",self.apply.split("Publish the sanitized result",1)[-1])
+        self.assertIn("GATEWAY_APP_SLUG: ${{ steps.app-token.outputs.app-slug }}",self.apply)
+        result_step=self.apply.split("Publish the sanitized result",1)[1]
+        self.assertIn("Gateway App: {app_slug}[bot]",result_step)
+        self.assertIn('re.fullmatch(r"[A-Za-z0-9-]+",app_slug)',result_step)
+        self.assertNotIn("GATEWAY_APP_PRIVATE_KEY",result_step)
+        self.assertNotIn("GH_APP_TOKEN",result_step)
+        failure_step=self.apply.split("Publish a sanitized failure result",1)[1]
+        self.assertNotIn("GATEWAY_APP_SLUG",failure_step)
 
 
     def test_preview_links_the_exact_apply_run_not_its_own_run(self):
