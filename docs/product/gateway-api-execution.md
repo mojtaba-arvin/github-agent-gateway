@@ -52,7 +52,6 @@ The machine-readable catalog is [docs/gateway/github-app-capabilities.json](../r
 | GH-016 | `rest.pull_request.review_comment.create` |
 | GH-017 | `rest.milestones.list/create/update/delete` (repository-scoped; live E2E verified including post-delete absence read-back) |
 | GH-018 | `graphql.projects.*` for organization-owned Projects v2 only (code implemented; live Organization acceptance pending) |
-
 | GH-019 | `rest.environments.list`, `rest.environments.get`, `rest.environments.delete` (repository-scoped; delete is guarded and destructive) |
 
 A group name does not imply that every conceivable endpoint in that GitHub resource family is supported. GH-014 currently exposes repository ruleset create/update/delete only; it does not expose arbitrary repository settings, organization rulesets, or enterprise governance. GH-017 exposes the registered milestone lifecycle. GH-018 is organization-scoped and is not available for personal Projects. Consult the exact operation registry and capability evidence.
