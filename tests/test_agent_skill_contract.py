@@ -112,6 +112,8 @@ class GatewaySkillContractTests(unittest.TestCase):
         qualification = (ROOT / "templates/python-pypi-release-qualification.yml").read_text(encoding="utf-8")
         self.assertIn("agent-release:v1", release)
         self.assertIn("release-approval", release)
+        self.assertIn('target/.github/agent-gateway.json', release)
+        self.assertIn('gateway_config.get("gateway_ref")', release)
         self.assertIn("prevent_self_review", release)
         self.assertIn("RELEASE_APP_PRIVATE_KEY", release)
         self.assertIn("PR gate", qualification)
