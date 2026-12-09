@@ -19,6 +19,65 @@ def _git(root: Path, *args: str) -> str:
         raise TaskError("pinned Bootstrap source checkout could not be verified")
     return result.stdout.strip()
 
+class BootstrapAdapterError(RuntimeError):
+    """Sanitized, typed failure crossing the immutable Bootstrap adapter boundary."""
+
+    def __init__(self, category: str, stage: str, summary: str, *, error_code: str = "", retryable: bool = False):
+        super().__init__(summary)
+        self.category = category
+        self.stage = stage
+        self.summary = summary
+        self.error_code = error_code
+        self.retryable = retryable
+
+
+def _adapter_error(exc: Exception, stage: str) -> BootstrapAdapterError:
+    """Map Bootstrap failures to stable, allow-listed diagnostics."""
+    code = getattr(exc, "code", "")
+    stable_errors = {
+        "SOURCE_DEFAULT_BRANCH_REF_MISSING": ("SOURCE_VALIDATION_FAILED", "The Bootstrap default-branch tracking ref is missing from the exact source checkout."),
+        "SOURCE_COMMIT_NOT_ANCESTOR": ("SOURCE_VALIDATION_FAILED", "The requested Bootstrap commit is not an ancestor of the verified default branch."),
+        "SOURCE_CHECKOUT_INVALID": ("SOURCE_VALIDATION_FAILED", "The exact Bootstrap source checkout failed identity or integrity verification."),
+        "SOURCE_CONTRACT_MISSING": ("SOURCE_CONTRACT_FAILED", "A required pinned Bootstrap source contract file is missing."),
+        "SOURCE_CONTRACT_INVALID": ("SOURCE_CONTRACT_FAILED", "The pinned Bootstrap source contract is invalid."),
+        "PACKAGE_INTEGRITY_FAILED": ("PACKAGE_INTEGRITY_FAILED", "The pinned Bootstrap package contract or dependency closure failed integrity validation."),
+        "DESTINATION_UNAVAILABLE": ("DESTINATION_UNAVAILABLE", "The destination repository metadata could not be read."),
+        "DESTINATION_MANIFEST_INVALID": ("DESTINATION_MANIFEST_INVALID", "The destination Bootstrap manifest is invalid or unreadable."),
+        "DESTINATION_PATH_COLLISION": ("DESTINATION_CONFLICT", "The destination contains a path collision or managed-file drift."),
+    }
+    if not code and str(exc) in stable_errors:
+        code = str(exc)
+    if code in stable_errors:
+        category, summary = stable_errors[code]
+        return BootstrapAdapterError(category, stage, summary, error_code=code)
+
+    name = type(exc).__name__
+    message = " ".join(str(exc).split()).lower()
+    if name == "GitHubAPIError":
+        if any(token in message for token in ("permission", "forbidden", "401", "403", "not authorized")):
+            return BootstrapAdapterError("ACCESS_DENIED", stage,
+                "GitHub denied access to the target or a required resource.")
+        if "graphql" in message:
+            return BootstrapAdapterError("GRAPHQL_ERROR", stage,
+                "The Bootstrap GitHub GraphQL operation failed.")
+        return BootstrapAdapterError("GITHUB_API_ERROR", stage,
+            "The Bootstrap GitHub API operation failed.")
+    if isinstance(exc, ValueError):
+        if any(token in message for token in ("manifest", "schema", "contract", "profile")):
+            return BootstrapAdapterError("SOURCE_CONTRACT_INVALID", stage,
+                "The pinned Bootstrap source contract is missing or invalid.")
+        if any(token in message for token in ("source", "checkout", "commit", "ancestry")):
+            return BootstrapAdapterError("SOURCE_VALIDATION_FAILED", stage,
+                "The pinned Bootstrap source checkout or revision could not be verified.")
+        return BootstrapAdapterError("DESTINATION_VALIDATION_FAILED", stage,
+            "Bootstrap rejected the destination state or adoption input.")
+    if isinstance(exc, OSError):
+        return BootstrapAdapterError("DESTINATION_UNAVAILABLE", stage,
+            "A required repository resource could not be read.")
+    return BootstrapAdapterError("INTERNAL_ERROR", stage,
+        "Bootstrap Preview failed unexpectedly. Inspect the correlated workflow run.")
+
+
 def execute(request: GatewayRequest) -> dict[str, Any]:
     params = request.params
     source_commit = params["source_commit"]
@@ -49,24 +108,38 @@ def execute(request: GatewayRequest) -> dict[str, Any]:
         raise TaskError("pinned Bootstrap adoption modules could not be loaded") from exc
     try:
         preview = adoption.inspect_adoption(request.repository, SOURCE_REPOSITORY, source_commit, root, "standard-agent")
-    except (OSError, ValueError, KeyError, TypeError) as exc:
-        # Bootstrap validation errors are safe, curated diagnostics. Keep them
-        # structured so the live acceptance run can distinguish source, package,
-        # and destination preflight failures without exposing credentials.
-        reason = " ".join(str(exc).split())[:240]
+    except Exception as exc:
+        failure = _adapter_error(exc, "bootstrap_preview")
         return _result("bootstrap.adoption", "error", {
             "adoption_status": "PREVIEW_FAILED",
-            "stage": "bootstrap_preview",
-            "reason": reason,
+            "error_category": failure.category,
+            "error_code": failure.error_code,
+            "stage": failure.stage,
+            "retryable": failure.retryable,
+            "summary": failure.summary,
             "source_commit": source_commit,
             "writes_performed": False,
         })
     if not isinstance(preview, dict):
         raise TaskError("Bootstrap Preview returned an invalid result")
     if preview.get("status") != "READY":
+        error_codes = preview.get("error_codes", [])
+        error_code = preview.get("error_code") or (error_codes[0] if isinstance(error_codes, list) and error_codes else "")
+        if not error_code and preview.get("status") == "BLOCKED_INVALID_MANIFEST":
+            error_code = "DESTINATION_MANIFEST_INVALID"
+        if not error_code and preview.get("status") == "BLOCKED":
+            error_code = "DESTINATION_PATH_COLLISION"
+        failure = _adapter_error(ValueError(error_code or "adoption preview blocked"), "bootstrap_preview")
         return _result("bootstrap.adoption", "error", {
-            "adoption_status": preview.get("status", "INVALID"), "preview": preview,
-            "source_commit": source_commit, "writes_performed": False})
+            "adoption_status": preview.get("status", "INVALID"),
+            "error_category": failure.category,
+            "error_code": failure.error_code,
+            "stage": failure.stage,
+            "retryable": failure.retryable,
+            "summary": failure.summary,
+            "preview": preview,
+            "source_commit": source_commit,
+            "writes_performed": False})
     try:
         gateway_repository = os.environ.get("GITHUB_REPOSITORY", "")
         gateway_commit = os.environ.get("GITHUB_SHA", "")
