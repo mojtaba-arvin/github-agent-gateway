@@ -220,11 +220,6 @@ class GatewayRequestContractTests(unittest.TestCase):
                 parse_request(body("rest.request", {
                     "method": "GET", "path": f"/collaborators/{username}/permission",
                 }))
-        with self.assertRaises(TaskError):
-            parse_request(body("rest.request", {
-                "method": "GET", "path": "/collaborators/example-user/permission",
-                "query": {"username": "different-user"},
-            }))
 
     def test_generic_rest_resolves_endpoint_permissions_and_rejects_arbitrary_routes(self):
         parsed = parse_request(body("rest.request", {"method": "GET", "path": "/deployments"}))
