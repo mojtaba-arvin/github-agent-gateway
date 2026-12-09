@@ -11,12 +11,22 @@ from unittest.mock import patch
 
 from gateway.api_cli import _execution_error_details
 from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT
-from gateway.bootstrap_adoption import BootstrapAdapterError, _adapter_error, execute
+from gateway.bootstrap_adoption import BootstrapAdapterError, _adapter_error, _git, execute
 
 BASE = "b" * 40
 
 
 class BootstrapDiagnosticTests(unittest.TestCase):
+    def test_source_preflight_git_timeout_is_typed_and_non_retryable(self):
+        with patch("gateway.bootstrap_adoption.subprocess.run", side_effect=TimeoutError("private command output")):
+            with self.assertRaises(BootstrapAdapterError) as caught:
+                _git(Path("/private/runner/checkout"), "rev-parse", "HEAD")
+        self.assertEqual(caught.exception.category, "SOURCE_VALIDATION_FAILED")
+        self.assertEqual(caught.exception.error_code, "SOURCE_CHECKOUT_INVALID")
+        self.assertEqual(caught.exception.stage, "bootstrap_source_preflight")
+        self.assertFalse(caught.exception.retryable)
+        self.assertNotIn("private command output", caught.exception.summary)
+
     def test_source_checkout_code_is_preserved_and_sanitized(self):
         exc = ValueError("private path /runner/_work/repo and raw diagnostics")
         exc.code = "SOURCE_DEFAULT_BRANCH_REF_MISSING"
