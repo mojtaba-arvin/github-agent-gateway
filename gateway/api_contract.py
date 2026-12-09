@@ -48,7 +48,7 @@ class Operation:
 # The registry is the only public API surface. Callers never submit an HTTP method,
 # URL, host, arbitrary GraphQL document, Authorization header, or token.
 OPERATIONS: dict[str, Operation] = {
-    "workflow.dispatch": Operation("GH-001", {"actions":"write","contents":"read"}, frozenset({"workflow","ref","inputs","request_id_input"})),
+    "workflow.dispatch": Operation("GH-001", {"actions":"write","contents":"read"}, frozenset({"workflow","ref","inputs","request_id_input"}), frozenset({"source_issue_number_input","actor_id_input","actor_login_input"})),
     "workflow.run.get": Operation("GH-002", {"actions":"read"}, frozenset({"run_id"})),
     "workflow.run.cancel": Operation("GH-002", {"actions":"write"}, frozenset({"run_id"}), high_risk=True),
     "rest.labels.list": Operation("GH-003", {"issues":"read"}, frozenset()),
@@ -446,6 +446,24 @@ def parse_request(body: str) -> GatewayRequest:
         missing = sorted(spec.required - keys)
         extra = sorted(keys - allowed)
         raise TaskError(f"invalid parameters; missing={missing}, unknown={extra}")
+    if operation == "workflow.dispatch":
+        inputs = params.get("inputs")
+        if not isinstance(inputs, dict) or any(not isinstance(key, str) for key in inputs):
+            raise TaskError("workflow.dispatch inputs must be an object with string keys")
+        selectors = ("source_issue_number_input", "actor_id_input", "actor_login_input")
+        selected = [name for name in selectors if name in params]
+        if selected and len(selected) != len(selectors):
+            raise TaskError("authenticated source Issue, actor ID, and actor login input selectors must be supplied together")
+        names = [params["request_id_input"]]
+        for selector in selected:
+            name = params[selector]
+            if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,63}", name):
+                raise TaskError(f"invalid {selector}")
+            names.append(name)
+        if len(names) != len(set(names)):
+            raise TaskError("workflow.dispatch reserved input selectors must be unique")
+        if any(name in inputs for name in names):
+            raise TaskError("Gateway-injected workflow inputs are reserved and cannot be supplied by the caller")
     if operation == "rest.repository.metadata.update":
         if not keys:
             raise TaskError("metadata update must include description, topics, and/or is_template")

@@ -66,10 +66,16 @@ jobs:
           import json, os
           from pathlib import Path
           issue=json.loads(Path("source-issue.json").read_text(encoding="utf-8"))
+          user=issue.get("user") or {}
           if "pull_request" in issue or issue.get("state") != "open":
               raise SystemExit("source is not an open Issue")
-          if str((issue.get("user") or {}).get("id")) != os.environ["EXPECTED_ACTOR_ID"]:
+          if user.get("type") != "User" or str(user.get("id")) != os.environ["EXPECTED_ACTOR_ID"]:
               raise SystemExit("source actor identity mismatch")
+          login=user.get("login")
+          if not isinstance(login,str) or not __import__("re").fullmatch(r"[A-Za-z0-9-]+",login):
+              raise SystemExit("source actor login is invalid")
+          with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as output:
+              output.write(f"actor_login={login}\\n")
           Path("gateway-request.txt").write_text(issue.get("body") or "",encoding="utf-8")
           PY
 
@@ -159,6 +165,9 @@ jobs:
         if: steps.app-token.outcome == 'success'
         env:
           GH_APP_TOKEN: ${{ steps.app-token.outputs.token }}
+          GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.issue_number }}
+          GATEWAY_ACTOR_ID: ${{ inputs.actor_id }}
+          GATEWAY_ACTOR_LOGIN: ${{ steps.request.outputs.actor_login }}
         run: |
           set -euo pipefail
           python -m gateway.api_cli execute --body-file gateway-request.txt --output-file gateway-result.json

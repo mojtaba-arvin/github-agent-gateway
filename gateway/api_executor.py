@@ -247,6 +247,37 @@ def _run_name_contains_request_input(yaml_text: str, input_name: str) -> bool:
     pattern = r"\$\{\{\s*inputs\." + re.escape(input_name) + r"\s*\}\}"
     return "workflow_dispatch:" in yaml_text and bool(re.search(pattern, run_name))
 
+def _workflow_declares_dispatch_input(yaml_text: str, input_name: str) -> bool:
+    in_dispatch = False
+    dispatch_indent = -1
+    inputs_indent = -1
+    in_inputs = False
+    for line in yaml_text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip())
+        if stripped == "workflow_dispatch:":
+            in_dispatch = True
+            dispatch_indent = indent
+            continue
+        if not in_dispatch:
+            continue
+        if indent <= dispatch_indent:
+            break
+        if stripped == "inputs:" and not in_inputs:
+            in_inputs = True
+            inputs_indent = indent
+            continue
+        if in_inputs:
+            if indent <= inputs_indent:
+                break
+            key = stripped.split(":", 1)[0].strip()
+            if key == input_name:
+                return True
+    return False
+
+
 def _require_organization_project(client: GitHubClient, organization: str, project_id: str) -> None:
     query = "query($id:ID!){node(id:$id){... on ProjectV2{id owner{... on Organization{login}}}}}"
     result = _graphql(client, query, {"id": project_id})
@@ -384,7 +415,7 @@ def _assert_environment_unreferenced(client: "GitHubClient", repo: str, default_
     return commit_sha
 
 
-def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
+def execute(request: GatewayRequest, token: str, *, source_issue_number: int | None = None, actor_id: int | None = None, actor_login: str | None = None) -> dict[str, Any]:
     client = GitHubClient(token)
     p = request.params
     repo = _repo_path(request)
@@ -415,6 +446,14 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
         yaml_text = base64.b64decode(workflow_file["content"]).decode("utf-8")
         if not _run_name_contains_request_input(yaml_text, request_input):
             raise TaskError("workflow must include the injected request ID in run-name for exact run correlation")
+        reserved_inputs = [request_input]
+        for selector in ("source_issue_number_input", "actor_id_input", "actor_login_input"):
+            if selector in p:
+                reserved_inputs.append(p[selector])
+        if "source_issue_number_input" in p:
+            missing_inputs = [name for name in reserved_inputs if not _workflow_declares_dispatch_input(yaml_text, name)]
+            if missing_inputs:
+                raise TaskError(f"workflow does not declare Gateway-injected dispatch inputs: {missing_inputs}")
         runs_path = f"{repo}/actions/workflows/{workflow}/runs?event=workflow_dispatch"
         previous_runs = client.paginate(runs_path)
         if any(request.request_id in str(run.get("display_title") or run.get("name") or "") for run in previous_runs):
@@ -423,6 +462,14 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
         if request_input in inputs:
             raise TaskError("request ID input is reserved and cannot be supplied by the caller")
         inputs[request_input] = request.request_id
+        if "source_issue_number_input" in p:
+            if (type(source_issue_number) is not int or source_issue_number <= 0
+                    or type(actor_id) is not int or actor_id <= 0
+                    or not isinstance(actor_login, str) or not re.fullmatch(r"[A-Za-z0-9-]+", actor_login)):
+                raise TaskError("authenticated Gateway source Issue context is unavailable")
+            inputs[p["source_issue_number_input"]] = str(source_issue_number)
+            inputs[p["actor_id_input"]] = str(actor_id)
+            inputs[p["actor_login_input"]] = actor_login
         client.request("POST", f"{repo}/actions/workflows/{workflow}/dispatches", {"ref": ref, "inputs": inputs})
         # The dispatch API returns 204 before the Actions run is always visible in
         # the list endpoint. Poll for a bounded window so a slow scheduler does not

@@ -46,6 +46,30 @@ class GatewayRequestContractTests(unittest.TestCase):
                 "workflow": "ci.yml", "ref": "main", "inputs": {}
             }))
 
+    def test_workflow_dispatch_accepts_authenticated_source_context_selectors(self):
+        parsed = parse_request(body("workflow.dispatch", {
+            "workflow": "initialize-template.yml",
+            "ref": SHA,
+            "inputs": {"gateway_permission_issue_number": "588"},
+            "request_id_input": "gateway_request_id",
+            "source_issue_number_input": "gateway_source_issue_number",
+            "actor_id_input": "gateway_requester_id",
+            "actor_login_input": "gateway_requester_login",
+        }))
+        self.assertEqual(parsed.permissions, {"actions": "write", "contents": "read"})
+        for invalid in (
+            {"source_issue_number_input": "gateway_source_issue_number"},
+            {"source_issue_number_input": "gateway_source_issue_number", "actor_id_input": "gateway_requester_id"},
+            {"source_issue_number_input": "gateway_request_id", "actor_id_input": "gateway_requester_id", "actor_login_input": "gateway_requester_login"},
+            {"source_issue_number_input": "gateway_source_issue_number", "actor_id_input": "gateway_requester_id", "actor_login_input": "gateway_requester_login", "inputs": {"gateway_source_issue_number": "spoofed"}},
+        ):
+            params = {
+                "workflow": "initialize-template.yml", "ref": SHA,
+                "inputs": {}, "request_id_input": "gateway_request_id", **invalid,
+            }
+            with self.subTest(params=params), self.assertRaises(TaskError):
+                parse_request(body("workflow.dispatch", params))
+
     def test_workflow_dispatch_rejects_urls_and_credential_inputs(self):
         valid = {"ref": "main", "inputs": {}, "request_id_input": "gateway_request_id"}
         with self.assertRaises(TaskError):

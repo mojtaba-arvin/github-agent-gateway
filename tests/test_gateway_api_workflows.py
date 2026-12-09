@@ -72,6 +72,18 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         rejected=preview.split("Report rejected request without echoing its contents",1)[1]
         self.assertEqual(rejected.count('gh api --method POST'),1)
 
+    def test_workflow_dispatch_receives_reauthenticated_source_issue_identity(self):
+        request_step=self.apply.split("Re-fetch and authenticate the exact source Issue",1)[1].split("Re-check target visibility",1)[0]
+        self.assertIn('user.get("type") != "User"',request_step)
+        self.assertIn("actor_login={login}",request_step)
+        execute_step=self.apply.split("Execute only the registered GitHub API operation",1)[1].split("Publish the sanitized result",1)[0]
+        self.assertIn("GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.issue_number }}",execute_step)
+        self.assertIn("GATEWAY_ACTOR_ID: ${{ inputs.actor_id }}",execute_step)
+        self.assertIn("GATEWAY_ACTOR_LOGIN: ${{ steps.request.outputs.actor_login }}",execute_step)
+        cli=(ROOT/"gateway/api_cli.py").read_text(encoding="utf-8")
+        self.assertIn("source_issue_number=source_issue_number_int",cli)
+        self.assertIn("actor_login=actor_login",cli)
+
     def test_only_sanitized_result_is_written_back(self):
         self.assertIn("gateway-result:v1",self.apply)
         self.assertIn("Sensitive request data",self.apply)

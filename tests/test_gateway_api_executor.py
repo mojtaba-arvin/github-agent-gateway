@@ -92,7 +92,7 @@ class FakeClient:
         if "/commits/" in path:
             return {"sha": SHA}
         if "/contents/.github/workflows/ci.yml" in path:
-            yaml = "run-name: ci / ${{ inputs.gateway_request_id }}\non:\n  workflow_dispatch:\n"
+            yaml = "run-name: ci / ${{ inputs.gateway_request_id }}\non:\n  workflow_dispatch:\n    inputs:\n      gateway_request_id:\n      gateway_source_issue_number:\n      gateway_requester_id:\n      gateway_requester_login:\n"
             return {"content": base64.b64encode(yaml.encode()).decode()}
         if path.endswith("/actions/runs/123"):
             return {"id": 123, "status": "completed" if self.cancelled_run else "in_progress",
@@ -568,6 +568,62 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         self.assertEqual(result["status"], "dispatched")
         self.assertEqual(result["data"]["run_id"], 123)
         self.assertEqual(result["data"]["head_sha"], SHA)
+
+    def test_workflow_dispatch_injects_authenticated_source_issue_and_actor_context(self):
+        client = FakeClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep"):
+            result = execute(request("workflow.dispatch", {
+                "workflow": "ci.yml",
+                "ref": SHA,
+                "inputs": {"gateway_permission_issue_number": "588"},
+                "request_id_input": "gateway_request_id",
+                "source_issue_number_input": "gateway_source_issue_number",
+                "actor_id_input": "gateway_requester_id",
+                "actor_login_input": "gateway_requester_login",
+            }), "app-token", source_issue_number=600, actor_id=6056661, actor_login="mojtaba-arvin")
+        self.assertEqual(result["status"], "dispatched")
+        dispatch = next(call for call in client.calls if call[1].endswith("/actions/workflows/ci.yml/dispatches"))
+        self.assertEqual(dispatch[2]["inputs"], {
+            "gateway_permission_issue_number": "588",
+            "gateway_request_id": "gateway-20261207-acceptance",
+            "gateway_source_issue_number": "600",
+            "gateway_requester_id": "6056661",
+            "gateway_requester_login": "mojtaba-arvin",
+        })
+
+    def test_workflow_dispatch_rejects_undeclared_gateway_context_inputs(self):
+        class MissingInputs(FakeClient):
+            def get(self, path):
+                if "/contents/.github/workflows/ci.yml" in path:
+                    yaml = "run-name: ci / ${{ inputs.gateway_request_id }}\\non:\\n  workflow_dispatch:\\n    inputs:\\n      gateway_request_id:\\n"
+                    return {"content": base64.b64encode(yaml.encode()).decode()}
+                return super().get(path)
+        client = MissingInputs()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "does not declare Gateway-injected"):
+                execute(request("workflow.dispatch", {
+                    "workflow": "ci.yml", "ref": SHA, "inputs": {},
+                    "request_id_input": "gateway_request_id",
+                    "source_issue_number_input": "gateway_source_issue_number",
+                    "actor_id_input": "gateway_requester_id",
+                    "actor_login_input": "gateway_requester_login",
+                }), "app-token", source_issue_number=600, actor_id=6056661, actor_login="mojtaba-arvin")
+        self.assertFalse(any(path.endswith("/actions/workflows/ci.yml/dispatches")
+                             for _, path, _, _ in client.calls))
+
+    def test_workflow_dispatch_rejects_missing_authenticated_source_context(self):
+        client = FakeClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "source Issue context is unavailable"):
+                execute(request("workflow.dispatch", {
+                    "workflow": "ci.yml", "ref": SHA, "inputs": {},
+                    "request_id_input": "gateway_request_id",
+                    "source_issue_number_input": "gateway_source_issue_number",
+                    "actor_id_input": "gateway_requester_id",
+                    "actor_login_input": "gateway_requester_login",
+                }), "app-token")
+        self.assertFalse(any(path.endswith("/actions/workflows/ci.yml/dispatches")
+                             for _, path, _, _ in client.calls))
 
     def test_workflow_dispatch_waits_for_delayed_run_visibility(self):
         class Delayed(FakeClient):
