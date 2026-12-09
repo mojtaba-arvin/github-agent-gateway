@@ -1,0 +1,356 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mojtaba-arvin/github-agent-gateway/blob/main/schemas/bootstrap-child-v1.schema.json",
+  "title": "Gateway BOOTSTRAP_CHILD result v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract",
+    "status",
+    "qualified",
+    "files"
+  ],
+  "properties": {
+    "contract": {
+      "const": {
+        "name": "BOOTSTRAP_CHILD",
+        "version": 1
+      }
+    },
+    "status": {
+      "type": "string"
+    },
+    "qualified": {
+      "type": "boolean"
+    },
+    "gateway": {
+      "$ref": "#/$defs/gateway"
+    },
+    "source": {
+      "$ref": "#/$defs/source"
+    },
+    "target": {
+      "$ref": "#/$defs/target"
+    },
+    "installation": {
+      "$ref": "#/$defs/installation"
+    },
+    "attestation": {
+      "$ref": "#/$defs/attestation"
+    },
+    "files": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 3,
+      "items": {
+        "$ref": "#/$defs/file"
+      }
+    },
+    "files_digest": {
+      "$ref": "#/$defs/digest"
+    },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "creates_issue",
+        "creates_branch",
+        "creates_commit",
+        "creates_pull_request",
+        "starts_workflow",
+        "merges"
+      ],
+      "properties": {
+        "creates_issue": {
+          "const": false
+        },
+        "creates_branch": {
+          "const": false
+        },
+        "creates_commit": {
+          "const": false
+        },
+        "creates_pull_request": {
+          "const": false
+        },
+        "starts_workflow": {
+          "const": false
+        },
+        "merges": {
+          "const": false
+        }
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "qualified": {
+          "const": false
+        },
+        "files": {
+          "maxItems": 0
+        }
+      },
+      "not": {
+        "required": [
+          "attestation",
+          "files_digest",
+          "execution"
+        ]
+      }
+    },
+    {
+      "required": [
+        "gateway",
+        "source",
+        "target",
+        "installation",
+        "attestation",
+        "files_digest",
+        "execution"
+      ],
+      "properties": {
+        "qualified": {
+          "const": true
+        },
+        "status": {
+          "const": "PREVIEW_PLAN_READY"
+        },
+        "files": {
+          "minItems": 3,
+          "maxItems": 3
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "digest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "algorithm",
+        "value"
+      ],
+      "properties": {
+        "algorithm": {
+          "const": "sha256"
+        },
+        "value": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "gateway": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repository_id",
+        "repository",
+        "visibility",
+        "ref",
+        "skill_version"
+      ],
+      "properties": {
+        "repository_id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "repository": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+        },
+        "visibility": {
+          "enum": [
+            "public",
+            "private",
+            "internal"
+          ]
+        },
+        "ref": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "skill_version": {
+          "type": "string",
+          "minLength": 5
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "commit",
+        "skill",
+        "capability_catalog"
+      ],
+      "properties": {
+        "commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "skill": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "sha256"
+          ],
+          "properties": {
+            "path": {
+              "const": "skills/github-agent-gateway/SKILL.md"
+            },
+            "sha256": {
+              "$ref": "#/$defs/sha256"
+            }
+          }
+        },
+        "capability_catalog": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "sha256"
+          ],
+          "properties": {
+            "path": {
+              "const": ".github/agent-capabilities.md"
+            },
+            "sha256": {
+              "$ref": "#/$defs/sha256"
+            }
+          }
+        }
+      }
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repository_id",
+        "repository",
+        "visibility"
+      ],
+      "properties": {
+        "repository_id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "repository": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+        },
+        "visibility": {
+          "enum": [
+            "public",
+            "private",
+            "internal"
+          ]
+        }
+      }
+    },
+    "installation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "verified",
+        "app_id",
+        "installation_id",
+        "permissions"
+      ],
+      "properties": {
+        "verified": {
+          "const": true
+        },
+        "app_id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "installation_id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "permissions": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "enum": [
+              "read",
+              "write",
+              "admin"
+            ]
+          }
+        }
+      }
+    },
+    "attestation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "predicate_type",
+        "gateway",
+        "source",
+        "target",
+        "installation",
+        "digest"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "predicate_type": {
+          "const": "https://github.com/mojtaba-arvin/github-agent-gateway/attestations/gateway-instance-qualification/v1"
+        },
+        "gateway": {
+          "$ref": "#/$defs/gateway"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "target": {
+          "$ref": "#/$defs/target"
+        },
+        "installation": {
+          "$ref": "#/$defs/installation"
+        },
+        "digest": {
+          "$ref": "#/$defs/digest"
+        }
+      }
+    },
+    "file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "mode",
+        "content",
+        "sha256"
+      ],
+      "properties": {
+        "path": {
+          "enum": [
+            ".github/agent-gateway.json",
+            ".github/agent-gateway-skill.json",
+            ".github/agent-capabilities.md"
+          ]
+        },
+        "mode": {
+          "const": "100644"
+        },
+        "content": {
+          "type": "string"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    }
+  }
+}
