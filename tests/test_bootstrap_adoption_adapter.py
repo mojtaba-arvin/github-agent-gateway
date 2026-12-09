@@ -29,6 +29,7 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
             "operations":[],"source_verification":[],"destination_verification":[],
             "adopt_identical":[],"preserved_destination_paths":[],"conflicts":[],
             "summary":{"create":0,"adopt_identical":0,"conflicts":0},
+            "plan_id":"f"*64,
         }
         self.adoption=types.ModuleType("adoption")
         self.adoption.inspect_adoption=lambda *args: self.preview
@@ -37,8 +38,9 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         self.contract.plan_digest=Mock(return_value=DIGEST)
         self.apply_module=types.ModuleType("adoption_apply")
         self.apply_calls=0
-        def apply(*args):
+        def apply(*args, **kwargs):
             self.apply_calls+=1
+            self.last_expected_plan_id=kwargs.get("expected_plan_id")
             if self.apply_calls==1:
                 raise RuntimeError("simulated uncertain post-write failure")
             return {"status":"EXISTING_PR","pull_request_number":99,"head_sha":"e"*40}
@@ -73,6 +75,14 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
             "repository":"example/gateway","commit":GATEWAY_SHA,"version":"gateway-protocol-v1"
         })
 
+    def test_preview_validation_errors_are_structured_and_non_mutating(self):
+        self.adoption.inspect_adoption=lambda *args: (_ for _ in ()).throw(ValueError("destination repository has no readable default branch"))
+        result=execute(self.request("preview"))
+        self.assertEqual(result["status"],"error")
+        self.assertEqual(result["data"]["adoption_status"],"PREVIEW_FAILED")
+        self.assertEqual(result["data"]["stage"],"bootstrap_preview")
+        self.assertFalse(result["data"]["writes_performed"])
+
     def test_ambiguous_apply_failure_is_partial_and_retry_reconciles_exact_pr(self):
         first=execute(self.request("apply",destination_base_sha=BASE,
             plan_digest=DIGEST,idempotency_key="adoption-run-0001"))
@@ -84,6 +94,7 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         self.assertEqual(second["status"],"ok")
         self.assertEqual(second["data"]["adoption_status"],"EXISTING_PR")
         self.assertTrue(second["data"]["read_back_verified"])
+        self.assertEqual(self.last_expected_plan_id, "f"*64)
 
 if __name__=="__main__":
     unittest.main()
