@@ -88,6 +88,10 @@ The Gateway mints a short-lived, least-privilege App installation token for the 
 
 ## Required operation routing — do not stop at Connector capability gaps
 
+### Canonical Gateway lifecycle Skill
+
+For Gateway INSTALL, UPGRADE, AUDIT, or REPAIR work, first read `.github/agent-gateway-skill.json`. Resolve the configured source repository through the exact `repository_config` and `repository_field` in that lock, then load `source.path` at the exact immutable `source.ref`. Confirm that `source.ref` equals `.github/agent-policy.json`'s `gateway_ref`, and that the lock's `version` matches `VERSION` at that same source commit. Never load a floating branch/tag or silently substitute a local copy. If the lock, configured repository, or pin is missing or inconsistent, report the exact audit state and do not perform an upgrade until source qualification succeeds.
+
 This section is an installed consumer instruction. Follow it even when the canonical Gateway Skill is not loaded in the current conversation.
 
 **Choose the execution path from the requested operation's meaning, not from the list of direct GitHub Connector actions.** A missing direct action for a privileged operation is a reason to use the central Gateway, not a reason to abandon the task or improvise a raw API/CLI mutation.
