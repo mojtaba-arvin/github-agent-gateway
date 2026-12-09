@@ -232,6 +232,8 @@ jobs:
           GH_APP_TOKEN: ${{ steps.app-token.outputs.token }}
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GATEWAY_DISCOVERY_TOKEN: ${{ github.token }}
+          GATEWAY_TARGET_APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          GATEWAY_TARGET_INSTALLATION_ID: ${{ steps.app-token.outputs.installation-id }}
           BOOTSTRAP_SOURCE_ROOT: bootstrap-source
           GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.issue_number }}
           GATEWAY_ACTOR_ID: ${{ inputs.actor_id }}
