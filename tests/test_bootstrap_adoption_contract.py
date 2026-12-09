@@ -52,7 +52,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
                 "source_commit":"a"*40,"profile":"standard-agent"}))
 
     def test_exact_merged_bootstrap_pin_is_accepted_and_previous_pin_rejected(self):
-        self.assertEqual(SOURCE, "3807dac0a3c7bc4f02de4a319c699deaa2ff9f9d")
+        self.assertEqual(SOURCE, "162e83c584163e8571eae83e4c6b22c41d7a17cf")
         with self.assertRaises(TaskError):
             parse_request(make({"contract_version":1,"operation":"preview",
                 "source_commit":"3d8288cf57b31ab246a545bb4ec1f973a4940737","profile":"standard-agent"}))

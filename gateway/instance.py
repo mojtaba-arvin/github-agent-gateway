@@ -326,6 +326,154 @@ def build_bootstrap_child_result(qualification: dict[str, Any], files: list[dict
     }
 
 
+def build_bootstrap_adoption_child_result(
+    qualification: dict[str, Any],
+    child_plan: dict[str, Any],
+    source_files: list[dict[str, Any]],
+    *,
+    gateway_source: dict[str, Any],
+    target: dict[str, Any],
+    required_permissions: dict[str, str],
+) -> dict[str, Any]:
+    """Adapt the verified Gateway BOOTSTRAP_CHILD v1 plan to Bootstrap's pinned adoption input."""
+    if not isinstance(qualification, dict) or qualification.get("qualified") is not True:
+        raise ValueError("Bootstrap Adoption requires successful Gateway instance qualification")
+    if required_permissions != {"contents": "read"}:
+        raise ValueError("Bootstrap Adoption child qualification must request exactly contents:read")
+    if (not isinstance(child_plan, dict)
+            or child_plan.get("contract") != {"name": "BOOTSTRAP_CHILD", "version": CHILD_CONTRACT_VERSION}
+            or child_plan.get("status") != "PREVIEW_PLAN_READY"
+            or child_plan.get("qualified") is not True):
+        raise ValueError("Gateway BOOTSTRAP_CHILD v1 plan is not READY")
+    attestation = qualification.get("attestation")
+    if (not verify_qualification_attestation(attestation)
+            or any(attestation.get(key) != qualification.get(key) for key in ("gateway", "source", "target", "installation"))
+            or child_plan.get("attestation") != attestation):
+        raise ValueError("Gateway BOOTSTRAP_CHILD v1 attestation does not match the live qualification")
+    if any(child_plan.get(key) != qualification.get(key) for key in ("gateway", "source", "target", "installation")):
+        raise ValueError("Gateway BOOTSTRAP_CHILD v1 identity differs from live qualification")
+    expected_execution = {
+        "creates_issue": False, "creates_branch": False, "creates_commit": False,
+        "creates_pull_request": False, "starts_workflow": False, "merges": False,
+    }
+    if child_plan.get("execution") != expected_execution:
+        raise ValueError("Gateway BOOTSTRAP_CHILD must remain strictly read-only")
+
+    expected = {
+        ".github/agent-gateway.json": "templates/target-agent-gateway.json",
+        ".github/agent-gateway-skill.json": "templates/target-agent-skill.json",
+        ".github/agent-capabilities.md": "templates/agent-capabilities.md",
+    }
+    planned_files = child_plan.get("files")
+    if not isinstance(planned_files, list) or len(planned_files) != len(expected):
+        raise ValueError("Gateway BOOTSTRAP_CHILD must contain exactly the three manifest files")
+    file_manifest = [
+        {"path": item.get("path"), "mode": item.get("mode"), "sha256": item.get("sha256")}
+        for item in planned_files if isinstance(item, dict)
+    ]
+    if len(file_manifest) != len(planned_files) or file_manifest != sorted(file_manifest, key=lambda item: item["path"]):
+        raise ValueError("Gateway BOOTSTRAP_CHILD file manifest is malformed or unsorted")
+    digest = child_plan.get("files_digest")
+    if digest != {"algorithm": "sha256", "value": _canonical_sha256(file_manifest)}:
+        raise ValueError("Gateway BOOTSTRAP_CHILD aggregate file digest is invalid")
+
+    metadata_by_path: dict[str, dict[str, Any]] = {}
+    for item in (source_files if isinstance(source_files, list) else []):
+        if not isinstance(item, dict) or item.get("path") not in expected or item["path"] in metadata_by_path:
+            raise ValueError("Gateway child source metadata contains an unexpected or duplicate path")
+        metadata_by_path[item["path"]] = item
+    if set(metadata_by_path) != set(expected):
+        raise ValueError("Gateway child source metadata is incomplete")
+
+    encoded_files = []
+    for item in planned_files:
+        path = item["path"]
+        metadata = metadata_by_path[path]
+        content = item.get("content")
+        raw_content = metadata.get("content")
+        if (metadata.get("source_path") != expected[path]
+                or metadata.get("owner") != "externally-managed"
+                or metadata.get("mode") != item.get("mode")
+                or not isinstance(raw_content, bytes)
+                or not isinstance(content, str)
+                or raw_content.decode("utf-8") != content
+                or hashlib.sha256(raw_content).hexdigest() != item.get("sha256")
+                or metadata.get("sha256") != item.get("sha256")):
+            raise ValueError("Gateway child source metadata does not match the verified BOOTSTRAP_CHILD plan")
+        encoded_files.append({
+            "path": path,
+            "source_path": metadata["source_path"],
+            "owner": metadata["owner"],
+            "mode": item["mode"],
+            "sha256": item["sha256"],
+            "content_base64": base64.b64encode(raw_content).decode("ascii"),
+        })
+
+    gateway = qualification.get("gateway")
+    qualified_target = qualification.get("target")
+    installation = qualification.get("installation")
+    if not isinstance(gateway_source, dict) or not isinstance(gateway, dict):
+        raise ValueError("Pinned Gateway source identity is unavailable")
+    expected_gateway = {
+        "repository_id": gateway_source.get("repository_id"),
+        "repository": gateway_source.get("repository"),
+        "visibility": gateway_source.get("visibility"),
+        "ref": gateway_source.get("commit"),
+        "skill_version": gateway_source.get("version"),
+    }
+    if gateway != expected_gateway:
+        raise ValueError("GH-022 qualification differs from the Gateway identity pinned by Bootstrap")
+    if not isinstance(qualified_target, dict) or not isinstance(installation, dict) or not isinstance(target, dict):
+        raise ValueError("GH-022 target or installation evidence is incomplete")
+    if (qualified_target.get("repository") != target.get("repository")
+            or qualified_target.get("repository_id") != target.get("repository_id")
+            or qualified_target.get("visibility") != target.get("visibility")
+            or installation.get("app_id") != gateway_source.get("app_id")
+            or installation.get("verified") is not True
+            or type(installation.get("installation_id")) is not int
+            or installation.get("installation_id") <= 0):
+        raise ValueError("GH-022 qualification does not prove the exact target and App installation")
+    if (not isinstance(target.get("default_branch"), str) or not target["default_branch"]
+            or not isinstance(target.get("destination_base_sha"), str)
+            or not SHA_RE.fullmatch(target["destination_base_sha"])):
+        raise ValueError("Bootstrap child target must include its exact default branch and destination SHA")
+
+    source = {
+        "repository": gateway_source["repository"], "commit": gateway_source["commit"],
+        "repository_id": gateway_source["repository_id"], "visibility": gateway_source["visibility"],
+        "app_id": gateway_source["app_id"], "version": gateway_source["version"],
+    }
+    target_identity = {
+        "repository": target["repository"], "default_branch": target["default_branch"],
+        "destination_base_sha": target["destination_base_sha"],
+        "repository_id": qualified_target["repository_id"], "visibility": qualified_target["visibility"],
+    }
+    return {
+        "schema_version": 1,
+        "mode": "BOOTSTRAP_CHILD",
+        "status": "READY",
+        "qualification": {
+            **qualification,
+            "required_permissions": dict(required_permissions),
+        },
+        "source_qualification": {
+            "status": "VERIFIED", "repository": source["repository"], "commit": source["commit"],
+            "repository_id": source["repository_id"], "visibility": source["visibility"],
+            "app_id": source["app_id"], "version": source["version"],
+        },
+        "target_scope": {
+            "status": "VERIFIED", "repository": target_identity["repository"],
+            "destination_base_sha": target_identity["destination_base_sha"],
+            "repository_id": target_identity["repository_id"], "visibility": target_identity["visibility"],
+            "installation_id": installation["installation_id"],
+        },
+        "target": target_identity,
+        "source": source,
+        "files": sorted(encoded_files, key=lambda item: item["path"]),
+        "execution": expected_execution,
+    }
+
+
 class DiscoveryAPIError(RuntimeError):
     def __init__(self, status: int):
         super().__init__(f"GitHub discovery API returned HTTP {status}")
