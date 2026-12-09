@@ -20,6 +20,7 @@ CONFIG = {
     "schema_version": 1,
     "gateway_repository": "operator/gateway",
     "gateway_repository_id": 12345,
+    "gateway_app_id": 67890,
     "gateway_ref": "a" * 40,
     "gateway_visibility": "private",
     "gateway_skill_version": "1.2.3",
@@ -32,6 +33,7 @@ EVIDENCE = {
     "target_repository": {"id": 98765, "full_name": "target/project", "visibility": "private"},
     "target_installation": {
         "installed": True,
+        "app_id": 67890,
         "repository_id": 98765,
         "permissions": {"contents": "write", "issues": "read"},
     },
@@ -81,6 +83,10 @@ class GatewayInstanceQualificationTests(unittest.TestCase):
 
     def test_missing_app_installation_fails_before_qualification(self):
         evidence = {**EVIDENCE, "target_installation": None}
+        self.assertEqual(qualify_gateway_instance(CONFIG, evidence)["status"], GATEWAY_INSTALLATION_NOT_VERIFIED)
+
+    def test_installation_for_different_app_fails(self):
+        evidence = {**EVIDENCE, "target_installation": {**EVIDENCE["target_installation"], "app_id": 99999}}
         self.assertEqual(qualify_gateway_instance(CONFIG, evidence)["status"], GATEWAY_INSTALLATION_NOT_VERIFIED)
 
     def test_installation_for_different_target_fails(self):
