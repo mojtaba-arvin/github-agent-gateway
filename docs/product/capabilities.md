@@ -30,6 +30,7 @@ The machine-readable contract at [github-app-capabilities.json](../reference/gat
 | GH-017 | Issue milestones | Live E2E verified after merge: list/create/update/close/delete. Update read-back verified the requested fields; post-delete GET returned 404 and the executor reported `verified: true`. Exact-main push CI passed. |
 | GH-018 | Organization Projects v2 | Code and unit coverage exist for discovery, fields, item mutations, and Organization ownership checks. Not production-enabled: live acceptance requires an Organization installation with Organization Projects permission. Personal user-owned Projects are excluded and are not substitute evidence. |
 | GH-019 | Repository Environment lifecycle | Live E2E verified on Gateway and independent Consumer. List/get and guarded deletion passed; retired unused and temporary test Environments were deleted, while active protected Environments were preserved. |
+| GH-021 | Bootstrap repository adoption | Code implemented; live App-backed acceptance pending. Dedicated `bootstrap.adoption` operation delegates to the immutable Bootstrap source commit and canonical planner. Preview is read-only and returns the canonical plan digest; Apply requires exact base SHA/digest plus an idempotency key, uses target-scoped minimum App permissions, is serialized per target repository, and verifies the issue-linked PR and changed-file digests by read-back. Does not write the default branch. |
 | GH-020 | Guarded PR branch update | Live E2E verified against the upstream Gateway and consumer `health-monitoring-helmet` after fixing stale `pull.base.sha` handling. Live base-ref updates on PRs #368, #378, and #390 verified `behind_by=0`; stacked PR #379 verified against its updated base. Requires Pull requests:write plus Contents:write on the exact same-repository head; merges base into head, not a rebase. The resulting App-authored merge commit may be rejected by a target's own commit-identity policy; that policy remains target-owned. |
 
 The catalog is not a promise that every capability is enabled in every installation. The GitHub App must be granted the corresponding permission, and the installation must include the exact target repository.
@@ -59,6 +60,7 @@ Common operations include:
 | `rest.milestones.list/create/update/delete` | Manage repository milestones; closing is an update with `state: closed` |
 | `rest.pull_request.review_comment.create` | Create an inline review comment anchored to current PR diff |
 | `rest.pull_requests.update_branch` | Merge the latest base into an open same-repository PR head using expected-head-SHA protection; HTTP 202 is polled and read-back verified |
+| `bootstrap.adoption` | Run canonical Bootstrap Preview or PR-only Apply using an immutable source SHA and plan digest; Apply requires a unique idempotency key |
 | `workflow.dispatch` / `workflow.run.get` / `workflow.run.cancel` | Dispatch and inspect/cancel target workflows |
 | `rest.request` | Execute a catalogued REST method/path pair |
 | `graphql.request` | Execute a bounded repository-bound GraphQL query or reviewed mutation |
