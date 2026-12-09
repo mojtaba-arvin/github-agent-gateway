@@ -1,10 +1,10 @@
 from __future__ import annotations
 import json
 import unittest
-from gateway.api_contract import parse_request
+from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, parse_request
 from gateway.task import TaskError
 
-SOURCE="a"*40
+SOURCE=BOOTSTRAP_SOURCE_COMMIT
 BASE="b"*40
 DIGEST="c"*64
 
@@ -44,6 +44,11 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         params["source_commit"]=SOURCE
         params.pop("idempotency_key")
         with self.assertRaises(TaskError): parse_request(make(params))
+
+    def test_unapproved_but_well_formed_source_sha_is_rejected(self):
+        with self.assertRaises(TaskError):
+            parse_request(make({"contract_version":1,"operation":"preview",
+                "source_commit":"a"*40,"profile":"standard-agent"}))
 
     def test_profile_and_unknown_source_fields_fail_closed(self):
         with self.assertRaises(TaskError):
