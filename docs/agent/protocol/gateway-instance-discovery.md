@@ -50,6 +50,7 @@ Bootstrap validates the child schema, recomputes the attestation and `files_dige
 | `GATEWAY_SKILL_VERSION_MISMATCH` | Align the Skill lock with the `VERSION` file at the pinned SHA. |
 | `GATEWAY_INSTALLATION_NOT_VERIFIED` | Install the operator-owned GitHub App on the exact target repository and repeat discovery. |
 | `GATEWAY_PERMISSION_INSUFFICIENT` | Grant only the specific minimum permission required by the requested capability; do not broaden permissions automatically. |
+| `BOOTSTRAP_CHILD_REQUEST_INVALID` | Rebuild the version-1 child request with only the documented non-secret identity fields. |
 | `BOOTSTRAP_CHILD_ATTESTATION_INVALID` | Re-run qualification from the pinned Gateway source and verify the attestation against its source commit. |
 | `BOOTSTRAP_CHILD_FILES_INVALID` | Rebuild the exact three manifest-defined Gateway files and recompute each content digest and the aggregate file digest. |
 
