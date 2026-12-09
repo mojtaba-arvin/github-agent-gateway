@@ -45,7 +45,14 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
                 raise RuntimeError("simulated uncertain post-write failure")
             return {"status":"EXISTING_PR","pull_request_number":99,"head_sha":"e"*40}
         self.apply_module.create_adoption_pr=apply
-        self.modules={"adoption":self.adoption,"adoption_contract":self.contract,"adoption_apply":self.apply_module}
+        class FakeSourceCheckoutError(ValueError):
+            def __init__(self, code, message):
+                super().__init__(message)
+                self.code = code
+        self.source_checkout_error = FakeSourceCheckoutError
+        template_update = types.ModuleType("template_update")
+        template_update.SourceCheckoutError = FakeSourceCheckoutError
+        self.modules={"adoption":self.adoption,"adoption_contract":self.contract,"adoption_apply":self.apply_module,"template_update":template_update}
         self.env=patch.dict(os.environ,{
             "BOOTSTRAP_SOURCE_ROOT":str(self.root),
             "GITHUB_REPOSITORY":"example/gateway",
@@ -115,6 +122,47 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         self.assertEqual(result["status"],"error")
         self.assertEqual(result["data"]["adoption_status"],"PREVIEW_FAILED")
         self.assertEqual(result["data"]["stage"],"bootstrap_preview")
+        self.assertFalse(result["data"]["writes_performed"])
+
+    def test_typed_source_checkout_failure_during_apply_is_no_write(self):
+        def fail_before_writes(*args, **kwargs):
+            raise self.source_checkout_error(
+                "SOURCE_DEFAULT_BRANCH_REF_MISSING",
+                "private source checkout detail",
+            )
+        self.apply_module.create_adoption_pr = fail_before_writes
+        result = execute(self.request("apply", destination_base_sha=BASE,
+            plan_digest=DIGEST, idempotency_key="adoption-run-0003"))
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["data"]["adoption_status"], "BLOCKED_SOURCE_VALIDATION")
+        self.assertEqual(result["data"]["error_code"], "SOURCE_DEFAULT_BRANCH_REF_MISSING")
+        self.assertEqual(result["data"]["stage"], "bootstrap_apply_source_verification")
+        self.assertFalse(result["data"]["writes_performed"])
+        self.assertNotIn("private source checkout detail", str(result))
+
+    def test_bootstrap_partial_readback_result_remains_partial_with_pr_metadata(self):
+        self.apply_module.create_adoption_pr = lambda *args, **kwargs: {
+            "status": "PARTIAL",
+            "reason": "POST_WRITE_HASH_VALIDATION_ERROR",
+            "pull_request_number": 123,
+            "pull_request_url": "https://github.com/example/target/pull/123",
+            "head_sha": "e" * 40,
+        }
+        result = execute(self.request("apply", destination_base_sha=BASE,
+            plan_digest=DIGEST, idempotency_key="adoption-run-0004"))
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual(result["data"]["error_code"], "POST_WRITE_HASH_VALIDATION_ERROR")
+        self.assertEqual(result["data"]["stage"], "apply_readback")
+        self.assertEqual(result["data"]["pull_request_number"], 123)
+        self.assertTrue(result["data"]["reconciliation_required"])
+        self.assertTrue(result["data"]["writes_may_have_occurred"])
+
+    def test_stale_apply_preflight_is_explicitly_no_write(self):
+        self.apply_module.create_adoption_pr = lambda *args, **kwargs: {"status": "STALE_PREVIEW"}
+        result = execute(self.request("apply", destination_base_sha=BASE,
+            plan_digest=DIGEST, idempotency_key="adoption-run-0005"))
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["data"]["error_code"], "STALE_PREVIEW")
         self.assertFalse(result["data"]["writes_performed"])
 
     def test_ambiguous_apply_failure_is_partial_and_retry_reconciles_exact_pr(self):
