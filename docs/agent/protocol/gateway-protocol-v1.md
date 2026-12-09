@@ -42,7 +42,7 @@ Every executor result includes `protocol_version: 1`, `request_id`, `operation`,
 - `partial`: GraphQL returned partial data together with errors.
 - `error`: the operation returned a structured failure.
 
-The Issue Inbox renders the result as a `gateway-result:v1` comment. That comment wrapper is transport-specific; the JSON result is protocol-level.
+The Issue Inbox renders the result as a `gateway-result:v1` comment. That comment wrapper is transport-specific; the JSON result is protocol-level. Successful Issue Inbox result comments also include a non-secret `Gateway App: <slug>[bot]` attestation sourced from the App-token action output. A target workflow dispatched by that App can compare its `github.actor` with this exact value after correlating the result comment to the dispatch request. The slug is public identity metadata, not a credential; no App ID, JWT, private key, or installation token is exposed.
 
 ## Compatibility and adapters
 
