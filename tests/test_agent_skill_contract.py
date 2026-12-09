@@ -76,6 +76,8 @@ class GatewaySkillContractTests(unittest.TestCase):
 
     def test_target_capabilities_template_advertises_gh022_without_credentials(self):
         template = (ROOT / "templates/agent-capabilities.md").read_text(encoding="utf-8")
+        canonical = (ROOT / ".github/agent-capabilities.md").read_text(encoding="utf-8")
+        self.assertEqual(template, canonical)
         self.assertIn("GH-022", template)
         self.assertIn("gateway.instance.qualify", template)
         self.assertIn("GATEWAY_INSTANCE_QUALIFIED", template)
