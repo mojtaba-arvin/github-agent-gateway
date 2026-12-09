@@ -1641,7 +1641,7 @@
       "id": "GH-020",
       "name": "Guarded pull request branch update",
       "priority": "P1",
-      "status": "live_e2e_verified",
+      "status": "code_implemented_pending_acceptance",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -1651,13 +1651,16 @@
       "api_surface": "PUT /repos/{owner}/{repo}/pulls/{pull_number}/update-branch",
       "required_behavior": "Update an open same-repository PR head by merging the latest base branch into it, with expected_head_sha concurrency protection and bounded asynchronous read-back.",
       "safety_constraints": "No base retargeting, force push, ref rewrite, fork-head token escalation, or claim that HTTP 202 means completion. Reject closed/merged PRs, stale head SHAs, and fork heads outside the exact repository token scope.",
-      "acceptance_criteria": "Reject invalid PR number/SHA, stale head, closed/merged PR, fork head, missing permissions, and conflicts. On HTTP 202 poll the exact PR and prove behind_by=0 with a changed head SHA; otherwise return partial/pending.",
-      "implementation_notes": "Live E2E verified on the upstream Gateway against a disposable same-repository PR using the upstream maintainer's App. The PR head changed from 0c663831c784c3b054827962ef29eda2c8a0bef9 to d68f5ec3ae7a6708d01f57cf0f6317e1b0128c0e and compare read-back confirmed behind_by=0. This does not prove permissions or installation for a new fork. GitHub's endpoint merges base into head; it is not a rebase.",
+      "acceptance_criteria": "Resolve the current base branch tip from base.ref before preflight and on every asynchronous poll; never trust a stale pull.base.sha snapshot. Reject invalid PR number/SHA, stale head, closed/merged PR, fork head, missing permissions, and conflicts. On HTTP 202 poll the exact PR and prove behind_by=0 against the live base-ref SHA with a changed head SHA; otherwise return partial/pending.",
+      "implementation_notes": "The initial live smoke on a disposable same-repository PR verified the endpoint's HTTP 202 and changed-head read-back, but did not exercise a PR whose base branch had advanced while pull.base.sha remained stale. A live Helmet attempt exposed a false already_up_to_date result when comparing the stale pull.base.sha to the PR head. The executor now resolves base.ref through the Git refs API before preflight and during every poll. Pending regression CI and live drifted-base acceptance. GitHub's endpoint merges base into head; it is not a rebase.",
       "live_e2e_evidence": {
         "verified_operations": [
           "rest.pull_requests.update_branch"
         ],
-        "pending_acceptance": [],
+        "pending_acceptance": [
+          "Regression tests proving stale pull.base.sha is ignored in favor of the live base.ref tip",
+          "Live same-repository PR update where the base branch advanced after the PR base snapshot"
+        ],
         "evidence": [
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",

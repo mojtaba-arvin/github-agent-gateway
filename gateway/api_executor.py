@@ -444,17 +444,26 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         if str(head_repo.get("full_name", "")).casefold() != request.repository.casefold():
             raise TaskError("pull request head must be in the exact target repository; fork-head updates require a separately scoped App installation")
         current_head_sha = head.get("sha")
-        base_sha = base.get("sha")
+        base_ref = base.get("ref")
         if not isinstance(current_head_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", current_head_sha):
             raise TaskError("pull request head SHA is unavailable")
-        if not isinstance(base_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", base_sha):
-            raise TaskError("pull request base SHA is unavailable")
+        if not isinstance(base_ref, str) or not base_ref or len(base_ref) > 255:
+            raise TaskError("pull request base branch ref is unavailable")
         if current_head_sha != expected_head_sha:
             return _result(op, "error", {
                 "pull_number": pull_number, "expected_head_sha": expected_head_sha,
                 "actual_head_sha": current_head_sha,
                 "errors": [{"code": "STALE_HEAD", "message": "Pull request head changed after inspection; rerun preflight."}],
             })
+        # pull.base.sha may be the PR's original base/merge-base snapshot, not
+        # the current tip of the named base branch. Resolve the live ref before
+        # deciding that an update is unnecessary.
+        base_ref_path = urllib.parse.quote(base_ref, safe="/")
+        live_base_ref = client.get(repo + "/git/ref/heads/" + base_ref_path)
+        live_base_object = live_base_ref.get("object") if isinstance(live_base_ref, dict) else None
+        base_sha = live_base_object.get("sha") if isinstance(live_base_object, dict) else None
+        if not isinstance(base_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", base_sha):
+            raise TaskError("GitHub did not resolve the live pull request base branch SHA")
         comparison = client.get(repo + "/compare/" + base_sha + "..." + current_head_sha)
         if not isinstance(comparison, dict) or type(comparison.get("behind_by")) is not int:
             raise TaskError("GitHub compare response did not establish the pull request's behind count")
@@ -491,7 +500,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             refreshed_base = refreshed.get("base") if isinstance(refreshed.get("base"), dict) else {}
             refreshed_repo = refreshed_head.get("repo") if isinstance(refreshed_head.get("repo"), dict) else {}
             new_head_sha = refreshed_head.get("sha")
-            new_base_sha = refreshed_base.get("sha")
+            refreshed_base_ref = refreshed_base.get("ref")
             if refreshed.get("state") != "open" or refreshed.get("merged") is True:
                 return _result(op, "partial", {
                     "pull_number": pull_number, "accepted": True, "verified": False,
@@ -499,8 +508,15 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                 }, warning="GitHub accepted the update, but the PR is no longer open and unmerged.")
             if str(refreshed_repo.get("full_name", "")).casefold() != request.repository.casefold():
                 raise TaskError("pull request head repository changed during update")
-            if (isinstance(new_head_sha, str) and re.fullmatch(r"[0-9a-f]{40}", new_head_sha)
-                    and isinstance(new_base_sha, str) and re.fullmatch(r"[0-9a-f]{40}", new_base_sha)):
+            if not isinstance(refreshed_base_ref, str) or not refreshed_base_ref or len(refreshed_base_ref) > 255:
+                raise TaskError("pull request base branch ref became unavailable during update")
+            if isinstance(new_head_sha, str) and re.fullmatch(r"[0-9a-f]{40}", new_head_sha):
+                refreshed_ref_path = urllib.parse.quote(refreshed_base_ref, safe="/")
+                live_ref = client.get(repo + "/git/ref/heads/" + refreshed_ref_path)
+                live_object = live_ref.get("object") if isinstance(live_ref, dict) else None
+                new_base_sha = live_object.get("sha") if isinstance(live_object, dict) else None
+                if not isinstance(new_base_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", new_base_sha):
+                    raise TaskError("GitHub did not resolve the live base branch SHA during update verification")
                 after = client.get(repo + "/compare/" + new_base_sha + "..." + new_head_sha)
                 if (isinstance(after, dict) and type(after.get("behind_by")) is int
                         and after["behind_by"] == 0 and new_head_sha != expected_head_sha):
