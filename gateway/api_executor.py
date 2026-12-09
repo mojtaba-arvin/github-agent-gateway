@@ -416,7 +416,7 @@ def _assert_environment_unreferenced(client: "GitHubClient", repo: str, default_
     return commit_sha
 
 
-def execute(request: GatewayRequest, token: str, *, source_issue_number: int | None = None, actor_id: int | None = None, actor_login: str | None = None) -> dict[str, Any]:
+def execute(request: GatewayRequest, token: str, *, source_issue_number: int | None = None, actor_id: int | None = None, actor_login: str | None = None, gateway_token: str | None = None) -> dict[str, Any]:
     client = GitHubClient(token)
     p = request.params
     repo = _repo_path(request)
@@ -432,6 +432,18 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
     if op == "bootstrap.adoption":
         from .bootstrap_adoption import execute as execute_bootstrap_adoption
         return execute_bootstrap_adoption(request)
+
+    if op == "gateway.instance.qualify":
+        from .instance import discover_gateway_instance
+        qualification = discover_gateway_instance(
+            p["instance_config"],
+            request.repository,
+            gateway_token=gateway_token,
+            target_app_token=token,
+            required_permissions=p["required_permissions"],
+        )
+        status = "ok" if qualification.get("qualified") is True else "error"
+        return _result(op, status, {"qualification": qualification})
 
     if op == "rest.pull_requests.update_branch":
         pull_number = p["pull_number"]

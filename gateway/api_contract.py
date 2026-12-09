@@ -51,6 +51,7 @@ class Operation:
 # URL, host, arbitrary GraphQL document, Authorization header, or token.
 OPERATIONS: dict[str, Operation] = {
     "bootstrap.adoption": Operation("GH-021", {"contents":"read"}, frozenset({"contract_version","operation","source_commit","profile"}), frozenset({"destination_base_sha","plan_digest","idempotency_key"})),
+    "gateway.instance.qualify": Operation("GH-022", {"metadata":"read"}, frozenset({"instance_config","required_permissions"})),
     "workflow.dispatch": Operation("GH-001", {"actions":"write","contents":"read"}, frozenset({"workflow","ref","inputs","request_id_input"}), frozenset({"source_issue_number_input","actor_id_input","actor_login_input"})),
     "workflow.run.get": Operation("GH-002", {"actions":"read"}, frozenset({"run_id"})),
     "workflow.run.cancel": Operation("GH-002", {"actions":"write"}, frozenset({"run_id"}), high_risk=True),
@@ -375,6 +376,7 @@ CAPABILITY_TRANSPORTS = {
     "GH-018": tuple(name for name in OPERATIONS if name.startswith("graphql.projects.")),
     "GH-020": ("rest.pull_requests.update_branch",),
     "GH-021": ("bootstrap.adoption",),
+    "GH-022": ("gateway.instance.qualify",),
 }
 
 @dataclass(frozen=True)
@@ -436,6 +438,35 @@ def parse_request(body: str) -> GatewayRequest:
     if not isinstance(params, dict):
         raise TaskError("params must be a JSON object")
     _check_json_depth(params)
+    if operation == "gateway.instance.qualify":
+        if set(params) != {"instance_config", "required_permissions"}:
+            raise TaskError("Gateway instance qualification accepts only instance_config and required_permissions")
+        config = params.get("instance_config")
+        config_fields = {
+            "schema_version", "gateway_repository", "gateway_repository_id",
+            "gateway_app_id", "gateway_ref", "gateway_visibility", "gateway_skill_version",
+        }
+        if not isinstance(config, dict) or set(config) != config_fields:
+            raise TaskError("instance_config must contain the complete versioned Gateway identity fields")
+        if type(config.get("schema_version")) is not int or config["schema_version"] != 1:
+            raise TaskError("unsupported Gateway instance configuration version")
+        if not isinstance(config.get("gateway_repository"), str) or not REPOSITORY_RE.fullmatch(config["gateway_repository"]):
+            raise TaskError("gateway_repository must be an explicit owner/repository locator")
+        for key in ("gateway_repository_id", "gateway_app_id"):
+            if type(config.get(key)) is not int or config[key] <= 0:
+                raise TaskError(f"{key} must be a positive numeric GitHub identity")
+        if not isinstance(config.get("gateway_ref"), str) or not SHA_RE.fullmatch(config["gateway_ref"]):
+            raise TaskError("gateway_ref must be a full lowercase 40-character commit SHA")
+        if config.get("gateway_visibility") not in {"public", "private", "internal"}:
+            raise TaskError("gateway_visibility must be public, private, or internal")
+        if not isinstance(config.get("gateway_skill_version"), str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?", config["gateway_skill_version"]):
+            raise TaskError("gateway_skill_version must be an explicit semantic version")
+        required = params.get("required_permissions")
+        if not isinstance(required, dict) or not required or len(required) > len(PERMISSION_INPUTS):
+            raise TaskError("required_permissions must be a non-empty bounded permission map")
+        for permission, access in required.items():
+            if permission not in PERMISSION_INPUTS or permission == "metadata" or access not in {"read", "write"}:
+                raise TaskError("required_permissions contains an unsupported permission or access level")
     if operation == "bootstrap.adoption":
         if type(params.get("contract_version")) is not int or params["contract_version"] != 1:
             raise TaskError("unsupported Bootstrap adoption contract version")
@@ -467,7 +498,10 @@ def parse_request(body: str) -> GatewayRequest:
         expected_head_sha = params.get("expected_head_sha")
         if not isinstance(expected_head_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", expected_head_sha):
             raise TaskError("expected_head_sha must be a full lowercase 40-character commit SHA")
-    if operation == "bootstrap.adoption":
+    if operation == "gateway.instance.qualify":
+        spec = Operation("GH-022", {"metadata":"read", **params["required_permissions"]},
+                         frozenset({"instance_config", "required_permissions"}))
+    elif operation == "bootstrap.adoption":
         if params["operation"] == "preview":
             spec = Operation("GH-021", {"contents":"read"}, frozenset({"contract_version","operation","source_commit","profile"}))
         else:
