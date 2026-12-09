@@ -12,6 +12,42 @@ from .api_executor import _result
 SOURCE_REPOSITORY = BOOTSTRAP_SOURCE_REPOSITORY
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 
+
+class BootstrapAdapterError(RuntimeError):
+    """Sanitized, typed failure crossing the immutable Bootstrap adapter boundary."""
+
+    def __init__(self, category: str, stage: str, summary: str, *, retryable: bool = False):
+        super().__init__(summary)
+        self.category = category
+        self.stage = stage
+        self.summary = summary
+        self.retryable = retryable
+
+
+def _adapter_error(exc: Exception, stage: str) -> BootstrapAdapterError:
+    """Classify Bootstrap exceptions without exposing raw CLI/API output or payloads."""
+    name = type(exc).__name__
+    message = " ".join(str(exc).split()).lower()
+    if any(token in message for token in ("permission", "not authorized", "forbidden", "http 401", "http 403", "401", "403")):
+        return BootstrapAdapterError("ACCESS_DENIED", stage,
+            "GitHub denied access to the target or a required resource. Verify the exact App installation and minimum permission grants.")
+    if name == "GitHubAPIError" and "graphql" in message:
+        return BootstrapAdapterError("GRAPHQL_ERROR", stage,
+            "The Bootstrap adapter's GitHub GraphQL operation failed. Inspect the correlated workflow run and verify GraphQL access and target state.")
+    if name == "GitHubAPIError":
+        return BootstrapAdapterError("GITHUB_API_ERROR", stage,
+            "The Bootstrap adapter's GitHub API operation failed. Verify the exact target, App grant, and resource state.")
+    if isinstance(exc, ValueError):
+        source_markers = ("source", "manifest", "schema", "bootstrap", "commit", "checkout", "profile")
+        if any(token in message for token in source_markers):
+            return BootstrapAdapterError("SOURCE_INCOMPATIBLE", stage,
+                "The pinned Bootstrap source or its adoption contract is incompatible with this Gateway adapter. Align the pinned source contract before retrying.")
+        return BootstrapAdapterError("VALIDATION_ERROR", stage,
+            "Bootstrap rejected an adoption input or observed repository state. Correct the reported validation condition before retrying.")
+    return BootstrapAdapterError("BOOTSTRAP_ADAPTER_ERROR", stage,
+        "The Bootstrap adapter failed unexpectedly. Inspect the correlated workflow run; no raw exception or API response was published.")
+
+
 def _git(root: Path, *args: str) -> str:
     result = subprocess.run(["git", "-C", str(root), *args], capture_output=True,
                             text=True, check=False, timeout=20)
@@ -46,8 +82,11 @@ def execute(request: GatewayRequest) -> dict[str, Any]:
         import adoption
         import adoption_contract
     except Exception as exc:
-        raise TaskError("pinned Bootstrap adoption modules could not be loaded") from exc
-    preview = adoption.inspect_adoption(request.repository, SOURCE_REPOSITORY, source_commit, root, "standard-agent")
+        raise _adapter_error(exc, "bootstrap_import") from exc
+    try:
+        preview = adoption.inspect_adoption(request.repository, SOURCE_REPOSITORY, source_commit, root, "standard-agent")
+    except Exception as exc:
+        raise _adapter_error(exc, "bootstrap_preview") from exc
     if not isinstance(preview, dict):
         raise TaskError("Bootstrap Preview returned an invalid result")
     if preview.get("status") != "READY":
@@ -87,12 +126,15 @@ def execute(request: GatewayRequest) -> dict[str, Any]:
     try:
         from adoption_apply import create_adoption_pr
         applied = create_adoption_pr(request.repository, SOURCE_REPOSITORY, source_commit, root, "standard-agent")
-    except Exception:
+    except Exception as exc:
+        failure = _adapter_error(exc, "bootstrap_apply")
         return _result("bootstrap.adoption", "partial", {
             "adoption_status":"PARTIAL", "repository":request.repository, "source_commit":source_commit,
             "destination_base_sha":params["destination_base_sha"], "plan_digest":digest,
             "idempotency_key":params["idempotency_key"], "reconciliation_required":True,
-            "writes_may_have_occurred":True})
+            "writes_may_have_occurred":True,
+            "failure": {"category": failure.category, "stage": failure.stage,
+                        "retryable": failure.retryable, "summary": failure.summary}})
     status = applied.get("status") if isinstance(applied, dict) else None
     if status not in {"PULL_REQUEST_CREATED","EXISTING_PR"}:
         return _result("bootstrap.adoption", "error", {
