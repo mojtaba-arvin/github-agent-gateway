@@ -65,7 +65,8 @@ jobs:
           import json, re, os
           from pathlib import Path
           policy = json.loads(Path("target/.github/agent-policy.json").read_text(encoding="utf-8"))
-          ref = policy.get("gateway_ref")
+          gateway_config = json.loads(Path("target/.github/agent-gateway.json").read_text(encoding="utf-8"))
+          ref = gateway_config.get("gateway_ref")
           if not isinstance(ref, str) or not re.fullmatch(r"[0-9a-f]{40}", ref):
               raise SystemExit("gateway_ref must be a reviewed immutable SHA")
           actors = policy.get("trusted_actor_ids")
