@@ -7,7 +7,12 @@ or treats operator assertions as live evidence.
 from __future__ import annotations
 
 import hashlib
+import base64
+import json
 import re
+import urllib.error
+import urllib.parse
+import urllib.request
 from typing import Any
 
 REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -172,3 +177,149 @@ def build_bootstrap_child_result(qualification: dict[str, Any], files: list[dict
             "merges": False,
         },
     }
+
+
+class DiscoveryAPIError(RuntimeError):
+    def __init__(self, status: int):
+        super().__init__(f"GitHub discovery API returned HTTP {status}")
+        self.status = status
+
+
+class _APIRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        parsed = urllib.parse.urlparse(newurl)
+        if parsed.scheme != "https" or parsed.netloc != "api.github.com":
+            raise ValueError("GitHub discovery attempted to redirect outside api.github.com")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _api_get(path: str, token: str | None) -> tuple[Any, dict[str, str]]:
+    if not path.startswith("/") or path.startswith("//") or ".." in path.split("/"):
+        raise ValueError("unsafe GitHub discovery API path")
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "github-agent-gateway-instance-discovery",
+    }
+    if token:
+        if not isinstance(token, str) or "\\n" in token or "\\r" in token:
+            raise ValueError("invalid GitHub discovery token")
+        headers["Authorization"] = "Bearer " + token
+    request = urllib.request.Request("https://api.github.com" + path, headers=headers, method="GET")
+    try:
+        with urllib.request.build_opener(_APIRedirectHandler()).open(request, timeout=15) as response:
+            raw = response.read(1_000_001)
+            if len(raw) > 1_000_000:
+                raise ValueError("GitHub discovery response exceeds 1 MB")
+            payload = json.loads(raw.decode("utf-8"))
+            return payload, {key.lower(): value for key, value in response.headers.items()}
+    except urllib.error.HTTPError as exc:
+        raise DiscoveryAPIError(exc.code) from exc
+    except (urllib.error.URLError, TimeoutError, OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise RuntimeError("GitHub discovery transport failed") from exc
+
+
+def _repo_path(repository: str) -> str:
+    if not isinstance(repository, str) or not REPOSITORY_RE.fullmatch(repository):
+        raise ValueError("repository must use owner/repository form")
+    owner, name = repository.split("/", 1)
+    return "/repos/" + urllib.parse.quote(owner, safe="") + "/" + urllib.parse.quote(name, safe="")
+
+
+def _read_text_file(repository_path: str, path: str, ref: str, token: str | None) -> str:
+    encoded_path = "/".join(urllib.parse.quote(part, safe="") for part in path.split("/"))
+    query = urllib.parse.urlencode({"ref": ref})
+    payload, _ = _api_get(f"{repository_path}/contents/{encoded_path}?{query}", token)
+    if not isinstance(payload, dict) or payload.get("encoding") != "base64" or not isinstance(payload.get("content"), str):
+        raise ValueError("Gateway source file content is unavailable")
+    try:
+        return base64.b64decode(payload["content"], validate=False).decode("utf-8").strip()
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise ValueError("Gateway source file content is invalid") from exc
+
+
+def discover_gateway_instance(
+    config: Any,
+    target_repository: str,
+    *,
+    gateway_token: str | None,
+    target_app_token: str | None,
+    required_permissions: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Fetch live GitHub evidence, then apply the pure qualification contract.
+
+    gateway_token may be omitted only when the selected Gateway is publicly
+    readable. target_app_token must be a short-lived installation token scoped
+    to the exact target; its /installation and /installation/repositories
+    responses provide the installation identity and granted permission evidence.
+    This function performs GETs only and never submits an Inbox Issue.
+    """
+    normalized, failure = _valid_config(config)
+    if failure:
+        return failure
+    if not isinstance(target_app_token, str) or not target_app_token:
+        return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED,
+            "A short-lived Gateway App installation token for the exact target is required for qualification.",
+            stage="app_installation")
+
+    try:
+        # Stable repository-ID lookup is authoritative; owner/name is not used
+        # as a fallback if the selected ID cannot be resolved.
+        gateway, _ = _api_get(f"/repositories/{normalized['gateway_repository_id']}", gateway_token)
+    except DiscoveryAPIError as exc:
+        code = GATEWAY_INSTANCE_NOT_FOUND if exc.status == 404 else GATEWAY_IDENTITY_MISMATCH
+        return _failure(code, "The selected Gateway repository ID could not be resolved.", stage="discovery")
+    except (RuntimeError, ValueError):
+        return _failure(GATEWAY_INSTANCE_NOT_FOUND, "The selected Gateway repository could not be verified.", stage="discovery")
+
+    if not isinstance(gateway, dict) or type(gateway.get("id")) is not int or gateway.get("id") != normalized["gateway_repository_id"]:
+        return _failure(GATEWAY_IDENTITY_MISMATCH, "GitHub resolved a different repository identity.", stage="identity")
+    canonical = gateway.get("full_name")
+    if not isinstance(canonical, str) or not REPOSITORY_RE.fullmatch(canonical):
+        return _failure(GATEWAY_IDENTITY_MISMATCH, "GitHub did not return a canonical Gateway repository name.", stage="identity")
+    if gateway.get("visibility") != normalized["gateway_visibility"]:
+        return _failure(GATEWAY_VISIBILITY_NOT_ALLOWED, "Live Gateway visibility differs from the operator's expected visibility.", stage="visibility")
+
+    try:
+        repo_path = _repo_path(canonical)
+        commit, _ = _api_get(repo_path + "/commits/" + normalized["gateway_ref"], gateway_token)
+        version = _read_text_file(repo_path, "VERSION", normalized["gateway_ref"], gateway_token)
+        # Ensure the canonical Skill file exists at the same immutable source ref.
+        _read_text_file(repo_path, "skills/github-agent-gateway/SKILL.md", normalized["gateway_ref"], gateway_token)
+    except DiscoveryAPIError:
+        return _failure(GATEWAY_REF_NOT_VERIFIED, "The pinned Gateway commit or canonical Skill source could not be read.", stage="source_revision")
+    except (RuntimeError, ValueError):
+        return _failure(GATEWAY_REF_NOT_VERIFIED, "The pinned Gateway source revision could not be verified.", stage="source_revision")
+
+    try:
+        target_path = _repo_path(target_repository)
+        target, _ = _api_get(target_path, target_app_token)
+        installation, _ = _api_get("/installation", target_app_token)
+        repositories, _ = _api_get("/installation/repositories?per_page=100", target_app_token)
+    except DiscoveryAPIError as exc:
+        code = GATEWAY_PERMISSION_INSUFFICIENT if exc.status == 403 else GATEWAY_INSTALLATION_NOT_VERIFIED
+        return _failure(code, "The exact target repository or its App installation could not be verified.", stage="app_installation")
+    except (RuntimeError, ValueError):
+        return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED, "The target App installation evidence could not be read.", stage="app_installation")
+
+    installed_repositories = repositories.get("repositories") if isinstance(repositories, dict) else None
+    target_id = target.get("id") if isinstance(target, dict) else None
+    included = isinstance(installed_repositories, list) and any(
+        isinstance(item, dict) and type(item.get("id")) is int and item.get("id") == target_id
+        for item in installed_repositories
+    )
+    if not included or not isinstance(installation, dict):
+        return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED, "The App installation token is not scoped to the exact target repository.", stage="app_installation")
+
+    evidence = {
+        "gateway_repository": gateway,
+        "gateway_commit": commit,
+        "gateway_skill_version": version,
+        "target_repository": target,
+        "target_installation": {
+            "installed": True,
+            "repository_id": target_id,
+            "permissions": installation.get("permissions"),
+        },
+    }
+    return qualify_gateway_instance(config, evidence, required_permissions=required_permissions)
