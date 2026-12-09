@@ -75,6 +75,38 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
             "repository":"example/gateway","commit":GATEWAY_SHA,"version":"gateway-protocol-v1"
         })
 
+    def test_large_preview_keeps_digest_and_all_operation_paths_visible(self):
+        self.preview["operations"] = [
+            {"path": f".agents/skills/generated-{index:03d}/SKILL.md", "mode": "100644",
+             "sha256": f"{index:064x}", "source_path": f".agents/skills/generated-{index:03d}/SKILL.md"}
+            for index in range(120)
+        ]
+        self.preview["destination_verification"] = [
+            {"path": f".agents/skills/generated-{index:03d}/SKILL.md", "status": "ABSENT"}
+            for index in range(120)
+        ]
+        self.preview["source_verification"] = [
+            {"path": f".agents/skills/generated-{index:03d}/SKILL.md", "status": "MATCH"}
+            for index in range(120)
+        ]
+        result = execute(self.request("preview"))
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"]["plan_digest"], DIGEST)
+        compact = result["data"]["plan"]
+        self.assertEqual(compact["operation_count"], 120)
+        self.assertEqual(len(compact["operations"]), 120)
+        self.assertEqual(compact["operations"][119]["path"], ".agents/skills/generated-119/SKILL.md")
+        self.assertEqual(compact["destination_verification_summary"], {
+            "count": 120, "status_counts": {"ABSENT": 120},
+        })
+        self.assertEqual(compact["source_verification_summary"], {
+            "count": 120, "status_counts": {"MATCH": 120},
+        })
+        self.assertNotIn("destination_verification", compact)
+        self.assertIs(self.contract.canonical_plan_document.call_args.kwargs["plan"], self.preview)
+        self.assertFalse(result["data"]["writes_performed"])
+        self.assertEqual(len(self.preview["destination_verification"]), 120)
+
     def test_preview_validation_errors_are_structured_and_non_mutating(self):
         self.adoption.inspect_adoption=lambda *args: (_ for _ in ()).throw(ValueError("destination repository has no readable default branch"))
         result=execute(self.request("preview"))
