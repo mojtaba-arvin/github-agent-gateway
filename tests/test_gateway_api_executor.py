@@ -1174,7 +1174,7 @@ class GatewayInstanceQualificationExecutorTests(unittest.TestCase):
             "gateway_app_id": 6081322,
             "gateway_ref": SHA,
             "gateway_visibility": "public",
-            "gateway_skill_version": "0.1.0-dev.8",
+            "gateway_skill_version": "0.1.0-dev.9",
         }
         self.params = {
             "instance_config": self.config,
