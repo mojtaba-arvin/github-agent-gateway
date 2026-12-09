@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "document_type": "gateway_agent_skill_lock",
+  "skill": "github-agent-gateway",
+  "source": {
+    "repository_config": ".github/agent-gateway.json",
+    "repository_field": "gateway_repository",
+    "ref": "REPLACE_WITH_REVIEWED_40_CHARACTER_GATEWAY_COMMIT_SHA",
+    "path": "skills/github-agent-gateway/SKILL.md",
+    "version_file": "VERSION"
+  },
+  "version": "0.1.0-dev.2"
+}
