@@ -20,7 +20,7 @@ The machine-readable mapping is [target-installation-manifest.json](target-insta
 
 - Pin `gateway_ref` and `.github/agent-gateway-skill.json` `source.ref` to the same full 40-character SHA of a reviewed, merged Gateway commit. Set the lock `version` to `VERSION` at that commit. Never use `main`, a branch, or a floating tag.
 - The lock points to the configured Gateway repository; it does not duplicate or infer the repository owner. If `.github/agent-gateway.json` is unset, skill-source resolution is unconfigured and must fail closed rather than defaulting to the upstream repository.
-- Consumers update explicitly through the Skill `UPGRADE` mode. The agent qualifies the candidate source, reconciles managed files, updates both pins in one target PR, and preserves local changes. `AUDIT` is read-only. No target-side scheduled writer or cross-repository updater is installed.
+- Consumers update explicitly through the Skill `UPGRADE` mode. New installations create the lock immediately; older installations migrate from their already-pinned `gateway_ref` and configured Gateway locator during the same upgrade PR. The agent qualifies the candidate source, reconciles managed files, updates both pins in one target PR, and preserves local changes. `AUDIT` is read-only. No target-side scheduled writer or cross-repository updater is installed.
 - Populate `trusted_actor_ids` only with explicitly authorized numeric GitHub actor IDs for the target. The source template is intentionally empty and fails closed.
 - Do not change the standard task allowlist or task scripts per project.
 - Do not copy any Gateway App credential, PAT, Environment secret, or installation token to a target.

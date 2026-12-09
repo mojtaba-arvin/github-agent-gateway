@@ -193,6 +193,8 @@ class GatewaySkillContractTests(unittest.TestCase):
         for phrase in (
             "Consumer Skill source lock",
             "### UPGRADE procedure",
+            "### Existing-consumer migration (lock not yet installed)",
+            "derive the old pin only from `gateway_ref`",
             "### AUDIT behavior",
             "SKILL_VERSION_NOT_ADVANCED",
             "three-way comparison",
