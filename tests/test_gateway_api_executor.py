@@ -194,6 +194,14 @@ class FakeClient:
 
     def request(self, method, path, payload=None, **kwargs):
         self.calls.append((method, path, payload, kwargs))
+        if method == "GET" and path.endswith("/collaborators/example-user/permission"):
+            return {"permission": "admin", "role_name": "admin", "user": {
+                "login": "example-user", "id": 1234, "email": "must-not-be-returned",
+            }}, {}
+        if method == "GET" and path.endswith("/collaborators/mismatched-user/permission"):
+            return {"permission": "admin", "role_name": "admin", "user": {
+                "login": "someone-else", "id": 1234,
+            }}, {}
         if path.endswith("/actions/workflows/ci.yml/dispatches"):
             return None, {}
         if path.endswith("/actions/runs/123/cancel"):
@@ -358,6 +366,31 @@ class PaginatedGraphQLClient(FakeClient):
                 "pageInfo": {"hasNextPage": has_next, "endCursor": cursor if has_next else None},
             }}}}, {"x-ratelimit-remaining": "4999", "x-ratelimit-reset": "1796788800"}
         return super().request(method, path, payload, **kwargs)
+
+
+class CollaboratorPermissionExecutionTests(unittest.TestCase):
+    def test_collaborator_permission_returns_minimized_identity_bound_result(self):
+        client = FakeClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.request", {
+                "method": "GET", "path": "/collaborators/example-user/permission",
+            }), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"]["data"], {
+            "permission": "admin",
+            "role_name": "admin",
+            "user": {"login": "example-user", "id": 1234},
+        })
+        self.assertNotIn("email", json.dumps(result))
+        self.assertEqual(client.calls[0][1], "/repos/example-org/example-repo/collaborators/example-user/permission")
+
+    def test_collaborator_permission_rejects_response_for_another_user(self):
+        client = FakeClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "does not match the requested user"):
+                execute(request("rest.request", {
+                    "method": "GET", "path": "/collaborators/mismatched-user/permission",
+                }), "app-token")
 
 
 class GenericRestRateLimitExecutionTests(unittest.TestCase):
