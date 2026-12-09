@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "gateway_repository": null,
+  "gateway_repository_id": null,
+  "gateway_ref": null,
+  "gateway_visibility": null,
+  "gateway_skill_version": null,
+  "gateway_app_id": null
+}
