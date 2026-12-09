@@ -26,6 +26,8 @@ def main(argv: list[str] | None = None) -> int:
             args.target_repository,
             gateway_token=os.environ.get("GATEWAY_DISCOVERY_TOKEN") or os.environ.get("GH_TOKEN"),
             target_app_token=os.environ.get("GATEWAY_TARGET_APP_TOKEN") or os.environ.get("GH_APP_TOKEN"),
+            target_app_slug=os.environ.get("GATEWAY_TARGET_APP_SLUG"),
+            target_installation_id=os.environ.get("GATEWAY_TARGET_INSTALLATION_ID"),
             required_permissions=permissions,
         )
         print(json.dumps(result, ensure_ascii=False, sort_keys=True))
