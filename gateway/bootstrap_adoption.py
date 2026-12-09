@@ -45,6 +45,8 @@ def _adapter_error(exc: Exception, stage: str) -> BootstrapAdapterError:
         "DESTINATION_MANIFEST_INVALID": ("DESTINATION_MANIFEST_INVALID", "The destination Bootstrap manifest is invalid or unreadable."),
         "DESTINATION_PATH_COLLISION": ("DESTINATION_CONFLICT", "The destination contains a path collision or managed-file drift."),
     }
+    if not code and str(exc) in stable_errors:
+        code = str(exc)
     if code in stable_errors:
         category, summary = stable_errors[code]
         return BootstrapAdapterError(category, stage, summary, error_code=code)
