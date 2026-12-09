@@ -47,3 +47,13 @@ Live acceptance evidence is recorded in the machine-readable capability contract
 - **Execution:** loads the fixed public Bootstrap repository at the Gateway-approved immutable commit `3d8288cf57b31ab246a545bb4ec1f973a4940737`; callers cannot select an alternate source revision and delegates planning and PR creation to Bootstrap's canonical engine. No caller-supplied URL, actor, token, shell, or arbitrary API request is accepted.
 - **Safety:** actor comes from the authenticated Gateway Issue event; visibility and App installation are checked before execution; Apply is serialized per target repository, replay-checked, stale-base guarded, PR-only, and read-back verified.
 - **Acceptance:** unit/conformance tests do not imply a live App installation. Record App-backed Preview/Apply and privacy-preflight evidence separately before claiming live verification.
+
+
+## Gateway instance qualification (GH-022)
+
+- **Operation:** `gateway.instance.qualify` over Gateway Protocol v1.
+- **Parameters:** the complete operator-selected `instance_config` object and an explicit `required_permissions` map. No tokens, private keys, installation IDs, or arbitrary URLs are accepted.
+- **Read boundary:** the Gateway workflow token reads the selected Gateway repository by numeric ID, verifies the explicit locator resolves to the same ID, and reads the pinned commit, `VERSION`, and canonical Skill. The exact-target App token reads target metadata and its own installation/repository scope and permissions.
+- **Result:** structured `GATEWAY_INSTANCE_QUALIFIED` or stable `GATEWAY_*` failure code/stage. A failed qualification is never converted to success.
+- **Safety:** GET-only; no Issue, branch, commit, PR, workflow dispatch, or merge. Existing public-Inbox visibility preflight remains authoritative and rejects private/internal/unknown targets.
+- **Acceptance:** unit/conformance tests are present; live App-backed GH-022 acceptance remains pending until exercised against a non-template destination.
