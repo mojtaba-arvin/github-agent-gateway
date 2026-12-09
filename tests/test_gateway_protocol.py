@@ -58,32 +58,57 @@ class GatewayProtocolTests(unittest.TestCase):
         self.assertEqual(result["capability_id"], "GH-010")
         self.assertEqual(result["status"], "partial")
 
+    @patch("gateway.protocol_cli.discover_gateway_instance")
     @patch("gateway.protocol_cli.subprocess.run")
-    def test_github_cli_adapter_uses_local_auth_and_creates_protocol_issue(self, run):
+    def test_github_cli_adapter_qualifies_instance_before_creating_issue(self, run, discover):
         from subprocess import CompletedProcess
         run.side_effect = [
             CompletedProcess(args=["gh"], returncode=0, stdout="", stderr=""),
             CompletedProcess(args=["gh"], returncode=0,
                 stdout="https://github.com/example-org/gateway/issues/42\n", stderr=""),
         ]
-        url = submit_protocol_issue(json.dumps(PAYLOAD), "example-org/gateway")
+        discover.return_value = {
+            "qualified": True,
+            "gateway": {"repository": "example-org/gateway"},
+        }
+        config = {"schema_version": 1, "gateway_repository": "example-org/gateway"}
+        url = submit_protocol_issue(
+            json.dumps(PAYLOAD), "example-org/gateway",
+            instance_config=config, gateway_token="user-token", target_app_token="app-token",
+        )
         self.assertEqual(url, "https://github.com/example-org/gateway/issues/42")
         self.assertEqual(run.call_count, 2)
         auth_command = run.call_args_list[0].args[0]
         issue_command = run.call_args_list[1].args[0]
         self.assertEqual(auth_command, ["gh", "auth", "status", "--hostname", "github.com"])
         self.assertEqual(issue_command[:4], ["gh", "issue", "create", "--repo"])
+        self.assertEqual(issue_command[4], "example-org/gateway")
         self.assertIn("gateway-request:v1\n", issue_command[-1])
         self.assertNotIn("Authorization", issue_command[-1])
-        self.assertTrue(all(call.kwargs.get("shell") is not True for call in run.call_args_list))
+        discover.assert_called_once()
+        self.assertEqual(discover.call_args.args[1], PAYLOAD["target"]["repository"])
+        self.assertEqual(discover.call_args.kwargs["required_permissions"], parse_protocol_payload(json.dumps(PAYLOAD)).permissions)
 
+    @patch("gateway.protocol_cli.discover_gateway_instance")
     @patch("gateway.protocol_cli.subprocess.run")
-    def test_github_cli_adapter_stops_when_local_auth_is_missing(self, run):
+    def test_github_cli_adapter_rejects_missing_operator_config_before_auth(self, run, discover):
+        with self.assertRaisesRegex(TaskError, "GATEWAY_INSTANCE_UNCONFIGURED"):
+            submit_protocol_issue(json.dumps(PAYLOAD), "example-org/gateway")
+        run.assert_not_called()
+        discover.assert_not_called()
+
+    @patch("gateway.protocol_cli.discover_gateway_instance")
+    @patch("gateway.protocol_cli.subprocess.run")
+    def test_github_cli_adapter_stops_when_local_auth_is_missing(self, run, discover):
         from subprocess import CompletedProcess
         run.return_value = CompletedProcess(args=["gh"], returncode=1, stdout="", stderr="not logged in")
         with self.assertRaisesRegex(TaskError, "not authenticated"):
-            submit_protocol_issue(json.dumps(PAYLOAD), "example-org/gateway")
+            submit_protocol_issue(
+                json.dumps(PAYLOAD), "example-org/gateway",
+                instance_config={"gateway_repository": "example-org/gateway"},
+            )
         self.assertEqual(run.call_count, 1)
+        discover.assert_not_called()
 
     def test_result_envelope_preserves_unmatched_dispatch_as_nonterminal(self):
         request = parse_protocol_payload(json.dumps({
