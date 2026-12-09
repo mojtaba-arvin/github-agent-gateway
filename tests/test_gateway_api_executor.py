@@ -92,7 +92,7 @@ class FakeClient:
         if "/commits/" in path:
             return {"sha": SHA}
         if "/contents/.github/workflows/ci.yml" in path:
-            yaml = "run-name: ci / ${{ inputs.gateway_request_id }}\non:\n  workflow_dispatch:\n"
+            yaml = "run-name: ci / ${{ inputs.gateway_request_id }}\non:\n  workflow_dispatch:\n    inputs:\n      gateway_request_id:\n      gateway_source_issue_number:\n      gateway_requester_id:\n      gateway_requester_login:\n"
             return {"content": base64.b64encode(yaml.encode()).decode()}
         if path.endswith("/actions/runs/123"):
             return {"id": 123, "status": "completed" if self.cancelled_run else "in_progress",
