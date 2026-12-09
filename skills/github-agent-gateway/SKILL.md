@@ -25,6 +25,10 @@ The current user request is the scope authority. Work only on the named target r
 ## Mandatory routing decision
 
 - If the user explicitly requests Gateway for an operation, invoke this skill and use the configured Gateway when the exact operation is registered and the target passes the Gateway privacy and authorization preflight. Do not silently substitute a direct connector call, raw API request, or owner CLI command merely because one is available.
+
+- **A missing direct Connector action is not a stop condition for a registered privileged operation.** Classify the requested operation semantically before checking the Connector's action inventory. For branch/ref deletion, repository metadata, rulesets, milestones, Environment lifecycle, workflow dispatch, and other privileged catalog operations, check the configured Gateway first. If the Connector lacks the equivalent direct mutation but Gateway registers it, submit through the Gateway Issue Inbox; do not conclude the task is impossible, invent a tool name, or switch to raw API/CLI.
+- Resolve the consumer's exact Gateway locator from `.github/agent-gateway.json` (`gateway_repository`). Never infer it from the target owner or use the upstream author's repository by default. If unset, stop before any Inbox write and ask for the exact operator-configured `OWNER/REPOSITORY`.
+- After installation, the consumer's root `AGENTS.md` must contain the complete **Required operation routing** block from `templates/agent-capabilities.md`, not merely a pointer. Future agents must be able to route correctly even when this upstream Skill is not loaded.
 - For privileged repository administration (for example branch/ref deletion, repository metadata or template flags, rulesets, milestones, Environment lifecycle, and workflow dispatch), inspect the live Gateway capability catalog and exact operation registry before choosing a mutation path. When the exact operation is registered and the target is eligible, prefer the central Gateway Issue Inbox so its App identity, minimum-permission token, request correlation, and audit/read-back path are used.
 - Keep routine Issue/PR collaboration, ordinary repository reads, and repository-local inspect/test/build execution on the connected GitHub integration or target-local task-v1 as appropriate. Do not route every GitHub action through Gateway.
 - If the exact operation is not registered, state the precise missing capability. When the user has asked to extend Gateway and the change is within scope, implement and test the bounded capability instead of silently bypassing Gateway. Use a direct connector only when the user explicitly authorizes that fallback or Gateway is ineligible and the operation is not being required to pass through Gateway.
@@ -81,14 +85,16 @@ The Gateway's task-v1 contract is limited to `inspect`, `test`, and `build`. The
 
 For every standard installation, use the same canonical profile; do not vary actor model, permissions, task types, workflow, or generic scripts by project language.
 
-1. Copy `.github/agent-policy.example.json` (or its byte-identical `templates/target-agent-policy.json` mirror), `templates/target-agent-task.yml`, `templates/agent-capabilities.md`, and all three `templates/agent-tasks/*.sh` files byte-for-byte from the qualified immutable Gateway source. Verify the template manifest and Gateway-local regression tests before installation.
+1. Copy `.github/agent-policy.example.json` (or its byte-identical `templates/target-agent-policy.json` mirror), `templates/target-agent-task.yml`, `templates/agent-capabilities.md`, `templates/target-agent-gateway.json`, and all three `templates/agent-tasks/*.sh` files byte-for-byte from the qualified immutable Gateway source. Verify the template manifest and Gateway-local regression tests before installation.
 2. Set `gateway_ref` to the exact qualified source SHA and use the authenticated owner's numeric GitHub actor ID. Do not accept actor identity from request bodies.
 3. Keep the task allowlist exactly `inspect`, `test`, and `build`; the task job has `contents: read` only.
-4. Add/update root `AGENTS.md` with a concise pointer to the capability contract and the connector/Gateway routing distinction. Preserve unrelated instructions and validate target-specific character limits.
-5. Update `.github/agent-capabilities.md` and `.github/agent-capability-status.md` with the exact installed SHA and separately classified observed states. Do not claim `AVAILABLE_VERIFIED` before the smoke test.
-6. Use the target repository's issue-linked branch naming and commit conventions. Open a PR containing only intended Gateway-owned changes plus necessary capability documentation.
-7. Validate exact template blob parity against the pinned source; run target-local tests and CI on the exact PR head.
-8. Merge only after required checks pass and normal protection permits it. Re-read the merged default-branch files and exact SHA.
+4. Add/update root `AGENTS.md` with the complete **Required operation routing** section from `templates/agent-capabilities.md` (including the rule that a missing direct Connector action for a registered privileged operation triggers Gateway routing), plus a pointer to `.github/agent-capabilities.md` and `.github/agent-gateway.json`. Do not replace this with a vague pointer or a one-line summary. Preserve unrelated instructions and validate target-specific character limits.
+
+5. Set `.github/agent-gateway.json` `gateway_repository` to the exact operator-selected Gateway fork. The template is intentionally `null`; never default it to the upstream repository or infer it from the target owner. If the operator has not identified the Gateway instance, leave it null, report that Gateway Inbox routing is not yet configured, and request the exact `OWNER/REPOSITORY` before any privileged Inbox write.
+6. Update `.github/agent-capabilities.md` and `.github/agent-capability-status.md` with the exact installed SHA and separately classified observed states. Do not claim `AVAILABLE_VERIFIED` before the smoke test.
+7. Use the target repository's issue-linked branch naming and commit conventions. Open a PR containing only intended Gateway-owned changes plus necessary capability documentation.
+8. Validate exact template blob parity against the pinned source; run target-local tests and CI on the exact PR head.
+9. Merge only after required checks pass and normal protection permits it. Re-read the merged default-branch files and exact SHA.
 
 For an upgrade, compare the pinned old source and candidate source, show the full relevant diff, preserve target-owned changes, and upgrade through a normal PR. Never synchronize by blind overwrite.
 

@@ -63,3 +63,10 @@ Follow the [Execution and CI capacity decision](../../product/execution-capacity
 - [Gateway Protocol v1](../../agent/protocol/gateway-protocol-v1.md)
 - [Connector capability inventory](github-connector-capabilities.json)
 - [Developer Agent capability requirements](../../reference/agent-capabilities/developer-agent-capabilities.json)
+
+
+## Missing direct Connector operations — use the installed Gateway route
+
+A missing direct Connector action does not mean the requested GitHub operation is impossible. In a Gateway-enabled consumer, classify the requested operation semantically before treating the Connector's available action list as a limit. For privileged repository administration (including branch/ref deletion), read the consumer's `.github/agent-gateway.json` and follow the complete **Required operation routing** procedure in `.github/agent-capabilities.md`. The operator-configured Gateway Issue Inbox is used even when the direct Connector does not expose a matching mutation action, provided the exact operation is registered and privacy/authorization preflight passes.
+
+Never guess the Gateway fork or silently use the upstream repository. If `gateway_repository` is unset, ask for the exact configured `OWNER/REPOSITORY` before any Inbox write. A public Gateway may receive only positively verified public targets; private/internal/unknown targets require an authorized private Gateway or must fail closed. Create one request Issue, poll its correlated terminal result, and verify target read-back. The Issue Inbox is reached through the authenticated GitHub integration; it is not a native ChatGPT tool or MCP endpoint.

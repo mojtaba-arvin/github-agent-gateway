@@ -27,3 +27,10 @@ The machine-readable mapping is [target-installation-manifest.json](target-insta
 ## Optional release bundle
 
 The Python/PyPI release workflows are also Gateway-owned templates, but they are **not** part of the standard task-v1 installation. They are listed separately under `optional_capabilities` in the manifest and may be installed only after explicit user authorization and the independent release-approval, protected-tag, and single-repository Release App prerequisites have been verified. Follow [the maintainer release guide](../docs/maintainers/python-pypi-release.md) and the release section of the canonical skill. Template presence is not release acceptance.
+
+
+## Central Gateway routing for installed consumers
+
+The standard install also includes `target-agent-gateway.json` at `.github/agent-gateway.json`. The operator must set `gateway_repository` to the exact Gateway fork's `OWNER/REPOSITORY`; the template defaults to `null` and intentionally never guesses or defaults to the upstream repository. If it remains unset, later agents must stop before an Inbox write and ask for the configured locator.
+
+The installed `.github/agent-capabilities.md` contains a self-contained operation-routing procedure. It explicitly says that a missing direct Connector action for a privileged operation is the trigger to evaluate the central Gateway, not a reason to stop or improvise a direct API/CLI mutation. The installer must copy the complete **Required operation routing** section into root `AGENTS.md`, so future agents receive the decision rule even when this repository's canonical Skill is not loaded. See the [canonical Skill](../skills/github-agent-gateway/SKILL.md).

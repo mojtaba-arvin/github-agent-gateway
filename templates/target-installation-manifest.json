@@ -33,6 +33,11 @@
       "source": "templates/agent-tasks/build.sh",
       "destination": ".github/agent-tasks/build.sh",
       "kind": "fixed_task_script"
+    },
+    {
+      "source": "templates/target-agent-gateway.json",
+      "destination": ".github/agent-gateway.json",
+      "kind": "central_gateway_locator"
     }
   ],
   "invariants": {
