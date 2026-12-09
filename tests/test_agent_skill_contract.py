@@ -31,6 +31,9 @@ class GatewaySkillContractTests(unittest.TestCase):
         self.assertIn("inspect the live Gateway capability catalog", self.skill)
         self.assertIn("Do not silently substitute a direct connector call", self.skill)
         self.assertIn("Never route privileged mutations through task-v1", self.skill)
+        self.assertIn("A missing direct Connector action is not a stop condition", self.skill)
+        self.assertIn("gateway_repository", self.skill)
+        self.assertIn("complete **Required operation routing** section", self.skill)
 
     def test_public_gateway_fails_closed_for_private_or_unknown_targets(self):
         self.assertIn("public Gateway Issue Inbox is **not eligible for private target repositories**", self.skill)
@@ -66,6 +69,7 @@ class GatewaySkillContractTests(unittest.TestCase):
             ".github/agent-tasks/inspect.sh",
             ".github/agent-tasks/test.sh",
             ".github/agent-tasks/build.sh",
+            ".github/agent-gateway.json",
         }
         entries = self.manifest["files"]
         self.assertEqual({entry["destination"] for entry in entries}, expected)
