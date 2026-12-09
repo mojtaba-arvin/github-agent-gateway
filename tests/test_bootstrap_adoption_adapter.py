@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import sys
@@ -112,6 +113,13 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         self.assertEqual(self.adoption.inspect_adoption.call_args.kwargs["gateway_child_result"], self.child_result)
         self.assertEqual(result["data"]["composite_plan_digest"], DIGEST)
         self.assertEqual(result["data"]["gateway_child_validation"]["status"], "READY")
+
+    def test_preview_result_never_contains_app_tokens_or_private_key_material(self):
+        result = self.run(self.request("preview"))
+        serialized = json.dumps(result, sort_keys=True)
+        self.assertNotIn("target-installation-token", serialized)
+        self.assertNotIn("gateway-read-token", serialized)
+        self.assertNotIn("GATEWAY_APP_PRIVATE_KEY", serialized)
 
     def test_already_adopted_preview_is_successful_read_only_noop(self):
         self.preview = {
