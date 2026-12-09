@@ -122,6 +122,14 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("secrets.",probe)
         self.assertNotIn("actions: write",probe)
 
+    def test_request_id_deduplication_uses_exact_identifiers_not_prefix_matches(self):
+        guard=self.apply.split("Reject duplicate request IDs and completed replays",1)[1].split("Mint a single-repository",1)[0]
+        self.assertIn('re.escape(rid)',guard)
+        self.assertIn('issue_request_id(item.get("body")) == request_id',guard)
+        self.assertIn('payload.get("request_id")',guard)
+        self.assertNotIn('rid in str(x.get("body",""))',guard)
+        self.assertNotIn('request_id in (item.get("body") or "")',guard)
+
     def test_terminal_results_close_requests_only_after_result_publication(self):
         self.assertIn("id: publish-result", self.apply)
         self.assertIn("steps.publish-result.outcome == 'success'", self.apply)
