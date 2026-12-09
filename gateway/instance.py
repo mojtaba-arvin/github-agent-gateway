@@ -254,46 +254,53 @@ def qualify_gateway_instance(config: Any, evidence: Any, *, required_permissions
     }
 
 
+def _child_failure(code: str, stage: str, message: str) -> dict[str, Any]:
+    return {
+        "contract": {"name": "BOOTSTRAP_CHILD", "version": CHILD_CONTRACT_VERSION},
+        "status": code,
+        "qualified": False,
+        "files": [],
+        "error": {"code": code, "stage": stage, "message": message},
+    }
+
+
 def build_bootstrap_child_result(qualification: dict[str, Any], files: list[dict[str, Any]]) -> dict[str, Any]:
     """Return a versioned, digest-addressed child plan; Bootstrap owns the combined transaction."""
     if not isinstance(qualification, dict) or qualification.get("qualified") is not True:
         status = qualification.get("status", GATEWAY_INSTANCE_UNCONFIGURED) if isinstance(qualification, dict) else GATEWAY_INSTANCE_UNCONFIGURED
-        return {
-            "contract": {"name": "BOOTSTRAP_CHILD", "version": CHILD_CONTRACT_VERSION},
-            "status": status,
-            "qualified": False,
-            "files": [],
-        }
+        stage = qualification.get("stage", "qualification") if isinstance(qualification, dict) else "qualification"
+        message = qualification.get("message", "Gateway instance qualification did not succeed.") if isinstance(qualification, dict) else "Gateway instance qualification evidence is unavailable."
+        return _child_failure(str(status), str(stage), str(message))
 
     attestation = qualification.get("attestation")
     if not verify_qualification_attestation(attestation):
-        raise ValueError("Bootstrap child requires a valid Gateway qualification attestation")
+        return _child_failure("BOOTSTRAP_CHILD_ATTESTATION_INVALID", "attestation", "A valid Gateway qualification attestation is required.")
     if any(attestation.get(key) != qualification.get(key) for key in ("gateway", "source", "target", "installation")):
-        raise ValueError("Bootstrap child qualification does not match its attested subject and source")
+        return _child_failure("BOOTSTRAP_CHILD_ATTESTATION_INVALID", "attestation", "The qualification result does not match its attested Gateway, source, target, and installation.")
 
     if not isinstance(files, list):
-        raise ValueError("Bootstrap child files must be a list")
+        return _child_failure("BOOTSTRAP_CHILD_FILES_INVALID", "child_files", "Bootstrap child files must be a JSON array.")
     normalized_files = []
     seen_paths = set()
     for item in files:
         if not isinstance(item, dict):
-            raise ValueError("Bootstrap child file entry must be an object")
+            return _child_failure("BOOTSTRAP_CHILD_FILES_INVALID", "child_files", "Every child file entry must be an object.")
         path, content, digest = item.get("path"), item.get("content"), item.get("sha256")
         mode = item.get("mode", "100644")
         if not isinstance(path, str) or path not in CHILD_FILE_PATHS or path in seen_paths:
-            raise ValueError("Bootstrap child file path is not allowed or is duplicated")
+            return _child_failure("BOOTSTRAP_CHILD_FILES_INVALID", "child_files", "A child file path is unexpected, malformed, or duplicated.")
         if not isinstance(content, str) or not isinstance(digest, str) or not DIGEST_RE.fullmatch(digest):
-            raise ValueError("Bootstrap child file requires exact UTF-8 content and a SHA-256 digest")
+            return _child_failure("BOOTSTRAP_CHILD_FILES_INVALID", "child_files", "Every child file requires exact UTF-8 content and a SHA-256 digest.")
         if hashlib.sha256(content.encode("utf-8")).hexdigest() != digest:
-            raise ValueError("Bootstrap child file content does not match its SHA-256 digest")
+            return _child_failure("BOOTSTRAP_CHILD_FILES_INVALID", "child_files", "A child file content digest does not match its exact contents.")
         if mode != "100644":
-            raise ValueError("Bootstrap child files must use the regular non-executable 100644 mode")
+            return _child_failure("BOOTSTRAP_CHILD_FILES_INVALID", "child_files", "Gateway child files must use regular non-executable mode 100644.")
         seen_paths.add(path)
         normalized_files.append({"path": path, "mode": mode, "content": content, "sha256": digest})
 
     if seen_paths != CHILD_FILE_PATHS:
         missing = sorted(CHILD_FILE_PATHS - seen_paths)
-        raise ValueError("Bootstrap child file plan is incomplete: " + ", ".join(missing))
+        return _child_failure("BOOTSTRAP_CHILD_FILES_INVALID", "child_files", "The Gateway child file plan is incomplete: " + ", ".join(missing))
 
     normalized_files.sort(key=lambda item: item["path"])
     file_manifest = [{"path": item["path"], "mode": item["mode"], "sha256": item["sha256"]} for item in normalized_files]
