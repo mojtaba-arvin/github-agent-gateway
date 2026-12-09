@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import unittest
 
 from gateway.instance import (
@@ -103,7 +104,7 @@ class GatewayInstanceQualificationTests(unittest.TestCase):
         plan = build_bootstrap_child_result(qualified, [{
             "path": ".github/agent-gateway.json",
             "content": "{}",
-            "sha256": "c" * 64,
+            "sha256": hashlib.sha256(b"{}").hexdigest(),
         }])
         self.assertEqual(plan["status"], "PREVIEW_PLAN_READY")
         self.assertIs(plan["execution"]["creates_pull_request"], False)
