@@ -6,7 +6,7 @@ import sys
 import tempfile
 import types
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
 from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT
@@ -33,8 +33,8 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         self.adoption=types.ModuleType("adoption")
         self.adoption.inspect_adoption=lambda *args: self.preview
         self.contract=types.ModuleType("adoption_contract")
-        self.contract.canonical_plan_document=lambda **kwargs: kwargs
-        self.contract.plan_digest=lambda document: DIGEST
+        self.contract.canonical_plan_document=Mock(side_effect=lambda **kwargs: kwargs)
+        self.contract.plan_digest=Mock(return_value=DIGEST)
         self.apply_module=types.ModuleType("adoption_apply")
         self.apply_calls=0
         def apply(*args):
@@ -50,10 +50,7 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
             "GITHUB_SHA":GATEWAY_SHA,
         })
         self.env.start()
-        self.git=patch("gateway.bootstrap_adoption._git",side_effect=[
-            BOOTSTRAP_SOURCE_COMMIT,
-            "https://github.com/mojtaba-arvin/github-repository-bootstrap",
-        ])
+        self.git=patch("gateway.bootstrap_adoption._git",side_effect=lambda root,*args: BOOTSTRAP_SOURCE_COMMIT if args == ("rev-parse","HEAD") else "https://github.com/mojtaba-arvin/github-repository-bootstrap")
         self.git.start()
         self.module_patch=patch.dict(sys.modules,self.modules)
         self.module_patch.start()
