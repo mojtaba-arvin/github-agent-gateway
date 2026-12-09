@@ -1788,24 +1788,39 @@
       "id": "GH-022",
       "name": "Gateway instance qualification",
       "priority": "P0",
-      "status": "code_implemented_pending_live_app_acceptance",
+      "status": "code_implemented_pending_exact_head_live_acceptance",
       "owner_surface": "github_agent_gateway",
       "authentication": "gateway_workflow_read_token_and_target_scoped_github_app_installation_access_token",
       "required_permissions": [
         "metadata:read",
         "explicit target minimum permission map"
       ],
-      "api_surface": "GET /repositories/{gateway_repository_id}; GET /repos/{gateway_owner}/{gateway_repo}; GET /repos/{gateway_owner}/{gateway_repo}/commits/{sha}; GET /repos/{target_owner}/{target_repo}; GET /installation/repositories",
-      "required_behavior": "Qualify an operator-selected Gateway instance and exact target repository by immutable Gateway repository ID, explicit locator resolution, pinned commit and Skill version, target identity/visibility, exact App installation ID, repository scope, and explicit minimum permission grants.",
-      "safety_constraints": "Read-only GET operations only. Never accept credentials or arbitrary URLs from the request. Public Gateway privacy preflight rejects private, internal, and unknown targets before App token creation. No Issue, branch, ref, commit, PR, workflow run, or merge is created.",
-      "acceptance_criteria": "Return GATEWAY_INSTANCE_QUALIFIED only when every live identity, ref, Skill, target, App installation, and permission check passes; preserve stable GATEWAY_* failure code and stage otherwise. Verify no write request is sent.",
-      "implementation_notes": "Gateway uses its workflow token only for Gateway source reads. The protected token-mint action provides the App ID and installation ID outputs and creates the exact-target, minimum-permission installation token; GET /installation/repositories verifies the exact target is in scope. Never call JWT-only GET /installation with an installation token.",
+      "api_surface": "GET /repositories/{gateway_repository_id}; GET /repos/{gateway_owner}/{gateway_repo}; GET /repos/{gateway_owner}/{gateway_repo}/commits/{sha}; GET /repos/{gateway_owner}/{gateway_repo}/contents/{skill_path}; GET /repos/{gateway_owner}/{gateway_repo}/contents/docs/reference/gateway/github-app-capabilities.json; GET /repos/{gateway_owner}/{gateway_repo}/contents/.github/agent-capabilities.md; GET /repos/{target_owner}/{target_repo}; GET /installation/repositories",
+      "required_behavior": "Qualify an operator-selected Gateway instance and exact target repository by immutable Gateway repository ID, explicit locator resolution, pinned commit and Skill version, SHA-256 digests of the canonical Skill, machine-readable Capability Catalog and routing document, target identity/visibility, exact App installation ID, repository scope, and explicit minimum permission grants. Emit a canonical qualification attestation and a versioned BOOTSTRAP_CHILD v1 result.",
+      "safety_constraints": "Read-only GET operations only. Never accept credentials or arbitrary URLs from the request. Public Gateway privacy preflight rejects private, internal, and unknown targets before App token creation. The BOOTSTRAP_CHILD result is a plan only and contains exactly the three Gateway-owned manifest paths with regular-file mode and content digests. No Issue, branch, ref, commit, PR, workflow run, or merge is created.",
+      "acceptance_criteria": "Return GATEWAY_INSTANCE_QUALIFIED only when every live identity, ref, Skill, catalog, routing-document, target, App installation, and permission check passes; preserve stable GATEWAY_* failure code and stage otherwise. The attestation digest must verify over canonical JSON and bind all source and identity evidence. The BOOTSTRAP_CHILD v1 output must validate against its schema and its per-file and aggregate digests must recompute. Verify no write request is sent.",
+      "implementation_notes": "Gateway uses its workflow token only for Gateway source reads. It pins the exact Skill, machine-readable Capability Catalog, and target routing document to one immutable Gateway commit and returns their SHA-256 digests in a canonical attestation. The protected token-mint action provides the App ID and installation ID outputs and creates the exact-target, minimum-permission installation token; GET /installation/repositories verifies the exact target is in scope. Never call JWT-only GET /installation with an installation token. BOOTSTRAP_CHILD request/result schemas are schemas/bootstrap-child-request-v1.schema.json and schemas/bootstrap-child-v1.schema.json; Bootstrap independently validates them and retains ownership of the combined adoption transaction.",
       "live_e2e_evidence": {
         "verified_operations": [],
         "pending_acceptance": [
-          "App-backed GH-022 qualification against a non-template public destination"
+          "Repeat App-backed GH-022 against exact merged Gateway SHA and verify attestation source digests; validate BOOTSTRAP_CHILD v1 in the Bootstrap Adapter"
         ],
-        "evidence": []
+        "evidence": [
+          {
+            "target_repository": "mojtaba-arvin/github-repository-bootstrap",
+            "source_issue": 862,
+            "apply_workflow_run": 48320270489,
+            "gateway_sha": "e89f05115157e23262bff22362bb726ca82358f6",
+            "target_repository_id": 1486049318,
+            "app_id": 6081322,
+            "installation_id": 189590100,
+            "permissions": [
+              "contents:read",
+              "metadata:read"
+            ],
+            "result": "GATEWAY_INSTANCE_QUALIFIED_before_attestation_contract_v1"
+          }
+        ]
       }
     }
   ],
