@@ -1206,7 +1206,7 @@ class GatewayInstanceQualificationExecutorTests(unittest.TestCase):
             required_permissions={"contents": "read"},
         )
         self.assertEqual(client.get.call_args.args[0], "/repos/" + REPO)
-        self.assertEqual(client.calls, [])
+        client.request.assert_not_called()
 
     @patch("gateway.instance.discover_gateway_instance")
     @patch("gateway.api_executor.GitHubClient")
@@ -1226,7 +1226,7 @@ class GatewayInstanceQualificationExecutorTests(unittest.TestCase):
         )
         self.assertEqual(result["status"], "error")
         self.assertEqual(result["data"]["qualification"]["status"], "GATEWAY_INSTALLATION_NOT_VERIFIED")
-        self.assertEqual(client.calls, [])
+        client.request.assert_not_called()
 
 
 if __name__ == "__main__":
