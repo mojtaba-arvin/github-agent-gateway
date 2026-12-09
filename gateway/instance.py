@@ -332,8 +332,11 @@ def discover_gateway_instance(
         app, _ = _api_get("/apps/" + urllib.parse.quote(target_app_slug, safe=""), gateway_token)
     except (DiscoveryAPIError, RuntimeError, ValueError):
         return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED, "The GitHub App identity returned by token creation could not be resolved.", stage="app_installation")
-    if not isinstance(app, dict) or type(app.get("id")) is not int or app.get("id") != normalized["gateway_app_id"]:
-        return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED, "The App slug returned by token creation resolves to a different numeric App ID.", stage="app_installation")
+    if (not isinstance(app, dict) or type(app.get("id")) is not int
+            or app.get("id") != normalized["gateway_app_id"]
+            or not isinstance(app.get("slug"), str)
+            or app.get("slug").casefold() != target_app_slug.casefold()):
+        return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED, "The App slug returned by token creation does not resolve to the configured numeric App ID and slug.", stage="app_installation")
 
     try:
         target_path = _repo_path(target_repository)
