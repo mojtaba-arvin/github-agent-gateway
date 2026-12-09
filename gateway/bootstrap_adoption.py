@@ -1,5 +1,6 @@
 """Gateway adapter for the canonical, immutable Bootstrap adoption engine."""
 from __future__ import annotations
+import json
 import os
 from pathlib import Path
 import re
@@ -29,6 +30,27 @@ def _git(root: Path, *args: str) -> str:
             error_code="SOURCE_CHECKOUT_INVALID",
         )
     return result.stdout.strip()
+
+
+def _actor_commit_identity() -> dict[str, str] | None:
+    """Resolve commit metadata only from the Gateway's trusted actor map."""
+    actor_id = os.environ.get("GATEWAY_ACTOR_ID", "").strip()
+    actor_login = os.environ.get("GATEWAY_ACTOR_LOGIN", "").strip()
+    if not actor_id.isdigit() or not actor_login:
+        return None
+    config_path = Path(__file__).resolve().parents[1] / ".github" / "actor-commit-identities.json"
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    actors = config.get("actors") if isinstance(config, dict) else None
+    entry = actors.get(actor_id) if isinstance(actors, dict) else None
+    if not isinstance(entry, dict) or entry.get("login") != actor_login:
+        return None
+    name, email = entry.get("name"), entry.get("email")
+    if not isinstance(name, str) or not name.strip() or not isinstance(email, str) or not re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]+", email):
+        return None
+    return {"name": name, "email": email}
 
 class BootstrapAdapterError(RuntimeError):
     """Sanitized, typed failure crossing the immutable Bootstrap adapter boundary."""
@@ -227,11 +249,24 @@ def execute(request: GatewayRequest) -> dict[str, Any]:
         return _result("bootstrap.adoption", "error", {
             "adoption_status":"STALE_PLAN", "expected_plan_digest":params["plan_digest"],
             "actual_plan_digest":digest, "writes_performed":False})
+    commit_identity = _actor_commit_identity()
+    if commit_identity is None:
+        return _result("bootstrap.adoption", "error", {
+            "adoption_status": "COMMIT_IDENTITY_UNAVAILABLE",
+            "error_category": "ACTOR_NOT_CONFIGURED",
+            "error_code": "COMMIT_IDENTITY_UNAVAILABLE",
+            "stage": "bootstrap_apply_preflight",
+            "summary": "The authenticated Gateway actor has no trusted commit identity mapping.",
+            "repository": request.repository,
+            "source_commit": source_commit,
+            "writes_performed": False,
+        })
     try:
         from adoption_apply import create_adoption_pr
         applied = create_adoption_pr(
             request.repository, SOURCE_REPOSITORY, source_commit, root, "standard-agent",
             expected_plan_id=preview.get("plan_id"),
+            commit_identity=commit_identity,
         )
     except Exception as exc:
         source_module = sys.modules.get("template_update")
