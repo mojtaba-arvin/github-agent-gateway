@@ -34,6 +34,7 @@ EVIDENCE = {
     "target_repository": {"id": 98765, "full_name": "target/project", "visibility": "private"},
     "target_installation": {
         "installed": True,
+        "installation_id": 45678,
         "app_id": 67890,
         "repository_id": 98765,
         "permissions": {"contents": "write", "issues": "read"},
@@ -97,6 +98,21 @@ class GatewayInstanceQualificationTests(unittest.TestCase):
     def test_installation_for_different_target_fails(self):
         evidence = {**EVIDENCE, "target_installation": {**EVIDENCE["target_installation"], "repository_id": 111}}
         self.assertEqual(qualify_gateway_instance(CONFIG, evidence)["status"], GATEWAY_INSTALLATION_NOT_VERIFIED)
+
+    def test_missing_workflow_installation_id_fails_closed(self):
+        installation = dict(EVIDENCE["target_installation"])
+        installation.pop("installation_id")
+        evidence = {**EVIDENCE, "target_installation": installation}
+        self.assertEqual(
+            qualify_gateway_instance(CONFIG, evidence, required_permissions={"contents": "write"})["status"],
+            GATEWAY_INSTALLATION_NOT_VERIFIED,
+        )
+
+    def test_verified_installation_id_is_returned_as_non_secret_audit_metadata(self):
+        result = qualify_gateway_instance(CONFIG, EVIDENCE, required_permissions={"contents": "write"})
+        self.assertTrue(result["qualified"])
+        self.assertEqual(result["installation"]["installation_id"], 45678)
+        self.assertEqual(result["installation"]["permissions"], {"contents": "write"})
 
     def test_insufficient_app_permission_is_distinct(self):
         self.assertEqual(
