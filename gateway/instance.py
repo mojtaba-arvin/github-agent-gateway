@@ -256,7 +256,7 @@ def build_bootstrap_child_result(qualification: dict[str, Any], files: list[dict
             raise ValueError("Bootstrap child file entry must be an object")
         path, content, digest = item.get("path"), item.get("content"), item.get("sha256")
         mode = item.get("mode", "100644")
-        if path not in CHILD_FILE_PATHS or path in seen_paths:
+        if not isinstance(path, str) or path not in CHILD_FILE_PATHS or path in seen_paths:
             raise ValueError("Bootstrap child file path is not allowed or is duplicated")
         if not isinstance(content, str) or not isinstance(digest, str) or not DIGEST_RE.fullmatch(digest):
             raise ValueError("Bootstrap child file requires exact UTF-8 content and a SHA-256 digest")
@@ -349,7 +349,7 @@ def _read_text_file(repository_path: str, path: str, ref: str, token: str | None
     if not isinstance(payload, dict) or payload.get("encoding") != "base64" or not isinstance(payload.get("content"), str):
         raise ValueError("Gateway source file content is unavailable")
     try:
-        return base64.b64decode(payload["content"], validate=False).decode("utf-8").strip()
+        return base64.b64decode(payload["content"], validate=False).decode("utf-8")
     except (ValueError, UnicodeDecodeError) as exc:
         raise ValueError("Gateway source file content is invalid") from exc
 
@@ -418,7 +418,7 @@ def discover_gateway_instance(
     try:
         repo_path = _repo_path(canonical)
         commit, _ = _api_get(repo_path + "/commits/" + normalized["gateway_ref"], gateway_token)
-        version = _read_text_file(repo_path, "VERSION", normalized["gateway_ref"], gateway_token)
+        version = _read_text_file(repo_path, "VERSION", normalized["gateway_ref"], gateway_token).strip()
         skill_source = _read_text_file(repo_path, "skills/github-agent-gateway/SKILL.md", normalized["gateway_ref"], gateway_token)
         capability_catalog_source = _read_text_file(repo_path, ".github/agent-capabilities.md", normalized["gateway_ref"], gateway_token)
     except DiscoveryAPIError:
