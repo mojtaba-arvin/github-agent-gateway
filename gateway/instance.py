@@ -35,7 +35,7 @@ def _failure(code: str, message: str, *, stage: str) -> dict[str, Any]:
 
 
 def _valid_config(config: Any) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
-    if not isinstance(config, dict) or config.get("schema_version") != 1:
+    if not isinstance(config, dict) or type(config.get("schema_version")) is not int or config.get("schema_version") != 1:
         return None, _failure(GATEWAY_INSTANCE_UNCONFIGURED,
             "Provide an explicit operator-selected Gateway repository, repository ID, immutable ref, visibility, and Skill version.",
             stage="operator_configuration")
@@ -89,6 +89,9 @@ def qualify_gateway_instance(config: Any, evidence: Any, *, required_permissions
         return _failure(GATEWAY_INSTANCE_NOT_FOUND, "The configured Gateway repository could not be resolved.", stage="discovery")
     if type(gateway.get("id")) is not int or gateway.get("id") != normalized["gateway_repository_id"]:
         return _failure(GATEWAY_IDENTITY_MISMATCH, "Resolved Gateway repository ID does not match the operator-selected instance.", stage="identity")
+    locator_resolution = evidence.get("gateway_locator_resolution")
+    if not isinstance(locator_resolution, dict) or type(locator_resolution.get("id")) is not int or locator_resolution.get("id") != normalized["gateway_repository_id"]:
+        return _failure(GATEWAY_IDENTITY_MISMATCH, "The explicit owner/name locator did not resolve or redirect to the selected repository ID.", stage="identity")
     canonical_name = gateway.get("full_name")
     if not isinstance(canonical_name, str) or not REPOSITORY_RE.fullmatch(canonical_name):
         return _failure(GATEWAY_IDENTITY_MISMATCH, "GitHub did not return a valid canonical Gateway repository name.", stage="identity")
@@ -291,6 +294,9 @@ def discover_gateway_instance(
 
     try:
         repo_path = _repo_path(canonical)
+        locator_resolution, _ = _api_get(_repo_path(normalized["gateway_repository"]), gateway_token)
+        if not isinstance(locator_resolution, dict) or type(locator_resolution.get("id")) is not int or locator_resolution.get("id") != normalized["gateway_repository_id"]:
+            return _failure(GATEWAY_IDENTITY_MISMATCH, "The explicit owner/name locator does not resolve to the selected repository ID.", stage="identity")
         commit, _ = _api_get(repo_path + "/commits/" + normalized["gateway_ref"], gateway_token)
         version = _read_text_file(repo_path, "VERSION", normalized["gateway_ref"], gateway_token)
         # Ensure the canonical Skill file exists at the same immutable source ref.
@@ -322,6 +328,7 @@ def discover_gateway_instance(
 
     evidence = {
         "gateway_repository": gateway,
+        "gateway_locator_resolution": locator_resolution,
         "gateway_commit": commit,
         "gateway_skill_version": version,
         "target_repository": target,
