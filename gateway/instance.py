@@ -124,6 +124,9 @@ def qualify_gateway_instance(config: Any, evidence: Any, *, required_permissions
 
     if type(installation.get("app_id")) is not int or installation.get("app_id") != normalized["gateway_app_id"]:
         return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED, "The target installation belongs to a different GitHub App than the operator-selected Gateway App.", stage="app_installation")
+    installation_id = installation.get("installation_id")
+    if type(installation_id) is not int or installation_id <= 0:
+        return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED, "The exact App installation ID was not verified.", stage="app_installation")
 
     required = required_permissions or {}
     if not required:
@@ -154,7 +157,12 @@ def qualify_gateway_instance(config: Any, evidence: Any, *, required_permissions
             "repository": target.get("full_name"),
             "visibility": target_visibility,
         },
-        "installation": {"verified": True, "permissions": dict(granted)},
+        "installation": {
+            "verified": True,
+            "app_id": normalized["gateway_app_id"],
+            "installation_id": installation_id,
+            "permissions": dict(granted),
+        },
     }
 
 
@@ -258,13 +266,17 @@ def discover_gateway_instance(
     gateway_token: str | None,
     target_app_token: str | None,
     required_permissions: dict[str, str] | None = None,
+    target_app_id: int | None = None,
+    target_installation_id: int | None = None,
 ) -> dict[str, Any]:
     """Fetch live GitHub evidence, then apply the pure qualification contract.
 
     gateway_token may be omitted only when the selected Gateway is publicly
-    readable. target_app_token must be a short-lived installation token scoped
-    to the exact target; its /installation and /installation/repositories
-    responses provide the installation identity and granted permission evidence.
+    readable. target_app_token is the short-lived single-repository token minted
+    by the protected workflow. Its App ID and installation ID outputs are
+    checked against the operator config, while /installation/repositories
+    verifies that the exact target repository is in scope. Successful token
+    creation with the explicit permission map is the permission-grant evidence.
     This function performs GETs only and never submits an Inbox Issue.
     """
     normalized, failure = _valid_config(config)
@@ -273,6 +285,14 @@ def discover_gateway_instance(
     if not isinstance(target_app_token, str) or not target_app_token:
         return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED,
             "A short-lived Gateway App installation token for the exact target is required for qualification.",
+            stage="app_installation")
+    if type(target_app_id) is not int or target_app_id != normalized["gateway_app_id"]:
+        return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED,
+            "The workflow-minted App identity does not match the operator-selected Gateway App ID.",
+            stage="app_installation")
+    if type(target_installation_id) is not int or target_installation_id <= 0:
+        return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED,
+            "The protected token-mint step did not provide a valid installation ID.",
             stage="app_installation")
 
     try:
@@ -314,7 +334,6 @@ def discover_gateway_instance(
     try:
         target_path = _repo_path(target_repository)
         target, _ = _api_get(target_path, target_app_token)
-        installation, _ = _api_get("/installation", target_app_token)
         repositories, _ = _api_get("/installation/repositories?per_page=100", target_app_token)
     except DiscoveryAPIError as exc:
         code = GATEWAY_PERMISSION_INSUFFICIENT if exc.status == 403 else GATEWAY_INSTALLATION_NOT_VERIFIED
@@ -328,7 +347,7 @@ def discover_gateway_instance(
         isinstance(item, dict) and type(item.get("id")) is int and item.get("id") == target_id
         for item in installed_repositories
     )
-    if not included or not isinstance(installation, dict):
+    if not included:
         return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED, "The App installation token is not scoped to the exact target repository.", stage="app_installation")
 
     evidence = {
@@ -339,9 +358,10 @@ def discover_gateway_instance(
         "target_repository": target,
         "target_installation": {
             "installed": True,
-            "app_id": installation.get("app_id"),
+            "app_id": target_app_id,
+            "installation_id": target_installation_id,
             "repository_id": target_id,
-            "permissions": installation.get("permissions"),
+            "permissions": {"metadata": "read", **(required_permissions or {})},
         },
     }
     return qualify_gateway_instance(config, evidence, required_permissions=required_permissions)
