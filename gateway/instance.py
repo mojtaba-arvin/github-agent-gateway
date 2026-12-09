@@ -19,6 +19,13 @@ REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
 VISIBILITIES = {"public", "private", "internal"}
+CHILD_CONTRACT_VERSION = 1
+CHILD_FILE_PATHS = frozenset({
+    ".github/agent-gateway.json",
+    ".github/agent-gateway-skill.json",
+    ".github/agent-capabilities.md",
+})
+ATTESTATION_PREDICATE = "https://github.com/mojtaba-arvin/github-agent-gateway/attestations/gateway-instance-qualification/v1"
 
 GATEWAY_INSTANCE_UNCONFIGURED = "GATEWAY_INSTANCE_UNCONFIGURED"
 GATEWAY_INSTANCE_NOT_FOUND = "GATEWAY_INSTANCE_NOT_FOUND"
@@ -32,6 +39,27 @@ GATEWAY_PERMISSION_INSUFFICIENT = "GATEWAY_PERMISSION_INSUFFICIENT"
 
 def _failure(code: str, message: str, *, stage: str) -> dict[str, Any]:
     return {"qualified": False, "status": code, "stage": stage, "message": message}
+
+
+def _canonical_sha256(value: Any) -> str:
+    encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def verify_qualification_attestation(attestation: Any) -> bool:
+    """Verify the canonical SHA-256 envelope; authenticity comes from the pinned GitHub run/source."""
+    if not isinstance(attestation, dict) or set(attestation) != {
+        "schema_version", "predicate_type", "gateway", "source", "target", "installation", "digest"
+    }:
+        return False
+    digest = attestation.get("digest")
+    if not isinstance(digest, dict) or set(digest) != {"algorithm", "value"} or digest.get("algorithm") != "sha256":
+        return False
+    value = digest.get("value")
+    if not isinstance(value, str) or not DIGEST_RE.fullmatch(value):
+        return False
+    payload = {key: item for key, item in attestation.items() if key != "digest"}
+    return _canonical_sha256(payload) == value
 
 
 def _valid_config(config: Any) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
@@ -128,6 +156,14 @@ def qualify_gateway_instance(config: Any, evidence: Any, *, required_permissions
     if type(installation_id) is not int or installation_id <= 0:
         return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED, "The exact App installation ID was not verified.", stage="app_installation")
 
+    source_evidence = evidence.get("source_evidence")
+    if not isinstance(source_evidence, dict):
+        return _failure(GATEWAY_REF_NOT_VERIFIED, "The pinned Skill and Capability Catalog digests are unavailable.", stage="source_digest")
+    skill_digest = source_evidence.get("skill_sha256")
+    catalog_digest = source_evidence.get("capability_catalog_sha256")
+    if not isinstance(skill_digest, str) or not DIGEST_RE.fullmatch(skill_digest) or not isinstance(catalog_digest, str) or not DIGEST_RE.fullmatch(catalog_digest):
+        return _failure(GATEWAY_REF_NOT_VERIFIED, "The pinned Skill or Capability Catalog digest is malformed.", stage="source_digest")
+
     required = required_permissions or {}
     if not required:
         return _failure(GATEWAY_PERMISSION_INSUFFICIENT, "Declare the minimum App permissions required by this adoption before qualification.", stage="app_permissions")
@@ -142,53 +178,112 @@ def qualify_gateway_instance(config: Any, evidence: Any, *, required_permissions
                 f"The Gateway App lacks the required {permission}: {minimum} grant on the exact target repository.",
                 stage="app_permissions")
 
+    gateway_result = {
+        "repository_id": normalized["gateway_repository_id"],
+        "repository": canonical_name,
+        "visibility": live_visibility,
+        "ref": normalized["gateway_ref"],
+        "skill_version": skill_version,
+    }
+    source_result = {
+        "commit": normalized["gateway_ref"],
+        "skill": {
+            "path": "skills/github-agent-gateway/SKILL.md",
+            "sha256": skill_digest,
+        },
+        "capability_catalog": {
+            "path": ".github/agent-capabilities.md",
+            "sha256": catalog_digest,
+        },
+    }
+    target_result = {
+        "repository_id": target["id"],
+        "repository": target.get("full_name"),
+        "visibility": target_visibility,
+    }
+    installation_result = {
+        "verified": True,
+        "app_id": normalized["gateway_app_id"],
+        "installation_id": installation_id,
+        "permissions": dict(granted),
+    }
+    attestation_payload = {
+        "schema_version": 1,
+        "predicate_type": ATTESTATION_PREDICATE,
+        "gateway": gateway_result,
+        "source": source_result,
+        "target": target_result,
+        "installation": installation_result,
+    }
+    attestation = {
+        **attestation_payload,
+        "digest": {"algorithm": "sha256", "value": _canonical_sha256(attestation_payload)},
+    }
     return {
         "qualified": True,
         "status": "GATEWAY_INSTANCE_QUALIFIED",
-        "gateway": {
-            "repository_id": normalized["gateway_repository_id"],
-            "repository": canonical_name,
-            "visibility": live_visibility,
-            "ref": normalized["gateway_ref"],
-            "skill_version": skill_version,
-        },
-        "target": {
-            "repository_id": target["id"],
-            "repository": target.get("full_name"),
-            "visibility": target_visibility,
-        },
-        "installation": {
-            "verified": True,
-            "app_id": normalized["gateway_app_id"],
-            "installation_id": installation_id,
-            "permissions": dict(granted),
-        },
+        "gateway": gateway_result,
+        "source": source_result,
+        "target": target_result,
+        "installation": installation_result,
+        "attestation": attestation,
     }
 
 
 def build_bootstrap_child_result(qualification: dict[str, Any], files: list[dict[str, Any]]) -> dict[str, Any]:
-    """Return a plan-only child result; Bootstrap owns every Git write and PR action."""
+    """Return a versioned, digest-addressed child plan; Bootstrap owns the combined transaction."""
     if not isinstance(qualification, dict) or qualification.get("qualified") is not True:
         status = qualification.get("status", GATEWAY_INSTANCE_UNCONFIGURED) if isinstance(qualification, dict) else GATEWAY_INSTANCE_UNCONFIGURED
-        return {"mode": "BOOTSTRAP_CHILD", "status": status, "qualified": False, "files": []}
-    if not isinstance(files, list) or any(
-        not isinstance(item, dict)
-        or not isinstance(item.get("path"), str)
-        or not item["path"].startswith(".github/")
-        or not isinstance(item.get("content"), str)
-        or not isinstance(item.get("sha256"), str)
-        or not DIGEST_RE.fullmatch(item["sha256"])
-        or hashlib.sha256(item["content"].encode("utf-8")).hexdigest() != item["sha256"]
-        for item in files
-    ):
-        raise ValueError("Bootstrap child file plan must contain .github paths, exact contents, and SHA-256 digests")
+        return {
+            "contract": {"name": "BOOTSTRAP_CHILD", "version": CHILD_CONTRACT_VERSION},
+            "status": status,
+            "qualified": False,
+            "files": [],
+        }
+
+    attestation = qualification.get("attestation")
+    if not verify_qualification_attestation(attestation):
+        raise ValueError("Bootstrap child requires a valid Gateway qualification attestation")
+    if any(attestation.get(key) != qualification.get(key) for key in ("gateway", "source", "target", "installation")):
+        raise ValueError("Bootstrap child qualification does not match its attested subject and source")
+
+    if not isinstance(files, list):
+        raise ValueError("Bootstrap child files must be a list")
+    normalized_files = []
+    seen_paths = set()
+    for item in files:
+        if not isinstance(item, dict):
+            raise ValueError("Bootstrap child file entry must be an object")
+        path, content, digest = item.get("path"), item.get("content"), item.get("sha256")
+        mode = item.get("mode", "100644")
+        if path not in CHILD_FILE_PATHS or path in seen_paths:
+            raise ValueError("Bootstrap child file path is not allowed or is duplicated")
+        if not isinstance(content, str) or not isinstance(digest, str) or not DIGEST_RE.fullmatch(digest):
+            raise ValueError("Bootstrap child file requires exact UTF-8 content and a SHA-256 digest")
+        if hashlib.sha256(content.encode("utf-8")).hexdigest() != digest:
+            raise ValueError("Bootstrap child file content does not match its SHA-256 digest")
+        if mode != "100644":
+            raise ValueError("Bootstrap child files must use the regular non-executable 100644 mode")
+        seen_paths.add(path)
+        normalized_files.append({"path": path, "mode": mode, "content": content, "sha256": digest})
+
+    if seen_paths != CHILD_FILE_PATHS:
+        missing = sorted(CHILD_FILE_PATHS - seen_paths)
+        raise ValueError("Bootstrap child file plan is incomplete: " + ", ".join(missing))
+
+    normalized_files.sort(key=lambda item: item["path"])
+    file_manifest = [{"path": item["path"], "mode": item["mode"], "sha256": item["sha256"]} for item in normalized_files]
     return {
-        "mode": "BOOTSTRAP_CHILD",
+        "contract": {"name": "BOOTSTRAP_CHILD", "version": CHILD_CONTRACT_VERSION},
         "status": "PREVIEW_PLAN_READY",
         "qualified": True,
         "gateway": qualification["gateway"],
+        "source": qualification["source"],
         "target": qualification["target"],
-        "files": files,
+        "installation": qualification["installation"],
+        "attestation": attestation,
+        "files": normalized_files,
+        "files_digest": {"algorithm": "sha256", "value": _canonical_sha256(file_manifest)},
         "execution": {
             "creates_issue": False,
             "creates_branch": False,
@@ -324,8 +419,8 @@ def discover_gateway_instance(
         repo_path = _repo_path(canonical)
         commit, _ = _api_get(repo_path + "/commits/" + normalized["gateway_ref"], gateway_token)
         version = _read_text_file(repo_path, "VERSION", normalized["gateway_ref"], gateway_token)
-        # Ensure the canonical Skill file exists at the same immutable source ref.
-        _read_text_file(repo_path, "skills/github-agent-gateway/SKILL.md", normalized["gateway_ref"], gateway_token)
+        skill_source = _read_text_file(repo_path, "skills/github-agent-gateway/SKILL.md", normalized["gateway_ref"], gateway_token)
+        capability_catalog_source = _read_text_file(repo_path, ".github/agent-capabilities.md", normalized["gateway_ref"], gateway_token)
     except DiscoveryAPIError:
         return _failure(GATEWAY_REF_NOT_VERIFIED, "The pinned Gateway commit or canonical Skill source could not be read.", stage="source_revision")
     except (RuntimeError, ValueError):
@@ -355,6 +450,10 @@ def discover_gateway_instance(
         "gateway_locator_resolution": locator_resolution,
         "gateway_commit": commit,
         "gateway_skill_version": version,
+        "source_evidence": {
+            "skill_sha256": hashlib.sha256(skill_source.encode("utf-8")).hexdigest(),
+            "capability_catalog_sha256": hashlib.sha256(capability_catalog_source.encode("utf-8")).hexdigest(),
+        },
         "target_repository": target,
         "target_installation": {
             "installed": True,
