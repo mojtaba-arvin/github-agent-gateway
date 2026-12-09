@@ -121,5 +121,17 @@
     "creates_pull_request": false,
     "starts_workflow": false,
     "merges": false
+  },
+  "root_agents_guidance": {
+    "owner": "consumer",
+    "kind": "mandatory_pointer",
+    "destination": "AGENTS.md",
+    "required_references": [
+      ".github/agent-capabilities.md",
+      ".github/agent-gateway.json",
+      ".github/agent-gateway-skill.json"
+    ],
+    "canonical_full_contract": ".github/agent-capabilities.md",
+    "forbid_full_routing_duplication": true
   }
 }

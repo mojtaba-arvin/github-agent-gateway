@@ -33,7 +33,8 @@ class GatewaySkillContractTests(unittest.TestCase):
         self.assertIn("Never route privileged mutations through task-v1", self.skill)
         self.assertIn("A missing direct Connector action is not a stop condition", self.skill)
         self.assertIn("gateway_repository", self.skill)
-        self.assertIn("complete **Required operation routing** section", self.skill)
+        self.assertIn("concise, mandatory pointer", self.skill)
+        self.assertIn("full routing block remains in `.github/agent-capabilities.md`", self.skill)
 
     def test_public_gateway_fails_closed_for_private_or_unknown_targets(self):
         self.assertIn("public Gateway Issue Inbox is **not eligible for private target repositories**", self.skill)
