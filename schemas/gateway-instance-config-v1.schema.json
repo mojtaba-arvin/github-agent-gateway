@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mojtaba-arvin/github-agent-gateway/blob/main/schemas/gateway-instance-config-v1.schema.json",
+  "title": "Gateway operator instance configuration v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "gateway_repository",
+    "gateway_repository_id",
+    "gateway_ref",
+    "gateway_visibility",
+    "gateway_skill_version"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "gateway_repository": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+        }
+      ],
+      "description": "Explicit operator-selected owner/name locator; never inferred."
+    },
+    "gateway_repository_id": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "integer",
+          "minimum": 1
+        }
+      ],
+      "description": "Stable numeric GitHub repository identity."
+    },
+    "gateway_ref": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        }
+      ],
+      "description": "Full immutable Gateway commit SHA."
+    },
+    "gateway_visibility": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "enum": [
+            "public",
+            "private",
+            "internal"
+          ]
+        }
+      ],
+      "description": "Expected visibility; always compared with live metadata."
+    },
+    "gateway_skill_version": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?$"
+        }
+      ],
+      "description": "Expected VERSION value at gateway_ref."
+    }
+  }
+}
