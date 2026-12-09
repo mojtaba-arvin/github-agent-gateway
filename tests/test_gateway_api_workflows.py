@@ -81,6 +81,8 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn('re.fullmatch(r"[A-Za-z0-9-]+",app_slug)',result_step)
         self.assertNotIn("GATEWAY_APP_PRIVATE_KEY",result_step)
         self.assertNotIn("GH_APP_TOKEN",result_step)
+        failure_step=self.apply.split("Publish a sanitized failure result",1)[1]
+        self.assertNotIn("GATEWAY_APP_SLUG",failure_step)
 
 
     def test_preview_links_the_exact_apply_run_not_its_own_run(self):
