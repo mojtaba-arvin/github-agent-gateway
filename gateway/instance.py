@@ -107,7 +107,8 @@ def qualify_gateway_instance(config: Any, evidence: Any, *, required_permissions
         return _failure(GATEWAY_SKILL_VERSION_MISMATCH, "The Skill version at the pinned Gateway ref does not match the operator's Skill lock.", stage="skill_version")
 
     target = evidence.get("target_repository")
-    if (not isinstance(target, dict) or type(target.get("id")) is not int or target["id"] <= 0\n            or not isinstance(target.get("full_name"), str) or not REPOSITORY_RE.fullmatch(target["full_name"])):
+    if (not isinstance(target, dict) or type(target.get("id")) is not int or target["id"] <= 0
+            or not isinstance(target.get("full_name"), str) or not REPOSITORY_RE.fullmatch(target["full_name"])):
         return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED, "The exact target repository identity and visibility could not be verified.", stage="target_qualification")
     target_visibility = target.get("visibility")
     if target_visibility not in VISIBILITIES:
