@@ -95,7 +95,7 @@ class GatewaySkillContractTests(unittest.TestCase):
         policy = json.loads(template)
         self.assertEqual(policy["trusted_actor_ids"], [])
         self.assertEqual(policy["enabled_task_types"], TASK_TYPES)
-        self.assertIn("REPLACE_WITH_REVIEWED_40_CHARACTER_GATEWAY_COMMIT_SHA", policy["gateway_ref"])
+        self.assertNotIn("gateway_ref", policy)
 
     def test_workflow_template_matches_canonical_and_has_read_only_permissions(self):
         canonical = (ROOT / ".github/workflows/agent-task.yml").read_text(encoding="utf-8")
@@ -235,7 +235,7 @@ class GatewaySkillContractTests(unittest.TestCase):
             "Consumer Skill source lock",
             "### UPGRADE procedure",
             "### Existing-consumer migration (lock not yet installed)",
-            "derive the old pin only from `gateway_ref`",
+            "one-time legacy fallback",
             "### AUDIT behavior",
             "SKILL_VERSION_NOT_ADVANCED",
             "three-way comparison",
