@@ -177,14 +177,14 @@ jobs:
         run: |
           set -euo pipefail
           python - <<'PY'
-          import json, os
+          import json, os, re
           from pathlib import Path
           result=json.loads(Path(os.environ["RESULT_FILE"]).read_text(encoding="utf-8"))
           rendered=json.dumps(result,ensure_ascii=False,indent=2,sort_keys=True)
           if len(rendered)>42000:
               rendered=rendered[:42000]+"\n...[result truncated]"
           app_slug=os.environ.get("GATEWAY_APP_SLUG","")
-          if not app_slug or not __import__("re").fullmatch(r"[A-Za-z0-9-]+",app_slug):
+          if not app_slug or not re.fullmatch(r"[A-Za-z0-9-]+",app_slug):
               raise SystemExit("Gateway App slug is missing or malformed")
           body=("gateway-result:v1\n\n"
               f"Request: {os.environ['REQUEST_ID']}\n"
