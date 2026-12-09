@@ -80,6 +80,34 @@ gateway-request:v1
 
 Do not reuse a request ID. If execution becomes ambiguous after a remote write, inspect the target repository before submitting a new request.
 
+## Update a pull request branch (GH-020)
+
+Use `rest.pull_requests.update_branch` when an open pull request's head branch is behind its base branch. This is different from changing the PR's base branch (which only retargets the PR and does not update its head).
+
+The operation requires `pull_requests:write` and, for GitHub App execution, `contents:write` on the exact head repository. The current Gateway implementation supports same-repository PR heads only; fork-head PRs are rejected because the installation token is scoped to one repository.
+
+Supply the exact PR number and the full lowercase 40-character head SHA observed during preflight:
+
+```text
+gateway-request:v1
+{
+  "schema_version": 1,
+  "request_id": "gateway-20261209-update-branch-0001",
+  "operation": "rest.pull_requests.update_branch",
+  "target": {
+    "repository": "YOUR_OWNER/YOUR_REPOSITORY"
+  },
+  "params": {
+    "pull_number": 123,
+    "expected_head_sha": "0123456789abcdef0123456789abcdef01234567"
+  }
+}
+```
+
+The Gateway re-fetches the PR and rejects closed/merged PRs or a changed head SHA. GitHub's dedicated endpoint returns HTTP 202 when it accepts the update; the Gateway then polls the exact PR and verifies the head has changed and is no longer behind the current base. A pending result is not success and must be inspected before retrying.
+
+**Semantics:** GitHub merges the latest base branch into the PR head. This operation is not a rebase, does not change the PR base, and does not force-push or rewrite the branch ref. GitHub merge conflicts are reported as a rejected update; resolve them through the repository's normal PR workflow.
+
 ## Manage deployment records (GH-010)
 
 The Gateway can create, list, retire, and delete deployment records and statuses. Deployment creation requires explicit `auto_merge` and `required_contexts` values so GitHub defaults cannot silently merge a branch. These operations are repository-scoped and require the App installation to grant Deployments: read or write as appropriate. To delete a record, first create an `inactive` status, then submit `rest.deployments.delete` with the exact deployment ID, expected source SHA, and expected environment. The Gateway re-reads the deployment and latest status, rejects a mismatch or active record, performs deletion, and verifies absence. This removes a Deployment record only; it does not delete a GitHub Environment or alter its protection rules. Never use this capability to make a failed deployment look successful.

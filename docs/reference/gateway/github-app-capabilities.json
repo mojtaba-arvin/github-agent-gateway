@@ -1641,7 +1641,7 @@
       "id": "GH-020",
       "name": "Guarded pull request branch update",
       "priority": "P1",
-      "status": "code_implemented_pending_live_acceptance",
+      "status": "live_e2e_verified",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -1652,7 +1652,24 @@
       "required_behavior": "Update an open same-repository PR head by merging the latest base branch into it, with expected_head_sha concurrency protection and bounded asynchronous read-back.",
       "safety_constraints": "No base retargeting, force push, ref rewrite, fork-head token escalation, or claim that HTTP 202 means completion. Reject closed/merged PRs, stale head SHAs, and fork heads outside the exact repository token scope.",
       "acceptance_criteria": "Reject invalid PR number/SHA, stale head, closed/merged PR, fork head, missing permissions, and conflicts. On HTTP 202 poll the exact PR and prove behind_by=0 with a changed head SHA; otherwise return partial/pending.",
-      "implementation_notes": "GitHub's update-branch endpoint merges the latest base into the PR head; it does not perform a rebase. Requires Pull requests:write and, for GitHub App execution, Contents:write on the head repository. Live acceptance is pending on a disposable same-repository PR."
+      "implementation_notes": "Live E2E verified on the upstream Gateway against a disposable same-repository PR using the upstream maintainer's App. The PR head changed from 0c663831c784c3b054827962ef29eda2c8a0bef9 to d68f5ec3ae7a6708d01f57cf0f6317e1b0128c0e and compare read-back confirmed behind_by=0. This does not prove permissions or installation for a new fork. GitHub's endpoint merges base into head; it is not a rebase.",
+      "live_e2e_evidence": {
+        "verified_operations": [
+          "rest.pull_requests.update_branch"
+        ],
+        "pending_acceptance": [],
+        "evidence": [
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 684,
+            "apply_workflow_run": 48269825879,
+            "resource_pr": 683,
+            "previous_head_sha": "0c663831c784c3b054827962ef29eda2c8a0bef9",
+            "updated_head_sha": "d68f5ec3ae7a6708d01f57cf0f6317e1b0128c0e",
+            "result": "accepted_202_then_readback_verified_behind_by_zero"
+          }
+        ]
+      }
     }
   ],
   "implementation_phases": [
