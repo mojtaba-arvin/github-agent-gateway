@@ -75,7 +75,7 @@ jobs:
           if not isinstance(login,str) or not __import__("re").fullmatch(r"[A-Za-z0-9-]+",login):
               raise SystemExit("source actor login is invalid")
           with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as output:
-              output.write(f"actor_login={login}\\n")
+              output.write(f"actor_login={login}\n")
           Path("gateway-request.txt").write_text(issue.get("body") or "",encoding="utf-8")
           PY
 
