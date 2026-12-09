@@ -187,7 +187,8 @@
       "required": [
         "commit",
         "skill",
-        "capability_catalog"
+        "capability_catalog",
+        "routing_document"
       ],
       "properties": {
         "commit": {
@@ -211,6 +212,22 @@
           }
         },
         "capability_catalog": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "sha256"
+          ],
+          "properties": {
+            "path": {
+              "const": ".github/agent-capabilities.md"
+            },
+            "sha256": {
+              "$ref": "#/$defs/sha256"
+            }
+          }
+        },
+        "routing_document": {
           "type": "object",
           "additionalProperties": false,
           "required": [
