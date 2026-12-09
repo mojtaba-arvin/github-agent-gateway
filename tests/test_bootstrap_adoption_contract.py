@@ -28,7 +28,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
             "source_commit":SOURCE,"profile":"standard-agent",
             "destination_base_sha":BASE,"plan_digest":DIGEST,
             "idempotency_key":"adoption-run-0001"}))
-        self.assertEqual(req.permissions,{"contents":"write","issues":"write","pull_requests":"write"})
+        self.assertEqual(req.permissions,{"contents":"write","workflows":"write","issues":"write","pull_requests":"write"})
         self.assertTrue(req.spec.high_risk)
 
     def test_preview_rejects_apply_fields(self):
@@ -52,7 +52,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
                 "source_commit":"a"*40,"profile":"standard-agent"}))
 
     def test_exact_merged_bootstrap_pin_is_accepted_and_previous_pin_rejected(self):
-        self.assertEqual(SOURCE, "3171829387b97f2d784034c66874136ba1476c36")
+        self.assertEqual(SOURCE, "dc379133557efdef1f46091fd3dfe5050b0ff409")
         with self.assertRaises(TaskError):
             parse_request(make({"contract_version":1,"operation":"preview",
                 "source_commit":"3d8288cf57b31ab246a545bb4ec1f973a4940737","profile":"standard-agent"}))
