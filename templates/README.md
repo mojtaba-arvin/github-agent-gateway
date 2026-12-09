@@ -6,21 +6,21 @@ This directory is the canonical, versioned install bundle for the repository-loc
 
 | Source | Target path | Purpose |
 |---|---|---|
-| `target-agent-policy.json` | `.github/agent-policy.json` | Fail-closed policy template; installer fills an immutable Gateway SHA and explicitly authorized numeric actor IDs |
-| `target-agent-skill.json` | `.github/agent-gateway-skill.json` | Small consumer lock for the canonical remote Skill; installer fills the same immutable SHA and source version as the policy pin |
+| `target-agent-policy.json` | `.github/agent-policy.json` | Fail-closed policy template; installer fills explicitly authorized numeric actor IDs |
+| `target-agent-skill.json` | `.github/agent-gateway-skill.json` | Small consumer lock for the canonical remote Skill; installer fills the immutable SHA and source version from the Gateway component config |
 | `target-agent-task.yml` | `.github/workflows/agent-task.yml` | Read-only task validation/execution workflow |
 | `agent-capabilities.md` | `.github/agent-capabilities.md` | Target capability and security contract |
 | `agent-tasks/inspect.sh` | `.github/agent-tasks/inspect.sh` | Fixed read-only inventory |
 | `agent-tasks/test.sh` | `.github/agent-tasks/test.sh` | Fixed generic test entry-point detection |
 | `agent-tasks/build.sh` | `.github/agent-tasks/build.sh` | Fixed generic build entry-point detection |
 
-The machine-readable mapping is [target-installation-manifest.json](target-installation-manifest.json). The Skill itself is not copied into consumer repositories: the lock resolves the configured Gateway repository from `.github/agent-gateway.json` and pins `skills/github-agent-gateway/SKILL.md` to the same exact SHA as `gateway_ref`. Gateway CI verifies that every manifest entry exists, the policy mirrors its example, the target workflow matches the reviewed canonical workflow, the allowlist is exactly `inspect/test/build`, and the target job has `contents: read` only.
+The machine-readable mapping is [target-installation-manifest.json](target-installation-manifest.json). The Skill itself is not copied into consumer repositories: the lock resolves the configured Gateway repository from `.github/agent-gateway.json` and pins `skills/github-agent-gateway/SKILL.md` to the same exact SHA as `.github/agent-gateway.json` `gateway_ref`. Gateway CI verifies that every manifest entry exists, the policy mirrors its example, the target workflow matches the reviewed canonical workflow, the allowlist is exactly `inspect/test/build`, and the target job has `contents: read` only.
 
 ## Installation invariants
 
-- Pin `gateway_ref` and `.github/agent-gateway-skill.json` `source.ref` to the same full 40-character SHA of a reviewed, merged Gateway commit. Set the lock `version` to `VERSION` at that commit. Never use `main`, a branch, or a floating tag.
+- Pin `gateway_ref` and `.github/agent-gateway-skill.json` `source.ref` to the same full 40-character SHA of a reviewed, merged Gateway commit in `.github/agent-gateway.json`. Set the lock `version` to `VERSION` at that commit. Never use `main`, a branch, or a floating tag.
 - The lock points to the configured Gateway repository; it does not duplicate or infer the repository owner. If `.github/agent-gateway.json` is unset, skill-source resolution is unconfigured and must fail closed rather than defaulting to the upstream repository.
-- Consumers update explicitly through the Skill `UPGRADE` mode. New installations create the lock immediately; older installations migrate from their already-pinned `gateway_ref` and configured Gateway locator during the same upgrade PR. The agent qualifies the candidate source, reconciles managed files, updates both pins in one target PR, and preserves local changes. `AUDIT` is read-only. No target-side scheduled writer or cross-repository updater is installed.
+- Consumers update explicitly through the Skill `UPGRADE` mode. New installations create the lock immediately; older installations migrate from the Gateway config pin and configured Gateway locator during the same upgrade PR. The agent qualifies the candidate source, reconciles managed files, updates both pins in one target PR, and preserves local changes. `AUDIT` is read-only. No target-side scheduled writer or cross-repository updater is installed.
 - Populate `trusted_actor_ids` only with explicitly authorized numeric GitHub actor IDs for the target. The source template is intentionally empty and fails closed.
 - Do not change the standard task allowlist or task scripts per project.
 - Do not copy any Gateway App credential, PAT, Environment secret, or installation token to a target.
