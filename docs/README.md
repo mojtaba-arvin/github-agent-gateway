@@ -25,6 +25,7 @@ For agent authors and client/adapter developers:
 
 - [Agent guide](agent/agent-guide.md) — request construction, safe usage, and result handling.
 - [Gateway protocol v1](agent/protocol/gateway-protocol-v1.md) — machine-readable request and response protocol.
+- [Gateway Instance Discovery](agent/protocol/gateway-instance-discovery.md) — operator-selected Gateway identity, fail-closed qualification, and the Bootstrap child handshake.
 - [ChatGPT integration](integrations/chatgpt/README.md) — how the GitHub Connector and Gateway coexist; this is not a native ChatGPT-to-Gateway connection.
 
 ## Reference catalogs

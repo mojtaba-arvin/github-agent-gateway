@@ -13,7 +13,7 @@ The canonical request and result schemas are:
 
 The Issue Inbox keeps its transport marker `gateway-request:v1`. The marker is not part of the protocol payload. Other adapters call `gateway.protocol.parse_protocol_payload` directly.
 
-## Request envelope
+## Gateway instance qualification\n\nBefore a client submits a request, it must resolve the operator-selected Gateway instance and qualify the exact target. The operator configuration contract is defined in [Gateway Instance Discovery](gateway-instance-discovery.md) and `schemas/gateway-instance-config-v1.schema.json`. The Gateway repository is resolved by numeric repository ID; the owner/name locator is not an identity substitute. Verify live visibility, the pinned full commit SHA, the Skill version at that SHA, the exact target repository ID, App installation, and the minimum permission grants. Missing evidence is a structured failure and must stop before an Inbox write. Never default to the upstream repository or infer the Gateway from the target owner.\n\n`BOOTSTRAP_CHILD` returns a deterministic Gateway-owned file plan only. The Bootstrap parent owns combined Preview, conflict detection, the single adoption PR, merge, and read-back.\n\n## Request envelope
 
 A request contains exactly `schema_version`, `request_id`, `operation`, `target`, and `params`.
 
@@ -52,11 +52,14 @@ Two adapters are implemented: the GitHub Issue Inbox and `python -m gateway.prot
 
 A target repository may enforce its own policy before submission. `examples/consumer-policy.json` and `examples/consumer_policy.py` are an executable example: they restrict the target repository, REST method/path pairs, and exact GraphQL documents. This policy runs in the consumer and is not fetched or interpreted by the Gateway. It is intentionally separate from the Gateway's transport/security contract.
 
-CLI usage from the repository root:
+CLI usage from the repository root now requires a previously qualified operator configuration and a short-lived target-scoped Gateway App installation token. `GH_TOKEN` (or `GATEWAY_DISCOVERY_TOKEN`) is used only for Gateway metadata/source reads; `GH_APP_TOKEN` (or `GATEWAY_TARGET_APP_TOKEN`) is used for exact-target metadata and installation qualification. Neither token is written to the request or target files.
 
 ```bash
-cat request.json | python -m gateway.protocol_cli --gateway-repository YOUR_OWNER/github-agent-gateway
+export GH_APP_TOKEN='<short-lived target-scoped installation token>'
+cat request.json | python -m gateway.protocol_cli --instance-config operator-gateway.json
 ```
+
+The adapter performs live read-only discovery and permission checks before `gh issue create`. The optional legacy `--gateway-repository` argument is only a compatibility assertion and must match the configured locator; it cannot bypass discovery. The `gateway.instance_cli` command can be used to qualify the Gateway and target independently without submitting an Issue.
 
 Run the sample consumer policy check before submitting:
 
