@@ -13,7 +13,7 @@ The canonical request and result schemas are:
 
 The Issue Inbox keeps its transport marker `gateway-request:v1`. The marker is not part of the protocol payload. Other adapters call `gateway.protocol.parse_protocol_payload` directly.
 
-## Request envelope
+## Gateway instance qualification\n\nBefore a client submits a request, it must resolve the operator-selected Gateway instance and qualify the exact target. The operator configuration contract is defined in [Gateway Instance Discovery](gateway-instance-discovery.md) and `schemas/gateway-instance-config-v1.schema.json`. The Gateway repository is resolved by numeric repository ID; the owner/name locator is not an identity substitute. Verify live visibility, the pinned full commit SHA, the Skill version at that SHA, the exact target repository ID, App installation, and the minimum permission grants. Missing evidence is a structured failure and must stop before an Inbox write. Never default to the upstream repository or infer the Gateway from the target owner.\n\n`BOOTSTRAP_CHILD` returns a deterministic Gateway-owned file plan only. The Bootstrap parent owns combined Preview, conflict detection, the single adoption PR, merge, and read-back.\n\n## Request envelope
 
 A request contains exactly `schema_version`, `request_id`, `operation`, `target`, and `params`.
 
