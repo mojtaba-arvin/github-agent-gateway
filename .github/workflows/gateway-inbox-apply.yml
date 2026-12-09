@@ -231,6 +231,7 @@ jobs:
         env:
           GH_APP_TOKEN: ${{ steps.app-token.outputs.token }}
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GATEWAY_DISCOVERY_TOKEN: ${{ github.token }}
           BOOTSTRAP_SOURCE_ROOT: bootstrap-source
           GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.issue_number }}
           GATEWAY_ACTOR_ID: ${{ inputs.actor_id }}
