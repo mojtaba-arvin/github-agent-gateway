@@ -83,6 +83,64 @@ def _adapter_error(exc: Exception, stage: str) -> BootstrapAdapterError:
         "Bootstrap Preview failed unexpectedly. Inspect the correlated workflow run.")
 
 
+def _compact_preview(preview: dict[str, Any]) -> dict[str, Any]:
+    """Keep the public Preview reviewable without truncating its digest."""
+    def verification_summary(key: str) -> dict[str, Any]:
+        entries = preview.get(key, [])
+        counts: dict[str, int] = {}
+        if isinstance(entries, list):
+            for entry in entries:
+                status = entry.get("status", "UNKNOWN") if isinstance(entry, dict) else "UNKNOWN"
+                counts[status] = counts.get(status, 0) + 1
+        return {"count": sum(counts.values()), "status_counts": dict(sorted(counts.items()))}
+
+    raw_operations = preview.get("operations", [])
+    operations = []
+    if isinstance(raw_operations, list):
+        for item in raw_operations:
+            if not isinstance(item, dict):
+                continue
+            operation = {
+                key: item[key]
+                for key in ("path", "mode", "sha256", "source_path")
+                if key in item
+            }
+            operations.append(operation)
+
+    compact = {
+        "status": preview.get("status"),
+        "adoption_profile": preview.get("adoption_profile"),
+        "default_branch": preview.get("default_branch"),
+        "destination_base_sha": preview.get("destination_base_sha"),
+        "manifest_schema_version": preview.get("manifest_schema_version"),
+        "inspected_managed_paths": preview.get("inspected_managed_paths"),
+        "inventory_scope": preview.get("inventory_scope"),
+        "summary": preview.get("summary"),
+        "conflicts": preview.get("conflicts", []),
+        "agents_integration": preview.get("agents_integration"),
+        "gateway_child_validation": preview.get("gateway_child_validation", {"status": "NOT_RUN"}),
+        "source_verification_summary": verification_summary("source_verification"),
+        "destination_verification_summary": verification_summary("destination_verification"),
+        "operations": operations,
+        "operation_count": len(operations),
+        "plan_id": preview.get("plan_id"),
+        "adopt_identical": preview.get("adopt_identical", []),
+        "preserved_destination_paths": preview.get("preserved_destination_paths", []),
+        "next_action": preview.get("next_action"),
+    }
+    package_validation = preview.get("package_integrity_validation")
+    if isinstance(package_validation, dict):
+        compact["package_integrity_validation"] = {
+            key: package_validation[key]
+            for key in ("status", "error_codes", "summary")
+            if key in package_validation
+        }
+    error_codes = preview.get("error_codes")
+    if isinstance(error_codes, list) and error_codes:
+        compact["error_codes"] = error_codes
+    return compact
+
+
 def execute(request: GatewayRequest) -> dict[str, Any]:
     params = request.params
     source_commit = params["source_commit"]
@@ -142,7 +200,7 @@ def execute(request: GatewayRequest) -> dict[str, Any]:
             "stage": failure.stage,
             "retryable": failure.retryable,
             "summary": failure.summary,
-            "preview": preview,
+            "preview": _compact_preview(preview),
             "source_commit": source_commit,
             "writes_performed": False})
     try:
@@ -165,7 +223,7 @@ def execute(request: GatewayRequest) -> dict[str, Any]:
             "source_repository":SOURCE_REPOSITORY, "source_commit":source_commit,
             "profile":"standard-agent", "default_branch":preview["default_branch"],
             "destination_base_sha":preview["destination_base_sha"], "plan_digest":digest,
-            "plan_id":preview.get("plan_id"), "plan":preview, "writes_performed":False})
+            "plan_id":preview.get("plan_id"), "plan":_compact_preview(preview), "writes_performed":False})
     if preview.get("destination_base_sha") != params["destination_base_sha"]:
         return _result("bootstrap.adoption", "error", {
             "adoption_status":"STALE_DESTINATION",
