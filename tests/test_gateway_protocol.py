@@ -65,7 +65,7 @@ class GatewayProtocolTests(unittest.TestCase):
         run.side_effect = [
             CompletedProcess(args=["gh"], returncode=0, stdout="", stderr=""),
             CompletedProcess(args=["gh"], returncode=0,
-                stdout="https://github.com/example-org/gateway/issues/42\\n", stderr=""),
+                stdout="https://github.com/example-org/gateway/issues/42\n", stderr=""),
         ]
         discover.return_value = {
             "qualified": True,
@@ -83,11 +83,11 @@ class GatewayProtocolTests(unittest.TestCase):
         self.assertEqual(auth_command, ["gh", "auth", "status", "--hostname", "github.com"])
         self.assertEqual(issue_command[:4], ["gh", "issue", "create", "--repo"])
         self.assertEqual(issue_command[4], "example-org/gateway")
-        self.assertIn("gateway-request:v1\\n", issue_command[-1])
+        self.assertIn("gateway-request:v1\n", issue_command[-1])
         self.assertNotIn("Authorization", issue_command[-1])
         discover.assert_called_once()
         self.assertEqual(discover.call_args.args[1], PAYLOAD["target"]["repository"])
-        self.assertEqual(discover.call_args.kwargs["required_permissions"], {})
+        self.assertEqual(discover.call_args.kwargs["required_permissions"], parse_protocol_payload(json.dumps(PAYLOAD)).permissions)
 
     @patch("gateway.protocol_cli.discover_gateway_instance")
     @patch("gateway.protocol_cli.subprocess.run")
