@@ -56,9 +56,30 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("Gateway config and required permissions must be JSON objects")
         if args.bootstrap_child_files_json and not args.bootstrap_child_request_json:
             raise ValueError("--bootstrap-child-files-json requires --bootstrap-child-request-json")
-        app_id = int(os.environ.get("GATEWAY_APP_ID", ""))
-        installation_id = int(os.environ.get("GATEWAY_INSTALLATION_ID", ""))
+        try:
+            app_id = int(os.environ.get("GATEWAY_APP_ID", ""))
+            installation_id = int(os.environ.get("GATEWAY_INSTALLATION_ID", ""))
+        except ValueError:
+            if args.bootstrap_child_request_json:
+                result = build_bootstrap_child_result({
+                    "qualified": False,
+                    "status": "GATEWAY_INSTALLATION_NOT_VERIFIED",
+                    "stage": "app_installation",
+                    "message": "Protected token-mint App ID and installation ID outputs are required.",
+                }, [])
+                print(json.dumps(result, ensure_ascii=False, sort_keys=True))
+                return 2
+            raise ValueError("GATEWAY_APP_ID and GATEWAY_INSTALLATION_ID must be positive values from the protected token-mint step")
         if app_id <= 0 or installation_id <= 0:
+            if args.bootstrap_child_request_json:
+                result = build_bootstrap_child_result({
+                    "qualified": False,
+                    "status": "GATEWAY_INSTALLATION_NOT_VERIFIED",
+                    "stage": "app_installation",
+                    "message": "Protected token-mint App ID and installation ID outputs must be positive.",
+                }, [])
+                print(json.dumps(result, ensure_ascii=False, sort_keys=True))
+                return 2
             raise ValueError("GATEWAY_APP_ID and GATEWAY_INSTALLATION_ID must be positive values from the protected token-mint step")
         result = discover_gateway_instance(
             config,
