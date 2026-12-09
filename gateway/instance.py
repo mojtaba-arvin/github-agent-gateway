@@ -294,10 +294,14 @@ def discover_gateway_instance(
         return _failure(GATEWAY_VISIBILITY_NOT_ALLOWED, "Live Gateway visibility differs from the operator's expected visibility.", stage="visibility")
 
     try:
-        repo_path = _repo_path(canonical)
         locator_resolution, _ = _api_get(_repo_path(normalized["gateway_repository"]), gateway_token)
-        if not isinstance(locator_resolution, dict) or type(locator_resolution.get("id")) is not int or locator_resolution.get("id") != normalized["gateway_repository_id"]:
-            return _failure(GATEWAY_IDENTITY_MISMATCH, "The explicit owner/name locator does not resolve to the selected repository ID.", stage="identity")
+    except (DiscoveryAPIError, RuntimeError, ValueError):
+        return _failure(GATEWAY_IDENTITY_MISMATCH, "The explicit owner/name locator could not be resolved to the selected repository ID.", stage="identity")
+    if not isinstance(locator_resolution, dict) or type(locator_resolution.get("id")) is not int or locator_resolution.get("id") != normalized["gateway_repository_id"]:
+        return _failure(GATEWAY_IDENTITY_MISMATCH, "The explicit owner/name locator does not resolve to the selected repository ID.", stage="identity")
+
+    try:
+        repo_path = _repo_path(canonical)
         commit, _ = _api_get(repo_path + "/commits/" + normalized["gateway_ref"], gateway_token)
         version = _read_text_file(repo_path, "VERSION", normalized["gateway_ref"], gateway_token)
         # Ensure the canonical Skill file exists at the same immutable source ref.
