@@ -78,6 +78,16 @@ Do not add prose, Markdown fences, shell commands, URLs, actor IDs, or extra fie
 
 The Gateway mints a short-lived, least-privilege App installation token for the exact target. No App private key, JWT, installation token, PAT, local policy, or privileged Environment is copied into the target repository. Report each operation's exact target, permission scope, terminal result, and read-back.
 
+### GH-019 — Repository Environment lifecycle
+
+- Supported operations are only `rest.environments.list`, `rest.environments.get`, and `rest.environments.delete`; there is no Environment create/update operation.
+- List/get require Actions: read and return metadata plus visible protection configuration only. Secret and variable values are never read or returned.
+- Delete requires Actions: read, Administration: write, Deployments: read, and Contents: read on the exact target repository installation.
+- Before deletion, inspect the Environment and supply its exact `updated_at` and `config_sha256`, plus both explicit confirmations: `confirm_delete_protection_rules: true` and `confirm_delete_environment_secrets: true`.
+- Deletion removes the Environment, protection rules, deployment-branch restrictions, and all Environment secrets/variables. Never use it to remove an active approval gate; migrate and verify the replacement boundary first.
+- The Gateway scans the target default branch's `.github/workflows/` and `templates/` paths and refuses deletion if the name is referenced or the scan is incomplete. It also refuses while any Deployment records remain.
+- Verify post-delete absence with a GET returning 404. A successful DELETE response alone is not proof of success.
+
 ## Optional Python/PyPI release
 
 - Status: `RELEASE_NOT_IMPLEMENTED` until the target-specific release workflow, independent `release-approval` Environment, protected tag rules, single-repository Release App, adversarial checks, and exact publication read-back are verified.
