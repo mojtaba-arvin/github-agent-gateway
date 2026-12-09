@@ -1636,6 +1636,23 @@
           }
         ]
       }
+    },
+    {
+      "id": "GH-020",
+      "name": "Guarded pull request branch update",
+      "priority": "P1",
+      "status": "code_implemented_pending_live_acceptance",
+      "owner_surface": "github_agent_gateway",
+      "authentication": "github_app_installation_access_token",
+      "required_permissions": [
+        "pull_requests:write",
+        "contents:write on the exact head repository"
+      ],
+      "api_surface": "PUT /repos/{owner}/{repo}/pulls/{pull_number}/update-branch",
+      "required_behavior": "Update an open same-repository PR head by merging the latest base branch into it, with expected_head_sha concurrency protection and bounded asynchronous read-back.",
+      "safety_constraints": "No base retargeting, force push, ref rewrite, fork-head token escalation, or claim that HTTP 202 means completion. Reject closed/merged PRs, stale head SHAs, and fork heads outside the exact repository token scope.",
+      "acceptance_criteria": "Reject invalid PR number/SHA, stale head, closed/merged PR, fork head, missing permissions, and conflicts. On HTTP 202 poll the exact PR and prove behind_by=0 with a changed head SHA; otherwise return partial/pending.",
+      "implementation_notes": "GitHub's update-branch endpoint merges the latest base into the PR head; it does not perform a rebase. Requires Pull requests:write and, for GitHub App execution, Contents:write on the head repository. Live acceptance is pending on a disposable same-repository PR."
     }
   ],
   "implementation_phases": [
@@ -1784,7 +1801,8 @@
     "https://docs.github.com/en/rest/authentication/endpoints-available-for-github-app-installation-access-tokens",
     "https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps",
     "https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event",
-    "https://docs.github.com/en/rest/git/refs#delete-a-reference"
+    "https://docs.github.com/en/rest/git/refs#delete-a-reference",
+    "https://docs.github.com/en/rest/pulls/pulls#update-a-pull-request-branch"
   ],
   "source_of_truth": "docs/gateway/github-app-capabilities.json",
   "implementation_evidence": {

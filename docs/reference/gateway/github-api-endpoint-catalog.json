@@ -6,9 +6,9 @@
     "spec_url": "https://raw.githubusercontent.com/github/rest-api-description/main/descriptions/api.github.com/api.github.com.json",
     "api_version": "2022-11-28",
     "checked_at": "2026-12-09",
-    "validation": "OpenAPI path/method validation on 2026-12-08 includes all 48 registered REST endpoint records. scripts/check_capability_openapi.py repeats this check against the latest published description.",
+    "validation": "OpenAPI path/method validation on 2026-12-09 includes all 49 registered REST endpoint records. scripts/check_capability_openapi.py repeats this check against the latest published description.",
     "verified_openapi_version": "1.1.4",
-    "verified_endpoint_count": 48,
+    "verified_endpoint_count": 49,
     "verified_missing_endpoint_count": 0
   },
   "endpoints": [
@@ -602,6 +602,17 @@
       "status": "live_verified",
       "official_docs": "https://docs.github.com/en/rest/collaborators/collaborators#get-repository-permissions-for-a-user",
       "notes": "Returns the named collaborator's calculated effective repository permission, including repository, team, organization, and enterprise grants. Gateway response is minimized to permission, role_name, login, and numeric user ID."
+    },
+    {
+      "capability_id": "GH-020",
+      "api_kind": "rest",
+      "method": "PUT",
+      "path": "/repos/{owner}/{repo}/pulls/{pull_number}/update-branch",
+      "permission": "pull_requests:write + contents:write on the exact head repository (GitHub App)",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/pulls/pulls#update-a-pull-request-branch",
+      "notes": "Typed operation supplies expected_head_sha, rejects fork-head PRs outside the token's exact repository scope, and treats HTTP 202 as asynchronous acceptance. Executor verifies the refreshed head is no longer behind the current base; this API merges base into head and is not a rebase."
     }
   ],
   "non_exposed_families": [

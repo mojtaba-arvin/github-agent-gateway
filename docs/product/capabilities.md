@@ -30,6 +30,7 @@ The machine-readable contract at [github-app-capabilities.json](../reference/gat
 | GH-017 | Issue milestones | Live E2E verified after merge: list/create/update/close/delete. Update read-back verified the requested fields; post-delete GET returned 404 and the executor reported `verified: true`. Exact-main push CI passed. |
 | GH-018 | Organization Projects v2 | Code and unit coverage exist for discovery, fields, item mutations, and Organization ownership checks. Not production-enabled: live acceptance requires an Organization installation with Organization Projects permission. Personal user-owned Projects are excluded and are not substitute evidence. |
 | GH-019 | Repository Environment lifecycle | Live E2E verified on Gateway and independent Consumer. List/get and guarded deletion passed; retired unused and temporary test Environments were deleted, while active protected Environments were preserved. |
+| GH-020 | Guarded PR branch update | Code implemented; live acceptance pending. Uses GitHub's dedicated update-branch endpoint, requires Pull requests:write plus Contents:write on the exact same-repository head, and verifies asynchronous completion. This merges base into head; it is not a rebase. |
 
 The catalog is not a promise that every capability is enabled in every installation. The GitHub App must be granted the corresponding permission, and the installation must include the exact target repository.
 
@@ -57,6 +58,7 @@ Common operations include:
 | `rest.rulesets.list/get/create/update/delete` | Inspect and mutate repository-level rulesets only; mutation requires Administration: write |
 | `rest.milestones.list/create/update/delete` | Manage repository milestones; closing is an update with `state: closed` |
 | `rest.pull_request.review_comment.create` | Create an inline review comment anchored to current PR diff |
+| `rest.pull_requests.update_branch` | Merge the latest base into an open same-repository PR head using expected-head-SHA protection; HTTP 202 is polled and read-back verified |
 | `workflow.dispatch` / `workflow.run.get` / `workflow.run.cancel` | Dispatch and inspect/cancel target workflows |
 | `rest.request` | Execute a catalogued REST method/path pair |
 | `graphql.request` | Execute a bounded repository-bound GraphQL query or reviewed mutation |
