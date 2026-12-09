@@ -41,6 +41,7 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         def apply(*args, **kwargs):
             self.apply_calls+=1
             self.last_expected_plan_id=kwargs.get("expected_plan_id")
+            self.last_commit_identity=kwargs.get("commit_identity")
             if self.apply_calls==1:
                 raise RuntimeError("simulated uncertain post-write failure")
             return {"status":"EXISTING_PR","pull_request_number":99,"head_sha":"e"*40}
@@ -57,6 +58,8 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
             "BOOTSTRAP_SOURCE_ROOT":str(self.root),
             "GITHUB_REPOSITORY":"example/gateway",
             "GITHUB_SHA":GATEWAY_SHA,
+            "GATEWAY_ACTOR_ID":"6056661",
+            "GATEWAY_ACTOR_LOGIN":"mojtaba-arvin",
         })
         self.env.start()
         self.git=patch("gateway.bootstrap_adoption._git",side_effect=lambda root,*args: BOOTSTRAP_SOURCE_COMMIT if args == ("rev-parse","HEAD") else "https://github.com/mojtaba-arvin/github-repository-bootstrap")
@@ -123,6 +126,38 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         self.assertEqual(result["data"]["adoption_status"],"PREVIEW_FAILED")
         self.assertEqual(result["data"]["stage"],"bootstrap_preview")
         self.assertFalse(result["data"]["writes_performed"])
+
+    def test_apply_uses_commit_identity_for_authenticated_gateway_actor(self):
+        captured = {}
+        def create_pr(*args, **kwargs):
+            captured.update(kwargs)
+            return {
+                "status": "PULL_REQUEST_CREATED",
+                "pull_request_number": 321,
+                "pull_request_url": "https://github.com/example/target/pull/321",
+                "head_sha": "e" * 40,
+                "verified_paths": ["AGENTS.md"],
+            }
+        self.apply_module.create_adoption_pr = create_pr
+        result = execute(self.request("apply", destination_base_sha=BASE,
+            plan_digest=DIGEST, idempotency_key="adoption-run-0006"))
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(captured["commit_identity"], {
+            "name": "Mojtaba Arvin", "email": "m.arvin@live.com",
+        })
+
+    def test_unmapped_gateway_actor_is_blocked_before_apply_writes(self):
+        self.apply_module.create_adoption_pr = Mock()
+        with patch.dict(os.environ, {
+            "GATEWAY_ACTOR_ID": "999999",
+            "GATEWAY_ACTOR_LOGIN": "unmapped-user",
+        }):
+            result = execute(self.request("apply", destination_base_sha=BASE,
+                plan_digest=DIGEST, idempotency_key="adoption-run-0007"))
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["data"]["error_code"], "COMMIT_IDENTITY_UNAVAILABLE")
+        self.assertFalse(result["data"]["writes_performed"])
+        self.apply_module.create_adoption_pr.assert_not_called()
 
     def test_typed_source_checkout_failure_during_apply_is_no_write(self):
         def fail_before_writes(*args, **kwargs):
