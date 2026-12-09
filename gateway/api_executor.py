@@ -501,6 +501,23 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
                 })
             raise
         if method == "GET":
+            collaborator_match = re.fullmatch(r"/collaborators/([A-Za-z0-9_.-]+)/permission", p["path"])
+            if collaborator_match:
+                expected_login = collaborator_match.group(1)
+                if not isinstance(response, dict) or not isinstance(response.get("user"), dict):
+                    raise TaskError("collaborator permission response is incomplete; refusing to infer a role")
+                user = response["user"]
+                permission = response.get("permission")
+                login = user.get("login")
+                user_id = user.get("id")
+                if (not isinstance(permission, str) or permission not in {"admin", "maintain", "write", "triage", "read", "none"}
+                        or not isinstance(login, str) or login.casefold() != expected_login.casefold()
+                        or type(user_id) is not int or user_id <= 0):
+                    raise TaskError("collaborator permission response does not match the requested user")
+                data = {"permission": permission, "user": {"login": login, "id": user_id}}
+                if isinstance(response.get("role_name"), str):
+                    data["role_name"] = response["role_name"]
+                return _result(op, "ok", {"method": method, "path": p["path"], "data": data})
             return _result(op, "ok", {"method": method, "path": p["path"], "data": response})
         if method == "POST":
             if p["path"] == "/labels" and isinstance(response, dict) and response.get("name"):
