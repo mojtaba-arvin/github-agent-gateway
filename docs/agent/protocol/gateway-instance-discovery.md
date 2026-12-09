@@ -30,7 +30,7 @@ Run it with `python -m gateway.instance_cli --config operator-gateway.json --tar
 
 The successful result includes a canonical SHA-256 qualification attestation covering Gateway identity, immutable source commit, Skill digest, machine-readable Capability Catalog digest, routing-document digest, exact target identity, App/Installation identity, and granted permission evidence. Its digest is recomputed over canonical JSON (`sort_keys`, compact separators, UTF-8). Consumers must additionally resolve the attested Gateway commit and verify all three source-file digests against that commit; the digest is an integrity checksum, not a detached cryptographic signature. The Gateway workflow run and its `head_sha` provide the GitHub provenance anchor.
 
-The result uses stable status codes: `GATEWAY_INSTANCE_UNCONFIGURED`, `GATEWAY_INSTANCE_NOT_FOUND`, `GATEWAY_IDENTITY_MISMATCH`, `GATEWAY_VISIBILITY_NOT_ALLOWED`, `GATEWAY_REF_NOT_VERIFIED`, `GATEWAY_SKILL_VERSION_MISMATCH`, `GATEWAY_INSTALLATION_NOT_VERIFIED`, and `GATEWAY_PERMISSION_INSUFFICIENT`. Callers must preserve the code and stage; do not collapse them into a generic routing error.
+The result uses stable status codes: `GATEWAY_INSTANCE_UNCONFIGURED`, `GATEWAY_INSTANCE_NOT_FOUND`, `GATEWAY_IDENTITY_MISMATCH`, `GATEWAY_VISIBILITY_NOT_ALLOWED`, `GATEWAY_REF_NOT_VERIFIED`, `GATEWAY_SKILL_VERSION_MISMATCH`, `GATEWAY_INSTALLATION_NOT_VERIFIED`, and `GATEWAY_PERMISSION_INSUFFICIENT`. Callers must preserve the code and stage; do not collapse them into a generic routing error. A target ID mismatch is reported as `GATEWAY_IDENTITY_MISMATCH` at `target_identity`. Child-contract failures use `BOOTSTRAP_CHILD_ATTESTATION_INVALID` at `attestation` or `BOOTSTRAP_CHILD_FILES_INVALID` at `child_files`, each with a structured `error.code`, `error.stage`, and safe `error.message`.
 
 ## Bootstrap child contract
 
@@ -50,6 +50,8 @@ Bootstrap validates the child schema, recomputes the attestation and `files_dige
 | `GATEWAY_SKILL_VERSION_MISMATCH` | Align the Skill lock with the `VERSION` file at the pinned SHA. |
 | `GATEWAY_INSTALLATION_NOT_VERIFIED` | Install the operator-owned GitHub App on the exact target repository and repeat discovery. |
 | `GATEWAY_PERMISSION_INSUFFICIENT` | Grant only the specific minimum permission required by the requested capability; do not broaden permissions automatically. |
+| `BOOTSTRAP_CHILD_ATTESTATION_INVALID` | Re-run qualification from the pinned Gateway source and verify the attestation against its source commit. |
+| `BOOTSTRAP_CHILD_FILES_INVALID` | Rebuild the exact three manifest-defined Gateway files and recompute each content digest and the aggregate file digest. |
 
 ## Related work
 
