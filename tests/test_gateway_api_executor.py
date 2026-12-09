@@ -1196,6 +1196,8 @@ class GatewayInstanceQualificationExecutorTests(unittest.TestCase):
             request("gateway.instance.qualify", self.params),
             "target-installation-token",
             gateway_token="gateway-read-token",
+            target_app_id=6081322,
+            target_installation_id=444,
         )
         self.assertEqual(result["status"], "ok")
         self.assertTrue(result["data"]["qualification"]["qualified"])
