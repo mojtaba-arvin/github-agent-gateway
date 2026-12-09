@@ -218,6 +218,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Set the canonical Bootstrap remote default ref for source verification
+        if: steps.app-token.outcome == 'success' && steps.validate-request.outputs.source_commit != ''
+        run: |
+          set -euo pipefail
+          git -C bootstrap-source remote set-head origin --auto
+          git -C bootstrap-source symbolic-ref refs/remotes/origin/HEAD
+
       - name: Execute only the registered GitHub API operation
         id: execute
         if: steps.app-token.outcome == 'success'

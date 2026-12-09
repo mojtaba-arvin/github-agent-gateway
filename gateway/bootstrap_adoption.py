@@ -47,7 +47,20 @@ def execute(request: GatewayRequest) -> dict[str, Any]:
         import adoption_contract
     except Exception as exc:
         raise TaskError("pinned Bootstrap adoption modules could not be loaded") from exc
-    preview = adoption.inspect_adoption(request.repository, SOURCE_REPOSITORY, source_commit, root, "standard-agent")
+    try:
+        preview = adoption.inspect_adoption(request.repository, SOURCE_REPOSITORY, source_commit, root, "standard-agent")
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        # Bootstrap validation errors are safe, curated diagnostics. Keep them
+        # structured so the live acceptance run can distinguish source, package,
+        # and destination preflight failures without exposing credentials.
+        reason = " ".join(str(exc).split())[:240]
+        return _result("bootstrap.adoption", "error", {
+            "adoption_status": "PREVIEW_FAILED",
+            "stage": "bootstrap_preview",
+            "reason": reason,
+            "source_commit": source_commit,
+            "writes_performed": False,
+        })
     if not isinstance(preview, dict):
         raise TaskError("Bootstrap Preview returned an invalid result")
     if preview.get("status") != "READY":
@@ -74,7 +87,7 @@ def execute(request: GatewayRequest) -> dict[str, Any]:
             "source_repository":SOURCE_REPOSITORY, "source_commit":source_commit,
             "profile":"standard-agent", "default_branch":preview["default_branch"],
             "destination_base_sha":preview["destination_base_sha"], "plan_digest":digest,
-            "plan":preview, "writes_performed":False})
+            "plan_id":preview.get("plan_id"), "plan":preview, "writes_performed":False})
     if preview.get("destination_base_sha") != params["destination_base_sha"]:
         return _result("bootstrap.adoption", "error", {
             "adoption_status":"STALE_DESTINATION",
@@ -86,7 +99,10 @@ def execute(request: GatewayRequest) -> dict[str, Any]:
             "actual_plan_digest":digest, "writes_performed":False})
     try:
         from adoption_apply import create_adoption_pr
-        applied = create_adoption_pr(request.repository, SOURCE_REPOSITORY, source_commit, root, "standard-agent")
+        applied = create_adoption_pr(
+            request.repository, SOURCE_REPOSITORY, source_commit, root, "standard-agent",
+            expected_plan_id=preview.get("plan_id"),
+        )
     except Exception:
         return _result("bootstrap.adoption", "partial", {
             "adoption_status":"PARTIAL", "repository":request.repository, "source_commit":source_commit,
