@@ -4,7 +4,7 @@
 
 The canonical agent-invoked lifecycle skill is [`skills/github-agent-gateway/SKILL.md`](skills/github-agent-gateway/SKILL.md). It owns installation, upgrade, audit, repair, privileged API routing, and acceptance workflows for explicitly named target repositories.
 
-The complete read-only task-v1 installation bundle is maintained under [`templates/`](templates/README.md) and verified by `tests/test_agent_skill_contract.py`. Consumers do not copy the Skill: `.github/agent-gateway-skill.json` pins the canonical Skill path and version to the same immutable Gateway commit recorded by `gateway_ref`. Consumers explicitly upgrade through the Skill `UPGRADE` mode and a normal target PR; `AUDIT` is read-only. No target-side updater workflow or Gateway credential is installed.
+The complete read-only task-v1 installation bundle is maintained under [`templates/`](templates/README.md) and verified by `tests/test_agent_skill_contract.py`. Consumers do not copy the Skill: `.github/agent-gateway-skill.json` pins the canonical Skill path and version to the same immutable Gateway commit recorded by `.github/agent-gateway.json` `gateway_ref`. Consumers explicitly upgrade through the Skill `UPGRADE` mode and a normal target PR; `AUDIT` is read-only. No target-side updater workflow or Gateway credential is installed.
 
 **Extend what AI agents can do with GitHub—through a self-hosted, GitHub-native execution boundary.**
 
