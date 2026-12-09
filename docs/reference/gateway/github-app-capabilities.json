@@ -1728,7 +1728,7 @@
       "required_behavior": "Load the exact pinned Bootstrap source commit and delegate plan construction, ownership, digest, and PR-only application to the canonical Bootstrap engine. Preview is read-only. Apply requires a READY Preview's exact destination base SHA and canonical plan digest, plus an idempotency key; rechecks target state and verifies the exact PR/tree/file modes/content digests by read-back.",
       "safety_constraints": "No caller-supplied actor, credential, token, URL, host, shell command, or arbitrary API operation. Actor is derived from the authenticated Gateway Issue event and checked against the trusted-actor policy. Reject private/internal/unknown targets before public Inbox writes. Scope the App token to the exact target repository and minimum permissions. Serialize adoption Apply per target repository, reject replayed request IDs/idempotency keys, fail closed on stale destination or plan, never write the default branch, never force-update refs, and report PARTIAL after ambiguous post-write failure.",
       "acceptance_criteria": "Contract tests prove strict Preview/Apply schemas and dynamic minimum permissions. Conformance tests prove canonical plan digest parity, read-only Preview, stale-base/digest rejection, replay rejection, partial-failure reconciliation, and exact read-back. Live acceptance separately proves trusted actor, privacy preflight, exact App installation/permissions, no-write Preview, PR-only Apply, and target read-back.",
-      "implementation_notes": "Gateway delegates to scripts/github-repository-bootstrap/adoption.py and adoption_apply.py from the fixed public Bootstrap repository checked out at the Gateway-approved immutable source commit dc379133557efdef1f46091fd3dfe5050b0ff409. The caller cannot select an alternate source revision. Gateway does not fork manifest ownership or planner semantics. Capability remains pending live App-backed acceptance until a configured Gateway App completes the end-to-end probe.",
+      "implementation_notes": "Gateway delegates to scripts/github-repository-bootstrap/adoption.py and adoption_apply.py from the fixed public Bootstrap repository checked out at the Gateway-approved immutable source commit 65eb83c0ded4d61584fde99887a35d5ef28517f0. The caller cannot select an alternate source revision. Gateway does not fork manifest ownership or planner semantics. Capability remains pending live App-backed acceptance until a configured Gateway App completes the end-to-end probe.",
       "live_e2e_evidence": {
         "verified_operations": [],
         "pending_acceptance": [
@@ -1748,7 +1748,7 @@
           "values": {
             "contract_version": 1,
             "operation": "preview",
-            "source_commit": "dc379133557efdef1f46091fd3dfe5050b0ff409",
+            "source_commit": "65eb83c0ded4d61584fde99887a35d5ef28517f0",
             "profile": "standard-agent"
           },
           "permissions": {
@@ -1768,7 +1768,7 @@
           "values": {
             "contract_version": 1,
             "operation": "apply",
-            "source_commit": "dc379133557efdef1f46091fd3dfe5050b0ff409",
+            "source_commit": "65eb83c0ded4d61584fde99887a35d5ef28517f0",
             "profile": "standard-agent"
           },
           "constraints": {
