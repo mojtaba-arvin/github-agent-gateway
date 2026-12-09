@@ -440,6 +440,31 @@ def _build_child_result(
     )
 
 
+def _preview_target_context(
+    preview: dict[str, Any],
+    child_result: dict[str, Any],
+    repository: str,
+) -> tuple[str, str]:
+    """Bind the final Preview response to the target context verified by BOOTSTRAP_CHILD."""
+    target = child_result.get("target") if isinstance(child_result, dict) else None
+    if not isinstance(target, dict) or target.get("repository") != repository:
+        raise TaskError("Gateway child result does not bind the exact Preview target repository")
+    default_branch = target.get("default_branch")
+    destination_base_sha = target.get("destination_base_sha")
+    if (not isinstance(default_branch, str) or not default_branch
+            or not isinstance(destination_base_sha, str)
+            or not SHA_RE.fullmatch(destination_base_sha)):
+        raise TaskError("Gateway child result is missing its exact target branch or destination base SHA")
+    for field, verified in (
+        ("default_branch", default_branch),
+        ("destination_base_sha", destination_base_sha),
+    ):
+        reported = preview.get(field)
+        if reported is not None and reported != verified:
+            raise TaskError("Bootstrap composite Preview target context differs from the verified Gateway child")
+    return default_branch, destination_base_sha
+
+
 def execute(
     request: GatewayRequest,
     *,
@@ -555,6 +580,9 @@ def execute(
 
     if not isinstance(preview.get("gateway_child_validation"), dict) or preview["gateway_child_validation"].get("status") != "READY":
         raise TaskError("Bootstrap Preview did not return a verified Gateway child execution result")
+    default_branch, destination_base_sha = _preview_target_context(
+        preview, child_result, request.repository
+    )
     digest = preview.get("composite_plan_digest")
     if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise TaskError("Bootstrap Preview did not return its canonical composite plan digest")
@@ -565,19 +593,19 @@ def execute(
             "source_repository": SOURCE_REPOSITORY,
             "source_commit": source_commit,
             "gateway_child_validation": preview.get("gateway_child_validation"),
-            "default_branch": preview["default_branch"],
-            "destination_base_sha": preview["destination_base_sha"],
+            "default_branch": default_branch,
+            "destination_base_sha": destination_base_sha,
             "plan_digest": digest,
             "composite_plan_digest": digest,
             "plan_id": preview.get("plan_id"),
             "plan": _compact_preview(preview),
             "writes_performed": False,
         })
-    if preview.get("destination_base_sha") != params["destination_base_sha"]:
+    if destination_base_sha != params["destination_base_sha"]:
         return _result("bootstrap.adoption", "error", {
             "adoption_status": "STALE_DESTINATION",
             "expected_destination_base_sha": params["destination_base_sha"],
-            "actual_destination_base_sha": preview.get("destination_base_sha"),
+            "actual_destination_base_sha": destination_base_sha,
             "writes_performed": False,
         })
     if digest != params["plan_digest"]:
