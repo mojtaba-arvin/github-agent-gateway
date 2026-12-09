@@ -23,7 +23,7 @@
     },
     "operation": {
       "type": "string",
-      "description": "Must be a registered operation in gateway/api_contract.py."
+      "description": "Must be a registered operation in gateway/api_contract.py. GH-020: rest.pull_requests.update_branch requires pull_number (positive integer) and expected_head_sha (full lowercase 40-character SHA)."
     },
     "target": {
       "type": "object",
