@@ -233,16 +233,86 @@ def execute(request: GatewayRequest) -> dict[str, Any]:
             request.repository, SOURCE_REPOSITORY, source_commit, root, "standard-agent",
             expected_plan_id=preview.get("plan_id"),
         )
-    except Exception:
+    except Exception as exc:
+        source_module = sys.modules.get("template_update")
+        source_checkout_error = getattr(source_module, "SourceCheckoutError", None)
+        if isinstance(source_checkout_error, type) and isinstance(exc, source_checkout_error):
+            failure = _adapter_error(exc, "bootstrap_apply_source_verification")
+            return _result("bootstrap.adoption", "error", {
+                "adoption_status": "BLOCKED_SOURCE_VALIDATION",
+                "error_category": failure.category,
+                "error_code": failure.error_code,
+                "stage": failure.stage,
+                "retryable": failure.retryable,
+                "summary": failure.summary,
+                "repository": request.repository,
+                "source_commit": source_commit,
+                "writes_performed": False,
+            })
+        failure = _adapter_error(exc, "bootstrap_apply")
         return _result("bootstrap.adoption", "partial", {
-            "adoption_status":"PARTIAL", "repository":request.repository, "source_commit":source_commit,
-            "destination_base_sha":params["destination_base_sha"], "plan_digest":digest,
-            "idempotency_key":params["idempotency_key"], "reconciliation_required":True,
-            "writes_may_have_occurred":True})
+            "adoption_status": "PARTIAL",
+            "error_category": failure.category,
+            "error_code": failure.error_code,
+            "stage": failure.stage,
+            "retryable": failure.retryable,
+            "summary": failure.summary,
+            "repository": request.repository,
+            "source_commit": source_commit,
+            "destination_base_sha": params["destination_base_sha"],
+            "plan_digest": digest,
+            "idempotency_key": params["idempotency_key"],
+            "reconciliation_required": True,
+            "writes_may_have_occurred": True,
+        })
     status = applied.get("status") if isinstance(applied, dict) else None
-    if status not in {"PULL_REQUEST_CREATED","EXISTING_PR"}:
+    if status == "PARTIAL":
+        reason = applied.get("reason") if isinstance(applied, dict) else None
+        safe_reason = reason if reason in {"POST_WRITE_HASH_VALIDATION_ERROR"} else "POST_WRITE_VERIFICATION_FAILED"
+        return _result("bootstrap.adoption", "partial", {
+            "adoption_status": "PARTIAL",
+            "error_category": "POST_WRITE_VERIFICATION_FAILED",
+            "error_code": safe_reason,
+            "stage": "apply_readback",
+            "repository": request.repository,
+            "source_commit": source_commit,
+            "destination_base_sha": params["destination_base_sha"],
+            "plan_digest": digest,
+            "idempotency_key": params["idempotency_key"],
+            "pull_request_number": applied.get("pull_request_number"),
+            "pull_request_url": applied.get("pull_request_url"),
+            "head_sha": applied.get("head_sha"),
+            "reconciliation_required": True,
+            "writes_may_have_occurred": True,
+        })
+    if status in {"STALE_PREVIEW", "STALE_DESTINATION", "BLOCKED", "BLOCKED_PREVIEW_ID_REQUIRED"}:
         return _result("bootstrap.adoption", "error", {
-            "adoption_status":status or "INVALID", "apply_result":applied, "writes_may_have_occurred":False})
+            "adoption_status": status,
+            "error_category": "APPLY_PREFLIGHT_FAILED",
+            "error_code": status,
+            "stage": "bootstrap_apply_preflight",
+            "summary": "The destination changed or the deterministic adoption preflight is blocked.",
+            "repository": request.repository,
+            "source_commit": source_commit,
+            "destination_base_sha": params["destination_base_sha"],
+            "plan_digest": digest,
+            "writes_performed": False,
+        })
+    if status not in {"PULL_REQUEST_CREATED", "EXISTING_PR"}:
+        return _result("bootstrap.adoption", "partial", {
+            "adoption_status": "PARTIAL",
+            "error_category": "INTERNAL_ERROR",
+            "error_code": "APPLY_RESULT_UNCLASSIFIED",
+            "stage": "bootstrap_apply_result",
+            "summary": "Bootstrap Apply returned an unrecognized result; reconcile the destination before retrying.",
+            "repository": request.repository,
+            "source_commit": source_commit,
+            "destination_base_sha": params["destination_base_sha"],
+            "plan_digest": digest,
+            "idempotency_key": params["idempotency_key"],
+            "reconciliation_required": True,
+            "writes_may_have_occurred": True,
+        })
     return _result("bootstrap.adoption", "ok", {
         "adoption_status":status, "repository":request.repository, "source_commit":source_commit,
         "destination_base_sha":params["destination_base_sha"], "plan_digest":digest,
