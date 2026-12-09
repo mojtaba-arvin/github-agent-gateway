@@ -76,12 +76,26 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(result, ensure_ascii=False, sort_keys=True))
         return 0 if result.get("qualified") is True else 2
     except (OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
-        print(json.dumps({
-            "qualified": False,
-            "status": "GATEWAY_INSTANCE_UNCONFIGURED",
-            "stage": "operator_configuration",
-            "message": str(exc)[:240],
-        }, sort_keys=True))
+        if args.bootstrap_child_request_json:
+            error = {
+                "contract": {"name": "BOOTSTRAP_CHILD", "version": 1},
+                "qualified": False,
+                "status": "BOOTSTRAP_CHILD_REQUEST_INVALID",
+                "files": [],
+                "error": {
+                    "code": "BOOTSTRAP_CHILD_REQUEST_INVALID",
+                    "stage": "child_request",
+                    "message": str(exc)[:240],
+                },
+            }
+        else:
+            error = {
+                "qualified": False,
+                "status": "GATEWAY_INSTANCE_UNCONFIGURED",
+                "stage": "operator_configuration",
+                "message": str(exc)[:240],
+            }
+        print(json.dumps(error, sort_keys=True))
         return 2
 
 
