@@ -74,6 +74,15 @@ class GatewaySkillContractTests(unittest.TestCase):
         lock = json.loads((ROOT / "templates/target-agent-skill.json").read_text(encoding="utf-8"))
         self.assertEqual(lock["version"], (ROOT / "VERSION").read_text(encoding="utf-8").strip())
 
+    def test_target_capabilities_template_advertises_gh022_without_credentials(self):
+        template = (ROOT / "templates/agent-capabilities.md").read_text(encoding="utf-8")
+        self.assertIn("GH-022", template)
+        self.assertIn("gateway.instance.qualify", template)
+        self.assertIn("GATEWAY_INSTANCE_QUALIFIED", template)
+        self.assertIn("GET /installation/repositories", template)
+        self.assertNotIn("GATEWAY_APP_PRIVATE_KEY", template)
+        self.assertNotIn("installation-token:", template)
+
     def test_installation_manifest_has_complete_canonical_bundle(self):
         self.assertEqual(self.manifest["document_type"], "gateway_target_installation_bundle")
         expected = {
