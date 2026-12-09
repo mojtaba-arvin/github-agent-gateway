@@ -9,7 +9,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from gateway.api_cli import _execution_error_details
+from gateway.api_cli import _execution_error_details, _safe_execution_error
 from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT
 from gateway.bootstrap_adoption import BootstrapAdapterError, _adapter_error, _git, execute
 
@@ -62,6 +62,17 @@ class BootstrapDiagnosticTests(unittest.TestCase):
         self.assertEqual(details["error_code"], "SOURCE_DEFAULT_BRANCH_REF_MISSING")
         self.assertEqual(details["stage"], "bootstrap_preview")
         self.assertEqual(details["retryable"], "false")
+
+    def test_safe_cli_message_includes_stable_code_but_not_raw_exception(self):
+        exc = BootstrapAdapterError(
+            "SOURCE_VALIDATION_FAILED",
+            "bootstrap_preview",
+            "Sanitized summary.",
+            error_code="SOURCE_DEFAULT_BRANCH_REF_MISSING",
+        )
+        rendered = _safe_execution_error(exc)
+        self.assertIn("code=SOURCE_DEFAULT_BRANCH_REF_MISSING", rendered)
+        self.assertNotIn("Sanitized summary", rendered)
 
     def test_preview_failure_is_structured_and_never_calls_apply(self):
         with tempfile.TemporaryDirectory() as directory:
