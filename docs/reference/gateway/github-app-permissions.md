@@ -18,6 +18,7 @@ This document records the authoritative GitHub sources used by the Gateway's per
 - [List repository Environments](https://docs.github.com/en/rest/deployments/environments#list-environments-for-a-repository) and [Get an Environment](https://docs.github.com/en/rest/deployments/environments#get-an-environment): Environment metadata read permission.
 - [Delete an Environment](https://docs.github.com/en/rest/deployments/environments#delete-an-environment): Administration: write permission; deletion removes the Environment and its protection configuration.
 - [Create a review comment for a pull request](https://docs.github.com/en/rest/pulls/comments#create-a-review-comment-for-a-pull-request): line-anchored review comment contract and Pull requests permission.
+- [Get repository permissions for a user](https://docs.github.com/en/rest/collaborators/collaborators#get-repository-permissions-for-a-user): effective collaborator role lookup using Metadata: read; the response includes grants inherited from repository, teams, organization, and enterprise.
 
 ## Permission resolution rules
 
@@ -111,3 +112,8 @@ A fork operator must create a separate GitHub App, configure `GATEWAY_APP_ID` an
 
 Do not copy the numeric App ID, private key, actor IDs, or installation settings from the upstream instance. Permission requirements in this document are endpoint-level guidance; GitHub's live App registration and installation grant remain authoritative.
 
+
+
+## Effective collaborator permission lookup
+
+The Gateway's read-only generic REST catalog includes `GET /repos/{owner}/{repo}/collaborators/{username}/permission` with only `metadata:read`. GitHub supports GitHub App installation access tokens for this endpoint. It returns the user's calculated effective repository permission, including repository, team, organization, and enterprise grants; it does not require `administration:read`. The Gateway binds the username to the repository-relative path and returns only `permission`, optional `role_name`, and the verified user's `login` and numeric `id`. A missing, malformed, or mismatched response must not be interpreted as an authorization grant. This lookup proves the target user's effective repository role; it does not replace the Gateway requester's own trusted-actor check.
