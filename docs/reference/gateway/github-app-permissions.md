@@ -20,6 +20,7 @@ This document records the authoritative GitHub sources used by the Gateway's per
 - [Create a review comment for a pull request](https://docs.github.com/en/rest/pulls/comments#create-a-review-comment-for-a-pull-request): line-anchored review comment contract and Pull requests permission.
 - [Get repository permissions for a user](https://docs.github.com/en/rest/collaborators/collaborators#get-repository-permissions-for-a-user): effective collaborator role lookup using Metadata: read; the response includes grants inherited from repository, teams, organization, and enterprise.
 - [Create or update file contents](https://docs.github.com/en/rest/repos/contents#create-or-update-file-contents): workflow files under `.github/workflows/` require the separate Workflows: write permission in addition to Contents: write.
+- [Create a Git reference](https://docs.github.com/en/rest/git/refs#create-a-reference), [Create a tree](https://docs.github.com/en/rest/git/trees#create-a-tree), and [Permissions required for GitHub Apps](https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps): Git Database writes require Contents: write; creating refs that point to trees containing workflow files additionally requires Workflows: write.
 
 ## Permission resolution rules
 
@@ -57,11 +58,14 @@ The API host, version, Accept header, authentication header, and request method 
 | GH-013 Governance inspection | Administration: read | Missing/inaccessible ruleset data fails closed. |
 | GH-019 Environment list/get | Actions: read | Environment metadata and visible protection rules only. |
 | GH-019 Environment deletion | Administration: write; Contents: read and Deployments: read for safety preflight | Exact config preconditions, no references/deployments, explicit confirmation; read-back 404. |
+| GH-021 Bootstrap Adoption Preview | Contents: read | GH-022 qualifies the pinned Gateway App installation and exact target; child planning is read-only. |
+| GH-021 Bootstrap Adoption Apply | Contents: write; Workflows: write; Issues: write; Pull requests: write | Git Database blob/tree/commit/ref creation, including the Bootstrap workflow file, plus GraphQL `createIssue` and `createPullRequest`. Workflows: write is required for the workflow-bearing ref update. |
 
 The machine-readable operation mapping is maintained in `docs/gateway/github-app-capabilities.json` and the executable permission registry in `gateway/api_contract.py`. Keep both synchronized in the same change.
 
 ## Endpoint-specific exceptions and API boundaries
 
+- GH-021 uses Git Database `POST /repos/{owner}/{repo}/git/blobs`, `POST /repos/{owner}/{repo}/git/trees`, `POST /repos/{owner}/{repo}/git/commits`, and `POST /repos/{owner}/{repo}/git/refs`; these require Contents: write, and the ref update for a tree containing `.github/workflows/agent-task.yml` additionally requires Workflows: write. Bootstrap's GraphQL `createIssue` and `createPullRequest` mutations require Issues: write and Pull requests: write respectively. Preview/GH-022 only require Contents: read. The protected token-mint action requests this exact set and fails if the installation does not already grant it.
 - Repository metadata GET and metadata mutation are not covered by one generic permission: reads use `metadata:read`; description and Topics writes use `administration:write`.
 - `PUT /repos/{owner}/{repo}/topics` replaces the entire topic collection. It is not an additive operation; read the current set, apply the intended delta, and verify the resulting set. The Gateway's typed metadata operation returns repository metadata and Topics after the write.
 - `POST /repos/{owner}/{repo}/pulls/{pull_number}/comments` requires `pull_requests:write`. A new inline comment is anchored by the current `commit_id`, a file in the PR diff, `line`, and `side`. The Gateway rejects a stale commit SHA and lines that are not in the current patch before issuing the write. It returns the created comment ID, anchor metadata, and permalink.

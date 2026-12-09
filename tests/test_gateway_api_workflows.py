@@ -154,8 +154,23 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("persist-credentials: false",checkout)
         executor=(ROOT/"gateway/bootstrap_adoption.py").read_text(encoding="utf-8")
         self.assertIn("BOOTSTRAP_SOURCE_COMMIT",executor)
-        self.assertIn("canonical_plan_document",executor)
+        self.assertIn("composite_plan_digest",executor)
+        self.assertIn("gateway_child_result=child_result",executor)
         self.assertIn("read_back_verified",executor)
+
+    def test_bootstrap_target_writes_use_the_same_app_installation_token_not_github_token(self):
+        execute_step=self.apply.split("Execute only the registered GitHub API operation",1)[1].split("Publish the sanitized result",1)[0]
+        self.assertIn("GH_APP_TOKEN: ${{ steps.app-token.outputs.token }}",execute_step)
+        self.assertIn("GH_TOKEN: ${{ steps.app-token.outputs.token }}",execute_step)
+        self.assertIn("GATEWAY_DISCOVERY_TOKEN: ${{ github.token }}",execute_step)
+        adapter=(ROOT/"gateway/bootstrap_adoption.py").read_text(encoding="utf-8")
+        self.assertIn('os.environ.get("GH_TOKEN") != target_app_token',adapter)
+        self.assertIn('os.environ.get("GH_APP_TOKEN") != target_app_token',adapter)
+        cli=(ROOT/"gateway/api_cli.py").read_text(encoding="utf-8")
+        self.assertIn('request.operation in {"gateway.instance.qualify", "bootstrap.adoption"}',cli)
+        executor=(ROOT/"gateway/api_executor.py").read_text(encoding="utf-8")
+        self.assertIn("target_app_token=token",executor)
+        self.assertIn("target_repository_id=repository_id",executor)
 
     def test_request_id_deduplication_uses_exact_identifiers_not_prefix_matches(self):
         guard=self.apply.split("Reject duplicate request IDs and completed replays",1)[1].split("Mint a single-repository",1)[0]

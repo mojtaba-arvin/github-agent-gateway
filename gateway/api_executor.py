@@ -431,7 +431,16 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
 
     if op == "bootstrap.adoption":
         from .bootstrap_adoption import execute as execute_bootstrap_adoption
-        return execute_bootstrap_adoption(request)
+        if type(repository_id) is not int or repository_id <= 0:
+            raise TaskError("App token did not resolve a stable target repository ID")
+        return execute_bootstrap_adoption(
+            request,
+            target_app_token=token,
+            gateway_token=gateway_token,
+            target_app_id=target_app_id,
+            target_installation_id=target_installation_id,
+            target_repository_id=repository_id,
+        )
 
     if op == "gateway.instance.qualify":
         from .instance import discover_gateway_instance

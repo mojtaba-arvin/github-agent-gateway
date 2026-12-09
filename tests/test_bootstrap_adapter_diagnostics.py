@@ -100,12 +100,14 @@ class BootstrapDiagnosticTests(unittest.TestCase):
             adoption = types.ModuleType("adoption")
             failure = ValueError("missing source default branch")
             failure.code = "SOURCE_DEFAULT_BRANCH_REF_MISSING"
-            adoption.inspect_adoption = lambda *args: (_ for _ in ()).throw(failure)
+            adoption.inspect_adoption = lambda *args, **kwargs: (_ for _ in ()).throw(failure)
             contract = types.ModuleType("adoption_contract")
             apply_module = types.ModuleType("adoption_apply")
             apply_module.create_adoption_pr = lambda *args, **kwargs: self.fail("Apply must not run after Preview failure")
             env = patch.dict(os.environ, {
                 "BOOTSTRAP_SOURCE_ROOT": str(root),
+                "GH_APP_TOKEN": "target-installation-token",
+                "GH_TOKEN": "target-installation-token",
                 "GITHUB_REPOSITORY": "example/gateway",
                 "GITHUB_SHA": "d" * 40,
             })
@@ -122,7 +124,15 @@ class BootstrapDiagnosticTests(unittest.TestCase):
                     repository="example/target",
                     params={"source_commit": BOOTSTRAP_SOURCE_COMMIT, "operation": "preview"},
                 )
-                result = execute(request)
+                with patch("gateway.bootstrap_adoption._build_child_result", return_value={"status": "READY"}):
+                    result = execute(
+                        request,
+                        target_app_token="target-installation-token",
+                        gateway_token="gateway-read-token",
+                        target_app_id=6081322,
+                        target_installation_id=189590100,
+                        target_repository_id=98765,
+                    )
             self.assertEqual(result["status"], "error")
             self.assertEqual(result["data"]["error_category"], "SOURCE_VALIDATION_FAILED")
             self.assertEqual(result["data"]["error_code"], "SOURCE_DEFAULT_BRANCH_REF_MISSING")
