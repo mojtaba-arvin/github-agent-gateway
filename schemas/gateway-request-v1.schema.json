@@ -23,7 +23,7 @@
     },
     "operation": {
       "type": "string",
-      "description": "Must be a registered operation in gateway/api_contract.py. GH-021 bootstrap.adoption uses the Gateway-approved immutable Bootstrap source SHA; Preview is read-only and Apply requires exact destination_base_sha, plan_digest, and idempotency_key.",
+      "description": "Must be a registered operation in gateway/api_contract.py. GH-021 bootstrap.adoption uses the Gateway-approved immutable Bootstrap source SHA; Preview is read-only and Apply requires exact destination_base_sha, plan_digest, and idempotency_key. GH-022 gateway.instance.qualify performs read-only Gateway/App/target instance qualification.",
       "enum": [
         "workflow.dispatch",
         "workflow.run.get",
@@ -74,7 +74,8 @@
         "graphql.projects.add_item",
         "graphql.projects.update_field",
         "graphql.projects.remove_item",
-        "bootstrap.adoption"
+        "bootstrap.adoption",
+        "gateway.instance.qualify"
       ]
     },
     "target": {
@@ -177,6 +178,100 @@
                 }
               }
             ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "const": "gateway.instance.qualify"
+          }
+        },
+        "required": [
+          "operation"
+        ]
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "instance_config",
+              "required_permissions"
+            ],
+            "properties": {
+              "instance_config": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "schema_version",
+                  "gateway_repository",
+                  "gateway_repository_id",
+                  "gateway_app_id",
+                  "gateway_ref",
+                  "gateway_visibility",
+                  "gateway_skill_version"
+                ],
+                "properties": {
+                  "schema_version": {
+                    "const": 1
+                  },
+                  "gateway_repository": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+                  },
+                  "gateway_repository_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "gateway_app_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "gateway_ref": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{40}$"
+                  },
+                  "gateway_visibility": {
+                    "enum": [
+                      "public",
+                      "private",
+                      "internal"
+                    ]
+                  },
+                  "gateway_skill_version": {
+                    "type": "string",
+                    "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?$"
+                  }
+                }
+              },
+              "required_permissions": {
+                "type": "object",
+                "minProperties": 1,
+                "maxProperties": 8,
+                "propertyNames": {
+                  "enum": [
+                    "actions",
+                    "administration",
+                    "checks",
+                    "contents",
+                    "deployments",
+                    "issues",
+                    "organization_projects",
+                    "pull_requests"
+                  ]
+                },
+                "additionalProperties": {
+                  "enum": [
+                    "read",
+                    "write"
+                  ]
+                }
+              }
+            }
           }
         }
       }
