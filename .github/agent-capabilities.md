@@ -42,9 +42,9 @@ Live acceptance evidence is recorded in the machine-readable capability contract
 ## Bootstrap adoption (GH-021)
 
 - **Operation:** `bootstrap.adoption` over Gateway Protocol v1.
-- **Preview parameters:** exactly `contract_version=1`, `operation=preview`, `source_commit=65eb83c0ded4d61584fde99887a35d5ef28517f0`, and `profile=standard-agent`; read-only with `contents:read`.
+- **Preview parameters:** exactly `contract_version=1`, `operation=preview`, `source_commit=3807dac0a3c7bc4f02de4a319c699deaa2ff9f9d`, and `profile=standard-agent`; read-only with `contents:read`.
 - **Apply parameters:** the same contract/source/profile fields with `operation=apply`, plus the exact Preview `destination_base_sha`, `plan_digest`, and a unique `idempotency_key`; requests only `contents:write`, `workflows:write`, `issues:write`, and `pull_requests:write` on the exact target repository.
-- **Execution:** loads the fixed public Bootstrap repository at the Gateway-approved immutable commit `65eb83c0ded4d61584fde99887a35d5ef28517f0`; callers cannot select an alternate source revision and delegates planning and PR creation to Bootstrap's canonical engine. No caller-supplied URL, actor, token, shell, or arbitrary API request is accepted.
+- **Execution:** loads the fixed public Bootstrap repository at the Gateway-approved immutable commit `3807dac0a3c7bc4f02de4a319c699deaa2ff9f9d`; callers cannot select an alternate source revision and delegates planning and PR creation to Bootstrap's canonical engine. No caller-supplied URL, actor, token, shell, or arbitrary API request is accepted.
 - **Safety:** actor comes from the authenticated Gateway Issue event; visibility and App installation are checked before execution; Apply is serialized per target repository, replay-checked, stale-base guarded, PR-only, and read-back verified.
 - **Acceptance:** unit/conformance tests do not imply a live App installation. Record App-backed Preview/Apply and privacy-preflight evidence separately before claiming live verification.
 
