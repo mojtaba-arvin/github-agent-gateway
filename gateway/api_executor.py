@@ -384,7 +384,7 @@ def _assert_environment_unreferenced(client: "GitHubClient", repo: str, default_
     return commit_sha
 
 
-def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
+def execute(request: GatewayRequest, token: str, *, source_issue_number: int | None = None, actor_id: int | None = None, actor_login: str | None = None) -> dict[str, Any]:
     client = GitHubClient(token)
     p = request.params
     repo = _repo_path(request)
@@ -423,6 +423,14 @@ def execute(request: GatewayRequest, token: str) -> dict[str, Any]:
         if request_input in inputs:
             raise TaskError("request ID input is reserved and cannot be supplied by the caller")
         inputs[request_input] = request.request_id
+        if "source_issue_number_input" in p:
+            if (type(source_issue_number) is not int or source_issue_number <= 0
+                    or type(actor_id) is not int or actor_id <= 0
+                    or not isinstance(actor_login, str) or not re.fullmatch(r"[A-Za-z0-9-]+", actor_login)):
+                raise TaskError("authenticated Gateway source Issue context is unavailable")
+            inputs[p["source_issue_number_input"]] = str(source_issue_number)
+            inputs[p["actor_id_input"]] = str(actor_id)
+            inputs[p["actor_login_input"]] = actor_login
         client.request("POST", f"{repo}/actions/workflows/{workflow}/dispatches", {"ref": ref, "inputs": inputs})
         # The dispatch API returns 204 before the Actions run is always visible in
         # the list endpoint. Poll for a bounded window so a slow scheduler does not
