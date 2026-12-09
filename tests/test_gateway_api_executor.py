@@ -591,6 +591,26 @@ class P0WorkflowExecutionTests(unittest.TestCase):
             "gateway_requester_login": "mojtaba-arvin",
         })
 
+    def test_workflow_dispatch_rejects_undeclared_gateway_context_inputs(self):
+        class MissingInputs(FakeClient):
+            def get(self, path):
+                if "/contents/.github/workflows/ci.yml" in path:
+                    yaml = "run-name: ci / ${{ inputs.gateway_request_id }}\\non:\\n  workflow_dispatch:\\n    inputs:\\n      gateway_request_id:\\n"
+                    return {"content": base64.b64encode(yaml.encode()).decode()}
+                return super().get(path)
+        client = MissingInputs()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "does not declare Gateway-injected"):
+                execute(request("workflow.dispatch", {
+                    "workflow": "ci.yml", "ref": SHA, "inputs": {},
+                    "request_id_input": "gateway_request_id",
+                    "source_issue_number_input": "gateway_source_issue_number",
+                    "actor_id_input": "gateway_requester_id",
+                    "actor_login_input": "gateway_requester_login",
+                }), "app-token", source_issue_number=600, actor_id=6056661, actor_login="mojtaba-arvin")
+        self.assertFalse(any(path.endswith("/actions/workflows/ci.yml/dispatches")
+                             for _, path, _, _ in client.calls))
+
     def test_workflow_dispatch_rejects_missing_authenticated_source_context(self):
         client = FakeClient()
         with patch("gateway.api_executor.GitHubClient", return_value=client):
