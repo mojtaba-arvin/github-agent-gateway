@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
 from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT
-from gateway.bootstrap_adoption import execute
+from gateway.bootstrap_adoption import execute, _target_snapshot_matches
 
 BASE="b"*40
 DIGEST="c"*64
@@ -105,6 +105,27 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
             with self.assertRaises(Exception) as caught:
                 self.run_adapter(self.request("preview"))
         self.assertIn("target-scoped App Installation Token", str(caught.exception))
+
+    def test_graphql_node_id_is_not_confused_with_numeric_repository_id(self):
+        snapshot = {
+            "id": "R_kgDOExampleOpaqueNodeId",
+            "nameWithOwner": "mojtaba-arvin/data-to-decision-copilot",
+            "defaultBranchRef": {"name": "main", "target": {"oid": BASE}},
+        }
+        qualified_target = {
+            "repository": "mojtaba-arvin/data-to-decision-copilot",
+            "repository_id": 1467436189,
+        }
+        self.assertTrue(_target_snapshot_matches(
+            snapshot, qualified_target, "mojtaba-arvin/data-to-decision-copilot", 1467436189
+        ))
+        self.assertFalse(_target_snapshot_matches(
+            snapshot, {**qualified_target, "repository_id": 1467436190},
+            "mojtaba-arvin/data-to-decision-copilot", 1467436189
+        ))
+        self.assertFalse(_target_snapshot_matches(
+            snapshot, qualified_target, "mojtaba-arvin/another-repository", 1467436189
+        ))
 
     def test_preview_binds_digest_to_exact_gateway_source(self):
         result=self.run_adapter(self.request("preview"))
