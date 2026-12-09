@@ -7,6 +7,7 @@
   "required": [
     "schema_version",
     "gateway_repository",
+    "gateway_app_id",
     "gateway_repository_id",
     "gateway_ref",
     "gateway_visibility",
@@ -78,6 +79,18 @@
         }
       ],
       "description": "Expected VERSION value at gateway_ref."
+    },
+    "gateway_app_id": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "integer",
+          "minimum": 1
+        }
+      ],
+      "description": "Numeric ID of the operator-owned GitHub App used for the target installation."
     }
   }
 }
