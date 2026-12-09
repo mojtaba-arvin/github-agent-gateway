@@ -60,7 +60,7 @@ The current user request is the scope authority. Work only on the named target r
 ## Phase 1 — Discover target and installed state
 
 1. Confirm exact `OWNER/REPO` from the request; do not infer a target from the current connected repository.
-2. Read target root `AGENTS.md`, `.github/agent-capabilities.md`, `.github/agent-capability-status.md`, `.github/agent-gateway.json`, `.github/agent-gateway-skill.json`, bootstrap manifest, and relevant workflows/policies when present. For an existing installation, classify the Skill lock as MATCH, MISSING, MODIFIED, CONFLICT, or NOT_APPLICABLE.
+2. Read target root `AGENTS.md`, `.github/agent-capabilities.md`, `.github/agent-capability-status.md`, `.github/agent-gateway.json`, `.github/agent-gateway-skill.json`, bootstrap manifest, and relevant workflows/policies when present. For an existing installation, classify the Skill lock as MATCH, MISSING, MODIFIED, CONFLICT, or NOT_APPLICABLE. A missing lock is expected for first-time INSTALL; use only the already-loaded immutable qualified Skill source and an explicitly selected Gateway repository to create it.
 3. Resolve default branch and exact HEAD. Inspect PRs, open branches, current CI/check contexts, Actions enabled state, Issues availability, and target governance.
 4. Inventory Gateway-owned paths and classify each as MATCH, MISSING, MODIFIED, CONFLICT, or NOT_APPLICABLE. Do not overwrite an unknown file merely because its name matches a conventional path.
 5. Distinguish:
