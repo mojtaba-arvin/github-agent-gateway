@@ -66,8 +66,10 @@ class GatewaySkillContractTests(unittest.TestCase):
         self.assertEqual(set(template), set(schema["required"]))
         self.assertEqual(template["schema_version"], 1)
         for field in schema["required"]:
-            if field != "schema_version":
-                self.assertIsNone(template[field], field)
+            if field in {"schema_version", "gateway_ref"}:
+                continue
+            self.assertIsNone(template[field], field)
+        self.assertEqual(template["gateway_ref"], "REPLACE_WITH_REVIEWED_40_CHARACTER_GATEWAY_COMMIT_SHA")
         lock = json.loads((ROOT / "templates/target-agent-skill.json").read_text(encoding="utf-8"))
         self.assertEqual(lock["version"], (ROOT / "VERSION").read_text(encoding="utf-8").strip())
 
