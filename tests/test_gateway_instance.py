@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import unittest
+from unittest.mock import patch
 
 from gateway.instance import (
     GATEWAY_IDENTITY_MISMATCH,
@@ -13,6 +14,7 @@ from gateway.instance import (
     GATEWAY_SKILL_VERSION_MISMATCH,
     GATEWAY_VISIBILITY_NOT_ALLOWED,
     build_bootstrap_child_result,
+    discover_gateway_instance,
     qualify_gateway_instance,
 )
 
@@ -35,6 +37,7 @@ EVIDENCE = {
     "target_installation": {
         "installed": True,
         "app_id": 67890,
+        "installation_id": 444,
         "repository_id": 98765,
         "permissions": {"contents": "write", "issues": "read"},
     },
@@ -106,6 +109,54 @@ class GatewayInstanceQualificationTests(unittest.TestCase):
 
     def test_permission_scope_must_be_explicit(self):
         self.assertEqual(qualify_gateway_instance(CONFIG, EVIDENCE)["status"], GATEWAY_PERMISSION_INSUFFICIENT)
+
+    @patch("gateway.instance._read_text_file")
+    @patch("gateway.instance._api_get")
+    def test_live_discovery_uses_token_action_identity_and_never_calls_jwt_only_installation(self, api_get, read_text):
+        def get(path, token):
+            if path == "/repositories/12345":
+                return ({"id": 12345, "full_name": "operator/gateway", "visibility": "private"}, {})
+            if path == "/repos/operator/gateway":
+                return ({"id": 12345, "full_name": "operator/gateway"}, {})
+            if path == "/repos/target/project":
+                return ({"id": 98765, "full_name": "target/project", "visibility": "private"}, {})
+            if path == "/installation/repositories?per_page=100":
+                return ({"repositories": [{"id": 98765, "full_name": "target/project"}]}, {})
+            if path == "/repos/operator/gateway/commits/" + "a" * 40:
+                return ({"sha": "a" * 40}, {})
+            raise AssertionError("unexpected discovery GET " + path)
+        api_get.side_effect = get
+        read_text.side_effect = ["1.2.3", "# canonical skill"]
+        result = discover_gateway_instance(
+            CONFIG, "target/project",
+            gateway_token="gateway-read-token",
+            target_app_token="target-installation-token",
+            required_permissions={"contents": "read"},
+            target_app_id=67890,
+            target_installation_id=444,
+        )
+        self.assertTrue(result["qualified"])
+        self.assertEqual(result["installation"]["app_id"], 67890)
+        self.assertEqual(result["installation"]["installation_id"], 444)
+        self.assertNotIn("/installation", [call.args[0] for call in api_get.call_args_list])
+        self.assertIn("/installation/repositories?per_page=100", [call.args[0] for call in api_get.call_args_list])
+
+    def test_live_discovery_rejects_mismatched_workflow_app_id_before_network(self):
+        with patch("gateway.instance._api_get") as api_get:
+            result = discover_gateway_instance(
+                CONFIG, "target/project",
+                gateway_token="gateway-read-token",
+                target_app_token="target-installation-token",
+                required_permissions={"contents": "read"},
+                target_app_id=99999,
+                target_installation_id=444,
+            )
+        self.assertEqual(result["status"], GATEWAY_INSTALLATION_NOT_VERIFIED)
+        api_get.assert_not_called()
+
+    def test_missing_installation_id_fails_closed(self):
+        evidence = {**EVIDENCE, "target_installation": {key: value for key, value in EVIDENCE["target_installation"].items() if key != "installation_id"}}
+        self.assertEqual(qualify_gateway_instance(CONFIG, evidence)["status"], GATEWAY_INSTALLATION_NOT_VERIFIED)
 
     def test_gateway_sha_and_skill_version_are_independently_verified(self):
         evidence = {**EVIDENCE, "gateway_commit": {"sha": "b" * 40}}

@@ -149,10 +149,22 @@ def run_execute(args: argparse.Namespace) -> int:
         actor_id_int=int(actor_id) if actor_id else None
     except ValueError as exc:
         raise TaskError("authenticated Gateway source Issue context is malformed") from exc
+    target_app_id = None
+    target_installation_id = None
+    if request.operation == "gateway.instance.qualify":
+        try:
+            target_app_id = int(os.environ.get("GATEWAY_APP_ID", ""))
+            target_installation_id = int(os.environ.get("GATEWAY_INSTALLATION_ID", ""))
+        except ValueError as exc:
+            raise TaskError("Gateway App identity or installation ID output is unavailable") from exc
+        if target_app_id <= 0 or target_installation_id <= 0:
+            raise TaskError("Gateway App identity or installation ID output is invalid")
     result=build_protocol_result(request,execute(
         request,token,source_issue_number=source_issue_number_int,
         actor_id=actor_id_int,actor_login=actor_login,
         gateway_token=os.environ.get("GATEWAY_DISCOVERY_TOKEN"),
+        target_app_id=target_app_id,
+        target_installation_id=target_installation_id,
     ))
     encoded=json.dumps(result,ensure_ascii=False,indent=2,sort_keys=True)
     Path(args.output_file).write_text(encoded+"\n",encoding="utf-8")

@@ -1174,7 +1174,7 @@ class GatewayInstanceQualificationExecutorTests(unittest.TestCase):
             "gateway_app_id": 6081322,
             "gateway_ref": SHA,
             "gateway_visibility": "public",
-            "gateway_skill_version": "0.1.0-dev.8",
+            "gateway_skill_version": "0.1.0-dev.9",
         }
         self.params = {
             "instance_config": self.config,
@@ -1204,6 +1204,8 @@ class GatewayInstanceQualificationExecutorTests(unittest.TestCase):
             gateway_token="gateway-read-token",
             target_app_token="target-installation-token",
             required_permissions={"contents": "read"},
+            target_app_id=6081322,
+            target_installation_id=444,
         )
         self.assertEqual(client.get.call_args.args[0], "/repos/" + REPO)
         client.request.assert_not_called()
@@ -1223,6 +1225,8 @@ class GatewayInstanceQualificationExecutorTests(unittest.TestCase):
             request("gateway.instance.qualify", self.params),
             "target-installation-token",
             gateway_token="gateway-read-token",
+            target_app_id=6081322,
+            target_installation_id=444,
         )
         self.assertEqual(result["status"], "error")
         self.assertEqual(result["data"]["qualification"]["status"], "GATEWAY_INSTALLATION_NOT_VERIFIED")

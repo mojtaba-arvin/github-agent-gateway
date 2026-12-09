@@ -1791,11 +1791,11 @@
         "metadata:read",
         "explicit target minimum permission map"
       ],
-      "api_surface": "GET /repositories/{gateway_repository_id}; GET /repos/{gateway_owner}/{gateway_repo}; GET /repos/{gateway_owner}/{gateway_repo}/commits/{sha}; GET /repos/{target_owner}/{target_repo}; GET /installation; GET /installation/repositories",
+      "api_surface": "GET /repositories/{gateway_repository_id}; GET /repos/{gateway_owner}/{gateway_repo}; GET /repos/{gateway_owner}/{gateway_repo}/commits/{sha}; GET /repos/{target_owner}/{target_repo}; GET /installation/repositories",
       "required_behavior": "Qualify an operator-selected Gateway instance and exact target repository by immutable Gateway repository ID, explicit locator resolution, pinned commit and Skill version, target identity/visibility, exact App installation ID, repository scope, and explicit minimum permission grants.",
       "safety_constraints": "Read-only GET operations only. Never accept credentials or arbitrary URLs from the request. Public Gateway privacy preflight rejects private, internal, and unknown targets before App token creation. No Issue, branch, ref, commit, PR, workflow run, or merge is created.",
       "acceptance_criteria": "Return GATEWAY_INSTANCE_QUALIFIED only when every live identity, ref, Skill, target, App installation, and permission check passes; preserve stable GATEWAY_* failure code and stage otherwise. Verify no write request is sent.",
-      "implementation_notes": "Gateway uses its workflow token only for Gateway source reads and the exact-target App token only for target/installation evidence. The operation reuses gateway.instance.discover_gateway_instance.",
+      "implementation_notes": "Gateway uses its workflow token only for Gateway source reads. The protected token-mint action provides the App ID and installation ID outputs and creates the exact-target, minimum-permission installation token; GET /installation/repositories verifies the exact target is in scope. Never call JWT-only GET /installation with an installation token.",
       "live_e2e_evidence": {
         "verified_operations": [],
         "pending_acceptance": [

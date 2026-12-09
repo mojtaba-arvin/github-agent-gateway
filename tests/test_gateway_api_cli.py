@@ -1,10 +1,56 @@
 from __future__ import annotations
 
+import argparse
+import json
+import os
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
-from gateway.api_cli import _safe_execution_error, _safe_task_error
+from gateway.api_cli import _safe_execution_error, _safe_task_error, run_execute
 from gateway.api_executor import GitHubAPIError
 from gateway.task import TaskError
+
+
+class GatewayInstanceCliTests(unittest.TestCase):
+    @patch("gateway.api_cli.build_protocol_result")
+    @patch("gateway.api_cli.execute")
+    def test_run_execute_passes_workflow_minted_app_and_installation_identity(self, execute, build_result):
+        config = {
+            "schema_version": 1,
+            "gateway_repository": "mojtaba-arvin/github-agent-gateway",
+            "gateway_repository_id": 1485549376,
+            "gateway_app_id": 6081322,
+            "gateway_ref": "a" * 40,
+            "gateway_visibility": "public",
+            "gateway_skill_version": "0.1.0-dev.9",
+        }
+        payload = {
+            "schema_version": 1,
+            "request_id": "gateway-qualification-cli-test",
+            "operation": "gateway.instance.qualify",
+            "target": {"repository": "mojtaba-arvin/github-repository-bootstrap"},
+            "params": {"instance_config": config, "required_permissions": {"contents": "read"}},
+        }
+        build_result.return_value = {"status": "ok"}
+        with tempfile.TemporaryDirectory() as directory:
+            body = Path(directory) / "request.json"
+            output = Path(directory) / "result.json"
+            body.write_text("gateway-request:v1\n\n" + json.dumps(payload), encoding="utf-8")
+            env = {
+                "GH_APP_TOKEN": "installation-token",
+                "GATEWAY_DISCOVERY_TOKEN": "gateway-read-token",
+                "GATEWAY_APP_ID": "6081322",
+                "GATEWAY_INSTALLATION_ID": "444",
+            }
+            with patch.dict(os.environ, env, clear=True):
+                result = run_execute(argparse.Namespace(body_file=str(body), output_file=str(output)))
+        self.assertEqual(result, 0)
+        self.assertEqual(execute.call_args.kwargs["gateway_token"], "gateway-read-token")
+        self.assertEqual(execute.call_args.kwargs["target_app_id"], 6081322)
+        self.assertEqual(execute.call_args.kwargs["target_installation_id"], 444)
+        self.assertEqual(execute.call_args.args[1], "installation-token")
 
 
 class SafeTaskErrorTests(unittest.TestCase):
