@@ -264,6 +264,31 @@ class GatewayRequestContractTests(unittest.TestCase):
                     "method": "POST", "path": "/git/refs", "body": {"ref": ref, "sha": sha},
                 }))
 
+    def test_generic_rest_workflow_file_updates_require_workflows_permission(self):
+        workflow = parse_request(body("rest.request", {
+            "method": "PUT",
+            "path": "/contents/.github/workflows/template-update.yml",
+            "body": {
+                "message": "update workflow",
+                "content": "YQ==",
+                "sha": "a" * 40,
+                "branch": "fix/template-update",
+            },
+        }))
+        self.assertEqual(workflow.permissions, {"contents": "write", "workflows": "write"})
+
+        ordinary_file = parse_request(body("rest.request", {
+            "method": "PUT",
+            "path": "/contents/README.md",
+            "body": {
+                "message": "update readme",
+                "content": "YQ==",
+                "sha": "a" * 40,
+                "branch": "fix/template-update",
+            },
+        }))
+        self.assertEqual(ordinary_file.permissions, {"contents": "write"})
+
     def test_generic_rest_allows_effective_collaborator_permission_lookup_with_metadata_read(self):
         parsed = parse_request(body("rest.request", {
             "method": "GET", "path": "/collaborators/example-user/permission",

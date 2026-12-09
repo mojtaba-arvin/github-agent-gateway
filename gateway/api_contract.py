@@ -29,6 +29,7 @@ PERMISSION_INPUTS = {
     "administration": "administration",
     "checks": "checks",
     "contents": "contents",
+    "workflows": "workflows",
     "deployments": "deployments",
     "issues": "issues",
     "metadata": "metadata",
@@ -144,6 +145,8 @@ def _resolve_generic_rest(params: dict[str, Any]) -> Operation:
     if match is None:
         raise TaskError("generic REST endpoint and method are not in the permission catalog")
     _, _, permissions, collection, body_fields, required_body_fields = match
+    if method == "PUT" and path.startswith("/contents/.github/workflows/"):
+        permissions = {**permissions, "workflows": "write"}
     query = params.get("query", {})
     if not isinstance(query, dict) or len(query) > 20:
         raise TaskError("generic REST query must be a bounded object")
