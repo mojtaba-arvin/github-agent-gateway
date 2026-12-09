@@ -122,3 +122,10 @@ To enable or disable GitHub's template-repository flag, use the registered `rest
 ## Provider-specific notes
 
 Provider-specific discovery and UI behavior belong in `docs/integrations/<provider>/`. The shared protocol, schemas, operation registry, and security rules remain provider-neutral. See [ChatGPT integration notes](../integrations/chatgpt/README.md) for ChatGPT-specific routing details.
+
+
+## Consumer-installed routing must be self-contained
+
+The target installation must carry the routing decision into the consumer repository, not rely on an agent loading this upstream Skill in every future conversation. The canonical installer copies `templates/target-agent-gateway.json` to `.github/agent-gateway.json`, with the operator-selected exact Gateway fork recorded in `gateway_repository`; the null template value must be replaced during setup or explicitly left unset with fail-closed behavior.
+
+The installer must copy the complete **Required operation routing** section from `templates/agent-capabilities.md` into root `AGENTS.md`, preserving unrelated instructions. This block makes clear that a missing direct Connector action for a privileged operation is a reason to use the central Gateway Inbox, not to stop or invent a direct API/CLI path. The consumer must retain the visibility preflight, live registry check, one-Issue submission, correlated result polling, and target read-back instructions.
