@@ -94,5 +94,92 @@
       "type": "object",
       "description": "Operation-specific parameters; strict required/optional keys are enforced by the Python registry."
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "const": "bootstrap.adoption"
+          }
+        },
+        "required": [
+          "operation"
+        ]
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "contract_version",
+                  "operation",
+                  "source_commit",
+                  "profile"
+                ],
+                "properties": {
+                  "contract_version": {
+                    "const": 1
+                  },
+                  "operation": {
+                    "const": "preview"
+                  },
+                  "source_commit": {
+                    "const": "3d8288cf57b31ab246a545bb4ec1f973a4940737"
+                  },
+                  "profile": {
+                    "const": "standard-agent"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "contract_version",
+                  "operation",
+                  "source_commit",
+                  "profile",
+                  "destination_base_sha",
+                  "plan_digest",
+                  "idempotency_key"
+                ],
+                "properties": {
+                  "contract_version": {
+                    "const": 1
+                  },
+                  "operation": {
+                    "const": "apply"
+                  },
+                  "source_commit": {
+                    "const": "3d8288cf57b31ab246a545bb4ec1f973a4940737"
+                  },
+                  "profile": {
+                    "const": "standard-agent"
+                  },
+                  "destination_base_sha": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{40}$"
+                  },
+                  "plan_digest": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "idempotency_key": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
 }
