@@ -106,7 +106,8 @@ class GitHubClient:
         self.expected_repository_id: int | None = None
 
     def request(self, method: str, path: str, payload: Any = None, *, host: str = API,
-                content_type: str = "application/json", raw: bytes | None = None) -> tuple[Any, dict[str, str]]:
+                content_type: str = "application/json", raw: bytes | None = None,
+                retryable: bool | None = None) -> tuple[Any, dict[str, str]]:
         if not path.startswith("/") or path.startswith("//") or ".." in path.split("/"):
             raise TaskError("unsafe API resource path")
         if host not in {API, UPLOAD_API}:
@@ -124,8 +125,8 @@ class GitHubClient:
         # A transport error or transient 5xx can occur after GitHub has already
         # applied a write. Retry only methods whose HTTP semantics are idempotent;
         # never replay POST/PATCH mutations implicitly.
-        retryable = method.upper() in {"GET", "HEAD", "OPTIONS", "PUT", "DELETE"}
-        max_attempts = 3 if retryable else 1
+        retryable_request = (method.upper() in {"GET", "HEAD", "OPTIONS", "PUT", "DELETE"}) if retryable is None else retryable
+        max_attempts = 3 if retryable_request else 1
         for attempt in range(max_attempts):
             try:
                 with urllib.request.build_opener(_GitHubRedirectHandler()).open(req, timeout=TIMEOUT) as response:
@@ -136,13 +137,13 @@ class GitHubClient:
                     return decoded, {k.lower(): v for k, v in response.headers.items()}
             except urllib.error.HTTPError as exc:
                 detail = exc.read(MAX_RESPONSE).decode("utf-8", "replace")
-                if retryable and exc.code in {429, 502, 503, 504} and attempt + 1 < max_attempts:
+                if retryable_request and exc.code in {429, 502, 503, 504} and attempt + 1 < max_attempts:
                     delay = min(int(exc.headers.get("Retry-After", "2") or "2"), 10)
                     time.sleep(max(delay, 1))
                     continue
                 raise GitHubAPIError(exc.code, detail, exc.headers) from exc
             except urllib.error.URLError as exc:
-                if retryable and attempt + 1 < max_attempts:
+                if retryable_request and attempt + 1 < max_attempts:
                     time.sleep(attempt + 1)
                     continue
                 raise RuntimeError("GitHub API transport failed") from exc
@@ -427,6 +428,91 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
     repository_id = target_info.get("id")
     if type(repository_id) is int and repository_id > 0:
         client.expected_repository_id = repository_id
+
+    if op == "rest.pull_requests.update_branch":
+        pull_number = p["pull_number"]
+        expected_head_sha = p["expected_head_sha"]
+        pull_path = f"{repo}/pulls/{pull_number}"
+        pull = client.get(pull_path)
+        if not isinstance(pull, dict) or type(pull.get("number")) is not int or pull.get("number") != pull_number:
+            raise TaskError("pull request lookup returned an invalid resource")
+        head = pull.get("head") if isinstance(pull.get("head"), dict) else {}
+        base = pull.get("base") if isinstance(pull.get("base"), dict) else {}
+        head_repo = head.get("repo") if isinstance(head.get("repo"), dict) else {}
+        if pull.get("state") != "open" or pull.get("merged") is True:
+            raise TaskError("pull request branch update requires an open, unmerged pull request")
+        if str(head_repo.get("full_name", "")).casefold() != request.repository.casefold():
+            raise TaskError("pull request head must be in the exact target repository; fork-head updates require a separately scoped App installation")
+        current_head_sha = head.get("sha")
+        base_sha = base.get("sha")
+        if not isinstance(current_head_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", current_head_sha):
+            raise TaskError("pull request head SHA is unavailable")
+        if not isinstance(base_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", base_sha):
+            raise TaskError("pull request base SHA is unavailable")
+        if current_head_sha != expected_head_sha:
+            return _result(op, "error", {
+                "pull_number": pull_number, "expected_head_sha": expected_head_sha,
+                "actual_head_sha": current_head_sha,
+                "errors": [{"code": "STALE_HEAD", "message": "Pull request head changed after inspection; rerun preflight."}],
+            })
+        comparison = client.get(repo + "/compare/" + base_sha + "..." + current_head_sha)
+        if not isinstance(comparison, dict) or type(comparison.get("behind_by")) is not int:
+            raise TaskError("GitHub compare response did not establish the pull request's behind count")
+        if comparison["behind_by"] == 0:
+            return _result(op, "ok", {
+                "pull_number": pull_number, "updated": False, "already_up_to_date": True,
+                "head_sha": current_head_sha, "base_sha": base_sha, "verified": True,
+            })
+        try:
+            accepted, _ = client.request("PUT", pull_path + "/update-branch",
+                                         {"expected_head_sha": expected_head_sha}, retryable=False)
+        except GitHubAPIError as exc:
+            if exc.status == 422:
+                return _result(op, "error", {
+                    "pull_number": pull_number, "expected_head_sha": expected_head_sha,
+                    "errors": [{"code": "UPDATE_REJECTED", "message": "GitHub rejected the update (stale head, merge conflict, or validation limit); inspect the PR and rerun preflight."}],
+                })
+            if exc.status == 403:
+                return _result(op, "error", {
+                    "pull_number": pull_number,
+                    "errors": [{"code": "FORBIDDEN", "message": "GitHub denied the update; verify Pull requests:write and Contents:write on the head repository."}],
+                })
+            raise
+        if not isinstance(accepted, dict) or accepted.get("message") != "Updating pull request branch.":
+            raise TaskError("GitHub did not return the expected asynchronous update-branch acceptance response")
+        # HTTP 202 is only queue acceptance. Poll the exact PR and compare its
+        # current base/head until the branch is demonstrably no longer behind.
+        for _ in range(15):
+            time.sleep(2)
+            refreshed = client.get(pull_path)
+            if not isinstance(refreshed, dict):
+                raise TaskError("pull request read-back became invalid during branch update")
+            refreshed_head = refreshed.get("head") if isinstance(refreshed.get("head"), dict) else {}
+            refreshed_base = refreshed.get("base") if isinstance(refreshed.get("base"), dict) else {}
+            refreshed_repo = refreshed_head.get("repo") if isinstance(refreshed_head.get("repo"), dict) else {}
+            new_head_sha = refreshed_head.get("sha")
+            new_base_sha = refreshed_base.get("sha")
+            if refreshed.get("state") != "open" or refreshed.get("merged") is True:
+                return _result(op, "partial", {
+                    "pull_number": pull_number, "accepted": True, "verified": False,
+                    "reason": "pull_request_state_changed_during_update",
+                }, warning="GitHub accepted the update, but the PR is no longer open and unmerged.")
+            if str(refreshed_repo.get("full_name", "")).casefold() != request.repository.casefold():
+                raise TaskError("pull request head repository changed during update")
+            if (isinstance(new_head_sha, str) and re.fullmatch(r"[0-9a-f]{40}", new_head_sha)
+                    and isinstance(new_base_sha, str) and re.fullmatch(r"[0-9a-f]{40}", new_base_sha)):
+                after = client.get(repo + "/compare/" + new_base_sha + "..." + new_head_sha)
+                if (isinstance(after, dict) and type(after.get("behind_by")) is int
+                        and after["behind_by"] == 0 and new_head_sha != expected_head_sha):
+                    return _result(op, "ok", {
+                        "pull_number": pull_number, "updated": True, "verified": True,
+                        "previous_head_sha": expected_head_sha, "head_sha": new_head_sha,
+                        "base_sha": new_base_sha, "behind_by": 0,
+                    })
+        return _result(op, "partial", {
+            "pull_number": pull_number, "accepted": True, "verified": False,
+            "previous_head_sha": expected_head_sha,
+        }, warning="GitHub accepted the branch update, but bounded read-back did not prove completion. Inspect the PR before retrying.")
 
     if op == "workflow.dispatch":
         workflow = _segment(p["workflow"], "workflow")
