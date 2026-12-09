@@ -378,7 +378,7 @@ def build_bootstrap_adoption_child_result(
         raise ValueError("Gateway BOOTSTRAP_CHILD aggregate file digest is invalid")
 
     metadata_by_path: dict[str, dict[str, Any]] = {}
-    for item in source_files if isinstance(source_files, list) else []:
+    for item in (source_files if isinstance(source_files, list) else []):
         if not isinstance(item, dict) or item.get("path") not in expected or item["path"] in metadata_by_path:
             raise ValueError("Gateway child source metadata contains an unexpected or duplicate path")
         metadata_by_path[item["path"]] = item
