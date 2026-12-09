@@ -63,6 +63,13 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         self.assertIn(f"immutable commit `{SOURCE}`", catalog)
         self.assertNotIn("3d8288cf57b31ab246a545bb4ec1f973a4940737", catalog)
 
+    def test_machine_readable_schema_matches_the_executable_source_pin(self):
+        schema_path = Path(__file__).resolve().parents[1] / "schemas" / "gateway-request-v1.schema.json"
+        schema = json.loads(schema_path.read_text())
+        variants = schema["allOf"][0]["then"]["properties"]["params"]["oneOf"]
+        self.assertEqual(variants[0]["properties"]["source_commit"]["const"], SOURCE)
+        self.assertEqual(variants[1]["properties"]["source_commit"]["const"], SOURCE)
+
     def test_profile_and_unknown_source_fields_fail_closed(self):
         with self.assertRaises(TaskError):
             parse_request(make({"contract_version":1,"operation":"preview",

@@ -201,6 +201,23 @@ def execute(request: GatewayRequest) -> dict[str, Any]:
         })
     if not isinstance(preview, dict):
         raise TaskError("Bootstrap Preview returned an invalid result")
+    if preview.get("status") == "ALREADY_ADOPTED":
+        # Bootstrap has authoritatively determined that adoption is already
+        # complete. Treat this as a successful read-only no-op, not an
+        # unexpected adapter failure; there is no digest or Apply to perform.
+        return _result("bootstrap.adoption", "ok", {
+            "adoption_status": "ALREADY_ADOPTED",
+            "repository": request.repository,
+            "source_repository": SOURCE_REPOSITORY,
+            "source_commit": source_commit,
+            "profile": "standard-agent",
+            "default_branch": preview.get("default_branch"),
+            "destination_base_sha": preview.get("destination_base_sha"),
+            "plan": _compact_preview(preview),
+            "next_action": preview.get("next_action"),
+            "apply_required": False,
+            "writes_performed": False,
+        })
     if preview.get("status") != "READY":
         error_codes = preview.get("error_codes", [])
         error_code = preview.get("error_code") or (error_codes[0] if isinstance(error_codes, list) and error_codes else "")
