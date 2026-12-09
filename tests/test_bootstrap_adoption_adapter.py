@@ -59,6 +59,10 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         self.modules={"adoption":self.adoption,"adoption_contract":self.contract,"adoption_apply":self.apply_module,"template_update":template_update}
         self.child_result={
             "schema_version":1,"mode":"BOOTSTRAP_CHILD","status":"READY",
+            "target":{
+                "repository":"example/target","default_branch":"main",
+                "destination_base_sha":BASE,"repository_id":98765,"visibility":"public",
+            },
             "execution":{"creates_issue":False,"creates_branch":False,"creates_commit":False,
                 "creates_pull_request":False,"starts_workflow":False,"merges":False},
         }
@@ -126,6 +130,20 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         self.assertFalse(_target_snapshot_matches(
             snapshot, qualified_target, "mojtaba-arvin/another-repository", 1467436189
         ))
+
+    def test_preview_recovers_destination_sha_from_verified_child_when_composite_omits_it(self):
+        self.preview.pop("destination_base_sha")
+        result = self.run_adapter(self.request("preview"))
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"]["default_branch"], "main")
+        self.assertEqual(result["data"]["destination_base_sha"], BASE)
+        self.assertEqual(result["data"]["composite_plan_digest"], DIGEST)
+        self.assertFalse(result["data"]["writes_performed"])
+
+    def test_preview_rejects_composite_target_sha_drift_from_verified_child(self):
+        self.preview["destination_base_sha"] = "a" * 40
+        with self.assertRaisesRegex(Exception, "target context differs"):
+            self.run_adapter(self.request("preview"))
 
     def test_preview_binds_digest_to_exact_gateway_source(self):
         result=self.run_adapter(self.request("preview"))
