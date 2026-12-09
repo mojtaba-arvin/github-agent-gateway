@@ -18,6 +18,7 @@ GATEWAY_SOURCE = {
 MANIFEST = {
     "schema_version": 1,
     "document_type": "gateway_target_installation_bundle",
+    "owner": "github-agent-gateway",
     "bootstrap_child_files": [
         {"source": "templates/target-agent-gateway.json", "destination": ".github/agent-gateway.json", "kind": "central_gateway_locator"},
         {"source": "templates/target-agent-skill.json", "destination": ".github/agent-gateway-skill.json", "kind": "generated_skill_lock", "generated_fields": ["source.ref", "version"]},
