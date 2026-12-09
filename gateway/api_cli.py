@@ -19,21 +19,62 @@ def _safe_task_error(exc: TaskError) -> str:
     return message[:240]
 
 
+def _execution_error_details(exc: Exception) -> dict[str, str]:
+    """Return a stable, sanitized classification suitable for logs and Issue results."""
+    details = {
+        "category": "INTERNAL_ERROR", "http_status": "", "stage": "",
+        "retryable": "false", "accepted_permissions": "",
+        "summary": "Gateway execution failed unexpectedly. Inspect the correlated workflow run.",
+    }
+    if isinstance(exc, GitHubAPIError):
+        status = exc.status
+        details["http_status"] = str(status)
+        details["stage"] = exc.stage or ""
+        accepted = exc.headers.get("x-accepted-github-permissions", "")
+        details["accepted_permissions"] = " ".join(accepted.split())[:160]
+        if exc.rate_limited or status == 429:
+            details.update(category="RATE_LIMITED", retryable="true",
+                summary="GitHub rate limit reached. Wait for the reset window before submitting a new request.")
+        elif status == 401:
+            details.update(category="UNAUTHENTICATED",
+                summary="GitHub rejected the App token. Verify the App installation and token configuration.")
+        elif status == 403:
+            details.update(category="FORBIDDEN",
+                summary="GitHub denied this operation. Verify the exact App installation grant and repository policy; Gateway will not broaden permissions automatically.")
+        elif status == 404:
+            details.update(category="NOT_FOUND",
+                summary="The requested resource or ref was not found or is not visible to this App installation. Verify the exact target and resource before creating a corrected request.")
+        elif status == 409:
+            details.update(category="CONFLICT",
+                summary="The target changed or conflicts with the requested operation. Re-read the target and its preconditions before retrying.")
+        elif status == 422:
+            details.update(category="VALIDATION_FAILED",
+                summary="GitHub rejected the request as invalid. Review the operation parameters and target state.")
+        elif status >= 500:
+            details.update(category="UPSTREAM_ERROR", retryable="true",
+                summary="GitHub returned a transient server error. Verify target state before retrying any mutation.")
+        else:
+            details.update(category="GITHUB_API_ERROR",
+                summary="GitHub rejected the API operation. Inspect the HTTP status and stage before deciding on a correction.")
+    elif isinstance(exc, RuntimeError):
+        details.update(category="TRANSPORT_ERROR", retryable="true",
+            summary="Gateway could not complete the GitHub API transport. Verify target state before retrying any mutation.")
+    return details
+
+
 def _safe_execution_error(exc: Exception) -> str:
     """Expose bounded API diagnostics without leaking response bodies or request data."""
-    if isinstance(exc, GitHubAPIError):
-        details = [f"HTTP {exc.status}"]
-        if exc.stage:
-            details.append(f"stage={exc.stage}")
-        accepted = exc.headers.get("x-accepted-github-permissions")
-        if accepted:
-            details.append(f"accepted_permissions={' '.join(accepted.split())[:160]}")
-        if exc.rate_limited:
-            details.append("category=RATE_LIMITED")
-        elif exc.status == 403:
-            details.append("category=FORBIDDEN")
-        return "GitHubAPIError (" + "; ".join(details) + ")"
-    return type(exc).__name__
+    details = _execution_error_details(exc)
+    parts = [f"category={details['category']}"]
+    if details["http_status"]:
+        parts.append(f"HTTP {details['http_status']}")
+    if details["stage"]:
+        parts.append(f"stage={details['stage']}")
+    parts.append(f"retryable={details['retryable']}")
+    if details["accepted_permissions"]:
+        parts.append(f"accepted_permissions={details['accepted_permissions']}")
+    return "GatewayExecutionError (" + "; ".join(parts) + ")"
+
 
 
 def _write_outputs(values: dict[str, object]) -> None:
@@ -129,6 +170,16 @@ def main() -> int:
         print(f"GATEWAY_REQUEST_REJECTED: {type(exc).__name__}",file=sys.stderr)
         return 2
     except Exception as exc:
+        if args.command == "execute":
+            details = _execution_error_details(exc)
+            _write_outputs({
+                "error_category": details["category"],
+                "error_http_status": details["http_status"],
+                "error_stage": details["stage"],
+                "error_retryable": details["retryable"],
+                "error_accepted_permissions": details["accepted_permissions"],
+                "error_summary": details["summary"],
+            })
         print(f"GATEWAY_EXECUTION_FAILED: {_safe_execution_error(exc)}",file=sys.stderr)
         return 1
 
