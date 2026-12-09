@@ -55,10 +55,16 @@ def execute(request: GatewayRequest) -> dict[str, Any]:
             "adoption_status": preview.get("status", "INVALID"), "preview": preview,
             "source_commit": source_commit, "writes_performed": False})
     try:
+        gateway_repository = os.environ.get("GITHUB_REPOSITORY", "")
+        gateway_commit = os.environ.get("GITHUB_SHA", "")
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", gateway_repository) or not SHA_RE.fullmatch(gateway_commit):
+            raise ValueError("Gateway source identity is unavailable")
         document = adoption_contract.canonical_plan_document(
             target_repository=request.repository, default_branch=preview["default_branch"],
             destination_base_sha=preview["destination_base_sha"], source_repository=SOURCE_REPOSITORY,
-            source_commit=source_commit, profile="standard-agent", plan=preview)
+            source_commit=source_commit,
+            gateway_source={"repository": gateway_repository, "commit": gateway_commit, "version": "gateway-protocol-v1"},
+            profile="standard-agent", plan=preview)
         digest = adoption_contract.plan_digest(document)
     except (KeyError, TypeError, ValueError) as exc:
         raise TaskError("Bootstrap Preview could not be bound to the canonical plan digest") from exc
