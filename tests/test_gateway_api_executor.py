@@ -1192,17 +1192,23 @@ class GatewayInstanceQualificationExecutorTests(unittest.TestCase):
             "gateway": {"repository_id": 1485549376, "ref": SHA},
             "target": {"repository_id": 98765, "repository": REPO},
         }
-        result = execute(
-            request("gateway.instance.qualify", self.params),
-            "target-installation-token",
-            gateway_token="gateway-read-token",
-        )
+        with patch.dict("os.environ", {
+            "GATEWAY_TARGET_APP_SLUG": "mojtaba-repository-automation",
+            "GATEWAY_TARGET_INSTALLATION_ID": "45678",
+        }):
+            result = execute(
+                request("gateway.instance.qualify", self.params),
+                "target-installation-token",
+                gateway_token="gateway-read-token",
+            )
         self.assertEqual(result["status"], "ok")
         self.assertTrue(result["data"]["qualification"]["qualified"])
         discover.assert_called_once_with(
             self.config, REPO,
             gateway_token="gateway-read-token",
             target_app_token="target-installation-token",
+            target_app_slug="mojtaba-repository-automation",
+            target_installation_id="45678",
             required_permissions={"contents": "read"},
         )
         self.assertEqual(client.get.call_args.args[0], "/repos/" + REPO)
