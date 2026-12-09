@@ -115,6 +115,8 @@ def qualify_gateway_instance(config: Any, evidence: Any, *, required_permissions
         return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED, "The App installation evidence belongs to a different target repository.", stage="app_installation")
 
     required = required_permissions or {}
+    if not required:
+        return _failure(GATEWAY_PERMISSION_INSUFFICIENT, "Declare the minimum App permissions required by this adoption before qualification.", stage="app_permissions")
     granted = installation.get("permissions")
     if not isinstance(granted, dict):
         return _failure(GATEWAY_PERMISSION_INSUFFICIENT, "The target App permission grant could not be verified.", stage="app_permissions")
