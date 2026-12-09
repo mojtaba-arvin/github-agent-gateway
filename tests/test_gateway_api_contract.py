@@ -21,7 +21,7 @@ def body(operation: str, params: dict, *, repository: str = REPOSITORY, request_
 
 class GatewayRequestContractTests(unittest.TestCase):
     def test_enabled_capabilities_have_registered_operations_and_sensitive_admin_is_excluded(self):
-        self.assertEqual(set(CAPABILITY_TRANSPORTS), ({f"GH-{i:03d}" for i in range(1, 19)} - {"GH-011", "GH-015"}) | {"GH-019", "GH-020", "GH-021"})
+        self.assertEqual(set(CAPABILITY_TRANSPORTS), ({f"GH-{i:03d}" for i in range(1, 19)} - {"GH-011", "GH-015"}) | {"GH-019", "GH-020", "GH-021", "GH-022"})
         for capability_id, operations in CAPABILITY_TRANSPORTS.items():
             self.assertTrue(operations, capability_id)
             self.assertTrue(all(operation in OPERATIONS for operation in operations), capability_id)
@@ -31,6 +31,37 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(CAPABILITY_TRANSPORTS["GH-004"], ("graphql.request",))
         self.assertTrue(all(name.startswith("rest.releases.") for name in CAPABILITY_TRANSPORTS["GH-008"]))
         self.assertTrue(all(name.startswith("graphql.projects.") for name in CAPABILITY_TRANSPORTS["GH-018"]))
+
+    def test_gateway_instance_qualification_requires_explicit_complete_identity_and_permissions(self):
+        config = {
+            "schema_version": 1,
+            "gateway_repository": "operator/gateway",
+            "gateway_repository_id": 12345,
+            "gateway_app_id": 67890,
+            "gateway_ref": SHA,
+            "gateway_visibility": "public",
+            "gateway_skill_version": "0.1.0-dev.8",
+        }
+        parsed = parse_request(body("gateway.instance.qualify", {
+            "instance_config": config,
+            "required_permissions": {"contents": "read"},
+        }))
+        self.assertEqual(parsed.spec.capability_id, "GH-022")
+        self.assertEqual(parsed.permissions, {"metadata": "read", "contents": "read"})
+        self.assertFalse(parsed.spec.high_risk)
+
+        invalid = [
+            {"instance_config": {"schema_version": 1}, "required_permissions": {"contents": "read"}},
+            {"instance_config": {**config, "gateway_app_id": 0}, "required_permissions": {"contents": "read"}},
+            {"instance_config": config, "required_permissions": {}},
+            {"instance_config": config, "required_permissions": {"unknown_permission": "read"}},
+            {"instance_config": config, "required_permissions": {"contents": "admin"}},
+            {"instance_config": config, "required_permissions": {"metadata": "write"}},
+            {"instance_config": config, "required_permissions": {"contents": "read", "authorization": "write"}},
+        ]
+        for params in invalid:
+            with self.subTest(params=params), self.assertRaises(TaskError):
+                parse_request(body("gateway.instance.qualify", params))
 
     def test_workflow_dispatch_requires_exact_correlation_input(self):
         parsed = parse_request(body("workflow.dispatch", {
