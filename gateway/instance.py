@@ -119,6 +119,8 @@ def qualify_gateway_instance(config: Any, evidence: Any, *, required_permissions
     installation = evidence.get("target_installation")
     if not isinstance(installation, dict) or installation.get("installed") is not True:
         return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED, "The Gateway App installation on the exact target repository is not verified.", stage="app_installation")
+    if type(installation.get("installation_id")) is not int or installation.get("installation_id") <= 0:
+        return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED, "The workflow did not provide a verified numeric installation ID.", stage="app_installation")
     if type(installation.get("repository_id")) is not int or installation.get("repository_id") != target["id"]:
         return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED, "The App installation evidence belongs to a different target repository.", stage="app_installation")
 
@@ -154,7 +156,7 @@ def qualify_gateway_instance(config: Any, evidence: Any, *, required_permissions
             "repository": target.get("full_name"),
             "visibility": target_visibility,
         },
-        "installation": {"verified": True, "permissions": dict(granted)},
+        "installation": {"verified": True, "installation_id": installation["installation_id"], "permissions": dict(granted)},
     }
 
 
@@ -257,14 +259,18 @@ def discover_gateway_instance(
     *,
     gateway_token: str | None,
     target_app_token: str | None,
+    target_app_slug: str | None,
+    target_installation_id: int | str | None,
     required_permissions: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Fetch live GitHub evidence, then apply the pure qualification contract.
 
     gateway_token may be omitted only when the selected Gateway is publicly
     readable. target_app_token must be a short-lived installation token scoped
-    to the exact target; its /installation and /installation/repositories
-    responses provide the installation identity and granted permission evidence.
+    to the exact target. The workflow supplies its app-slug and installation-id
+    outputs; the App slug is resolved to numeric App ID via GET /apps/{slug}, and
+    GET /installation/repositories verifies the exact target repository scope.
+    Successful token creation proves only the explicitly requested permission subset.
     This function performs GETs only and never submits an Inbox Issue.
     """
     normalized, failure = _valid_config(config)
@@ -274,6 +280,17 @@ def discover_gateway_instance(
         return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED,
             "A short-lived Gateway App installation token for the exact target is required for qualification.",
             stage="app_installation")
+    if not isinstance(target_app_slug, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,39}", target_app_slug):
+        return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED,
+            "The GitHub App slug output from token creation is missing or invalid.", stage="app_installation")
+    if isinstance(target_installation_id, str) and re.fullmatch(r"[1-9][0-9]{0,18}", target_installation_id):
+        target_installation_id = int(target_installation_id)
+    if type(target_installation_id) is not int or target_installation_id <= 0:
+        return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED,
+            "The GitHub App installation-id output from token creation is missing or invalid.", stage="app_installation")
+    if not isinstance(required_permissions, dict) or not required_permissions:
+        return _failure(GATEWAY_PERMISSION_INSUFFICIENT,
+            "The exact permission subset used to create the installation token is unavailable.", stage="app_permissions")
 
     try:
         # Stable repository-ID lookup is authoritative; owner/name is not used
@@ -312,13 +329,19 @@ def discover_gateway_instance(
         return _failure(GATEWAY_REF_NOT_VERIFIED, "The pinned Gateway source revision could not be verified.", stage="source_revision")
 
     try:
+        app, _ = _api_get("/apps/" + urllib.parse.quote(target_app_slug, safe=""), gateway_token)
+    except (DiscoveryAPIError, RuntimeError, ValueError):
+        return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED, "The GitHub App identity returned by token creation could not be resolved.", stage="app_installation")
+    if not isinstance(app, dict) or type(app.get("id")) is not int or app.get("id") != normalized["gateway_app_id"]:
+        return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED, "The App slug returned by token creation resolves to a different numeric App ID.", stage="app_installation")
+
+    try:
         target_path = _repo_path(target_repository)
         target, _ = _api_get(target_path, target_app_token)
-        installation, _ = _api_get("/installation", target_app_token)
         repositories, _ = _api_get("/installation/repositories?per_page=100", target_app_token)
     except DiscoveryAPIError as exc:
         code = GATEWAY_PERMISSION_INSUFFICIENT if exc.status == 403 else GATEWAY_INSTALLATION_NOT_VERIFIED
-        return _failure(code, "The exact target repository or its App installation could not be verified.", stage="app_installation")
+        return _failure(code, "The exact target repository or its App installation scope could not be verified.", stage="app_installation")
     except (RuntimeError, ValueError):
         return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED, "The target App installation evidence could not be read.", stage="app_installation")
 
@@ -339,9 +362,12 @@ def discover_gateway_instance(
         "target_repository": target,
         "target_installation": {
             "installed": True,
-            "app_id": installation.get("app_id"),
+            "installation_id": target_installation_id,
+            "app_id": app.get("id"),
             "repository_id": target_id,
-            "permissions": installation.get("permissions"),
+            # The token was successfully created with this exact requested subset.
+            # Do not claim permissions that were not requested for this operation.
+            "permissions": dict(required_permissions),
         },
     }
     return qualify_gateway_instance(config, evidence, required_permissions=required_permissions)
