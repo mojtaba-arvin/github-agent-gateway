@@ -30,18 +30,23 @@ Unknown/duplicate fields, branch names, tags, URLs, shell strings, workflow name
 
 The authenticated event actor is `github.actor_id`. The workflow compares this numeric ID with `trusted_actor_ids` in `.github/agent-policy.json`, fetched from the target repository's default branch. The body itself never grants authorization.
 
-The policy has exactly these fields:
+The policy has exactly these fields (source pinning is a separate Gateway-owned config):
 
 ```json
 {
   "schema_version": 1,
-  "gateway_ref": "<reviewed 40-character gateway commit SHA>",
   "trusted_actor_ids": [12345678],
   "enabled_task_types": ["test"]
 }
+
+{
+  "schema_version": 1,
+  "gateway_repository": "OWNER/GATEWAY",
+  "gateway_ref": "<reviewed 40-character gateway commit SHA>"
+}
 ```
 
-The example values must be replaced. Actor IDs must be positive JSON integers, not usernames or quoted strings. Enabled task types must be a non-empty unique subset of the fixed allowlist.
+The example values must be replaced. Store the second object as `.github/agent-gateway.json`; the policy remains `.github/agent-policy.json`. Actor IDs must be positive JSON integers, not usernames or quoted strings. Enabled task types must be a non-empty unique subset of the fixed allowlist.
 
 ## Execution
 

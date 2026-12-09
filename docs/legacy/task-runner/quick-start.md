@@ -23,7 +23,7 @@ If Actions are disabled, stop: do not use this repository or another repository 
 
 ## 3. Choose and pin a gateway revision
 
-Choose a reviewed commit from this public repository. Do not put `main`, a branch name, or a tag in the target policy.
+Choose a reviewed commit from this public repository. Do not put `main`, a branch name, or a tag in the Gateway component config.
 
 Example revision for the initial task-v1 implementation:
 
@@ -38,6 +38,7 @@ For later updates, review the new gateway diff and change the pinned SHA through
 On the target repository's feature branch, create:
 
 - `.github/agent-policy.json`
+- `.github/agent-gateway.json`
 - `.github/workflows/agent-task.yml`
 
 Copy the public [policy example](../../../.github/agent-policy.example.json) and [workflow template](../../../templates/target-agent-task.yml). From a local checkout of the target repository, you can fetch both files at the pinned revision without cloning this gateway repository:
@@ -47,20 +48,26 @@ Copy the public [policy example](../../../.github/agent-policy.example.json) and
 GATEWAY_SHA=031b5c726ae111369a7f9fbd03f9dc7f37600fbf
 mkdir -p .github/workflows
 curl -fsSL "https://raw.githubusercontent.com/mojtaba-arvin/github-agent-gateway/${GATEWAY_SHA}/.github/agent-policy.example.json" -o .github/agent-policy.json
+curl -fsSL "https://raw.githubusercontent.com/mojtaba-arvin/github-agent-gateway/${GATEWAY_SHA}/templates/target-agent-gateway.json" -o .github/agent-gateway.json
 curl -fsSL "https://raw.githubusercontent.com/mojtaba-arvin/github-agent-gateway/${GATEWAY_SHA}/templates/target-agent-task.yml" -o .github/workflows/agent-task.yml
 ```
 
-Then edit `.github/agent-policy.json` to replace the gateway SHA placeholder, numeric actor IDs, and enabled task types. The commands above download public files only; they do not enable Actions or change repository settings.
+Then edit `.github/agent-policy.json` to set numeric actor IDs and enabled task types, and `.github/agent-gateway.json` to set the exact Gateway repository and immutable `gateway_ref`. The commands above download public files only; they do not enable Actions or change repository settings.
 
 To look up a GitHub user's numeric ID, use `gh api users/USERNAME --jq .id` or the public GitHub user API. Verify the returned account before adding its numeric ID to the allowlist.
-Example policy shape (replace every placeholder before committing):
+Example policy and Gateway config shapes (replace every placeholder before committing):
 
 ```json
 {
   "schema_version": 1,
-  "gateway_ref": "031b5c726ae111369a7f9fbd03f9dc7f37600fbf",
   "trusted_actor_ids": [12345678],
   "enabled_task_types": ["test"]
+}
+
+{
+  "schema_version": 1,
+  "gateway_repository": "OWNER/GATEWAY",
+  "gateway_ref": "031b5c726ae111369a7f9fbd03f9dc7f37600fbf"
 }
 ```
 

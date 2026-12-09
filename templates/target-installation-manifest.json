@@ -43,7 +43,10 @@
       "source": "templates/target-agent-skill.json",
       "destination": ".github/agent-gateway-skill.json",
       "kind": "generated_skill_lock",
-      "generated_fields": ["source.ref", "version"]
+      "generated_fields": [
+        "source.ref",
+        "version"
+      ]
     }
   ],
   "invariants": {
@@ -57,7 +60,7 @@
     ],
     "secrets": false,
     "privileged_workflows": false,
-    "gateway_ref": "full_40_character_immutable_commit_sha_in_gateway_config",
+    "gateway_ref": "full_40_character_immutable_commit_sha_in_.github/agent-gateway.json",
     "trusted_actor_ids": "explicit_numeric_ids_only"
   },
   "optional_capabilities": [

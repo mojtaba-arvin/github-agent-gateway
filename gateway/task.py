@@ -59,16 +59,13 @@ class Task:
             raise TaskError("ref must be a full lowercase 40-character commit SHA")
         return cls(request_id=request_id, task_type=task_type, ref=ref)
 
-def validate_policy(policy: dict[str, Any], *, actor_id: int, task: Task) -> str:
+def validate_policy(policy: dict[str, Any], *, actor_id: int, task: Task) -> None:
     if not isinstance(policy, dict) or set(policy) != {
-        "schema_version", "gateway_ref", "trusted_actor_ids", "enabled_task_types"
+        "schema_version", "trusted_actor_ids", "enabled_task_types"
     }:
         raise TaskError("repository policy has an invalid shape")
     if type(policy["schema_version"]) is not int or policy["schema_version"] != 1:
         raise TaskError("unsupported repository policy version")
-    gateway_ref = policy["gateway_ref"]
-    if not isinstance(gateway_ref, str) or not SHA_RE.fullmatch(gateway_ref):
-        raise TaskError("gateway_ref must be a full lowercase 40-character commit SHA")
     actors = policy["trusted_actor_ids"]
     if not isinstance(actors, list) or not actors or any(type(value) is not int or value <= 0 for value in actors):
         raise TaskError("trusted_actor_ids must be a non-empty array of positive numeric GitHub user IDs")
@@ -83,4 +80,4 @@ def validate_policy(policy: dict[str, Any], *, actor_id: int, task: Task) -> str
         raise TaskError("enabled_task_types must not contain duplicates")
     if task.task_type not in enabled:
         raise TaskError("task_type is not enabled by this repository's policy")
-    return gateway_ref
+    return None

@@ -26,7 +26,6 @@ def body(task_type="test", ref=SHA, request_id="task-00000001", extra=""):
 def policy(**changes):
     value = {
         "schema_version": 1,
-        "gateway_ref": GATEWAY_SHA,
         "trusted_actor_ids": [12345678],
         "enabled_task_types": ["inspect", "test", "build"],
     }
@@ -74,7 +73,7 @@ class TaskParsingTests(unittest.TestCase):
 class PolicyTests(unittest.TestCase):
     def test_authorizes_numeric_event_actor_and_enabled_task_type(self):
         task = Task.parse(body())
-        self.assertEqual(validate_policy(policy(), actor_id=12345678, task=task), GATEWAY_SHA)
+        self.assertIsNone(validate_policy(policy(), actor_id=12345678, task=task))
 
     def test_rejects_untrusted_or_non_numeric_actor_ids(self):
         task = Task.parse(body())
@@ -82,12 +81,12 @@ class PolicyTests(unittest.TestCase):
             with self.subTest(actor_ids=actor_ids), self.assertRaises(TaskError):
                 validate_policy(policy(trusted_actor_ids=actor_ids), actor_id=actor, task=task)
 
-    def test_rejects_disabled_task_type_and_invalid_gateway_ref(self):
+    def test_rejects_disabled_task_type_and_gateway_pin_in_shared_policy(self):
         task = Task.parse(body(task_type="build"))
         with self.assertRaises(TaskError):
             validate_policy(policy(enabled_task_types=["test"]), actor_id=12345678, task=task)
         with self.assertRaises(TaskError):
-            validate_policy(policy(gateway_ref="main"), actor_id=12345678, task=task)
+            validate_policy(policy(gateway_ref=GATEWAY_SHA), actor_id=12345678, task=task)
 
     def test_rejects_unknown_policy_fields(self):
         task = Task.parse(body())
@@ -115,7 +114,7 @@ class CliTests(unittest.TestCase):
             output = json.loads(result.stdout)
             self.assertEqual(output["task_type"], "test")
             self.assertEqual(output["ref"], SHA)
-            self.assertEqual(output["gateway_ref"], GATEWAY_SHA)
+            self.assertNotIn("gateway_ref", output)
 
     def test_cli_fails_closed_for_unauthorized_actor(self):
         with tempfile.TemporaryDirectory() as directory:

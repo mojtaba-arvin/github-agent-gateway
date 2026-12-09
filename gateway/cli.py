@@ -25,13 +25,12 @@ def main(argv: list[str] | None = None) -> int:
             raise TaskError("task body binding must be a JSON string")
         policy = strict_json_loads(Path(args.policy).read_text(encoding="utf-8"))
         task = Task.parse(body)
-        gateway_ref = validate_policy(policy, actor_id=int(args.actor_id), task=task)
+        validate_policy(policy, actor_id=int(args.actor_id), task=task)
         print(json.dumps({
             "valid": True,
             "request_id": task.request_id,
             "task_type": task.task_type,
             "ref": task.ref,
-            "gateway_ref": gateway_ref,
         }, sort_keys=True))
         return 0
     except (OSError, json.JSONDecodeError, TaskError, TypeError) as exc:

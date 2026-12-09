@@ -1,5 +1,5 @@
 # Copy this workflow to .github/workflows/agent-task.yml in a target repository.
-# Pin gateway_ref in .github/agent-policy.json to a reviewed immutable gateway commit.
+# Pin gateway_ref in .github/agent-gateway.json to a reviewed immutable gateway commit.
 name: Agent task
 on:
   issues:
@@ -42,7 +42,7 @@ jobs:
           path: policy
           persist-credentials: false
 
-      - name: Resolve immutable gateway revision from repository policy
+      - name: Resolve immutable gateway revision from Gateway component config
         id: gateway
         shell: bash
         run: |
@@ -50,8 +50,8 @@ jobs:
           python - <<'PY'
           import json, re, os
           from pathlib import Path
-          policy = json.loads(Path("policy/.github/agent-policy.json").read_text(encoding="utf-8"))
-          ref = policy.get("gateway_ref")
+          gateway_config = json.loads(Path("policy/.github/agent-gateway.json").read_text(encoding="utf-8"))
+          ref = gateway_config.get("gateway_ref")
           if not isinstance(ref, str) or not re.fullmatch(r"[0-9a-f]{40}", ref):
               raise SystemExit("gateway_ref must be a reviewed immutable 40-character commit SHA")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
