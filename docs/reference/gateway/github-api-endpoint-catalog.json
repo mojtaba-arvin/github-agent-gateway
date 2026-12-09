@@ -5,10 +5,10 @@
     "url": "https://github.com/github/rest-api-description",
     "spec_url": "https://raw.githubusercontent.com/github/rest-api-description/main/descriptions/api.github.com/api.github.com.json",
     "api_version": "2022-11-28",
-    "checked_at": "2026-12-08",
-    "validation": "OpenAPI path/method validation on 2026-12-08 includes all 47 registered REST endpoint records. scripts/check_capability_openapi.py repeats this check against the latest published description.",
+    "checked_at": "2026-12-09",
+    "validation": "OpenAPI path/method validation on 2026-12-08 includes all 48 registered REST endpoint records. scripts/check_capability_openapi.py repeats this check against the latest published description.",
     "verified_openapi_version": "1.1.4",
-    "verified_endpoint_count": 47,
+    "verified_endpoint_count": 48,
     "verified_missing_endpoint_count": 0
   },
   "endpoints": [
@@ -591,6 +591,17 @@
       "status": "live_verified",
       "official_docs": "https://docs.github.com/en/rest/deployments/environments#delete-an-environment",
       "notes": "High-risk. Executor additionally requires Contents:read and Deployments:read to prove no workflow/template references or deployment records remain; explicit confirmation acknowledges removal of protection rules and environment secrets/variables."
+    },
+    {
+      "capability_id": "GH-003",
+      "api_kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/collaborators/{username}/permission",
+      "permission": "metadata:read",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/collaborators/collaborators#get-repository-permissions-for-a-user",
+      "notes": "Returns the named collaborator's calculated effective repository permission, including repository, team, organization, and enterprise grants. Gateway response is minimized to permission, role_name, login, and numeric user ID."
     }
   ],
   "non_exposed_families": [

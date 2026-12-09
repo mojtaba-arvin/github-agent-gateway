@@ -255,7 +255,7 @@
       "required_behavior": "Execute explicitly registered GitHub REST operations with typed schemas, repository scope, method allowlists, API-version control, bounded response size, timeout, and read-after-write verification.",
       "safety_constraints": "Not a generic HTTP proxy. Reject unknown methods/endpoints, alternate hosts, caller-supplied Authorization headers, and operations outside the installation scope.",
       "acceptance_criteria": "Valid registered operation succeeds; unknown endpoint, host, method, oversized response, and missing permission fail closed.",
-      "implementation_notes": "The permission-resolved generic REST transport is live on Gateway and independent Consumer django-api-versioning. The reviewed catalog includes Labels, Issues, Releases, Deployments/statuses, Contents read/write, and branch-ref creation. Live Consumer acceptance covers list/create/update/read-back/cleanup across these route families. This is deliberately a bounded endpoint catalog, not an unrestricted HTTP proxy; unregistered endpoint/method pairs fail closed. Future endpoint families are catalog expansion, not a blocker to the current transport acceptance.",
+      "implementation_notes": "The permission-resolved generic REST transport is live on Gateway and independent Consumer django-api-versioning. The reviewed catalog includes Labels, Issues, Releases, Deployments/statuses, Contents read/write, and branch-ref creation. Live Consumer acceptance covers list/create/update/read-back/cleanup across these route families. This is deliberately a bounded endpoint catalog, not an unrestricted HTTP proxy; unregistered endpoint/method pairs fail closed. Future endpoint families are catalog expansion, not a blocker to the current transport acceptance. The collaborator permission route is registered with metadata:read and response minimization; it remains pending live E2E acceptance.",
       "live_e2e_evidence": {
         "verified_operations": [
           "rest.request GET /labels",
@@ -274,7 +274,9 @@
           "rest.request POST /git/refs",
           "rest.request PUT /contents/{path} with branch-specific read-back"
         ],
-        "pending_acceptance": [],
+        "pending_acceptance": [
+          "rest.request GET /collaborators/{username}/permission: verify admin and non-admin effective roles on an installed target using metadata:read"
+        ],
         "evidence": [
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
