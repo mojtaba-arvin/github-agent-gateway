@@ -38,6 +38,12 @@
       "source": "templates/target-agent-gateway.json",
       "destination": ".github/agent-gateway.json",
       "kind": "central_gateway_locator"
+    },
+    {
+      "source": "templates/target-agent-skill.json",
+      "destination": ".github/agent-gateway-skill.json",
+      "kind": "generated_skill_lock",
+      "generated_fields": ["source.ref", "version"]
     }
   ],
   "invariants": {
