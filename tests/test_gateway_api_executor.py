@@ -573,7 +573,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         client = FakeClient()
         with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep"):
             result = execute(request("workflow.dispatch", {
-                "workflow": "initialize-template.yml",
+                "workflow": "ci.yml",
                 "ref": SHA,
                 "inputs": {"gateway_permission_issue_number": "588"},
                 "request_id_input": "gateway_request_id",
@@ -582,7 +582,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
                 "actor_login_input": "gateway_requester_login",
             }), "app-token", source_issue_number=600, actor_id=6056661, actor_login="mojtaba-arvin")
         self.assertEqual(result["status"], "dispatched")
-        dispatch = next(call for call in client.calls if call[1].endswith("/actions/workflows/initialize-template.yml/dispatches"))
+        dispatch = next(call for call in client.calls if call[1].endswith("/actions/workflows/ci.yml/dispatches"))
         self.assertEqual(dispatch[2]["inputs"], {
             "gateway_permission_issue_number": "588",
             "gateway_request_id": "gateway-20261207-acceptance",
@@ -602,7 +602,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
                     "actor_id_input": "gateway_requester_id",
                     "actor_login_input": "gateway_requester_login",
                 }), "app-token")
-        self.assertFalse(any(path.endswith("/actions/workflows/initialize-template.yml/dispatches")
+        self.assertFalse(any(path.endswith("/actions/workflows/ci.yml/dispatches")
                              for _, path, _, _ in client.calls))
 
     def test_workflow_dispatch_waits_for_delayed_run_visibility(self):
