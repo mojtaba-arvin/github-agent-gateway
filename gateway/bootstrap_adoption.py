@@ -48,7 +48,7 @@ def _actor_commit_identity() -> dict[str, str] | None:
     if not isinstance(entry, dict) or entry.get("login") != actor_login:
         return None
     name, email = entry.get("name"), entry.get("email")
-    if not isinstance(name, str) or not name.strip() or not isinstance(email, str) or not re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]+", email):
+    if not isinstance(name, str) or not name.strip() or not isinstance(email, str) or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
         return None
     return {"name": name, "email": email}
 
