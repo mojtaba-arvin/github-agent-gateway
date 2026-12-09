@@ -88,6 +88,28 @@ class GatewaySkillContractTests(unittest.TestCase):
         standard_destinations = {entry["destination"] for entry in entries}
         self.assertTrue(standard_destinations.isdisjoint({item["destination"] for item in release[0]["files"]}))
 
+    def test_bootstrap_child_bundle_excludes_bootstrap_owned_paths(self):
+        child = self.manifest["bootstrap_child_files"]
+        destinations = {entry["destination"] for entry in child}
+        self.assertEqual(destinations, {
+            ".github/agent-gateway.json",
+            ".github/agent-gateway-skill.json",
+            ".github/agent-capabilities.md",
+        })
+        self.assertTrue(all((ROOT / entry["source"]).is_file() for entry in child))
+        self.assertTrue(destinations.isdisjoint({
+            ".github/agent-policy.json",
+            ".github/workflows/agent-task.yml",
+            ".github/agent-tasks/inspect.sh",
+            ".github/agent-tasks/test.sh",
+            ".github/agent-tasks/build.sh",
+        }))
+        invariants = self.manifest["bootstrap_child_invariants"]
+        for action in ("creates_issue", "creates_branch", "creates_commit", "creates_pull_request", "starts_workflow", "merges"):
+            self.assertIs(invariants[action], False)
+        self.assertIn("BOOTSTRAP_CHILD", self.skill)
+        self.assertIn("Do not return `.github/agent-policy.json`", self.skill)
+
     def test_policy_example_and_target_policy_template_are_identical_and_fail_closed(self):
         example = (ROOT / ".github/agent-policy.example.json").read_text(encoding="utf-8")
         template = (ROOT / "templates/target-agent-policy.json").read_text(encoding="utf-8")
