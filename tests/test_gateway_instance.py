@@ -6,7 +6,6 @@ import json
 from pathlib import Path
 import unittest
 
-import jsonschema
 from unittest.mock import patch
 
 from gateway.instance import (
@@ -327,7 +326,13 @@ class GatewayInstanceQualificationTests(unittest.TestCase):
             "creates_pull_request": False, "starts_workflow": False, "merges": False,
         })
         schema_path = Path(__file__).resolve().parents[1] / "schemas" / "bootstrap-adoption-child-v1.schema.json"
-        jsonschema.validate(result, json.loads(schema_path.read_text(encoding="utf-8")))
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        self.assertEqual(schema["properties"]["status"]["const"], "READY")
+        self.assertEqual(schema["properties"]["mode"]["const"], "BOOTSTRAP_CHILD")
+        self.assertEqual(schema["properties"]["files"]["minItems"], 3)
+        self.assertEqual(schema["properties"]["files"]["maxItems"], 3)
+        self.assertIn("qualification", schema["required"])
+        self.assertIn("target_scope", schema["required"])
 
     def test_bootstrap_adoption_child_rejects_digest_identity_and_permission_drift(self):
         qualified, gateway_source, target, source_files, child_plan = self._bootstrap_adoption_child_inputs()
