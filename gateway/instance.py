@@ -64,7 +64,8 @@ def verify_qualification_attestation(attestation: Any) -> bool:
         return False
     for entry, expected_path in (
         (source.get("skill"), "skills/github-agent-gateway/SKILL.md"),
-        (source.get("capability_catalog"), ".github/agent-capabilities.md"),
+        (source.get("capability_catalog"), "docs/reference/gateway/github-app-capabilities.json"),
+        (source.get("routing_document"), ".github/agent-capabilities.md"),
     ):
         if not isinstance(entry, dict) or entry.get("path") != expected_path or not isinstance(entry.get("sha256"), str) or not DIGEST_RE.fullmatch(entry["sha256"]):
             return False
@@ -177,7 +178,10 @@ def qualify_gateway_instance(config: Any, evidence: Any, *, required_permissions
         return _failure(GATEWAY_REF_NOT_VERIFIED, "The pinned Skill and Capability Catalog digests are unavailable.", stage="source_digest")
     skill_digest = source_evidence.get("skill_sha256")
     catalog_digest = source_evidence.get("capability_catalog_sha256")
-    if not isinstance(skill_digest, str) or not DIGEST_RE.fullmatch(skill_digest) or not isinstance(catalog_digest, str) or not DIGEST_RE.fullmatch(catalog_digest):
+    routing_digest = source_evidence.get("routing_document_sha256")
+    if (not isinstance(skill_digest, str) or not DIGEST_RE.fullmatch(skill_digest)
+            or not isinstance(catalog_digest, str) or not DIGEST_RE.fullmatch(catalog_digest)
+            or not isinstance(routing_digest, str) or not DIGEST_RE.fullmatch(routing_digest)):
         return _failure(GATEWAY_REF_NOT_VERIFIED, "The pinned Skill or Capability Catalog digest is malformed.", stage="source_digest")
 
     required = required_permissions or {}
@@ -208,8 +212,12 @@ def qualify_gateway_instance(config: Any, evidence: Any, *, required_permissions
             "sha256": skill_digest,
         },
         "capability_catalog": {
-            "path": ".github/agent-capabilities.md",
+            "path": "docs/reference/gateway/github-app-capabilities.json",
             "sha256": catalog_digest,
+        },
+        "routing_document": {
+            "path": ".github/agent-capabilities.md",
+            "sha256": routing_digest,
         },
     }
     target_result = {
@@ -436,7 +444,8 @@ def discover_gateway_instance(
         commit, _ = _api_get(repo_path + "/commits/" + normalized["gateway_ref"], gateway_token)
         version = _read_text_file(repo_path, "VERSION", normalized["gateway_ref"], gateway_token).strip()
         skill_source = _read_text_file(repo_path, "skills/github-agent-gateway/SKILL.md", normalized["gateway_ref"], gateway_token)
-        capability_catalog_source = _read_text_file(repo_path, ".github/agent-capabilities.md", normalized["gateway_ref"], gateway_token)
+        capability_catalog_source = _read_text_file(repo_path, "docs/reference/gateway/github-app-capabilities.json", normalized["gateway_ref"], gateway_token)
+        routing_document_source = _read_text_file(repo_path, ".github/agent-capabilities.md", normalized["gateway_ref"], gateway_token)
     except DiscoveryAPIError:
         return _failure(GATEWAY_REF_NOT_VERIFIED, "The pinned Gateway commit or canonical Skill source could not be read.", stage="source_revision")
     except (RuntimeError, ValueError):
@@ -469,6 +478,7 @@ def discover_gateway_instance(
         "source_evidence": {
             "skill_sha256": hashlib.sha256(skill_source.encode("utf-8")).hexdigest(),
             "capability_catalog_sha256": hashlib.sha256(capability_catalog_source.encode("utf-8")).hexdigest(),
+            "routing_document_sha256": hashlib.sha256(routing_document_source.encode("utf-8")).hexdigest(),
         },
         "target_repository": target,
         "target_installation": {
