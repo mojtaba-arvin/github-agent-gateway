@@ -85,5 +85,41 @@
       ],
       "verification": "Follow the Python/PyPI release capability contract in skills/github-agent-gateway/SKILL.md; installation alone is not operational acceptance."
     }
-  ]
+  ],
+  "bootstrap_child_files": [
+    {
+      "source": "templates/target-agent-gateway.json",
+      "destination": ".github/agent-gateway.json",
+      "kind": "central_gateway_locator"
+    },
+    {
+      "source": "templates/target-agent-skill.json",
+      "destination": ".github/agent-gateway-skill.json",
+      "kind": "generated_skill_lock",
+      "generated_fields": [
+        "source.ref",
+        "version"
+      ]
+    },
+    {
+      "source": "templates/agent-capabilities.md",
+      "destination": ".github/agent-capabilities.md",
+      "kind": "capability_documentation"
+    }
+  ],
+  "bootstrap_child_invariants": {
+    "parent_owned_destinations": [
+      ".github/agent-policy.json",
+      ".github/workflows/agent-task.yml",
+      ".github/agent-tasks/inspect.sh",
+      ".github/agent-tasks/test.sh",
+      ".github/agent-tasks/build.sh"
+    ],
+    "creates_issue": false,
+    "creates_branch": false,
+    "creates_commit": false,
+    "creates_pull_request": false,
+    "starts_workflow": false,
+    "merges": false
+  }
 }
