@@ -34,7 +34,7 @@ EVIDENCE = {
     "gateway_locator_resolution": {"id": 12345, "full_name": "operator/gateway-renamed"},
     "gateway_commit": {"sha": "a" * 40},
     "gateway_skill_version": "1.2.3",
-    "source_evidence": {"skill_sha256": "a" * 64, "capability_catalog_sha256": "b" * 64},
+    "source_evidence": {"skill_sha256": "a" * 64, "capability_catalog_sha256": "b" * 64, "routing_document_sha256": "c" * 64},
     "target_repository": {"id": 98765, "full_name": "target/project", "visibility": "private"},
     "target_installation": {
         "installed": True,
@@ -128,7 +128,7 @@ class GatewayInstanceQualificationTests(unittest.TestCase):
                 return ({"sha": "a" * 40}, {})
             raise AssertionError("unexpected discovery GET " + path)
         api_get.side_effect = get
-        read_text.side_effect = ["1.2.3", "# canonical skill", "# capability catalog"]
+        read_text.side_effect = ["1.2.3", "# canonical skill", '{"capabilities":[]}', "# routing document"]
         result = discover_gateway_instance(
             CONFIG, "target/project",
             gateway_token="gateway-read-token",
@@ -143,7 +143,8 @@ class GatewayInstanceQualificationTests(unittest.TestCase):
         self.assertNotIn("/installation", [call.args[0] for call in api_get.call_args_list])
         self.assertIn("/installation/repositories?per_page=100", [call.args[0] for call in api_get.call_args_list])
         self.assertEqual(result["source"]["skill"]["path"], "skills/github-agent-gateway/SKILL.md")
-        self.assertEqual(result["source"]["capability_catalog"]["path"], ".github/agent-capabilities.md")
+        self.assertEqual(result["source"]["capability_catalog"]["path"], "docs/reference/gateway/github-app-capabilities.json")
+        self.assertEqual(result["source"]["routing_document"]["path"], ".github/agent-capabilities.md")
         self.assertTrue(verify_qualification_attestation(result["attestation"]))
 
     def test_live_discovery_rejects_mismatched_workflow_app_id_before_network(self):
