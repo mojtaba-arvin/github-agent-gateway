@@ -118,6 +118,44 @@ class GatewaySkillContractTests(unittest.TestCase):
         self.assertIn("source_sha", qualification)
         self.assertIn("Full release qualification passed", qualification)
 
+
+    def test_gh019_environment_lifecycle_contract_is_documented_consistently(self):
+        skill = self.skill
+        consumer = (ROOT / "templates/agent-capabilities.md").read_text(encoding="utf-8")
+        api_docs = (ROOT / "docs/product/gateway-api-execution.md").read_text(encoding="utf-8")
+        operator_guide = (ROOT / "docs/operator/user-guide.md").read_text(encoding="utf-8")
+        registry = (ROOT / "gateway/api_contract.py").read_text(encoding="utf-8")
+
+        for content in (skill, consumer, api_docs, operator_guide):
+            with self.subTest(surface=content[:80]):
+                self.assertIn("GH-019", content)
+                self.assertIn("rest.environments.list", content)
+                self.assertIn("rest.environments.get", content)
+                self.assertIn("rest.environments.delete", content)
+
+        for operation in ("rest.environments.list", "rest.environments.get", "rest.environments.delete"):
+            self.assertIn(operation, registry)
+        for phrase in (
+            "Actions: read",
+            "Administration: write",
+            "Deployments: read",
+            "Contents: read",
+            "updated_at",
+            "config_sha256",
+            "confirm_delete_protection_rules",
+            "confirm_delete_environment_secrets",
+            ".github/workflows/",
+            "templates/",
+            "404",
+        ):
+            with self.subTest(safety_contract=phrase):
+                self.assertIn(phrase, skill)
+                self.assertIn(phrase, consumer)
+
+        self.assertIn("Environment secrets/variables", consumer)
+        self.assertIn("does not expose Environment create/update", api_docs)
+        self.assertIn("Secret plaintext is never read or returned", api_docs)
+
     def test_projects_v2_scope_and_maintainer_provisioner_are_distinct(self):
         self.assertIn("GH-018 — Organization-owned Projects v2", self.skill)
         self.assertIn("Maintainer-only Personal Projects v2 provisioner", self.skill)

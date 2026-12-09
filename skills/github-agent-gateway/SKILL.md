@@ -192,6 +192,18 @@ The personal provisioner uses a classic PAT with **only** the `project` scope be
 
 The Gateway App private key remains only as a repository Actions secret in the Gateway repository. The Gateway creates its App JWT and one-repository installation token internally; it does not forward either to the target. For an Organization-owned Project, use an App installation token only when Organization Projects permission is explicitly granted and the exact operation passes a real test. Never broaden either path by accepting arbitrary repository names or actor IDs from the request body.
 
+### GH-019 — repository Environment lifecycle
+
+GH-019 exposes only `rest.environments.list`, `rest.environments.get`, and `rest.environments.delete`. It does not create or update Environments. These operations are repository-scoped and must target the exact repository included in the Gateway App installation.
+
+- `rest.environments.list` and `rest.environments.get` require **Actions: read**. They expose Environment metadata and visible protection configuration only; never read, return, log, or infer Environment secret or variable values.
+- `rest.environments.delete` is destructive and requires **Actions: read**, **Administration: write**, **Deployments: read**, and **Contents: read**. Disclose the Administration: write grant and the destructive effect before proceeding.
+- Before deletion, inspect the exact Environment and bind the request to its current `updated_at` and `config_sha256`. Both values must match the inspected state at Apply time.
+- Require both explicit confirmations: `confirm_delete_protection_rules: true` and `confirm_delete_environment_secrets: true`. These acknowledge that deletion removes the Environment, its protection rules and deployment-branch restrictions, and all Environment secrets/variables. Secret plaintext is never retrieved or returned.
+- The Gateway independently scans the target default branch's `.github/workflows/` and `templates/` paths. Refuse deletion if the Environment name is referenced, if the scan is incomplete, or if any Deployment records remain for that Environment.
+- After deletion, verify that the Environment GET returns **404**. A successful DELETE response alone is not acceptance.
+- Never delete an Environment that still protects an active deployment or approval gate. Migrate and verify the replacement security boundary first; fail closed on stale configuration, incomplete scans, remaining Deployments, missing permissions, or failed absence read-back.
+
 ### App-backed repository metadata operations
 
 These operations execute inside the Gateway through the central `gateway-request:v1` Issue Inbox, separate from task-v1. The Gateway App private key is held only as a repository Actions secret in the Gateway repository; the target receives no App private key, JWT, or installation token. Never copy secret references into a target-local workflow.
