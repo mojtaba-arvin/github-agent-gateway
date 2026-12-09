@@ -76,6 +76,8 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         request_step=self.apply.split("Re-fetch and authenticate the exact source Issue",1)[1].split("Re-check target visibility",1)[0]
         self.assertIn('user.get("type") != "User"',request_step)
         self.assertIn("actor_login={login}",request_step)
+        self.assertIn('output.write(f"actor_login={login}\\n")',request_step)
+        self.assertNotIn('output.write(f"actor_login={login}\\\\n")',request_step)
         execute_step=self.apply.split("Execute only the registered GitHub API operation",1)[1].split("Publish the sanitized result",1)[0]
         self.assertIn("GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.issue_number }}",execute_step)
         self.assertIn("GATEWAY_ACTOR_ID: ${{ inputs.actor_id }}",execute_step)
