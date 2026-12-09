@@ -232,6 +232,16 @@ class GatewaySkillContractTests(unittest.TestCase):
         self.assertEqual(entries[0]["kind"], "generated_skill_lock")
         self.assertEqual(entries[0]["generated_fields"], ["source.ref", "version"])
 
+    def test_gateway_self_consumer_lock_matches_component_config(self):
+        config = json.loads((ROOT / ".github/agent-gateway.json").read_text(encoding="utf-8"))
+        lock = json.loads((ROOT / ".github/agent-gateway-skill.json").read_text(encoding="utf-8"))
+        policy = json.loads((ROOT / ".github/agent-policy.json").read_text(encoding="utf-8"))
+        self.assertEqual(config["gateway_repository"], "mojtaba-arvin/github-agent-gateway")
+        self.assertEqual(lock["source"]["repository_config"], ".github/agent-gateway.json")
+        self.assertEqual(lock["source"]["ref_field"], "gateway_ref")
+        self.assertEqual(lock["source"]["ref"], config["gateway_ref"])
+        self.assertNotIn("gateway_ref", policy)
+
     def test_skill_upgrade_contract_is_pinned_and_pr_based(self):
         for phrase in (
             "Consumer Skill source lock",
