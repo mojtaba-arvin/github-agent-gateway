@@ -38,6 +38,15 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("permission-secrets:",self.apply)
         self.assertNotIn("environment:",self.apply)
 
+    def test_apply_forwards_workflows_permission_to_app_token_only_when_derived(self):
+        self.assertIn(
+            "permission-workflows: ${{ steps.validate-request.outputs.permission_workflows }}",
+            self.apply,
+        )
+        contract=(ROOT/"gateway/api_contract.py").read_text(encoding="utf-8")
+        self.assertIn('"workflows": "workflows"', contract)
+        self.assertIn('permissions = {**permissions, "workflows": "write"}', contract)
+
     def test_apply_revalidates_exact_issue_and_does_not_forward_app_token(self):
         self.assertIn("EXPECTED_DIGEST",self.apply)
         self.assertIn("EXPECTED_ACTOR_ID",self.apply)
