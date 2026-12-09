@@ -50,6 +50,22 @@ class BootstrapDiagnosticTests(unittest.TestCase):
         self.assertNotIn("secret", result.summary)
         self.assertNotIn("response body", result.summary)
 
+    def test_untyped_value_error_is_internal_not_guessed_destination_failure(self):
+        result = _adapter_error(ValueError("unexpected parser failure at /private/runner"), "bootstrap_preview")
+        self.assertEqual(result.category, "INTERNAL_ERROR")
+        self.assertEqual(result.error_code, "")
+        self.assertFalse(result.retryable)
+        self.assertNotIn("/private/runner", result.summary)
+
+    def test_unknown_bootstrap_error_code_is_internal(self):
+        exc = ValueError("unrecognized failure")
+        exc.code = "UNRECOGNIZED_PRIVATE_CODE"
+        result = _adapter_error(exc, "bootstrap_preview")
+        self.assertEqual(result.category, "INTERNAL_ERROR")
+        self.assertEqual(result.error_code, "")
+        self.assertFalse(result.retryable)
+        self.assertNotIn("UNRECOGNIZED_PRIVATE_CODE", result.summary)
+
     def test_cli_exports_stable_error_code_and_stage(self):
         exc = BootstrapAdapterError(
             "SOURCE_VALIDATION_FAILED",
