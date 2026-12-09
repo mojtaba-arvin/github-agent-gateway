@@ -30,6 +30,11 @@ def main(argv: list[str] | None = None) -> int:
             if not isinstance(target, dict) or set(target) != {"repository", "repository_id"}:
                 raise ValueError("BOOTSTRAP_CHILD target must contain exact repository and repository_id fields")
             config = request.get("instance_config")
+            if not isinstance(config, dict) or set(config) != {
+                "schema_version", "gateway_repository", "gateway_repository_id",
+                "gateway_app_id", "gateway_ref", "gateway_visibility", "gateway_skill_version",
+            }:
+                raise ValueError("BOOTSTRAP_CHILD instance_config must contain exactly the versioned non-secret identity fields")
             permissions = request.get("required_permissions")
             target_repository = target.get("repository")
             expected_target_id = target.get("repository_id")
