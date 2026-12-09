@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import sys
 
-from .instance import discover_gateway_instance
+from .instance import build_bootstrap_child_result, discover_gateway_instance
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -15,6 +15,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--config", required=True, help="Operator-supplied Gateway instance JSON")
     parser.add_argument("--target-repository", required=True, help="Exact target owner/repository")
     parser.add_argument("--required-permissions-json", default="{}", help="Minimum App permissions required by this adoption")
+    parser.add_argument("--bootstrap-child-files-json", help="JSON array of the exact Gateway-owned child file entries; emits BOOTSTRAP_CHILD v1")
     args = parser.parse_args(argv)
     try:
         config = json.loads(Path(args.config).read_text(encoding="utf-8"))
@@ -34,6 +35,9 @@ def main(argv: list[str] | None = None) -> int:
             target_app_id=app_id,
             target_installation_id=installation_id,
         )
+        if args.bootstrap_child_files_json:
+            child_files = json.loads(Path(args.bootstrap_child_files_json).read_text(encoding="utf-8"))
+            result = build_bootstrap_child_result(result, child_files)
         print(json.dumps(result, ensure_ascii=False, sort_keys=True))
         return 0 if result.get("qualified") is True else 2
     except (OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
