@@ -1,0 +1,44 @@
+from __future__ import annotations
+
+import unittest
+
+from gateway.bootstrap_adoption import BootstrapAdapterError, _adapter_error
+from gateway.api_cli import _execution_error_details
+
+
+class BootstrapAdapterErrorTests(unittest.TestCase):
+    def test_graphql_error_is_preserved_as_a_distinct_category(self):
+        exc = type("GitHubAPIError", (ValueError,), {})("GitHub GraphQL rejected the operation")
+        result = _adapter_error(exc, "bootstrap_preview")
+        self.assertEqual(result.category, "GRAPHQL_ERROR")
+        self.assertEqual(result.stage, "bootstrap_preview")
+
+    def test_access_denial_is_distinct_from_graphql_and_validation(self):
+        exc = type("GitHubAPIError", (ValueError,), {})("GitHub API request was rejected: 403 permission denied")
+        self.assertEqual(_adapter_error(exc, "bootstrap_preview").category, "ACCESS_DENIED")
+
+    def test_plain_value_error_is_classified_not_collapsed_to_its_type(self):
+        result = _adapter_error(ValueError("source manifest schema is unsupported"), "bootstrap_preview")
+        self.assertEqual(result.category, "SOURCE_INCOMPATIBLE")
+        self.assertIn("pinned Bootstrap source", result.summary)
+
+    def test_non_source_value_error_is_validation_error(self):
+        result = _adapter_error(ValueError("destination branch name is invalid"), "bootstrap_apply")
+        self.assertEqual(result.category, "VALIDATION_ERROR")
+
+    def test_cli_exports_typed_safe_diagnostics(self):
+        error = BootstrapAdapterError("GRAPHQL_ERROR", "bootstrap_preview", "GraphQL operation failed")
+        details = _execution_error_details(error)
+        self.assertEqual(details["category"], "GRAPHQL_ERROR")
+        self.assertEqual(details["stage"], "bootstrap_preview")
+        self.assertEqual(details["summary"], "GraphQL operation failed")
+
+    def test_unknown_exception_does_not_expose_raw_message(self):
+        result = _adapter_error(RuntimeError("secret token and raw response body"), "bootstrap_apply")
+        self.assertEqual(result.category, "BOOTSTRAP_ADAPTER_ERROR")
+        self.assertNotIn("secret", result.summary)
+        self.assertNotIn("raw response", result.summary)
+
+
+if __name__ == "__main__":
+    unittest.main()
