@@ -52,11 +52,14 @@ Two adapters are implemented: the GitHub Issue Inbox and `python -m gateway.prot
 
 A target repository may enforce its own policy before submission. `examples/consumer-policy.json` and `examples/consumer_policy.py` are an executable example: they restrict the target repository, REST method/path pairs, and exact GraphQL documents. This policy runs in the consumer and is not fetched or interpreted by the Gateway. It is intentionally separate from the Gateway's transport/security contract.
 
-CLI usage from the repository root:
+CLI usage from the repository root now requires a previously qualified operator configuration and a short-lived target-scoped Gateway App installation token. `GH_TOKEN` (or `GATEWAY_DISCOVERY_TOKEN`) is used only for Gateway metadata/source reads; `GH_APP_TOKEN` (or `GATEWAY_TARGET_APP_TOKEN`) is used for exact-target metadata and installation qualification. Neither token is written to the request or target files.
 
 ```bash
-cat request.json | python -m gateway.protocol_cli --gateway-repository YOUR_OWNER/github-agent-gateway
+export GH_APP_TOKEN='<short-lived target-scoped installation token>'
+cat request.json | python -m gateway.protocol_cli --instance-config operator-gateway.json
 ```
+
+The adapter performs live read-only discovery and permission checks before `gh issue create`. The optional legacy `--gateway-repository` argument is only a compatibility assertion and must match the configured locator; it cannot bypass discovery. The `gateway.instance_cli` command can be used to qualify the Gateway and target independently without submitting an Issue.
 
 Run the sample consumer policy check before submitting:
 
