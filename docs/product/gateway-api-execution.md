@@ -77,6 +77,10 @@ The result comment begins with `gateway-result:v1` and contains the protocol res
 
 A preview comment is not a result. A workflow dispatch is not a successful workflow conclusion. A mutation response may remain ambiguous if the remote write succeeded but result publication failed; inspect the target resource before retrying.
 
+Apply publishes a sanitized terminal failure result when execution fails and closes the source Issue only after that result comment is successfully published. The close step must use an explicit `always()` status check: GitHub Actions otherwise applies an implicit `success()` condition after a failed execution step, which can silently skip closing the Issue even when failure reporting succeeded.
+
+Failure results include a stable category, HTTP status when available, fixed execution stage, accepted GitHub permissions when supplied by GitHub, a retryability hint, and a bounded remediation summary. Raw API response bodies, request payloads, and credentials are never copied into the Issue. Categories distinguish `NOT_FOUND`, `FORBIDDEN`, `UNAUTHENTICATED`, `RATE_LIMITED`, `CONFLICT`, `VALIDATION_FAILED`, `UPSTREAM_ERROR`, and transport/internal failures. Retryability is diagnostic, not permission to replay a mutation: inspect the target state and operation preconditions before any new request. Gateway never retries a write by broadening permissions.
+
 ## Fork-specific configuration
 
 The fork owner must configure `GATEWAY_APP_ID` as a repository Actions variable and `GATEWAY_APP_PRIVATE_KEY` as a repository Actions secret, plus their own trusted actor IDs and target installations. No upstream App registration, secret, actor allowlist, or installation is inherited by a fork. See [Fork setup](../operator/fork-setup.md) and [GitHub App permissions](../reference/gateway/github-app-permissions.md).
