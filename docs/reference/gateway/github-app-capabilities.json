@@ -1788,7 +1788,7 @@
       "id": "GH-022",
       "name": "Gateway instance qualification",
       "priority": "P0",
-      "status": "code_implemented_pending_exact_head_live_acceptance",
+      "status": "live_e2e_verified",
       "owner_surface": "github_agent_gateway",
       "authentication": "gateway_workflow_read_token_and_target_scoped_github_app_installation_access_token",
       "required_permissions": [
@@ -1801,16 +1801,19 @@
       "acceptance_criteria": "Return GATEWAY_INSTANCE_QUALIFIED only when every live identity, ref, Skill, catalog, routing-document, target, App installation, and permission check passes; preserve stable GATEWAY_* failure code and stage otherwise. The attestation digest must verify over canonical JSON and bind all source and identity evidence. The BOOTSTRAP_CHILD v1 output must validate against its schema and its per-file and aggregate digests must recompute. Verify no write request is sent.",
       "implementation_notes": "Gateway uses its workflow token only for Gateway source reads. It pins the exact Skill, machine-readable Capability Catalog, and target routing document to one immutable Gateway commit and returns their SHA-256 digests in a canonical attestation. The protected token-mint action provides the App ID and installation ID outputs and creates the exact-target, minimum-permission installation token; GET /installation/repositories verifies the exact target is in scope. Never call JWT-only GET /installation with an installation token. BOOTSTRAP_CHILD request/result schemas are schemas/bootstrap-child-request-v1.schema.json and schemas/bootstrap-child-v1.schema.json; Bootstrap independently validates them and retains ownership of the combined adoption transaction.",
       "live_e2e_evidence": {
-        "verified_operations": [],
+        "verified_operations": [
+          "gateway.instance.qualify"
+        ],
         "pending_acceptance": [
-          "Repeat App-backed GH-022 against exact merged Gateway SHA and verify attestation source digests; validate BOOTSTRAP_CHILD v1 in the Bootstrap Adapter"
+          "Bootstrap Adapter independently validates and consumes BOOTSTRAP_CHILD v1 in the combined adoption Preview."
         ],
         "evidence": [
           {
             "target_repository": "mojtaba-arvin/github-repository-bootstrap",
-            "source_issue": 862,
-            "apply_workflow_run": 48320270489,
-            "gateway_sha": "e89f05115157e23262bff22362bb726ca82358f6",
+            "source_issue": 869,
+            "apply_workflow_run": 48322766577,
+            "gateway_sha": "4a29ccc77d1ad29a9abbfc05d7724689924f3400",
+            "gateway_skill_version": "0.1.0-dev.10",
             "target_repository_id": 1486049318,
             "app_id": 6081322,
             "installation_id": 189590100,
@@ -1818,7 +1821,13 @@
               "contents:read",
               "metadata:read"
             ],
-            "result": "GATEWAY_INSTANCE_QUALIFIED_before_attestation_contract_v1"
+            "attestation_sha256": "b5c5d54d571279976db345b17a8b8b8420e9ef7dc3588a2bd5f311b3b1ed5f8c",
+            "source_sha256": {
+              "skill": "c5e703ce94200181fab5a2369ea5dae1bc39193fd7eec39933e419f9c333b5db",
+              "capability_catalog": "92be3fd11b00efca019de599446cf746eab81ae9a69780e8519977c969dd7848",
+              "routing_document": "2e81e1baa04c8c36b0f138a29bde14748ec45e6130186e7d5b606aeea4c3bf3a"
+            },
+            "result": "GATEWAY_INSTANCE_QUALIFIED"
           }
         ]
       }
