@@ -13,7 +13,7 @@ from .task import REQUEST_ID_RE, SHA_RE, TaskError, strict_json_loads
 
 MARKER = "gateway-request:v1"
 BOOTSTRAP_SOURCE_REPOSITORY = "mojtaba-arvin/github-repository-bootstrap"
-BOOTSTRAP_SOURCE_COMMIT = "3171829387b97f2d784034c66874136ba1476c36"
+BOOTSTRAP_SOURCE_COMMIT = "dc379133557efdef1f46091fd3dfe5050b0ff409"
 MAX_BODY_BYTES = 60_000
 MAX_PARAM_DEPTH = 8
 MAX_GRAPHQL_PAGES = 10
@@ -508,7 +508,7 @@ def parse_request(body: str) -> GatewayRequest:
         if params["operation"] == "preview":
             spec = Operation("GH-021", {"contents":"read"}, frozenset({"contract_version","operation","source_commit","profile"}))
         else:
-            spec = Operation("GH-021", {"contents":"write","issues":"write","pull_requests":"write"},
+            spec = Operation("GH-021", {"contents":"write","workflows":"write","issues":"write","pull_requests":"write"},
                              frozenset({"contract_version","operation","source_commit","profile","destination_base_sha","plan_digest","idempotency_key"}), high_risk=True)
     elif operation == "rest.request":
         spec = _resolve_generic_rest(params)
