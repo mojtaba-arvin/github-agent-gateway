@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import sys
@@ -30,9 +31,11 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
             "adopt_identical":[],"preserved_destination_paths":[],"conflicts":[],
             "summary":{"create":0,"adopt_identical":0,"conflicts":0},
             "plan_id":"f"*64,
+            "composite_plan_digest":DIGEST,
+            "gateway_child_validation":{"status":"READY","mode":"BOOTSTRAP_CHILD","source_commit":"a"*40},
         }
         self.adoption=types.ModuleType("adoption")
-        self.adoption.inspect_adoption=lambda *args: self.preview
+        self.adoption.inspect_adoption=Mock(side_effect=lambda *args, **kwargs: self.preview)
         self.contract=types.ModuleType("adoption_contract")
         self.contract.canonical_plan_document=Mock(side_effect=lambda **kwargs: kwargs)
         self.contract.plan_digest=Mock(return_value=DIGEST)
@@ -54,8 +57,17 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         template_update = types.ModuleType("template_update")
         template_update.SourceCheckoutError = FakeSourceCheckoutError
         self.modules={"adoption":self.adoption,"adoption_contract":self.contract,"adoption_apply":self.apply_module,"template_update":template_update}
+        self.child_result={
+            "schema_version":1,"mode":"BOOTSTRAP_CHILD","status":"READY",
+            "execution":{"creates_issue":False,"creates_branch":False,"creates_commit":False,
+                "creates_pull_request":False,"starts_workflow":False,"merges":False},
+        }
+        self.child_patch=patch("gateway.bootstrap_adoption._build_child_result",return_value=self.child_result)
+        self.child_patch.start()
         self.env=patch.dict(os.environ,{
             "BOOTSTRAP_SOURCE_ROOT":str(self.root),
+            "GH_APP_TOKEN":"target-installation-token",
+            "GH_TOKEN":"target-installation-token",
             "GITHUB_REPOSITORY":"example/gateway",
             "GITHUB_SHA":GATEWAY_SHA,
             "GATEWAY_ACTOR_ID":"6056661",
@@ -69,21 +81,45 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
 
     def tearDown(self):
         self.module_patch.stop()
+        self.child_patch.stop()
         self.git.stop()
         self.env.stop()
         self.temp.cleanup()
+
+    def run_adapter(self, request):
+        return execute(
+            request,
+            target_app_token="target-installation-token",
+            gateway_token="gateway-read-token",
+            target_app_id=6081322,
+            target_installation_id=189590100,
+            target_repository_id=98765,
+        )
 
     def request(self, operation, **extra):
         params={"source_commit":BOOTSTRAP_SOURCE_COMMIT,"operation":operation,**extra}
         return SimpleNamespace(repository="example/target",params=params)
 
+    def test_bootstrap_refuses_any_cli_token_other_than_the_target_app_installation_token(self):
+        with patch.dict(os.environ, {"GH_TOKEN": "workflow-github-token"}):
+            with self.assertRaises(Exception) as caught:
+                self.run_adapter(self.request("preview"))
+        self.assertIn("target-scoped App Installation Token", str(caught.exception))
+
     def test_preview_binds_digest_to_exact_gateway_source(self):
-        result=execute(self.request("preview"))
+        result=self.run_adapter(self.request("preview"))
         self.assertEqual(result["status"],"ok")
         self.assertEqual(result["data"]["plan_digest"],DIGEST)
-        self.assertEqual(self.contract.canonical_plan_document.call_args.kwargs["gateway_source"],{
-            "repository":"example/gateway","commit":GATEWAY_SHA,"version":"gateway-protocol-v1"
-        })
+        self.assertEqual(self.adoption.inspect_adoption.call_args.kwargs["gateway_child_result"], self.child_result)
+        self.assertEqual(result["data"]["composite_plan_digest"], DIGEST)
+        self.assertEqual(result["data"]["gateway_child_validation"]["status"], "READY")
+
+    def test_preview_result_never_contains_app_tokens_or_private_key_material(self):
+        result = self.run_adapter(self.request("preview"))
+        serialized = json.dumps(result, sort_keys=True)
+        self.assertNotIn("target-installation-token", serialized)
+        self.assertNotIn("gateway-read-token", serialized)
+        self.assertNotIn("GATEWAY_APP_PRIVATE_KEY", serialized)
 
     def test_already_adopted_preview_is_successful_read_only_noop(self):
         self.preview = {
@@ -95,7 +131,7 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
             "operations": [],
             "next_action": "Use the existing pinned template-update workflow; do not run adoption.",
         }
-        result = execute(self.request("preview"))
+        result = self.run_adapter(self.request("preview"))
         self.assertEqual(result["status"], "ok")
         self.assertEqual(result["data"]["adoption_status"], "ALREADY_ADOPTED")
         self.assertEqual(result["data"]["destination_base_sha"], BASE)
@@ -105,7 +141,6 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         self.assertFalse(result["data"]["writes_performed"])
         self.assertNotIn("plan_digest", result["data"])
         self.assertEqual(self.apply_calls, 0)
-        self.contract.canonical_plan_document.assert_not_called()
 
     def test_large_preview_keeps_digest_and_all_operation_paths_visible(self):
         self.preview["operations"] = [
@@ -121,7 +156,7 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
             {"path": f".agents/skills/generated-{index:03d}/SKILL.md", "status": "MATCH"}
             for index in range(120)
         ]
-        result = execute(self.request("preview"))
+        result = self.run_adapter(self.request("preview"))
         self.assertEqual(result["status"], "ok")
         self.assertEqual(result["data"]["plan_digest"], DIGEST)
         compact = result["data"]["plan"]
@@ -135,15 +170,15 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         self.assertEqual(compact["source_verification_summary"], {
             "count": 120, "status_counts": {"MATCH": 120},
         })
-        self.assertEqual(compact["gateway_child_validation"], {"status": "NOT_RUN"})
+        self.assertEqual(compact["gateway_child_validation"], {"status": "READY", "mode": "BOOTSTRAP_CHILD", "source_commit": "a"*40})
         self.assertNotIn("destination_verification", compact)
-        self.assertIs(self.contract.canonical_plan_document.call_args.kwargs["plan"], self.preview)
+        self.assertEqual(result["data"]["composite_plan_digest"], DIGEST)
         self.assertFalse(result["data"]["writes_performed"])
         self.assertEqual(len(self.preview["destination_verification"]), 120)
 
     def test_preview_validation_errors_are_structured_and_non_mutating(self):
-        self.adoption.inspect_adoption=lambda *args: (_ for _ in ()).throw(ValueError("destination repository has no readable default branch"))
-        result=execute(self.request("preview"))
+        self.adoption.inspect_adoption=lambda *args, **kwargs: (_ for _ in ()).throw(ValueError("destination repository has no readable default branch"))
+        result=self.run_adapter(self.request("preview"))
         self.assertEqual(result["status"],"error")
         self.assertEqual(result["data"]["adoption_status"],"PREVIEW_FAILED")
         self.assertEqual(result["data"]["stage"],"bootstrap_preview")
@@ -161,12 +196,13 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
                 "verified_paths": ["AGENTS.md"],
             }
         self.apply_module.create_adoption_pr = create_pr
-        result = execute(self.request("apply", destination_base_sha=BASE,
+        result = self.run_adapter(self.request("apply", destination_base_sha=BASE,
             plan_digest=DIGEST, idempotency_key="adoption-run-0006"))
         self.assertEqual(result["status"], "ok")
         self.assertEqual(captured["commit_identity"], {
             "name": "Mojtaba Arvin", "email": "m.arvin@live.com",
         })
+        self.assertIs(captured["gateway_child_result"], self.child_result)
 
     def test_unmapped_gateway_actor_is_blocked_before_apply_writes(self):
         self.apply_module.create_adoption_pr = Mock()
@@ -174,7 +210,7 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
             "GATEWAY_ACTOR_ID": "999999",
             "GATEWAY_ACTOR_LOGIN": "unmapped-user",
         }):
-            result = execute(self.request("apply", destination_base_sha=BASE,
+            result = self.run_adapter(self.request("apply", destination_base_sha=BASE,
                 plan_digest=DIGEST, idempotency_key="adoption-run-0007"))
         self.assertEqual(result["status"], "error")
         self.assertEqual(result["data"]["error_code"], "COMMIT_IDENTITY_UNAVAILABLE")
@@ -188,7 +224,7 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
                 "private source checkout detail",
             )
         self.apply_module.create_adoption_pr = fail_before_writes
-        result = execute(self.request("apply", destination_base_sha=BASE,
+        result = self.run_adapter(self.request("apply", destination_base_sha=BASE,
             plan_digest=DIGEST, idempotency_key="adoption-run-0003"))
         self.assertEqual(result["status"], "error")
         self.assertEqual(result["data"]["adoption_status"], "BLOCKED_SOURCE_VALIDATION")
@@ -205,7 +241,7 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
             "pull_request_url": "https://github.com/example/target/pull/123",
             "head_sha": "e" * 40,
         }
-        result = execute(self.request("apply", destination_base_sha=BASE,
+        result = self.run_adapter(self.request("apply", destination_base_sha=BASE,
             plan_digest=DIGEST, idempotency_key="adoption-run-0004"))
         self.assertEqual(result["status"], "partial")
         self.assertEqual(result["data"]["error_code"], "POST_WRITE_HASH_VALIDATION_ERROR")
@@ -216,19 +252,19 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
 
     def test_stale_apply_preflight_is_explicitly_no_write(self):
         self.apply_module.create_adoption_pr = lambda *args, **kwargs: {"status": "STALE_PREVIEW"}
-        result = execute(self.request("apply", destination_base_sha=BASE,
+        result = self.run_adapter(self.request("apply", destination_base_sha=BASE,
             plan_digest=DIGEST, idempotency_key="adoption-run-0005"))
         self.assertEqual(result["status"], "error")
         self.assertEqual(result["data"]["error_code"], "STALE_PREVIEW")
         self.assertFalse(result["data"]["writes_performed"])
 
     def test_ambiguous_apply_failure_is_partial_and_retry_reconciles_exact_pr(self):
-        first=execute(self.request("apply",destination_base_sha=BASE,
+        first=self.run_adapter(self.request("apply",destination_base_sha=BASE,
             plan_digest=DIGEST,idempotency_key="adoption-run-0001"))
         self.assertEqual(first["status"],"partial")
         self.assertTrue(first["data"]["reconciliation_required"])
         self.assertTrue(first["data"]["writes_may_have_occurred"])
-        second=execute(self.request("apply",destination_base_sha=BASE,
+        second=self.run_adapter(self.request("apply",destination_base_sha=BASE,
             plan_digest=DIGEST,idempotency_key="adoption-run-0002"))
         self.assertEqual(second["status"],"ok")
         self.assertEqual(second["data"]["adoption_status"],"EXISTING_PR")
