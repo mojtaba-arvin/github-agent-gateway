@@ -13,10 +13,21 @@ SOURCE_REPOSITORY = BOOTSTRAP_SOURCE_REPOSITORY
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 
 def _git(root: Path, *args: str) -> str:
-    result = subprocess.run(["git", "-C", str(root), *args], capture_output=True,
-                            text=True, check=False, timeout=20)
+    try:
+        result = subprocess.run(["git", "-C", str(root), *args], capture_output=True,
+                                text=True, check=False, timeout=20)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise BootstrapAdapterError(
+            "SOURCE_VALIDATION_FAILED", "bootstrap_source_preflight",
+            "Pinned Bootstrap source checkout could not be verified.",
+            error_code="SOURCE_CHECKOUT_INVALID",
+        ) from exc
     if result.returncode:
-        raise TaskError("pinned Bootstrap source checkout could not be verified")
+        raise BootstrapAdapterError(
+            "SOURCE_VALIDATION_FAILED", "bootstrap_source_preflight",
+            "Pinned Bootstrap source checkout could not be verified.",
+            error_code="SOURCE_CHECKOUT_INVALID",
+        )
     return result.stdout.strip()
 
 class BootstrapAdapterError(RuntimeError):
@@ -85,27 +96,27 @@ def execute(request: GatewayRequest) -> dict[str, Any]:
         raise TaskError("request does not match the Gateway-approved immutable Bootstrap revision")
     root_value = os.environ.get("BOOTSTRAP_SOURCE_ROOT")
     if not root_value:
-        raise TaskError("pinned Bootstrap source checkout is unavailable")
+        raise BootstrapAdapterError("SOURCE_VALIDATION_FAILED", "bootstrap_source_preflight", "Pinned Bootstrap source checkout is unavailable.", error_code="SOURCE_CHECKOUT_INVALID")
     root = Path(root_value).resolve()
     if not root.is_dir() or not SHA_RE.fullmatch(source_commit):
-        raise TaskError("Bootstrap source identity is invalid")
+        raise BootstrapAdapterError("SOURCE_VALIDATION_FAILED", "bootstrap_source_preflight", "Pinned Bootstrap source identity is invalid.", error_code="SOURCE_CHECKOUT_INVALID")
     if _git(root, "rev-parse", "HEAD") != source_commit:
-        raise TaskError("Bootstrap checkout does not match the requested immutable source commit")
+        raise BootstrapAdapterError("SOURCE_VALIDATION_FAILED", "bootstrap_source_preflight", "Bootstrap checkout does not match the requested immutable source commit.", error_code="SOURCE_CHECKOUT_INVALID")
     remote = _git(root, "remote", "get-url", "origin").removesuffix(".git").lower()
     if remote not in {"https://github.com/mojtaba-arvin/github-repository-bootstrap",
                       "git@github.com:mojtaba-arvin/github-repository-bootstrap"}:
-        raise TaskError("Bootstrap source checkout is not the fixed canonical repository")
+        raise BootstrapAdapterError("SOURCE_VALIDATION_FAILED", "bootstrap_source_preflight", "Bootstrap source checkout is not the fixed canonical repository.", error_code="SOURCE_CHECKOUT_INVALID")
     scripts = root / "scripts"
     adoption_scripts = scripts / "github-repository-bootstrap"
     if not (adoption_scripts / "adoption.py").is_file() or not (adoption_scripts / "adoption_contract.py").is_file():
-        raise TaskError("pinned Bootstrap adoption entry point is missing")
+        raise BootstrapAdapterError("SOURCE_CONTRACT_FAILED", "bootstrap_source_preflight", "Pinned Bootstrap adoption entry point is missing.", error_code="SOURCE_CONTRACT_MISSING")
     sys.path.insert(0, str(scripts))
     sys.path.insert(0, str(adoption_scripts))
     try:
         import adoption
         import adoption_contract
     except Exception as exc:
-        raise TaskError("pinned Bootstrap adoption modules could not be loaded") from exc
+        raise _adapter_error(exc, "bootstrap_import") from exc
     try:
         preview = adoption.inspect_adoption(request.repository, SOURCE_REPOSITORY, source_commit, root, "standard-agent")
     except Exception as exc:
