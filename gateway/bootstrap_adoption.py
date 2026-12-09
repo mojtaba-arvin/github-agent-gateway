@@ -6,10 +6,10 @@ import re
 import subprocess
 import sys
 from typing import Any
-from .api_contract import GatewayRequest, TaskError
+from .api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY, GatewayRequest, TaskError
 from .api_executor import _result
 
-SOURCE_REPOSITORY = "mojtaba-arvin/github-repository-bootstrap"
+SOURCE_REPOSITORY = BOOTSTRAP_SOURCE_REPOSITORY
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 
 def _git(root: Path, *args: str) -> str:
@@ -22,6 +22,8 @@ def _git(root: Path, *args: str) -> str:
 def execute(request: GatewayRequest) -> dict[str, Any]:
     params = request.params
     source_commit = params["source_commit"]
+    if source_commit != BOOTSTRAP_SOURCE_COMMIT:
+        raise TaskError("request does not match the Gateway-approved immutable Bootstrap revision")
     root_value = os.environ.get("BOOTSTRAP_SOURCE_ROOT")
     if not root_value:
         raise TaskError("pinned Bootstrap source checkout is unavailable")
