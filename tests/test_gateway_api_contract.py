@@ -21,7 +21,7 @@ def body(operation: str, params: dict, *, repository: str = REPOSITORY, request_
 
 class GatewayRequestContractTests(unittest.TestCase):
     def test_enabled_capabilities_have_registered_operations_and_sensitive_admin_is_excluded(self):
-        self.assertEqual(set(CAPABILITY_TRANSPORTS), ({f"GH-{i:03d}" for i in range(1, 19)} - {"GH-011", "GH-015"}) | {"GH-019"})
+        self.assertEqual(set(CAPABILITY_TRANSPORTS), ({f"GH-{i:03d}" for i in range(1, 19)} - {"GH-011", "GH-015"}) | {"GH-019", "GH-020"})
         for capability_id, operations in CAPABILITY_TRANSPORTS.items():
             self.assertTrue(operations, capability_id)
             self.assertTrue(all(operation in OPERATIONS for operation in operations), capability_id)
@@ -578,7 +578,8 @@ class PullRequestBranchUpdateExecutorTests(unittest.TestCase):
                 if "/compare/" in path:
                     return {"behind_by": 1}
                 raise AssertionError(path)
-            def request(self, method, path, payload=None):
+            def request(self, method, path, payload=None, **kwargs):
+                self.retryable = kwargs.get("retryable")
                 return ({"message": "Updating pull request branch."}, {})
         with patch("gateway.api_executor.GitHubClient", return_value=Client()), patch("gateway.api_executor.time.sleep"):
             result = execute(self._request(), "app-token")

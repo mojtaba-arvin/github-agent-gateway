@@ -137,13 +137,13 @@ class GitHubClient:
                     return decoded, {k.lower(): v for k, v in response.headers.items()}
             except urllib.error.HTTPError as exc:
                 detail = exc.read(MAX_RESPONSE).decode("utf-8", "replace")
-                if retryable and exc.code in {429, 502, 503, 504} and attempt + 1 < max_attempts:
+                if retryable_request and exc.code in {429, 502, 503, 504} and attempt + 1 < max_attempts:
                     delay = min(int(exc.headers.get("Retry-After", "2") or "2"), 10)
                     time.sleep(max(delay, 1))
                     continue
                 raise GitHubAPIError(exc.code, detail, exc.headers) from exc
             except urllib.error.URLError as exc:
-                if retryable and attempt + 1 < max_attempts:
+                if retryable_request and attempt + 1 < max_attempts:
                     time.sleep(attempt + 1)
                     continue
                 raise RuntimeError("GitHub API transport failed") from exc
