@@ -6,6 +6,7 @@ or treats operator assertions as live evidence.
 """
 from __future__ import annotations
 
+import hashlib
 import re
 from typing import Any
 
@@ -151,6 +152,7 @@ def build_bootstrap_child_result(qualification: dict[str, Any], files: list[dict
         or not isinstance(item.get("content"), str)
         or not isinstance(item.get("sha256"), str)
         or not DIGEST_RE.fullmatch(item["sha256"])
+        or hashlib.sha256(item["content"].encode("utf-8")).hexdigest() != item["sha256"]
         for item in files
     ):
         raise ValueError("Bootstrap child file plan must contain .github paths, exact contents, and SHA-256 digests")
