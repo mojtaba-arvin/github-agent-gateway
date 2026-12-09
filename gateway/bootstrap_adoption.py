@@ -34,13 +34,20 @@ class BootstrapAdapterError(RuntimeError):
 def _adapter_error(exc: Exception, stage: str) -> BootstrapAdapterError:
     """Map Bootstrap failures to stable, allow-listed diagnostics."""
     code = getattr(exc, "code", "")
-    source_codes = {
-        "SOURCE_DEFAULT_BRANCH_REF_MISSING": "The Bootstrap default-branch tracking ref is missing from the exact source checkout.",
-        "SOURCE_COMMIT_NOT_ANCESTOR": "The requested Bootstrap commit is not an ancestor of the verified default branch.",
-        "SOURCE_CHECKOUT_INVALID": "The exact Bootstrap source checkout failed identity or integrity verification.",
+    stable_errors = {
+        "SOURCE_DEFAULT_BRANCH_REF_MISSING": ("SOURCE_VALIDATION_FAILED", "The Bootstrap default-branch tracking ref is missing from the exact source checkout."),
+        "SOURCE_COMMIT_NOT_ANCESTOR": ("SOURCE_VALIDATION_FAILED", "The requested Bootstrap commit is not an ancestor of the verified default branch."),
+        "SOURCE_CHECKOUT_INVALID": ("SOURCE_VALIDATION_FAILED", "The exact Bootstrap source checkout failed identity or integrity verification."),
+        "SOURCE_CONTRACT_MISSING": ("SOURCE_CONTRACT_FAILED", "A required pinned Bootstrap source contract file is missing."),
+        "SOURCE_CONTRACT_INVALID": ("SOURCE_CONTRACT_FAILED", "The pinned Bootstrap source contract is invalid."),
+        "PACKAGE_INTEGRITY_FAILED": ("PACKAGE_INTEGRITY_FAILED", "The pinned Bootstrap package contract or dependency closure failed integrity validation."),
+        "DESTINATION_UNAVAILABLE": ("DESTINATION_UNAVAILABLE", "The destination repository metadata could not be read."),
+        "DESTINATION_MANIFEST_INVALID": ("DESTINATION_MANIFEST_INVALID", "The destination Bootstrap manifest is invalid or unreadable."),
+        "DESTINATION_PATH_COLLISION": ("DESTINATION_CONFLICT", "The destination contains a path collision or managed-file drift."),
     }
-    if code in source_codes:
-        return BootstrapAdapterError("SOURCE_VALIDATION_FAILED", stage, source_codes[code], error_code=code)
+    if code in stable_errors:
+        category, summary = stable_errors[code]
+        return BootstrapAdapterError(category, stage, summary, error_code=code)
 
     name = type(exc).__name__
     message = " ".join(str(exc).split()).lower()
@@ -114,9 +121,23 @@ def execute(request: GatewayRequest) -> dict[str, Any]:
     if not isinstance(preview, dict):
         raise TaskError("Bootstrap Preview returned an invalid result")
     if preview.get("status") != "READY":
+        error_codes = preview.get("error_codes", [])
+        error_code = preview.get("error_code") or (error_codes[0] if isinstance(error_codes, list) and error_codes else "")
+        if not error_code and preview.get("status") == "BLOCKED_INVALID_MANIFEST":
+            error_code = "DESTINATION_MANIFEST_INVALID"
+        if not error_code and preview.get("status") == "BLOCKED":
+            error_code = "DESTINATION_PATH_COLLISION"
+        failure = _adapter_error(ValueError(error_code or "adoption preview blocked"), "bootstrap_preview")
         return _result("bootstrap.adoption", "error", {
-            "adoption_status": preview.get("status", "INVALID"), "preview": preview,
-            "source_commit": source_commit, "writes_performed": False})
+            "adoption_status": preview.get("status", "INVALID"),
+            "error_category": failure.category,
+            "error_code": failure.error_code,
+            "stage": failure.stage,
+            "retryable": failure.retryable,
+            "summary": failure.summary,
+            "preview": preview,
+            "source_commit": source_commit,
+            "writes_performed": False})
     try:
         gateway_repository = os.environ.get("GITHUB_REPOSITORY", "")
         gateway_commit = os.environ.get("GITHUB_SHA", "")
