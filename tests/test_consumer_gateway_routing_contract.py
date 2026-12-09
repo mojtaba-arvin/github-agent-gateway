@@ -10,7 +10,15 @@ ROOT = Path(__file__).resolve().parents[1]
 class ConsumerGatewayRoutingContractTests(unittest.TestCase):
     def test_gateway_locator_template_is_explicit_and_never_defaults_upstream(self):
         config = json.loads((ROOT / "templates/target-agent-gateway.json").read_text())
-        self.assertEqual(config, {"schema_version": 1, "gateway_repository": None, "gateway_ref": "REPLACE_WITH_REVIEWED_40_CHARACTER_GATEWAY_COMMIT_SHA"})
+        self.assertEqual(config, {
+            "schema_version": 1,
+            "gateway_repository": None,
+            "gateway_repository_id": None,
+            "gateway_app_id": None,
+            "gateway_ref": "REPLACE_WITH_REVIEWED_40_CHARACTER_GATEWAY_COMMIT_SHA",
+            "gateway_visibility": None,
+            "gateway_skill_version": None,
+        })
 
     def test_installed_capability_contract_routes_missing_connector_operations(self):
         content = (ROOT / "templates/agent-capabilities.md").read_text()

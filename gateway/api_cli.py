@@ -142,6 +142,7 @@ def run_execute(args: argparse.Namespace) -> int:
     result=build_protocol_result(request,execute(
         request,token,source_issue_number=source_issue_number_int,
         actor_id=actor_id_int,actor_login=actor_login,
+        gateway_token=os.environ.get("GATEWAY_DISCOVERY_TOKEN"),
     ))
     encoded=json.dumps(result,ensure_ascii=False,indent=2,sort_keys=True)
     Path(args.output_file).write_text(encoded+"\n",encoding="utf-8")

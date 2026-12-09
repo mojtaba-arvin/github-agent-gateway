@@ -49,6 +49,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("search/issues",self.apply)
         self.assertIn("Reject duplicate request IDs",self.apply)
         self.assertIn("GH_APP_TOKEN:",self.apply)
+        self.assertIn("GATEWAY_DISCOVERY_TOKEN: ${{ github.token }}",self.apply)
         self.assertNotIn("installation_token",self.apply.lower())
 
     def test_apply_executor_supports_artifact_backed_release_upload_without_issue_binary(self):
