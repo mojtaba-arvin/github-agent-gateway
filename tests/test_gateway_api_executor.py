@@ -1165,5 +1165,69 @@ class RepositoryMetadataExecutionTests(unittest.TestCase):
                 execute(request("rest.repository.metadata.update", {"is_template": True}), "app-token")
 
 
+class GatewayInstanceQualificationExecutorTests(unittest.TestCase):
+    def setUp(self):
+        self.config = {
+            "schema_version": 1,
+            "gateway_repository": "mojtaba-arvin/github-agent-gateway",
+            "gateway_repository_id": 1485549376,
+            "gateway_app_id": 6081322,
+            "gateway_ref": SHA,
+            "gateway_visibility": "public",
+            "gateway_skill_version": "0.1.0-dev.8",
+        }
+        self.params = {
+            "instance_config": self.config,
+            "required_permissions": {"contents": "read"},
+        }
+
+    @patch("gateway.instance.discover_gateway_instance")
+    @patch("gateway.api_executor.GitHubClient")
+    def test_gh022_uses_gateway_read_token_and_exact_target_app_token(self, client_type, discover):
+        client = client_type.return_value
+        client.get.return_value = {"full_name": REPO, "id": 98765}
+        discover.return_value = {
+            "qualified": True,
+            "status": "GATEWAY_INSTANCE_QUALIFIED",
+            "gateway": {"repository_id": 1485549376, "ref": SHA},
+            "target": {"repository_id": 98765, "repository": REPO},
+        }
+        result = execute(
+            request("gateway.instance.qualify", self.params),
+            "target-installation-token",
+            gateway_token="gateway-read-token",
+        )
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["data"]["qualification"]["qualified"])
+        discover.assert_called_once_with(
+            self.config, REPO,
+            gateway_token="gateway-read-token",
+            target_app_token="target-installation-token",
+            required_permissions={"contents": "read"},
+        )
+        self.assertEqual(client.get.call_args.args[0], "/repos/" + REPO)
+        client.request.assert_not_called()
+
+    @patch("gateway.instance.discover_gateway_instance")
+    @patch("gateway.api_executor.GitHubClient")
+    def test_gh022_preserves_structured_fail_closed_qualification(self, client_type, discover):
+        client = client_type.return_value
+        client.get.return_value = {"full_name": REPO, "id": 98765}
+        discover.return_value = {
+            "qualified": False,
+            "status": "GATEWAY_INSTALLATION_NOT_VERIFIED",
+            "stage": "app_installation",
+            "message": "The target App installation is not verified.",
+        }
+        result = execute(
+            request("gateway.instance.qualify", self.params),
+            "target-installation-token",
+            gateway_token="gateway-read-token",
+        )
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["data"]["qualification"]["status"], "GATEWAY_INSTALLATION_NOT_VERIFIED")
+        client.request.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -60,6 +60,19 @@ class GatewaySkillContractTests(unittest.TestCase):
         self.assertIn("template flag is live E2E verified", self.skill)
         self.assertNotIn("after the GH-012 template-flag extension is merged", self.skill)
 
+    def test_gateway_instance_template_matches_schema_and_fails_closed(self):
+        template = json.loads((ROOT / "templates/target-agent-gateway.json").read_text(encoding="utf-8"))
+        schema = json.loads((ROOT / "schemas/gateway-instance-config-v1.schema.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(template), set(schema["required"]))
+        self.assertEqual(template["schema_version"], 1)
+        for field in schema["required"]:
+            if field in {"schema_version", "gateway_ref"}:
+                continue
+            self.assertIsNone(template[field], field)
+        self.assertEqual(template["gateway_ref"], "REPLACE_WITH_REVIEWED_40_CHARACTER_GATEWAY_COMMIT_SHA")
+        lock = json.loads((ROOT / "templates/target-agent-skill.json").read_text(encoding="utf-8"))
+        self.assertEqual(lock["version"], (ROOT / "VERSION").read_text(encoding="utf-8").strip())
+
     def test_installation_manifest_has_complete_canonical_bundle(self):
         self.assertEqual(self.manifest["document_type"], "gateway_target_installation_bundle")
         expected = {
