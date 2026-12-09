@@ -100,6 +100,7 @@ OPERATIONS: dict[str, Operation] = {
 
 
 _GENERIC_REST_ENDPOINTS = (
+    ("GET", re.compile(r"^/collaborators/[A-Za-z0-9_.-]+/permission$"), {"metadata": "read"}, False, frozenset(), frozenset()),
     ("GET", re.compile(r"^/labels$"), {"issues": "read"}, True, frozenset(), frozenset()),
     ("POST", re.compile(r"^/labels$"), {"issues": "write"}, False, frozenset({"name", "color", "description"}), frozenset({"name", "color"})),
     ("GET", re.compile(r"^/labels/[A-Za-z0-9_.-]+$"), {"issues": "read"}, False, frozenset(), frozenset()),
