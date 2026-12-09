@@ -1,5 +1,7 @@
 """Gateway adapter for the canonical, immutable Bootstrap adoption engine."""
 from __future__ import annotations
+import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -134,7 +136,7 @@ def _compact_preview(preview: dict[str, Any]) -> dict[str, Any]:
         "summary": preview.get("summary"),
         "conflicts": preview.get("conflicts", []),
         "agents_integration": preview.get("agents_integration"),
-        "gateway_child_validation": preview.get("gateway_child_validation", {"status": "NOT_RUN"}),
+        "gateway_child_validation": preview.get("gateway_child_validation", {"status": "BLOCKED", "mode": "BOOTSTRAP_CHILD"}),
         "source_verification_summary": verification_summary("source_verification"),
         "destination_verification_summary": verification_summary("destination_verification"),
         "operation_paths": operation_paths,
@@ -157,11 +159,292 @@ def _compact_preview(preview: dict[str, Any]) -> dict[str, Any]:
     return compact
 
 
-def execute(request: GatewayRequest) -> dict[str, Any]:
+def _bootstrap_child_owners(source_root: Path) -> dict[str, str]:
+    """Resolve Gateway child ownership from the verified, pinned Bootstrap manifest."""
+    try:
+        manifest = json.loads((source_root / "bootstrap-manifest.json").read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("pinned Bootstrap manifest is unavailable or invalid for Gateway child ownership") from exc
+    if (not isinstance(manifest, dict)
+            or manifest.get("schema_version") != 2
+            or manifest.get("repository") != SOURCE_REPOSITORY):
+        raise ValueError("pinned Bootstrap manifest identity is invalid for Gateway child ownership")
+    desired = manifest.get("desired_state")
+    managed = desired.get("managed_paths") if isinstance(desired, dict) else None
+    if not isinstance(managed, dict):
+        raise ValueError("pinned Bootstrap manifest has no managed-path ownership map")
+    expected_paths = (
+        ".github/agent-gateway.json",
+        ".github/agent-gateway-skill.json",
+        ".github/agent-capabilities.md",
+    )
+    owners: dict[str, str] = {}
+    for path in expected_paths:
+        entry = managed.get(path)
+        owner = entry.get("owner") if isinstance(entry, dict) else None
+        if owner != "externally-managed":
+            raise ValueError("pinned Bootstrap manifest does not declare Gateway child ownership as externally-managed")
+        owners[path] = owner
+    return owners
+
+
+def _gateway_child_files(
+    gateway_source: dict[str, Any],
+    gateway_token: str | None,
+    bootstrap_source_root: Path,
+) -> list[dict[str, Any]]:
+    """Read exactly the manifest-declared Gateway child files and Bootstrap-owned ownership map."""
+    from .instance import _api_get, _read_text_file, _repo_path
+
+    owners = _bootstrap_child_owners(bootstrap_source_root)
+    repository = gateway_source["repository"]
+    source_commit = gateway_source["commit"]
+    repository_path = _repo_path(repository)
+    manifest_text = _read_text_file(
+        repository_path, "templates/target-installation-manifest.json", source_commit, gateway_token
+    )
+    manifest = json.loads(manifest_text)
+    expected = {
+        ".github/agent-gateway.json": ("templates/target-agent-gateway.json", "central_gateway_locator"),
+        ".github/agent-gateway-skill.json": ("templates/target-agent-skill.json", "generated_skill_lock"),
+        ".github/agent-capabilities.md": ("templates/agent-capabilities.md", "capability_documentation"),
+    }
+    declared = manifest.get("bootstrap_child_files") if isinstance(manifest, dict) else None
+    if (not isinstance(manifest, dict) or manifest.get("schema_version") != 1
+            or manifest.get("document_type") != "gateway_target_installation_bundle"
+            or manifest.get("owner") != "github-agent-gateway"
+            or not isinstance(declared, list) or len(declared) != len(expected)):
+        raise ValueError("pinned Gateway installation manifest has an invalid or incomplete Bootstrap child file set")
+    declared_by_destination: dict[str, dict[str, Any]] = {}
+    for item in declared:
+        if not isinstance(item, dict):
+            raise ValueError("pinned Gateway installation manifest contains an invalid child entry")
+        destination = item.get("destination")
+        if not isinstance(destination, str) or destination in declared_by_destination:
+            raise ValueError("pinned Gateway installation manifest contains a duplicate child destination")
+        declared_by_destination[destination] = item
+    if set(declared_by_destination) != set(expected):
+        raise ValueError("pinned Gateway installation manifest child destinations differ from the Bootstrap contract")
+    invariants = manifest.get("bootstrap_child_invariants")
+    expected_invariants = {
+        "parent_owned_destinations": [
+            ".github/agent-policy.json",
+            ".github/workflows/agent-task.yml",
+            ".github/agent-tasks/inspect.sh",
+            ".github/agent-tasks/test.sh",
+            ".github/agent-tasks/build.sh",
+        ],
+        "creates_issue": False,
+        "creates_branch": False,
+        "creates_commit": False,
+        "creates_pull_request": False,
+        "starts_workflow": False,
+        "merges": False,
+    }
+    if invariants != expected_invariants:
+        raise ValueError("pinned Gateway installation manifest has unexpected child execution ownership")
+
+    commit, _ = _api_get(repository_path + "/commits/" + source_commit, gateway_token)
+    tree_sha = ((commit.get("commit") or {}).get("tree") or {}).get("sha") if isinstance(commit, dict) else None
+    if not isinstance(tree_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", tree_sha):
+        raise ValueError("pinned Gateway commit has no verified source tree")
+    tree, _ = _api_get(repository_path + "/git/trees/" + tree_sha + "?recursive=1", gateway_token)
+    entries = tree.get("tree") if isinstance(tree, dict) else None
+    if not isinstance(tree, dict) or tree.get("truncated") is True or not isinstance(entries, list):
+        raise ValueError("pinned Gateway source tree is incomplete")
+    tree_by_path = {
+        item.get("path"): item for item in entries
+        if isinstance(item, dict) and isinstance(item.get("path"), str)
+    }
+
+    result: list[dict[str, Any]] = []
+    for destination, (expected_source, expected_kind) in expected.items():
+        declaration = declared_by_destination[destination]
+        source_path = declaration.get("source")
+        if source_path != expected_source or declaration.get("kind") != expected_kind:
+            raise ValueError("pinned Gateway child source mapping differs from the Bootstrap contract")
+        if destination == ".github/agent-gateway-skill.json":
+            if declaration.get("generated_fields") != ["source.ref", "version"]:
+                raise ValueError("pinned Gateway Skill lock generated-field contract is invalid")
+        elif "generated_fields" in declaration:
+            raise ValueError("pinned Gateway child manifest declares unsupported generated fields")
+        tree_entry = tree_by_path.get(source_path)
+        if (not isinstance(tree_entry, dict) or tree_entry.get("type") != "blob"
+                or tree_entry.get("mode") not in {"100644", "100755"}):
+            raise ValueError("pinned Gateway child source is missing or is not a regular file")
+        content = _read_text_file(repository_path, source_path, source_commit, gateway_token)
+
+        if destination == ".github/agent-gateway.json":
+            document = json.loads(content)
+            allowed = {
+                "gateway_repository": repository,
+                "gateway_ref": source_commit,
+                "gateway_repository_id": gateway_source["repository_id"],
+                "gateway_app_id": gateway_source["app_id"],
+                "gateway_visibility": gateway_source["visibility"],
+                "gateway_skill_version": gateway_source["version"],
+            }
+            if (not isinstance(document, dict) or document.get("schema_version") != 1
+                    or set(document) != {"schema_version", *allowed.keys()}
+                    or document.get("gateway_repository") is not None
+                    or document.get("gateway_ref") != "REPLACE_WITH_REVIEWED_40_CHARACTER_GATEWAY_COMMIT_SHA"
+                    or any(document.get(key) is not None for key in ("gateway_repository_id", "gateway_app_id", "gateway_visibility", "gateway_skill_version"))):
+                raise ValueError("pinned Gateway locator template does not match its generated-field contract")
+            document.update(allowed)
+            content = json.dumps(document, indent=2, ensure_ascii=False) + "\n"
+        elif destination == ".github/agent-gateway-skill.json":
+            document = json.loads(content)
+            source = document.get("source") if isinstance(document, dict) else None
+            if (not isinstance(source, dict) or document.get("schema_version") != 1
+                    or document.get("document_type") != "gateway_agent_skill_lock"
+                    or document.get("skill") != "github-agent-gateway"
+                    or source.get("repository_config") != ".github/agent-gateway.json"
+                    or source.get("repository_field") != "gateway_repository"
+                    or source.get("ref_field") != "gateway_ref"
+                    or source.get("path") != "skills/github-agent-gateway/SKILL.md"
+                    or source.get("version_file") != "VERSION"
+                    or source.get("ref") != "REPLACE_WITH_REVIEWED_40_CHARACTER_GATEWAY_COMMIT_SHA"
+                    or document.get("version") != gateway_source["version"]):
+                raise ValueError("pinned Gateway Skill lock template does not match its generated-field contract")
+            source["ref"] = source_commit
+            document["version"] = gateway_source["version"]
+            content = json.dumps(document, indent=2, ensure_ascii=False) + "\n"
+
+        encoded = content.encode("utf-8")
+        result.append({
+            "path": destination,
+            "source_path": source_path,
+            "owner": owners[destination],
+            "mode": tree_entry["mode"],
+            "content": encoded,
+            "sha256": hashlib.sha256(encoded).hexdigest(),
+        })
+    return result
+
+
+def _build_child_result(
+    request: GatewayRequest,
+    source_root: Path,
+    gateway_token: str | None,
+    target_app_token: str,
+    target_app_id: int,
+    target_installation_id: int,
+    target_repository_id: int,
+) -> dict[str, Any]:
+    """Qualify the pinned Gateway/App and adapt its validated child plan to Bootstrap's input."""
+    from .instance import (
+        build_bootstrap_adoption_child_result,
+        build_bootstrap_child_result,
+        discover_gateway_instance,
+    )
+
+    import adoption
+    gateway_source, _ = adoption.load_gateway_source_contract(
+        source_root, request.params["source_commit"]
+    )
+    config = {
+        "schema_version": 1,
+        "gateway_repository": gateway_source["repository"],
+        "gateway_repository_id": gateway_source["repository_id"],
+        "gateway_app_id": gateway_source["app_id"],
+        "gateway_ref": gateway_source["commit"],
+        "gateway_visibility": gateway_source["visibility"],
+        "gateway_skill_version": gateway_source["version"],
+    }
+    required_permissions = {"contents": "read"}
+    qualification = discover_gateway_instance(
+        config,
+        request.repository,
+        gateway_token=gateway_token,
+        target_app_token=target_app_token,
+        required_permissions=required_permissions,
+        target_app_id=target_app_id,
+        target_installation_id=target_installation_id,
+        expected_target_repository_id=target_repository_id,
+    )
+    if qualification.get("qualified") is not True:
+        raise BootstrapAdapterError(
+            "GATEWAY_QUALIFICATION_FAILED",
+            "gateway_child_qualification",
+            "The pinned Gateway or its App installation could not be qualified for this exact target.",
+            error_code=str(qualification.get("status", "GATEWAY_QUALIFICATION_FAILED")),
+        )
+
+    from template_update import repository_snapshot
+    snapshot = repository_snapshot(request.repository)
+    default_ref = snapshot.get("defaultBranchRef") if isinstance(snapshot, dict) else None
+    target_sha = ((default_ref or {}).get("target") or {}).get("oid") if isinstance(default_ref, dict) else None
+    target_branch = default_ref.get("name") if isinstance(default_ref, dict) else None
+    target = qualification.get("target")
+    if (not isinstance(snapshot, dict) or not isinstance(target, dict)
+            or target.get("repository") != request.repository
+            or type(snapshot.get("id")) is not int or snapshot["id"] != target_repository_id
+            or target.get("repository_id") != target_repository_id
+            or not isinstance(target_branch, str) or not target_branch
+            or not isinstance(target_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", target_sha)):
+        raise BootstrapAdapterError(
+            "GATEWAY_TARGET_MISMATCH",
+            "gateway_child_target",
+            "The destination identity, default branch, or exact base SHA could not be verified.",
+            error_code="GATEWAY_TARGET_MISMATCH",
+        )
+    target_context = {
+        "repository": request.repository,
+        "default_branch": target_branch,
+        "destination_base_sha": target_sha,
+        "repository_id": target_repository_id,
+        "visibility": target["visibility"],
+    }
+    source_files = _gateway_child_files(gateway_source, gateway_token, source_root)
+    child_files = [
+        {
+            "path": item["path"],
+            "mode": item["mode"],
+            "content": item["content"].decode("utf-8"),
+            "sha256": item["sha256"],
+        }
+        for item in source_files
+    ]
+    child_plan = build_bootstrap_child_result(qualification, child_files)
+    if child_plan.get("status") != "PREVIEW_PLAN_READY":
+        error = child_plan.get("error") if isinstance(child_plan.get("error"), dict) else {}
+        raise BootstrapAdapterError(
+            "GATEWAY_CHILD_PLAN_FAILED",
+            str(error.get("stage", "gateway_child_files")),
+            "The pinned Gateway BOOTSTRAP_CHILD v1 plan failed validation.",
+            error_code=str(error.get("code", "BOOTSTRAP_CHILD_FILES_INVALID")),
+        )
+    return build_bootstrap_adoption_child_result(
+        qualification,
+        child_plan,
+        source_files,
+        gateway_source=gateway_source,
+        target=target_context,
+        required_permissions=required_permissions,
+    )
+
+
+def execute(
+    request: GatewayRequest,
+    *,
+    target_app_token: str,
+    gateway_token: str | None,
+    target_app_id: int,
+    target_installation_id: int,
+    target_repository_id: int,
+) -> dict[str, Any]:
     params = request.params
     source_commit = params["source_commit"]
     if source_commit != BOOTSTRAP_SOURCE_COMMIT:
         raise TaskError("request does not match the Gateway-approved immutable Bootstrap revision")
+    if not isinstance(target_app_token, str) or not target_app_token:
+        raise TaskError("the target-scoped Gateway App installation token is unavailable")
+    if os.environ.get("GH_APP_TOKEN") != target_app_token or os.environ.get("GH_TOKEN") != target_app_token:
+        raise TaskError("Bootstrap GitHub CLI authentication must use the exact target-scoped App Installation Token")
+    if (type(target_app_id) is not int or target_app_id <= 0
+            or type(target_installation_id) is not int or target_installation_id <= 0
+            or type(target_repository_id) is not int or target_repository_id <= 0):
+        raise TaskError("the protected App token-mint identity or exact target repository ID is unavailable")
     root_value = os.environ.get("BOOTSTRAP_SOURCE_ROOT")
     if not root_value:
         raise BootstrapAdapterError("SOURCE_VALIDATION_FAILED", "bootstrap_source_preflight", "Pinned Bootstrap source checkout is unavailable.", error_code="SOURCE_CHECKOUT_INVALID")
@@ -182,11 +465,29 @@ def execute(request: GatewayRequest) -> dict[str, Any]:
     sys.path.insert(0, str(adoption_scripts))
     try:
         import adoption
-        import adoption_contract
     except Exception as exc:
         raise _adapter_error(exc, "bootstrap_import") from exc
+
     try:
-        preview = adoption.inspect_adoption(request.repository, SOURCE_REPOSITORY, source_commit, root, "standard-agent")
+        child_result = _build_child_result(
+            request, root, gateway_token, target_app_token, target_app_id,
+            target_installation_id, target_repository_id,
+        )
+        preview = adoption.inspect_adoption(
+            request.repository, SOURCE_REPOSITORY, source_commit, root, "standard-agent",
+            gateway_child_result=child_result,
+        )
+    except BootstrapAdapterError as exc:
+        return _result("bootstrap.adoption", "error", {
+            "adoption_status": "GATEWAY_CHILD_QUALIFICATION_FAILED",
+            "error_category": exc.category,
+            "error_code": exc.error_code,
+            "stage": exc.stage,
+            "retryable": exc.retryable,
+            "summary": exc.summary,
+            "source_commit": source_commit,
+            "writes_performed": False,
+        })
     except Exception as exc:
         failure = _adapter_error(exc, "bootstrap_preview")
         return _result("bootstrap.adoption", "error", {
@@ -199,18 +500,16 @@ def execute(request: GatewayRequest) -> dict[str, Any]:
             "source_commit": source_commit,
             "writes_performed": False,
         })
+
     if not isinstance(preview, dict):
         raise TaskError("Bootstrap Preview returned an invalid result")
     if preview.get("status") == "ALREADY_ADOPTED":
-        # Bootstrap has authoritatively determined that adoption is already
-        # complete. Treat this as a successful read-only no-op, not an
-        # unexpected adapter failure; there is no digest or Apply to perform.
         return _result("bootstrap.adoption", "ok", {
             "adoption_status": "ALREADY_ADOPTED",
             "repository": request.repository,
             "source_repository": SOURCE_REPOSITORY,
             "source_commit": source_commit,
-            "profile": "standard-agent",
+            "gateway_child_validation": preview.get("gateway_child_validation"),
             "default_branch": preview.get("default_branch"),
             "destination_base_sha": preview.get("destination_base_sha"),
             "plan": _compact_preview(preview),
@@ -235,37 +534,45 @@ def execute(request: GatewayRequest) -> dict[str, Any]:
             "summary": failure.summary,
             "preview": _compact_preview(preview),
             "source_commit": source_commit,
-            "writes_performed": False})
-    try:
-        gateway_repository = os.environ.get("GITHUB_REPOSITORY", "")
-        gateway_commit = os.environ.get("GITHUB_SHA", "")
-        if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", gateway_repository) or not SHA_RE.fullmatch(gateway_commit):
-            raise ValueError("Gateway source identity is unavailable")
-        document = adoption_contract.canonical_plan_document(
-            target_repository=request.repository, default_branch=preview["default_branch"],
-            destination_base_sha=preview["destination_base_sha"], source_repository=SOURCE_REPOSITORY,
-            source_commit=source_commit,
-            gateway_source={"repository": gateway_repository, "commit": gateway_commit, "version": "gateway-protocol-v1"},
-            profile="standard-agent", plan=preview)
-        digest = adoption_contract.plan_digest(document)
-    except (KeyError, TypeError, ValueError) as exc:
-        raise TaskError("Bootstrap Preview could not be bound to the canonical plan digest") from exc
+            "writes_performed": False,
+        })
+
+    if not isinstance(preview.get("gateway_child_validation"), dict) or preview["gateway_child_validation"].get("status") != "READY":
+        raise TaskError("Bootstrap Preview did not return a verified Gateway child execution result")
+    digest = preview.get("composite_plan_digest")
+    if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise TaskError("Bootstrap Preview did not return its canonical composite plan digest")
     if params["operation"] == "preview":
         return _result("bootstrap.adoption", "ok", {
-            "adoption_status":"READY", "repository":request.repository,
-            "source_repository":SOURCE_REPOSITORY, "source_commit":source_commit,
-            "profile":"standard-agent", "default_branch":preview["default_branch"],
-            "destination_base_sha":preview["destination_base_sha"], "plan_digest":digest,
-            "plan_id":preview.get("plan_id"), "plan":_compact_preview(preview), "writes_performed":False})
+            "adoption_status": "READY",
+            "repository": request.repository,
+            "source_repository": SOURCE_REPOSITORY,
+            "source_commit": source_commit,
+            "gateway_child_validation": preview.get("gateway_child_validation"),
+            "default_branch": preview["default_branch"],
+            "destination_base_sha": preview["destination_base_sha"],
+            "plan_digest": digest,
+            "composite_plan_digest": digest,
+            "plan_id": preview.get("plan_id"),
+            "plan": _compact_preview(preview),
+            "writes_performed": False,
+        })
     if preview.get("destination_base_sha") != params["destination_base_sha"]:
         return _result("bootstrap.adoption", "error", {
-            "adoption_status":"STALE_DESTINATION",
-            "expected_destination_base_sha":params["destination_base_sha"],
-            "actual_destination_base_sha":preview.get("destination_base_sha"), "writes_performed":False})
+            "adoption_status": "STALE_DESTINATION",
+            "expected_destination_base_sha": params["destination_base_sha"],
+            "actual_destination_base_sha": preview.get("destination_base_sha"),
+            "writes_performed": False,
+        })
     if digest != params["plan_digest"]:
         return _result("bootstrap.adoption", "error", {
-            "adoption_status":"STALE_PLAN", "expected_plan_digest":params["plan_digest"],
-            "actual_plan_digest":digest, "writes_performed":False})
+            "adoption_status": "STALE_PLAN",
+            "expected_plan_digest": params["plan_digest"],
+            "actual_plan_digest": digest,
+            "writes_performed": False,
+        })
+    if preview.get("gateway_child_validation", {}).get("status") != "READY":
+        raise TaskError("Bootstrap Preview did not verify the Gateway child before Apply")
     commit_identity = _actor_commit_identity()
     if commit_identity is None:
         return _result("bootstrap.adoption", "error", {
@@ -283,6 +590,7 @@ def execute(request: GatewayRequest) -> dict[str, Any]:
         applied = create_adoption_pr(
             request.repository, SOURCE_REPOSITORY, source_commit, root, "standard-agent",
             expected_plan_id=preview.get("plan_id"),
+            gateway_child_result=child_result,
             commit_identity=commit_identity,
         )
     except Exception as exc:
@@ -366,6 +674,14 @@ def execute(request: GatewayRequest) -> dict[str, Any]:
             "writes_may_have_occurred": True,
         })
     return _result("bootstrap.adoption", "ok", {
-        "adoption_status":status, "repository":request.repository, "source_commit":source_commit,
-        "destination_base_sha":params["destination_base_sha"], "plan_digest":digest,
-        "idempotency_key":params["idempotency_key"], "apply_result":applied, "read_back_verified":True})
+        "adoption_status": status,
+        "repository": request.repository,
+        "source_commit": source_commit,
+        "destination_base_sha": params["destination_base_sha"],
+        "plan_digest": digest,
+        "composite_plan_digest": digest,
+        "idempotency_key": params["idempotency_key"],
+        "gateway_child_validation": preview.get("gateway_child_validation"),
+        "apply_result": applied,
+        "read_back_verified": True,
+    })
