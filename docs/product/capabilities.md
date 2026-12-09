@@ -13,7 +13,7 @@ The machine-readable contract at [github-app-capabilities.json](../reference/gat
 
 | ID | Capability | Current evidence / boundary |
 |---|---|---|
-| GH-001 | Workflow dispatch | Live verified. Dispatch acceptance is not workflow success; target run must be correlated and inspected. |
+| GH-001 | Workflow dispatch | Live verified. Dispatch acceptance is not workflow success; target run must be correlated and inspected. Optional source-Issue/actor identity inputs are injected from the re-fetched, authenticated Issue context and cannot be caller-overridden. |
 | GH-002 | Workflow run lookup and cancellation | Live verified. Cancellation requires Actions: write. |
 | GH-003 | Generic REST | Bounded live verified. Only exact registered method/path pairs and endpoint body/query fields are accepted. Collaborator effective-role lookup is live E2E verified through the Issue Inbox against the Bootstrap template repository using only `metadata:read`; the effective owner permission returned `admin`. |
 | GH-004 | Generic GraphQL | Live verified for repository-bound reads, reviewed mutations, permission validation, and bounded pagination. Not an arbitrary GraphQL tunnel. |
