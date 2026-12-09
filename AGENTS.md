@@ -15,8 +15,8 @@ Use direct GitHub integration for routine collaboration when supported. Use the 
 
 ## Security invariants
 
-- Gateway/App owner, Gateway repository owner, and target owner are independent; never infer one from another.
-- App ID/private key stay only in the operator's Gateway repository. Installation tokens are short-lived, target-scoped, least-privilege, and never exposed to agents, targets, Issues, artifacts, or logs.
+- Gateway repository owner, GitHub App owner, and target repository owner are independent. Never infer the target owner from the Gateway owner.
+- `GATEWAY_APP_ID` is a repository Actions variable and `GATEWAY_APP_PRIVATE_KEY` is a repository Actions secret only in the operator's Gateway fork. Never place either credential in a target repository. Installation tokens are short-lived, target-scoped, least-privilege, and never exposed to agents, targets, Issues, artifacts, or logs.
 - The public Gateway accepts only positively verified public targets. Never disclose private, internal, or unknown target identifiers or metadata to a public Inbox.
 - Target repositories own their policies, workflows, branch protections, rulesets, and deployment controls. Never bypass or weaken them.
 - Never expose arbitrary URLs/hosts, shell commands, unrestricted GraphQL, or unrestricted network execution.
