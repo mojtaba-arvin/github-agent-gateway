@@ -322,6 +322,25 @@ def _gateway_child_files(
     return result
 
 
+def _target_snapshot_matches(
+    snapshot: dict[str, Any] | None,
+    qualified_target: dict[str, Any] | None,
+    repository: str,
+    target_repository_id: int,
+) -> bool:
+    """Bind the GraphQL snapshot to the GH-022 numeric REST repository identity."""
+    return (
+        isinstance(snapshot, dict)
+        and isinstance(qualified_target, dict)
+        and isinstance(snapshot.get("nameWithOwner"), str)
+        and snapshot["nameWithOwner"].casefold() == repository.casefold()
+        and isinstance(qualified_target.get("repository"), str)
+        and qualified_target["repository"].casefold() == repository.casefold()
+        and type(qualified_target.get("repository_id")) is int
+        and qualified_target["repository_id"] == target_repository_id
+    )
+
+
 def _build_child_result(
     request: GatewayRequest,
     source_root: Path,
@@ -376,10 +395,7 @@ def _build_child_result(
     target_sha = ((default_ref or {}).get("target") or {}).get("oid") if isinstance(default_ref, dict) else None
     target_branch = default_ref.get("name") if isinstance(default_ref, dict) else None
     target = qualification.get("target")
-    if (not isinstance(snapshot, dict) or not isinstance(target, dict)
-            or target.get("repository") != request.repository
-            or type(snapshot.get("id")) is not int or snapshot["id"] != target_repository_id
-            or target.get("repository_id") != target_repository_id
+    if (not _target_snapshot_matches(snapshot, target, request.repository, target_repository_id)
             or not isinstance(target_branch, str) or not target_branch
             or not isinstance(target_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", target_sha)):
         raise BootstrapAdapterError(
