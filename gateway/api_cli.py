@@ -9,6 +9,7 @@ import sys
 
 from .api_contract import MARKER, PERMISSION_INPUTS, parse_request, permission_outputs, request_digest
 from .api_executor import GitHubAPIError, execute
+from .bootstrap_adoption import BootstrapAdapterError
 from .protocol import build_protocol_result
 from .task import TaskError
 
@@ -22,11 +23,14 @@ def _safe_task_error(exc: TaskError) -> str:
 def _execution_error_details(exc: Exception) -> dict[str, str]:
     """Return a stable, sanitized classification suitable for logs and Issue results."""
     details = {
-        "category": "INTERNAL_ERROR", "http_status": "", "stage": "",
+        "category": "INTERNAL_ERROR", "error_code": "", "http_status": "", "stage": "",
         "retryable": "false", "accepted_permissions": "",
         "summary": "Gateway execution failed unexpectedly. Inspect the correlated workflow run.",
     }
-    if isinstance(exc, GitHubAPIError):
+    if isinstance(exc, BootstrapAdapterError):
+        details.update(category=exc.category, error_code=exc.error_code, stage=exc.stage, retryable=str(exc.retryable).lower(),
+            summary=exc.summary)
+    elif isinstance(exc, GitHubAPIError):
         status = exc.status
         details["http_status"] = str(status)
         details["stage"] = exc.stage or ""
@@ -177,6 +181,7 @@ def main() -> int:
             details = _execution_error_details(exc)
             _write_outputs({
                 "error_category": details["category"],
+                "error_code": details["error_code"],
                 "error_http_status": details["http_status"],
                 "error_stage": details["stage"],
                 "error_retryable": details["retryable"],
