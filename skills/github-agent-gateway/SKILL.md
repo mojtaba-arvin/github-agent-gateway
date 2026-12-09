@@ -1,26 +1,33 @@
 ---
 name: github-agent-gateway
-description: Install, upgrade, audit, repair, and verify the read-only Gateway task baseline in an explicitly named target repository. Route privileged repository operations through the central Gateway API, qualify immutable source revisions, and verify PR/CI and live capability evidence. Also invoked by GitHub Ecosystem Bootstrap for the Gateway phase.
+description: Install, upgrade, audit, repair, and verify the read-only Gateway task baseline in an explicitly named target repository. Route privileged repository operations through the central Gateway API, qualify immutable source revisions, and verify PR/CI and live capability evidence. Also invoked as the required Gateway child Skill by GitHub Repository Bootstrap.
 ---
 
 # GitHub Agent Gateway
 
 ## Mission and boundaries
 
-Own the complete Gateway lifecycle for one explicitly named target repository: discover current state, qualify a reviewed immutable Gateway source revision, prepare and merge target-local files through normal PR governance, run safe acceptance tests, and report verified operational capability.
+Own the complete Gateway lifecycle for one explicitly named target repository: discover current state, qualify a reviewed immutable Gateway source revision, prepare target-local files through normal PR governance, run safe acceptance tests, and report verified operational capability. When invoked by Bootstrap in child mode, return the qualified file plan to the parent instead of opening or merging a separate PR.
 
-This skill is independently invocable. It is also a required child skill of `github-ecosystem-bootstrap`; Bootstrap delegates all Gateway-specific source, installation, upgrade, and operational verification work here rather than maintaining a second implementation.
+This skill is independently invocable. It is also a required child skill of `github-repository-bootstrap`; Bootstrap delegates all Gateway-specific source, installation, upgrade, and operational verification work here rather than maintaining a second implementation.
 
 Canonical source: `skills/github-agent-gateway/SKILL.md` in the exact Gateway repository configured by the consumer. This Skill and the complete Gateway-owned target installation bundle are versioned and tested together. Consumers do not copy this Skill into their repositories; `.github/agent-gateway-skill.json` pins its source path, immutable commit SHA, and version. The configured repository is resolved through `.github/agent-gateway.json`; never infer it or silently default to the upstream repository.
 
 ## Modes
 
 - **INSTALL**: add the standard read-only task-v1 Gateway baseline to a target that does not have it.
+- **BOOTSTRAP_CHILD**: qualify and plan the Gateway installation bundle as a child of `github-repository-bootstrap`; return exact file contents, modes, ownership, digests, config, and lock for the parent's combined Preview/PR. This mode is read-only and must not create an Issue, branch, commit, PR, workflow run, or merge.
 - **UPGRADE**: update an existing installation to a newly reviewed immutable Gateway commit.
 - **AUDIT/REPAIR**: inspect drift, preserve local/project-owned state, and repair only the Gateway-owned paths through a PR.
 - **CAPABILITY OPT-IN**: use an explicitly requested central Gateway API operation with its registered permission and resource scope. Never install a target-local privileged workflow or infer opt-in from an unrelated Gateway installation.
 
 The current user request is the scope authority. Work only on the named target repository. Never broaden to a portfolio unless explicitly requested.
+
+## Bootstrap child invocation contract
+
+When the caller is `github-repository-bootstrap`, the parent has already established the target, pinned Bootstrap source SHA, target governance, and combined adoption transaction. Enter `BOOTSTRAP_CHILD` mode. Resolve the Gateway repository/ref only from the parent's pinned `.github/agent-gateway.json` and `.github/agent-gateway-skill.json`; validate the exact SHA and `VERSION` and run the same source qualification and bundle parity checks as standalone INSTALL. Return the complete non-conflicting Gateway-owned target file plan and generated lock/config metadata to Bootstrap. Mark every Gateway-owned consumer path `externally-managed`. Do not create a second tracking Issue, branch, commit, PR, or workflow run, and do not merge. The parent owns the one Preview, one issue-linked PR, and final read-back for the combined transaction. If a Gateway path conflicts, report it to the parent so the combined Preview is BLOCKED; never partially install Gateway outside the parent transaction.
+
+The child Skill markdown is never copied into the target. The target receives only the canonical source lock and the Gateway-owned target installation files. App installation, permissions, credentials, Actions enablement, and actor trust remain operator-side and are never provisioned by this mode.
 
 ## Mandatory routing decision
 
