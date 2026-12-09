@@ -42,8 +42,8 @@ Live acceptance evidence is recorded in the machine-readable capability contract
 ## Bootstrap adoption (GH-021)
 
 - **Operation:** `bootstrap.adoption` over Gateway Protocol v1.
-- **Preview:** read-only; uses `contents:read`; returns Bootstrap's canonical plan, exact destination base SHA, and canonical SHA-256 plan digest.
-- **Apply:** accepts only the exact Preview base and digest plus an idempotency key; requests only `contents:write`, `issues:write`, and `pull_requests:write` on the exact target repository.
+- **Preview parameters:** exactly `contract_version=1`, `operation=preview`, `source_commit=3d8288cf57b31ab246a545bb4ec1f973a4940737`, and `profile=standard-agent`; read-only with `contents:read`.
+- **Apply parameters:** the same contract/source/profile fields with `operation=apply`, plus the exact Preview `destination_base_sha`, `plan_digest`, and a unique `idempotency_key`; requests only `contents:write`, `issues:write`, and `pull_requests:write` on the exact target repository.
 - **Execution:** loads the fixed public Bootstrap repository at the Gateway-approved immutable commit `3d8288cf57b31ab246a545bb4ec1f973a4940737`; callers cannot select an alternate source revision and delegates planning and PR creation to Bootstrap's canonical engine. No caller-supplied URL, actor, token, shell, or arbitrary API request is accepted.
 - **Safety:** actor comes from the authenticated Gateway Issue event; visibility and App installation are checked before execution; Apply is serialized per target repository, replay-checked, stale-base guarded, PR-only, and read-back verified.
 - **Acceptance:** unit/conformance tests do not imply a live App installation. Record App-backed Preview/Apply and privacy-preflight evidence separately before claiming live verification.
