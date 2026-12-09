@@ -95,8 +95,17 @@ The lock's `source.ref` and `.github/agent-policy.json` `gateway_ref` must alway
 4. Keep the configured repository reference pointed at `.github/agent-gateway.json#gateway_repository`; do not duplicate an owner/name value or default it to the upstream repository.
 5. Add a compact root `AGENTS.md` instruction to read this lock and load the canonical Skill at the exact configured repository/ref/path before Gateway lifecycle work. Preserve unrelated instructions. The installed routing block in `templates/agent-capabilities.md` contains the same rule.
 
-### UPGRADE procedure
+### Existing-consumer migration (lock not yet installed)
 
+Consumers installed before the Skill lock was introduced will not have `.github/agent-gateway-skill.json`. During an explicit UPGRADE, migrate them in the same PR; do not require a separate reinstall:
+
+1. Resolve the Gateway repository only from `.github/agent-gateway.json` `gateway_repository`. If it is null, invalid, inaccessible, or not the intended instance, stop with `SKILL_SOURCE_UNCONFIGURED`; never infer the upstream repository.
+2. Resolve the legacy source SHA only from `.github/agent-policy.json` `gateway_ref`. Require a full 40-character lowercase SHA; placeholders, branch names, tags, or missing values fail closed with `SKILL_PIN_MISMATCH`.
+3. At that exact repository and SHA, verify that `skills/github-agent-gateway/SKILL.md` and `VERSION` exist and can be read. Read the legacy version there. This verified policy pin becomes the three-way reconciliation base.
+4. Compare the legacy source with the newer qualified candidate using the normal UPGRADE procedure. Create `.github/agent-gateway-skill.json` with the legacy or candidate values as appropriate, and update it to the candidate SHA/version in the same consumer PR. Never write a guessed or floating ref.
+5. If the legacy source cannot be read or qualified, stop without modifying the consumer. Report the exact source or pin failure.
+
+### UPGRADE procedure
 1. Read the existing lock, `.github/agent-gateway.json`, and `.github/agent-policy.json`. Resolve the exact configured `OWNER/REPOSITORY`; if it is null, invalid, inaccessible, or not the intended Gateway instance, stop with `SKILL_SOURCE_UNCONFIGURED` or the precise source error. Never fall back to the public upstream.
 2. Verify the current lock is structurally valid and that its source SHA equals `gateway_ref`. Resolve the candidate Gateway default-branch HEAD to a full commit SHA. A branch name is used only for discovery; never write a branch or tag into the consumer lock.
 3. Inspect the complete diff from the installed source SHA to the candidate. Confirm the candidate is merged on the configured Gateway's default branch, its exact-head CI is green, the manifest and tests qualify, and its Skill, templates, policy, workflow, and docs agree at that exact commit.
