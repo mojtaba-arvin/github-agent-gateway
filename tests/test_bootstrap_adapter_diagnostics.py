@@ -94,5 +94,30 @@ class BootstrapDiagnosticTests(unittest.TestCase):
             self.assertNotIn("missing source default branch", str(result))
 
 
+
+    def test_contract_destination_and_package_codes_have_distinct_categories(self):
+        expected = {
+            "SOURCE_CONTRACT_MISSING": "SOURCE_CONTRACT_FAILED",
+            "SOURCE_CONTRACT_INVALID": "SOURCE_CONTRACT_FAILED",
+            "PACKAGE_INTEGRITY_FAILED": "PACKAGE_INTEGRITY_FAILED",
+            "DESTINATION_UNAVAILABLE": "DESTINATION_UNAVAILABLE",
+            "DESTINATION_MANIFEST_INVALID": "DESTINATION_MANIFEST_INVALID",
+            "DESTINATION_PATH_COLLISION": "DESTINATION_CONFLICT",
+        }
+        for code, category in expected.items():
+            with self.subTest(code=code):
+                exc = ValueError("sanitized stage failure")
+                exc.code = code
+                result = _adapter_error(exc, "bootstrap_preview")
+                self.assertEqual(result.error_code, code)
+                self.assertEqual(result.category, category)
+                self.assertNotIn("sanitized stage failure", result.summary)
+
+    def test_blocked_preview_plan_code_is_mapped_without_exception_text(self):
+        result = _adapter_error(ValueError("DESTINATION_PATH_COLLISION"), "bootstrap_preview")
+        self.assertEqual(result.error_code, "DESTINATION_PATH_COLLISION")
+        self.assertEqual(result.category, "DESTINATION_CONFLICT")
+        self.assertNotIn("DESTINATION_PATH_COLLISION", result.summary)
+
 if __name__ == "__main__":
     unittest.main()
