@@ -16,6 +16,7 @@ from gateway.instance import (
     build_bootstrap_child_result,
     discover_gateway_instance,
     qualify_gateway_instance,
+    verify_qualification_attestation,
 )
 
 CONFIG = {
@@ -33,6 +34,7 @@ EVIDENCE = {
     "gateway_locator_resolution": {"id": 12345, "full_name": "operator/gateway-renamed"},
     "gateway_commit": {"sha": "a" * 40},
     "gateway_skill_version": "1.2.3",
+    "source_evidence": {"skill_sha256": "a" * 64, "capability_catalog_sha256": "b" * 64},
     "target_repository": {"id": 98765, "full_name": "target/project", "visibility": "private"},
     "target_installation": {
         "installed": True,
@@ -126,7 +128,7 @@ class GatewayInstanceQualificationTests(unittest.TestCase):
                 return ({"sha": "a" * 40}, {})
             raise AssertionError("unexpected discovery GET " + path)
         api_get.side_effect = get
-        read_text.side_effect = ["1.2.3", "# canonical skill"]
+        read_text.side_effect = ["1.2.3", "# canonical skill", "# capability catalog"]
         result = discover_gateway_instance(
             CONFIG, "target/project",
             gateway_token="gateway-read-token",
@@ -140,6 +142,9 @@ class GatewayInstanceQualificationTests(unittest.TestCase):
         self.assertEqual(result["installation"]["installation_id"], 444)
         self.assertNotIn("/installation", [call.args[0] for call in api_get.call_args_list])
         self.assertIn("/installation/repositories?per_page=100", [call.args[0] for call in api_get.call_args_list])
+        self.assertEqual(result["source"]["skill"]["path"], "skills/github-agent-gateway/SKILL.md")
+        self.assertEqual(result["source"]["capability_catalog"]["path"], ".github/agent-capabilities.md")
+        self.assertTrue(verify_qualification_attestation(result["attestation"]))
 
     def test_live_discovery_rejects_mismatched_workflow_app_id_before_network(self):
         with patch("gateway.instance._api_get") as api_get:
@@ -158,6 +163,10 @@ class GatewayInstanceQualificationTests(unittest.TestCase):
         evidence = {**EVIDENCE, "target_installation": {key: value for key, value in EVIDENCE["target_installation"].items() if key != "installation_id"}}
         self.assertEqual(qualify_gateway_instance(CONFIG, evidence)["status"], GATEWAY_INSTALLATION_NOT_VERIFIED)
 
+    def test_missing_source_digest_fails_closed(self):
+        evidence = {key: value for key, value in EVIDENCE.items() if key != "source_evidence"}
+        self.assertEqual(qualify_gateway_instance(CONFIG, evidence, required_permissions={"contents": "read"})["status"], GATEWAY_REF_NOT_VERIFIED)
+
     def test_gateway_sha_and_skill_version_are_independently_verified(self):
         evidence = {**EVIDENCE, "gateway_commit": {"sha": "b" * 40}}
         self.assertEqual(qualify_gateway_instance(CONFIG, evidence)["status"], GATEWAY_REF_NOT_VERIFIED)
@@ -166,14 +175,26 @@ class GatewayInstanceQualificationTests(unittest.TestCase):
 
     def test_bootstrap_child_returns_plan_only_and_never_owns_pr_lifecycle(self):
         qualified = qualify_gateway_instance(CONFIG, EVIDENCE, required_permissions={"contents": "write"})
-        plan = build_bootstrap_child_result(qualified, [{
-            "path": ".github/agent-gateway.json",
-            "content": "{}",
-            "sha256": hashlib.sha256(b"{}").hexdigest(),
-        }])
+        contents = {
+            ".github/agent-gateway.json": "{}",
+            ".github/agent-gateway-skill.json": '{"version":"1.2.3"}',
+            ".github/agent-capabilities.md": "# capability catalog",
+        }
+        files = [
+            {"path": path, "content": content, "sha256": hashlib.sha256(content.encode("utf-8")).hexdigest()}
+            for path, content in contents.items()
+        ]
+        plan = build_bootstrap_child_result(qualified, files)
+        self.assertEqual(plan["contract"], {"name": "BOOTSTRAP_CHILD", "version": 1})
         self.assertEqual(plan["status"], "PREVIEW_PLAN_READY")
+        self.assertTrue(verify_qualification_attestation(plan["attestation"]))
+        self.assertEqual(plan["files_digest"]["algorithm"], "sha256")
+        self.assertEqual({item["path"] for item in plan["files"]}, set(contents))
         self.assertIs(plan["execution"]["creates_pull_request"], False)
         self.assertIs(plan["execution"]["merges"], False)
+
+        tampered = {**plan["attestation"], "target": {**plan["attestation"]["target"], "repository_id": 1}}
+        self.assertFalse(verify_qualification_attestation(tampered))
 
     def test_bootstrap_child_propagates_qualification_failure_without_files(self):
         result = build_bootstrap_child_result(
@@ -189,6 +210,8 @@ class GatewayInstanceQualificationTests(unittest.TestCase):
             build_bootstrap_child_result(qualified, [{"path": "README.md", "content": "x", "sha256": "d" * 64}])
         with self.assertRaises(ValueError):
             build_bootstrap_child_result(qualified, [{"path": ".github/x", "content": "x", "sha256": "bad"}])
+        with self.assertRaises(ValueError):
+            build_bootstrap_child_result(qualified, [{"path": ".github/agent-gateway.json", "content": "{}", "sha256": hashlib.sha256(b"{}").hexdigest()}])
 
 
 if __name__ == "__main__":
