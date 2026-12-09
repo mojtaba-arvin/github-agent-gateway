@@ -57,7 +57,7 @@
     ],
     "secrets": false,
     "privileged_workflows": false,
-    "gateway_ref": "full_40_character_immutable_commit_sha",
+    "gateway_ref": "full_40_character_immutable_commit_sha_in_gateway_config",
     "trusted_actor_ids": "explicit_numeric_ids_only"
   },
   "optional_capabilities": [
