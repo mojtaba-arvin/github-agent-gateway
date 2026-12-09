@@ -123,6 +123,10 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         self.assertEqual(first["status"],"partial")
         self.assertTrue(first["data"]["reconciliation_required"])
         self.assertTrue(first["data"]["writes_may_have_occurred"])
+        self.assertEqual(first["data"]["error_category"], "INTERNAL_ERROR")
+        self.assertEqual(first["data"]["stage"], "bootstrap_apply")
+        self.assertEqual(first["data"]["error_type"], "RuntimeError")
+        self.assertIn("failed unexpectedly", first["data"]["summary"])
         second=execute(self.request("apply",destination_base_sha=BASE,
             plan_digest=DIGEST,idempotency_key="adoption-run-0002"))
         self.assertEqual(second["status"],"ok")

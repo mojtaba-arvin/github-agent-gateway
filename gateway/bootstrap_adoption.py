@@ -233,11 +233,15 @@ def execute(request: GatewayRequest) -> dict[str, Any]:
             request.repository, SOURCE_REPOSITORY, source_commit, root, "standard-agent",
             expected_plan_id=preview.get("plan_id"),
         )
-    except Exception:
+    except Exception as exc:
+        failure = _adapter_error(exc, "bootstrap_apply")
         return _result("bootstrap.adoption", "partial", {
             "adoption_status":"PARTIAL", "repository":request.repository, "source_commit":source_commit,
             "destination_base_sha":params["destination_base_sha"], "plan_digest":digest,
             "idempotency_key":params["idempotency_key"], "reconciliation_required":True,
+            "error_category":failure.category, "error_code":failure.error_code,
+            "stage":failure.stage, "error_type":type(exc).__name__,
+            "retryable":failure.retryable, "summary":failure.summary,
             "writes_may_have_occurred":True})
     status = applied.get("status") if isinstance(applied, dict) else None
     if status not in {"PULL_REQUEST_CREATED","EXISTING_PR"}:
