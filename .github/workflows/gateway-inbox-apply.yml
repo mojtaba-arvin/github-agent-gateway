@@ -29,12 +29,16 @@ on:
         description: Apply idempotency key from the validated request
         required: false
         type: string
+      operation:
+        description: Registered Gateway operation name
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: gateway-bootstrap-adoption-${{ inputs.repository || inputs.request_id }}
+  group: ${{ inputs.operation == 'bootstrap.adoption' && format('gateway-bootstrap-adoption-{0}', inputs.repository) || format('gateway-api-request-{0}', inputs.request_id) }}
   cancel-in-progress: false
 
 jobs:
@@ -128,6 +132,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           REQUEST_ID: ${{ inputs.request_id }}
+          IDEMPOTENCY_KEY: ${{ inputs.idempotency_key }}
         run: |
           set -euo pipefail
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments?per_page=100" > issue-comments.json
