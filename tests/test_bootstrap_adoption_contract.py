@@ -1,5 +1,6 @@
 from __future__ import annotations
 import json
+from pathlib import Path
 import unittest
 from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, parse_request
 from gateway.task import TaskError
@@ -55,6 +56,12 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         with self.assertRaises(TaskError):
             parse_request(make({"contract_version":1,"operation":"preview",
                 "source_commit":"3d8288cf57b31ab246a545bb4ec1f973a4940737","profile":"standard-agent"}))
+
+    def test_human_capability_catalog_matches_executable_bootstrap_pin(self):
+        catalog = (Path(__file__).resolve().parents[1] / ".github" / "agent-capabilities.md").read_text()
+        self.assertIn(f"`source_commit={SOURCE}`", catalog)
+        self.assertIn(f"immutable commit `{SOURCE}`", catalog)
+        self.assertNotIn("3d8288cf57b31ab246a545bb4ec1f973a4940737", catalog)
 
     def test_profile_and_unknown_source_fields_fail_closed(self):
         with self.assertRaises(TaskError):
