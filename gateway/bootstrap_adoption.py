@@ -95,17 +95,11 @@ def _compact_preview(preview: dict[str, Any]) -> dict[str, Any]:
         return {"count": sum(counts.values()), "status_counts": dict(sorted(counts.items()))}
 
     raw_operations = preview.get("operations", [])
-    operations = []
-    if isinstance(raw_operations, list):
-        for item in raw_operations:
-            if not isinstance(item, dict):
-                continue
-            operation = {
-                key: item[key]
-                for key in ("path", "mode", "sha256", "source_path")
-                if key in item
-            }
-            operations.append(operation)
+    operation_paths = [
+        item["path"]
+        for item in raw_operations
+        if isinstance(item, dict) and isinstance(item.get("path"), str)
+    ] if isinstance(raw_operations, list) else []
 
     compact = {
         "status": preview.get("status"),
@@ -121,7 +115,7 @@ def _compact_preview(preview: dict[str, Any]) -> dict[str, Any]:
         "gateway_child_validation": preview.get("gateway_child_validation", {"status": "NOT_RUN"}),
         "source_verification_summary": verification_summary("source_verification"),
         "destination_verification_summary": verification_summary("destination_verification"),
-        "operations": operations,
+        "operation_paths": operation_paths,
         "operation_count": len(operations),
         "plan_id": preview.get("plan_id"),
         "adopt_identical": preview.get("adopt_identical", []),

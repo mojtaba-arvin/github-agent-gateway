@@ -94,8 +94,9 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         self.assertEqual(result["data"]["plan_digest"], DIGEST)
         compact = result["data"]["plan"]
         self.assertEqual(compact["operation_count"], 120)
-        self.assertEqual(len(compact["operations"]), 120)
-        self.assertEqual(compact["operations"][119]["path"], ".agents/skills/generated-119/SKILL.md")
+        self.assertEqual(len(compact["operation_paths"]), 120)
+        self.assertEqual(compact["operation_paths"][119], ".agents/skills/generated-119/SKILL.md")
+        self.assertNotIn("operations", compact)
         self.assertEqual(compact["destination_verification_summary"], {
             "count": 120, "status_counts": {"ABSENT": 120},
         })
