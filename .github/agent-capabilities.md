@@ -53,7 +53,7 @@ Live acceptance evidence is recorded in the machine-readable capability contract
 
 - **Operation:** `gateway.instance.qualify` over Gateway Protocol v1.
 - **Parameters:** the complete operator-selected `instance_config` object and an explicit `required_permissions` map. No tokens, private keys, installation IDs, or arbitrary URLs are accepted.
-- **Read boundary:** the Gateway workflow token reads the selected Gateway repository by numeric ID, verifies the explicit locator resolves to the same ID, and reads the pinned commit, `VERSION`, and canonical Skill. The exact-target App token reads target metadata and its own installation/repository scope and permissions.
+- **Read boundary:** the Gateway workflow token reads the selected Gateway repository by numeric ID, verifies the explicit locator resolves to the same ID, and reads the pinned commit, `VERSION`, and canonical Skill. The exact-target App token reads target metadata and its repository scope through `GET /installation/repositories`; App ID and installation ID are taken from the protected token-mint action outputs. Successful token creation with the requested permission subset is the grant evidence. Do not call JWT-only `GET /installation` with an installation token.
 - **Result:** structured `GATEWAY_INSTANCE_QUALIFIED` or stable `GATEWAY_*` failure code/stage. A failed qualification is never converted to success.
 - **Safety:** GET-only; no Issue, branch, commit, PR, workflow dispatch, or merge. Existing public-Inbox visibility preflight remains authoritative and rejects private/internal/unknown targets.
 - **Acceptance:** unit/conformance tests are present; live App-backed GH-022 acceptance remains pending until exercised against a non-template destination.
