@@ -1,0 +1,103 @@
+"""Gateway adapter for the canonical, immutable Bootstrap adoption engine."""
+from __future__ import annotations
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+from typing import Any
+from .api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY, GatewayRequest, TaskError
+from .api_executor import _result
+
+SOURCE_REPOSITORY = BOOTSTRAP_SOURCE_REPOSITORY
+SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+
+def _git(root: Path, *args: str) -> str:
+    result = subprocess.run(["git", "-C", str(root), *args], capture_output=True,
+                            text=True, check=False, timeout=20)
+    if result.returncode:
+        raise TaskError("pinned Bootstrap source checkout could not be verified")
+    return result.stdout.strip()
+
+def execute(request: GatewayRequest) -> dict[str, Any]:
+    params = request.params
+    source_commit = params["source_commit"]
+    if source_commit != BOOTSTRAP_SOURCE_COMMIT:
+        raise TaskError("request does not match the Gateway-approved immutable Bootstrap revision")
+    root_value = os.environ.get("BOOTSTRAP_SOURCE_ROOT")
+    if not root_value:
+        raise TaskError("pinned Bootstrap source checkout is unavailable")
+    root = Path(root_value).resolve()
+    if not root.is_dir() or not SHA_RE.fullmatch(source_commit):
+        raise TaskError("Bootstrap source identity is invalid")
+    if _git(root, "rev-parse", "HEAD") != source_commit:
+        raise TaskError("Bootstrap checkout does not match the requested immutable source commit")
+    remote = _git(root, "remote", "get-url", "origin").removesuffix(".git").lower()
+    if remote not in {"https://github.com/mojtaba-arvin/github-repository-bootstrap",
+                      "git@github.com:mojtaba-arvin/github-repository-bootstrap"}:
+        raise TaskError("Bootstrap source checkout is not the fixed canonical repository")
+    scripts = root / "scripts"
+    adoption_scripts = scripts / "github-repository-bootstrap"
+    if not (adoption_scripts / "adoption.py").is_file() or not (adoption_scripts / "adoption_contract.py").is_file():
+        raise TaskError("pinned Bootstrap adoption entry point is missing")
+    sys.path.insert(0, str(scripts))
+    sys.path.insert(0, str(adoption_scripts))
+    try:
+        import adoption
+        import adoption_contract
+    except Exception as exc:
+        raise TaskError("pinned Bootstrap adoption modules could not be loaded") from exc
+    preview = adoption.inspect_adoption(request.repository, SOURCE_REPOSITORY, source_commit, root, "standard-agent")
+    if not isinstance(preview, dict):
+        raise TaskError("Bootstrap Preview returned an invalid result")
+    if preview.get("status") != "READY":
+        return _result("bootstrap.adoption", "error", {
+            "adoption_status": preview.get("status", "INVALID"), "preview": preview,
+            "source_commit": source_commit, "writes_performed": False})
+    try:
+        gateway_repository = os.environ.get("GITHUB_REPOSITORY", "")
+        gateway_commit = os.environ.get("GITHUB_SHA", "")
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", gateway_repository) or not SHA_RE.fullmatch(gateway_commit):
+            raise ValueError("Gateway source identity is unavailable")
+        document = adoption_contract.canonical_plan_document(
+            target_repository=request.repository, default_branch=preview["default_branch"],
+            destination_base_sha=preview["destination_base_sha"], source_repository=SOURCE_REPOSITORY,
+            source_commit=source_commit,
+            gateway_source={"repository": gateway_repository, "commit": gateway_commit, "version": "gateway-protocol-v1"},
+            profile="standard-agent", plan=preview)
+        digest = adoption_contract.plan_digest(document)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise TaskError("Bootstrap Preview could not be bound to the canonical plan digest") from exc
+    if params["operation"] == "preview":
+        return _result("bootstrap.adoption", "ok", {
+            "adoption_status":"READY", "repository":request.repository,
+            "source_repository":SOURCE_REPOSITORY, "source_commit":source_commit,
+            "profile":"standard-agent", "default_branch":preview["default_branch"],
+            "destination_base_sha":preview["destination_base_sha"], "plan_digest":digest,
+            "plan":preview, "writes_performed":False})
+    if preview.get("destination_base_sha") != params["destination_base_sha"]:
+        return _result("bootstrap.adoption", "error", {
+            "adoption_status":"STALE_DESTINATION",
+            "expected_destination_base_sha":params["destination_base_sha"],
+            "actual_destination_base_sha":preview.get("destination_base_sha"), "writes_performed":False})
+    if digest != params["plan_digest"]:
+        return _result("bootstrap.adoption", "error", {
+            "adoption_status":"STALE_PLAN", "expected_plan_digest":params["plan_digest"],
+            "actual_plan_digest":digest, "writes_performed":False})
+    try:
+        from adoption_apply import create_adoption_pr
+        applied = create_adoption_pr(request.repository, SOURCE_REPOSITORY, source_commit, root, "standard-agent")
+    except Exception:
+        return _result("bootstrap.adoption", "partial", {
+            "adoption_status":"PARTIAL", "repository":request.repository, "source_commit":source_commit,
+            "destination_base_sha":params["destination_base_sha"], "plan_digest":digest,
+            "idempotency_key":params["idempotency_key"], "reconciliation_required":True,
+            "writes_may_have_occurred":True})
+    status = applied.get("status") if isinstance(applied, dict) else None
+    if status not in {"PULL_REQUEST_CREATED","EXISTING_PR"}:
+        return _result("bootstrap.adoption", "error", {
+            "adoption_status":status or "INVALID", "apply_result":applied, "writes_may_have_occurred":False})
+    return _result("bootstrap.adoption", "ok", {
+        "adoption_status":status, "repository":request.repository, "source_commit":source_commit,
+        "destination_base_sha":params["destination_base_sha"], "plan_digest":digest,
+        "idempotency_key":params["idempotency_key"], "apply_result":applied, "read_back_verified":True})

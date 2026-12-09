@@ -21,12 +21,24 @@ on:
         description: Authenticated numeric actor ID from the source Issue event
         required: true
         type: string
+      repository:
+        description: Exact validated target repository owner/name
+        required: true
+        type: string
+      idempotency_key:
+        description: Apply idempotency key from the validated request
+        required: false
+        type: string
+      operation:
+        description: Registered Gateway operation name
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: gateway-api-request-${{ inputs.request_id }}
+  group: ${{ inputs.operation == 'bootstrap.adoption' && format('gateway-bootstrap-adoption-{0}', inputs.repository) || format('gateway-api-request-{0}', inputs.request_id) }}
   cancel-in-progress: false
 
 jobs:
@@ -95,6 +107,8 @@ jobs:
         env:
           EXPECTED_REQUEST_ID: ${{ inputs.request_id }}
           EXPECTED_DIGEST: ${{ inputs.request_digest }}
+          EXPECTED_REPOSITORY: ${{ inputs.repository }}
+          IDEMPOTENCY_KEY: ${{ inputs.idempotency_key }}
           ACTOR_ID: ${{ inputs.actor_id }}
         run: |
           set -euo pipefail
@@ -108,6 +122,8 @@ jobs:
           validated=json.loads(Path("gateway-validation.json").read_text(encoding="utf-8"))
           if validated.get("request_id") != os.environ["EXPECTED_REQUEST_ID"]:
               raise SystemExit("request ID does not match workflow dispatch input")
+          if validated.get("repository") != os.environ["EXPECTED_REPOSITORY"]:
+              raise SystemExit("target repository does not match workflow concurrency scope")
           PY
 
       - name: Reject duplicate request IDs and completed replays
@@ -116,6 +132,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           REQUEST_ID: ${{ inputs.request_id }}
+          IDEMPOTENCY_KEY: ${{ inputs.idempotency_key }}
         run: |
           set -euo pipefail
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments?per_page=100" > issue-comments.json
@@ -127,7 +144,7 @@ jobs:
           rid=os.environ["REQUEST_ID"]
           terminal_result_exists=any(
               "gateway-result:v1" in str(item.get("body",""))
-              and re.search(r"(?m)^Request: " + re.escape(rid) + r"\\s*$", str(item.get("body","")))
+              and re.search(r"(?m)^Request: " + re.escape(rid) + r"\s*$", str(item.get("body","")))
               for item in comments
           )
           if terminal_result_exists:
@@ -139,13 +156,14 @@ jobs:
           from pathlib import Path
           current=int(os.environ["ISSUE_NUMBER"])
           request_id=os.environ["REQUEST_ID"]
+          idempotency_key=os.environ.get("IDEMPOTENCY_KEY","")
           pages=json.loads(Path("all-issues.json").read_text(encoding="utf-8"))
           issues=[item for page in pages for item in page]
           def issue_request_id(body):
               if not isinstance(body,str) or not body.startswith("gateway-request:v1"):
                   return None
               try:
-                  payload=json.loads(body.split("\\n",1)[1])
+                  payload=json.loads(body.split("\n",1)[1])
               except (IndexError, json.JSONDecodeError):
                   return None
               value=payload.get("request_id")
@@ -158,6 +176,17 @@ jobs:
           ]
           if matches:
               raise SystemExit("request_id is already present in another Gateway Issue")
+          if idempotency_key:
+              for item in issues:
+                  if item.get("number") == current or "pull_request" in item:
+                      continue
+                  try:
+                      payload=json.loads((item.get("body") or "").split("\n",1)[1])
+                  except (IndexError,json.JSONDecodeError):
+                      continue
+                  params=payload.get("params") if isinstance(payload,dict) else None
+                  if payload.get("operation") == "bootstrap.adoption" and isinstance(params,dict) and params.get("operation") == "apply" and params.get("idempotency_key") == idempotency_key:
+                      raise SystemExit("BOOTSTRAP_ADOPTION_REPLAY_REJECTED: idempotency_key already exists on another Gateway Issue")
           PY
 
       - name: Mint a single-repository, minimum-permission GitHub App token
@@ -179,11 +208,23 @@ jobs:
           permission-organization-projects: ${{ steps.validate-request.outputs.permission_organization_projects }}
           permission-pull-requests: ${{ steps.validate-request.outputs.permission_pull_requests }}
 
+      - name: Check out the exact public Bootstrap source commit
+        if: steps.app-token.outcome == 'success' && steps.validate-request.outputs.source_commit != ''
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: mojtaba-arvin/github-repository-bootstrap
+          ref: ${{ steps.validate-request.outputs.source_commit }}
+          path: bootstrap-source
+          fetch-depth: 0
+          persist-credentials: false
+
       - name: Execute only the registered GitHub API operation
         id: execute
         if: steps.app-token.outcome == 'success'
         env:
           GH_APP_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BOOTSTRAP_SOURCE_ROOT: bootstrap-source
           GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.issue_number }}
           GATEWAY_ACTOR_ID: ${{ inputs.actor_id }}
           GATEWAY_ACTOR_LOGIN: ${{ steps.request.outputs.actor_login }}

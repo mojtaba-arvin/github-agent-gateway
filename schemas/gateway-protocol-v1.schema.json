@@ -23,7 +23,59 @@
     },
     "operation": {
       "type": "string",
-      "description": "Must be a registered operation in gateway/api_contract.py."
+      "description": "Must be a registered operation in gateway/api_contract.py.",
+      "enum": [
+        "workflow.dispatch",
+        "workflow.run.get",
+        "workflow.run.cancel",
+        "rest.labels.list",
+        "rest.request",
+        "graphql.request",
+        "rest.labels.create",
+        "rest.labels.update",
+        "rest.labels.delete",
+        "rest.refs.delete",
+        "rest.tags.list",
+        "rest.tags.create",
+        "rest.tags.delete",
+        "rest.releases.list",
+        "rest.releases.create",
+        "rest.releases.update",
+        "rest.releases.publish",
+        "rest.releases.delete",
+        "rest.releases.asset_upload",
+        "rest.releases.asset_upload_from_artifact",
+        "rest.check_runs.list",
+        "rest.deployments.list",
+        "rest.deployments.create",
+        "rest.deployment_statuses.list",
+        "rest.deployment_statuses.create",
+        "rest.deployments.delete",
+        "rest.deployments.cleanup",
+        "rest.repository.metadata.get",
+        "rest.repository.metadata.update",
+        "rest.environments.list",
+        "rest.environments.get",
+        "rest.environments.delete",
+        "rest.rulesets.list",
+        "rest.rulesets.get",
+        "rest.branch_protection.get",
+        "rest.rulesets.create",
+        "rest.rulesets.update",
+        "rest.rulesets.delete",
+        "rest.pull_request.review_comment.create",
+        "rest.pull_requests.update_branch",
+        "rest.milestones.list",
+        "rest.milestones.create",
+        "rest.milestones.update",
+        "rest.milestones.delete",
+        "graphql.projects.list",
+        "graphql.projects.fields",
+        "graphql.projects.add_item",
+        "graphql.projects.update_field",
+        "graphql.projects.remove_item",
+        "bootstrap.adoption"
+      ]
     },
     "target": {
       "type": "object",
@@ -42,5 +94,92 @@
       "type": "object",
       "description": "Operation-specific parameters; strict required/optional keys are enforced by the Python registry."
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "const": "bootstrap.adoption"
+          }
+        },
+        "required": [
+          "operation"
+        ]
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "contract_version",
+                  "operation",
+                  "source_commit",
+                  "profile"
+                ],
+                "properties": {
+                  "contract_version": {
+                    "const": 1
+                  },
+                  "operation": {
+                    "const": "preview"
+                  },
+                  "source_commit": {
+                    "const": "3d8288cf57b31ab246a545bb4ec1f973a4940737"
+                  },
+                  "profile": {
+                    "const": "standard-agent"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "contract_version",
+                  "operation",
+                  "source_commit",
+                  "profile",
+                  "destination_base_sha",
+                  "plan_digest",
+                  "idempotency_key"
+                ],
+                "properties": {
+                  "contract_version": {
+                    "const": 1
+                  },
+                  "operation": {
+                    "const": "apply"
+                  },
+                  "source_commit": {
+                    "const": "3d8288cf57b31ab246a545bb4ec1f973a4940737"
+                  },
+                  "profile": {
+                    "const": "standard-agent"
+                  },
+                  "destination_base_sha": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{40}$"
+                  },
+                  "plan_digest": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "idempotency_key": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
 }
