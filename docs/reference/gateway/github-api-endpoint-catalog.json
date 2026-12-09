@@ -610,9 +610,18 @@
       "path": "/repos/{owner}/{repo}/pulls/{pull_number}/update-branch",
       "permission": "pull_requests:write + contents:write on the exact head repository (GitHub App)",
       "scope": "repository",
-      "status": "registered_not_live_verified",
+      "status": "live_verified",
       "official_docs": "https://docs.github.com/en/rest/pulls/pulls#update-a-pull-request-branch",
-      "notes": "Typed operation supplies expected_head_sha, rejects fork-head PRs outside the token's exact repository scope, and treats HTTP 202 as asynchronous acceptance. Executor verifies the refreshed head is no longer behind the current base; this API merges base into head and is not a rebase."
+      "notes": "Typed operation supplies expected_head_sha, rejects fork-head PRs outside the token's exact repository scope, and treats HTTP 202 as asynchronous acceptance. Executor verifies the refreshed head is no longer behind the current base; this API merges base into head and is not a rebase.",
+      "live_evidence": {
+        "source_issue": 684,
+        "apply_workflow_run": 48269825879,
+        "resource_pr": 683,
+        "previous_head_sha": "0c663831c784c3b054827962ef29eda2c8a0bef9",
+        "updated_head_sha": "d68f5ec3ae7a6708d01f57cf0f6317e1b0128c0e",
+        "base_sha": "9a0cc7885ca06470607a68bff4f11bce405565fb",
+        "result": "success_readback_verified_behind_by_zero"
+      }
     }
   ],
   "non_exposed_families": [
