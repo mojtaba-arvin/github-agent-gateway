@@ -73,7 +73,7 @@ A missing App permission or installation does not cause a retry with a broader t
 
 ## Result semantics
 
-The result comment begins with `gateway-result:v1` and contains the protocol result envelope. Status values are `ok`, `dispatched`, `already_dispatched`, `partial`, and `error`.
+The result comment begins with `gateway-result:v1` and contains the protocol result envelope. Result statuses include `ok`, `dispatched`, `already_dispatched`, `partial`, and `error`; the Issue Inbox also publishes `failed` when the Apply workflow itself cannot produce a protocol result.
 
 A preview comment is not a result. A workflow dispatch is not a successful workflow conclusion. A mutation response may remain ambiguous if the remote write succeeded but result publication failed; inspect the target resource before retrying.
 
