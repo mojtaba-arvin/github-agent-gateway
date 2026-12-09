@@ -1641,7 +1641,7 @@
       "id": "GH-020",
       "name": "Guarded pull request branch update",
       "priority": "P1",
-      "status": "code_implemented_pending_acceptance",
+      "status": "live_e2e_verified",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -1652,15 +1652,12 @@
       "required_behavior": "Update an open same-repository PR head by merging the latest base branch into it, with expected_head_sha concurrency protection and bounded asynchronous read-back.",
       "safety_constraints": "No base retargeting, force push, ref rewrite, fork-head token escalation, or claim that HTTP 202 means completion. Reject closed/merged PRs, stale head SHAs, and fork heads outside the exact repository token scope.",
       "acceptance_criteria": "Resolve the current base branch tip from base.ref before preflight and on every asynchronous poll; never trust a stale pull.base.sha snapshot. Reject invalid PR number/SHA, stale head, closed/merged PR, fork head, missing permissions, and conflicts. On HTTP 202 poll the exact PR and prove behind_by=0 against the live base-ref SHA with a changed head SHA; otherwise return partial/pending.",
-      "implementation_notes": "The initial live smoke on a disposable same-repository PR verified the endpoint's HTTP 202 and changed-head read-back, but did not exercise a PR whose base branch had advanced while pull.base.sha remained stale. A live Helmet attempt exposed a false already_up_to_date result when comparing the stale pull.base.sha to the PR head. The executor now resolves base.ref through the Git refs API before preflight and during every poll. Pending regression CI and live drifted-base acceptance. GitHub's endpoint merges base into head; it is not a rebase.",
+      "implementation_notes": "The executor resolves the current base branch tip from base.ref through the Git refs API before preflight and during every asynchronous poll; it never trusts the potentially stale pull.base.sha snapshot. Live E2E verified on the upstream Gateway against a disposable PR and on consumer mojtaba-arvin/health-monitoring-helmet: PRs #368, #378, and #390 were updated after main advanced beyond their stale base snapshots, and PR #379 was updated after its stacked base advanced. Every operation returned updated=true, verified=true, and behind_by=0. GitHub authors the update merge commit as the installed App bot; a target's commit-identity policy may independently reject that author. GitHub's endpoint merges base into head; it is not a rebase.",
       "live_e2e_evidence": {
         "verified_operations": [
           "rest.pull_requests.update_branch"
         ],
-        "pending_acceptance": [
-          "Regression tests proving stale pull.base.sha is ignored in favor of the live base.ref tip",
-          "Live same-repository PR update where the base branch advanced after the PR base snapshot"
-        ],
+        "pending_acceptance": [],
         "evidence": [
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
@@ -1670,6 +1667,42 @@
             "previous_head_sha": "0c663831c784c3b054827962ef29eda2c8a0bef9",
             "updated_head_sha": "d68f5ec3ae7a6708d01f57cf0f6317e1b0128c0e",
             "result": "accepted_202_then_readback_verified_behind_by_zero"
+          },
+          {
+            "target_repository": "mojtaba-arvin/health-monitoring-helmet",
+            "source_issue": 699,
+            "apply_workflow_run": 48272580455,
+            "resource_pr": 368,
+            "previous_head_sha": "6e7cf1c36df6e6f0391a1472ffef6559b5afeed7",
+            "updated_head_sha": "2c65cc339fcb8ef15ddefe49468e7db70b8e48f3",
+            "result": "accepted_202_then_live_base_ref_readback_verified_behind_by_zero"
+          },
+          {
+            "target_repository": "mojtaba-arvin/health-monitoring-helmet",
+            "source_issue": 700,
+            "apply_workflow_run": 48272572661,
+            "resource_pr": 378,
+            "previous_head_sha": "e93f058d69c078f6c2c7e1112294c54f06d17aef",
+            "updated_head_sha": "63fd78f24022d0f34f8852e3163f453281353a08",
+            "result": "accepted_202_then_live_base_ref_readback_verified_behind_by_zero"
+          },
+          {
+            "target_repository": "mojtaba-arvin/health-monitoring-helmet",
+            "source_issue": 701,
+            "apply_workflow_run": 48272788213,
+            "resource_pr": 379,
+            "previous_head_sha": "6e02f6cad716a1336aa5a7247e7895f33d79503f",
+            "updated_head_sha": "fe4fd7cec35264d9381ceb044f29aa78da4eed08",
+            "result": "accepted_202_then_live_base_ref_readback_verified_behind_by_zero"
+          },
+          {
+            "target_repository": "mojtaba-arvin/health-monitoring-helmet",
+            "source_issue": 705,
+            "apply_workflow_run": 48273813074,
+            "resource_pr": 390,
+            "previous_head_sha": "3dd4847b523bbbf9f534256870fd7ab37b21fec8",
+            "updated_head_sha": "c5136957c16736b059acb37ab53a85003071523c",
+            "result": "accepted_202_then_live_base_ref_readback_verified_behind_by_zero"
           }
         ]
       }
