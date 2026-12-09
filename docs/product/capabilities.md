@@ -60,7 +60,7 @@ Common operations include:
 | `rest.milestones.list/create/update/delete` | Manage repository milestones; closing is an update with `state: closed` |
 | `rest.pull_request.review_comment.create` | Create an inline review comment anchored to current PR diff |
 | `rest.pull_requests.update_branch` | Merge the latest base into an open same-repository PR head using expected-head-SHA protection; HTTP 202 is polled and read-back verified |
-| `bootstrap.adoption` | Run canonical Bootstrap Preview or PR-only Apply using an immutable source SHA and plan digest; Apply requires a unique idempotency key |
+| `bootstrap.adoption` | Preview: `contract_version`, `operation`, approved `source_commit`, `profile`. Apply adds `destination_base_sha`, `plan_digest`, and `idempotency_key`; permissions are `contents:read` for Preview and `contents:write`, `issues:write`, `pull_requests:write` for Apply |
 | `workflow.dispatch` / `workflow.run.get` / `workflow.run.cancel` | Dispatch and inspect/cancel target workflows |
 | `rest.request` | Execute a catalogued REST method/path pair |
 | `graphql.request` | Execute a bounded repository-bound GraphQL query or reviewed mutation |
