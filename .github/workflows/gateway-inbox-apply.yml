@@ -203,6 +203,7 @@ jobs:
           permission-administration: ${{ steps.validate-request.outputs.permission_administration }}
           permission-checks: ${{ steps.validate-request.outputs.permission_checks }}
           permission-contents: ${{ steps.validate-request.outputs.permission_contents }}
+          permission-workflows: ${{ steps.validate-request.outputs.permission_workflows }}
           permission-deployments: ${{ steps.validate-request.outputs.permission_deployments }}
           permission-issues: ${{ steps.validate-request.outputs.permission_issues }}
           permission-organization-projects: ${{ steps.validate-request.outputs.permission_organization_projects }}
