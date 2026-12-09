@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import unittest
 from unittest.mock import patch
@@ -13,6 +14,7 @@ from gateway.instance import (
     GATEWAY_REF_NOT_VERIFIED,
     GATEWAY_SKILL_VERSION_MISMATCH,
     GATEWAY_VISIBILITY_NOT_ALLOWED,
+    build_bootstrap_adoption_child_result,
     build_bootstrap_child_result,
     discover_gateway_instance,
     qualify_gateway_instance,
@@ -249,6 +251,100 @@ class GatewayInstanceQualificationTests(unittest.TestCase):
         tampered = {**qualified["attestation"], "target": {**qualified["attestation"]["target"], "repository_id": 1}}
         invalid_attestation = build_bootstrap_child_result({**qualified, "attestation": tampered}, [])
         self.assertEqual(invalid_attestation["status"], "BOOTSTRAP_CHILD_ATTESTATION_INVALID")
+
+
+    def _bootstrap_adoption_child_inputs(self):
+        qualified = qualify_gateway_instance(CONFIG, EVIDENCE, required_permissions={"contents": "read"})
+        gateway_source = {
+            "repository": "operator/gateway-renamed",
+            "commit": "a" * 40,
+            "repository_id": 12345,
+            "visibility": "private",
+            "app_id": 67890,
+            "version": "1.2.3",
+        }
+        target = {
+            "repository": "target/project",
+            "default_branch": "main",
+            "destination_base_sha": "d" * 40,
+            "repository_id": 98765,
+            "visibility": "private",
+        }
+        raw_files = [
+            (".github/agent-gateway.json", "templates/target-agent-gateway.json", b'{"gateway_ref":"pin"}'),
+            (".github/agent-gateway-skill.json", "templates/target-agent-skill.json", b'{"version":"1.2.3"}'),
+            (".github/agent-capabilities.md", "templates/agent-capabilities.md", b"# capability catalog\n"),
+        ]
+        source_files = [
+            {
+                "path": path, "source_path": source_path, "owner": "externally-managed",
+                "mode": "100644", "content": content,
+                "sha256": hashlib.sha256(content).hexdigest(),
+            }
+            for path, source_path, content in raw_files
+        ]
+        child_files = [
+            {
+                "path": item["path"], "mode": item["mode"],
+                "content": item["content"].decode("utf-8"), "sha256": item["sha256"],
+            }
+            for item in source_files
+        ]
+        child_plan = build_bootstrap_child_result(qualified, child_files)
+        return qualified, gateway_source, target, source_files, child_plan
+
+    def test_bootstrap_adoption_child_envelope_matches_pinned_parent_contract(self):
+        qualified, gateway_source, target, source_files, child_plan = self._bootstrap_adoption_child_inputs()
+        result = build_bootstrap_adoption_child_result(
+            qualified, child_plan, source_files,
+            gateway_source=gateway_source, target=target,
+            required_permissions={"contents": "read"},
+        )
+        self.assertEqual(result["schema_version"], 1)
+        self.assertEqual(result["mode"], "BOOTSTRAP_CHILD")
+        self.assertEqual(result["status"], "READY")
+        self.assertEqual(result["qualification"]["required_permissions"], {"contents": "read"})
+        self.assertEqual(result["source_qualification"]["status"], "VERIFIED")
+        self.assertEqual(result["target_scope"]["installation_id"], qualified["installation"]["installation_id"])
+        self.assertEqual(result["target"]["destination_base_sha"], target["destination_base_sha"])
+        self.assertEqual({item["path"] for item in result["files"]}, {
+            ".github/agent-gateway.json",
+            ".github/agent-gateway-skill.json",
+            ".github/agent-capabilities.md",
+        })
+        for item in result["files"]:
+            source = next(value for value in source_files if value["path"] == item["path"])
+            self.assertEqual(item["source_path"], source["source_path"])
+            self.assertEqual(item["owner"], "externally-managed")
+            self.assertEqual(base64.b64decode(item["content_base64"]), source["content"])
+            self.assertEqual(item["sha256"], source["sha256"])
+        self.assertEqual(result["execution"], {
+            "creates_issue": False, "creates_branch": False, "creates_commit": False,
+            "creates_pull_request": False, "starts_workflow": False, "merges": False,
+        })
+
+    def test_bootstrap_adoption_child_rejects_digest_identity_and_permission_drift(self):
+        qualified, gateway_source, target, source_files, child_plan = self._bootstrap_adoption_child_inputs()
+        bad_digest = {**child_plan, "files_digest": {"algorithm": "sha256", "value": "0" * 64}}
+        with self.assertRaises(ValueError):
+            build_bootstrap_adoption_child_result(
+                qualified, bad_digest, source_files,
+                gateway_source=gateway_source, target=target,
+                required_permissions={"contents": "read"},
+            )
+        wrong_target = {**target, "repository_id": 1}
+        with self.assertRaises(ValueError):
+            build_bootstrap_adoption_child_result(
+                qualified, child_plan, source_files,
+                gateway_source=gateway_source, target=wrong_target,
+                required_permissions={"contents": "read"},
+            )
+        with self.assertRaises(ValueError):
+            build_bootstrap_adoption_child_result(
+                qualified, child_plan, source_files,
+                gateway_source=gateway_source, target=target,
+                required_permissions={"contents": "write"},
+            )
 
 
 if __name__ == "__main__":
