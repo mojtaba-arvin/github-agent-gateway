@@ -440,6 +440,8 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             request.repository,
             gateway_token=gateway_token,
             target_app_token=token,
+            target_app_slug=os.environ.get("GATEWAY_TARGET_APP_SLUG"),
+            target_installation_id=os.environ.get("GATEWAY_TARGET_INSTALLATION_ID"),
             required_permissions=p["required_permissions"],
         )
         status = "ok" if qualification.get("qualified") is True else "error"
