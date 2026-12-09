@@ -74,6 +74,8 @@ def _safe_execution_error(exc: Exception) -> str:
     """Expose bounded API diagnostics without leaking response bodies or request data."""
     details = _execution_error_details(exc)
     parts = [f"category={details['category']}"]
+    if details.get("error_code"):
+        parts.append(f"code={details['error_code']}")
     if details["http_status"]:
         parts.append(f"HTTP {details['http_status']}")
     if details["stage"]:
