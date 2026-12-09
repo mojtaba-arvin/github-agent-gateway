@@ -234,22 +234,40 @@ jobs:
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           REQUEST_ID: ${{ inputs.request_id }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ERROR_CATEGORY: ${{ steps.execute.outputs.error_category || 'EXECUTION_FAILED' }}
+          ERROR_HTTP_STATUS: ${{ steps.execute.outputs.error_http_status }}
+          ERROR_STAGE: ${{ steps.execute.outputs.error_stage }}
+          ERROR_RETRYABLE: ${{ steps.execute.outputs.error_retryable || 'false' }}
+          ERROR_ACCEPTED_PERMISSIONS: ${{ steps.execute.outputs.error_accepted_permissions }}
+          ERROR_SUMMARY: ${{ steps.execute.outputs.error_summary || 'Execution failed before a structured diagnostic was available.' }}
         run: |
           set -euo pipefail
-          body=$(cat <<EOF
-          gateway-result:v1
-
-          Request: $REQUEST_ID
-          Status: failed
-          Workflow run: $RUN_URL
-
-          Execution failed or was denied. Sensitive request data, credentials, and raw API error bodies are not copied into this Issue.
-          EOF
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          fields = [
+              ("Error category", os.environ.get("ERROR_CATEGORY", "EXECUTION_FAILED")),
+              ("HTTP status", os.environ.get("ERROR_HTTP_STATUS", "")),
+              ("Stage", os.environ.get("ERROR_STAGE", "")),
+              ("Retryable", os.environ.get("ERROR_RETRYABLE", "false")),
+              ("Accepted permissions", os.environ.get("ERROR_ACCEPTED_PERMISSIONS", "")),
+              ("Recommended action", os.environ.get("ERROR_SUMMARY", "Execution failed.")),
+          ]
+          details = "\n".join(f"{label}: {value}" for label, value in fields if value)
+          body = (
+              "gateway-result:v1\n\n"
+              f"Request: {os.environ['REQUEST_ID']}\n"
+              "Status: failed\n"
+              f"Workflow run: {os.environ['RUN_URL']}\n\n"
+              f"{details}\n\n"
+              "This is a terminal failure result. Sensitive request data, credentials, and raw API response bodies are not copied into this Issue."
           )
-          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$body"
+          Path("gateway-failure-comment.txt").write_text(body, encoding="utf-8")
+          PY
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-failure-comment.txt)"
 
       - name: Close the Issue after a published terminal failure
-        if: steps.publish-failure.outcome == 'success'
+        if: always() && steps.publish-failure.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
