@@ -2,9 +2,9 @@
 
 ## Canonical Gateway lifecycle skill
 
-The authoritative agent-invoked skill for installing, upgrading, auditing, repairing, and verifying Gateway in an explicitly named target repository is [`skills/github-agent-gateway/SKILL.md`](../../skills/github-agent-gateway/SKILL.md). Its install bundle is owned by this repository under `templates/` and is checked by Gateway CI. Do not maintain a second copy of Gateway lifecycle instructions or install assets in a consumer repository.
+The authoritative agent-invoked skill for installing, upgrading, auditing, repairing, and verifying Gateway in an explicitly named target repository is [`skills/github-agent-gateway/SKILL.md`](../../skills/github-agent-gateway/SKILL.md). Its install bundle is owned by this repository under `templates/` and is checked by Gateway CI. Consumers do not copy the Skill: `.github/agent-gateway-skill.json` points to the configured Gateway repository, exact Skill path, immutable source SHA, and version. The lock SHA must equal `.github/agent-policy.json` `gateway_ref`. Do not maintain a second copy of Gateway lifecycle instructions or install assets in a consumer repository.
 
-For a Gateway lifecycle request, load and follow that skill before mutating a target. It covers target identity, privacy, authorization, governance preflight, immutable source qualification, exact template integrity, normal target PR-based installation, task-v1 acceptance, central privileged API routing, credential custody, troubleshooting, and fail-closed behavior.
+For a Gateway lifecycle request, read the consumer lock and load the Skill from its configured repository at the exact pinned SHA before mutating a target. If the lock is absent or inconsistent, perform a read-only audit and do not guess a source. The upstream link in this document is for source discovery; it is not permission to override a consumer pin. It covers target identity, privacy, authorization, governance preflight, immutable source qualification, exact template integrity, normal target PR-based installation, task-v1 acceptance, central privileged API routing, credential custody, troubleshooting, and fail-closed behavior.
 
 The operator documentation remains the operational reference: [User guide](../operator/user-guide.md), [Fork setup](../operator/fork-setup.md), and [Troubleshooting](../operator/troubleshooting.md).
 
