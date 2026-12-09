@@ -35,6 +35,8 @@ The child Skill markdown is never copied into the target. The target receives on
 
 ## Mandatory routing decision
 
+The **Required operation routing** procedure is maintained in `.github/agent-capabilities.md` and is the canonical installed consumer contract. Root `AGENTS.md` contains only a concise mandatory pointer to that document and the immutable Gateway lock/config.
+
 - If the user explicitly requests Gateway for an operation, invoke this skill and use the configured Gateway when the exact operation is registered and the target passes the Gateway privacy and authorization preflight. Do not silently substitute a direct connector call, raw API request, or owner CLI command merely because one is available.
 
 - **A missing direct Connector action is not a stop condition for a registered privileged operation.** Classify the requested operation semantically before checking the Connector's action inventory. For branch/ref deletion, repository metadata, rulesets, milestones, Environment lifecycle, workflow dispatch, and other privileged catalog operations, check the configured Gateway first. If the Connector lacks the equivalent direct mutation but Gateway registers it, submit through the Gateway Issue Inbox; do not conclude the task is impossible, invent a tool name, or switch to raw API/CLI.
