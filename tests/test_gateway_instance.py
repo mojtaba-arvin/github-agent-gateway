@@ -136,6 +136,7 @@ class GatewayInstanceQualificationTests(unittest.TestCase):
             required_permissions={"contents": "read"},
             target_app_id=67890,
             target_installation_id=444,
+            expected_target_repository_id=98765,
         )
         self.assertTrue(result["qualified"])
         self.assertEqual(result["installation"]["app_id"], 67890)
@@ -146,6 +147,34 @@ class GatewayInstanceQualificationTests(unittest.TestCase):
         self.assertEqual(result["source"]["capability_catalog"]["path"], "docs/reference/gateway/github-app-capabilities.json")
         self.assertEqual(result["source"]["routing_document"]["path"], ".github/agent-capabilities.md")
         self.assertTrue(verify_qualification_attestation(result["attestation"]))
+
+    @patch("gateway.instance._read_text_file")
+    @patch("gateway.instance._api_get")
+    def test_live_discovery_rejects_bootstrap_target_id_mismatch_before_installation_scope(self, api_get, read_text):
+        def get(path, token):
+            if path == "/repositories/12345":
+                return ({"id": 12345, "full_name": "operator/gateway", "visibility": "private"}, {})
+            if path == "/repos/operator/gateway":
+                return ({"id": 12345, "full_name": "operator/gateway"}, {})
+            if path == "/repos/operator/gateway/commits/" + "a" * 40:
+                return ({"sha": "a" * 40}, {})
+            if path == "/repos/target/project":
+                return ({"id": 98765, "full_name": "target/project", "visibility": "private"}, {})
+            raise AssertionError("unexpected discovery GET " + path)
+        api_get.side_effect = get
+        read_text.side_effect = ["1.2.3", "# canonical skill", '{"capabilities":[]}', "# routing document"]
+        result = discover_gateway_instance(
+            CONFIG, "target/project",
+            gateway_token="gateway-read-token",
+            target_app_token="target-installation-token",
+            required_permissions={"contents": "read"},
+            target_app_id=67890,
+            target_installation_id=444,
+            expected_target_repository_id=11111,
+        )
+        self.assertEqual(result["status"], GATEWAY_IDENTITY_MISMATCH)
+        self.assertEqual(result["stage"], "target_identity")
+        self.assertNotIn("/installation/repositories?per_page=100", [call.args[0] for call in api_get.call_args_list])
 
     def test_live_discovery_rejects_mismatched_workflow_app_id_before_network(self):
         with patch("gateway.instance._api_get") as api_get:
