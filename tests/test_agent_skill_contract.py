@@ -246,6 +246,7 @@ class GatewaySkillContractTests(unittest.TestCase):
         capabilities = (ROOT / "templates/agent-capabilities.md").read_text(encoding="utf-8")
         self.assertIn("Canonical Gateway lifecycle Skill", capabilities)
         self.assertIn("source.ref", capabilities)
+        self.assertIn(".github/agent-gateway.json", capabilities)
         self.assertIn("gateway_ref", capabilities)
 
 if __name__ == "__main__":
