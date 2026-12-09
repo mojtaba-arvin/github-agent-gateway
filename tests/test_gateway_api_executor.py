@@ -616,7 +616,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             with self.assertRaisesRegex(TaskError, "source Issue context is unavailable"):
                 execute(request("workflow.dispatch", {
-                    "workflow": "initialize-template.yml", "ref": SHA, "inputs": {},
+                    "workflow": "ci.yml", "ref": SHA, "inputs": {},
                     "request_id_input": "gateway_request_id",
                     "source_issue_number_input": "gateway_source_issue_number",
                     "actor_id_input": "gateway_requester_id",
