@@ -31,7 +31,7 @@ class ConsumerGatewayRoutingContractTests(unittest.TestCase):
         self.assertIn("Required operation routing", skill)
         self.assertIn("gateway_repository", skill)
         self.assertIn("A missing direct Connector action is not a stop condition", skill)
-        self.assertIn("short, mandatory pointer", skill)
+        self.assertIn("concise, mandatory pointer", skill)
         self.assertIn("full routing block remains in `.github/agent-capabilities.md`", skill)
         self.assertNotIn("must contain the complete **Required operation routing** block", skill)
 
