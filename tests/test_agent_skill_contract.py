@@ -22,7 +22,7 @@ class GatewaySkillContractTests(unittest.TestCase):
         for mode in ("INSTALL", "UPGRADE", "AUDIT/REPAIR", "CAPABILITY OPT-IN"):
             with self.subTest(mode=mode):
                 self.assertIn(mode, self.skill)
-        self.assertIn("Canonical source: this repository", self.skill)
+        self.assertIn("Canonical source: `skills/github-agent-gateway/SKILL.md`", self.skill)
         self.assertIn("Phase 1 — Discover target", self.skill)
         self.assertIn("Phase 5 — Acceptance", self.skill)
 
