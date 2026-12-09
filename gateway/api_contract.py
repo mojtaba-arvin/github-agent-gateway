@@ -434,6 +434,12 @@ def parse_request(body: str) -> GatewayRequest:
         expected_sha = params.get("expected_sha")
         if not isinstance(expected_sha, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", expected_sha):
             raise TaskError("deletion requires an explicit 40-character expected_sha")
+    if operation == "rest.pull_requests.update_branch":
+        if type(params.get("pull_number")) is not int or params["pull_number"] <= 0:
+            raise TaskError("pull_number must be a positive integer")
+        expected_head_sha = params.get("expected_head_sha")
+        if not isinstance(expected_head_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", expected_head_sha):
+            raise TaskError("expected_head_sha must be a full lowercase 40-character commit SHA")
     if operation == "rest.request":
         spec = _resolve_generic_rest(params)
     elif operation == "graphql.request":

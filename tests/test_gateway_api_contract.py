@@ -482,6 +482,27 @@ class ArtifactBackedReleaseUploadTests(unittest.TestCase):
             with self.assertRaises(TaskError):
                 _artifact_payload(Client(),request,"app-token")
 
+    def test_pull_request_branch_update_requires_positive_number_and_full_lowercase_head_sha(self):
+        params = {"pull_number": 12, "expected_head_sha": SHA}
+        parsed = parse_request(body("rest.pull_requests.update_branch", params))
+        self.assertEqual(parsed.permissions, {"pull_requests": "write", "contents": "write"})
+        self.assertTrue(parsed.spec.high_risk)
+        invalid = [
+            {"pull_number": 0, "expected_head_sha": SHA},
+            {"pull_number": True, "expected_head_sha": SHA},
+            {"pull_number": 12, "expected_head_sha": "A" * 40},
+            {"pull_number": 12, "expected_head_sha": "not-a-sha"},
+        ]
+        for params in invalid:
+            with self.subTest(params=params), self.assertRaises(TaskError):
+                parse_request(body("rest.pull_requests.update_branch", params))
+
+    def test_pull_request_branch_update_rejects_unknown_parameters(self):
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.pull_requests.update_branch", {
+                "pull_number": 12, "expected_head_sha": SHA, "base_branch": "main",
+            }))
+
     def test_repository_metadata_update_accepts_only_boolean_template_flag(self):
         parsed = parse_request(body("rest.repository.metadata.update", {"is_template": True}))
         self.assertEqual(parsed.permissions, {"administration": "write"})
