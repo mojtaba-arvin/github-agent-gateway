@@ -46,6 +46,7 @@ jobs:
           repositories: openstrategist
           permission-contents: write
           permission-pull-requests: write
+          permission-checks: read
 
       - name: Check out OpenStrategist evidence destination
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -137,7 +138,7 @@ jobs:
           fi
           issue_number="$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --search '"[OpenStrategist] Collection Inbox" in:title' --json number,title --jq '.[] | select(.title == "[OpenStrategist] Collection Inbox") | .number' | head -n 1)"
           if [ -z "$issue_number" ]; then
-            issue_number="$(gh issue create --repo "$GITHUB_REPOSITORY" --title "[OpenStrategist] Collection Inbox" --body "Machine-maintained audit stream for automated OpenStrategist collection. No human-created requests or workflow dispatches are required." --json number --jq .number)"
+            issue_number="$(gh api --method POST "repos/$GITHUB_REPOSITORY/issues" -f title="[OpenStrategist] Collection Inbox" -f body="Machine-maintained audit stream for automated OpenStrategist collection. No human-created requests or workflow dispatches are required." --jq .number)"
           fi
           gh issue comment "$issue_number" --body-file "$SUMMARY_MARKDOWN"
 
