@@ -1727,7 +1727,7 @@
       "id": "GH-021",
       "name": "Bootstrap adoption and self-adoption Preview and PR-only Apply",
       "priority": "P1",
-      "status": "code_implemented_pending_live_app_acceptance",
+      "status": "live_e2e_verified",
       "owner_surface": "github_agent_gateway",
       "authentication": "authenticated_gateway_issue_actor_and_single_repository_github_app_installation_access_token",
       "required_permissions": [
@@ -1747,11 +1747,52 @@
       "acceptance_criteria": "Contract tests prove strict Preview/Apply schemas and dynamic minimum permissions. Conformance tests prove canonical plan digest parity, read-only Preview, stale-base/digest rejection, replay rejection, partial-failure reconciliation, and exact read-back. Live acceptance separately proves trusted actor, privacy preflight, exact App installation/permissions, no-write Preview, PR-only Apply, and target read-back.",
       "implementation_notes": "Legacy bootstrap.adoption remains pinned to Bootstrap commit 3d14d6fa47bd3ef0190957a09b965668e217d1b5 (VERSION 0.1.0-dev.6) and uses the read-only Gateway BOOTSTRAP_CHILD v1 CLI plus the exact target-scoped App Installation Token for Bootstrap parent writes. New bootstrap.self_adoption is separately pinned to Bootstrap commit e597e3b94f4dc3a84abd6f992c8d8df012e1c7f3; that SHA is published as v0.1.0-dev.2 and GitHub reports immutable:true. The self-adoption executor verifies the exact source checkout, immutable Release tag, later candidate ancestry and timestamp, then injects the Gateway target-scoped App HTTP client into the pinned Bootstrap engine. Preview is read-only; Apply writes only bootstrap-manifest.json through a PR. GITHUB_TOKEN remains limited to Gateway Inbox/workflow audit and Gateway-source reads.",
       "live_e2e_evidence": {
-        "verified_operations": [],
+        "verified_operations": [
+          "bootstrap.adoption.preview",
+          "bootstrap.adoption.apply",
+          "gateway.instance.qualify"
+        ],
         "pending_acceptance": [
-          "App-backed Preview with no target write side effects",
-          "App-backed Apply with exact PR/tree/blob read-back",
-          "target privacy and installation permission gates"
+          "Repeat GH-021 Preview/Apply against the current dev6 source pin after the existing destination PR is reviewed and merged; the recorded successful run used the prior approved dev5 source SHA."
+        ],
+        "evidence": [
+          {
+            "target_repository": "mojtaba-arvin/resilient-delivery",
+            "source_issue": 1533,
+            "workflow_run": 48569871881,
+            "operation": "bootstrap.adoption.preview",
+            "source_commit": "4819a1f1a4d10f9632678e656eea251578b2dc50",
+            "destination_base_sha": "52c12a880a0407a6fad3a68c6dc87455284c0a12",
+            "plan_digest": "ea254f62223dfc4e7b5f5d61cfac19c94b48e2b352858d124d3ccf8b17b58352",
+            "plan_id": "d9ed42a3b840c425794f1166d32109fa214a88cbd2cc569dab1f74d3e45322cd",
+            "result": "ready_read_only",
+            "writes_performed": false,
+            "details": "GH-022 qualified the exact public Gateway installation and target; all three Gateway child artifacts validated under externally-managed ownership. Two Bootstrap paths were planned; 18 destination-specific paths were preserved; zero conflicts."
+          },
+          {
+            "target_repository": "mojtaba-arvin/resilient-delivery",
+            "source_issue": 1537,
+            "workflow_run": 48570329312,
+            "ci_run": 48570900282,
+            "target_pr": 132,
+            "target_head_sha": "e05d2bd7fecd9c5361fef8140ed4c84b480b0fb6",
+            "source_commit": "4819a1f1a4d10f9632678e656eea251578b2dc50",
+            "destination_base_sha": "52c12a880a0407a6fad3a68c6dc87455284c0a12",
+            "plan_digest": "ea254f62223dfc4e7b5f5d61cfac19c94b48e2b352858d124d3ccf8b17b58352",
+            "idempotency_key": "resilient-delivery-gh021-apply-latest-20261210-1438b",
+            "read_back_verified": true,
+            "result": "pr_created_readback_verified_ci_passed",
+            "details": "Issue-linked PR #132 created with the trusted actor commit identity; exact parent SHA, three changed files, manifest ownership counts, source/base/digest and file content verified. Required PR checks passed. Destination default branch remained unchanged and no auto-merge was performed."
+          }
+        ],
+        "negative_evidence": [
+          {
+            "target_repository": "mojtaba-arvin/ios-sim-call-recorder",
+            "source_issue": 1514,
+            "workflow_run": 48568089930,
+            "result": "rejected_before_write",
+            "reason": "The existing two-field legacy Gateway locator and full Skill lock disagree; Preview failed closed and performed no target writes."
+          }
         ]
       },
       "parameters": {
