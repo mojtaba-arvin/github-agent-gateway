@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+from datetime import datetime, timezone
 import json
 import os
 import subprocess
@@ -60,6 +61,67 @@ def sha256_file(path: Path) -> str:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def mark_candidate_unavailable(
+    candidate: dict[str, Any], *, state: str, reason: str, observed_at: str | None = None
+) -> dict[str, Any]:
+    if state not in ("suspended", "unavailable"):
+        raise ValueError("candidate availability state is not supported")
+    if (
+        candidate["lifecycle"]["state"] != state
+        or candidate["lifecycle"].get("availability_reason") != reason
+    ):
+        candidate["lifecycle"]["state"] = state
+        candidate["lifecycle"]["availability_reason"] = reason
+        candidate["updated_at"] = observed_at or utc_now()
+    return candidate
+
+
+def reconcile_unseen_candidates(
+    existing_dir: Path | None,
+    output_dir: Path,
+    collector_root: Path,
+    active_repository_ids: set[int],
+    active_installation_ids: set[int],
+    suspended_installation_ids: set[int],
+) -> list[dict[str, Any]]:
+    if existing_dir is None or not existing_dir.is_dir():
+        return []
+    schema_path = collector_root / "schemas" / "source-candidate.schema.json"
+    results: list[dict[str, Any]] = []
+    for path in sorted(existing_dir.glob("*.json")):
+        if not path.stem.isdigit() or int(path.stem) in active_repository_ids:
+            continue
+        candidate = validate_json(path, schema_path)
+        raw_installation_id = candidate["provenance"].get("installation_id")
+        installation_id = int(raw_installation_id) if isinstance(raw_installation_id, str) and raw_installation_id.isdigit() else None
+        if installation_id is not None and installation_id in suspended_installation_ids:
+            state = "suspended"
+            reason = "source installation is suspended; repository access is unavailable"
+        elif installation_id is not None and installation_id in active_installation_ids:
+            state = "unavailable"
+            reason = "repository is absent from the current public selected-repository inventory; exact cause is unknown"
+        else:
+            state = "unavailable"
+            reason = "source installation is absent from the current active inventory; exact cause is unknown"
+        candidate = mark_candidate_unavailable(candidate, state=state, reason=reason)
+        output_path = output_dir / f"{path.stem}.json"
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(json.dumps(candidate, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
+        results.append({
+            "repository_id": int(path.stem),
+            "full_name": candidate.get("display_name", "unknown"),
+            "status": state,
+            "evidence_count": 0,
+            "coverage_gaps": 1,
+            "failure_code": "source_scope_unavailable",
+        })
+    return results
 
 
 def merge_candidate_state(
@@ -268,6 +330,16 @@ def main() -> int:
             result["status"] = "failed"
             result["failure_code"] = type(exc).__name__
         results.append(result)
+
+    reconciled = reconcile_unseen_candidates(
+        args.existing_candidates_dir,
+        args.output_dir / "candidates",
+        args.collector_root,
+        {item["repository_id"] for item in repositories},
+        set(inventory.get("active_installation_ids", [])),
+        set(inventory.get("suspended_installation_ids", [])),
+    )
+    results.extend(reconciled)
 
     summary = {
         "schema_version": 1,
