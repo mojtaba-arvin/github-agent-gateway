@@ -112,7 +112,7 @@ class BootstrapSelfAdoptionExecutorTests(unittest.TestCase):
         with patch("gateway.bootstrap_self_adoption._git", side_effect=self.fake_git):
             result = execute(self.request("apply"), target_app_token=TOKEN)
         self.assertEqual(result["status"], "ok")
-        args, kwargs = self.calls[0]
+        args, kwargs = self.update_calls[0]
         self.assertFalse(kwargs["self_adoption_preview"])
         self.assertEqual(kwargs["expected_plan_digest"], "a" * 64)
         self.assertEqual(kwargs["expected_destination_base_sha"], BOOTSTRAP_SOURCE_COMMIT)
