@@ -1147,6 +1147,7 @@ class ActionsWorkflowPermissionExecutionTests(unittest.TestCase):
             "can_approve_pull_request_reviews": False,
         })
         self.assertEqual(client.calls, [
+            ("GET", "/repos/" + REPO, None),
             ("GET", "/repos/" + REPO + "/actions/permissions/workflow", None),
         ])
 
@@ -1164,11 +1165,11 @@ class ActionsWorkflowPermissionExecutionTests(unittest.TestCase):
         self.assertTrue(result["data"]["verified"])
         self.assertEqual(result["data"]["readback"]["default_workflow_permissions"], "write")
         self.assertTrue(result["data"]["readback"]["can_approve_pull_request_reviews"])
-        self.assertEqual(client.calls[1][2], {
+        self.assertEqual(client.calls[2][2], {
             "default_workflow_permissions": "write",
             "can_approve_pull_request_reviews": True,
         })
-        self.assertEqual([call[0] for call in client.calls], ["GET", "PUT", "GET"])
+        self.assertEqual([call[0] for call in client.calls], ["GET", "GET", "PUT", "GET"])
 
     def test_write_fails_closed_when_preflight_settings_are_incomplete(self):
         client = self.WorkflowPermissionClient(initial={
@@ -1200,7 +1201,7 @@ class ActionsWorkflowPermissionExecutionTests(unittest.TestCase):
             }), "app-token")
         self.assertEqual(result["status"], "error")
         self.assertEqual(result["data"]["errors"][0]["code"], "FORBIDDEN")
-        self.assertEqual([call[0] for call in client.calls], ["GET", "PUT"])
+        self.assertEqual([call[0] for call in client.calls], ["GET", "GET", "PUT"])
 
 
 class RepositoryMetadataExecutionTests(unittest.TestCase):
