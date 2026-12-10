@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from gateway.api_cli import _safe_execution_error, _safe_task_error, run_execute
 from gateway.api_executor import GitHubAPIError
+from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT
 from gateway.task import TaskError
 
 
@@ -51,6 +52,43 @@ class GatewayInstanceCliTests(unittest.TestCase):
         self.assertEqual(execute.call_args.kwargs["target_app_id"], 6081322)
         self.assertEqual(execute.call_args.kwargs["target_installation_id"], 444)
         self.assertEqual(execute.call_args.args[1], "installation-token")
+
+
+class BootstrapSourceTokenCliTests(unittest.TestCase):
+    @patch("gateway.api_cli.build_protocol_result")
+    @patch("gateway.api_cli.execute")
+    def test_standard_adoption_passes_source_token_and_installation_identity(self, execute, build_result):
+        payload = {
+            "schema_version": 1,
+            "request_id": "bootstrap-source-token-cli-test",
+            "operation": "bootstrap.adoption",
+            "target": {"repository": "mojtaba-arvin/resilient-delivery"},
+            "params": {
+                "contract_version": 1,
+                "operation": "preview",
+                "source_commit": BOOTSTRAP_SOURCE_COMMIT,
+                "profile": "standard-agent",
+            },
+        }
+        build_result.return_value = {"status": "ok"}
+        with tempfile.TemporaryDirectory() as directory:
+            body = Path(directory) / "request.json"
+            output = Path(directory) / "result.json"
+            body.write_text("gateway-request:v1\\n\\n" + json.dumps(payload), encoding="utf-8")
+            env = {
+                "GH_APP_TOKEN": "target-installation-token",
+                "GATEWAY_DISCOVERY_TOKEN": "gateway-read-token",
+                "GATEWAY_APP_ID": "6081322",
+                "GATEWAY_INSTALLATION_ID": "444",
+                "GATEWAY_BOOTSTRAP_SOURCE_TOKEN": "source-read-only-token",
+                "GATEWAY_BOOTSTRAP_SOURCE_INSTALLATION_ID": "444",
+            }
+            with patch.dict(os.environ, env, clear=True):
+                result = run_execute(argparse.Namespace(body_file=str(body), output_file=str(output)))
+        self.assertEqual(result, 0)
+        self.assertEqual(execute.call_args.kwargs["source_app_token"], "source-read-only-token")
+        self.assertEqual(execute.call_args.kwargs["source_installation_id"], 444)
+        self.assertEqual(execute.call_args.args[1], "target-installation-token")
 
 
 class SafeTaskErrorTests(unittest.TestCase):
