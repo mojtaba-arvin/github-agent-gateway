@@ -72,6 +72,24 @@ class GatewayAppGitHubApiClientTests(unittest.TestCase):
         self.assertEqual(calls[0].get_header("Authorization"), f"Bearer {SOURCE_TOKEN}")
         self.assertNotIn(SOURCE_TOKEN, repr(self.client))
 
+    def test_source_graphql_cannot_embed_another_repository(self):
+        with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen") as mocked:
+            with self.assertRaisesRegex(ValueError, "exact source repository variables"):
+                self.client.graphql(
+                    'query($owner:String!,$name:String!){repository(owner:$owner,name:$name){id} other:repository(owner:"someone",name:"else"){id}}',
+                    {"owner": "mojtaba-arvin", "name": "github-repository-bootstrap"},
+                )
+        mocked.assert_not_called()
+
+    def test_source_repository_must_be_the_canonical_bootstrap_repository(self):
+        with self.assertRaisesRegex(ValueError, "canonical Bootstrap repository"):
+            GatewayAppGitHubApiClient(
+                TOKEN,
+                TARGET,
+                source_installation_token=SOURCE_TOKEN,
+                source_repository="someone/else",
+            )
+
     def test_source_graphql_is_read_only_and_rejects_mutations_before_network(self):
         with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen") as mocked:
             with self.assertRaisesRegex(ValueError, "read-only GraphQL"):
@@ -96,12 +114,12 @@ class GatewayAppGitHubApiClientTests(unittest.TestCase):
         with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen", return_value=FakeResponse({"data": {"search": {"nodes": []}}})) as mocked:
             self.client.graphql("query($query:String!){search(query:$query,type:ISSUE){nodes{... on Issue{number}}}}", {"query": f"repo:{TARGET} is:issue"})
         self.assertEqual(mocked.call_count, 1)
-        with self.assertRaisesRegex(ValueError, "outside the exact target/source repository allowlist"):
+        with self.assertRaisesRegex(ValueError, "outside the exact target repository"):
             self.client.graphql("query($query:String!){search(query:$query,type:ISSUE){nodes{... on Issue{number}}}}", {"query": "repo:someone/else is:issue"})
 
     def test_graphql_rejects_cross_repository_variables_before_network(self):
         with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen") as mocked:
-            with self.assertRaisesRegex(ValueError, "outside the target-scoped installation"):
+            with self.assertRaisesRegex(ValueError, "outside the exact target/source repository allowlist"):
                 self.client.graphql("query($owner:String!,$name:String!){repository(owner:$owner,name:$name){id}}", {"owner": "someone", "name": "else"})
         mocked.assert_not_called()
 
