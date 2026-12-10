@@ -22,6 +22,12 @@ class GatewayAppTokenCoverageTests(unittest.TestCase):
 
     def test_privileged_gateway_workflows_do_not_fall_back_to_github_token(self):
         paths = [
+            ".github/workflows/gateway-inbox-ack.yml",
+            ".github/workflows/gateway-inbox-apply.yml",
+            ".github/workflows/gateway-inbox-preview.yml",
+            ".github/workflows/gateway-inbox-queue.yml",
+            ".github/workflows/gateway-private-run-cleanup.yml",
+            ".github/workflows/projects-v2-app.yml",
             ".github/workflows/gateway-privacy-scrub.yml",
             ".github/workflows/one-time-obsolete-branch-cleanup.yml",
             ".github/workflows/openstrategist-evidence-ingestion.yml",
