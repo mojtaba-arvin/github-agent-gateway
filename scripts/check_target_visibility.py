@@ -37,7 +37,7 @@ def main() -> int:
             policy,
             args.actor_id,
             os.environ.get("GITHUB_REPOSITORY", ""),
-            os.environ.get("GITHUB_TOKEN", ""),
+            os.environ.get("GATEWAY_APP_TOKEN", ""),
         )
     except PrivateTargetRejected:
         output("private_target", "true")
