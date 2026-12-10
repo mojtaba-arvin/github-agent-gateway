@@ -27,6 +27,7 @@ For agent authors and client/adapter developers:
 - [Gateway protocol v1](agent/protocol/gateway-protocol-v1.md) — machine-readable request and response protocol.
 - [Gateway Instance Discovery](agent/protocol/gateway-instance-discovery.md) — operator-selected Gateway identity, fail-closed qualification, and the Bootstrap child handshake.
 - [ChatGPT integration](integrations/chatgpt/README.md) — how the GitHub Connector and Gateway coexist; this is not a native ChatGPT-to-Gateway connection.
+- [OpenStrategist evidence intake](integrations/openstrategist-evidence-intake.md) — zero-touch read-only App installation, scheduled public-repository discovery, and the staged collection boundary.
 
 ## Reference catalogs
 
