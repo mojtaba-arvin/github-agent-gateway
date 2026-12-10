@@ -1,6 +1,11 @@
 name: GitHub Pages
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "site/**"
+      - ".github/workflows/pages.yml"
   push:
     branches: [main]
     paths:
@@ -52,6 +57,7 @@ jobs:
         with:
           path: site/dist
   deploy:
+    if: github.event_name == 'push'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
