@@ -1747,11 +1747,43 @@
       "acceptance_criteria": "Contract tests prove strict Preview/Apply schemas and dynamic minimum permissions. Conformance tests prove canonical plan digest parity, read-only Preview, stale-base/digest rejection, replay rejection, partial-failure reconciliation, and exact read-back. Live acceptance separately proves trusted actor, privacy preflight, exact App installation/permissions, no-write Preview, PR-only Apply, and target read-back.",
       "implementation_notes": "Gateway control-plane VERSION is 0.1.0-dev.24; bootstrap.adoption pins composite-capable Bootstrap source 7f112af7d1296bf24957535f24d0ce10d912056c (VERSION 0.1.0-dev.7). Existing schema-v2 manifests route through the ownership-aware composite Template Update Preview/Apply contract; destinations without a manifest retain initial-adoption behavior. Preview returns Bootstrap's independent SHA-256 audit status, per-file before/after hashes, and a per-path ownership map with the exact destination base SHA and composite digest. Apply revalidates the same digest/base and creates one issue-linked PR with exact read-back. New bootstrap.self_adoption is separately pinned to Bootstrap commit c56e18560c34a741be2b771f5fe98271614e4653; that SHA is published as v0.1.0-dev.7 and GitHub reports immutable:true. The self-adoption executor verifies the exact source checkout, immutable Release tag, later candidate ancestry and timestamp, then injects the Gateway target-scoped App HTTP client into the pinned Bootstrap engine. Preview is read-only; Apply writes only bootstrap-manifest.json through a PR. GITHUB_TOKEN remains limited to target-local workflows, read-only policy checks, and Gateway-source reads; Gateway-owned privileged control-plane operations use the scoped App installation token.",
       "live_e2e_evidence": {
-        "verified_operations": [],
+        "verified_operations": [
+          {
+            "operation": "bootstrap.adoption.schema_v2_template_update.preview",
+            "gateway_version": "0.1.0-dev.23",
+            "gateway_commit": "c448d04bdb4bd849977cf1eb7dd27e4764577081",
+            "bootstrap_source_commit": "5787401bc337cd9b8fee963022926f79613b50b3",
+            "target_repository": "mojtaba-arvin/agent-native",
+            "request_issue": 1870,
+            "workflow_run": 48610458262,
+            "result": "READY",
+            "destination_base_sha": "fbaceb81d18435519354ee73d6019b505a31aed7",
+            "composite_plan_digest": "b6c21effe481c05cea359a7fd7ae60e4b0cd6dbd71bb812949b93bdc7462430d",
+            "target_write_side_effects": false,
+            "gateway_child_status": "READY"
+          },
+          {
+            "operation": "bootstrap.adoption.schema_v2_template_update.apply",
+            "gateway_version": "0.1.0-dev.23",
+            "gateway_commit": "c448d04bdb4bd849977cf1eb7dd27e4764577081",
+            "bootstrap_source_commit": "5787401bc337cd9b8fee963022926f79613b50b3",
+            "target_repository": "mojtaba-arvin/agent-native",
+            "request_issue": 1871,
+            "workflow_run": 48611084830,
+            "result": "PULL_REQUEST_CREATED",
+            "composite_plan_digest": "b6c21effe481c05cea359a7fd7ae60e4b0cd6dbd71bb812949b93bdc7462430d",
+            "pull_request": 782,
+            "pull_request_merge_sha": "41cfa3f800829b35cc15baeea19f6de87e0e843b",
+            "read_back_verified": true,
+            "verified_paths": 21,
+            "final_manifest_verification_pr": 783,
+            "final_manifest_verification_merge_sha": "15fce7ddee9ea15850e7cef4b2232570766f63c7",
+            "final_adoption_status": "VERIFIED"
+          }
+        ],
         "pending_acceptance": [
-          "App-backed Preview with no target write side effects",
-          "App-backed Apply with exact PR/tree/blob read-back",
-          "target privacy and installation permission gates"
+          "App-backed acceptance for current legacy Bootstrap source pin 7f112af7d1296bf24957535f24d0ce10d912056c (schema-v2 and initial-adoption routes)",
+          "App-backed acceptance for separate bootstrap.self_adoption source pin c56e18560c34a741be2b771f5fe98271614e4653"
         ]
       },
       "parameters": {
