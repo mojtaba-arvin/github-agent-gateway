@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""Collect bounded public GitHub evidence with exact-repository App tokens."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+try:
+    from scripts.openstrategist_collection import (
+        CollectionError,
+        GitHubAppClient,
+        create_app_jwt,
+        discover_public_repositories,
+    )
+except ModuleNotFoundError:
+    from openstrategist_collection import (
+        CollectionError,
+        GitHubAppClient,
+        create_app_jwt,
+        discover_public_repositories,
+    )
+
+MAX_BATCH_SIZE = 25
+DESTINATION_REPOSITORY = "mojtaba-arvin/openstrategist"
+EVIDENCE_ROOT = "data/ingestion/github"
+CANDIDATE_ROOT = "data/source-candidates/github"
+
+
+def validate_json(path: Path, schema_path: Path) -> dict[str, Any]:
+    try:
+        from jsonschema import Draft202012Validator, FormatChecker
+    except ImportError as exc:
+        raise CollectionError("pinned jsonschema dependency is required") from exc
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    errors = list(Draft202012Validator(schema, format_checker=FormatChecker()).iter_errors(payload))
+    if errors:
+        raise CollectionError(f"schema validation failed ({len(errors)} errors)")
+    return payload
+
+
+def select_batch(repositories: list[dict[str, Any]], run_number: int, batch_size: int) -> list[dict[str, Any]]:
+    if not repositories:
+        return []
+    if not 1 <= batch_size <= MAX_BATCH_SIZE:
+        raise ValueError(f"batch size must be between 1 and {MAX_BATCH_SIZE}")
+    start = ((max(run_number, 1) - 1) * batch_size) % len(repositories)
+    return [repositories[(start + offset) % len(repositories)] for offset in range(min(batch_size, len(repositories)))]
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def markdown_summary(summary: dict[str, Any]) -> str:
+    lines = [
+        "# OpenStrategist automated collection",
+        "",
+        f"- Gateway run: `{summary['run_id']}` (attempt {summary['run_attempt']})",
+        f"- Public repositories discovered: {summary['discovered']}",
+        f"- Repositories selected in this batch: {summary['selected']}",
+        f"- Successfully collected: {summary['succeeded']}",
+        f"- Failed or revoked: {summary['failed']}",
+        f"- Evidence records: {summary['evidence_count']}",
+        "",
+        "## Per-source result",
+        "",
+        "| Repository ID | Public repository | Result | Evidence | Coverage gaps |",
+        "|---:|---|---|---:|---:|",
+    ]
+    for item in summary["results"]:
+        name = item.get("full_name", "unknown")
+        if isinstance(name, str) and "/" in name and all(part.replace("-", "").replace("_", "").replace(".", "").isalnum() for part in name.split("/", 1)):
+            label = f"[{name}](https://github.com/{name})"
+        else:
+            label = "unavailable"
+        lines.append(
+            f"| {item.get('repository_id', '—')} | {label} | {item['status']} | "
+            f"{item.get('evidence_count', 0)} | {item.get('coverage_gaps', 0)} |"
+        )
+    lines.extend(["", "Only public repository metadata and minimized evidence are included. No source code, free-text Issue/PR content, credentials, or private payloads are exported.", ""])
+    return "\n".join(lines)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--collector-root", required=True, type=Path)
+    parser.add_argument("--output-dir", required=True, type=Path)
+    parser.add_argument("--summary-json", required=True, type=Path)
+    parser.add_argument("--summary-markdown", required=True, type=Path)
+    parser.add_argument("--batch-size", type=int, default=MAX_BATCH_SIZE)
+    parser.add_argument("--run-number", type=int, default=1)
+    parser.add_argument("--run-id", default=os.environ.get("GITHUB_RUN_ID", "local"))
+    parser.add_argument("--run-attempt", default=os.environ.get("GITHUB_RUN_ATTEMPT", "1"))
+    args = parser.parse_args()
+    if not 1 <= args.batch_size <= MAX_BATCH_SIZE:
+        parser.error(f"--batch-size must be between 1 and {MAX_BATCH_SIZE}")
+
+    app_id = os.environ.get("OPENSTRATEGIST_COLLECTOR_APP_ID", "")
+    private_key = os.environ.get("OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY", "")
+    try:
+        app_jwt = create_app_jwt(app_id, private_key)
+        app_client = GitHubAppClient(app_jwt)
+        inventory = discover_public_repositories(app_client)
+    except CollectionError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+
+    repositories = [
+        repository
+        for installation in inventory["installations"]
+        for repository in installation["repositories"]
+    ]
+    repositories.sort(key=lambda item: (item["repository_id"], item["full_name"].lower()))
+    selected = select_batch(repositories, args.run_number, args.batch_size)
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    (args.output_dir / "bundles").mkdir(exist_ok=True)
+    (args.output_dir / "candidates").mkdir(exist_ok=True)
+
+    results: list[dict[str, Any]] = []
+    evidence_count = 0
+    for repository in selected:
+        repository_id = repository["repository_id"]
+        full_name = repository["full_name"]
+        result: dict[str, Any] = {
+            "repository_id": repository_id,
+            "full_name": full_name,
+            "status": "failed",
+            "evidence_count": 0,
+            "coverage_gaps": 0,
+        }
+        try:
+            token = app_client.create_installation_token(
+                repository["installation_id"], repository_ids=[repository_id]
+            )
+            source_client = GitHubAppClient(token)
+            metadata, _ = source_client.request("GET", f"/repos/{full_name}")
+            if (
+                not isinstance(metadata, dict)
+                or metadata.get("id") != repository_id
+                or metadata.get("private") is not False
+                or metadata.get("visibility") != "public"
+            ):
+                raise CollectionError("source identity or public visibility changed; collection denied")
+
+            source_output = args.output_dir / "source" / str(repository_id)
+            source_output.mkdir(parents=True, exist_ok=True)
+            bundle_dir = source_output / "bundles"
+            bundle_dir.mkdir(exist_ok=True)
+            candidate_path = source_output / "source-candidate.json"
+            environment = os.environ.copy()
+            environment["GH_TOKEN"] = token
+            environment["GITHUB_ACTIONS"] = "true"
+            command = [
+                sys.executable,
+                str(args.collector_root / "scripts" / "github_collector.py"),
+                "--repository", full_name,
+                "--repository-id", str(repository_id),
+                "--project-id", f"github-repository-{repository_id}",
+                "--candidate-output", str(candidate_path),
+                "--output-dir", str(bundle_dir),
+                "--max-pages-per-endpoint", "2",
+            ]
+            subprocess.run(
+                command,
+                cwd=args.collector_root,
+                env=environment,
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=300,
+            )
+            candidate = validate_json(candidate_path, args.collector_root / "schemas" / "source-candidate.schema.json")
+            bundle_paths = sorted(bundle_dir.glob("bundle-*.json"))
+            if len(bundle_paths) != 1:
+                raise CollectionError("collector did not produce exactly one Evidence Bundle")
+            bundle = validate_json(bundle_paths[0], args.collector_root / "schemas" / "evidence-bundle.schema.json")
+            if candidate["project_id"] != bundle["project_id"] or candidate["source_resources"][0]["resource_id"] != str(repository_id):
+                raise CollectionError("candidate and Evidence Bundle source identity mismatch")
+
+            destination_bundle_dir = args.output_dir / "bundles" / str(repository_id)
+            destination_bundle_dir.mkdir(parents=True, exist_ok=True)
+            destination_bundle = destination_bundle_dir / f"{bundle['bundle_id']}.json"
+            destination_bundle.write_bytes(bundle_paths[0].read_bytes())
+            destination_candidate = args.output_dir / "candidates" / f"{repository_id}.json"
+            destination_candidate.write_bytes(candidate_path.read_bytes())
+
+            gaps = sum(1 for item in bundle["coverage"] if item["status"] in ("partial", "unavailable", "unknown"))
+            result.update({
+                "status": "collected",
+                "evidence_count": len(bundle["evidence"]),
+                "coverage_gaps": gaps,
+                "bundle_id": bundle["bundle_id"],
+                "bundle_sha256": sha256_file(destination_bundle),
+                "candidate_sha256": sha256_file(destination_candidate),
+            })
+            evidence_count += len(bundle["evidence"])
+        except (CollectionError, OSError, ValueError, subprocess.SubprocessError, json.JSONDecodeError) as exc:
+            result["status"] = "failed"
+            result["failure_code"] = type(exc).__name__
+        results.append(result)
+
+    summary = {
+        "schema_version": 1,
+        "run_id": str(args.run_id),
+        "run_attempt": str(args.run_attempt),
+        "discovered": len(repositories),
+        "selected": len(selected),
+        "succeeded": sum(item["status"] == "collected" for item in results),
+        "failed": sum(item["status"] != "collected" for item in results),
+        "evidence_count": evidence_count,
+        "results": results,
+        "destination_repository": DESTINATION_REPOSITORY,
+        "evidence_root": EVIDENCE_ROOT,
+        "candidate_root": CANDIDATE_ROOT,
+    }
+    args.summary_json.parent.mkdir(parents=True, exist_ok=True)
+    args.summary_json.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    args.summary_markdown.parent.mkdir(parents=True, exist_ok=True)
+    args.summary_markdown.write_text(markdown_summary(summary), encoding="utf-8")
+    print(
+        f"OpenStrategist collection: discovered={summary['discovered']} selected={summary['selected']} "
+        f"succeeded={summary['succeeded']} failed={summary['failed']} evidence={evidence_count}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
