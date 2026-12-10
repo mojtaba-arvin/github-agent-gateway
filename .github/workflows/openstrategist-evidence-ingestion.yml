@@ -119,7 +119,7 @@ jobs:
           fi
           git -C "$DESTINATION_DIR" commit -m "feat(ingestion): append github evidence batch"
           git -C "$DESTINATION_DIR" push --set-upstream origin "$branch"
-          printf '\\nRefs #36.\\n' >> "$SUMMARY_MARKDOWN"
+          printf '\nRefs #36.\n' >> "$SUMMARY_MARKDOWN"
           pr_url="$(gh pr create \
             --repo mojtaba-arvin/openstrategist \
             --base main \
