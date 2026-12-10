@@ -32,6 +32,22 @@ def _bootstrap_client_context(adoption_scripts: Path, target_app_token: str, rep
     return nullcontext()
 
 
+def _child_cli_diagnostic(child_plan: dict[str, Any]) -> str | None:
+    """Return a bounded, credential-redacted validation message from the pinned child CLI."""
+    error = child_plan.get("error") if isinstance(child_plan, dict) else None
+    message = error.get("message") if isinstance(error, dict) else None
+    if not isinstance(message, str) or not message.strip():
+        return None
+    detail = " ".join(message.split())
+    # The generic redactor treats the substring "secret" as credential-bearing;
+    # normalize the harmless phrase "non-secret" only for the redaction check.
+    redaction_probe = re.sub(r"\\bnon-secret\\b", "noncredential", detail, flags=re.IGNORECASE)
+    safe = _safe_exception_detail(ValueError(redaction_probe))
+    if safe is None or safe == "[redacted credential-bearing exception detail]":
+        return safe
+    return detail[:240]
+
+
 def _safe_exception_detail(exc: Exception) -> str | None:
     """Expose short diagnostics without leaking credentials or key material."""
     detail = " ".join(str(exc).split())
@@ -716,10 +732,14 @@ def _build_child_result(
     child_plan = _run_pinned_gateway_child_cli(gateway_source, child_request, child_files)
     if child_plan.get("qualified") is not True or child_plan.get("status") != "PREVIEW_PLAN_READY":
         error = child_plan.get("error") if isinstance(child_plan.get("error"), dict) else {}
+        diagnostic = _child_cli_diagnostic(child_plan)
+        summary = "The pinned Gateway BOOTSTRAP_CHILD v1 CLI did not produce a READY result."
+        if diagnostic:
+            summary = f"{summary} Child CLI diagnostic: {diagnostic}"
         raise BootstrapAdapterError(
             "GATEWAY_CHILD_PLAN_FAILED",
             str(error.get("stage", child_plan.get("stage", "gateway_child_cli"))),
-            "The pinned Gateway BOOTSTRAP_CHILD v1 CLI did not produce a READY result.",
+            summary,
             error_code=str(error.get("code", child_plan.get("status", "BOOTSTRAP_CHILD_FAILED"))),
         )
     _validate_bootstrap_child_cli_result(child_plan, qualification, source_files)
