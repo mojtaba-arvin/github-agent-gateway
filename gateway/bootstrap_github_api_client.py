@@ -1,8 +1,8 @@
 """Target-scoped Gateway App GitHub API client for Bootstrap.
 
 The Gateway owns token minting and custody. This adapter receives the already
-minted target installation token and injects it into Bootstrap's transport
-protocol without exposing credentials to Bootstrap files or manifests.
+minted target installation token and is passed as the injected client object to
+Bootstrap's transport protocol without exposing credentials to files or manifests.
 """
 from __future__ import annotations
 
