@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 from gateway.bootstrap_adoption import (
     BootstrapAdapterError,
+    _child_cli_diagnostic,
     _run_pinned_gateway_child_cli,
     _validate_bootstrap_child_cli_result,
 )
@@ -123,6 +124,18 @@ def child_request(config):
 
 
 class BootstrapChildCliExecutionTests(unittest.TestCase):
+    def test_child_cli_diagnostic_preserves_safe_message_and_redacts_credentials(self):
+        safe_message = "BOOTSTRAP_CHILD instance_config must contain exactly the versioned non-secret identity fields"
+        self.assertEqual(
+            _child_cli_diagnostic({"error": {"message": safe_message}}),
+            safe_message,
+        )
+        self.assertEqual(
+            _child_cli_diagnostic({"error": {"message": "GH_APP_TOKEN=not-a-real-secret"}}),
+            "[redacted credential-bearing exception detail]",
+        )
+        self.assertIsNone(_child_cli_diagnostic({"error": {}}))
+
     def test_actual_cli_entrypoint_emits_ready_contract_without_parent_reconstruction(self):
         config, qualified = qualification()
         request_path = Path(self.enterContext(__import__("tempfile").TemporaryDirectory())) / "request.json"
@@ -270,6 +283,7 @@ class BootstrapChildCliExecutionTests(unittest.TestCase):
                 {"repository": GATEWAY_REPOSITORY, "commit": GATEWAY_SHA, "visibility": "public"},
                 child_request(qualification()[0]),
                 child_files(),
+                child_app_token="read-only-child-token",
             )
         self.assertEqual(actual, raw_result)
         fetch = next(command for command, _ in calls if "fetch" in command)
@@ -279,6 +293,7 @@ class BootstrapChildCliExecutionTests(unittest.TestCase):
         self.assertIn("--bootstrap-child-request-json", cli_command)
         self.assertIn("--bootstrap-child-files-json", cli_command)
         self.assertTrue(str(cli_kwargs["cwd"]).endswith("/gateway"))
+        self.assertEqual(cli_kwargs["env"]["GATEWAY_TARGET_APP_TOKEN"], "read-only-child-token")
 
     def test_runner_rejects_checkout_at_a_different_sha(self):
         def run(command, **kwargs):
@@ -294,6 +309,7 @@ class BootstrapChildCliExecutionTests(unittest.TestCase):
                     {"repository": GATEWAY_REPOSITORY, "commit": GATEWAY_SHA, "visibility": "public"},
                     child_request(qualification()[0]),
                     child_files(),
+                    child_app_token="read-only-child-token",
                 )
         self.assertEqual(caught.exception.error_code, "GATEWAY_CHILD_SOURCE_SHA_MISMATCH")
 
@@ -313,6 +329,7 @@ class BootstrapChildCliExecutionTests(unittest.TestCase):
                     {"repository": GATEWAY_REPOSITORY, "commit": GATEWAY_SHA, "visibility": "public"},
                     child_request(qualification()[0]),
                     child_files(),
+                    child_app_token="read-only-child-token",
                 )
         self.assertEqual(caught.exception.error_code, "BOOTSTRAP_CHILD_CLI_OUTPUT_INVALID")
 

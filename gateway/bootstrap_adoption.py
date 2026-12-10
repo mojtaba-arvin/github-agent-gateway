@@ -34,6 +34,22 @@ def _bootstrap_client_context(adoption_scripts: Path, target_app_token: str, rep
     return nullcontext()
 
 
+def _child_cli_diagnostic(child_plan: dict[str, Any]) -> str | None:
+    """Return a bounded, credential-redacted validation message from the pinned child CLI."""
+    error = child_plan.get("error") if isinstance(child_plan, dict) else None
+    message = error.get("message") if isinstance(error, dict) else None
+    if not isinstance(message, str) or not message.strip():
+        return None
+    detail = " ".join(message.split())
+    # The generic redactor treats the substring "secret" as credential-bearing;
+    # normalize the harmless phrase "non-secret" only for the redaction check.
+    redaction_probe = re.sub(r"\bnon-secret\b", "noncredential", detail, flags=re.IGNORECASE)
+    safe = _safe_exception_detail(ValueError(redaction_probe))
+    if safe is None or safe == "[redacted credential-bearing exception detail]":
+        return safe
+    return detail[:240]
+
+
 def _safe_exception_detail(exc: Exception) -> str | None:
     """Expose short diagnostics without leaking credentials or key material."""
     detail = " ".join(str(exc).split())
@@ -514,8 +530,12 @@ def _run_pinned_gateway_child_cli(
     gateway_source: dict[str, Any],
     request_document: dict[str, Any],
     child_files: list[dict[str, Any]],
+    *,
+    child_app_token: str,
 ) -> dict[str, Any]:
     """Execute BOOTSTRAP_CHILD from a detached checkout of the exact Gateway commit."""
+    if not isinstance(child_app_token, str) or not child_app_token:
+        raise BootstrapAdapterError("GATEWAY_CHILD_TOKEN_UNAVAILABLE", "gateway_child_auth", "A separately minted read-only target App token is required for Gateway Child execution.", error_code="GATEWAY_CHILD_TOKEN_UNAVAILABLE")
     repository = gateway_source.get("repository")
     commit = gateway_source.get("commit")
     if (not isinstance(repository, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository)
@@ -582,6 +602,8 @@ def _run_pinned_gateway_child_cli(
         files_path = Path(temporary) / "bootstrap-child-files.json"
         request_path.write_text(json.dumps(request_document, ensure_ascii=False), encoding="utf-8")
         files_path.write_text(json.dumps(child_files, ensure_ascii=False), encoding="utf-8")
+        child_env = os.environ.copy()
+        child_env["GATEWAY_TARGET_APP_TOKEN"] = child_app_token
         try:
             completed = subprocess.run(
                 [
@@ -590,7 +612,7 @@ def _run_pinned_gateway_child_cli(
                     "--bootstrap-child-files-json", str(files_path),
                 ],
                 cwd=root,
-                env=os.environ.copy(),
+                env=child_env,
                 capture_output=True,
                 text=True,
                 check=False,
@@ -630,6 +652,7 @@ def _build_child_result(
     source_root: Path,
     gateway_token: str | None,
     target_app_token: str,
+    child_app_token: str,
     target_app_id: int,
     target_installation_id: int,
     target_repository_id: int,
@@ -661,7 +684,7 @@ def _build_child_result(
         config,
         request.repository,
         gateway_token=gateway_token,
-        target_app_token=target_app_token,
+        target_app_token=child_app_token,
         required_permissions=child_permissions,
         target_app_id=target_app_id,
         target_installation_id=target_installation_id,
@@ -718,13 +741,17 @@ def _build_child_result(
         "required_permissions": child_permissions,
     }
     # The returned object is the CLI's parsed JSON document; do not reconstruct it.
-    child_plan = _run_pinned_gateway_child_cli(gateway_source, child_request, child_files)
+    child_plan = _run_pinned_gateway_child_cli(gateway_source, child_request, child_files, child_app_token=child_app_token)
     if child_plan.get("qualified") is not True or child_plan.get("status") != "PREVIEW_PLAN_READY":
         error = child_plan.get("error") if isinstance(child_plan.get("error"), dict) else {}
+        diagnostic = _child_cli_diagnostic(child_plan)
+        summary = "The pinned Gateway BOOTSTRAP_CHILD v1 CLI did not produce a READY result."
+        if diagnostic:
+            summary = f"{summary} Child CLI diagnostic: {diagnostic}"
         raise BootstrapAdapterError(
             "GATEWAY_CHILD_PLAN_FAILED",
             str(error.get("stage", child_plan.get("stage", "gateway_child_cli"))),
-            "The pinned Gateway BOOTSTRAP_CHILD v1 CLI did not produce a READY result.",
+            summary,
             error_code=str(error.get("code", child_plan.get("status", "BOOTSTRAP_CHILD_FAILED"))),
         )
     _validate_bootstrap_child_cli_result(child_plan, qualification, source_files)
@@ -767,6 +794,7 @@ def execute(
     request: GatewayRequest,
     *,
     target_app_token: str,
+    child_app_token: str | None = None,
     gateway_token: str | None,
     target_app_id: int,
     target_installation_id: int,
@@ -778,6 +806,10 @@ def execute(
         raise TaskError("request does not match the Gateway-approved immutable Bootstrap revision")
     if not isinstance(target_app_token, str) or not target_app_token:
         raise TaskError("the target-scoped Gateway App installation token is unavailable")
+    if (not isinstance(child_app_token, str) or not child_app_token
+            or child_app_token == target_app_token
+            or os.environ.get("GATEWAY_CHILD_APP_TOKEN") != child_app_token):
+        raise TaskError("a separately minted read-only target App token is required for Gateway Child execution")
     if os.environ.get("GH_APP_TOKEN") != target_app_token or os.environ.get("GH_TOKEN") != target_app_token:
         raise TaskError("Bootstrap GitHub CLI authentication must use the exact target-scoped App Installation Token")
     if (type(target_app_id) is not int or target_app_id <= 0
@@ -817,7 +849,7 @@ def execute(
     try:
         with _bootstrap_client_context(adoption_scripts, target_app_token, request.repository, gateway_token):
             child_result = _build_child_result(
-                request, root, gateway_token, target_app_token, target_app_id,
+                request, root, gateway_token, target_app_token, child_app_token, target_app_id,
                 target_installation_id, target_repository_id,
             )
             preview = adoption.inspect_adoption(
