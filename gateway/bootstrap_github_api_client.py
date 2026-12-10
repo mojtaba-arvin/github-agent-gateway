@@ -177,14 +177,16 @@ class GatewayAppGitHubApiClient:
             if not isinstance(item, dict):
                 raise GatewayGitHubApiClientError("GitHub commit history contains an invalid entry")
             sha = item.get("sha")
-            commit_data = item.get("commit") or {}
-            author_data = commit_data.get("author") or {}
-            committer_data = commit_data.get("committer") or {}
+            commit_data = item.get("commit")
             author_user = item.get("author") or {}
             committer_user = item.get("committer") or {}
             if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
                 raise GatewayGitHubApiClientError("GitHub commit history contains an invalid SHA")
-            if not all(isinstance(value, dict) for value in (commit_data, author_data, committer_data, author_user, committer_user)):
+            if not isinstance(commit_data, dict) or not isinstance(author_user, dict) or not isinstance(committer_user, dict):
+                raise GatewayGitHubApiClientError("GitHub commit history contains an invalid identity record")
+            author_data = commit_data.get("author") or {}
+            committer_data = commit_data.get("committer") or {}
+            if not isinstance(author_data, dict) or not isinstance(committer_data, dict):
                 raise GatewayGitHubApiClientError("GitHub commit history contains an invalid identity record")
             nodes.append({
                 "oid": sha,
