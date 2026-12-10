@@ -65,7 +65,7 @@ GitHub Bundle IDs are deterministic over project identity, normalized evidence I
 
 The workflow creates the single `[OpenStrategist] Collection Inbox` Issue in Gateway on first execution, then appends one sanitized comment per run. It records counts, source IDs/names, coverage gaps, failure codes, and the destination PR/run correlation. It never includes tokens, private keys, raw API errors, source free text, or evidence payloads.
 
-Routine collection and recovery do not require a human-created Issue or workflow dispatch. Failed sources are retried on later scheduled sweeps; transient immediate retry/backoff is a remaining hardening item.
+Routine collection and recovery do not require a human-created Issue or workflow dispatch. Transient API failures (HTTP 429, 5xx, and transport failures) receive one bounded immediate retry; remaining failures are retried on later scheduled sweeps.
 
 ## Security and privacy invariants
 
@@ -84,4 +84,4 @@ Routine collection and recovery do not require a human-created Issue or workflow
 - A live installation owned by an external maintainer has not yet been used for end-to-end acceptance.
 - Polling is scheduled, not webhook-driven or real-time.
 - The current destination is public, so private source evidence is out of scope.
-- Immediate transient retries, explicit reconciliation of deselected/uninstalled source candidates, and rate-limit-aware adaptive backoff remain follow-up work.
+- The current reconciliation marks suspended installations as suspended and repositories absent from the active public selected scope as unavailable. It deliberately does not infer whether absence means uninstall, deselection, deletion, or privatization. Adaptive rate-limit backoff beyond one bounded retry and live external-maintainer acceptance remain follow-up work.
