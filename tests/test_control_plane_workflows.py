@@ -6,12 +6,15 @@ ROOT=Path(__file__).resolve().parents[1]
 
 
 class ControlPlaneWorkflowTests(unittest.TestCase):
-    def test_preview_is_read_only_and_dispatches_validated_operation(self):
+    def test_preview_uses_scoped_app_token_for_reads_and_dispatch(self):
         workflow=(ROOT/".github/workflows/control-plane-preview.yml").read_text()
         self.assertIn("issue_comment:",workflow)
         self.assertIn("github.actor_id == '6056661'",workflow)
-        self.assertIn("actions: write",workflow)
-        self.assertNotIn("GATEWAY_APP_PRIVATE_KEY",workflow)
+        self.assertIn('actions/create-github-app-token@',workflow)
+        self.assertIn('secrets.GATEWAY_APP_PRIVATE_KEY',workflow)
+        self.assertIn('permission-issues: read',workflow)
+        self.assertIn('permission-actions: write',workflow)
+        self.assertNotIn('github.token',workflow)
         self.assertIn("control-plane-apply.yml/dispatches",workflow)
         self.assertIn("repository.update_metadata",workflow)
         self.assertIn("out.write(f\"operation={request.operation}",workflow)

@@ -107,6 +107,22 @@ The Gateway App must therefore be installed on the Gateway repository itself and
 
 App-authored Issue comments and workflow dispatches are intentional. The Inbox retains explicit event filters, request-digest/actor revalidation, request-ID and idempotency checks, per-request concurrency, and serial queue execution to prevent duplicate work. Any new event trigger must be reviewed before it is added to this control-plane path.
 
+## Other Gateway-owned workflow credentials
+
+The same no-fallback rule applies to Gateway-owned workflows outside the Issue Inbox:
+
+| Workflow surface | Gateway App token scope | Purpose |
+|---|---|---|
+| Privacy scrub | Gateway repository; Metadata: read, Issues: write, Actions: write | Authenticate the trusted cleanup manifest, redact Issues/comments, and remove explicitly named workflow runs/logs |
+| Protected control-plane Preview | Gateway repository; Issues: read, Actions: write | Re-fetch the owner request, inspect replay comments, and dispatch the protected Apply workflow |
+| Protected control-plane Apply | Gateway repository; Metadata: read, Issues: write | Re-fetch the approved source Issue/comment and publish the sanitized audit record; the privileged operation still mints its separate operation-specific App token |
+| One-time obsolete-branch cleanup | Gateway repository; Contents: write, Pull requests: read | Verify the exact closed/unmerged PR and expected branch SHA, then delete and read back the ref |
+| OpenStrategist Inbox reporting | Gateway repository; Issues: write | Publish the sanitized ingestion summary; the OpenStrategist destination token remains separate and is used only for the destination PR |
+
+These workflows use explicit actions/create-github-app-token minting and fail closed if the configured installation does not grant the requested subset. Do not copy the Gateway token into a destination repository or reuse a destination-scoped token for Gateway Inbox operations.
+
+GITHUB_TOKEN remains intentional only where it is a target-local workflow credential (for example, the Bootstrap-installed template-update.yml workflow and read-only Task-v1 execution) or a read-only policy-check credential. These exceptions are not substitutes for the Gateway App identity and must not be used for Gateway control-plane writes or workflow dispatches. Review every new github.token, GITHUB_TOKEN, or GH_TOKEN reference by the API operation and resource boundary, not by variable name alone.
+
 ## Contract update procedure
 
 1. Start from the official endpoint reference and permission matrix; record the exact HTTP method, path, required permission(s), token types, and any additional permission.
