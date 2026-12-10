@@ -28,3 +28,4 @@ Use direct GitHub integration for routine collaboration when supported. Use the 
 - Link every human-authored branch to a real open Issue; validate branch and commit messages with the repository scripts.
 - Open a PR against `main` with `Closes #NUMBER`. Do not force-push, rewrite shared history, bypass rulesets, weaken checks, or fabricate evidence.
 - Keep code and documentation in English.
+Bootstrap Agent Skills: `.agents/skills/README.md`.
