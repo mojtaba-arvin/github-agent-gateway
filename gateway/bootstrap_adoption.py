@@ -465,6 +465,24 @@ def _preview_target_context(
     return default_branch, destination_base_sha
 
 
+def _normalize_apply_preview(preview: dict[str, Any], verified_destination_base_sha: str) -> dict[str, Any]:
+    """Bind Apply's internal re-preview to the destination SHA verified by the child."""
+    if not isinstance(preview, dict) or preview.get("status") != "READY":
+        return preview
+    if not SHA_RE.fullmatch(verified_destination_base_sha):
+        raise TaskError("verified child destination SHA is invalid")
+    observed = preview.get("destination_base_sha")
+    if observed is None:
+        return {**preview, "destination_base_sha": verified_destination_base_sha}
+    if observed != verified_destination_base_sha:
+        return {
+            **preview,
+            "status": "STALE_DESTINATION",
+            "message": "Destination default branch changed after the verified Preview; rerun Preview before Apply.",
+        }
+    return preview
+
+
 def execute(
     request: GatewayRequest,
     *,
@@ -629,7 +647,17 @@ def execute(
             "source_commit": source_commit,
             "writes_performed": False,
         })
+    original_inspect = adoption.inspect_adoption
+
+    def inspect_for_apply(*args, **kwargs):
+        recomputed = original_inspect(*args, **kwargs)
+        return _normalize_apply_preview(recomputed, destination_base_sha)
+
     try:
+        # Bootstrap's composite plan may keep the destination SHA only in the
+        # verified Gateway child target. Bind that SHA to its internal Apply
+        # re-preview so create_adoption_pr can still enforce exact-base checks.
+        adoption.inspect_adoption = inspect_for_apply
         from adoption_apply import create_adoption_pr
         applied = create_adoption_pr(
             request.repository, SOURCE_REPOSITORY, source_commit, root, "standard-agent",
@@ -669,6 +697,8 @@ def execute(
             "reconciliation_required": True,
             "writes_may_have_occurred": True,
         })
+    finally:
+        adoption.inspect_adoption = original_inspect
     status = applied.get("status") if isinstance(applied, dict) else None
     if status == "PARTIAL":
         reason = applied.get("reason") if isinstance(applied, dict) else None
@@ -695,7 +725,11 @@ def execute(
             "error_category": "APPLY_PREFLIGHT_FAILED",
             "error_code": status,
             "stage": "bootstrap_apply_preflight",
-            "summary": "The destination changed or the deterministic adoption preflight is blocked.",
+            "summary": (" ".join(applied.get("message", "").split())[:240]
+                        if isinstance(applied.get("message"), str) and applied.get("message").strip()
+                        else "The destination changed or the deterministic adoption preflight is blocked."),
+            "expected_destination_base_sha": applied.get("expected_base_sha"),
+            "actual_destination_base_sha": applied.get("actual_base_sha"),
             "repository": request.repository,
             "source_commit": source_commit,
             "destination_base_sha": params["destination_base_sha"],

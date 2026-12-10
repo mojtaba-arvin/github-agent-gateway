@@ -223,6 +223,31 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         self.assertEqual(result["data"]["stage"],"bootstrap_preview")
         self.assertFalse(result["data"]["writes_performed"])
 
+    def test_apply_binds_missing_internal_destination_sha_to_verified_gateway_child(self):
+        self.preview.pop("destination_base_sha")
+        captured = {}
+        def create_pr(*args, **kwargs):
+            captured.update(kwargs)
+            captured["internal_preview"] = self.adoption.inspect_adoption(
+                "example/target", "mojtaba-arvin/github-repository-bootstrap",
+                BOOTSTRAP_SOURCE_COMMIT, self.root, "standard-agent",
+                gateway_child_result=kwargs.get("gateway_child_result"),
+            )
+            return {
+                "status": "PULL_REQUEST_CREATED",
+                "pull_request_number": 322,
+                "pull_request_url": "https://github.com/example/target/pull/322",
+                "head_sha": "f" * 40,
+                "verified_paths": ["AGENTS.md"],
+            }
+        self.apply_module.create_adoption_pr = create_pr
+        result = self.run_adapter(self.request("apply", destination_base_sha=BASE,
+            plan_digest=DIGEST, idempotency_key="adoption-run-0010"))
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(captured["internal_preview"]["destination_base_sha"], BASE)
+        self.assertEqual(captured["expected_plan_id"], "f" * 64)
+        self.assertIs(captured["gateway_child_result"], self.child_result)
+
     def test_apply_uses_commit_identity_for_authenticated_gateway_actor(self):
         captured = {}
         def create_pr(*args, **kwargs):
@@ -290,11 +315,19 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         self.assertTrue(result["data"]["writes_may_have_occurred"])
 
     def test_stale_apply_preflight_is_explicitly_no_write(self):
-        self.apply_module.create_adoption_pr = lambda *args, **kwargs: {"status": "STALE_PREVIEW"}
+        self.apply_module.create_adoption_pr = lambda *args, **kwargs: {
+            "status": "STALE_DESTINATION",
+            "expected_base_sha": BASE,
+            "actual_base_sha": "a" * 40,
+            "message": "Destination default branch moved during adoption planning; no branch or PR was created.",
+        }
         result = self.run_adapter(self.request("apply", destination_base_sha=BASE,
             plan_digest=DIGEST, idempotency_key="adoption-run-0005"))
         self.assertEqual(result["status"], "error")
-        self.assertEqual(result["data"]["error_code"], "STALE_PREVIEW")
+        self.assertEqual(result["data"]["error_code"], "STALE_DESTINATION")
+        self.assertEqual(result["data"]["expected_destination_base_sha"], BASE)
+        self.assertEqual(result["data"]["actual_destination_base_sha"], "a" * 40)
+        self.assertIn("Destination default branch moved", result["data"]["summary"])
         self.assertFalse(result["data"]["writes_performed"])
 
     def test_ambiguous_apply_failure_is_partial_and_retry_reconciles_exact_pr(self):
