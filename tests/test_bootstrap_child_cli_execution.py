@@ -157,11 +157,11 @@ class BootstrapChildCliExecutionTests(unittest.TestCase):
             files_path.write_text(json.dumps(child_files()), encoding="utf-8")
             qualification_path.write_text(json.dumps(qualified), encoding="utf-8")
             (root / "sitecustomize.py").write_text(
-                "import json, os\\n"
-                "from pathlib import Path\\n"
-                "import gateway.instance\\n"
+                "import json, os\n"
+                "from pathlib import Path\n"
+                "import gateway.instance\n"
                 "gateway.instance.discover_gateway_instance = lambda *args, **kwargs: "
-                "json.loads(Path(os.environ['BOOTSTRAP_CHILD_TEST_QUALIFICATION']).read_text())\\n",
+                "json.loads(Path(os.environ['BOOTSTRAP_CHILD_TEST_QUALIFICATION']).read_text())\n",
                 encoding="utf-8",
             )
             environment = os.environ.copy()
