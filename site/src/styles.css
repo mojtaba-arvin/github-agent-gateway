@@ -1,0 +1,105 @@
+@import 'tailwindcss' source('../');
+
+@theme {
+  --font-sans:
+    'Mona Sans Variable', 'Mona Sans', ui-sans-serif, system-ui, -apple-system,
+    'Segoe UI', sans-serif;
+  --font-mono:
+    'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, Consolas,
+    monospace;
+  --color-canvas: #0d1117;
+  --color-inset: #010409;
+  --color-panel: #161b22;
+  --color-line: #30363d;
+  --color-fg: #f0f6fc;
+  --color-muted: #9198a1;
+  --color-gh-green: #3fb950;
+  --color-gh-purple: #a371f7;
+  --color-gh-blue: #58a6ff;
+  --color-gh-amber: #e3b341;
+}
+
+html {
+  background: var(--color-canvas);
+  color-scheme: dark;
+  scroll-behavior: smooth;
+  scroll-padding-top: 5rem;
+}
+
+body {
+  margin: 0;
+  background: var(--color-canvas);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+code,
+pre {
+  font-family: var(--font-mono);
+}
+
+::selection {
+  background: rgba(163, 113, 247, 0.4);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+/* Display type: Mona Sans, slightly expanded, tight tracking. */
+.display {
+  font-stretch: 112%;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.04;
+  text-wrap: balance;
+}
+
+.lead {
+  text-wrap: pretty;
+}
+
+.text-gradient {
+  background: linear-gradient(
+    92deg,
+    #d2a8ff 0%,
+    #a371f7 30%,
+    #58a6ff 65%,
+    #56d364 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.eyebrow {
+  @apply inline-flex items-center gap-2 text-sm font-semibold tracking-wide text-muted;
+}
+
+.btn-primary {
+  @apply inline-flex items-center justify-center gap-2 rounded-lg bg-white px-5 py-3 text-base font-semibold text-canvas transition-colors hover:bg-[#d1d7e0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gh-blue;
+}
+
+.btn-secondary {
+  @apply inline-flex items-center justify-center gap-2 rounded-lg border border-white/20 px-5 py-3 text-base font-semibold text-fg transition-colors hover:border-white/50 hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gh-blue;
+}
+
+.btn-ghost {
+  @apply inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-sm font-semibold text-[#c9d1d9] transition-colors hover:border-white/30 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gh-blue;
+}
+
+.btn-sm {
+  @apply px-3.5 py-2 text-sm;
+}
+
+.card {
+  @apply rounded-2xl border border-white/10 bg-panel/60;
+}
+
+.glow-icon {
+  @apply inline-flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04];
+}
