@@ -26,6 +26,7 @@ except ModuleNotFoundError:
         GitHubAppClient,
         create_app_jwt,
         discover_public_repositories,
+        is_recently_active_public_repository,
     )
 
 MAX_BATCH_SIZE = 25
