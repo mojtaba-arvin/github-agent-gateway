@@ -11,16 +11,26 @@ on:
         type: string
 
 permissions:
-  actions: write
+  contents: read
 
 jobs:
   delete-run:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Mint a Gateway-repository App token for run cleanup
+        id: gateway-app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-metadata: read
+          permission-actions: write
       - name: Wait for the screened run to finish, then remove its run record and logs
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
           TARGET_RUN_ID: ${{ inputs.run_id }}
         run: |
           set -euo pipefail
