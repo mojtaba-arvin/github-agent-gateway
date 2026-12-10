@@ -298,3 +298,15 @@ Never report a target as Gateway-ready unless its exact merged files, Actions av
 - **Result:** `GATEWAY_INSTANCE_QUALIFIED` on complete success; otherwise preserve the exact `GATEWAY_*` status and stage. Treat every failure as a stop condition.
 - **Safety:** GET-only; no Issue, branch, ref, commit, PR, workflow run, or merge is created by the operation. Existing public-Inbox visibility preflight remains authoritative; a public Gateway does not qualify private, internal, or unknown targets.
 - **Boundary:** GH-022 qualifies Gateway and App identity; it does not authorize or execute a later privileged mutation. The versioned `BOOTSTRAP_CHILD` v1 result contains exactly the three Gateway-owned files from the installation manifest, each with mode/content/SHA-256, plus a digest of the sorted file manifest. It is plan-only. Bootstrap validates this child contract, merges it with Bootstrap-owned files, and alone owns the combined Preview, conflict decision, PR, and merge. The parent still applies its own policy and obtains explicit intent for high-impact operations.
+
+
+## Bootstrap adoption: composite schema-v2 updates (GH-021)
+
+For an existing repository with a schema-v2 bootstrap-manifest.json, route adoption through the Gateway bootstrap.adoption capability and the pinned Bootstrap composite Template Update contract. Do not dispatch the legacy template-update.yml workflow or call an initial-adoption path for an existing adopter.
+
+1. Preview with contract_version=1, operation=preview, the exact approved immutable Bootstrap source_commit, and profile=standard-agent. Preview is read-only and must return a real BOOTSTRAP_CHILD v1 validation result; NOT_RUN or a missing child result is a hard failure.
+2. Review the composite plan digest, exact destination base SHA, all per-file source/destination verification records, ownership classifications, changed paths, and preserved destination paths. Verify that repository-owned, owner-managed, and externally-managed paths are not overwritten by Bootstrap. Treat MANAGED_PATH_DRIFT, path collisions, missing source files, and hash mismatches as blockers; repair the owning source or ownership contract and run a fresh Preview.
+3. Apply only with the same immutable Bootstrap source SHA, exact destination_base_sha, the exact Preview composite_plan_digest as plan_digest, and a fresh idempotency key. Apply is PR-only; never write directly to the default branch, force-update refs, bypass required checks, or reuse a digest after the destination base changes.
+4. After the adoption PR is merged through normal repository policy, read back the final default-branch SHA, Manifest provenance/verification state, all managed-file hashes, and preserved ownership counts. Record VERIFIED only when the independent read-back proves every required hash and ownership invariant.
+
+The Gateway Child is a read-only planner for the three Gateway-owned files from the exact immutable Gateway commit pinned by Bootstrap. Bootstrap remains the composite parent and sole owner of the combined digest, conflict decision, target PR, and final manifest update.
