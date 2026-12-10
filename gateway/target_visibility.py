@@ -63,7 +63,19 @@ def _repository_visibility(repository: str, token: str | None, opener: Callable[
             payload = json.loads(response.read(256_000).decode("utf-8"))
     except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError, ValueError, TypeError) as exc:
         raise PrivateTargetRejected("repository visibility could not be verified") from exc
-    visibility = payload.get("visibility") if isinstance(payload, dict) else None
+    if not isinstance(payload, dict):
+        raise PrivateTargetRejected("repository visibility could not be verified")
+    visibility = payload.get("visibility")
+    private = payload.get("private")
+    # GitHub's repository object exposes both fields. Prefer the explicit
+    # visibility enum when present, but accept the canonical boolean when an
+    # API/proxy response omits the enum. Conflicting fields are never trusted.
+    if type(private) is bool:
+        private_visibility = "private" if private else "public"
+        if visibility in {"public", "private"} and visibility != private_visibility:
+            raise PrivateTargetRejected("repository visibility could not be verified")
+        if visibility is None:
+            return private_visibility
     if visibility not in {"public", "private"}:
         raise PrivateTargetRejected("repository visibility could not be verified")
     return visibility
