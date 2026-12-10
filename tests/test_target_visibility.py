@@ -49,6 +49,41 @@ class TargetVisibilityTests(unittest.TestCase):
         )
         self.assertEqual(result, "public")
 
+    def test_public_target_visibility_is_independent_of_bootstrap_source_pin(self):
+        stale_bootstrap_body = """gateway-request:v1
+{
+  "schema_version": 1,
+  "request_id": "stale-bootstrap-source-0001",
+  "operation": "bootstrap.adoption",
+  "target": {"repository": "octo/public-repo"},
+  "params": {
+    "contract_version": 1,
+    "operation": "preview",
+    "source_commit": "eba8a63d30a1f83df760faa2d6304cdc1b6d0102",
+    "profile": "standard-agent"
+  }
+}
+"""
+        result = check_target_visibility(
+            stale_bootstrap_body, self.policy, 123, "octo/public-gateway", "token",
+            opener=self.sequence({"visibility": "public"}, {"visibility": "public", "private": False}),
+        )
+        self.assertEqual(result, "public")
+
+    def test_malformed_request_envelope_is_not_misclassified_as_private_target(self):
+        with self.assertRaises(TaskError) as caught:
+            check_target_visibility(
+                "gateway-request:v1\\n{invalid json", self.policy, 123,
+                "octo/public-gateway", "token",
+            )
+        self.assertNotIsInstance(caught.exception, PrivateTargetRejected)
+
+    def test_invalid_target_locator_is_request_error_not_private_target(self):
+        invalid = BODY.replace('"octo/public-repo"', '"octo/public/repo"')
+        with self.assertRaises(TaskError) as caught:
+            check_target_visibility(invalid, self.policy, 123, "octo/public-gateway", "token")
+        self.assertNotIsInstance(caught.exception, PrivateTargetRejected)
+
     def test_public_gateway_uses_gateway_token_for_target_visibility(self):
         requests = []
         def lookup(request, timeout):
