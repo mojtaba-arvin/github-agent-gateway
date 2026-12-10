@@ -207,7 +207,7 @@ class GitHubClient:
                 seen_ids.add(repository_id)
                 records.append(record)
             link = headers.get("link", "")
-            next_match = re.search(r'<([^>]+)>;\\s*rel="next"', link)
+            next_match = re.search(r'<([^>]+)>;\s*rel="next"', link)
             if not next_match:
                 if len(records) != expected_total:
                     raise TaskError("installation inventory pagination ended before total_count was reached")
