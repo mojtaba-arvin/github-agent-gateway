@@ -85,7 +85,7 @@ class GatewayAppGitHubApiClientTests(unittest.TestCase):
         with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen", return_value=FakeResponse(commit)) as mocked:
             commit_result = target_client.graphql(commit_query, {**variables, "expression": "a" * 40})
         self.assertEqual(commit_result["repository"]["object"]["tree"]["oid"], "b" * 40)
-        self.assertIsNone(mocked.call_args.args[0].get_header("Authorization"))
+        self.assertEqual(mocked.call_args.args[0].get_header("Authorization"), "Bearer gateway-read-token")
 
         with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen") as mocked:
             with self.assertRaisesRegex(ValueError, "read-only"):
@@ -100,7 +100,7 @@ class GatewayAppGitHubApiClientTests(unittest.TestCase):
         with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen") as mocked:
             with self.assertRaisesRegex(ValueError, "Gateway source read token is required"):
                 target_client.graphql(
-                    "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){id}}",
+                    "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){id nameWithOwner isArchived isDisabled defaultBranchRef{name target{oid}}}}",
                     {"owner": "mojtaba-arvin", "name": "github-repository-bootstrap"},
                 )
         mocked.assert_not_called()
