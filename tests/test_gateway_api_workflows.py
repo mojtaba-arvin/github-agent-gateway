@@ -52,6 +52,11 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("steps.installation-token.outputs.token || steps.app-token.outputs.token", execute)
         self.assertIn("steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id", execute)
 
+    def test_gh023_result_is_never_silently_truncated(self):
+        publish = self.apply.split("Publish the sanitized result to the source Issue",1)[1].split("Close a terminal result",1)[0]
+        self.assertIn('result.get("operation") == "rest.installation.repositories.list"', publish)
+        self.assertIn("refusing to publish a partial inventory", publish)
+
     def test_apply_forwards_workflows_permission_to_app_token_only_when_derived(self):
         self.assertIn(
             "permission-workflows: ${{ steps.validate-request.outputs.permission_workflows }}",
