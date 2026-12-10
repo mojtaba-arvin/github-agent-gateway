@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import unittest
 
-from gateway.api_contract import CAPABILITY_TRANSPORTS, MARKER, OPERATIONS, PERMISSION_INPUTS, parse_request
+from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, CAPABILITY_TRANSPORTS, MARKER, OPERATIONS, PERMISSION_INPUTS, parse_request, permission_outputs, required_permissions_for_request
 from gateway.api_executor import GitHubClient, TaskError, _run_name_contains_request_input
 
 REPOSITORY = "example-org/example-repo"
@@ -31,6 +31,39 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(CAPABILITY_TRANSPORTS["GH-004"], ("graphql.request",))
         self.assertTrue(all(name.startswith("rest.releases.") for name in CAPABILITY_TRANSPORTS["GH-008"]))
         self.assertTrue(all(name.startswith("graphql.projects.") for name in CAPABILITY_TRANSPORTS["GH-018"]))
+
+    def test_bootstrap_adoption_preview_and_apply_use_exact_minimum_permissions(self):
+        preview = parse_request(body("bootstrap.adoption", {
+            "contract_version": 1,
+            "operation": "preview",
+            "source_commit": BOOTSTRAP_SOURCE_COMMIT,
+            "profile": "standard-agent",
+        }))
+        apply = parse_request(body("bootstrap.adoption", {
+            "contract_version": 1,
+            "operation": "apply",
+            "source_commit": BOOTSTRAP_SOURCE_COMMIT,
+            "profile": "standard-agent",
+            "destination_base_sha": SHA,
+            "plan_digest": "b" * 64,
+            "idempotency_key": "ai-marketplace-apply-20261210-01",
+        }))
+        apply_permissions = {
+            "contents": "write",
+            "workflows": "write",
+            "issues": "write",
+            "pull_requests": "write",
+        }
+        self.assertEqual(required_permissions_for_request(preview), {"contents": "read"})
+        self.assertEqual(required_permissions_for_request(apply), apply_permissions)
+        self.assertEqual(
+            {key: value for key, value in permission_outputs(preview).items() if value},
+            {"metadata": "read", "contents": "read"},
+        )
+        self.assertEqual(
+            {key: value for key, value in permission_outputs(apply).items() if value},
+            {"metadata": "read", **apply_permissions},
+        )
 
     def test_gateway_instance_qualification_requires_explicit_complete_identity_and_permissions(self):
         config = {
