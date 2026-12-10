@@ -52,28 +52,44 @@ class GatewayAppGitHubApiClientTests(unittest.TestCase):
         self.assertEqual(timeout, 30)
         self.assertNotIn(TOKEN, repr(self.client))
 
-    def test_public_bootstrap_source_graphql_is_anonymous_and_read_only(self):
+    def test_public_bootstrap_source_graphql_uses_anonymous_rest_and_is_read_only(self):
         target_client = GatewayAppGitHubApiClient(TOKEN, "mojtaba-arvin/ai-service-marketplace")
         calls = []
+        repository = {
+            "id": 12345,
+            "full_name": "mojtaba-arvin/github-repository-bootstrap",
+            "archived": False,
+            "disabled": False,
+            "default_branch": "main",
+        }
+        commit = {"sha": "a" * 40, "commit": {"tree": {"sha": "b" * 40}}, "parents": [{"sha": "c" * 40}]}
 
         def urlopen(request, timeout):
             calls.append((request, timeout))
-            return FakeResponse({"data": {"repository": {"nameWithOwner": "mojtaba-arvin/github-repository-bootstrap"}}})
+            return FakeResponse(repository if len(calls) == 1 else commit)
 
-        query = "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){nameWithOwner}}"
+        query = "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){id nameWithOwner isArchived isDisabled defaultBranchRef{name target{oid}}}}"
         variables = {"owner": "mojtaba-arvin", "name": "github-repository-bootstrap"}
         with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen", side_effect=urlopen):
             result = target_client.graphql(query, variables)
-        request, timeout = calls[0]
         self.assertEqual(result["repository"]["nameWithOwner"], "mojtaba-arvin/github-repository-bootstrap")
-        self.assertIsNone(request.get_header("Authorization"))
-        self.assertEqual(request.get_method(), "POST")
-        self.assertEqual(timeout, 30)
+        self.assertEqual(result["repository"]["defaultBranchRef"]["target"]["oid"], "a" * 40)
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(all(request.get_header("Authorization") is None for request, _ in calls))
+        self.assertTrue(all(request.get_method() == "GET" for request, _ in calls))
+        self.assertEqual([timeout for _, timeout in calls], [30, 30])
+
+        commit_query = "query($owner:String!,$name:String!,$expression:String!){repository(owner:$owner,name:$name){object(expression:$expression){... on Commit{oid tree{oid} parents(first:1){nodes{oid}}}}}}"
+        with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen", return_value=FakeResponse(commit)) as mocked:
+            commit_result = target_client.graphql(commit_query, {**variables, "expression": "a" * 40})
+        self.assertEqual(commit_result["repository"]["object"]["tree"]["oid"], "b" * 40)
+        self.assertIsNone(mocked.call_args.args[0].get_header("Authorization"))
+
         with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen") as mocked:
             with self.assertRaisesRegex(ValueError, "read-only"):
                 target_client.graphql(
                     "mutation($input:CreateIssueInput!){createIssue(input:$input){issue{number}}}",
-                    {"owner": "mojtaba-arvin", "name": "github-repository-bootstrap"},
+                    variables,
                 )
         mocked.assert_not_called()
 
