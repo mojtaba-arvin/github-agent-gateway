@@ -188,7 +188,7 @@ def safe_failure_code(exc: Exception) -> str:
         return "evidence_schema_invalid"
     if "identity" in message or "visibility" in message:
         return "source_scope_changed"
-    if isinstance(exc, subprocess.TimeoutExpired):
+    if isinstance(exc, (subprocess.TimeoutExpired, TimeoutError)):
         return "collector_timeout"
     if isinstance(exc, subprocess.CalledProcessError):
         return "collector_execution_failed"
