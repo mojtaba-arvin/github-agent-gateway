@@ -21,6 +21,33 @@ def request(operation: str, params: dict, request_id: str = "gateway-20261207-ac
     return parse_request(MARKER + "\n" + json.dumps(payload))
 
 
+class BootstrapAdoptionTokenHandoffTests(unittest.TestCase):
+    @patch("gateway.bootstrap_adoption.execute")
+    @patch("gateway.api_executor.GitHubClient")
+    def test_bootstrap_adapter_receives_parent_and_child_tokens_separately(self, client_type, child_execute):
+        client = client_type.return_value
+        client.get.return_value = {"full_name": REPO, "id": 98765}
+        child_execute.return_value = {"status": "ok"}
+        req = request("bootstrap.adoption", {
+            "contract_version": 1,
+            "operation": "preview",
+            "source_commit": "3cf7d42c310f4a708e849321cfc830228b6f3072",
+            "profile": "standard-agent",
+        })
+        result = execute(
+            req,
+            "parent-target-token",
+            target_app_id=6081322,
+            target_installation_id=444,
+            child_app_token="read-only-child-token",
+        )
+        self.assertEqual(result, {"status": "ok"})
+        self.assertEqual(child_execute.call_args.kwargs["target_app_token"], "parent-target-token")
+        self.assertEqual(child_execute.call_args.kwargs["child_app_token"], "read-only-child-token")
+        self.assertEqual(child_execute.call_args.kwargs["target_app_id"], 6081322)
+        self.assertEqual(child_execute.call_args.kwargs["target_installation_id"], 444)
+
+
 class PaginationLinkSecurityTests(unittest.TestCase):
     def test_pagination_links_are_bound_to_exact_repository_and_endpoint(self):
         original = "/repos/owner/repo/deployments?per_page=5"
