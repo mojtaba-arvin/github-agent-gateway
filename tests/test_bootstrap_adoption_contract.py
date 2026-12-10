@@ -15,6 +15,12 @@ def make(params):
         "operation":"bootstrap.adoption","target":{"repository":"example/project"},
         "params":params})
 
+def make_self(params, repository="mojtaba-arvin/github-repository-bootstrap"):
+    return "gateway-request:v1\n"+json.dumps({
+        "schema_version":1,"request_id":"bootstrap-self-0001",
+        "operation":"bootstrap.self_adoption","target":{"repository":repository},
+        "params":params})
+
 class BootstrapAdoptionContractTests(unittest.TestCase):
     def test_preview_is_read_only(self):
         req=parse_request(make({"contract_version":1,"operation":"preview",
@@ -69,6 +75,49 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         variants = schema["allOf"][0]["then"]["properties"]["params"]["oneOf"]
         self.assertEqual(variants[0]["properties"]["source_commit"]["const"], SOURCE)
         self.assertEqual(variants[1]["properties"]["source_commit"]["const"], SOURCE)
+
+
+    def test_self_adoption_preview_is_read_only_and_target_bound(self):
+        req=parse_request(make_self({"contract_version":1,"operation":"preview",
+            "source_commit":SOURCE,"candidate_commit":"d"*40}))
+        self.assertEqual(req.spec.capability_id,"GH-021")
+        self.assertEqual(req.permissions,{"contents":"read"})
+        self.assertFalse(req.spec.high_risk)
+
+    def test_self_adoption_apply_uses_minimum_permissions_and_exact_base(self):
+        req=parse_request(make_self({"contract_version":1,"operation":"apply",
+            "source_commit":SOURCE,"candidate_commit":"d"*40,
+            "destination_base_sha":SOURCE,"plan_digest":DIGEST,
+            "idempotency_key":"self-adoption-0001"}))
+        self.assertEqual(req.permissions,{"contents":"write","issues":"write","pull_requests":"write"})
+        self.assertTrue(req.spec.high_risk)
+        self.assertNotIn("workflows",req.permissions)
+
+    def test_self_adoption_rejects_wrong_target_source_and_candidate(self):
+        params={"contract_version":1,"operation":"preview","source_commit":SOURCE,"candidate_commit":"d"*40}
+        with self.assertRaises(TaskError):
+            parse_request(make_self(params,repository="example/project"))
+        with self.assertRaises(TaskError):
+            parse_request(make_self(dict(params,source_commit="a"*40)))
+        with self.assertRaises(TaskError):
+            parse_request(make_self(dict(params,candidate_commit=SOURCE)))
+
+    def test_self_adoption_apply_rejects_destination_that_could_downgrade(self):
+        params={"contract_version":1,"operation":"apply","source_commit":SOURCE,
+            "candidate_commit":"d"*40,"destination_base_sha":"e"*40,
+            "plan_digest":DIGEST,"idempotency_key":"self-adoption-0001"}
+        with self.assertRaises(TaskError):
+            parse_request(make_self(params))
+
+    def test_self_adoption_machine_schema_is_strict_and_pinned(self):
+        schema_path=Path(__file__).resolve().parents[1]/"schemas"/"gateway-request-v1.schema.json"
+        schema=json.loads(schema_path.read_text())
+        self.assertIn("bootstrap.self_adoption",schema["properties"]["operation"]["enum"])
+        branch=next(item for item in schema["allOf"] if item.get("if",{}).get("properties",{}).get("operation",{}).get("const")=="bootstrap.self_adoption")
+        self.assertEqual(branch["then"]["properties"]["target"]["properties"]["repository"]["const"],"mojtaba-arvin/github-repository-bootstrap")
+        variants=branch["then"]["properties"]["params"]["oneOf"]
+        self.assertEqual(variants[0]["properties"]["source_commit"]["const"],SOURCE)
+        self.assertEqual(variants[1]["properties"]["destination_base_sha"]["const"],SOURCE)
 
     def test_profile_and_unknown_source_fields_fail_closed(self):
         with self.assertRaises(TaskError):
