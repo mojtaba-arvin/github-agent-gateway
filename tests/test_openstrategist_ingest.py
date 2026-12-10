@@ -1,0 +1,166 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from scripts import openstrategist_collection as collection
+from scripts.openstrategist_ingest import checkpoint_for, mark_candidate_unavailable, markdown_summary, merge_candidate_state, reconcile_unseen_candidates, select_batch
+
+
+class ExactRepositoryTokenTests(unittest.TestCase):
+    def test_token_request_is_limited_to_the_exact_repository_and_read_permissions(self):
+        client = collection.GitHubAppClient("app-jwt")
+        with patch.object(client, "request", return_value=({"token": "short-lived"}, {})) as request:
+            token = client.create_installation_token(77, repository_ids=[12345])
+        self.assertEqual(token, "short-lived")
+        args, kwargs = request.call_args
+        self.assertEqual(args[0], "POST")
+        self.assertEqual(args[1], "/app/installations/77/access_tokens")
+        self.assertEqual(args[2]["repository_ids"], [12345])
+        self.assertEqual(args[2]["permissions"], collection.SOURCE_PERMISSIONS)
+        self.assertTrue(all(value == "read" for value in args[2]["permissions"].values()))
+
+    def test_empty_or_duplicate_repository_scope_is_rejected(self):
+        client = collection.GitHubAppClient("app-jwt")
+        with self.assertRaises(collection.CollectionError):
+            client.create_installation_token(77, repository_ids=[])
+        with self.assertRaises(collection.CollectionError):
+            client.create_installation_token(77, repository_ids=[123, 123])
+
+
+class BatchSelectionTests(unittest.TestCase):
+    def test_batches_rotate_without_starving_later_repositories(self):
+        repositories = [{"repository_id": number} for number in range(1, 61)]
+        first = select_batch(repositories, run_number=1, batch_size=25)
+        second = select_batch(repositories, run_number=2, batch_size=25)
+        third = select_batch(repositories, run_number=3, batch_size=25)
+        self.assertEqual(len(first), 25)
+        self.assertEqual(len(second), 25)
+        self.assertEqual(len(third), 25)
+        self.assertEqual(len({item["repository_id"] for item in first + second + third}), 60)
+        self.assertEqual(select_batch(repositories, run_number=4, batch_size=25)[0]["repository_id"], 16)
+
+    def test_batch_size_is_bounded(self):
+        with self.assertRaises(ValueError):
+            select_batch([{"repository_id": 1}], run_number=1, batch_size=26)
+
+
+class CandidateAndCheckpointTests(unittest.TestCase):
+    def setUp(self):
+        self.candidate = {
+            "candidate_id": "github:repository:123",
+            "project_id": "github-repository-123",
+            "status": "provisional",
+            "display_name": "owner/repo",
+            "created_at": "2026-12-10T00:00:00Z",
+            "updated_at": "2026-12-10T00:00:00Z",
+            "source_resources": [{"resource_id": "123", "locator": "owner/repo"}],
+            "associations": [{"status": "unknown"}],
+            "classification": {"stage": "uncertain"},
+            "provenance": {"installation_id": "77", "observed_at": "2026-12-10T00:00:00Z"},
+            "lifecycle": {"state": "active", "first_seen_at": "2026-12-10T00:00:00Z", "last_seen_at": "2026-12-10T00:00:00Z"},
+        }
+
+    def test_unchanged_candidate_preserves_first_seen_and_is_idempotent(self):
+        existing = dict(self.candidate)
+        existing["created_at"] = "2026-12-01T00:00:00Z"
+        existing["updated_at"] = "2026-12-02T00:00:00Z"
+        existing["lifecycle"] = dict(self.candidate["lifecycle"], first_seen_at="2026-12-01T00:00:00Z")
+        current = dict(self.candidate)
+        current["provenance"] = dict(self.candidate["provenance"], observed_at="2026-12-11T00:00:00Z")
+        merged = merge_candidate_state(current, existing)
+        self.assertEqual(merged, existing)
+
+    def test_changed_candidate_preserves_created_and_first_seen(self):
+        existing = dict(self.candidate)
+        existing["created_at"] = "2026-12-01T00:00:00Z"
+        existing["lifecycle"] = dict(self.candidate["lifecycle"], first_seen_at="2026-12-01T00:00:00Z")
+        current = dict(self.candidate)
+        current["display_name"] = "owner/renamed"
+        current["provenance"] = dict(self.candidate["provenance"], observed_at="2026-12-11T00:00:00Z")
+        merged = merge_candidate_state(current, existing)
+        self.assertEqual(merged["created_at"], "2026-12-01T00:00:00Z")
+        self.assertEqual(merged["lifecycle"]["first_seen_at"], "2026-12-01T00:00:00Z")
+        self.assertEqual(merged["lifecycle"]["last_seen_at"], "2026-12-11T00:00:00Z")
+
+    def test_unavailable_candidate_records_unknown_scope_without_deleting_history(self):
+        candidate = {
+            "updated_at": "2026-12-10T00:00:00Z",
+            "lifecycle": {
+                "state": "active",
+                "first_seen_at": "2026-12-01T00:00:00Z",
+                "last_seen_at": "2026-12-09T00:00:00Z",
+            },
+        }
+        marked = mark_candidate_unavailable(
+            candidate,
+            state="unavailable",
+            reason="repository is absent from the current public selected-repository inventory; exact cause is unknown",
+            observed_at="2026-12-11T00:00:00Z",
+        )
+        self.assertEqual(marked["lifecycle"]["state"], "unavailable")
+        self.assertEqual(marked["lifecycle"]["last_seen_at"], "2026-12-09T00:00:00Z")
+        self.assertEqual(marked["updated_at"], "2026-12-11T00:00:00Z")
+
+    def test_suspended_installation_reconciliation_keeps_candidate_history(self):
+        candidate = {
+            "display_name": "owner/repo",
+            "provenance": {"installation_id": "77"},
+            "lifecycle": {
+                "state": "active",
+                "first_seen_at": "2026-12-01T00:00:00Z",
+                "last_seen_at": "2026-12-09T00:00:00Z",
+            },
+            "updated_at": "2026-12-10T00:00:00Z",
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            existing = root / "existing"
+            output = root / "output"
+            existing.mkdir()
+            (existing / "123.json").write_text(json.dumps(candidate), encoding="utf-8")
+            with patch("scripts.openstrategist_ingest.validate_json", return_value=candidate):
+                results = reconcile_unseen_candidates(
+                    existing, output, root, set(), set(), {77}
+                )
+            saved = json.loads((output / "123.json").read_text(encoding="utf-8"))
+        self.assertEqual(results[0]["status"], "suspended")
+        self.assertEqual(saved["lifecycle"]["state"], "suspended")
+        self.assertEqual(saved["lifecycle"]["last_seen_at"], "2026-12-09T00:00:00Z")
+
+    def test_checkpoint_does_not_advance_for_same_bundle(self):
+        bundle = {"bundle_id": "bundle-a", "project_id": "github-repository-123", "evidence": [{}, {}]}
+        existing = {"bundle_id": "bundle-a", "last_changed_run_id": "old-run"}
+        self.assertEqual(checkpoint_for(bundle, 123, "new-run", existing), existing)
+        changed = checkpoint_for(dict(bundle, bundle_id="bundle-b"), 123, "new-run", existing)
+        self.assertEqual(changed["last_changed_run_id"], "new-run")
+        self.assertEqual(changed["bundle_id"], "bundle-b")
+
+
+class InboxSummaryTests(unittest.TestCase):
+    def test_summary_is_sanitized_and_reports_counts(self):
+        summary = {
+            "run_id": "123",
+            "run_attempt": "1",
+            "discovered": 3,
+            "selected": 2,
+            "succeeded": 1,
+            "failed": 1,
+            "evidence_count": 8,
+            "results": [
+                {"repository_id": 11, "full_name": "owner/public-repo", "status": "collected", "evidence_count": 8, "coverage_gaps": 1},
+                {"repository_id": 12, "full_name": "owner/other-repo", "status": "failed", "evidence_count": 0, "coverage_gaps": 0, "failure_code": "CollectionError"},
+            ],
+        }
+        rendered = markdown_summary(summary)
+        self.assertIn("https://github.com/owner/public-repo", rendered)
+        self.assertIn("failed", rendered)
+        self.assertNotIn("token", rendered.lower())
+        self.assertNotIn("private-key", rendered.lower())
+
+
+if __name__ == "__main__":
+    unittest.main()
