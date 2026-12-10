@@ -62,7 +62,7 @@ The title exception does **not** relax or replace validation of the `gateway-req
 
 Valid:
 
-- `feat(protocol): add stable Gateway instance locator`
+- `feat(protocol): add stable gateway instance locator`
 - `fix(inbox): handle missing branch references`
 - `enhancement(execution): support pull request branch updates`
 - `security(auth): enforce operation-scoped authorization`
