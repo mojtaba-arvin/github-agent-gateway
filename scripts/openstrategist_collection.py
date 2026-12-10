@@ -87,21 +87,43 @@ class GitHubAppClient:
                 **({"Content-Type": "application/json"} if body is not None else {}),
             },
         )
-        try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                raw = response.read(2_000_001)
-                if len(raw) > 2_000_000:
-                    raise CollectionError("GitHub API response exceeded the configured size limit")
-                value = json.loads(raw.decode("utf-8")) if raw else None
-                return value, {key.lower(): value for key, value in response.headers.items()}
-        except urllib.error.HTTPError as exc:
-            if exc.code in (401, 403, 404, 429):
-                raise CollectionError(f"GitHub API rejected the request (HTTP {exc.code})") from None
-            if exc.code >= 500:
-                raise CollectionError(f"GitHub API is temporarily unavailable (HTTP {exc.code})") from None
-            raise CollectionError(f"GitHub API request failed (HTTP {exc.code})") from None
-        except (urllib.error.URLError, TimeoutError, UnicodeDecodeError, json.JSONDecodeError):
-            raise CollectionError("GitHub API transport or response validation failed") from None
+        for attempt in range(2):
+            try:
+                with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                    raw = response.read(2_000_001)
+                    if len(raw) > 2_000_000:
+                        raise CollectionError("GitHub API response exceeded the configured size limit")
+                    value = json.loads(raw.decode("utf-8")) if raw else None
+                    return value, {key.lower(): value for key, value in response.headers.items()}
+            except urllib.error.HTTPError as exc:
+                rate_limited = exc.code == 429 or (
+                    exc.code == 403 and (
+                        exc.headers.get("X-RateLimit-Remaining") == "0"
+                        or exc.headers.get("Retry-After") is not None
+                    )
+                )
+                retryable = rate_limited or exc.code >= 500
+                if retryable and attempt == 0:
+                    try:
+                        delay = int(exc.headers.get("Retry-After", "2"))
+                    except (TypeError, ValueError):
+                        delay = 2
+                    time.sleep(min(max(delay, 1), 30))
+                    continue
+                if rate_limited:
+                    raise CollectionError(f"GitHub API rate limit exhausted (HTTP {exc.code})") from None
+                if exc.code >= 500:
+                    raise CollectionError(f"GitHub API is temporarily unavailable (HTTP {exc.code})") from None
+                if exc.code in (401, 403, 404):
+                    raise CollectionError(f"GitHub API rejected the request (HTTP {exc.code})") from None
+                raise CollectionError(f"GitHub API request failed (HTTP {exc.code})") from None
+            except (urllib.error.URLError, TimeoutError):
+                if attempt == 0:
+                    time.sleep(2)
+                    continue
+                raise CollectionError("GitHub API transport failed after one retry") from None
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                raise CollectionError("GitHub API response validation failed") from None
 
     def paginate(self, path: str, *, collection_key: str | None = None) -> list[dict[str, Any]]:
         next_url = API_ROOT + path
@@ -119,7 +141,7 @@ class GitHubAppClient:
             if len(results) > MAX_REPOSITORIES:
                 raise CollectionError("collection exceeded the configured repository/installations limit")
             link = headers.get("link", "")
-            match = re.search(r'<([^>]+)>;\\s*rel="next"', link)
+            match = re.search(r'<([^>]+)>;\s*rel="next"', link)
             if not match:
                 return results
             next_url = match.group(1)
@@ -134,13 +156,22 @@ class GitHubAppClient:
     def list_installations(self) -> list[dict[str, Any]]:
         return self.paginate("/app/installations?per_page=100")
 
-    def create_installation_token(self, installation_id: int) -> str:
+    def create_installation_token(
+        self, installation_id: int, *, repository_ids: list[int] | None = None
+    ) -> str:
         if type(installation_id) is not int or installation_id <= 0:
             raise CollectionError("invalid GitHub App installation identifier")
+        payload: dict[str, Any] = {"permissions": SOURCE_PERMISSIONS}
+        if repository_ids is not None:
+            if not repository_ids or any(type(value) is not int or value <= 0 for value in repository_ids):
+                raise CollectionError("exact repository token requires positive repository IDs")
+            if len(set(repository_ids)) != len(repository_ids):
+                raise CollectionError("exact repository token contains duplicate repository IDs")
+            payload["repository_ids"] = repository_ids
         result, _ = self.request(
             "POST",
             f"/app/installations/{installation_id}/access_tokens",
-            {"permissions": SOURCE_PERMISSIONS},
+            payload,
         )
         token = result.get("token") if isinstance(result, dict) else None
         if not isinstance(token, str) or not token:
@@ -159,13 +190,17 @@ def discover_public_repositories(client: Any) -> dict[str, Any]:
     if len(installations) > MAX_INSTALLATIONS:
         raise CollectionError("installation count exceeded the configured limit")
     output: list[dict[str, Any]] = []
+    active_installation_ids: list[int] = []
+    suspended_installation_ids: list[int] = []
     total_repositories = 0
     for installation in installations:
         installation_id = installation.get("id")
         if type(installation_id) is not int or installation_id <= 0:
             raise CollectionError("GitHub returned an installation without a valid ID")
         if installation.get("suspended_at") or installation.get("suspended_by"):
+            suspended_installation_ids.append(installation_id)
             continue
+        active_installation_ids.append(installation_id)
         repositories = client.list_installation_repositories(installation_id)
         total_repositories += len(repositories)
         if total_repositories > MAX_REPOSITORIES:
@@ -205,6 +240,8 @@ def discover_public_repositories(client: Any) -> dict[str, Any]:
         "visibility_policy": "public-only",
         "installation_count": len(output),
         "repository_count": sum(len(item["repositories"]) for item in output),
+        "active_installation_ids": sorted(active_installation_ids),
+        "suspended_installation_ids": sorted(suspended_installation_ids),
         "installations": output,
     }
 

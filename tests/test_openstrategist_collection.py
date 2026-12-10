@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import unittest
-from unittest.mock import patch
+import urllib.error
+from email.message import Message
+from unittest.mock import MagicMock, patch
 
 from scripts import openstrategist_collection as collection
 
@@ -46,6 +48,8 @@ class OpenStrategistCollectionTests(unittest.TestCase):
         self.assertEqual(inventory["visibility_policy"], "public-only")
         self.assertEqual(inventory["repository_count"], 2)
         self.assertEqual(inventory["installation_count"], 2)
+        self.assertEqual(inventory["active_installation_ids"], [10, 20])
+        self.assertEqual(inventory["suspended_installation_ids"], [30])
         self.assertEqual(
             [repo["repository_id"] for item in inventory["installations"] for repo in item["repositories"]],
             [100, 200],
@@ -100,6 +104,30 @@ class OpenStrategistCollectionTests(unittest.TestCase):
         self.assertEqual(args[0], {"iat": 1_799_999_940, "exp": 1_800_000_540, "iss": "12345"})
         self.assertEqual(kwargs["algorithm"], "RS256")
         self.assertNotIn("private-key-material", token)
+
+    def test_transient_server_failure_is_retried_once(self):
+        headers = Message()
+        error = urllib.error.HTTPError("https://api.github.com/rate_limit", 503, "Unavailable", headers, None)
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = b'{"ok": true}'
+        response.headers.items.return_value = [("X-RateLimit-Remaining", "10")]
+        client = collection.GitHubAppClient("test-token")
+        with patch("scripts.openstrategist_collection.urllib.request.urlopen", side_effect=[error, response]) as request:
+            with patch("scripts.openstrategist_collection.time.sleep") as sleep:
+                payload, response_headers = client.request("GET", "/rate_limit")
+        self.assertEqual(payload, {"ok": True})
+        self.assertEqual(request.call_count, 2)
+        sleep.assert_called_once()
+
+    def test_pagination_follows_next_link_header(self):
+        client = collection.GitHubAppClient("test-token")
+        with patch.object(client, "request_url", side_effect=[
+            ([{"id": 1}], {"link": '<https://api.github.com/app/installations?per_page=100&page=2>; rel="next"'}),
+            ([{"id": 2}], {}),
+        ]):
+            items = client.paginate("/app/installations?per_page=100")
+        self.assertEqual([item["id"] for item in items], [1, 2])
 
     def test_source_permissions_are_read_only(self):
         self.assertTrue(collection.SOURCE_PERMISSIONS)
