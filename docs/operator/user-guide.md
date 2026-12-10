@@ -18,11 +18,11 @@ The current interface is a GitHub Issue Inbox backed by GitHub Actions. It is no
 2. Confirm your GitHub account is in the Gateway fork's `.github/control-plane-policy.json` `trusted_actor_ids` list.
 3. Choose an operation from the [capability catalog](../product/capabilities.md).
 4. Create exactly one Issue in the Gateway fork.
-5. Set the title to `[Gateway Request] <operation> — <owner/repository>`.
+5. Set the title to `[Gateway Request] <operation> — <owner/repository>`; this is a reserved machine-generated transport title, not a Conventional Issue Title.
 6. Start the Issue body with the literal marker `gateway-request:v1` on its own line. Put the JSON object immediately after it; do not wrap the JSON in Markdown fences.
 7. Read the preview and final result comments. Verify the target state or target workflow run before reporting success. Requests with a terminal `ok` or `error` result are closed automatically after the result comment is published. Failed Apply runs are closed after a sanitized failure result is published. Requests with `dispatched`, `already_dispatched`, `dispatched_unmatched`, or `partial` remain open for follow-up.
 
-The Issue body is persistent GitHub content. Never include secrets, tokens, passwords, private keys, authorization headers, secret workflow inputs, or other credentials.
+The Issue body is persistent GitHub content. Never include secrets, tokens, passwords, private keys, authorization headers, secret workflow inputs, or other credentials. For ordinary human-authored project Issues in the Gateway repository, follow the [Issue title policy](../contributing/issue-title-policy.md); do not change the reserved Gateway request title format.
 
 ## Request envelope
 

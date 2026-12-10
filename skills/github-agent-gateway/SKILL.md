@@ -13,6 +13,10 @@ This skill is independently invocable. It is also a required child skill of `git
 
 Canonical source: `skills/github-agent-gateway/SKILL.md` in the exact Gateway repository configured by the consumer. This Skill and the complete Gateway-owned target installation bundle are versioned and tested together. Consumers do not copy this Skill into their repositories; `.github/agent-gateway-skill.json` pins its source path, immutable commit SHA, and version. The configured repository is resolved through `.github/agent-gateway.json`; never infer it or silently default to the upstream repository.
 
+## Issue title policy
+
+For human-authored Issues in the Gateway repository, follow the canonical [Issue title policy](../../docs/contributing/issue-title-policy.md): `type(scope): lowercase action-oriented summary`. Its validator and `Issue title policy` workflow enforce the syntax prospectively. The machine-generated `[Gateway Request]` and `[Gateway Protocol]` prefixes are reserved transport exceptions; preserve their exact producer formats and never alter request-body schemas or routing semantics to satisfy the human title grammar. Do not mass-rename historical Issues.
+
 ## Modes
 
 - **INSTALL**: add the standard read-only task-v1 Gateway baseline to a target that does not have it.
