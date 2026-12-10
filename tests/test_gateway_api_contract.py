@@ -58,11 +58,13 @@ class GatewayRequestContractTests(unittest.TestCase):
             "issues": "write",
             "pull_requests": "write",
         }
-        self.assertEqual(required_permissions_for_request(preview), {"contents": "read"})
+        preview_permissions = {"contents": "read", "issues": "read", "pull_requests": "read"}
+        self.assertEqual(OPERATIONS["bootstrap.adoption"].permissions, preview_permissions)
+        self.assertEqual(required_permissions_for_request(preview), preview_permissions)
         self.assertEqual(required_permissions_for_request(apply), apply_permissions)
         self.assertEqual(
             {key: value for key, value in permission_outputs(preview).items() if value},
-            {"metadata": "read", "contents": "read"},
+            {"metadata": "read", **preview_permissions},
         )
         self.assertEqual(
             {key: value for key, value in permission_outputs(apply).items() if value},

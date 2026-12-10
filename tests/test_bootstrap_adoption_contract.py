@@ -27,7 +27,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         req=parse_request(make({"contract_version":1,"operation":"preview",
             "source_commit":SOURCE,"profile":"standard-agent"}))
         self.assertEqual(req.spec.capability_id,"GH-021")
-        self.assertEqual(req.permissions,{"contents":"read"})
+        self.assertEqual(req.permissions,{"contents":"read","issues":"read","pull_requests":"read"})
         self.assertFalse(req.spec.high_risk)
 
     def test_apply_has_minimum_write_permissions(self):
