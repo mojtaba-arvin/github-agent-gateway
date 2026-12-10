@@ -261,6 +261,8 @@ def main() -> int:
             bundle_dir.mkdir(exist_ok=True)
             candidate_path = source_output / "source-candidate.json"
             environment = os.environ.copy()
+            environment.pop("OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY", None)
+            environment.pop("OPENSTRATEGIST_COLLECTOR_APP_ID", None)
             environment["GH_TOKEN"] = token
             environment["GITHUB_ACTIONS"] = "true"
             command = [
