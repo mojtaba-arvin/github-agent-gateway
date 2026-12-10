@@ -134,7 +134,7 @@ class BootstrapChildCliExecutionTests(unittest.TestCase):
             _child_cli_diagnostic({"error": {"message": "GH_APP_TOKEN=not-a-real-secret"}}),
             "[redacted credential-bearing exception detail]",
         )
-        self.assertIsNone(_child_cli_diagnostic({"error": {}})
+        self.assertIsNone(_child_cli_diagnostic({"error": {}}))
 
     def test_actual_cli_entrypoint_emits_ready_contract_without_parent_reconstruction(self):
         config, qualified = qualification()
