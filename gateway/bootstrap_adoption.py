@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+from contextlib import nullcontext
 import os
 from pathlib import Path
 import re
@@ -10,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 from typing import Any
-from .api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY, GatewayRequest, TaskError
+from .api_contract import BOOTSTRAP_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY, GatewayRequest, TaskError
 from .api_executor import _result
 from .bootstrap_github_api_client import GatewayAppGitHubApiClient
 
@@ -754,7 +755,7 @@ def execute(
 ) -> dict[str, Any]:
     params = request.params
     source_commit = params["source_commit"]
-    if source_commit != BOOTSTRAP_SOURCE_COMMIT:
+    if source_commit != BOOTSTRAP_ADOPTION_SOURCE_COMMIT:
         raise TaskError("request does not match the Gateway-approved immutable Bootstrap revision")
     if not isinstance(target_app_token, str) or not target_app_token:
         raise TaskError("the target-scoped Gateway App installation token is unavailable")
@@ -778,26 +779,33 @@ def execute(
         raise BootstrapAdapterError("SOURCE_VALIDATION_FAILED", "bootstrap_source_preflight", "Bootstrap source checkout is not the fixed canonical repository.", error_code="SOURCE_CHECKOUT_INVALID")
     scripts = root / "scripts"
     adoption_scripts = scripts / "github-repository-bootstrap"
-    required_bootstrap_files = (
+    required_bootstrap_files = [
         "adoption.py",
         "adoption_contract.py",
         "template_update.py",
-        "github_api_client.py",
-        "self_adoption.py",
-    )
+    ]
+    if request.params["operation"] == "apply":
+        required_bootstrap_files.append("adoption_apply.py")
     if any(not (adoption_scripts / name).is_file() for name in required_bootstrap_files):
-        raise BootstrapAdapterError("SOURCE_CONTRACT_FAILED", "bootstrap_source_preflight", "Pinned Bootstrap source is missing the injected GitHub API client contract.", error_code="SOURCE_CONTRACT_MISSING")
+        raise BootstrapAdapterError("SOURCE_CONTRACT_FAILED", "bootstrap_source_preflight", "Pinned Bootstrap source is missing a required adoption contract file.", error_code="SOURCE_CONTRACT_MISSING")
     sys.path.insert(0, str(scripts))
     sys.path.insert(0, str(adoption_scripts))
     try:
         import adoption
-        from github_api_client import use_github_api_client
-        bootstrap_client = GatewayAppGitHubApiClient(target_app_token, request.repository)
+        if (adoption_scripts / "github_api_client.py").is_file():
+            from github_api_client import use_github_api_client
+            bootstrap_client_context = use_github_api_client(
+                GatewayAppGitHubApiClient(target_app_token, request.repository)
+            )
+        else:
+            # Immutable legacy Bootstrap revisions use gh CLI directly. In the
+            # protected workflow GH_TOKEN is the exact-target App token only.
+            bootstrap_client_context = nullcontext()
     except Exception as exc:
         raise _adapter_error(exc, "bootstrap_import") from exc
 
     try:
-        with use_github_api_client(bootstrap_client):
+        with bootstrap_client_context:
             child_result = _build_child_result(
                 request, root, gateway_token, target_app_token, target_app_id,
                 target_installation_id, target_repository_id,

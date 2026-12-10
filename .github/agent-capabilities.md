@@ -55,7 +55,7 @@ Live acceptance evidence is recorded in the machine-readable capability contract
 ## Bootstrap self-adoption (GH-021)
 
 - **Target:** the canonical `mojtaba-arvin/github-repository-bootstrap` repository only.
-- **Engine/source release:** `source_commit` must equal the Gateway-approved immutable Bootstrap source SHA (`BOOTSTRAP_SOURCE_COMMIT`) and resolve to a published release tag.
+- **Engine/source release:** `source_commit` must equal the self-adoption-only immutable Bootstrap source SHA `77fb88df0b791aed9c3b75f0342fcb9d3150feb9` (`BOOTSTRAP_SOURCE_COMMIT`) and resolve to a published release tag.
 - **Candidate:** `candidate_commit` is a distinct full SHA descended from the source release; it must have been created after the release publication timestamp. Gateway checks ancestry and creates a detached candidate worktree.
 - **Preview:** read-only; returns a deterministic `plan_digest` bound to the release tag/SHA, candidate SHA, exact destination base SHA, and exact updated manifest bytes.
 - **Apply:** requires the exact Preview `destination_base_sha`, `plan_digest`, and unique `idempotency_key`. It recomputes the plan and fails closed on any mismatch.
