@@ -553,9 +553,20 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         })
 
     if op == "bootstrap.adoption":
-        from .bootstrap_adoption import execute as execute_bootstrap_adoption
         if type(repository_id) is not int or repository_id <= 0:
             raise TaskError("App token did not resolve a stable target repository ID")
+        if p.get("operation") in {"template_update_preview", "template_update_apply"}:
+            from .bootstrap_template_update import execute as execute_bootstrap_template_update
+            return execute_bootstrap_template_update(
+                request,
+                target_app_token=token,
+                child_app_token=os.environ.get("GATEWAY_CHILD_APP_TOKEN"),
+                gateway_token=gateway_token,
+                target_app_id=target_app_id,
+                target_installation_id=target_installation_id,
+                target_repository_id=repository_id,
+            )
+        from .bootstrap_adoption import execute as execute_bootstrap_adoption
         return execute_bootstrap_adoption(
             request,
             target_app_token=token,
