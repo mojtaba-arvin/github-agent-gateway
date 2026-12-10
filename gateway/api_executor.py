@@ -39,7 +39,7 @@ class _GitHubRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 class GitHubAPIError(RuntimeError):
-    def __init__(self, status: int, message: str, headers: Any = None):
+    def __init__(self, status: int, message: str, headers: Any = None, *, retry_safe: bool = False):
         super().__init__(f"GitHub API {status}: {message[:800]}")
         self.status = status
         self.headers = {str(k).lower(): str(v) for k, v in (headers or {}).items()}
@@ -47,6 +47,7 @@ class GitHubAPIError(RuntimeError):
         self.rate_limit_remaining = self.headers.get("x-ratelimit-remaining")
         self.rate_limit_reset = self.headers.get("x-ratelimit-reset")
         self.stage: str | None = None
+        self.retry_safe = bool(retry_safe)
         self.rate_limited = is_rate_limit_response(status, self.headers, message)
 
 
@@ -100,6 +101,7 @@ class GitHubClient:
             raise TaskError("missing or invalid GitHub App token")
         self.token = token
         self.expected_repository_id: int | None = None
+        self.mutation_succeeded = False
 
     def request(self, method: str, path: str, payload: Any = None, *, host: str = API,
                 content_type: str = "application/json", raw: bytes | None = None,
@@ -130,16 +132,18 @@ class GitHubClient:
                     if len(body) > MAX_RESPONSE:
                         raise TaskError("GitHub API response exceeds the 1 MB limit")
                     decoded = json.loads(body.decode("utf-8")) if body else None
+                    if method.upper() not in {"GET", "HEAD", "OPTIONS"}:
+                        self.mutation_succeeded = True
                     return decoded, {k.lower(): v for k, v in response.headers.items()}
             except urllib.error.HTTPError as exc:
                 detail = exc.read(MAX_RESPONSE).decode("utf-8", "replace")
                 if is_rate_limit_response(exc.code, exc.headers, detail):
-                    raise GitHubAPIError(exc.code, detail, exc.headers) from exc
+                    raise GitHubAPIError(exc.code, detail, exc.headers, retry_safe=not self.mutation_succeeded) from exc
                 if retryable_request and exc.code in {502, 503, 504} and attempt + 1 < max_attempts:
                     delay = min(int(exc.headers.get("Retry-After", "2") or "2"), 10)
                     time.sleep(max(delay, 1))
                     continue
-                raise GitHubAPIError(exc.code, detail, exc.headers) from exc
+                raise GitHubAPIError(exc.code, detail, exc.headers, retry_safe=not self.mutation_succeeded) from exc
             except urllib.error.URLError as exc:
                 if retryable_request and attempt + 1 < max_attempts:
                     time.sleep(attempt + 1)

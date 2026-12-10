@@ -80,6 +80,9 @@ def main()->int:
                 summary.append(f"Issue #{issue['number']}: manual review required; no automatic replay.")
             continue
         if status!="queued": continue
+        if record.get("retry_safe") is not True:
+            summary.append(f"Issue #{issue['number']}: queue record is not marked retry-safe; skipped.")
+            continue
         try:
             if not isinstance(record.get("retry_at"),str) or epoch(record["retry_at"])>now: continue
         except (ValueError,OverflowError):

@@ -27,7 +27,7 @@ def _execution_error_details(exc: Exception) -> dict[str, str]:
         "retryable": "false", "accepted_permissions": "",
         "summary": "Gateway execution failed unexpectedly. Inspect the correlated workflow run.",
         "rate_limit_limit": "", "rate_limit_remaining": "", "rate_limit_used": "",
-        "rate_limit_reset": "", "rate_limit_resource": "", "retry_after": "", "retry_at": "",
+        "rate_limit_reset": "", "rate_limit_resource": "", "retry_after": "", "retry_at": "", "retry_safe": "false",
     }
     if type(exc).__name__ == "BootstrapAdapterError":
         details.update(
@@ -36,7 +36,10 @@ def _execution_error_details(exc: Exception) -> dict[str, str]:
             stage=getattr(exc, "stage", ""),
             retryable=str(getattr(exc, "retryable", False)).lower(),
             summary=getattr(exc, "summary", "Bootstrap adapter failed."),
+            retry_safe=str(bool(getattr(exc, "retry_safe", False))).lower(),
         )
+        if details["category"] == "RATE_LIMITED":
+            details["retryable"] = details["retry_safe"]
     elif isinstance(exc, GitHubAPIError):
         status = exc.status
         details["http_status"] = str(status)
@@ -57,9 +60,12 @@ def _execution_error_details(exc: Exception) -> dict[str, str]:
         except ValueError:
             retry_attempt = 1
         if exc.rate_limited or status == 429:
-            details.update(category="RATE_LIMITED", retryable="true",
+            retry_safe = bool(exc.retry_safe)
+            details.update(category="RATE_LIMITED", retryable=str(retry_safe).lower(),
+                retry_safe=str(retry_safe).lower(),
                 retry_at=retry_at_iso(rate_headers, attempt=retry_attempt),
-                summary="GitHub rate limit reached. The request is queued until the provider retry time.")
+                summary=("GitHub rate limit rejected the request before any write succeeded; it is safe to queue."
+                    if retry_safe else "GitHub rate limit occurred after a write may have succeeded. Automatic replay is withheld; inspect target state."))
         elif status == 401:
             details.update(category="UNAUTHENTICATED",
                 summary="GitHub rejected the App token. Verify the App installation and token configuration.")
@@ -243,6 +249,7 @@ def main() -> int:
                 "error_rate_limit_resource": details["rate_limit_resource"],
                 "error_retry_after": details["retry_after"],
                 "error_retry_at": details["retry_at"],
+                "error_retry_safe": details["retry_safe"],
                 "error_summary": details["summary"],
             })
         print(f"GATEWAY_EXECUTION_FAILED: {_safe_execution_error(exc)}",file=sys.stderr)
