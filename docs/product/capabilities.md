@@ -44,6 +44,7 @@ Common operations include:
 | Operation | Purpose |
 |---|---|
 | `gateway.instance.qualify` | Verify operator-selected Gateway identity, pinned Skill, exact target App installation, and explicit minimum permission grants (GH-022) |
+| `rest.installation.repositories.list` | Enumerate only the authenticated personal actor's explicitly public repositories in the verified App installation (GH-023); installation-wide metadata-read token is isolated to this operation |
 | `rest.repository.metadata.get` | Read repository metadata |
 | `rest.repository.metadata.update` | Update description, homepage URL, complete Topics list, and/or the boolean `is_template` flag; omitted fields are preserved and requested values are read back |
 | `rest.labels.list/create/update/delete` | Manage label definitions |
@@ -86,7 +87,7 @@ Repository-scoped permissions do not imply Organization scope. A repository inst
 
 ## Permissions and installation
 
-Permission requirements are endpoint-specific and are defined in the executable registry and [permission reference](../reference/gateway/github-app-permissions.md). The token requested for a call is restricted to the exact target repository and minimum permissions for that operation. GitHub's approved App installation grant is the upper bound.
+Permission requirements are endpoint-specific and are defined in the executable registry and [permission reference](../reference/gateway/github-app-permissions.md). Tokens are restricted to the exact target repository and minimum permissions for ordinary operations. GH-023 is the only installation-wide metadata:read exception; it filters to the authenticated actor's public personal repositories before any result is emitted. GitHub's approved App installation grant is the upper bound.
 
 Do not grant all optional permissions by default. Enable only the capability groups your users need. Re-approve App installation permissions after changing the App registration.
 
