@@ -11,8 +11,10 @@ from gateway.bootstrap_github_api_client import (
     GatewayGitHubApiClientError,
 )
 
-TOKEN = "ghs_example_installation_secret_value"
-TARGET = "mojtaba-arvin/github-repository-bootstrap"
+TOKEN = "ghs_target_installation_secret_value"
+SOURCE_TOKEN = "ghs_source_installation_secret_value"
+TARGET = "example-org/example-repo"
+SOURCE = "mojtaba-arvin/github-repository-bootstrap"
 
 
 class FakeResponse:
@@ -31,7 +33,9 @@ class FakeResponse:
 
 class GatewayAppGitHubApiClientTests(unittest.TestCase):
     def setUp(self):
-        self.client = GatewayAppGitHubApiClient(TOKEN, TARGET)
+        self.client = GatewayAppGitHubApiClient(
+            TOKEN, TARGET, source_installation_token=SOURCE_TOKEN, source_repository=SOURCE
+        )
 
     def test_graphql_uses_target_app_token_and_exact_repository_variables(self):
         calls = []
@@ -43,7 +47,7 @@ class GatewayAppGitHubApiClientTests(unittest.TestCase):
         with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen", side_effect=urlopen):
             result = self.client.graphql(
                 "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){nameWithOwner}}",
-                {"owner": "mojtaba-arvin", "name": "github-repository-bootstrap"},
+                {"owner": "example-org", "name": "example-repo"},
             )
         request, timeout = calls[0]
         self.assertEqual(result["repository"]["nameWithOwner"], TARGET)
@@ -52,46 +56,47 @@ class GatewayAppGitHubApiClientTests(unittest.TestCase):
         self.assertEqual(timeout, 30)
         self.assertNotIn(TOKEN, repr(self.client))
 
-    def test_public_bootstrap_source_graphql_is_anonymous_and_read_only(self):
-        target_client = GatewayAppGitHubApiClient(TOKEN, "mojtaba-arvin/ai-service-marketplace")
+    def test_bootstrap_source_graphql_uses_separate_read_only_source_token(self):
         calls = []
 
         def urlopen(request, timeout):
-            calls.append((request, timeout))
-            return FakeResponse({"data": {"repository": {"nameWithOwner": "mojtaba-arvin/github-repository-bootstrap"}}})
+            calls.append(request)
+            return FakeResponse({"data": {"repository": {"nameWithOwner": SOURCE}}})
 
-        query = "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){nameWithOwner}}"
-        variables = {"owner": "mojtaba-arvin", "name": "github-repository-bootstrap"}
         with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen", side_effect=urlopen):
-            result = target_client.graphql(query, variables)
-        request, timeout = calls[0]
-        self.assertEqual(result["repository"]["nameWithOwner"], "mojtaba-arvin/github-repository-bootstrap")
-        self.assertIsNone(request.get_header("Authorization"))
-        self.assertEqual(request.get_method(), "POST")
-        self.assertEqual(timeout, 30)
+            result = self.client.graphql(
+                "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){nameWithOwner}}",
+                {"owner": "mojtaba-arvin", "name": "github-repository-bootstrap"},
+            )
+        self.assertEqual(result["repository"]["nameWithOwner"], SOURCE)
+        self.assertEqual(calls[0].get_header("Authorization"), f"Bearer {SOURCE_TOKEN}")
+        self.assertNotIn(SOURCE_TOKEN, repr(self.client))
+
+    def test_source_graphql_is_read_only_and_rejects_mutations_before_network(self):
         with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen") as mocked:
-            with self.assertRaisesRegex(ValueError, "read-only"):
-                target_client.graphql(
+            with self.assertRaisesRegex(ValueError, "read-only GraphQL"):
+                self.client.graphql(
                     "mutation($input:CreateIssueInput!){createIssue(input:$input){issue{number}}}",
                     {"owner": "mojtaba-arvin", "name": "github-repository-bootstrap"},
                 )
         mocked.assert_not_called()
 
-    def test_graphql_rejects_non_target_and_non_public_source_repositories(self):
-        target_client = GatewayAppGitHubApiClient(TOKEN, "mojtaba-arvin/ai-service-marketplace")
+    def test_source_reads_fail_closed_when_source_token_is_missing(self):
+        target_only = GatewayAppGitHubApiClient(TOKEN, TARGET)
         with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen") as mocked:
-            with self.assertRaisesRegex(ValueError, "public source allowlist"):
-                target_client.graphql(
+            with self.assertRaisesRegex(ValueError, "outside the exact target/source"):
+                target_only.graphql(
                     "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){id}}",
-                    {"owner": "someone", "name": "else"},
+                    {"owner": "mojtaba-arvin", "name": "github-repository-bootstrap"},
                 )
         mocked.assert_not_called()
+
 
     def test_graphql_search_is_bound_to_exact_target(self):
         with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen", return_value=FakeResponse({"data": {"search": {"nodes": []}}})) as mocked:
             self.client.graphql("query($query:String!){search(query:$query,type:ISSUE){nodes{... on Issue{number}}}}", {"query": f"repo:{TARGET} is:issue"})
         self.assertEqual(mocked.call_count, 1)
-        with self.assertRaisesRegex(ValueError, "outside the target-scoped installation"):
+        with self.assertRaisesRegex(ValueError, "outside the exact target/source repository allowlist"):
             self.client.graphql("query($query:String!){search(query:$query,type:ISSUE){nodes{... on Issue{number}}}}", {"query": "repo:someone/else is:issue"})
 
     def test_graphql_rejects_cross_repository_variables_before_network(self):
@@ -119,7 +124,7 @@ class GatewayAppGitHubApiClientTests(unittest.TestCase):
 
     def test_rest_rejects_cross_repository_and_unregistered_routes(self):
         with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen") as mocked:
-            with self.assertRaisesRegex(ValueError, "target-scoped"):
+            with self.assertRaisesRegex(ValueError, "exact target repository"):
                 self.client.rest("POST", "repos/someone/else/git/blobs", {"content": "x"})
             with self.assertRaisesRegex(ValueError, "not allowlisted"):
                 self.client.rest("GET", f"repos/{TARGET}/issues")
@@ -142,7 +147,7 @@ class GatewayAppGitHubApiClientTests(unittest.TestCase):
     def test_invalid_graphql_response_fails_closed(self):
         with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen", return_value=FakeResponse({"errors": [{"message": TOKEN}]})):
             with self.assertRaisesRegex(GatewayGitHubApiClientError, "returned an error") as caught:
-                self.client.graphql("query($owner:String!,$name:String!){repository(owner:$owner,name:$name){id}}", {"owner": "mojtaba-arvin", "name": "github-repository-bootstrap"})
+                self.client.graphql("query($owner:String!,$name:String!){repository(owner:$owner,name:$name){id}}", {"owner": "example-org", "name": "example-repo"})
         self.assertNotIn(TOKEN, str(caught.exception))
 
 
