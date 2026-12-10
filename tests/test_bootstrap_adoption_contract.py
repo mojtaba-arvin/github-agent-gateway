@@ -2,10 +2,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import unittest
-from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, parse_request
+from gateway.api_contract import BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_SOURCE_COMMIT, parse_request
 from gateway.task import TaskError
 
 SOURCE=BOOTSTRAP_SOURCE_COMMIT
+SELF_SOURCE=BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT
 BASE="b"*40
 DIGEST="c"*64
 
@@ -68,6 +69,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         self.assertIn(f"`source_commit={SOURCE}`", catalog)
         self.assertIn(f"immutable commit `{SOURCE}`", catalog)
         self.assertNotIn("3d8288cf57b31ab246a545bb4ec1f973a4940737", catalog)
+        self.assertIn(f"immutable commit `{SELF_SOURCE}`", catalog)
 
     def test_machine_readable_schema_matches_the_executable_source_pin(self):
         schema_path = Path(__file__).resolve().parents[1] / "schemas" / "gateway-request-v1.schema.json"
@@ -79,31 +81,31 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
 
     def test_self_adoption_preview_is_read_only_and_target_bound(self):
         req=parse_request(make_self({"contract_version":1,"operation":"preview",
-            "source_commit":SOURCE,"candidate_commit":"d"*40}))
+            "source_commit":SELF_SOURCE,"candidate_commit":"d"*40}))
         self.assertEqual(req.spec.capability_id,"GH-021")
         self.assertEqual(req.permissions,{"contents":"read"})
         self.assertFalse(req.spec.high_risk)
 
     def test_self_adoption_apply_uses_minimum_permissions_and_exact_base(self):
         req=parse_request(make_self({"contract_version":1,"operation":"apply",
-            "source_commit":SOURCE,"candidate_commit":"d"*40,
-            "destination_base_sha":SOURCE,"plan_digest":DIGEST,
+            "source_commit":SELF_SOURCE,"candidate_commit":"d"*40,
+            "destination_base_sha":SELF_SOURCE,"plan_digest":DIGEST,
             "idempotency_key":"self-adoption-0001"}))
         self.assertEqual(req.permissions,{"contents":"write","issues":"write","pull_requests":"write"})
         self.assertTrue(req.spec.high_risk)
         self.assertNotIn("workflows",req.permissions)
 
     def test_self_adoption_rejects_wrong_target_source_and_candidate(self):
-        params={"contract_version":1,"operation":"preview","source_commit":SOURCE,"candidate_commit":"d"*40}
+        params={"contract_version":1,"operation":"preview","source_commit":SELF_SOURCE,"candidate_commit":"d"*40}
         with self.assertRaises(TaskError):
             parse_request(make_self(params,repository="example/project"))
         with self.assertRaises(TaskError):
             parse_request(make_self(dict(params,source_commit="a"*40)))
         with self.assertRaises(TaskError):
-            parse_request(make_self(dict(params,candidate_commit=SOURCE)))
+            parse_request(make_self(dict(params,candidate_commit=SELF_SOURCE)))
 
     def test_self_adoption_apply_rejects_destination_that_could_downgrade(self):
-        params={"contract_version":1,"operation":"apply","source_commit":SOURCE,
+        params={"contract_version":1,"operation":"apply","source_commit":SELF_SOURCE,
             "candidate_commit":"d"*40,"destination_base_sha":"e"*40,
             "plan_digest":DIGEST,"idempotency_key":"self-adoption-0001"}
         with self.assertRaises(TaskError):
@@ -116,8 +118,8 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         branch=next(item for item in schema["allOf"] if item.get("if",{}).get("properties",{}).get("operation",{}).get("const")=="bootstrap.self_adoption")
         self.assertEqual(branch["then"]["properties"]["target"]["properties"]["repository"]["const"],"mojtaba-arvin/github-repository-bootstrap")
         variants=branch["then"]["properties"]["params"]["oneOf"]
-        self.assertEqual(variants[0]["properties"]["source_commit"]["const"],SOURCE)
-        self.assertEqual(variants[1]["properties"]["destination_base_sha"]["const"],SOURCE)
+        self.assertEqual(variants[0]["properties"]["source_commit"]["const"],SELF_SOURCE)
+        self.assertEqual(variants[1]["properties"]["destination_base_sha"]["const"],SELF_SOURCE)
 
     def test_profile_and_unknown_source_fields_fail_closed(self):
         with self.assertRaises(TaskError):
