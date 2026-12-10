@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
 from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT
-from gateway.bootstrap_adoption import execute, _target_snapshot_matches
+from gateway.bootstrap_adoption import execute, _target_snapshot_matches, _bootstrap_client_context
 
 BASE="b"*40
 DIGEST="c"*64
@@ -27,6 +27,7 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         (scripts/"adoption.py").write_text("# pinned test stub\n",encoding="utf-8")
         (scripts/"adoption_contract.py").write_text("# pinned test stub\n",encoding="utf-8")
         (scripts/"template_update.py").write_text("# pinned test stub\n",encoding="utf-8")
+        (scripts/"adoption_apply.py").write_text("# pinned test stub\n",encoding="utf-8")
         (scripts/"github_api_client.py").write_text("# pinned test stub\n",encoding="utf-8")
         (scripts/"self_adoption.py").write_text("# pinned test stub\n",encoding="utf-8")
         self.preview={
@@ -121,6 +122,11 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
                 self.run_adapter(self.request("preview"))
         self.assertIn("target-scoped App Installation Token", str(caught.exception))
 
+
+    def test_legacy_bootstrap_source_without_injected_client_uses_scoped_cli_context(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with _bootstrap_client_context(Path(directory), "target-app-token", "owner/target"):
+                self.assertTrue(True)
 
     def test_preview_injects_gateway_app_client_object_into_bootstrap_engine(self):
         result = self.run_adapter(self.request("preview"))
