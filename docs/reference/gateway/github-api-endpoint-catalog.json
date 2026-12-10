@@ -5,10 +5,10 @@
     "url": "https://github.com/github/rest-api-description",
     "spec_url": "https://raw.githubusercontent.com/github/rest-api-description/main/descriptions/api.github.com/api.github.com.json",
     "api_version": "2022-11-28",
-    "checked_at": "2026-12-09",
-    "validation": "OpenAPI path/method validation on 2026-12-09 includes all 49 registered REST endpoint records. scripts/check_capability_openapi.py repeats this check against the latest published description.",
+    "checked_at": "2026-12-10",
+    "validation": "OpenAPI path/method validation includes all 51 registered REST endpoint records. scripts/check_capability_openapi.py repeats this check against the latest published description.",
     "verified_openapi_version": "1.1.4",
-    "verified_endpoint_count": 49,
+    "verified_endpoint_count": 51,
     "verified_missing_endpoint_count": 0
   },
   "endpoints": [
@@ -55,6 +55,28 @@
       "status": "live_verified",
       "official_docs": "https://docs.github.com/en/rest/issues/labels#list-labels-for-a-repository",
       "notes": ""
+    },
+    {
+      "capability_id": "GH-003",
+      "api_kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/actions/permissions/workflow",
+      "permission": "administration:read",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/actions/permissions#get-default-workflow-permissions-for-a-repository",
+      "notes": "Read-only inspection of default_workflow_permissions and can_approve_pull_request_reviews."
+    },
+    {
+      "capability_id": "GH-003",
+      "api_kind": "rest",
+      "method": "PUT",
+      "path": "/repos/{owner}/{repo}/actions/permissions/workflow",
+      "permission": "administration:write",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/actions/permissions#set-default-workflow-permissions-for-a-repository",
+      "notes": "Only can_approve_pull_request_reviews is caller-settable. Gateway reads and preserves default_workflow_permissions, then verifies both fields by read-back."
     },
     {
       "capability_id": "GH-003",
