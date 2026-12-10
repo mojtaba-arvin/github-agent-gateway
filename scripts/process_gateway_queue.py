@@ -117,7 +117,7 @@ def main()->int:
         api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
         ready.append({"issue_number":str(issue["number"]),"request_id":request.request_id,"request_digest":digest,"actor_id":str(actor["id"]),"repository":request.repository,"idempotency_key":str(request.params.get("idempotency_key","")),"operation":request.operation,"queue_attempt":str(record["attempt"])})
         summary.append(f"Issue #{issue['number']}: scheduled one Apply attempt {record['attempt']}.")
-        if len(ready)>=20: break
+        if len(ready)>=1: break
     write_output(ready)
     target=os.environ.get("GITHUB_STEP_SUMMARY")
     if target: Path(target).write_text("# Gateway rate-limit queue\n\n"+("\n".join("- "+x for x in summary) if summary else "No due requests."),encoding="utf-8")
