@@ -414,6 +414,32 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         self.assertEqual(result["data"]["error_code"], "STALE_PREVIEW")
         self.assertFalse(result["data"]["writes_performed"])
 
+    def test_destination_preflight_blocks_are_explicit_no_write_errors(self):
+        for status, message, expected_code in (
+            ("BLOCKED_DESTINATION_PREFLIGHT", "DESTINATION_ISSUE_TITLE_CONTRACT_UNSUPPORTED",
+             "DESTINATION_ISSUE_TITLE_CONTRACT_UNSUPPORTED"),
+            ("BLOCKED_EXISTING_BRANCH_IDENTITY", "commit identity read-back failed",
+             "BLOCKED_EXISTING_BRANCH_IDENTITY"),
+        ):
+            with self.subTest(status=status):
+                self.apply_module.create_adoption_pr = lambda *args, **kwargs: {
+                    "status": status,
+                    "reason": "ValueError",
+                    "message": message,
+                    "writes_performed": False,
+                    "no_writes": True,
+                }
+                result = self.run_adapter(self.request("apply", destination_base_sha=BASE,
+                    plan_digest=DIGEST, idempotency_key=f"adoption-preflight-{status.lower()}"))
+                self.assertEqual(result["status"], "error")
+                self.assertEqual(result["data"]["adoption_status"], status)
+                self.assertEqual(result["data"]["error_category"], "APPLY_PREFLIGHT_FAILED")
+                self.assertEqual(result["data"]["error_code"], expected_code)
+                self.assertEqual(result["data"]["stage"], "bootstrap_apply_preflight")
+                self.assertFalse(result["data"]["writes_performed"])
+                self.assertTrue(result["data"]["no_writes"])
+                self.assertNotIn("reconciliation_required", result["data"])
+
     def test_unexpected_apply_exception_includes_safe_diagnostic(self):
         def fail(*args, **kwargs):
             raise TypeError("combine_composite_plan() missing required destination_base_sha")

@@ -1030,18 +1030,28 @@ def execute(
             "reconciliation_required": True,
             "writes_may_have_occurred": True,
         })
-    if status in {"STALE_PREVIEW", "STALE_DESTINATION", "BLOCKED", "BLOCKED_PREVIEW_ID_REQUIRED"}:
+    if status in {
+        "STALE_PREVIEW", "STALE_DESTINATION", "BLOCKED", "BLOCKED_PREVIEW_ID_REQUIRED",
+        "BLOCKED_DESTINATION_PREFLIGHT", "BLOCKED_EXISTING_BRANCH_IDENTITY",
+    }:
+        preflight_message = applied.get("message") if isinstance(applied, dict) else None
+        safe_message_code = (
+            preflight_message
+            if isinstance(preflight_message, str) and re.fullmatch(r"[A-Z0-9_]{3,100}", preflight_message)
+            else status
+        )
         return _result("bootstrap.adoption", "error", {
             "adoption_status": status,
             "error_category": "APPLY_PREFLIGHT_FAILED",
-            "error_code": status,
+            "error_code": safe_message_code,
             "stage": "bootstrap_apply_preflight",
-            "summary": "The destination changed or the deterministic adoption preflight is blocked.",
+            "summary": "Destination preflight blocked Apply before any mutation.",
             "repository": request.repository,
             "source_commit": source_commit,
             "destination_base_sha": params["destination_base_sha"],
             "plan_digest": digest,
             "writes_performed": False,
+            "no_writes": True,
         })
     if status not in {"PULL_REQUEST_CREATED", "EXISTING_PR"}:
         return _result("bootstrap.adoption", "partial", {
