@@ -806,7 +806,18 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                     "default_workflow_permissions": current["default_workflow_permissions"],
                     "can_approve_pull_request_reviews": desired,
                 }
-                response, _ = client.request("PUT", resource_path, payload)
+                try:
+                    response, _ = client.request("PUT", resource_path, payload)
+                except GitHubAPIError as exc:
+                    if exc.status == 422:
+                        return _result(op, "error", {
+                            "method": method, "path": p["path"],
+                            "errors": [{
+                                "message": "GitHub rejected the workflow approval setting because it conflicts with a repository or organization policy or validation rule",
+                                "code": "POLICY_CONFLICT",
+                            }],
+                        })
+                    raise
                 readback = client.get(resource_path)
                 if (not isinstance(readback, dict)
                         or readback.get("default_workflow_permissions") != current["default_workflow_permissions"]
