@@ -1,9 +1,9 @@
 # Adoption execution contract v1
 
-- **Status:** Connector/CLI contract implemented in Bootstrap; Gateway adapter remains pending implementation and live acceptance in [Gateway #660](https://github.com/mojtaba-arvin/github-agent-gateway/issues/660). Historical design work: [Bootstrap #172](https://github.com/mojtaba-arvin/github-repository-bootstrap/issues/172) and [Bootstrap #173](https://github.com/mojtaba-arvin/github-repository-bootstrap/issues/173).
+- **Status:** Bootstrap exposes an injected credential-agnostic GitHub API client; the explicit local CLI adapter is optional. Gateway App-backed object injection and live acceptance are tracked in [Gateway #1204](https://github.com/mojtaba-arvin/github-agent-gateway/issues/1204). Historical design work: [Bootstrap #172](https://github.com/mojtaba-arvin/github-repository-bootstrap/issues/172) and [Bootstrap #173](https://github.com/mojtaba-arvin/github-repository-bootstrap/issues/173).
 - **Canonical semantics:** `github-repository-bootstrap`.
 - **Transport protocol:** GitHub Agent Gateway Protocol v1 when Gateway is selected.
-- **Implementation note:** the agent-side Connector adapter remains responsible for combining the Bootstrap planner and Gateway child planner. The local CLI is Bootstrap-only until it implements the same composite plan; it must not claim Gateway-complete adoption.
+- **Implementation note:** all Bootstrap GitHub reads and writes go through the caller-injected `GitHubApiClient` protocol in `scripts/github-repository-bootstrap/github_api_client.py`. The caller binds one client with `use_github_api_client(client)` for the complete operation. Bootstrap does not create tokens, read secrets, or select an implicit identity. `CliGitHubApiClient` is an explicit local-maintainer adapter (`--client cli`) only; Gateway must inject its own target-scoped App-backed client and must not rely on destination `github.token`.
 - **Schema:** `schemas/adoption-execution-v1.schema.json`.
 
 ## Purpose
@@ -78,6 +78,17 @@ The schema defines these statuses:
 - `ERROR`: operation failed before any write, or a terminal failure was proven.
 
 A dispatch, created Issue, created branch, or unverified PR is never an `APPLIED` result.
+
+## GitHub API client injection
+
+The canonical transport contract is deliberately small:
+
+- `GitHubApiClient.graphql(query, variables)` for bounded repository GraphQL operations.
+- `GitHubApiClient.rest(method, endpoint, payload)` for the reviewed Git Database writes and PR creation required by the engine.
+- `use_github_api_client(client)` binds the caller-owned implementation for one execution context; calls without an injected client fail closed.
+- The optional `CliGitHubApiClient` is selected only by an explicit local-maintainer `--client cli` argument. Bootstrap never runs `gh auth status` or silently selects the current CLI identity.
+
+The Gateway adapter constructs and owns the App-backed client after qualifying the exact target and minting the minimum-permission installation token. It passes the client object into the Bootstrap engine. The token, JWT, and private key never enter Bootstrap source files, manifests, request payloads, result payloads, logs, or artifacts. The Gateway integration and live acceptance are tracked in [Gateway #1204](https://github.com/mojtaba-arvin/github-agent-gateway/issues/1204).
 
 ## Direct Connector adapter
 
@@ -166,7 +177,7 @@ The Gateway Skill runs in `BOOTSTRAP_CHILD` mode and is strictly read-only. Its 
 Apply must receive the same child result and expected Preview ID. It rereads the destination default-branch SHA, rebuilds both child plans and the composite digest, and writes one reviewable PR only if the recomputed plan is identical. The child itself never creates a branch, issue, commit, PR, workflow run or merge.
 
 
-For the legacy consumer AGENTS layout, the exact known Gateway operations pointer can be compacted without touching surrounding project instructions. The replacement explicitly directs agents to read the Gateway lock/config through the canonical capability document and preserves the existing capability-status pointer and read-only task restriction. Any edited/unknown line is left untouched; no general-purpose text shortening is allowed. The 6500-character ceiling is checked after the exact replacement.
+For the legacy consumer AGENTS layout, the exact known Gateway operations pointer can be compacted without touching surrounding project instructions. The replacement explicitly directs agents to read the Gateway lock/config through the canonical capability document and preserves the existing capability-status pointer and read-only task restriction. Any edited/unknown line is left untouched; no general-purpose text shortening is allowed. The 6500-character ceiling remains absolute for new files and existing files that begin within the ceiling. If an existing repository-owned AGENTS.md already exceeds 6500 characters, Bootstrap may preserve it and add only the bounded canonical pointer/guidance (at most 512 characters), or perform an exact known-pointer replacement that does not increase its length. This exception never truncates, summarizes, or rewrites unrelated local instructions; unknown routing boundaries remain BLOCKED.
 
 
 Gateway-backed adoption must complete GH-022 (`gateway.instance.qualify`) before GH-021 Preview. The qualification attestation is `GATEWAY_INSTANCE_QUALIFIED`; the `required_permissions` evidence must match the requested operation. A missing or stale qualification blocks execution.

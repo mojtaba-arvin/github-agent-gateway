@@ -60,23 +60,22 @@ Task-v1 installation and central Gateway availability are independent. Never inf
 
 ## Shared Bootstrap template updates
 
-When the target repository contains an enabled `.github/workflows/template-update.yml` installed by GitHub Repository Bootstrap, agents MUST use the configured central Gateway to run a shared baseline update. Do not ask the user to clone Bootstrap or run its Make target for routine updates.
-
-If the workflow is absent because the consumer predates this feature, do not dispatch it: GitHub cannot dispatch a workflow that is not present on the target default branch. Install it once by running the existing `make template-update` from a Bootstrap checkout and merging the resulting PR. The destination repository does not need to be cloned; the Bootstrap source checkout is required only for this one-time legacy installation. After the workflow is present on the target default branch, use Gateway for every subsequent update.
+For an existing schema-v2 Bootstrap adopter, agents MUST use the configured central Gateway's GH-021 Template Update Preview/Apply mode. Do not dispatch `.github/workflows/template-update.yml`; it is a read-only deprecation shim. Do not use the destination's `GITHUB_TOKEN`, a target-local privileged workflow, or an improvised CLI/API fallback for agent-driven updates.
 
 1. Complete the Gateway privacy preflight for the exact target. A public Gateway Inbox may receive only positively verified public target identifiers and metadata; use the operator's private Gateway for private targets.
-2. Verify that the exact target is installed in the configured Gateway App and that GH-001 `workflow.dispatch` and GH-002 `workflow.run.get` are available.
-3. Resolve the target default branch and a full lowercase 40-character Bootstrap source commit SHA. Do not dispatch a branch or tag as `source_sha`.
-4. Create exactly one Issue in the configured Gateway Inbox:
-   - Title: `[Gateway Request] workflow.dispatch — OWNER/REPOSITORY`
-   - Body first line: `gateway-request:v1`; the next content is the complete JSON envelope, not a fenced code block.
-   - Include exactly `schema_version`, a unique top-level `request_id`, `operation`, `target`, and `params`.
-   - Set `operation: "workflow.dispatch"`, `target.repository: "OWNER/REPOSITORY"`, `params.workflow: "template-update.yml"`, `params.ref: "<target default branch>"`, `params.inputs.source_sha: "<full immutable Bootstrap SHA>"`, and `params.request_id_input: "gateway_request_id"`.
-   - Do not put the top-level `request_id` inside `inputs`; Gateway injects it into the reserved workflow input named by `request_id_input`.
-5. Wait for the correlated run ID returned by GH-001, then use GH-002 `workflow.run.get` until the run is terminal. Do not treat dispatch acceptance or a queued/running result as success.
-6. On success, verify the destination tracking Issue and PR, exact PR head, changed paths, and destination checks. The workflow must never write the default branch or merge the PR.
+2. Verify that the exact target is installed in the configured Gateway App and that GH-021 `bootstrap.adoption` is enabled for `template_update_preview` and `template_update_apply`.
+3. Resolve the Gateway-approved immutable Bootstrap source SHA. Callers cannot select an arbitrary source revision.
+4. Create exactly one Gateway Issue Inbox Preview request:
+   - Title: `[Gateway Request] bootstrap.adoption — OWNER/REPOSITORY`
+   - Body first line: `gateway-request:v1`; next content is the complete JSON envelope, not a fenced code block.
+   - Top-level operation: `bootstrap.adoption`.
+   - Params: exactly `contract_version: 1`, `operation: "template_update_preview"`, and the Gateway-approved `source_commit`.
+5. Wait for the terminal Gateway result. Continue only when it reports READY and `no_writes=true`, `writes_performed=false`. Review the exact changed path set, ownership, conflicts, destination base SHA, plan digest, and payload-bound idempotency key.
+6. Create a separate Apply request with a new request ID and exactly `contract_version`, `operation: "template_update_apply"`, the same source commit, and the exact Preview `destination_base_sha`, `plan_digest`, and `idempotency_key`. Do not recompute or substitute these values.
+7. Gateway rebuilds the read-only Gateway Child result and Preview before Apply. It rejects stale base/digest/key and injects commit identity only from the trusted actor map. Apply uses the exact target-scoped App Installation Token plus a separate read-only child token; it requests Contents:write, Issues:write, and Pull requests:write only.
+8. Verify the returned PR number, exact head SHA, changed paths, Git blob type/mode/content digests, and all required checks. Merge only after normal target protections pass; then read back the merged Manifest and exact default-branch SHA.
 
-The target workflow checks out the exact Bootstrap source commit and runs the canonical updater with a verified local source root. Its target-scoped `GITHUB_TOKEN` performs destination-only operations; it does not need access to the Bootstrap repository. The updater remains the single source of truth for ownership, digest, compatibility, conflict, idempotency, and PR read-back behavior.
+The Template Update API is credential-agnostic: Bootstrap receives an injected GitHub API client and optional trusted commit identity, never an App private key, JWT, Installation Token, PAT, or implicit local identity. The old target-local workflow remains only as a read-only deprecation shim and must never be treated as the update route.
 
 The local `make template-update` route is an optional maintainer/developer fallback only when a local Bootstrap checkout is intentionally available. It is not the normal agent route.
 

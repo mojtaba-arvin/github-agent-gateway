@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Validate human-authored GitHub Issue titles against the Bootstrap contract."""
+
 from __future__ import annotations
 
 import argparse
@@ -12,8 +13,16 @@ HEADER = re.compile(
     r"(?P<summary>[a-z0-9][a-z0-9 ,:'\"/()+=_-]*)$"
 )
 VAGUE_SUMMARIES = {
-    "updates", "update", "work", "misc", "fix stuff", "wip",
-    "changes", "various updates", "things", "improvements",
+    "updates",
+    "update",
+    "work",
+    "misc",
+    "fix stuff",
+    "wip",
+    "changes",
+    "various updates",
+    "things",
+    "improvements",
 }
 
 
