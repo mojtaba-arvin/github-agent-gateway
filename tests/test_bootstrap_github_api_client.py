@@ -54,7 +54,7 @@ class GatewayAppGitHubApiClientTests(unittest.TestCase):
 
     def test_graphql_routes_canonical_source_reads_through_gateway_read_token(self):
         source = "mojtaba-arvin/github-repository-bootstrap"
-        client = GatewayAppGitHubApiClient(TOKEN, TARGET, source_token="gateway-read-token", source_repository=source)
+        client = GatewayAppGitHubApiClient(TOKEN, "mojtaba-arvin/ghif", source_token="gateway-read-token", source_repository=source)
         calls = []
 
         def urlopen(request, timeout):
