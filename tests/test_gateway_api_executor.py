@@ -1182,7 +1182,7 @@ class ActionsWorkflowPermissionExecutionTests(unittest.TestCase):
                     "method": "PUT", "path": "/actions/permissions/workflow",
                     "body": {"can_approve_pull_request_reviews": True},
                 }), "app-token")
-        self.assertEqual([call[0] for call in client.calls], ["GET"])
+        self.assertEqual([call[0] for call in client.calls], ["GET", "GET"])
 
     def test_write_fails_when_readback_does_not_match_and_does_not_claim_success(self):
         client = self.WorkflowPermissionClient(apply=False)
