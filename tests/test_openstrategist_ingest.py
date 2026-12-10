@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts import openstrategist_collection as collection
-from scripts.openstrategist_ingest import checkpoint_for, collector_environment, mark_candidate_unavailable, markdown_summary, merge_candidate_state, reconcile_unseen_candidates, select_batch
+from scripts.openstrategist_ingest import checkpoint_for, collector_environment, mark_candidate_unavailable, markdown_summary, safe_failure_code, merge_candidate_state, reconcile_unseen_candidates, select_batch
 
 
 class ExactRepositoryTokenTests(unittest.TestCase):
@@ -152,6 +152,19 @@ class CandidateAndCheckpointTests(unittest.TestCase):
         changed = checkpoint_for(dict(bundle, bundle_id="bundle-b"), 123, "new-run", existing)
         self.assertEqual(changed["last_changed_run_id"], "new-run")
         self.assertEqual(changed["bundle_id"], "bundle-b")
+
+
+class SafeFailureCodeTests(unittest.TestCase):
+    def test_failure_messages_are_reduced_to_non_sensitive_codes(self):
+        cases = [
+            (collection.CollectionError("GitHub API rate limit exhausted (HTTP 403)"), "github_rate_limited"),
+            (collection.CollectionError("GitHub API rejected the request (HTTP 404)"), "github_not_found_or_not_authorized"),
+            (collection.CollectionError("source identity or public visibility changed"), "source_scope_changed"),
+            (TimeoutError("secret token value must not escape"), "TimeoutError"),
+        ]
+        for error, expected in cases:
+            with self.subTest(error=type(error).__name__):
+                self.assertEqual(safe_failure_code(error), expected)
 
 
 class InboxSummaryTests(unittest.TestCase):
