@@ -39,6 +39,7 @@ class GatewayAppGitHubApiClient:
         self._installation_token = installation_token
         self._source_token = source_token
         self.target_repository = target_repository.lower()
+        self._target_repository_node_id: str | None = None
         self.timeout = timeout
 
     def __repr__(self) -> str:
@@ -170,12 +171,38 @@ class GatewayAppGitHubApiClient:
                 raise ValueError("GraphQL search is outside the target-scoped installation")
             response = self._request("POST", "graphql", {"query": query, "variables": variables})
         else:
-            raise ValueError("GraphQL request must identify the exact target repository")
+            mutation_input = variables.get("input")
+            repository_id = mutation_input.get("repositoryId") if isinstance(mutation_input, dict) else None
+            allowed_mutation = re.search(
+                r"\\b(?:createIssue|createPullRequest)\\s*\\(\\s*input\\s*:\\s*\\$input\\s*\\)",
+                query,
+            )
+            if (
+                not query.lstrip().lower().startswith("mutation")
+                or not isinstance(repository_id, str)
+                or not self._target_repository_node_id
+                or repository_id != self._target_repository_node_id
+                or allowed_mutation is None
+            ):
+                raise ValueError("GraphQL mutation must identify the exact verified target repository")
+            response = self._request("POST", "graphql", {"query": query, "variables": variables})
         if not isinstance(response, dict) or response.get("errors"):
             raise GatewayGitHubApiClientError("GitHub GraphQL request returned an error")
         data = response.get("data")
         if not isinstance(data, dict):
             raise GatewayGitHubApiClientError("GitHub GraphQL response has no data object")
+        target_repository = data.get("repository")
+        if isinstance(target_repository, dict):
+            node_id = target_repository.get("id")
+            name_with_owner = target_repository.get("nameWithOwner")
+            if (
+                isinstance(node_id, str) and node_id
+                and isinstance(name_with_owner, str)
+                and name_with_owner.lower() == self.target_repository
+            ):
+                if self._target_repository_node_id not in (None, node_id):
+                    raise GatewayGitHubApiClientError("Target repository GraphQL identity changed during the operation")
+                self._target_repository_node_id = node_id
         return data
 
     def rest(self, method: str, endpoint: str, payload: dict[str, Any] | None = None) -> Any:
