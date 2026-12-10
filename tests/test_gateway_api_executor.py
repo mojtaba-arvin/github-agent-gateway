@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import unittest
 from unittest.mock import patch
 
@@ -1595,15 +1596,16 @@ class BootstrapTemplateUpdateRoutingTests(unittest.TestCase):
                 }
                 req = request("bootstrap.adoption", request_params)
                 expected = {"operation": "bootstrap.adoption", "status": "ok", "data": {"mode": mode}}
-                with patch("gateway.api_executor.GitHubClient", return_value=TargetClient()):
-                    with patch("gateway.bootstrap_template_update.execute", return_value=expected) as adapter:
-                        result = execute(
+                with patch.dict(os.environ, {"GATEWAY_CHILD_APP_TOKEN": "separate-read-only-child-token"}):
+                    with patch("gateway.api_executor.GitHubClient", return_value=TargetClient()):
+                        with patch("gateway.bootstrap_template_update.execute", return_value=expected) as adapter:
+                            result = execute(
                             req,
                             "target-installation-token",
                             gateway_token="gateway-source-read-token",
                             target_app_id=6081322,
-                            target_installation_id=189590100,
-                        )
+                                target_installation_id=189590100,
+                            )
                 self.assertEqual(result, expected)
                 self.assertEqual(adapter.call_args.kwargs["target_app_token"], "target-installation-token")
                 self.assertEqual(adapter.call_args.kwargs["target_repository_id"], 4242)
@@ -1611,5 +1613,6 @@ class BootstrapTemplateUpdateRoutingTests(unittest.TestCase):
                     adapter.call_args.kwargs["target_app_token"],
                     adapter.call_args.kwargs["child_app_token"],
                 )
+                self.assertEqual(adapter.call_args.kwargs["child_app_token"], "separate-read-only-child-token")
 
 
