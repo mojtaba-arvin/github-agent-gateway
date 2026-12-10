@@ -59,7 +59,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
                 "source_commit":"a"*40,"profile":"standard-agent"}))
 
     def test_exact_consumer_bootstrap_pin_is_accepted_and_main_pin_rejected(self):
-        self.assertEqual(SOURCE, "1a38143b67a67ce3e5b8cba417973d2eb1b8f842")
+        self.assertEqual(SOURCE, "9bee2f3464e1bb4bda70cad61837f477bd06a062")
         with self.assertRaises(TaskError):
             parse_request(make({"contract_version":1,"operation":"preview",
                 "source_commit":"77fb88df0b791aed9c3b75f0342fcb9d3150feb9","profile":"standard-agent"}))
@@ -69,6 +69,12 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         with self.assertRaises(TaskError):
             parse_request(make({"contract_version":1,"operation":"preview",
                 "source_commit":"e597e3b94f4dc3a84abd6f992c8d8df012e1c7f3","profile":"standard-agent"}))
+
+    def test_retired_dev4_bootstrap_pin_is_rejected(self):
+        with self.assertRaises(TaskError):
+            parse_request(make({"contract_version":1,"operation":"preview",
+                "source_commit":"1a38143b67a67ce3e5b8cba417973d2eb1b8f842",
+                "profile":"standard-agent"}))
 
     def test_human_capability_catalog_matches_executable_bootstrap_pin(self):
         catalog = (Path(__file__).resolve().parents[1] / ".github" / "agent-capabilities.md").read_text()
