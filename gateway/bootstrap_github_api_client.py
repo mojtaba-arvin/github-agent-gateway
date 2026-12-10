@@ -92,18 +92,18 @@ class GatewayAppGitHubApiClient:
         if "owner" in variables or "name" in variables:
             requested_repository = f"{variables.get('owner', '')}/{variables.get('name', '')}".lower()
         elif isinstance(variables.get("query"), str):
-            match = re.search(r"(?:^|\\s)repo:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)(?:\\s|$)", variables["query"], re.IGNORECASE)
+            match = re.search(r"(?:^|\s)repo:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)(?:\s|$)", variables["query"], re.IGNORECASE)
             requested_repository = match.group(1).lower() if match else ""
         else:
             raise ValueError("GraphQL request must identify an exact repository")
         if requested_repository == self.target_repository:
             selected_token = self._installation_token
         elif self.source_repository and requested_repository == self.source_repository and self._source_token:
-            if re.search(r"\\bmutation\\b", query, re.IGNORECASE):
+            if re.search(r"\bmutation\b", query, re.IGNORECASE):
                 raise ValueError("source repository GraphQL access is read-only")
             selected_token = self._source_token
         else:
-            raise ValueError("GraphQL request is outside the exact target/source repository allowlist")
+            raise ValueError("GraphQL request is outside the target-scoped installation or source allowlist")
         response = self._request("POST", "graphql", {"query": query, "variables": variables}, token=selected_token)
         if not isinstance(response, dict) or response.get("errors"):
             raise GatewayGitHubApiClientError("GitHub GraphQL request returned an error")

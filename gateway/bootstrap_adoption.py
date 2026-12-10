@@ -934,7 +934,7 @@ def execute(
         })
     try:
         from adoption_apply import create_adoption_pr
-        with _bootstrap_client_context(adoption_scripts, target_app_token, request.repository):
+        with _bootstrap_client_context(adoption_scripts, target_app_token, request.repository, gateway_token):
             applied = create_adoption_pr(
                 request.repository, SOURCE_REPOSITORY, source_commit, root, "standard-agent",
                 expected_plan_id=preview.get("plan_id"),

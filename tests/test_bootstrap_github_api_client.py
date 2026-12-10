@@ -72,7 +72,7 @@ class GatewayAppGitHubApiClientTests(unittest.TestCase):
 
     def test_source_graphql_is_read_only_and_other_repositories_are_rejected(self):
         source = "mojtaba-arvin/github-repository-bootstrap"
-        client = GatewayAppGitHubApiClient(TOKEN, TARGET, source_token="gateway-read-token", source_repository=source)
+        client = GatewayAppGitHubApiClient(TOKEN, "mojtaba-arvin/ghif", source_token="gateway-read-token", source_repository=source)
         with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen") as mocked:
             with self.assertRaisesRegex(ValueError, "read-only"):
                 client.graphql("mutation X { createIssue(input: {}) { issue { number } } }",
