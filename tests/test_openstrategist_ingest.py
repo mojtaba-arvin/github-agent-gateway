@@ -23,6 +23,9 @@ class ExactRepositoryTokenTests(unittest.TestCase):
         self.assertEqual(environment["GITHUB_ACTIONS"], "true")
         self.assertNotIn("OPENSTRATEGIST_COLLECTOR_APP_ID", environment)
         self.assertNotIn("OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY", environment)
+        self.assertNotIn("GITHUB_TOKEN", environment)
+        self.assertNotIn("ACTIONS_RUNTIME_TOKEN", environment)
+        self.assertNotIn("ACTIONS_ID_TOKEN_REQUEST_TOKEN", environment)
 
 
     def test_token_request_is_limited_to_the_exact_repository_and_read_permissions(self):
@@ -217,6 +220,8 @@ class SafeFailureCodeTests(unittest.TestCase):
             "OPENSTRATEGIST_COLLECTOR_APP_ID": "app-id",
             "GH_TOKEN": "source-token",
             "GITHUB_TOKEN": "workflow-token",
+            "ACTIONS_RUNTIME_TOKEN": "runtime-token",
+            "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "oidc-token",
         }, clear=True):
             with patch("scripts.openstrategist_ingest.subprocess.run") as run:
                 audit_bundle_file(Path("/tmp/bundle.json"), Path("/tmp/openstrategist"))
@@ -228,6 +233,8 @@ class SafeFailureCodeTests(unittest.TestCase):
         self.assertNotIn("GH_TOKEN", kwargs["env"])
         self.assertNotIn("GITHUB_TOKEN", kwargs["env"])
         self.assertNotIn("OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY", kwargs["env"])
+        self.assertNotIn("ACTIONS_RUNTIME_TOKEN", kwargs["env"])
+        self.assertNotIn("ACTIONS_ID_TOKEN_REQUEST_TOKEN", kwargs["env"])
 
     def test_failure_messages_are_reduced_to_non_sensitive_codes(self):
         cases = [
