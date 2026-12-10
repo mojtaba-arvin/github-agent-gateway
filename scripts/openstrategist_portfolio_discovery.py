@@ -188,6 +188,11 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "observation_path": str(Path(observations_relative) / observation_path.name),
     }
     Path(args.summary_output).write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    output_path = os.environ.get("GITHUB_OUTPUT")
+    if output_path:
+        with open(output_path, "a", encoding="utf-8") as output:
+            output.write(f"processor_sha={processor_sha}\n")
+            output.write(f"observation_id={observation_id}\n")
     print(json.dumps({key: value for key, value in summary.items() if key not in {"manifest_path", "observation_path"}}, sort_keys=True))
     return summary
 
@@ -204,7 +209,7 @@ def main() -> int:
     try:
         run(args)
     except (DiscoveryError, OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:
-        print(f"PORTFOLIO_DISCOVERY_FAILED: {type(exc).__name__}: {str(exc)[:240]}", file=sys.stderr)
+        print(f"PORTFOLIO_DISCOVERY_FAILED: {type(exc).__name__}", file=sys.stderr)
         return 1
     return 0
 
