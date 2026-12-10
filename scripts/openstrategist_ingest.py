@@ -98,6 +98,8 @@ def main() -> int:
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--summary-json", required=True, type=Path)
     parser.add_argument("--summary-markdown", required=True, type=Path)
+    parser.add_argument("--existing-candidates-dir", type=Path)
+    parser.add_argument("--existing-checkpoints-dir", type=Path)
     parser.add_argument("--batch-size", type=int, default=MAX_BATCH_SIZE)
     parser.add_argument("--run-number", type=int, default=1)
     parser.add_argument("--run-id", default=os.environ.get("GITHUB_RUN_ID", "local"))
@@ -126,6 +128,7 @@ def main() -> int:
     args.output_dir.mkdir(parents=True, exist_ok=True)
     (args.output_dir / "bundles").mkdir(exist_ok=True)
     (args.output_dir / "candidates").mkdir(exist_ok=True)
+    (args.output_dir / "checkpoints").mkdir(exist_ok=True)
 
     results: list[dict[str, Any]] = []
     evidence_count = 0
@@ -168,6 +171,7 @@ def main() -> int:
                 "--repository-id", str(repository_id),
                 "--project-id", f"github-repository-{repository_id}",
                 "--candidate-output", str(candidate_path),
+                "--installation-id", str(repository["installation_id"]),
                 "--output-dir", str(bundle_dir),
                 "--max-pages-per-endpoint", "2",
             ]
@@ -181,6 +185,30 @@ def main() -> int:
                 timeout=300,
             )
             candidate = validate_json(candidate_path, args.collector_root / "schemas" / "source-candidate.schema.json")
+            if args.existing_candidates_dir:
+                existing_candidate_path = args.existing_candidates_dir / f"{repository_id}.json"
+                if existing_candidate_path.is_file():
+                    existing_candidate = validate_json(
+                        existing_candidate_path, args.collector_root / "schemas" / "source-candidate.schema.json"
+                    )
+                    new_signature = {
+                        key: candidate[key]
+                        for key in ("display_name", "source_resources", "associations", "classification")
+                    }
+                    old_signature = {
+                        key: existing_candidate[key]
+                        for key in ("display_name", "source_resources", "associations", "classification")
+                    }
+                    candidate["created_at"] = existing_candidate["created_at"]
+                    candidate["lifecycle"]["first_seen_at"] = existing_candidate["lifecycle"]["first_seen_at"]
+                    if new_signature == old_signature and existing_candidate["lifecycle"]["state"] == "active":
+                        candidate = existing_candidate
+                    else:
+                        candidate["updated_at"] = candidate["provenance"]["observed_at"]
+                        candidate["lifecycle"]["last_seen_at"] = candidate["updated_at"]
+            candidate_path.write_text(json.dumps(candidate, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
+            candidate = validate_json(candidate_path, args.collector_root / "schemas" / "source-candidate.schema.json")
+
             bundle_paths = sorted(bundle_dir.glob("bundle-*.json"))
             if len(bundle_paths) != 1:
                 raise CollectionError("collector did not produce exactly one Evidence Bundle")
@@ -194,6 +222,23 @@ def main() -> int:
             destination_bundle.write_bytes(bundle_paths[0].read_bytes())
             destination_candidate = args.output_dir / "candidates" / f"{repository_id}.json"
             destination_candidate.write_bytes(candidate_path.read_bytes())
+
+            checkpoint = {
+                "schema_version": 1,
+                "repository_id": str(repository_id),
+                "project_id": bundle["project_id"],
+                "bundle_id": bundle["bundle_id"],
+                "evidence_count": len(bundle["evidence"]),
+                "last_changed_run_id": str(args.run_id),
+            }
+            if args.existing_checkpoints_dir:
+                existing_checkpoint_path = args.existing_checkpoints_dir / f"{repository_id}.json"
+                if existing_checkpoint_path.is_file():
+                    existing_checkpoint = json.loads(existing_checkpoint_path.read_text(encoding="utf-8"))
+                    if existing_checkpoint.get("bundle_id") == bundle["bundle_id"]:
+                        checkpoint = existing_checkpoint
+            checkpoint_path = args.output_dir / "checkpoints" / f"{repository_id}.json"
+            checkpoint_path.write_text(json.dumps(checkpoint, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
 
             gaps = sum(1 for item in bundle["coverage"] if item["status"] in ("partial", "unavailable", "unknown"))
             result.update({
