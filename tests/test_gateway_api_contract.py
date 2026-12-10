@@ -955,7 +955,14 @@ class BootstrapTemplateUpdateContractTests(unittest.TestCase):
                 "template_update_apply",
                 destination_base_sha="b" * 40,
                 plan_digest="c" * 64,
-                idempotency_key="not-the-payload-bound-key",
+                idempotency_key=self.idempotency_key("b" * 40, "d" * 64),
+            )
+        with self.assertRaises(TaskError):
+            self.make_request(
+                "template_update_apply",
+                destination_base_sha="b" * 40,
+                plan_digest="c" * 64,
+                idempotency_key="not-a-valid-template-update-key",
             )
         with self.assertRaises(TaskError):
             self.make_request("template_update_preview", profile="standard-agent")
