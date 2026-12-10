@@ -19,7 +19,10 @@ class FakeClient:
 
     def list_installation_repositories(self, installation_id):
         self.calls.append(installation_id)
-        return self.repositories.get(installation_id, [])
+        result = self.repositories.get(installation_id, [])
+        if isinstance(result, Exception):
+            raise result
+        return result
 
 
 class OpenStrategistCollectionTests(unittest.TestCase):
@@ -58,6 +61,24 @@ class OpenStrategistCollectionTests(unittest.TestCase):
         self.assertNotIn("private-project", str(inventory))
         self.assertNotIn("internal-project", str(inventory))
         self.assertNotIn("unknown-project", str(inventory))
+
+    def test_inaccessible_installation_isolated_without_blocking_other_sources(self):
+        client = FakeClient(
+            [
+                {"id": 11, "account": {"login": "owner-a"}},
+                {"id": 22, "account": {"login": "owner-b"}},
+            ],
+            {
+                11: collection.CollectionError("GitHub API rejected the request (HTTP 403)"),
+                22: [
+                    {"id": 220, "full_name": "owner-b/public-project", "private": False, "visibility": "public"}
+                ],
+            },
+        )
+        inventory = collection.discover_public_repositories(client)
+        self.assertEqual(inventory["unavailable_installation_ids"], [11])
+        self.assertEqual(inventory["repository_count"], 1)
+        self.assertEqual(inventory["active_installation_ids"], [11, 22])
 
     def test_suspended_installations_are_never_queried(self):
         client = FakeClient(
