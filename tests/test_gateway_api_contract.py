@@ -68,6 +68,22 @@ class GatewayRequestContractTests(unittest.TestCase):
             {"metadata": "read", **apply_permissions},
         )
 
+    def test_bootstrap_adoption_apply_schema_accepts_the_actual_destination_base_sha(self):
+        schema_path = Path(__file__).resolve().parents[1] / "schemas" / "gateway-request-v1.schema.json"
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        adoption = next(
+            branch for branch in schema["allOf"]
+            if branch.get("if", {}).get("properties", {}).get("operation", {}).get("const") == "bootstrap.adoption"
+        )
+        apply = next(
+            variant for variant in adoption["then"]["properties"]["params"]["oneOf"]
+            if variant.get("properties", {}).get("operation", {}).get("const") == "apply"
+        )
+        destination_sha = apply["properties"]["destination_base_sha"]
+        self.assertEqual(destination_sha.get("pattern"), "^[0-9a-f]{40}$")
+        self.assertNotIn("const", destination_sha)
+        self.assertEqual(apply["properties"]["source_commit"]["const"], BOOTSTRAP_SOURCE_COMMIT)
+
     def test_gateway_instance_qualification_requires_explicit_complete_identity_and_permissions(self):
         config = {
             "schema_version": 1,
