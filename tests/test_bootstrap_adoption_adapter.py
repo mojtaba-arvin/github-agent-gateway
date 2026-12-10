@@ -88,6 +88,8 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
             "GITHUB_SHA":GATEWAY_SHA,
             "GATEWAY_ACTOR_ID":"6056661",
             "GATEWAY_ACTOR_LOGIN":"mojtaba-arvin",
+            "GATEWAY_BOOTSTRAP_SOURCE_TOKEN":"source-read-token",
+            "GATEWAY_BOOTSTRAP_SOURCE_INSTALLATION_ID":"189590100",
         })
         self.env.start()
         self.git=patch("gateway.bootstrap_adoption._git",side_effect=lambda root,*args: BOOTSTRAP_SOURCE_COMMIT if args == ("rev-parse","HEAD") else "https://github.com/mojtaba-arvin/github-repository-bootstrap")
@@ -102,7 +104,7 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         self.env.stop()
         self.temp.cleanup()
 
-    def run_adapter(self, request):
+    def run_adapter(self, request, *, source_installation_id=189590100):
         return execute(
             request,
             target_app_token="target-installation-token",
@@ -110,6 +112,8 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
             target_app_id=6081322,
             target_installation_id=189590100,
             target_repository_id=98765,
+            source_app_token="source-read-token",
+            source_installation_id=source_installation_id,
         )
 
     def request(self, operation, **extra):
@@ -125,8 +129,17 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
 
     def test_legacy_bootstrap_source_without_injected_client_uses_scoped_cli_context(self):
         with tempfile.TemporaryDirectory() as directory:
-            with _bootstrap_client_context(Path(directory), "target-app-token", "owner/target"):
+            with _bootstrap_client_context(Path(directory), "target-app-token", "owner/target", "source-app-token"):
                 self.assertTrue(True)
+
+    def test_source_token_must_match_the_protected_workflow_output(self):
+        with patch.dict(os.environ, {"GATEWAY_BOOTSTRAP_SOURCE_TOKEN": "untrusted-token"}):
+            with self.assertRaisesRegex(Exception, "exact source-token output"):
+                self.run_adapter(self.request("preview"))
+
+    def test_source_and_target_tokens_must_share_the_same_app_installation(self):
+        with self.assertRaisesRegex(Exception, "same verified Gateway App installation"):
+            self.run_adapter(self.request("preview"), source_installation_id=123456)
 
     def test_preview_injects_gateway_app_client_object_into_bootstrap_engine(self):
         result = self.run_adapter(self.request("preview"))
@@ -134,7 +147,9 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         self.assertEqual(len(self.injected_clients), 1)
         client = self.injected_clients[0]
         self.assertEqual(client.target_repository, "example/target")
+        self.assertEqual(client.source_repository, "mojtaba-arvin/github-repository-bootstrap")
         self.assertNotIn("target-installation-token", repr(client))
+        self.assertNotIn("source-read-token", repr(client))
 
     def test_graphql_node_id_is_not_confused_with_numeric_repository_id(self):
         snapshot = {
@@ -183,6 +198,7 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         result = self.run_adapter(self.request("preview"))
         serialized = json.dumps(result, sort_keys=True)
         self.assertNotIn("target-installation-token", serialized)
+        self.assertNotIn("source-read-token", serialized)
         self.assertNotIn("gateway-read-token", serialized)
         self.assertNotIn("GATEWAY_APP_PRIVATE_KEY", serialized)
 
