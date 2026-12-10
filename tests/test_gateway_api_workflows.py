@@ -220,7 +220,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
 
     def test_bootstrap_adoption_apply_is_target_serialized_and_idempotency_checked(self):
         guard=self.apply.split("Reject duplicate request IDs and completed replays",1)[1].split("Mint a single-repository",1)[0]
-        self.assertIn("BOOTSTRAP_ADOPTION_REPLAY_REJECTED",guard)
+        self.assertIn("BOOTSTRAP_APPLY_REPLAY_REJECTED",guard)
         self.assertIn('params.get("idempotency_key") == idempotency_key',guard)
         self.assertIn('params.get("operation") == "apply"',guard)
         self.assertIn("gateway-bootstrap-adoption-",self.apply)
