@@ -262,6 +262,8 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
             "name": "Mojtaba Arvin", "email": "m.arvin@live.com",
         })
         self.assertIs(captured["gateway_child_result"], self.child_result)
+        self.assertEqual(len(self.injected_clients), 2)
+        self.assertTrue(all(client.target_repository == "example/target" for client in self.injected_clients))
 
     def test_unmapped_gateway_actor_is_blocked_before_apply_writes(self):
         self.apply_module.create_adoption_pr = Mock()
