@@ -27,6 +27,7 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         (scripts/"adoption.py").write_text("# pinned test stub\n",encoding="utf-8")
         (scripts/"adoption_contract.py").write_text("# pinned test stub\n",encoding="utf-8")
         (scripts/"template_update.py").write_text("# pinned test stub\n",encoding="utf-8")
+        (scripts/"adoption_apply.py").write_text("# pinned test stub\n",encoding="utf-8")
         (scripts/"github_api_client.py").write_text("# pinned test stub\n",encoding="utf-8")
         (scripts/"self_adoption.py").write_text("# pinned test stub\n",encoding="utf-8")
         self.preview={

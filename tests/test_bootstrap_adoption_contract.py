@@ -2,11 +2,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import unittest
-from gateway.api_contract import BOOTSTRAP_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_SOURCE_COMMIT, parse_request
+from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, parse_request
 from gateway.task import TaskError
 
-SOURCE=BOOTSTRAP_ADOPTION_SOURCE_COMMIT
-SELF_SOURCE=BOOTSTRAP_SOURCE_COMMIT
+SOURCE=BOOTSTRAP_SOURCE_COMMIT
+SELF_SOURCE=BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT
 BASE="b"*40
 DIGEST="c"*64
 

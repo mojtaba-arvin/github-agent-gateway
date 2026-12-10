@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 from typing import Any
-from .api_contract import BOOTSTRAP_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY, GatewayRequest, TaskError
+from .api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY, GatewayRequest, TaskError
 from .api_executor import _result
 from .bootstrap_github_api_client import GatewayAppGitHubApiClient
 

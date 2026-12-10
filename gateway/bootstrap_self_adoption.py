@@ -8,7 +8,7 @@ import sys
 import tempfile
 from typing import Any
 
-from .api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY
+from .api_contract import BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY
 from .bootstrap_github_api_client import GatewayAppGitHubApiClient
 from .task import TaskError
 
