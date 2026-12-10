@@ -35,7 +35,7 @@ def _verify_engine_checkout(root: Path) -> None:
     normalized = origin.rstrip("/").removesuffix(".git")
     normalized = normalized.replace("git@github.com:", "https://github.com/")
     normalized = normalized.replace("ssh://git@github.com/", "https://github.com/")
-    if head != BOOTSTRAP_SOURCE_COMMIT:
+    if head != BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT:
         raise TaskError("Bootstrap engine checkout does not match the Gateway-approved immutable SHA")
     if normalized.lower() != f"https://github.com/{BOOTSTRAP_SOURCE_REPOSITORY}".lower():
         raise TaskError("Bootstrap engine checkout origin does not match the approved source repository")
@@ -63,7 +63,7 @@ def execute(
     params = request.params
     source_commit = params["source_commit"]
     candidate_commit = params["candidate_commit"]
-    if source_commit != BOOTSTRAP_SOURCE_COMMIT:
+    if source_commit != BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT:
         raise TaskError("source_commit must equal the Gateway-approved Bootstrap release commit")
     if candidate_commit == source_commit:
         raise TaskError("candidate_commit must be a later immutable commit than the released source")
@@ -77,7 +77,7 @@ def execute(
     fetched = _git(engine_root, "fetch", "--no-tags", "origin", candidate_commit, check=False)
     if fetched.returncode != 0:
         raise TaskError("candidate_commit could not be fetched from the approved Bootstrap repository")
-    ancestor = _git(engine_root, "merge-base", "--is-ancestor", BOOTSTRAP_SOURCE_COMMIT, candidate_commit, check=False)
+    ancestor = _git(engine_root, "merge-base", "--is-ancestor", BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, candidate_commit, check=False)
     if ancestor.returncode != 0:
         raise TaskError("candidate_commit is not a descendant of the approved Bootstrap release")
 
