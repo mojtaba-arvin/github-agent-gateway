@@ -157,7 +157,6 @@ class GatewayAppGitHubApiClient:
     def graphql(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(query, str) or not query.strip() or not isinstance(variables, dict):
             raise ValueError("GraphQL query and variables are required")
-        owner, name = self.target_repository.split("/", 1)
         if "owner" in variables or "name" in variables:
             request_repository = f"{variables.get('owner', '')}/{variables.get('name', '')}".lower()
             if request_repository == self.target_repository:
