@@ -11,8 +11,8 @@ import unittest
 from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
-from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT
-from gateway.bootstrap_adoption import execute, _target_snapshot_matches, _bootstrap_client_context
+from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, required_permissions_for_request
+from gateway.bootstrap_adoption import execute, _target_snapshot_matches, _bootstrap_client_context, _build_child_result
 
 BASE="b"*40
 DIGEST="c"*64
@@ -61,6 +61,7 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         self.source_checkout_error = FakeSourceCheckoutError
         template_update = types.ModuleType("template_update")
         template_update.SourceCheckoutError = FakeSourceCheckoutError
+        self.template_update = template_update
         self.injected_clients = []
         client_module = types.ModuleType("github_api_client")
         @contextmanager
@@ -114,7 +115,7 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
 
     def request(self, operation, **extra):
         params={"source_commit":BOOTSTRAP_SOURCE_COMMIT,"operation":operation,**extra}
-        return SimpleNamespace(repository="example/target",params=params)
+        return SimpleNamespace(operation="bootstrap.adoption",repository="example/target",params=params)
 
     def test_bootstrap_refuses_any_cli_token_other_than_the_target_app_installation_token(self):
         with patch.dict(os.environ, {"GH_TOKEN": "workflow-github-token"}):
@@ -137,6 +138,66 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         self.assertEqual(client._source_token, "gateway-read-token")
         self.assertNotIn("target-installation-token", repr(client))
         self.assertNotIn("gateway-read-token", repr(client))
+
+
+    def test_child_contract_keeps_contents_read_only_while_parent_uses_operation_scopes(self):
+        gateway_source = {
+            "repository": "mojtaba-arvin/github-agent-gateway",
+            "repository_id": 12345,
+            "app_id": 6081322,
+            "commit": GATEWAY_SHA,
+            "visibility": "public",
+            "version": "0.1.0-dev.14",
+        }
+        self.adoption.load_gateway_source_contract = Mock(return_value=(gateway_source, {}))
+        self.template_update.repository_snapshot = Mock(return_value={
+            "nameWithOwner": "example/target",
+            "defaultBranchRef": {"name": "main", "target": {"oid": BASE}},
+        })
+        qualification = {
+            "qualified": True,
+            "target": {
+                "repository": "example/target",
+                "repository_id": 98765,
+                "visibility": "public",
+            },
+        }
+        source_files = [
+            {"path": path, "mode": "100644", "content": b"{}\\n", "sha256": "a" * 64}
+            for path in (
+                ".github/agent-gateway.json",
+                ".github/agent-gateway-skill.json",
+                ".github/agent-capabilities.md",
+            )
+        ]
+        child_plan = {"qualified": True, "status": "PREVIEW_PLAN_READY"}
+        child_permissions = {"contents": "read"}
+        with (
+            patch("gateway.instance.discover_gateway_instance", return_value=qualification) as discover,
+            patch("gateway.instance.build_bootstrap_adoption_child_result",
+                  side_effect=lambda *args, **kwargs: {"required_permissions": kwargs["required_permissions"]}) as build_result,
+            patch("gateway.bootstrap_adoption._gateway_child_files", return_value=source_files),
+            patch("gateway.bootstrap_adoption._run_pinned_gateway_child_cli",
+                  return_value=child_plan) as run_child,
+            patch("gateway.bootstrap_adoption._validate_bootstrap_child_cli_result"),
+        ):
+            for operation, extra, parent_permissions in (
+                ("preview", {}, {"contents": "read", "issues": "read", "pull_requests": "read"}),
+                ("apply", {"destination_base_sha": BASE, "plan_digest": DIGEST,
+                           "idempotency_key": "adoption-parent-apply-001"},
+                 {"contents": "write", "workflows": "write", "issues": "write", "pull_requests": "write"}),
+            ):
+                request = self.request(operation, **extra)
+                self.assertEqual(required_permissions_for_request(request), parent_permissions)
+                result = _build_child_result(
+                    request, self.root, "gateway-read-token", "target-installation-token",
+                    6081322, 189590100, 98765,
+                )
+                self.assertEqual(result["required_permissions"], child_permissions)
+                self.assertEqual(discover.call_args.kwargs["required_permissions"], child_permissions)
+                child_request = run_child.call_args.args[1]
+                self.assertEqual(child_request["required_permissions"], child_permissions)
+                self.assertEqual(build_result.call_args.kwargs["required_permissions"], child_permissions)
 
     def test_graphql_node_id_is_not_confused_with_numeric_repository_id(self):
         snapshot = {
