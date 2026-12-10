@@ -557,6 +557,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         return execute_bootstrap_adoption(
             request,
             target_app_token=token,
+            child_app_token=os.environ.get("GATEWAY_CHILD_APP_TOKEN"),
             gateway_token=gateway_token,
             target_app_id=target_app_id,
             target_installation_id=target_installation_id,

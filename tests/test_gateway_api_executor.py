@@ -6,7 +6,7 @@ import json
 import unittest
 from unittest.mock import patch
 
-from gateway.api_contract import MARKER, parse_request
+from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, MARKER, parse_request
 from gateway.api_executor import GitHubAPIError, GitHubClient, _pagination_path_is_allowed, execute
 from gateway.task import TaskError
 
@@ -1429,3 +1429,37 @@ class InstallationPaginationTests(unittest.TestCase):
         })):
             with self.assertRaisesRegex(TaskError, "unexpected host or endpoint"):
                 client.paginate_installation_repositories()
+
+
+class BootstrapAdoptionExecutorTests(unittest.TestCase):
+    @patch("gateway.bootstrap_adoption.execute")
+    @patch("gateway.api_executor.GitHubClient")
+    def test_gh021_forwards_separate_child_token(self, client_type, bootstrap_execute):
+        client = client_type.return_value
+        client.get.return_value = {"full_name": REPO, "id": 98765}
+        bootstrap_execute.return_value = {"status": "ok"}
+        req = request("bootstrap.adoption", {
+            "contract_version": 1,
+            "operation": "preview",
+            "source_commit": BOOTSTRAP_SOURCE_COMMIT,
+            "profile": "standard-agent",
+        })
+        with patch.dict("os.environ", {"GATEWAY_CHILD_APP_TOKEN": "child-read-only-token"}):
+            result = execute(
+                req,
+                "parent-target-app-token",
+                gateway_token="gateway-read-token",
+                target_app_id=6081322,
+                target_installation_id=444,
+            )
+        self.assertEqual(result, {"status": "ok"})
+        bootstrap_execute.assert_called_once_with(
+            req,
+            target_app_token="parent-target-app-token",
+            child_app_token="child-read-only-token",
+            gateway_token="gateway-read-token",
+            target_app_id=6081322,
+            target_installation_id=444,
+            target_repository_id=98765,
+        )
+
