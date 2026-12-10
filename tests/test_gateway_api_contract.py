@@ -22,7 +22,7 @@ def body(operation: str, params: dict, *, repository: str = REPOSITORY, request_
 
 class GatewayRequestContractTests(unittest.TestCase):
     def test_gh021_uses_bootstrap_revision_with_optional_process_label(self):
-        self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "9bee2f3464e1bb4bda70cad61837f477bd06a062")
+        self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "4819a1f1a4d10f9632678e656eea251578b2dc50")
 
     def test_enabled_capabilities_have_registered_operations_and_sensitive_admin_is_excluded(self):
         self.assertEqual(set(CAPABILITY_TRANSPORTS), ({f"GH-{i:03d}" for i in range(1, 19)} - {"GH-011", "GH-015"}) | {"GH-019", "GH-020", "GH-021", "GH-022", "GH-023"})
