@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts import openstrategist_collection as collection
-from scripts.openstrategist_ingest import checkpoint_for, collector_environment, mark_access_failures_unavailable, mark_candidate_unavailable, markdown_summary, safe_failure_code, merge_candidate_state, reconcile_unseen_candidates, select_batch
+from scripts.openstrategist_ingest import audit_bundle_file, checkpoint_for, collector_environment, mark_access_failures_unavailable, mark_candidate_unavailable, markdown_summary, safe_failure_code, merge_candidate_state, reconcile_unseen_candidates, select_batch
 
 
 class ExactRepositoryTokenTests(unittest.TestCase):
@@ -211,11 +211,21 @@ class CandidateAndCheckpointTests(unittest.TestCase):
 
 
 class SafeFailureCodeTests(unittest.TestCase):
+    def test_privacy_audit_is_run_before_destination_persistence(self):
+        with patch("scripts.openstrategist_ingest.subprocess.run") as run:
+            audit_bundle_file(Path("/tmp/bundle.json"), Path("/tmp/openstrategist"), {})
+        args, kwargs = run.call_args
+        self.assertIn("audit_evidence_bundle.py", args[0][1])
+        self.assertEqual(kwargs["check"], True)
+        self.assertEqual(kwargs["capture_output"], True)
+        self.assertEqual(kwargs["timeout"], 60)
+
     def test_failure_messages_are_reduced_to_non_sensitive_codes(self):
         cases = [
             (collection.CollectionError("GitHub API rate limit exhausted (HTTP 403)"), "github_rate_limited"),
             (collection.CollectionError("GitHub API rejected the request (HTTP 404)"), "github_not_found_or_not_authorized"),
             (collection.CollectionError("source identity or public visibility changed"), "source_scope_changed"),
+            (collection.CollectionError("Evidence Bundle privacy audit failed"), "evidence_privacy_audit_failed"),
             (TimeoutError("secret token value must not escape"), "collector_timeout"),
         ]
         for error, expected in cases:
