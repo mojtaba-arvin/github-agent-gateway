@@ -22,7 +22,7 @@ def body(operation: str, params: dict, *, repository: str = REPOSITORY, request_
 
 class GatewayRequestContractTests(unittest.TestCase):
     def test_gh021_uses_bootstrap_revision_with_optional_process_label(self):
-        self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "eba8a63d30a1f83df760faa2d6304cdc1b6d0102")
+        self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "e597e3b94f4dc3a84abd6f992c8d8df012e1c7f3")
 
     def test_enabled_capabilities_have_registered_operations_and_sensitive_admin_is_excluded(self):
         self.assertEqual(set(CAPABILITY_TRANSPORTS), ({f"GH-{i:03d}" for i in range(1, 19)} - {"GH-011", "GH-015"}) | {"GH-019", "GH-020", "GH-021", "GH-022"})
@@ -86,6 +86,19 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(destination_sha.get("pattern"), "^[0-9a-f]{40}$")
         self.assertNotIn("const", destination_sha)
         self.assertEqual(apply["properties"]["source_commit"]["const"], BOOTSTRAP_SOURCE_COMMIT)
+
+    def test_protocol_schema_pins_current_source_and_leaves_destination_base_unpinned(self):
+        schema_path = Path(__file__).resolve().parents[1] / "schemas" / "gateway-protocol-v1.schema.json"
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        adoption = next(
+            branch for branch in schema["allOf"]
+            if branch.get("if", {}).get("properties", {}).get("operation", {}).get("const") == "bootstrap.adoption"
+        )
+        preview, apply = adoption["then"]["properties"]["params"]["oneOf"]
+        self.assertEqual(preview["properties"]["source_commit"]["const"], BOOTSTRAP_SOURCE_COMMIT)
+        self.assertEqual(apply["properties"]["source_commit"]["const"], BOOTSTRAP_SOURCE_COMMIT)
+        self.assertEqual(apply["properties"]["destination_base_sha"].get("pattern"), "^[0-9a-f]{40}$")
+        self.assertNotIn("const", apply["properties"]["destination_base_sha"])
 
     def test_gateway_instance_qualification_requires_explicit_complete_identity_and_permissions(self):
         config = {
