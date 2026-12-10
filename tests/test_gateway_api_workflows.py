@@ -10,6 +10,34 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.preview=(ROOT/".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
         self.apply=(ROOT/".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
 
+    def test_gateway_inbox_api_calls_use_separate_gateway_app_token(self):
+        for path in (
+            ".github/workflows/gateway-inbox-preview.yml",
+            ".github/workflows/gateway-inbox-queue.yml",
+            ".github/workflows/gateway-inbox-apply.yml",
+            ".github/workflows/gateway-private-run-cleanup.yml",
+            ".github/workflows/gateway-inbox-ack.yml",
+        ):
+            workflow=(ROOT/path).read_text(encoding="utf-8")
+            self.assertIn("actions/create-github-app-token@",workflow,path)
+            self.assertIn("steps.gateway-app-token.outputs.token",workflow,path)
+            self.assertNotIn("GH_TOKEN: ${{ github.token }}",workflow,path)
+            self.assertNotIn("GITHUB_TOKEN: ${{ github.token }}",workflow,path)
+        apply=self.apply
+        self.assertIn("repositories: ${{ github.event.repository.name }}",apply)
+        self.assertIn("permission-issues: write",apply)
+        self.assertIn("permission-actions: write",apply)
+        self.assertIn("GATEWAY_DISCOVERY_TOKEN: ${{ steps.gateway-app-token.outputs.token }}",apply)
+        self.assertIn("GH_APP_TOKEN: ${{ steps.installation-token.outputs.token || steps.app-token.outputs.token }}",apply)
+        self.assertIn("GH_TOKEN: ${{ steps.installation-token.outputs.token || steps.app-token.outputs.token }}",apply)
+
+    def test_visibility_preflight_requires_explicit_gateway_app_token(self):
+        helper=(ROOT/"scripts/check_target_visibility.py").read_text(encoding="utf-8")
+        self.assertIn('os.environ.get("GATEWAY_APP_TOKEN", "")',helper)
+        self.assertNotIn('os.environ.get("GITHUB_TOKEN", "")',helper)
+        self.assertIn("GATEWAY_APP_TOKEN: ${{ steps.gateway-app-token.outputs.token }}",self.preview)
+        self.assertIn("GATEWAY_APP_TOKEN: ${{ steps.gateway-app-token.outputs.token }}",self.apply)
+
     def test_inbox_is_gateway_issue_event_not_custom_chatgpt_connection(self):
         self.assertIn("issues:",self.preview)
         self.assertIn("types: [opened]",self.preview)
@@ -29,13 +57,14 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn('values["actor_login"] = args.actor_login', cli)
 
     def test_preview_invokes_reusable_apply_without_dispatch_api(self):
-        self.assertIn("actions: write",self.preview)
+        self.assertIn("permission-actions: write",self.preview)
         self.assertIn("issues: write",self.preview)
         self.assertIn("uses: ./.github/workflows/gateway-inbox-apply.yml",self.preview)
         self.assertIn("request_digest: ${{ needs.preview.outputs.request_digest }}",self.preview)
         self.assertNotIn("actions/workflows/gateway-inbox-apply.yml/dispatches",self.preview)
-        self.assertNotIn("GATEWAY_APP_PRIVATE_KEY",self.preview)
-        self.assertNotIn("GATEWAY_APP_ID",self.preview)
+        self.assertIn("secrets.GATEWAY_APP_PRIVATE_KEY",self.preview)
+        self.assertIn("vars.GATEWAY_APP_ID",self.preview)
+        self.assertIn("id: gateway-app-token",self.preview)
 
     def test_apply_uses_gateway_repo_secret_without_environment_gate(self):
         self.assertNotIn("name: github-admin",self.apply)
@@ -107,11 +136,11 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("workflow_call:",self.apply)
         self.assertIn("uses: ./.github/workflows/gateway-inbox-apply.yml",self.preview)
         self.assertNotIn("github-admin",self.apply)
-        self.assertIn("actions: read",self.apply)
+        self.assertIn("permission-actions: write",self.apply)
         self.assertNotIn("search/issues",self.apply)
         self.assertIn("Reject duplicate request IDs",self.apply)
         self.assertIn("GH_APP_TOKEN:",self.apply)
-        self.assertIn("GATEWAY_DISCOVERY_TOKEN: ${{ github.token }}",self.apply)
+        self.assertIn("GATEWAY_DISCOVERY_TOKEN: ${{ steps.gateway-app-token.outputs.token }}",self.apply)
         self.assertIn("GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}",self.apply)
         self.assertIn("GATEWAY_INSTALLATION_ID: ${{ steps.child-app-token.outputs.installation-id || steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id }}",self.apply)
         self.assertIn("GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}",self.apply)
@@ -158,7 +187,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("gateway-result:v1",self.apply)
         self.assertIn("Sensitive request data",self.apply)
         self.assertIn("GATEWAY_APP_SLUG: ${{ steps.installation-token.outputs.app-slug || steps.app-token.outputs.app-slug }}",self.apply)
-        result_step=self.apply.split("Publish the sanitized result",1)[1]
+        result_step=self.apply.split("Publish the sanitized result",1)[1].split("Close a terminal result",1)[0]
         self.assertIn("Gateway App: {app_slug}[bot]",result_step)
         self.assertIn('re.fullmatch(r"[A-Za-z0-9-]+",app_slug)',result_step)
         self.assertNotIn("GATEWAY_APP_PRIVATE_KEY",result_step)
@@ -216,7 +245,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         execute_step=self.apply.split("Execute only the registered GitHub API operation",1)[1].split("Publish the sanitized result",1)[0]
         self.assertIn("GH_APP_TOKEN: ${{ steps.installation-token.outputs.token || steps.app-token.outputs.token }}",execute_step)
         self.assertIn("GH_TOKEN: ${{ steps.installation-token.outputs.token || steps.app-token.outputs.token }}",execute_step)
-        self.assertIn("GATEWAY_DISCOVERY_TOKEN: ${{ github.token }}",execute_step)
+        self.assertIn("GATEWAY_DISCOVERY_TOKEN: ${{ steps.gateway-app-token.outputs.token }}",execute_step)
         adapter=(ROOT/"gateway/bootstrap_adoption.py").read_text(encoding="utf-8")
         self.assertIn('os.environ.get("GH_TOKEN") != target_app_token',adapter)
         self.assertIn('os.environ.get("GH_APP_TOKEN") != target_app_token',adapter)
