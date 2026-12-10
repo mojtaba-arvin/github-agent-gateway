@@ -84,6 +84,8 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
             "249950ff6854e23864ad0bd71ef1534c3ea58e7e",
             "810b970fa14fffd0ecef4514a656e3d43bf49e88",
             "7d7b9ed4d6fd8e01acdb2267f2e5c4e5401709c6",
+            "c56e18560c34a741be2b771f5fe98271614e4653",
+            "030b36cc5170342a007be446c551118444805bc4",
             "096f5ca04ec6ffdd53940f9bbfd146ae3082d9d5",
         ):
             with self.subTest(source_commit=retired_source), self.assertRaises(TaskError):
@@ -116,7 +118,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
 
 
     def test_self_adoption_preview_is_read_only_and_target_bound(self):
-        self.assertEqual(SELF_SOURCE, "c56e18560c34a741be2b771f5fe98271614e4653")
+        self.assertEqual(SELF_SOURCE, "453f3d8bd71cef8491988db8783d8a7a9be9e9d9")
         req=parse_request(make_self({"contract_version":1,"operation":"preview",
             "source_commit":SELF_SOURCE,"candidate_commit":"d"*40}))
         self.assertEqual(req.spec.capability_id,"GH-021")
@@ -138,6 +140,10 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
             parse_request(make_self(params,repository="example/project"))
         with self.assertRaises(TaskError):
             parse_request(make_self(dict(params,source_commit="a"*40)))
+        with self.assertRaises(TaskError):
+            parse_request(make_self(dict(params,source_commit="c56e18560c34a741be2b771f5fe98271614e4653")))
+        with self.assertRaises(TaskError):
+            parse_request(make_self(dict(params,source_commit="030b36cc5170342a007be446c551118444805bc4")))
         with self.assertRaises(TaskError):
             parse_request(make_self(dict(params,source_commit="e597e3b94f4dc3a84abd6f992c8d8df012e1c7f3")))
         with self.assertRaises(TaskError):
