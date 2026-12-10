@@ -90,7 +90,13 @@ class GatewayAppTokenCoverageTests(unittest.TestCase):
         target_task = read(".github/workflows/agent-task.yml")
         self.assertIn("GITHUB_TOKEN: ${{ github.token }}", target_task)
         template_update = read(".github/workflows/template-update.yml")
-        self.assertIn("GH_TOKEN: ${{ github.token }}", template_update)
+        if "Deprecated target-local Bootstrap template updater" in template_update:
+            self.assertIn("permissions:\n  contents: read", template_update)
+            self.assertNotIn("GH_TOKEN: ${{ github.token }}", template_update)
+            self.assertNotIn("contents: write", template_update)
+            self.assertIn("bootstrap.adoption operation=template_update_preview", template_update)
+        else:
+            self.assertIn("GH_TOKEN: ${{ github.token }}", template_update)
 
 
 if __name__ == "__main__":
