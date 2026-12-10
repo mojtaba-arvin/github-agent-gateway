@@ -19,6 +19,7 @@ MAX_PARAM_DEPTH = 8
 MAX_GRAPHQL_PAGES = 10
 REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$")
+LABEL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,49}$")
 BRANCH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$")
 COLOR_RE = re.compile(r"^[0-9a-fA-F]{6}$")
 HEX40_RE = SHA_RE
@@ -635,9 +636,12 @@ def parse_request(body: str) -> GatewayRequest:
         raise TaskError("target_sha must be a full lowercase commit SHA")
     if "color" in params and (not isinstance(params["color"],str) or not COLOR_RE.fullmatch(params["color"])):
         raise TaskError("color must be six hexadecimal characters")
-    if "name" in params and (not isinstance(params["name"],str) or not NAME_RE.fullmatch(params["name"])):
+    label_operation = operation in {"rest.labels.create", "rest.labels.update", "rest.labels.delete"}
+    name_pattern = LABEL_NAME_RE if label_operation else NAME_RE
+    if "name" in params and (not isinstance(params["name"],str) or not name_pattern.fullmatch(params["name"])):
         raise TaskError("invalid resource name")
-    if "new_name" in params and (not isinstance(params["new_name"],str) or not NAME_RE.fullmatch(params["new_name"])):
+    new_name_pattern = LABEL_NAME_RE if operation == "rest.labels.update" else NAME_RE
+    if "new_name" in params and (not isinstance(params["new_name"],str) or not new_name_pattern.fullmatch(params["new_name"])):
         raise TaskError("invalid new resource name")
     if "value" in params and isinstance(params["value"],str) and len(params["value"])>48000:
         raise TaskError("value exceeds the maximum size")
