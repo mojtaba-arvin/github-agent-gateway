@@ -83,7 +83,7 @@ def execute(
 
     scripts = engine_root / "scripts"
     adoption_scripts = scripts / "github-repository-bootstrap"
-    if not (adoption_scripts / "template_update.py").is_file() or not (adoption_scripts / "github_api_client.py").is_file():
+    if any(not (adoption_scripts / name).is_file() for name in ("template_update.py", "github_api_client.py", "self_adoption.py")):
         raise TaskError("pinned Bootstrap source is missing the self-adoption client contract")
     sys.path.insert(0, str(scripts))
     sys.path.insert(0, str(adoption_scripts))
