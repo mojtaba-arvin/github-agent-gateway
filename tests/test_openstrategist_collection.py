@@ -35,20 +35,20 @@ class OpenStrategistCollectionTests(unittest.TestCase):
             ],
             {
                 20: [
-                    {"id": 200, "full_name": "maintainer-b/public-project", "private": False, "visibility": "public", "default_branch": "main"},
+                    {"id": 200, "full_name": "maintainer-b/public-project", "private": False, "visibility": "public", "archived": False, "fork": False, "pushed_at": "2026-12-10T00:00:00Z", "default_branch": "main"},
                     {"id": 201, "full_name": "maintainer-b/private-project", "private": True, "visibility": "private"},
                     {"id": 202, "full_name": "maintainer-b/internal-project", "private": False, "visibility": "internal"},
                     {"id": 203, "full_name": "maintainer-b/unknown-project", "private": False},
                 ],
                 10: [
-                    {"id": 100, "full_name": "maintainer-a/another-project", "private": False, "visibility": "public", "default_branch": "trunk"},
+                    {"id": 100, "full_name": "maintainer-a/another-project", "private": False, "visibility": "public", "archived": False, "fork": False, "pushed_at": "2026-12-10T00:00:00Z", "default_branch": "trunk"},
                 ],
             },
         )
 
         inventory = collection.discover_public_repositories(client)
 
-        self.assertEqual(inventory["visibility_policy"], "public-only")
+        self.assertEqual(inventory["visibility_policy"], "public-and-recently-active-14-days-nonfork-nonarchived")
         self.assertEqual(inventory["repository_count"], 2)
         self.assertEqual(inventory["installation_count"], 2)
         self.assertEqual(inventory["active_installation_ids"], [10, 20])
@@ -62,6 +62,27 @@ class OpenStrategistCollectionTests(unittest.TestCase):
         self.assertNotIn("internal-project", str(inventory))
         self.assertNotIn("unknown-project", str(inventory))
 
+    def test_activity_policy_excludes_old_archived_fork_and_missing_push_timestamp(self):
+        now = collection.datetime(2026, 12, 10, tzinfo=collection.timezone.utc)
+        base = {"private": False, "visibility": "public", "archived": False, "fork": False,
+                "pushed_at": "2026-12-09T00:00:00Z"}
+        self.assertTrue(collection.is_recently_active_public_repository(base, now=now))
+        self.assertTrue(collection.is_recently_active_public_repository(
+            dict(base, pushed_at="2026-11-26T00:00:00Z"), now=now
+        ))
+        self.assertFalse(collection.is_recently_active_public_repository(
+            dict(base, pushed_at="2026-11-25T23:59:59Z"), now=now
+        ))
+        self.assertFalse(collection.is_recently_active_public_repository(
+            dict(base, archived=True), now=now
+        ))
+        self.assertFalse(collection.is_recently_active_public_repository(
+            dict(base, fork=True), now=now
+        ))
+        self.assertFalse(collection.is_recently_active_public_repository(
+            {key: value for key, value in base.items() if key != "pushed_at"}, now=now
+        ))
+
     def test_inaccessible_installation_isolated_without_blocking_other_sources(self):
         client = FakeClient(
             [
@@ -71,7 +92,7 @@ class OpenStrategistCollectionTests(unittest.TestCase):
             {
                 11: collection.CollectionError("GitHub API rejected the request (HTTP 403)"),
                 22: [
-                    {"id": 220, "full_name": "owner-b/public-project", "private": False, "visibility": "public"}
+                    {"id": 220, "full_name": "owner-b/public-project", "private": False, "visibility": "public", "archived": False, "fork": False, "pushed_at": "2026-12-10T00:00:00Z"}
                 ],
             },
         )
