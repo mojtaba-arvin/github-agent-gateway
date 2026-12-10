@@ -415,7 +415,7 @@ class GenericRestRateLimitExecutionTests(unittest.TestCase):
         class Denied(FakeClient):
             def request(self, method, path, payload=None, **kwargs):
                 self.calls.append((method, path, payload, kwargs))
-                raise GitHubAPIError(403, "Resource not accessible by integration", {
+                raise GitHubAPIError(self.denial_status, "Resource not accessible by integration", {
                     "X-RateLimit-Remaining": "4999",
                 })
         client = Denied()
@@ -1106,13 +1106,14 @@ class P1RestCapabilityTests(unittest.TestCase):
 
 class ActionsWorkflowPermissionExecutionTests(unittest.TestCase):
     class WorkflowPermissionClient:
-        def __init__(self, *, apply=True, initial=None, deny=False):
+        def __init__(self, *, apply=True, initial=None, deny=False, denial_status=403):
             self.settings = initial or {
                 "default_workflow_permissions": "read",
                 "can_approve_pull_request_reviews": False,
             }
             self.apply = apply
             self.deny = deny
+            self.denial_status = denial_status
             self.calls = []
 
         def get(self, path):
@@ -1191,6 +1192,17 @@ class ActionsWorkflowPermissionExecutionTests(unittest.TestCase):
                     "method": "PUT", "path": "/actions/permissions/workflow",
                     "body": {"can_approve_pull_request_reviews": True},
                 }), "app-token")
+
+    def test_organization_policy_conflict_is_a_terminal_structured_rejection(self):
+        client = self.WorkflowPermissionClient(deny=True, denial_status=422)
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.request", {
+                "method": "PUT", "path": "/actions/permissions/workflow",
+                "body": {"can_approve_pull_request_reviews": True},
+            }), "app-token")
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["data"]["errors"][0]["code"], "POLICY_CONFLICT")
+        self.assertEqual([call[0] for call in client.calls], ["GET", "GET", "PUT"])
 
     def test_administration_denial_is_reported_without_retry_or_broader_permission(self):
         client = self.WorkflowPermissionClient(deny=True)
