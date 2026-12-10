@@ -119,7 +119,7 @@ class GitHubAppClient:
             if len(results) > MAX_REPOSITORIES:
                 raise CollectionError("collection exceeded the configured repository/installations limit")
             link = headers.get("link", "")
-            match = re.search(r'<([^>]+)>;\\s*rel="next"', link)
+            match = re.search(r'<([^>]+)>;\s*rel="next"', link)
             if not match:
                 return results
             next_url = match.group(1)
@@ -134,13 +134,22 @@ class GitHubAppClient:
     def list_installations(self) -> list[dict[str, Any]]:
         return self.paginate("/app/installations?per_page=100")
 
-    def create_installation_token(self, installation_id: int) -> str:
+    def create_installation_token(
+        self, installation_id: int, *, repository_ids: list[int] | None = None
+    ) -> str:
         if type(installation_id) is not int or installation_id <= 0:
             raise CollectionError("invalid GitHub App installation identifier")
+        payload: dict[str, Any] = {"permissions": SOURCE_PERMISSIONS}
+        if repository_ids is not None:
+            if not repository_ids or any(type(value) is not int or value <= 0 for value in repository_ids):
+                raise CollectionError("exact repository token requires positive repository IDs")
+            if len(set(repository_ids)) != len(repository_ids):
+                raise CollectionError("exact repository token contains duplicate repository IDs")
+            payload["repository_ids"] = repository_ids
         result, _ = self.request(
             "POST",
             f"/app/installations/{installation_id}/access_tokens",
-            {"permissions": SOURCE_PERMISSIONS},
+            payload,
         )
         token = result.get("token") if isinstance(result, dict) else None
         if not isinstance(token, str) or not token:
