@@ -18,6 +18,7 @@ try:
         GitHubAppClient,
         create_app_jwt,
         discover_public_repositories,
+        is_recently_active_public_repository,
     )
 except ModuleNotFoundError:
     from openstrategist_collection import (
@@ -25,6 +26,7 @@ except ModuleNotFoundError:
         GitHubAppClient,
         create_app_jwt,
         discover_public_repositories,
+        is_recently_active_public_repository,
     )
 
 MAX_BATCH_SIZE = 25
@@ -190,7 +192,7 @@ def reconcile_unseen_candidates(
             reason = "source installation repository inventory could not be read; exact cause is unknown"
         elif installation_id is not None and installation_id in active_installation_ids:
             state = "unavailable"
-            reason = "repository is absent from the current public selected-repository inventory; exact cause is unknown"
+            reason = "repository is absent from the current eligible public inventory (recent activity, visibility, archive, fork, or selection may have changed); exact cause is unknown"
         else:
             state = "unavailable"
             reason = "source installation is absent from the current active inventory; exact cause is unknown"
@@ -301,7 +303,7 @@ def markdown_summary(summary: dict[str, Any]) -> str:
             f"| {item.get('repository_id', '—')} | {label} | {item['status']} | "
             f"{item.get('evidence_count', 0)} | {item.get('coverage_gaps', 0)} | {item.get('failure_code', '—')} |"
         )
-    lines.extend(["", "Only public repository metadata and minimized evidence are included. No source code, free-text Issue/PR content, credentials, or private payloads are exported.", ""])
+    lines.extend(["", "Only public, non-fork, non-archived repositories pushed within the previous 14 days are eligible. Only minimized metadata and evidence are included; no source code, free-text Issue/PR content, credentials, or private payloads are exported.", ""])
     return "\n".join(lines)
 
 
@@ -364,8 +366,7 @@ def main() -> int:
             if (
                 not isinstance(metadata, dict)
                 or metadata.get("id") != repository_id
-                or metadata.get("private") is not False
-                or metadata.get("visibility") != "public"
+                or not is_recently_active_public_repository(metadata)
             ):
                 raise CollectionError("source identity or public visibility changed; collection denied")
 
