@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 from gateway.bootstrap_adoption import (
     BootstrapAdapterError,
+    _child_cli_diagnostic,
     _run_pinned_gateway_child_cli,
     _validate_bootstrap_child_cli_result,
 )
@@ -123,6 +124,18 @@ def child_request(config):
 
 
 class BootstrapChildCliExecutionTests(unittest.TestCase):
+    def test_child_cli_diagnostic_preserves_safe_message_and_redacts_credentials(self):
+        safe_message = "BOOTSTRAP_CHILD instance_config must contain exactly the versioned non-secret identity fields"
+        self.assertEqual(
+            _child_cli_diagnostic({"error": {"message": safe_message}}),
+            safe_message,
+        )
+        self.assertEqual(
+            _child_cli_diagnostic({"error": {"message": "GH_APP_TOKEN=not-a-real-secret"}}),
+            "[redacted credential-bearing exception detail]",
+        )
+        self.assertIsNone(_child_cli_diagnostic({"error": {}})
+
     def test_actual_cli_entrypoint_emits_ready_contract_without_parent_reconstruction(self):
         config, qualified = qualification()
         request_path = Path(self.enterContext(__import__("tempfile").TemporaryDirectory())) / "request.json"
