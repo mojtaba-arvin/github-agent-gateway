@@ -415,7 +415,7 @@ class GenericRestRateLimitExecutionTests(unittest.TestCase):
         class Denied(FakeClient):
             def request(self, method, path, payload=None, **kwargs):
                 self.calls.append((method, path, payload, kwargs))
-                raise GitHubAPIError(self.denial_status, "Resource not accessible by integration", {
+                raise GitHubAPIError(403, "Resource not accessible by integration", {
                     "X-RateLimit-Remaining": "4999",
                 })
         client = Denied()
@@ -1127,7 +1127,7 @@ class ActionsWorkflowPermissionExecutionTests(unittest.TestCase):
         def request(self, method, path, payload=None, **kwargs):
             self.calls.append((method, path, payload))
             if self.deny:
-                raise GitHubAPIError(403, "Resource not accessible by integration", {
+                raise GitHubAPIError(self.denial_status, "Resource not accessible by integration", {
                     "X-Accepted-GitHub-Permissions": "administration=write",
                 })
             if method != "PUT" or path != "/repos/" + REPO + "/actions/permissions/workflow":
