@@ -16,6 +16,8 @@ class OpenStrategistPortfolioWorkflowTests(unittest.TestCase):
     def test_schedule_uses_protected_gateway_and_exact_public_consumer(self):
         self.assertIn("schedule:", self.workflow)
         self.assertIn("workflow_dispatch:", self.workflow)
+        self.assertIn("gateway_request_id:", self.workflow)
+        self.assertIn("Gateway-generated correlation ID", self.workflow)
         self.assertIn("repository: ${{ steps.config.outputs.destination_repository }}", self.workflow)
         self.assertIn("ref: main", self.workflow)
         self.assertEqual(self.config["target"]["repository"], "mojtaba-arvin/openstrategist")
