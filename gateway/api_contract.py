@@ -14,6 +14,7 @@ from .task import REQUEST_ID_RE, SHA_RE, TaskError, strict_json_loads
 MARKER = "gateway-request:v1"
 BOOTSTRAP_SOURCE_REPOSITORY = "mojtaba-arvin/github-repository-bootstrap"
 BOOTSTRAP_SOURCE_COMMIT = "096f5ca04ec6ffdd53940f9bbfd146ae3082d9d5"
+BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "a09223d7d606aa15e34b758364a6e1a23268f960"
 BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = "e597e3b94f4dc3a84abd6f992c8d8df012e1c7f3"
 MAX_BODY_BYTES = 60_000
 MAX_PARAM_DEPTH = 8
@@ -491,25 +492,43 @@ def parse_request(body: str) -> GatewayRequest:
                 raise TaskError("required_permissions contains an unsupported permission or access level")
     if operation == "bootstrap.adoption":
         if type(params.get("contract_version")) is not int or params["contract_version"] != 1:
-            raise TaskError("unsupported Bootstrap adoption contract version")
-        if params.get("operation") not in {"preview", "apply"}:
-            raise TaskError("Bootstrap adoption operation must be preview or apply")
-        if params.get("profile") != "standard-agent":
-            raise TaskError("unsupported Bootstrap adoption profile")
-        if params.get("source_commit") != BOOTSTRAP_SOURCE_COMMIT:
-            raise TaskError("source_commit must match the Gateway-approved immutable Bootstrap revision")
-        if params["operation"] == "preview":
-            if set(params) != {"contract_version","operation","source_commit","profile"}:
-                raise TaskError("Preview accepts only contract_version, operation, source_commit, and profile")
+            raise TaskError("unsupported Bootstrap contract version")
+        mode = params.get("operation")
+        if mode in {"template_update_preview", "template_update_apply"}:
+            if params.get("source_commit") != BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT:
+                raise TaskError("source_commit must match the Gateway-approved immutable Template Update source revision")
+            if mode == "template_update_preview":
+                if set(params) != {"contract_version", "operation", "source_commit"}:
+                    raise TaskError("Template Update Preview accepts only contract_version, operation, and source_commit")
+            else:
+                if set(params) != {"contract_version", "operation", "source_commit", "destination_base_sha", "plan_digest", "idempotency_key"}:
+                    raise TaskError("Template Update Apply requires the exact Preview base SHA, plan digest, and idempotency key")
+                if not isinstance(params.get("destination_base_sha"), str) or not re.fullmatch(r"[0-9a-f]{40}", params["destination_base_sha"]):
+                    raise TaskError("destination_base_sha must be a full lowercase 40-character SHA")
+                if not isinstance(params.get("plan_digest"), str) or not re.fullmatch(r"[0-9a-f]{64}", params["plan_digest"]):
+                    raise TaskError("plan_digest must be a full lowercase SHA-256 digest")
+                expected_key = r"template-update-v1:[0-9a-f]{64}"
+                if not isinstance(params.get("idempotency_key"), str) or not re.fullmatch(expected_key, params["idempotency_key"]):
+                    raise TaskError("idempotency_key must be the exact payload-bound Template Update v1 key")
         else:
-            if set(params) != {"contract_version","operation","source_commit","profile","destination_base_sha","plan_digest","idempotency_key"}:
-                raise TaskError("Apply requires the exact Preview base SHA, plan digest, and idempotency key")
-            if not isinstance(params.get("destination_base_sha"), str) or not re.fullmatch(r"[0-9a-f]{40}", params["destination_base_sha"]):
-                raise TaskError("destination_base_sha must be a full lowercase 40-character SHA")
-            if not isinstance(params.get("plan_digest"), str) or not re.fullmatch(r"[0-9a-f]{64}", params["plan_digest"]):
-                raise TaskError("plan_digest must be a full lowercase SHA-256 digest")
-            if not isinstance(params.get("idempotency_key"), str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,127}", params["idempotency_key"]):
-                raise TaskError("idempotency_key must be 8-128 safe characters")
+            if mode not in {"preview", "apply"}:
+                raise TaskError("Bootstrap adoption operation must be preview or apply")
+            if params.get("profile") != "standard-agent":
+                raise TaskError("unsupported Bootstrap adoption profile")
+            if params.get("source_commit") != BOOTSTRAP_SOURCE_COMMIT:
+                raise TaskError("source_commit must match the Gateway-approved immutable Bootstrap revision")
+            if mode == "preview":
+                if set(params) != {"contract_version","operation","source_commit","profile"}:
+                    raise TaskError("Preview accepts only contract_version, operation, source_commit, and profile")
+            else:
+                if set(params) != {"contract_version","operation","source_commit","profile","destination_base_sha","plan_digest","idempotency_key"}:
+                    raise TaskError("Apply requires the exact Preview base SHA, plan digest, and idempotency key")
+                if not isinstance(params.get("destination_base_sha"), str) or not re.fullmatch(r"[0-9a-f]{40}", params["destination_base_sha"]):
+                    raise TaskError("destination_base_sha must be a full lowercase 40-character SHA")
+                if not isinstance(params.get("plan_digest"), str) or not re.fullmatch(r"[0-9a-f]{64}", params["plan_digest"]):
+                    raise TaskError("plan_digest must be a full lowercase SHA-256 digest")
+                if not isinstance(params.get("idempotency_key"), str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,127}", params["idempotency_key"]):
+                    raise TaskError("idempotency_key must be 8-128 safe characters")
     if operation == "bootstrap.self_adoption":
         if repository.lower() != BOOTSTRAP_SOURCE_REPOSITORY.lower():
             raise TaskError("bootstrap.self_adoption is restricted to the canonical Bootstrap repository")
@@ -563,7 +582,14 @@ def parse_request(body: str) -> GatewayRequest:
         spec = Operation("GH-022", {"metadata":"read", **params["required_permissions"]},
                          frozenset({"instance_config", "required_permissions"}))
     elif operation == "bootstrap.adoption":
-        if params["operation"] == "preview":
+        mode = params["operation"]
+        if mode == "template_update_preview":
+            spec = Operation("GH-021", {"contents":"read"},
+                             frozenset({"contract_version","operation","source_commit"}))
+        elif mode == "template_update_apply":
+            spec = Operation("GH-021", {"contents":"write","issues":"write","pull_requests":"write"},
+                             frozenset({"contract_version","operation","source_commit","destination_base_sha","plan_digest","idempotency_key"}), high_risk=True)
+        elif mode == "preview":
             spec = Operation("GH-021", {"contents":"read","issues":"read","pull_requests":"read"}, frozenset({"contract_version","operation","source_commit","profile"}))
         else:
             spec = Operation("GH-021", {"contents":"write","workflows":"write","issues":"write","pull_requests":"write"},
@@ -751,11 +777,23 @@ BOOTSTRAP_ADOPTION_APPLY_PERMISSIONS = {
     "pull_requests": "write",
 }
 
+BOOTSTRAP_TEMPLATE_UPDATE_PREVIEW_PERMISSIONS = {"contents": "read"}
+BOOTSTRAP_TEMPLATE_UPDATE_APPLY_PERMISSIONS = {
+    "contents": "write",
+    "issues": "write",
+    "pull_requests": "write",
+}
+
 
 def required_permissions_for_request(request: GatewayRequest) -> dict[str, str]:
     """Return the exact target App scopes required by this registered operation mode."""
     if request.operation == "bootstrap.adoption":
-        if request.params.get("operation") == "apply":
+        mode = request.params.get("operation")
+        if mode == "template_update_apply":
+            return dict(BOOTSTRAP_TEMPLATE_UPDATE_APPLY_PERMISSIONS)
+        if mode == "template_update_preview":
+            return dict(BOOTSTRAP_TEMPLATE_UPDATE_PREVIEW_PERMISSIONS)
+        if mode == "apply":
             return dict(BOOTSTRAP_ADOPTION_APPLY_PERMISSIONS)
         return dict(BOOTSTRAP_ADOPTION_PREVIEW_PERMISSIONS)
     return dict(request.permissions)
