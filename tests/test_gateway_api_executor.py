@@ -1235,5 +1235,34 @@ class GatewayInstanceQualificationExecutorTests(unittest.TestCase):
         client.request.assert_not_called()
 
 
+class BootstrapSourceTokenExecutorTests(unittest.TestCase):
+    @patch("gateway.bootstrap_adoption.execute", return_value={"status": "READY"})
+    @patch("gateway.api_executor.GitHubClient")
+    def test_source_token_and_installation_are_forwarded_to_bootstrap_adapter(self, client_class, bootstrap_execute):
+        from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT
+
+        client = client_class.return_value
+        client.get.return_value = {"full_name": REPO, "id": 98765}
+        req = request("bootstrap.adoption", {
+            "contract_version": 1,
+            "operation": "preview",
+            "source_commit": BOOTSTRAP_SOURCE_COMMIT,
+            "profile": "standard-agent",
+        })
+        result = execute(
+            req,
+            "target-token",
+            gateway_token="gateway-read-token",
+            target_app_id=6081322,
+            target_installation_id=189590100,
+            source_app_token="source-read-token",
+            source_installation_id=189590100,
+        )
+        self.assertEqual(result, {"status": "READY"})
+        self.assertEqual(bootstrap_execute.call_args.kwargs["source_app_token"], "source-read-token")
+        self.assertEqual(bootstrap_execute.call_args.kwargs["source_installation_id"], 189590100)
+        self.assertEqual(bootstrap_execute.call_args.kwargs["target_app_token"], "target-token")
+
+
 if __name__ == "__main__":
     unittest.main()
