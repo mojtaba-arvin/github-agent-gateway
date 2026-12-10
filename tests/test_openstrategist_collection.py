@@ -1,0 +1,116 @@
+from __future__ import annotations
+
+import unittest
+from unittest.mock import patch
+
+from scripts import openstrategist_collection as collection
+
+
+class FakeClient:
+    def __init__(self, installations, repositories):
+        self.installations = installations
+        self.repositories = repositories
+        self.calls = []
+
+    def list_installations(self):
+        return self.installations
+
+    def list_installation_repositories(self, installation_id):
+        self.calls.append(installation_id)
+        return self.repositories.get(installation_id, [])
+
+
+class OpenStrategistCollectionTests(unittest.TestCase):
+    def test_inventory_contains_only_public_repositories_in_selected_installations(self):
+        client = FakeClient(
+            [
+                {"id": 20, "account": {"login": "maintainer-b"}, "repository_selection": "selected"},
+                {"id": 10, "account": {"login": "maintainer-a"}, "repository_selection": "all"},
+                {"id": 30, "suspended_at": "2026-01-01T00:00:00Z"},
+            ],
+            {
+                20: [
+                    {"id": 200, "full_name": "maintainer-b/public-project", "private": False, "visibility": "public", "default_branch": "main"},
+                    {"id": 201, "full_name": "maintainer-b/private-project", "private": True, "visibility": "private"},
+                    {"id": 202, "full_name": "maintainer-b/internal-project", "private": False, "visibility": "internal"},
+                    {"id": 203, "full_name": "maintainer-b/unknown-project", "private": False},
+                ],
+                10: [
+                    {"id": 100, "full_name": "maintainer-a/another-project", "private": False, "visibility": "public", "default_branch": "trunk"},
+                ],
+            },
+        )
+
+        inventory = collection.discover_public_repositories(client)
+
+        self.assertEqual(inventory["visibility_policy"], "public-only")
+        self.assertEqual(inventory["repository_count"], 2)
+        self.assertEqual(inventory["installation_count"], 2)
+        self.assertEqual(
+            [repo["repository_id"] for item in inventory["installations"] for repo in item["repositories"]],
+            [100, 200],
+        )
+        self.assertEqual(client.calls, [20, 10])
+        self.assertNotIn("private-project", str(inventory))
+        self.assertNotIn("internal-project", str(inventory))
+        self.assertNotIn("unknown-project", str(inventory))
+
+    def test_suspended_installations_are_never_queried(self):
+        client = FakeClient(
+            [{"id": 9, "suspended_by": {"login": "admin"}}],
+            {},
+        )
+
+        inventory = collection.discover_public_repositories(client)
+
+        self.assertEqual(inventory["installation_count"], 0)
+        self.assertEqual(client.calls, [])
+
+    def test_invalid_installation_identity_fails_closed(self):
+        client = FakeClient([{"id": "not-an-integer"}], {})
+
+        with self.assertRaises(collection.CollectionError):
+            collection.discover_public_repositories(client)
+
+    def test_installation_limit_fails_closed(self):
+        client = FakeClient([{"id": i + 1} for i in range(collection.MAX_INSTALLATIONS + 1)], {})
+
+        with self.assertRaises(collection.CollectionError):
+            collection.discover_public_repositories(client)
+
+    def test_repository_limit_fails_closed(self):
+        client = FakeClient(
+            [{"id": 1}],
+            {1: [
+                {"id": i + 1, "full_name": f"owner/repo-{i}", "private": False, "visibility": "public"}
+                for i in range(collection.MAX_REPOSITORIES + 1)
+            ]},
+        )
+
+        with self.assertRaises(collection.CollectionError):
+            collection.discover_public_repositories(client)
+
+    def test_app_jwt_uses_short_lived_rs256_claims(self):
+        with patch.object(collection, "jwt") as jwt_module:
+            jwt_module.encode.return_value = "signed-app-jwt"
+            token = collection.create_app_jwt("12345", "private-key-material", now=1_800_000_000)
+
+        self.assertEqual(token, "signed-app-jwt")
+        args, kwargs = jwt_module.encode.call_args
+        self.assertEqual(args[0], {"iat": 1_799_999_940, "exp": 1_800_000_540, "iss": "12345"})
+        self.assertEqual(kwargs["algorithm"], "RS256")
+        self.assertNotIn("private-key-material", token)
+
+    def test_source_permissions_are_read_only(self):
+        self.assertTrue(collection.SOURCE_PERMISSIONS)
+        self.assertTrue(all(value == "read" for value in collection.SOURCE_PERMISSIONS.values()))
+
+    def test_invalid_app_configuration_is_rejected(self):
+        with self.assertRaises(collection.CollectionError):
+            collection.create_app_jwt("not-an-app-id", "key")
+        with self.assertRaises(collection.CollectionError):
+            collection.create_app_jwt("123", "")
+
+
+if __name__ == "__main__":
+    unittest.main()
