@@ -174,7 +174,7 @@ class GatewayAppGitHubApiClient:
             mutation_input = variables.get("input")
             repository_id = mutation_input.get("repositoryId") if isinstance(mutation_input, dict) else None
             allowed_mutation = re.search(
-                r"\\b(?:createIssue|createPullRequest)\\s*\\(\\s*input\\s*:\\s*\\$input\\s*\\)",
+                r"\b(?:createIssue|createPullRequest)\s*\(\s*input\s*:\s*\$input\s*\)",
                 query,
             )
             if (
