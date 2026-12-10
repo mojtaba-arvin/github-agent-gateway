@@ -106,7 +106,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("steps.validate-request.outputs.operation == 'bootstrap.adoption'", child)
         self.assertNotIn("inputs.operation == 'bootstrap.self_adoption'", child)
         execute = self.apply.split("Execute only the registered GitHub API operation",1)[1].split("Publish the sanitized result",1)[0]
-        self.assertIn("inputs.operation != 'bootstrap.adoption' || steps.child-app-token.outcome == 'success'", execute)
+        self.assertIn("steps.validate-request.outputs.operation != 'bootstrap.adoption' || steps.child-app-token.outcome == 'success'", execute)
         self.assertIn("GATEWAY_CHILD_APP_TOKEN: ${{ steps.child-app-token.outputs.token }}", execute)
 
     def test_child_token_installation_identity_is_checked_and_used(self):
