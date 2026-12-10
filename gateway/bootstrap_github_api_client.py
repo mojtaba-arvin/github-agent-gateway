@@ -26,6 +26,14 @@ class GatewayAppGitHubApiClient:
     _GET_ROUTE = re.compile(
         r"^repos/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/(?:releases|tags)(?:\?per_page=100)?$"
     )
+    _COMMIT_HISTORY_ROUTE = re.compile(
+        r"^repos/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/commits\?per_page=100$"
+    )
+    _TARGET_COMMIT_HISTORY_QUERY = (
+        "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){"
+        "defaultBranchRef{target{... on Commit{history(first:100,orderBy:{field:COMMITTED_DATE,direction:DESC}){"
+        "nodes{oid author{name email user{login}} committer{name email user{login}}}}}}}}}"
+    )
 
     def __init__(self, installation_token: str, target_repository: str, *, source_token: str | None = None, timeout: int = 30) -> None:
         if not isinstance(installation_token, str) or not installation_token.strip():
@@ -154,12 +162,53 @@ class GatewayAppGitHubApiClient:
             }}}
         raise ValueError("public Bootstrap source GraphQL operation is not in the read-only allowlist")
 
+    @staticmethod
+    def _normalize_graphql(query: str) -> str:
+        return re.sub(r"\\s+", "", query)
+
+    def _target_commit_history(self, owner: str, name: str) -> dict[str, Any]:
+        """Translate only Bootstrap's bounded identity-history read to target-scoped REST."""
+        self._assert_target(owner, name)
+        commits = self.rest("GET", f"repos/{owner}/{name}/commits?per_page=100")
+        if not isinstance(commits, list):
+            raise GatewayGitHubApiClientError("GitHub commit history response is not a list")
+        nodes: list[dict[str, Any]] = []
+        for item in commits:
+            if not isinstance(item, dict):
+                raise GatewayGitHubApiClientError("GitHub commit history contains an invalid entry")
+            sha = item.get("sha")
+            commit_data = item.get("commit") or {}
+            author_data = commit_data.get("author") or {}
+            committer_data = commit_data.get("committer") or {}
+            author_user = item.get("author") or {}
+            committer_user = item.get("committer") or {}
+            if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+                raise GatewayGitHubApiClientError("GitHub commit history contains an invalid SHA")
+            if not all(isinstance(value, dict) for value in (commit_data, author_data, committer_data, author_user, committer_user)):
+                raise GatewayGitHubApiClientError("GitHub commit history contains an invalid identity record")
+            nodes.append({
+                "oid": sha,
+                "author": {
+                    "name": author_data.get("name"),
+                    "email": author_data.get("email"),
+                    "user": {"login": author_user.get("login")} if author_user.get("login") else None,
+                },
+                "committer": {
+                    "name": committer_data.get("name"),
+                    "email": committer_data.get("email"),
+                    "user": {"login": committer_user.get("login")} if committer_user.get("login") else None,
+                },
+            })
+        return {"repository": {"defaultBranchRef": {"target": {"history": {"nodes": nodes}}}}}
+
     def graphql(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(query, str) or not query.strip() or not isinstance(variables, dict):
             raise ValueError("GraphQL query and variables are required")
         if "owner" in variables or "name" in variables:
             request_repository = f"{variables.get('owner', '')}/{variables.get('name', '')}".lower()
             if request_repository == self.target_repository:
+                if self._normalize_graphql(query) == self._normalize_graphql(self._TARGET_COMMIT_HISTORY_QUERY):
+                    return self._target_commit_history(variables["owner"], variables["name"])
                 response = self._request("POST", "graphql", {"query": query, "variables": variables})
             elif request_repository == "mojtaba-arvin/github-repository-bootstrap":
                 return self._public_source_graphql(query, variables)
@@ -211,7 +260,7 @@ class GatewayAppGitHubApiClient:
                 raise ValueError("REST POST route is not allowlisted")
             self._assert_target(*match.groups())
         elif method == "GET":
-            match = self._GET_ROUTE.fullmatch(endpoint)
+            match = self._GET_ROUTE.fullmatch(endpoint) or self._COMMIT_HISTORY_ROUTE.fullmatch(endpoint)
             if not match or payload is not None:
                 raise ValueError("REST GET route is not allowlisted")
             self._assert_target(*match.groups())
