@@ -212,13 +212,22 @@ class CandidateAndCheckpointTests(unittest.TestCase):
 
 class SafeFailureCodeTests(unittest.TestCase):
     def test_privacy_audit_is_run_before_destination_persistence(self):
-        with patch("scripts.openstrategist_ingest.subprocess.run") as run:
-            audit_bundle_file(Path("/tmp/bundle.json"), Path("/tmp/openstrategist"), {})
+        with patch.dict(os.environ, {
+            "OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY": "private-key",
+            "OPENSTRATEGIST_COLLECTOR_APP_ID": "app-id",
+            "GH_TOKEN": "source-token",
+            "GITHUB_TOKEN": "workflow-token",
+        }, clear=True):
+            with patch("scripts.openstrategist_ingest.subprocess.run") as run:
+                audit_bundle_file(Path("/tmp/bundle.json"), Path("/tmp/openstrategist"))
         args, kwargs = run.call_args
         self.assertIn("audit_evidence_bundle.py", args[0][1])
         self.assertEqual(kwargs["check"], True)
         self.assertEqual(kwargs["capture_output"], True)
         self.assertEqual(kwargs["timeout"], 60)
+        self.assertNotIn("GH_TOKEN", kwargs["env"])
+        self.assertNotIn("GITHUB_TOKEN", kwargs["env"])
+        self.assertNotIn("OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY", kwargs["env"])
 
     def test_failure_messages_are_reduced_to_non_sensitive_codes(self):
         cases = [
