@@ -325,7 +325,9 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
             "count": 120, "status_counts": {"MATCH": 120},
         })
         self.assertEqual(compact["gateway_child_validation"], {"status": "READY", "mode": "BOOTSTRAP_CHILD", "source_commit": "a"*40})
-        self.assertNotIn("destination_verification", compact)
+        self.assertEqual(len(compact["source_verification"]), 120)
+        self.assertEqual(len(compact["destination_verification"]), 120)
+        self.assertEqual(len(compact["operation_details"]), 120)
         self.assertEqual(result["data"]["composite_plan_digest"], DIGEST)
         self.assertFalse(result["data"]["writes_performed"])
         self.assertEqual(len(self.preview["destination_verification"]), 120)
