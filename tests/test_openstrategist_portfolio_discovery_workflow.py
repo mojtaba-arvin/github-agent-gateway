@@ -17,6 +17,7 @@ class OpenStrategistPortfolioWorkflowTests(unittest.TestCase):
         self.assertIn("schedule:", self.workflow)
         self.assertIn("workflow_dispatch:", self.workflow)
         self.assertIn("gateway_request_id:", self.workflow)
+        self.assertIn("run-name: OpenStrategist portfolio discovery / ${{ inputs.gateway_request_id }}", self.workflow)
         self.assertIn("Gateway-generated correlation ID", self.workflow)
         self.assertIn("repository: ${{ steps.config.outputs.destination_repository }}", self.workflow)
         self.assertIn("ref: main", self.workflow)

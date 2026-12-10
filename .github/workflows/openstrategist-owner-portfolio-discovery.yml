@@ -1,6 +1,6 @@
 name: OpenStrategist scheduled public owner portfolio discovery
 
-run-name: OpenStrategist portfolio discovery / ${{ inputs.gateway_request_id || github.run_id }}
+run-name: OpenStrategist portfolio discovery / ${{ inputs.gateway_request_id }}
 
 on:
   schedule:
