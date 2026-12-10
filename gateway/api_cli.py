@@ -124,8 +124,9 @@ def validate(args: argparse.Namespace) -> int:
         "explicit_intent_required":str(request.spec.high_risk).lower(),
         "capability_id":request.spec.capability_id,
     }
-    if request.operation == "bootstrap.adoption":
+    if request.operation in {"bootstrap.adoption", "bootstrap.self_adoption"}:
         values["source_commit"] = request.params["source_commit"]
+        values["candidate_commit"] = request.params.get("candidate_commit", "")
         values["idempotency_key"] = request.params.get("idempotency_key", "")
     for permission,value in permission_outputs(request).items():
         values["permission_"+PERMISSION_INPUTS[permission].replace("-","_")]=value
@@ -151,7 +152,7 @@ def run_execute(args: argparse.Namespace) -> int:
         raise TaskError("authenticated Gateway source Issue context is malformed") from exc
     target_app_id = None
     target_installation_id = None
-    if request.operation in {"gateway.instance.qualify", "bootstrap.adoption"}:
+    if request.operation in {"gateway.instance.qualify", "bootstrap.adoption", "bootstrap.self_adoption"}:
         try:
             target_app_id = int(os.environ.get("GATEWAY_APP_ID", ""))
             target_installation_id = int(os.environ.get("GATEWAY_INSTALLATION_ID", ""))
