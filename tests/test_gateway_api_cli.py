@@ -16,8 +16,6 @@ from gateway.task import TaskError
 class GatewayInstanceCliTests(unittest.TestCase):
     @patch("gateway.api_cli.build_protocol_result")
     @patch("gateway.api_cli.execute")
-    @patch("gateway.api_cli.build_protocol_result")
-    @patch("gateway.api_cli.execute")
     def test_run_execute_forwards_separate_child_token_for_bootstrap_adoption(self, execute, build_result):
         payload = {
             "schema_version": 1,
@@ -51,6 +49,8 @@ class GatewayInstanceCliTests(unittest.TestCase):
         self.assertEqual(execute.call_args.kwargs["target_app_id"], 6081322)
         self.assertEqual(execute.call_args.kwargs["target_installation_id"], 444)
 
+    @patch("gateway.api_cli.build_protocol_result")
+    @patch("gateway.api_cli.execute")
     def test_run_execute_passes_workflow_minted_app_and_installation_identity(self, execute, build_result):
         config = {
             "schema_version": 1,
