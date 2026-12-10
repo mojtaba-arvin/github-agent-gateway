@@ -639,8 +639,6 @@ def _build_child_result(
     target_app_id: int,
     target_installation_id: int,
     target_repository_id: int,
-    source_app_token: str | None = None,
-    source_installation_id: int | None = None,
 ) -> dict[str, Any]:
     """Qualify the pinned Gateway/App and execute its independently invocable child contract."""
     from .instance import (
