@@ -110,6 +110,8 @@ OPERATIONS: dict[str, Operation] = {
 
 _GENERIC_REST_ENDPOINTS = (
     ("GET", re.compile(r"^/collaborators/[A-Za-z0-9_.-]+/permission$"), {"metadata": "read"}, False, frozenset(), frozenset()),
+    ("GET", re.compile(r"^/immutable-releases$"), {"administration": "read"}, False, frozenset(), frozenset()),
+    ("PUT", re.compile(r"^/immutable-releases$"), {"administration": "write"}, False, frozenset(), frozenset()),
     ("GET", re.compile(r"^/labels$"), {"issues": "read"}, True, frozenset(), frozenset()),
     ("POST", re.compile(r"^/labels$"), {"issues": "write"}, False, frozenset({"name", "color", "description"}), frozenset({"name", "color"})),
     ("GET", re.compile(r"^/labels/[A-Za-z0-9_.-]+$"), {"issues": "read"}, False, frozenset(), frozenset()),
@@ -166,19 +168,23 @@ def _resolve_generic_rest(params: dict[str, Any]) -> Operation:
             raise TaskError("generic REST per_page must be between 1 and 100")
     body = params.get("body")
     if method in {"POST", "PATCH", "PUT"}:
-        if not isinstance(body, dict) or len(body) > 40 or set(body) - body_fields or required_body_fields - set(body):
+        if body is None:
+            if body_fields or required_body_fields:
+                raise TaskError("generic REST body is required for this endpoint")
+        elif not isinstance(body, dict) or len(body) > 40 or set(body) - body_fields or required_body_fields - set(body):
             raise TaskError("generic REST body has unsupported or missing endpoint fields")
-        if method == "PUT" and path == "/pages" and body.get("build_type") != "workflow":
-            raise TaskError("Pages source update is limited to build_type=workflow")
-        if method == "POST" and path == "/git/refs":
-            if (not isinstance(body.get("ref"), str) or not re.fullmatch(r"refs/heads/[A-Za-z0-9._/-]{1,200}", body["ref"])
-                    or any(part in {"", ".", ".."} for part in body["ref"].split("/")[2:])
-                    or not isinstance(body.get("sha"), str) or not re.fullmatch(r"[0-9a-f]{40}", body["sha"])):
-                raise TaskError("generic REST ref creation is limited to a named branch and a full 40-character commit SHA")
-        if any(re.search(r"(secret|token|password|private.?key|credential|authorization)", key, re.I) for key in body):
-            raise TaskError("generic REST body must not contain credentials")
-        if len(json.dumps(body, ensure_ascii=False).encode("utf-8")) > 48_000:
-            raise TaskError("generic REST body exceeds 48 KB")
+        if body is not None:
+            if method == "PUT" and path == "/pages" and body.get("build_type") != "workflow":
+                raise TaskError("Pages source update is limited to build_type=workflow")
+            if method == "POST" and path == "/git/refs":
+                if (not isinstance(body.get("ref"), str) or not re.fullmatch(r"refs/heads/[A-Za-z0-9._/-]{1,200}", body["ref"])
+                        or any(part in {"", ".", ".."} for part in body["ref"].split("/")[2:])
+                        or not isinstance(body.get("sha"), str) or not re.fullmatch(r"[0-9a-f]{40}", body["sha"])):
+                    raise TaskError("generic REST ref creation is limited to a named branch and a full 40-character commit SHA")
+            if any(re.search(r"(secret|token|password|private.?key|credential|authorization)", key, re.I) for key in body):
+                raise TaskError("generic REST body must not contain credentials")
+            if len(json.dumps(body, ensure_ascii=False).encode("utf-8")) > 48_000:
+                raise TaskError("generic REST body exceeds 48 KB")
     elif body is not None:
         raise TaskError("generic REST body is not allowed for this method")
     return Operation("GH-003", permissions, frozenset({"method", "path"}),
