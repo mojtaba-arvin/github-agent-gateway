@@ -1568,3 +1568,48 @@ class BootstrapAdoptionExecutorTests(unittest.TestCase):
             target_repository_id=98765,
         )
 
+
+
+class BootstrapTemplateUpdateRoutingTests(unittest.TestCase):
+    def test_template_update_modes_use_the_gateway_owned_adapter(self):
+        class TargetClient:
+            expected_repository_id = None
+
+            def get(self, path):
+                return {"full_name": REPO, "id": 4242}
+
+        for mode, extra in (
+            ("template_update_preview", {}),
+            ("template_update_apply", {
+                "destination_base_sha": "b" * 40,
+                "plan_digest": "c" * 64,
+                "idempotency_key": "template-update-v1:" + "d" * 64,
+            }),
+        ):
+            with self.subTest(mode=mode):
+                request_params = {
+                    "contract_version": 1,
+                    "operation": mode,
+                    "source_commit": "a09223d7d606aa15e34b758364a6e1a23268f960",
+                    **extra,
+                }
+                req = request("bootstrap.adoption", request_params)
+                expected = {"operation": "bootstrap.adoption", "status": "ok", "data": {"mode": mode}}
+                with patch("gateway.api_executor.GitHubClient", return_value=TargetClient()):
+                    with patch("gateway.bootstrap_template_update.execute", return_value=expected) as adapter:
+                        result = execute(
+                            req,
+                            "target-installation-token",
+                            gateway_token="gateway-source-read-token",
+                            target_app_id=6081322,
+                            target_installation_id=189590100,
+                        )
+                self.assertEqual(result, expected)
+                self.assertEqual(adapter.call_args.kwargs["target_app_token"], "target-installation-token")
+                self.assertEqual(adapter.call_args.kwargs["target_repository_id"], 4242)
+                self.assertNotEqual(
+                    adapter.call_args.kwargs["target_app_token"],
+                    adapter.call_args.kwargs["child_app_token"],
+                )
+
+
