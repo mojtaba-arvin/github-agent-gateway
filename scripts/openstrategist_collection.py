@@ -168,13 +168,17 @@ def discover_public_repositories(client: Any) -> dict[str, Any]:
     if len(installations) > MAX_INSTALLATIONS:
         raise CollectionError("installation count exceeded the configured limit")
     output: list[dict[str, Any]] = []
+    active_installation_ids: list[int] = []
+    suspended_installation_ids: list[int] = []
     total_repositories = 0
     for installation in installations:
         installation_id = installation.get("id")
         if type(installation_id) is not int or installation_id <= 0:
             raise CollectionError("GitHub returned an installation without a valid ID")
         if installation.get("suspended_at") or installation.get("suspended_by"):
+            suspended_installation_ids.append(installation_id)
             continue
+        active_installation_ids.append(installation_id)
         repositories = client.list_installation_repositories(installation_id)
         total_repositories += len(repositories)
         if total_repositories > MAX_REPOSITORIES:
@@ -214,6 +218,8 @@ def discover_public_repositories(client: Any) -> dict[str, Any]:
         "visibility_policy": "public-only",
         "installation_count": len(output),
         "repository_count": sum(len(item["repositories"]) for item in output),
+        "active_installation_ids": sorted(active_installation_ids),
+        "suspended_installation_ids": sorted(suspended_installation_ids),
         "installations": output,
     }
 
