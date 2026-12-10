@@ -82,6 +82,9 @@ class BootstrapSourceTokenCliTests(unittest.TestCase):
                 "GATEWAY_INSTALLATION_ID": "444",
                 "GATEWAY_BOOTSTRAP_SOURCE_TOKEN": "source-read-only-token",
                 "GATEWAY_BOOTSTRAP_SOURCE_INSTALLATION_ID": "444",
+                "GATEWAY_ACTOR_ID": "6056661",
+                "GATEWAY_ACTOR_LOGIN": "mojtaba-arvin",
+                "GATEWAY_SOURCE_ISSUE_NUMBER": "123",
             }
             with patch.dict(os.environ, env, clear=True):
                 result = run_execute(argparse.Namespace(body_file=str(body), output_file=str(output)))
