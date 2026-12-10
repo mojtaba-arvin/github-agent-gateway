@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+from contextlib import contextmanager
 from pathlib import Path
 import sys
 import tempfile
@@ -25,6 +26,9 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         scripts.mkdir(parents=True)
         (scripts/"adoption.py").write_text("# pinned test stub\n",encoding="utf-8")
         (scripts/"adoption_contract.py").write_text("# pinned test stub\n",encoding="utf-8")
+        (scripts/"template_update.py").write_text("# pinned test stub\n",encoding="utf-8")
+        (scripts/"github_api_client.py").write_text("# pinned test stub\n",encoding="utf-8")
+        (scripts/"self_adoption.py").write_text("# pinned test stub\n",encoding="utf-8")
         self.preview={
             "status":"READY","default_branch":"main","destination_base_sha":BASE,
             "operations":[],"source_verification":[],"destination_verification":[],
@@ -56,7 +60,14 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         self.source_checkout_error = FakeSourceCheckoutError
         template_update = types.ModuleType("template_update")
         template_update.SourceCheckoutError = FakeSourceCheckoutError
-        self.modules={"adoption":self.adoption,"adoption_contract":self.contract,"adoption_apply":self.apply_module,"template_update":template_update}
+        self.injected_clients = []
+        client_module = types.ModuleType("github_api_client")
+        @contextmanager
+        def use_github_api_client(client):
+            self.injected_clients.append(client)
+            yield client
+        client_module.use_github_api_client = use_github_api_client
+        self.modules={"adoption":self.adoption,"adoption_contract":self.contract,"adoption_apply":self.apply_module,"template_update":template_update,"github_api_client":client_module}
         self.child_result={
             "schema_version":1,"mode":"BOOTSTRAP_CHILD","status":"READY",
             "target":{
@@ -109,6 +120,15 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
             with self.assertRaises(Exception) as caught:
                 self.run_adapter(self.request("preview"))
         self.assertIn("target-scoped App Installation Token", str(caught.exception))
+
+
+    def test_preview_injects_gateway_app_client_object_into_bootstrap_engine(self):
+        result = self.run_adapter(self.request("preview"))
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(len(self.injected_clients), 1)
+        client = self.injected_clients[0]
+        self.assertEqual(client.target_repository, "example/target")
+        self.assertNotIn("target-installation-token", repr(client))
 
     def test_graphql_node_id_is_not_confused_with_numeric_repository_id(self):
         snapshot = {
