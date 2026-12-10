@@ -121,7 +121,7 @@ class BootstrapSelfAdoptionExecutorTests(unittest.TestCase):
         self.assertEqual(kwargs["commit_identity"], identity)
 
     def test_apply_fails_closed_without_trusted_actor_identity(self):
-        with patch("gateway.bootstrap_self_adoption._actor_commit_identity", return_value=None):
+        with patch("gateway.bootstrap_self_adoption._actor_commit_identity", return_value=None), patch("gateway.bootstrap_self_adoption._git", side_effect=self.fake_git):
             with self.assertRaisesRegex(TaskError, "trusted actor commit identity"):
                 execute(self.request("apply"), target_app_token=TOKEN)
         self.assertEqual(self.clients, [])
