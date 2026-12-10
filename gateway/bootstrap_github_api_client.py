@@ -75,19 +75,57 @@ class GatewayAppGitHubApiClient:
         except (UnicodeDecodeError, json.JSONDecodeError):
             raise GatewayGitHubApiClientError("GitHub API returned invalid JSON") from None
 
+    def _public_source_graphql(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
+        """Read only the fixed public Bootstrap source without target credentials."""
+        if not re.match(r"^\\s*query\\b", query, re.IGNORECASE):
+            raise ValueError("public Bootstrap source access permits read-only GraphQL queries")
+        request = urllib.request.Request(
+            self.API_BASE + "graphql",
+            data=json.dumps({"query": query, "variables": variables}, separators=(",", ":")).encode("utf-8"),
+            method="POST",
+            headers={
+                "Accept": "application/vnd.github+json",
+                "Content-Type": "application/json",
+                "X-GitHub-Api-Version": "2022-11-28",
+                "User-Agent": "github-agent-gateway-public-bootstrap-reader",
+            },
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                raw = response.read()
+        except urllib.error.HTTPError as exc:
+            raise GatewayGitHubApiClientError(f"Public Bootstrap GraphQL returned HTTP {exc.code}") from None
+        except (urllib.error.URLError, TimeoutError, OSError):
+            raise GatewayGitHubApiClientError("Public Bootstrap GraphQL transport failed") from None
+        try:
+            result = json.loads(raw.decode("utf-8")) if raw else {}
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise GatewayGitHubApiClientError("Public Bootstrap GraphQL returned invalid JSON") from None
+        if not isinstance(result, dict) or result.get("errors"):
+            raise GatewayGitHubApiClientError("Public Bootstrap GraphQL request returned an error")
+        data = result.get("data")
+        if not isinstance(data, dict):
+            raise GatewayGitHubApiClientError("Public Bootstrap GraphQL response has no data object")
+        return data
+
     def graphql(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(query, str) or not query.strip() or not isinstance(variables, dict):
             raise ValueError("GraphQL query and variables are required")
         owner, name = self.target_repository.split("/", 1)
         if "owner" in variables or "name" in variables:
-            if variables.get("owner") != owner or variables.get("name") != name:
-                raise ValueError("GraphQL request is outside the target-scoped installation")
+            request_repository = f"{variables.get('owner', '')}/{variables.get('name', '')}".lower()
+            if request_repository == self.target_repository:
+                response = self._request("POST", "graphql", {"query": query, "variables": variables})
+            elif request_repository == "mojtaba-arvin/github-repository-bootstrap":
+                return self._public_source_graphql(query, variables)
+            else:
+                raise ValueError("GraphQL request is outside the target-scoped installation and public source allowlist")
         elif isinstance(variables.get("query"), str):
             if f"repo:{self.target_repository}" not in variables["query"].lower():
                 raise ValueError("GraphQL search is outside the target-scoped installation")
+            response = self._request("POST", "graphql", {"query": query, "variables": variables})
         else:
             raise ValueError("GraphQL request must identify the exact target repository")
-        response = self._request("POST", "graphql", {"query": query, "variables": variables})
         if not isinstance(response, dict) or response.get("errors"):
             raise GatewayGitHubApiClientError("GitHub GraphQL request returned an error")
         data = response.get("data")
