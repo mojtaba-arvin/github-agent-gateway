@@ -189,6 +189,13 @@ def _compact_preview(preview: dict[str, Any]) -> dict[str, Any]:
         if isinstance(item, dict) and isinstance(item.get("path"), str)
     ] if isinstance(raw_operations, list) else []
 
+    source_entries = preview.get("source_verification")
+    if not isinstance(source_entries, list):
+        source_entries = []
+    destination_entries = preview.get("destination_verification")
+    if not isinstance(destination_entries, list):
+        destination_entries = []
+
     compact = {
         "status": preview.get("status"),
         "adoption_profile": preview.get("adoption_profile"),
@@ -208,11 +215,11 @@ def _compact_preview(preview: dict[str, Any]) -> dict[str, Any]:
         "plan_mode": preview.get("plan_mode"),
         "source_verification": [
             {key: entry[key] for key in ("path", "source_path", "status", "code", "mode", "owner", "expected_sha256", "actual_sha256") if key in entry}
-            for entry in preview.get("source_verification", []) if isinstance(entry, dict)
+            for entry in source_entries if isinstance(entry, dict)
         ],
         "destination_verification": [
             {key: entry[key] for key in ("path", "status", "code", "owner", "mode", "expected_sha256", "actual_sha256", "planned_sha256", "planned_mode") if key in entry}
-            for entry in preview.get("destination_verification", []) if isinstance(entry, dict)
+            for entry in destination_entries if isinstance(entry, dict)
         ],
         "operation_details": [
             {key: item[key] for key in ("path", "action", "mode", "owner", "source_path", "sha256", "expected_sha256") if key in item}
