@@ -276,6 +276,8 @@ jobs:
           result=json.loads(Path(os.environ["RESULT_FILE"]).read_text(encoding="utf-8"))
           rendered=json.dumps(result,ensure_ascii=False,indent=2,sort_keys=True)
           if len(rendered)>42000:
+              if result.get("operation") == "rest.installation.repositories.list":
+                  raise SystemExit("GH-023 sanitized inventory exceeds the bounded Issue result size; refusing to publish a partial inventory")
               rendered=rendered[:42000]+"\n...[result truncated]"
           app_slug=os.environ.get("GATEWAY_APP_SLUG","")
           if not app_slug or not re.fullmatch(r"[A-Za-z0-9-]+",app_slug):
