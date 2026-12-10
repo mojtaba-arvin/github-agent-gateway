@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 import unittest
@@ -908,6 +909,17 @@ if __name__ == "__main__":
                 parse_request(body("rest.request", params))
 
 class BootstrapTemplateUpdateContractTests(unittest.TestCase):
+    def idempotency_key(self, base_sha, digest):
+        payload = {
+            "target_repository": REPOSITORY,
+            "source_repository": "mojtaba-arvin/github-repository-bootstrap",
+            "source_commit": BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+            "destination_base_sha": base_sha,
+            "plan_digest": digest,
+        }
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        return "template-update-v1:" + hashlib.sha256(canonical).hexdigest()
+
     def make_request(self, mode, **extra):
         params = {
             "contract_version": 1,
@@ -930,7 +942,7 @@ class BootstrapTemplateUpdateContractTests(unittest.TestCase):
             "template_update_apply",
             destination_base_sha="b" * 40,
             plan_digest="c" * 64,
-            idempotency_key="template-update-v1:" + "d" * 64,
+            idempotency_key=self.idempotency_key("b" * 40, "c" * 64),
         )
         expected = {"contents": "write", "issues": "write", "pull_requests": "write"}
         self.assertEqual(request.permissions, expected)
