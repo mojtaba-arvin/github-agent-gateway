@@ -77,7 +77,7 @@ class GatewayAppGitHubApiClient:
 
     def _public_source_graphql(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
         """Read only the fixed public Bootstrap source without target credentials."""
-        if not re.match(r"^\\s*query\\b", query, re.IGNORECASE):
+        if not re.match(r"^\s*query\b", query, re.IGNORECASE):
             raise ValueError("public Bootstrap source access permits read-only GraphQL queries")
         request = urllib.request.Request(
             self.API_BASE + "graphql",
