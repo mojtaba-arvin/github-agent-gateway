@@ -176,6 +176,23 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("target_app_token=token",executor)
         self.assertIn("target_repository_id=repository_id",executor)
 
+    def test_bootstrap_source_reads_use_a_separate_read_only_app_token(self):
+        self.assertIn("Mint read-only Bootstrap source App token", self.apply)
+        self.assertIn("repositories: github-repository-bootstrap", self.apply)
+        self.assertIn("permission-contents: read", self.apply)
+        self.assertIn("TARGET_INSTALLATION_ID", self.apply)
+        self.assertIn("SOURCE_INSTALLATION_ID", self.apply)
+        self.assertIn("GATEWAY_BOOTSTRAP_SOURCE_TOKEN:", self.apply)
+        self.assertIn("GATEWAY_BOOTSTRAP_SOURCE_INSTALLATION_ID:", self.apply)
+        client = (ROOT / "gateway/bootstrap_github_api_client.py").read_text(encoding="utf-8")
+        self.assertIn("SOURCE_REPOSITORY = \"mojtaba-arvin/github-repository-bootstrap\"", client)
+        self.assertIn("source_installation_token", client)
+        self.assertIn("Bootstrap source token permits read-only GraphQL queries", client)
+        self.assertIn("REST operations are restricted to the exact target repository", client)
+        adapter = (ROOT / "gateway/bootstrap_adoption.py").read_text(encoding="utf-8")
+        self.assertIn("source_app_token", adapter)
+        self.assertIn("source_installation_id != target_installation_id", adapter)
+
     def test_request_id_deduplication_uses_exact_identifiers_not_prefix_matches(self):
         guard=self.apply.split("Reject duplicate request IDs and completed replays",1)[1].split("Mint a single-repository",1)[0]
         self.assertIn('re.escape(rid)',guard)
