@@ -191,8 +191,9 @@ jobs:
           )
           Path(os.environ["RUNNER_TEMP"] + "/openstrategist-portfolio-pr-body.md").write_text(body,encoding="utf-8")
           PY
-          if gh pr view "$BRANCH" --repo "$DESTINATION_REPOSITORY" --json url --jq .url >/dev/null 2>&1; then
-            PR_URL="$(gh pr view "$BRANCH" --repo "$DESTINATION_REPOSITORY" --json url --jq .url)"
+          EXISTING_PR_URL="$(gh pr list --repo "$DESTINATION_REPOSITORY" --state open --head "$BRANCH" --json url --jq '.[0].url // empty')"
+          if [ -n "$EXISTING_PR_URL" ]; then
+            PR_URL="$EXISTING_PR_URL"
           else
             PR_URL="$(gh pr create --repo "$DESTINATION_REPOSITORY" --base main --head "$BRANCH" \
               --title "feat(portfolio): refresh public owner inventory" \
