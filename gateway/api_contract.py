@@ -113,6 +113,8 @@ OPERATIONS: dict[str, Operation] = {
 _GENERIC_REST_ENDPOINTS = (
     ("GET", re.compile(r"^/collaborators/[A-Za-z0-9_.-]+/permission$"), {"metadata": "read"}, False, frozenset(), frozenset()),
     ("GET", re.compile(r"^/immutable-releases$"), {"administration": "read"}, False, frozenset(), frozenset()),
+    ("GET", re.compile(r"^/actions/permissions/workflow$"), {"administration": "read"}, False, frozenset(), frozenset()),
+    ("PUT", re.compile(r"^/actions/permissions/workflow$"), {"administration": "write"}, False, frozenset({"can_approve_pull_request_reviews"}), frozenset({"can_approve_pull_request_reviews"})),
     ("PUT", re.compile(r"^/immutable-releases$"), {"administration": "write"}, False, frozenset(), frozenset()),
     ("GET", re.compile(r"^/labels$"), {"issues": "read"}, True, frozenset(), frozenset()),
     ("POST", re.compile(r"^/labels$"), {"issues": "write"}, False, frozenset({"name", "color", "description"}), frozenset({"name", "color"})),
@@ -176,6 +178,8 @@ def _resolve_generic_rest(params: dict[str, Any]) -> Operation:
         elif not isinstance(body, dict) or len(body) > 40 or set(body) - body_fields or required_body_fields - set(body):
             raise TaskError("generic REST body has unsupported or missing endpoint fields")
         if body is not None:
+            if path == "/actions/permissions/workflow" and method == "PUT" and type(body.get("can_approve_pull_request_reviews")) is not bool:
+                raise TaskError("workflow approval permission must be a boolean")
             if method == "PUT" and path == "/pages" and body.get("build_type") != "workflow":
                 raise TaskError("Pages source update is limited to build_type=workflow")
             if method == "POST" and path == "/git/refs":
