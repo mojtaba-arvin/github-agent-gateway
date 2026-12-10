@@ -46,6 +46,8 @@ class CanonicalContractTests(unittest.TestCase):
     def test_task_workflow_supports_central_gateway_dispatch_with_bound_request_context(self):
         workflow = (ROOT / "templates/target-agent-task.yml").read_text(encoding="utf-8")
         self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn("run-name: Agent task / ${{ inputs.gateway_request_id }}", workflow)
+        self.assertIn("github.event.issue.number && format('issue-{0}', github.event.issue.number)", workflow)
         self.assertIn("gateway_source_issue_number:", workflow)
         self.assertIn("gateway_requester_id:", workflow)
         self.assertIn("gateway_requester_login:", workflow)
