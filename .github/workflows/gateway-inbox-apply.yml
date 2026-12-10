@@ -38,7 +38,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ inputs.operation == 'bootstrap.adoption' && format('gateway-bootstrap-adoption-{0}', inputs.repository) || format('gateway-api-request-{0}', inputs.request_id) }}
+  group: ${{ inputs.operation == 'bootstrap.adoption' && format('gateway-bootstrap-adoption-{0}', inputs.repository) || inputs.operation == 'bootstrap.self_adoption' && format('gateway-bootstrap-self-adoption-{0}', inputs.repository) || format('gateway-api-request-{0}', inputs.request_id) }}
   cancel-in-progress: false
 
 jobs:
@@ -185,7 +185,7 @@ jobs:
                   except (IndexError,json.JSONDecodeError):
                       continue
                   params=payload.get("params") if isinstance(payload,dict) else None
-                  if payload.get("operation") == "bootstrap.adoption" and isinstance(params,dict) and params.get("operation") == "apply" and params.get("idempotency_key") == idempotency_key:
+                  if payload.get("operation") in {"bootstrap.adoption", "bootstrap.self_adoption"} and isinstance(params,dict) and params.get("operation") == "apply" and params.get("idempotency_key") == idempotency_key:
                       raise SystemExit("BOOTSTRAP_ADOPTION_REPLAY_REJECTED: idempotency_key already exists on another Gateway Issue")
           PY
 
