@@ -8,10 +8,9 @@ WORKFLOW = ROOT / ".github/workflows/openstrategist-source-discovery.yml"
 
 
 class OpenStrategistDiscoveryWorkflowTests(unittest.TestCase):
-    def test_workflow_is_scheduled_and_has_operator_recovery_dispatch(self):
+    def test_workflow_is_scheduled_only_without_manual_trigger(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn('cron: "7,22,37,52 * * * *"', workflow)
-        self.assertIn("workflow_dispatch:", workflow)
         self.assertNotIn("\n  push:", workflow)
         self.assertNotIn("\n  pull_request:", workflow)
 
