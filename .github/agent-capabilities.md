@@ -42,8 +42,8 @@ Live acceptance evidence is recorded in the machine-readable capability contract
 ## Bootstrap adoption (GH-021)
 
 - **Operation:** `bootstrap.adoption` over Gateway Protocol v1.
-- **Pinned source:** the canonical Bootstrap implementation is checked out from the fixed public repository at immutable commit `2013d84a65eb57ecaae24880a3f5512ac73fef4f`; callers cannot select another revision.
-- **Preview parameters:** exactly `contract_version=1`, `operation=preview`, `source_commit=2013d84a65eb57ecaae24880a3f5512ac73fef4f`, and `profile=standard-agent`; read-only with `contents:read`.
+- **Pinned source:** the canonical Bootstrap implementation is checked out from the fixed public repository at immutable commit `e4cdb66c3d8448b5be474eb2c6f141390f314a8e`; callers cannot select another revision.
+- **Preview parameters:** exactly `contract_version=1`, `operation=preview`, `source_commit=e4cdb66c3d8448b5be474eb2c6f141390f314a8e`, and `profile=standard-agent`; read-only with `contents:read`.
 - **Apply parameters:** the same contract/source/profile fields with `operation=apply`, plus the exact Preview `destination_base_sha`, Bootstrap's `composite_plan_digest` as `plan_digest`, and a unique `idempotency_key`. The protected workflow requests `contents:write`, `workflows:write`, `issues:write`, and `pull_requests:write` for the exact target; token minting fails if the installation does not grant the requested subset.
 - **App identity:** `GATEWAY_APP_ID` and `GATEWAY_APP_PRIVATE_KEY` are consumed only by the protected GitHub App token action, which creates the short-lived JWT and target-scoped Installation Token. GH-022 verifies the App ID, installation ID, exact target repository ID/scope, and `contents:read` minimum before Bootstrap Preview/Apply.
 - **Child execution:** Gateway reads the three `bootstrap_child_files` from the exact Gateway commit pinned by Bootstrap, validates the manifest/tree/modes and source digests, builds the Gateway `BOOTSTRAP_CHILD v1` plan, then adapts it to the pinned Bootstrap adoption input schema. The child is read-only and declares all execution flags false.
