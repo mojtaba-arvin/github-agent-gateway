@@ -1,16 +1,30 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from scripts import openstrategist_collection as collection
-from scripts.openstrategist_ingest import checkpoint_for, mark_candidate_unavailable, markdown_summary, merge_candidate_state, reconcile_unseen_candidates, select_batch
+from scripts.openstrategist_ingest import checkpoint_for, collector_environment, mark_candidate_unavailable, markdown_summary, merge_candidate_state, reconcile_unseen_candidates, select_batch
 
 
 class ExactRepositoryTokenTests(unittest.TestCase):
+    def test_collector_subprocess_receives_only_the_exact_source_token(self):
+        with patch.dict(os.environ, {
+            "OPENSTRATEGIST_COLLECTOR_APP_ID": "app-id",
+            "OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY": "private-key",
+            "GH_TOKEN": "old-token",
+        }, clear=True):
+            environment = collector_environment("exact-source-token")
+        self.assertEqual(environment["GH_TOKEN"], "exact-source-token")
+        self.assertEqual(environment["GITHUB_ACTIONS"], "true")
+        self.assertNotIn("OPENSTRATEGIST_COLLECTOR_APP_ID", environment)
+        self.assertNotIn("OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY", environment)
+
+
     def test_token_request_is_limited_to_the_exact_repository_and_read_permissions(self):
         client = collection.GitHubAppClient("app-jwt")
         with patch.object(client, "request", return_value=({"token": "short-lived"}, {})) as request:
