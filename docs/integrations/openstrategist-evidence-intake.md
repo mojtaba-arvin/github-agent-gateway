@@ -4,7 +4,7 @@
 
 The source maintainer's only action is a one-time installation of the public, read-only OpenStrategist Collector GitHub App and selection of repositories. Source repositories receive no workflow, secret, collaborator grant, Issue, CLI command, or code change.
 
-The Gateway workflow is the control plane. OpenStrategist owns the Evidence Bundle contract, provisional source-candidate contract, and evidence destination. The source-reader identity and destination-writer identity are separate.
+Gateway is the trusted GitHub intake plane: it owns Collector App credentials, installation discovery, source eligibility, exact-scope read-only tokens, bounded source API reads, destination PR delivery/read-back verification, and sanitized operational audit. OpenStrategist owns the canonical Evidence Bundle and source-candidate contracts, evidence destination, full-corpus processing, deterministic projections, strategic protocols, assessments, and product outputs. The source-reader identity and destination-writer identity are separate. See [OpenStrategist ADR-0009](https://github.com/mojtaba-arvin/openstrategist/blob/main/docs/architecture/decisions/ADR-0009-openstrategist-processing-ownership.md).
 
 ## One-time Gateway configuration
 
@@ -40,17 +40,20 @@ Canonical collector source is checked out from a reviewed, immutable OpenStrateg
 
 Every six hours, the workflow:
 1. Lists active App installations and selected repositories.
-2. Excludes suspended installations and anything not explicitly public.
+2. Excludes suspended installations, private/internal repositories, archived repositories, forks, repositories without a valid push timestamp, and repositories whose last push is older than 14 days.
 3. Selects a rotating batch of at most 25 repositories to bound API usage and avoid starving later repositories.
 4. Mints a separate installation token scoped to exactly one repository ID with read-only permissions.
-5. Rechecks immutable repository ID and public visibility immediately before collection.
+5. Rechecks immutable repository ID, public visibility, non-archived/non-fork state, and the 14-day activity window immediately before collection.
 6. Runs the canonical OpenStrategist collector in single-repository mode; no project-map file is needed.
 7. Creates/updates a provisional candidate keyed by immutable repository ID. Attribution remains unknown/unattributed and lifecycle classification remains uncertain.
-8. Validates the candidate and Evidence Bundle against their canonical JSON Schemas, then runs OpenStrategist's privacy audit to reject prohibited free-text fields and credential-like values.
+8. Performs intake-level schema and privacy checks before delivery; OpenStrategist repeats full-corpus schema/privacy validation after the destination PR is accepted.
 9. Writes append-only Evidence Bundles, current candidate manifests, and per-source checkpoints to a branch in OpenStrategist.
 10. Opens a destination PR, waits for its checks, and merges only through normal GitHub merge rules. It never writes directly to the destination `main` branch and never bypasses required checks or reviews.
 11. Fetches destination `main` and verifies the exact Git blob for every changed bundle, candidate, and checkpoint path before treating the run as accepted.
-11. Appends a sanitized run summary to the automatically maintained Gateway Issue Inbox.
+12. Appends a sanitized run summary to the automatically maintained Gateway Issue Inbox.
+13. The accepted change on OpenStrategist `main` triggers `.github/workflows/openstrategist-evidence-processing.yml`, which runs full-corpus validation and deterministic projection in the product repository.
+
+Gateway remains more than a generic proxy: it performs the bounded source API reads because it is the only holder of the Collector App private key. It does not execute downstream strategic/product processing. OpenStrategist owns that processing after evidence is accepted. No token is passed to OpenStrategist through workflow inputs, Issues, artifacts, or logs.
 
 Schedules are best-effort, not real-time. A full inventory sweep may require multiple six-hour runs when more than 25 repositories are installed.
 
@@ -71,6 +74,7 @@ Routine collection and recovery do not require a human-created Issue or workflow
 ## Security and privacy invariants
 
 - Public-source-only: private, internal, and unknown-visibility repositories are excluded before collection.
+- Activity policy: only non-fork, non-archived public repositories pushed within the previous 14 days are eligible.
 - Source tokens are exact-repository scoped and read-only.
 - Destination tokens are exact-destination scoped and separate from source-reader tokens.
 - No source-controlled code is executed.
@@ -85,4 +89,6 @@ Routine collection and recovery do not require a human-created Issue or workflow
 - A live installation owned by an external maintainer has not yet been used for end-to-end acceptance.
 - Polling is scheduled, not webhook-driven or real-time.
 - The current destination is public, so private source evidence is out of scope.
+- OpenStrategist processing currently publishes a deterministic ingestion inventory projection as a short-lived workflow artifact; strategic protocol automation remains limited to protocols that have an implemented runner.
+- Moving source API reads out of Gateway requires a separately approved authenticated token broker; no token broker is currently deployed.
 - The current reconciliation marks suspended installations as suspended, per-installation inventory failures and exact-source access/visibility failures as unavailable, and repositories absent from the active public selected scope as unavailable. It deliberately does not infer whether absence means uninstall, deselection, deletion, privatization, or a permission downgrade. Adaptive rate-limit backoff beyond one bounded retry and live external-maintainer acceptance remain follow-up work.
