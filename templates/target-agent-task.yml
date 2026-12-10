@@ -1,6 +1,6 @@
 # Copy this workflow to .github/workflows/agent-task.yml in a target repository.
 # Pin gateway_ref in .github/agent-gateway.json to a reviewed immutable gateway commit.
-run-name: Agent task / ${{ inputs.gateway_request_id || github.event.issue.number || github.run_id }}
+run-name: Agent task / ${{ inputs.gateway_request_id }}${{ github.event.issue.number && format('issue-{0}', github.event.issue.number) }}
 name: Agent task
 on:
   issues:
