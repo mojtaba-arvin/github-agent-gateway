@@ -116,6 +116,35 @@ class TargetVisibilityTests(unittest.TestCase):
         self.assertEqual(requests[1].get_header("Authorization"), "Bearer token")
         self.assertIsNone(requests[2].get_header("Authorization"))
 
+    def test_public_gateway_falls_back_to_anonymous_visibility_proof_when_token_cannot_read_gateway(self):
+        requests = []
+        def lookup(request, timeout):
+            requests.append(request)
+            if len(requests) == 1:
+                raise urllib.error.HTTPError("https://api.github.com/", 404, "Not Found", {}, io.BytesIO())
+            return Response({"visibility": "public", "private": False})
+        result = check_target_visibility(
+            BODY, self.policy, 123, "octo/public-gateway", "token", opener=lookup,
+        )
+        self.assertEqual(result, "public")
+        self.assertEqual(len(requests), 3)
+        self.assertEqual(requests[0].get_header("Authorization"), "Bearer token")
+        self.assertIsNone(requests[1].get_header("Authorization"))
+        self.assertEqual(requests[2].get_header("Authorization"), "Bearer token")
+
+    def test_public_gateway_can_be_verified_anonymously_when_workflow_token_is_absent(self):
+        requests = []
+        def lookup(request, timeout):
+            requests.append(request)
+            return Response({"visibility": "public", "private": False})
+        result = check_target_visibility(
+            BODY, self.policy, 123, "octo/public-gateway", " ", opener=lookup,
+        )
+        self.assertEqual(result, "public")
+        self.assertEqual(len(requests), 2)
+        self.assertIsNone(requests[0].get_header("Authorization"))
+        self.assertIsNone(requests[1].get_header("Authorization"))
+
     def test_public_gateway_rejects_private_target(self):
         with self.assertRaises(PrivateTargetRejected):
             check_target_visibility(
