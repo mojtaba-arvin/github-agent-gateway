@@ -110,7 +110,7 @@ def _actor_commit_identity() -> dict[str, str] | None:
     name, email = entry.get("name"), entry.get("email")
     if not isinstance(name, str) or not name.strip() or not isinstance(email, str) or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
         return None
-    return {"name": name, "email": email}
+    return {"name": name, "email": email, "login": actor_login}
 
 class BootstrapAdapterError(RuntimeError):
     """Sanitized, typed failure crossing the immutable Bootstrap adapter boundary."""
