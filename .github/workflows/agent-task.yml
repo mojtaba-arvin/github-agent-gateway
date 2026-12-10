@@ -129,7 +129,7 @@ jobs:
           lines = body.splitlines()
           if not lines or lines[0].strip() != "gateway-request:v1":
               raise SystemExit("Gateway source Issue is not a gateway-request:v1 request")
-          payload = json.loads("\\n".join(lines[1:]))
+          payload = json.loads("\n".join(lines[1:]))
           params = payload.get("params") or {}
           if payload.get("request_id") != request_id or payload.get("operation") != "workflow.dispatch":
               raise SystemExit("Gateway source Issue does not match this dispatched request")
