@@ -172,23 +172,9 @@ def _adapter_error(exc: Exception, stage: str) -> BootstrapAdapterError:
 
 
 def _compact_preview(preview: dict[str, Any]) -> dict[str, Any]:
-    """Keep the public Preview reviewable without truncating its digest."""
-    def verification_summary(key: str) -> dict[str, Any]:
-        entries = preview.get(key, [])
-        counts: dict[str, int] = {}
-        if isinstance(entries, list):
-            for entry in entries:
-                status = entry.get("status", "UNKNOWN") if isinstance(entry, dict) else "UNKNOWN"
-                counts[status] = counts.get(status, 0) + 1
-        return {"count": sum(counts.values()), "status_counts": dict(sorted(counts.items()))}
-
+    """Expose the canonical Bootstrap audit without duplicating bulky file arrays."""
     raw_operations = preview.get("operations", [])
-    operation_paths = [
-        item["path"]
-        for item in raw_operations
-        if isinstance(item, dict) and isinstance(item.get("path"), str)
-    ] if isinstance(raw_operations, list) else []
-
+    operation_count = len(raw_operations) if isinstance(raw_operations, list) else 0
     source_entries = preview.get("source_verification")
     if not isinstance(source_entries, list):
         source_entries = []
@@ -196,8 +182,38 @@ def _compact_preview(preview: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(destination_entries, list):
         destination_entries = []
 
+    file_ownership: dict[str, dict[str, str]] = {}
+    for owner_key, entries in (("source_owner", source_entries), ("destination_owner", destination_entries)):
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            path = entry.get("path")
+            owner = entry.get("owner")
+            if isinstance(path, str) and isinstance(owner, str):
+                file_ownership.setdefault(path, {})[owner_key] = owner
+    ownership = preview.get("ownership")
+    preserved_owners = ownership.get("preserved_destination_owners", {}) if isinstance(ownership, dict) else {}
+    if isinstance(preserved_owners, dict):
+        for path, owner in preserved_owners.items():
+            if isinstance(path, str) and isinstance(owner, str):
+                file_ownership.setdefault(path, {})["destination_owner"] = owner
+
+    report = preview.get("preview_report")
+    if not isinstance(report, dict):
+        report = {}
+    raw_decisions = report.get("file_changes", [])
+    file_decisions = [
+        {key: item[key] for key in (
+            "path", "status", "decision", "source_sha256", "destination_sha256",
+            "before_sha256", "after_sha256", "source_mode", "before_mode",
+            "after_mode", "reason",
+        ) if key in item}
+        for item in raw_decisions if isinstance(item, dict)
+    ] if isinstance(raw_decisions, list) else []
+
     compact = {
         "status": preview.get("status"),
+        "plan_mode": preview.get("plan_mode"),
         "adoption_profile": preview.get("adoption_profile"),
         "default_branch": preview.get("default_branch"),
         "destination_base_sha": preview.get("destination_base_sha"),
@@ -208,29 +224,16 @@ def _compact_preview(preview: dict[str, Any]) -> dict[str, Any]:
         "conflicts": preview.get("conflicts", []),
         "agents_integration": preview.get("agents_integration"),
         "gateway_child_validation": preview.get("gateway_child_validation", {"status": "BLOCKED", "mode": "BOOTSTRAP_CHILD"}),
-        "source_verification_summary": verification_summary("source_verification"),
-        "destination_verification_summary": verification_summary("destination_verification"),
-        "operation_paths": operation_paths,
-        "operation_count": len(operation_paths),
-        "plan_mode": preview.get("plan_mode"),
-        "source_verification": [
-            {key: entry[key] for key in ("path", "source_path", "status", "code", "mode", "owner", "expected_sha256", "actual_sha256") if key in entry}
-            for entry in source_entries if isinstance(entry, dict)
-        ],
-        "destination_verification": [
-            {key: entry[key] for key in ("path", "status", "code", "owner", "mode", "expected_sha256", "actual_sha256", "planned_sha256", "planned_mode") if key in entry}
-            for entry in destination_entries if isinstance(entry, dict)
-        ],
-        "operation_details": [
-            {key: item[key] for key in ("path", "action", "mode", "owner", "source_path", "sha256", "expected_sha256") if key in item}
-            for item in raw_operations if isinstance(item, dict)
-        ] if isinstance(raw_operations, list) else [],
-        "ownership": preview.get("ownership", {}),
+        "hash_verification": report.get("hash_verification"),
+        "verification_counts": report.get("counts"),
+        "file_decisions": file_decisions,
+        "file_ownership": file_ownership,
+        "operation_count": operation_count,
+        "ownership": ownership if isinstance(ownership, dict) else {},
         "manifest_update": preview.get("manifest_update"),
         "manifest_sha256": preview.get("manifest_sha256"),
         "changed_paths": preview.get("changed_paths", []),
         "plan_id": preview.get("plan_id"),
-        "adopt_identical": preview.get("adopt_identical", []),
         "preserved_destination_paths": preview.get("preserved_destination_paths", []),
         "next_action": preview.get("next_action"),
     }
