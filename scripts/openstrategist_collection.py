@@ -202,7 +202,11 @@ def discover_public_repositories(client: Any) -> dict[str, Any]:
             suspended_installation_ids.append(installation_id)
             continue
         active_installation_ids.append(installation_id)
-        repositories = client.list_installation_repositories(installation_id)
+        try:
+            repositories = client.list_installation_repositories(installation_id)
+        except CollectionError:
+            unavailable_installation_ids.append(installation_id)
+            continue
         total_repositories += len(repositories)
         if total_repositories > MAX_REPOSITORIES:
             raise CollectionError("installed repository count exceeded the configured limit")
