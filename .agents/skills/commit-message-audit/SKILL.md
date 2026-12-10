@@ -27,7 +27,7 @@ Resolve the requested outcome from the current user request. Do not silently tur
 
 ## GitHub operation routing
 
-Follow the compact routing rules in AGENTS.md. Load GitHub Operation Routing only for privileged, unsupported, cross-surface, or ambiguous operations; for privileged Gateway work, follow docs/gateway-operation-routing.md.
+Follow the compact routing rules in AGENTS.md. Load GitHub Operation Routing only for privileged, unsupported, cross-surface, or ambiguous operations; for privileged Gateway work, follow the central Gateway routing procedure in the repository root `AGENTS.md`, under “GitHub operations and repository-local execution” and “Executable central Gateway routing”.
 
 ## Non-negotiable safety and evidence rules
 

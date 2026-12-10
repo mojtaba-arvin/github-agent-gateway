@@ -18,7 +18,8 @@ Repository guidance contains the minimum always-on GitHub routing invariants. Th
 
 | Skill | Trigger | Non-trigger |
 |---|---|---|
-| [Issue Creation Decision](issue-creation-decision/SKILL.md) | Decide whether work belongs in the actionable backlog; create, split, retain, close, or defer Issues. | Routine Issue collaboration or implementation with no backlog disposition decision. |\n| [Issue Naming](issue-naming/SKILL.md) | Create, review, correct, or govern human-authored Issue titles. | Routine Issue discussion with no title decision, or machine-generated transport titles governed locally. |
+| [Issue Creation Decision](issue-creation-decision/SKILL.md) | Decide whether work belongs in the actionable backlog; create, split, retain, close, or defer Issues. | Routine Issue collaboration or implementation with no backlog disposition decision. |
+| [Issue Naming](issue-naming/SKILL.md) | Create, review, correct, or govern human-authored Issue titles. | Routine Issue discussion with no title decision, or machine-generated transport titles governed locally. |
 
 ## Data quality and product enablement
 
