@@ -3,6 +3,35 @@ name: Gateway Issue Inbox App execution
 run-name: Gateway Issue Inbox / ${{ inputs.request_id }}
 
 on:
+  workflow_call:
+    inputs:
+      issue_number:
+        required: true
+        type: string
+      request_id:
+        required: true
+        type: string
+      request_digest:
+        required: true
+        type: string
+      actor_id:
+        required: true
+        type: string
+      repository:
+        required: true
+        type: string
+      idempotency_key:
+        required: false
+        type: string
+        default: ""
+      operation:
+        required: false
+        type: string
+        default: ""
+      queue_attempt:
+        required: false
+        type: string
+        default: "1"
   workflow_dispatch:
     inputs:
       issue_number:
@@ -32,11 +61,6 @@ on:
       operation:
         description: Registered Gateway operation name
         required: false
-        type: string
-      queue_attempt:
-        description: Bounded rate-limit queue attempt counter
-        required: false
-        default: "1"
         type: string
 
 permissions:
@@ -282,7 +306,8 @@ jobs:
           BOOTSTRAP_SOURCE_ROOT: bootstrap-source
           GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.issue_number }}
           GATEWAY_ACTOR_ID: ${{ inputs.actor_id }}
-          GATEWAY_ACTOR_LOGIN: ${{ steps.request.outputs.actor_login }}\n          GATEWAY_QUEUE_ATTEMPT: ${{ inputs.queue_attempt }}
+          GATEWAY_ACTOR_LOGIN: ${{ steps.request.outputs.actor_login }}
+          GATEWAY_QUEUE_ATTEMPT: ${{ inputs.queue_attempt }}
         run: |
           set -euo pipefail
           python -m gateway.api_cli execute --body-file gateway-request.txt --output-file gateway-result.json
@@ -370,39 +395,34 @@ jobs:
           import json, os, re
           from pathlib import Path
           retry_at=os.environ.get("RETRY_AT","")
-          if not re.fullmatch(r"\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z",retry_at):
+          if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z",retry_at):
               raise SystemExit("RATE_LIMITED result omitted a valid UTC retry_at")
           try:
               attempt=max(1,int(os.environ.get("QUEUE_ATTEMPT","1")))
           except ValueError:
               attempt=1
-          record={
-              "status":"queued","request_id":os.environ["REQUEST_ID"],
-              "request_digest":os.environ["REQUEST_DIGEST"],"actor_id":os.environ["ACTOR_ID"],
-              "repository":os.environ["REPOSITORY"],"idempotency_key":os.environ.get("IDEMPOTENCY_KEY",""),
-              "operation":os.environ["OPERATION"],"attempt":attempt,"retry_at":retry_at,
-              "gateway_sha":os.environ["GATEWAY_SHA"],
-              "rate_limit":{
-                  "http_status":os.environ.get("ERROR_HTTP_STATUS",""),
-                  "limit":os.environ.get("RATE_LIMIT_LIMIT",""),
-                  "remaining":os.environ.get("RATE_LIMIT_REMAINING",""),
-                  "used":os.environ.get("RATE_LIMIT_USED",""),
-                  "reset":os.environ.get("RATE_LIMIT_RESET",""),
-                  "resource":os.environ.get("RATE_LIMIT_RESOURCE",""),
-                  "retry_after":os.environ.get("RETRY_AFTER","")
-              }
-          }
-          Path("gateway-queue-comment.txt").write_text(
-              "gateway-queue:v1\\n"+json.dumps(record,ensure_ascii=False,sort_keys=True,indent=2),
-              encoding="utf-8")
+          record={"status":"queued","request_id":os.environ["REQUEST_ID"],"request_digest":os.environ["REQUEST_DIGEST"],
+              "actor_id":os.environ["ACTOR_ID"],"repository":os.environ["REPOSITORY"],
+              "idempotency_key":os.environ.get("IDEMPOTENCY_KEY",""),"operation":os.environ["OPERATION"],
+              "attempt":attempt,"retry_at":retry_at,"gateway_sha":os.environ["GATEWAY_SHA"],
+              "rate_limit":{"http_status":os.environ.get("ERROR_HTTP_STATUS",""),"limit":os.environ.get("RATE_LIMIT_LIMIT",""),
+              "remaining":os.environ.get("RATE_LIMIT_REMAINING",""),"used":os.environ.get("RATE_LIMIT_USED",""),
+              "reset":os.environ.get("RATE_LIMIT_RESET",""),"resource":os.environ.get("RATE_LIMIT_RESOURCE",""),
+              "retry_after":os.environ.get("RETRY_AFTER","")}}
+          Path("gateway-queue-comment.txt").write_text("gateway-queue:v1\n"+json.dumps(record,ensure_ascii=False,sort_keys=True,indent=2),encoding="utf-8")
+          summary=["### GitHub API rate limit",f"- HTTP status: {record['rate_limit']['http_status']}",
+              f"- Resource: {record['rate_limit']['resource'] or 'not supplied'}",
+              f"- Limit / remaining / used: {record['rate_limit']['limit'] or 'n/a'} / {record['rate_limit']['remaining'] or 'n/a'} / {record['rate_limit']['used'] or 'n/a'}",
+              f"- Reset (UTC epoch): {record['rate_limit']['reset'] or 'not supplied'}",
+              f"- Retry-After: {record['rate_limit']['retry_after'] or 'not supplied'}",f"- Retry scheduled at: {retry_at}"]
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as handle: handle.write("\n".join(summary)+"\n")
           PY
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" -f "labels[]=gateway-request" >/dev/null
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-queue-comment.txt)"
           echo "Rate-limited request queued until $RETRY_AT (HTTP $ERROR_HTTP_STATUS)."
-
       - name: Publish a sanitized failure result
         id: publish-failure
-        if: failure() && steps.target-visibility.outputs.private_target != 'true'
+        if: failure() && steps.execute.outputs.error_category != 'RATE_LIMITED' && steps.target-visibility.outputs.private_target != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}

@@ -9,6 +9,7 @@ import sys
 
 from .api_contract import MARKER, PERMISSION_INPUTS, parse_request, permission_outputs, request_digest
 from .api_executor import GitHubAPIError, execute
+from .rate_limit import retry_at_iso, safe_rate_limit_headers
 from .protocol import build_protocol_result
 from .task import TaskError
 
@@ -25,6 +26,8 @@ def _execution_error_details(exc: Exception) -> dict[str, str]:
         "category": "INTERNAL_ERROR", "error_code": "", "http_status": "", "stage": "",
         "retryable": "false", "accepted_permissions": "",
         "summary": "Gateway execution failed unexpectedly. Inspect the correlated workflow run.",
+        "rate_limit_limit": "", "rate_limit_remaining": "", "rate_limit_used": "",
+        "rate_limit_reset": "", "rate_limit_resource": "", "retry_after": "", "retry_at": "",
     }
     if type(exc).__name__ == "BootstrapAdapterError":
         details.update(
@@ -40,9 +43,23 @@ def _execution_error_details(exc: Exception) -> dict[str, str]:
         details["stage"] = exc.stage or ""
         accepted = exc.headers.get("x-accepted-github-permissions", "")
         details["accepted_permissions"] = " ".join(accepted.split())[:160]
+        rate_headers = safe_rate_limit_headers(exc.headers)
+        details.update({
+            "rate_limit_limit": rate_headers.get("x-ratelimit-limit", ""),
+            "rate_limit_remaining": rate_headers.get("x-ratelimit-remaining", ""),
+            "rate_limit_used": rate_headers.get("x-ratelimit-used", ""),
+            "rate_limit_reset": rate_headers.get("x-ratelimit-reset", ""),
+            "rate_limit_resource": rate_headers.get("x-ratelimit-resource", ""),
+            "retry_after": rate_headers.get("retry-after", ""),
+        })
+        try:
+            retry_attempt = max(1, int(os.environ.get("GATEWAY_QUEUE_ATTEMPT", "1")))
+        except ValueError:
+            retry_attempt = 1
         if exc.rate_limited or status == 429:
             details.update(category="RATE_LIMITED", retryable="true",
-                summary="GitHub rate limit reached. Wait for the reset window before submitting a new request.")
+                retry_at=retry_at_iso(rate_headers, attempt=retry_attempt),
+                summary="GitHub rate limit reached. The request is queued until the provider retry time.")
         elif status == 401:
             details.update(category="UNAUTHENTICATED",
                 summary="GitHub rejected the App token. Verify the App installation and token configuration.")
@@ -82,7 +99,11 @@ def _safe_execution_error(exc: Exception) -> str:
         parts.append(f"stage={details['stage']}")
     parts.append(f"retryable={details['retryable']}")
     if details["accepted_permissions"]:
-        parts.append(f"accepted_permissions={details['accepted_permissions']}")
+        parts.append("accepted_permissions=" + details["accepted_permissions"])
+    for key in ("rate_limit_limit", "rate_limit_remaining", "rate_limit_used",
+                "rate_limit_reset", "rate_limit_resource", "retry_after", "retry_at"):
+        if details.get(key):
+            parts.append(key + "=" + details[key])
     return "GatewayExecutionError (" + "; ".join(parts) + ")"
 
 
@@ -215,6 +236,13 @@ def main() -> int:
                 "error_stage": details["stage"],
                 "error_retryable": details["retryable"],
                 "error_accepted_permissions": details["accepted_permissions"],
+                "error_rate_limit_limit": details["rate_limit_limit"],
+                "error_rate_limit_remaining": details["rate_limit_remaining"],
+                "error_rate_limit_used": details["rate_limit_used"],
+                "error_rate_limit_reset": details["rate_limit_reset"],
+                "error_rate_limit_resource": details["rate_limit_resource"],
+                "error_retry_after": details["retry_after"],
+                "error_retry_at": details["retry_at"],
                 "error_summary": details["summary"],
             })
         print(f"GATEWAY_EXECUTION_FAILED: {_safe_execution_error(exc)}",file=sys.stderr)

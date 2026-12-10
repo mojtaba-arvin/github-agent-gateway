@@ -32,7 +32,7 @@ def pages(token:str,path:str)->list[dict[str,Any]]:
         result.extend(x for x in page if isinstance(x,dict))
         if len(result)>MAX_ISSUES: raise ValueError("queue scan exceeded its 1000-record safety limit")
         import re
-        match=re.search(r'<([^>]+)>;\\s*rel="next"',headers.get("link",""))
+        match=re.search(r'<([^>]+)>;\s*rel="next"',headers.get("link",""))
         if not match: return result
         parsed=urllib.parse.urlparse(match.group(1))
         if parsed.scheme!="https" or parsed.netloc!="api.github.com" or not parsed.path.startswith("/repos/"): raise ValueError("queue pagination returned an unexpected API URL")
@@ -43,7 +43,7 @@ def parse_marker(body:str)->dict[str,Any]|None:
     try: value=json.loads(body[len(MARKER):].strip())
     except (ValueError,TypeError): return None
     return value if isinstance(value,dict) else None
-def render(record:dict[str,Any])->str: return MARKER+"\\n"+json.dumps(record,ensure_ascii=False,sort_keys=True,indent=2)
+def render(record:dict[str,Any])->str: return MARKER+"\n"+json.dumps(record,ensure_ascii=False,sort_keys=True,indent=2)
 def epoch(value:str)->int:
     parsed=datetime.fromisoformat(value.replace("Z","+00:00"))
     if parsed.tzinfo is None: parsed=parsed.replace(tzinfo=timezone.utc)
@@ -51,7 +51,7 @@ def epoch(value:str)->int:
 def write_output(items:list[dict[str,str]])->None:
     target=os.environ.get("GITHUB_OUTPUT")
     if target:
-        with open(target,"a",encoding="utf-8") as handle: handle.write("queue="+json.dumps(items,separators=(",",":"))+"\\n")
+        with open(target,"a",encoding="utf-8") as handle: handle.write("queue="+json.dumps(items,separators=(",",":"))+"\n")
 def main()->int:
     token=os.environ.get("GH_TOKEN",""); repository=os.environ.get("GITHUB_REPOSITORY",""); current_sha=os.environ.get("GITHUB_SHA","")
     if not token or "/" not in repository or len(current_sha)!=40: raise SystemExit("queue runner context is incomplete")
@@ -111,7 +111,7 @@ def main()->int:
         if len(ready)>=20: break
     write_output(ready)
     target=os.environ.get("GITHUB_STEP_SUMMARY")
-    if target: Path(target).write_text("# Gateway rate-limit queue\\n\\n"+("\\n".join("- "+x for x in summary) if summary else "No due requests."),encoding="utf-8")
+    if target: Path(target).write_text("# Gateway rate-limit queue\n\n"+("\n".join("- "+x for x in summary) if summary else "No due requests."),encoding="utf-8")
     print(json.dumps({"scheduled":len(ready),"scanned":len(issues)},sort_keys=True)); return 0
 if __name__=="__main__":
     try: raise SystemExit(main())

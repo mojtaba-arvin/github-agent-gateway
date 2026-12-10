@@ -132,7 +132,9 @@ class GitHubClient:
                     return decoded, {k.lower(): v for k, v in response.headers.items()}
             except urllib.error.HTTPError as exc:
                 detail = exc.read(MAX_RESPONSE).decode("utf-8", "replace")
-                if retryable_request and exc.code in {429, 502, 503, 504} and attempt + 1 < max_attempts:
+                if is_rate_limit_response(exc.code, exc.headers, detail):
+                    raise GitHubAPIError(exc.code, detail, exc.headers) from exc
+                if retryable_request and exc.code in {502, 503, 504} and attempt + 1 < max_attempts:
                     delay = min(int(exc.headers.get("Retry-After", "2") or "2"), 10)
                     time.sleep(max(delay, 1))
                     continue
