@@ -51,6 +51,8 @@ class CanonicalContractTests(unittest.TestCase):
         self.assertIn("gateway_requester_login:", workflow)
         self.assertIn("task_body:", workflow)
         self.assertIn("Verify central Gateway dispatch provenance", workflow)
+        self.assertIn('if issue.get("pull_request"):', workflow)
+        self.assertNotIn('issue.get("state") != "open"', workflow)
         self.assertIn("mojtaba-repository-automation[bot]", workflow)
         self.assertIn('payload.get("operation") != "workflow.dispatch"', workflow)
         self.assertIn('params.get("inputs") or {}).get("task_body") != task_body', workflow)
