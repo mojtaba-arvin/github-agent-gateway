@@ -795,11 +795,11 @@ def execute(
             "A read-only App token scoped to the canonical Bootstrap source repository is unavailable.",
             error_code="SOURCE_TOKEN_UNAVAILABLE",
         )
-    if type(source_installation_id) is not int or source_installation_id != target_installation_id:
+    if type(source_installation_id) is not int or source_installation_id <= 0:
         raise BootstrapAdapterError(
-            "SOURCE_INSTALLATION_MISMATCH", "bootstrap_source_preflight",
-            "The source and target tokens do not belong to the same verified Gateway App installation.",
-            error_code="SOURCE_INSTALLATION_MISMATCH",
+            "SOURCE_INSTALLATION_UNAVAILABLE", "bootstrap_source_preflight",
+            "The source-scoped App token has no valid installation identity.",
+            error_code="SOURCE_INSTALLATION_UNAVAILABLE",
         )
     if os.environ.get("GATEWAY_BOOTSTRAP_SOURCE_TOKEN") != source_app_token:
         raise TaskError("Bootstrap source token must come from the protected workflow's exact source-token output")
