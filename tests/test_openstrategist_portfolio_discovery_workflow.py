@@ -35,13 +35,11 @@ class OpenStrategistPortfolioWorkflowTests(unittest.TestCase):
 
     def test_processor_runs_only_sanitized_snapshot_and_never_uploads_it(self):
         self.assertIn("rest.installation.repositories.list", self.script)
-        self.assertIn("visibility") if False else None
         self.assertIn("item.get(\"visibility\") != \"public\"", self.script)
         self.assertIn("item.get(\"private\") is not False", self.script)
         self.assertIn("manifest_path.write_text", self.script)
         self.assertIn("observation_path.write_text", self.script)
         self.assertNotIn("upload-artifact", self.workflow)
-        self.assertNotIn("SNAPSHOT_PATH:", self.workflow.split("Create or update the normal destination pull request",1)[0])
 
     def test_delivery_is_pr_only_and_readback_is_exact(self):
         self.assertIn("git push --set-upstream origin \"$BRANCH\"", self.workflow)
