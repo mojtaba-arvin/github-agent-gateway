@@ -25,6 +25,8 @@
 
 These responses are not interchangeable. A 403 can be a permission denial or a provider rate limit; the Gateway classifies rate limiting from provider signals. A 404 may indicate a missing resource or that the App cannot see it. Inspect the sanitized result and workflow run, then verify the App installation and endpoint-specific permission.
 
+For an explicit rate-limit rejection, inspect the reported headers and UTC retry time. The Issue remains open with a `gateway-queue:v1` record and is retried by the scheduled Gateway queue after that time. A queue record marked `manual_review` means the bounded retry/lease policy stopped automatic replay; inspect the exact Apply run and target state before creating a new request.
+
 Never retry by broadening permissions automatically.
 
 ## A write may have succeeded but no result appeared

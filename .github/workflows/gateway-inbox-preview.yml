@@ -120,7 +120,7 @@ jobs:
     permissions:
       contents: read
       issues: write
-      actions: read
+      actions: write
     uses: ./.github/workflows/gateway-inbox-apply.yml
     with:
       issue_number: ${{ github.event.issue.number }}

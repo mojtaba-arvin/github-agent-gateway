@@ -8,9 +8,10 @@ API="https://api.github.com"
 MARKER="gateway-queue:v1"
 MAX_ISSUES=1000
 class QueueAPIError(RuntimeError):
-    def __init__(self,status:int,headers:Any):
+    def __init__(self,status:int,headers:Any,message:str=""):
         self.status=status
         self.headers={str(k).lower():str(v) for k,v in (headers or {}).items()}
+        self.message=message[:2000]
         super().__init__(f"GitHub queue API returned HTTP {status}")
 def api(token:str,method:str,path:str,payload:Any=None)->tuple[Any,dict[str,str]]:
     if not path.startswith("/") or path.startswith("//") or ".." in path.split("/"): raise ValueError("unsafe queue API path")
@@ -23,7 +24,9 @@ def api(token:str,method:str,path:str,payload:Any=None)->tuple[Any,dict[str,str]
             raw=response.read(1_000_001)
             if len(raw)>1_000_000: raise ValueError("queue API response exceeded safety limit")
             return (json.loads(raw.decode()) if raw else None),{k.lower():v for k,v in response.headers.items()}
-    except urllib.error.HTTPError as exc: raise QueueAPIError(exc.code,exc.headers) from exc
+    except urllib.error.HTTPError as exc:
+        detail=exc.read(2048).decode("utf-8","replace")
+        raise QueueAPIError(exc.code,exc.headers,detail) from exc
 def pages(token:str,path:str)->list[dict[str,Any]]:
     result=[]; next_path=path
     for _ in range(10):
@@ -104,6 +107,12 @@ def main()->int:
                 summary.append(f"Issue #{issue['number']}: target visibility check failed; skipped."); continue
         attempt=record.get("attempt",1)
         if type(attempt) is not int or attempt<1: attempt=1
+        if attempt>=6:
+            record["status"]="manual_review"
+            record["reason"]="maximum automatic rate-limit retry count reached"
+            api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
+            summary.append(f"Issue #{issue['number']}: maximum retry count reached; manual review required.")
+            continue
         record.update(status="dispatching",attempt=attempt+1,gateway_sha=current_sha,lease_until=(datetime.now(timezone.utc)+timedelta(minutes=20)).replace(microsecond=0).isoformat().replace("+00:00","Z"))
         api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
         ready.append({"issue_number":str(issue["number"]),"request_id":request.request_id,"request_digest":digest,"actor_id":str(actor["id"]),"repository":request.repository,"idempotency_key":str(request.params.get("idempotency_key","")),"operation":request.operation,"queue_attempt":str(record["attempt"])})
@@ -116,7 +125,9 @@ def main()->int:
 if __name__=="__main__":
     try: raise SystemExit(main())
     except QueueAPIError as exc:
-        from gateway.rate_limit import safe_rate_limit_headers,retry_at_iso
+        from gateway.rate_limit import is_rate_limit_response,safe_rate_limit_headers,retry_at_iso
         headers=safe_rate_limit_headers(exc.headers)
-        print(json.dumps({"category":"RATE_LIMITED" if exc.status in {403,429} else "API_ERROR","http_status":exc.status,"headers":headers,"retry_at":retry_at_iso(headers)},sort_keys=True),file=sys.stderr)
-        raise SystemExit(0 if exc.status in {403,429} else 1)
+        limited=is_rate_limit_response(exc.status,exc.headers,exc.message)
+        print(json.dumps({"category":"RATE_LIMITED" if limited else "API_ERROR","http_status":exc.status,"headers":headers,
+            "retry_at":retry_at_iso(headers) if limited else ""},sort_keys=True),file=sys.stderr)
+        raise SystemExit(0 if limited else 1)

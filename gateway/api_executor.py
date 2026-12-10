@@ -21,6 +21,7 @@ import urllib.request
 from typing import Any
 
 from .api_contract import GatewayRequest, TaskError
+from .rate_limit import is_rate_limit_response
 
 API = "https://api.github.com"
 UPLOAD_API = "https://uploads.github.com"

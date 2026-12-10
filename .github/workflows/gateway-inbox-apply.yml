@@ -401,7 +401,7 @@ jobs:
               attempt=max(1,int(os.environ.get("QUEUE_ATTEMPT","1")))
           except ValueError:
               attempt=1
-          record={"status":"queued","request_id":os.environ["REQUEST_ID"],"request_digest":os.environ["REQUEST_DIGEST"],
+          record={"status":"queued" if attempt < 6 else "manual_review","request_id":os.environ["REQUEST_ID"],"request_digest":os.environ["REQUEST_DIGEST"],
               "actor_id":os.environ["ACTOR_ID"],"repository":os.environ["REPOSITORY"],
               "idempotency_key":os.environ.get("IDEMPOTENCY_KEY",""),"operation":os.environ["OPERATION"],
               "attempt":attempt,"retry_at":retry_at,"gateway_sha":os.environ["GATEWAY_SHA"],
@@ -416,6 +416,9 @@ jobs:
               f"- Reset (UTC epoch): {record['rate_limit']['reset'] or 'not supplied'}",
               f"- Retry-After: {record['rate_limit']['retry_after'] or 'not supplied'}",f"- Retry scheduled at: {retry_at}"]
           with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as handle: handle.write("\n".join(summary)+"\n")
+          if record["status"] == "manual_review":
+              record["reason"] = "maximum automatic rate-limit retry count reached"
+              Path("gateway-queue-comment.txt").write_text("gateway-queue:v1\n"+json.dumps(record,ensure_ascii=False,sort_keys=True,indent=2),encoding="utf-8")
           PY
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" -f "labels[]=gateway-request" >/dev/null
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-queue-comment.txt)"
