@@ -57,7 +57,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("ACTOR_LOGIN: ${{ steps.request.outputs.actor_login }}", validate)
         execute = self.apply.split("Execute only the registered GitHub API operation",1)[1].split("Publish the sanitized result",1)[0]
         self.assertIn("steps.installation-token.outputs.token || steps.app-token.outputs.token", execute)
-        self.assertIn("steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id", execute)
+        self.assertIn("steps.child-app-token.outputs.installation-id || steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id", execute)
 
     def test_bootstrap_child_keeps_its_separate_target_scoped_read_token(self):
         child = self.apply.split("Mint a separate read-only target-scoped App token for Gateway Child",1)[1].split("Check out the exact public Bootstrap source commit",1)[0]
@@ -68,6 +68,15 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         execute = self.apply.split("Execute only the registered GitHub API operation",1)[1].split("Publish the sanitized result",1)[0]
         self.assertIn("steps.child-app-token.outcome == 'success'", execute)
         self.assertIn("GATEWAY_CHILD_APP_TOKEN: ${{ steps.child-app-token.outputs.token }}", execute)
+
+    def test_child_token_installation_identity_is_checked_and_used(self):
+        self.assertIn("PARENT_INSTALLATION_ID: ${{ steps.app-token.outputs.installation-id }}", self.apply)
+        self.assertIn("CHILD_INSTALLATION_ID: ${{ steps.child-app-token.outputs.installation-id }}", self.apply)
+        self.assertIn("GATEWAY_CHILD_INSTALLATION_MISMATCH", self.apply)
+        self.assertIn(
+            "GATEWAY_INSTALLATION_ID: ${{ steps.child-app-token.outputs.installation-id || steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id }}",
+            self.apply,
+        )
 
     def test_gh023_result_is_never_silently_truncated(self):
         publish = self.apply.split("Publish the sanitized result to the source Issue",1)[1].split("Close a terminal result",1)[0]
@@ -99,9 +108,9 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("GH_APP_TOKEN:",self.apply)
         self.assertIn("GATEWAY_DISCOVERY_TOKEN: ${{ github.token }}",self.apply)
         self.assertIn("GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}",self.apply)
-        self.assertIn("GATEWAY_INSTALLATION_ID: ${{ steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id }}",self.apply)
+        self.assertIn("GATEWAY_INSTALLATION_ID: ${{ steps.child-app-token.outputs.installation-id || steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id }}",self.apply)
         self.assertIn("GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}",self.apply)
-        self.assertIn("GATEWAY_INSTALLATION_ID: ${{ steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id }}",self.apply)
+        self.assertIn("GATEWAY_INSTALLATION_ID: ${{ steps.child-app-token.outputs.installation-id || steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id }}",self.apply)
         self.assertNotIn("installation_token",self.apply.lower())
 
     def test_apply_executor_supports_artifact_backed_release_upload_without_issue_binary(self):
