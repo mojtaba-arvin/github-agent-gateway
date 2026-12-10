@@ -19,7 +19,8 @@
       "type": "string",
       "minLength": 8,
       "maxLength": 128,
-      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$"
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$",
+      "description": "Must be a registered operation in gateway/api_contract.py. GH-021 bootstrap.adoption and bootstrap.self_adoption are Preview-first, immutable-SHA, PR-only operations; Apply requires exact destination_base_sha, plan_digest, and idempotency_key. GH-022 gateway.instance.qualify performs read-only Gateway/App/target instance qualification."
     },
     "operation": {
       "type": "string",
@@ -75,7 +76,8 @@
         "graphql.projects.update_field",
         "graphql.projects.remove_item",
         "bootstrap.adoption",
-        "gateway.instance.qualify"
+        "gateway.instance.qualify",
+        "bootstrap.self_adoption"
       ]
     },
     "target": {
@@ -129,7 +131,7 @@
                     "const": "preview"
                   },
                   "source_commit": {
-                    "const": "e4cdb66c3d8448b5be474eb2c6f141390f314a8e"
+                    "const": "77fb88df0b791aed9c3b75f0342fcb9d3150feb9"
                   },
                   "profile": {
                     "const": "standard-agent"
@@ -156,14 +158,15 @@
                     "const": "apply"
                   },
                   "source_commit": {
-                    "const": "e4cdb66c3d8448b5be474eb2c6f141390f314a8e"
+                    "const": "77fb88df0b791aed9c3b75f0342fcb9d3150feb9"
                   },
                   "profile": {
                     "const": "standard-agent"
                   },
                   "destination_base_sha": {
                     "type": "string",
-                    "pattern": "^[0-9a-f]{40}$"
+                    "pattern": "^[0-9a-f]{40}$",
+                    "const": "77fb88df0b791aed9c3b75f0342fcb9d3150feb9"
                   },
                   "plan_digest": {
                     "type": "string",
@@ -272,6 +275,99 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "const": "bootstrap.self_adoption"
+          }
+        },
+        "required": [
+          "operation"
+        ]
+      },
+      "then": {
+        "properties": {
+          "target": {
+            "properties": {
+              "repository": {
+                "const": "mojtaba-arvin/github-repository-bootstrap"
+              }
+            }
+          },
+          "params": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "contract_version",
+                  "operation",
+                  "source_commit",
+                  "candidate_commit"
+                ],
+                "properties": {
+                  "contract_version": {
+                    "const": 1
+                  },
+                  "operation": {
+                    "const": "preview"
+                  },
+                  "source_commit": {
+                    "const": "77fb88df0b791aed9c3b75f0342fcb9d3150feb9"
+                  },
+                  "candidate_commit": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{40}$"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "contract_version",
+                  "operation",
+                  "source_commit",
+                  "candidate_commit",
+                  "destination_base_sha",
+                  "plan_digest",
+                  "idempotency_key"
+                ],
+                "properties": {
+                  "contract_version": {
+                    "const": 1
+                  },
+                  "operation": {
+                    "const": "apply"
+                  },
+                  "source_commit": {
+                    "const": "77fb88df0b791aed9c3b75f0342fcb9d3150feb9"
+                  },
+                  "candidate_commit": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{40}$"
+                  },
+                  "destination_base_sha": {
+                    "const": "77fb88df0b791aed9c3b75f0342fcb9d3150feb9"
+                  },
+                  "plan_digest": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "idempotency_key": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$"
+                  }
+                }
+              }
+            ]
           }
         }
       }

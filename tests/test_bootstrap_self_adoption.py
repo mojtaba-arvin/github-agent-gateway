@@ -1,0 +1,143 @@
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import types
+import unittest
+from contextlib import contextmanager
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY
+from gateway.bootstrap_self_adoption import execute
+from gateway.task import TaskError
+
+CANDIDATE = "f" * 40
+TOKEN = "ghs_self_adoption_test_token"
+
+
+class BootstrapSelfAdoptionExecutorTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name) / "bootstrap-source"
+        (self.root / "scripts" / "github-repository-bootstrap").mkdir(parents=True)
+        for name in ("template_update.py", "github_api_client.py", "self_adoption.py"):
+            (self.root / "scripts" / "github-repository-bootstrap" / name).write_text("# test stub\n", encoding="utf-8")
+        self.clients = []
+        self.git_calls = []
+        self.update_calls = []
+        self.template_update = types.ModuleType("template_update")
+
+        def create_update_pr(*args, **kwargs):
+            self.update_calls.append((args, kwargs))
+            return {"status": "READY" if kwargs.get("self_adoption_preview") else "PR_CREATED", "plan_digest": "a" * 64}
+
+        self.template_update.create_update_pr = create_update_pr
+        self.client_module = types.ModuleType("github_api_client")
+
+        @contextmanager
+        def use_github_api_client(client):
+            self.clients.append(client)
+            yield client
+
+        self.client_module.use_github_api_client = use_github_api_client
+        self.modules = patch.dict(sys.modules, {"template_update": self.template_update, "github_api_client": self.client_module})
+        self.modules.start()
+        self.env = patch.dict(os.environ, {
+            "GH_APP_TOKEN": TOKEN,
+            "GH_TOKEN": TOKEN,
+            "BOOTSTRAP_SOURCE_ROOT": str(self.root),
+        })
+        self.env.start()
+        self.addCleanup(self.modules.stop)
+        self.addCleanup(self.env.stop)
+        self.addCleanup(self.temp.cleanup)
+
+    def request(self, operation="preview"):
+        params = {
+            "contract_version": 1,
+            "operation": operation,
+            "source_commit": BOOTSTRAP_SOURCE_COMMIT,
+            "candidate_commit": CANDIDATE,
+        }
+        if operation == "apply":
+            params.update({
+                "destination_base_sha": BOOTSTRAP_SOURCE_COMMIT,
+                "plan_digest": "a" * 64,
+                "idempotency_key": "self-adoption-test-0001",
+            })
+        return SimpleNamespace(
+            repository=BOOTSTRAP_SOURCE_REPOSITORY,
+            params=params,
+            operation="bootstrap.self_adoption",
+        )
+
+    def fake_git(self, root, *args, check=True):
+        self.git_calls.append(args)
+        if args[:2] == ("rev-parse", "HEAD"):
+            output = BOOTSTRAP_SOURCE_COMMIT
+        elif args[:2] == ("remote", "get-url"):
+            output = f"https://github.com/{BOOTSTRAP_SOURCE_REPOSITORY}.git"
+        elif args[:2] == ("merge-base", "--is-ancestor"):
+            output = ""
+        elif args[:2] == ("worktree", "add"):
+            Path(args[-2]).mkdir(parents=True, exist_ok=True)
+            output = ""
+        else:
+            output = ""
+        return subprocess.CompletedProcess(["git"], 0, stdout=output, stderr="")
+
+    def test_preview_injects_app_client_and_never_requests_apply(self):
+        with patch("gateway.bootstrap_self_adoption._git", side_effect=self.fake_git):
+            result = execute(
+                self.request("preview"),
+                target_app_token=TOKEN,
+                target_app_id=123,
+                target_installation_id=456,
+                target_repository_id=789,
+            )
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(len(self.clients), 1)
+        self.assertEqual(self.clients[0].target_repository, BOOTSTRAP_SOURCE_REPOSITORY)
+        self.assertNotIn(TOKEN, repr(self.clients[0]))
+        args, kwargs = self.update_calls[0]
+        self.assertEqual(args[0], BOOTSTRAP_SOURCE_REPOSITORY)
+        self.assertTrue(kwargs["self_adoption_preview"])
+        self.assertIsNone(kwargs["expected_plan_digest"])
+
+    def test_apply_passes_exact_preview_digest_and_destination_base(self):
+        with patch("gateway.bootstrap_self_adoption._git", side_effect=self.fake_git):
+            result = execute(self.request("apply"), target_app_token=TOKEN)
+        self.assertEqual(result["status"], "ok")
+        args, kwargs = self.update_calls[0]
+        self.assertFalse(kwargs["self_adoption_preview"])
+        self.assertEqual(kwargs["expected_plan_digest"], "a" * 64)
+        self.assertEqual(kwargs["expected_destination_base_sha"], BOOTSTRAP_SOURCE_COMMIT)
+
+    def test_candidate_not_descended_from_release_fails_before_client_injection(self):
+        def not_ancestor(root, *args, check=True):
+            if args[:2] == ("rev-parse", "HEAD"):
+                return subprocess.CompletedProcess(["git"], 0, stdout=BOOTSTRAP_SOURCE_COMMIT, stderr="")
+            if args[:2] == ("remote", "get-url"):
+                return subprocess.CompletedProcess(["git"], 0, stdout=f"https://github.com/{BOOTSTRAP_SOURCE_REPOSITORY}.git", stderr="")
+            if args[:2] == ("merge-base", "--is-ancestor"):
+                return subprocess.CompletedProcess(["git"], 1, stdout="", stderr="")
+            return subprocess.CompletedProcess(["git"], 0, stdout="", stderr="")
+
+        with patch("gateway.bootstrap_self_adoption._git", side_effect=not_ancestor):
+            with self.assertRaisesRegex(TaskError, "not a descendant"):
+                execute(self.request("preview"), target_app_token=TOKEN)
+        self.assertEqual(self.clients, [])
+
+    def test_wrong_repository_is_rejected(self):
+        request = self.request("preview")
+        request.repository = "example/private-repository"
+        with self.assertRaisesRegex(TaskError, "canonical Bootstrap repository"):
+            execute(request, target_app_token=TOKEN)
+
+
+if __name__ == "__main__":
+    unittest.main()

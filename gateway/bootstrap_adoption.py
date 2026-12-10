@@ -11,6 +11,7 @@ import sys
 from typing import Any
 from .api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY, GatewayRequest, TaskError
 from .api_executor import _result
+from .bootstrap_github_api_client import GatewayAppGitHubApiClient
 
 SOURCE_REPOSITORY = BOOTSTRAP_SOURCE_REPOSITORY
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -518,24 +519,34 @@ def execute(
         raise BootstrapAdapterError("SOURCE_VALIDATION_FAILED", "bootstrap_source_preflight", "Bootstrap source checkout is not the fixed canonical repository.", error_code="SOURCE_CHECKOUT_INVALID")
     scripts = root / "scripts"
     adoption_scripts = scripts / "github-repository-bootstrap"
-    if not (adoption_scripts / "adoption.py").is_file() or not (adoption_scripts / "adoption_contract.py").is_file():
-        raise BootstrapAdapterError("SOURCE_CONTRACT_FAILED", "bootstrap_source_preflight", "Pinned Bootstrap adoption entry point is missing.", error_code="SOURCE_CONTRACT_MISSING")
+    required_bootstrap_files = (
+        "adoption.py",
+        "adoption_contract.py",
+        "template_update.py",
+        "github_api_client.py",
+        "self_adoption.py",
+    )
+    if any(not (adoption_scripts / name).is_file() for name in required_bootstrap_files):
+        raise BootstrapAdapterError("SOURCE_CONTRACT_FAILED", "bootstrap_source_preflight", "Pinned Bootstrap source is missing the injected GitHub API client contract.", error_code="SOURCE_CONTRACT_MISSING")
     sys.path.insert(0, str(scripts))
     sys.path.insert(0, str(adoption_scripts))
     try:
         import adoption
+        from github_api_client import use_github_api_client
+        bootstrap_client = GatewayAppGitHubApiClient(target_app_token, request.repository)
     except Exception as exc:
         raise _adapter_error(exc, "bootstrap_import") from exc
 
     try:
-        child_result = _build_child_result(
-            request, root, gateway_token, target_app_token, target_app_id,
-            target_installation_id, target_repository_id,
-        )
-        preview = adoption.inspect_adoption(
-            request.repository, SOURCE_REPOSITORY, source_commit, root, "standard-agent",
-            gateway_child_result=child_result,
-        )
+        with use_github_api_client(bootstrap_client):
+            child_result = _build_child_result(
+                request, root, gateway_token, target_app_token, target_app_id,
+                target_installation_id, target_repository_id,
+            )
+            preview = adoption.inspect_adoption(
+                request.repository, SOURCE_REPOSITORY, source_commit, root, "standard-agent",
+                gateway_child_result=child_result,
+            )
     except BootstrapAdapterError as exc:
         return _result("bootstrap.adoption", "error", {
             "adoption_status": "GATEWAY_CHILD_QUALIFICATION_FAILED",
@@ -649,12 +660,13 @@ def execute(
         })
     try:
         from adoption_apply import create_adoption_pr
-        applied = create_adoption_pr(
-            request.repository, SOURCE_REPOSITORY, source_commit, root, "standard-agent",
-            expected_plan_id=preview.get("plan_id"),
-            gateway_child_result=child_result,
-            commit_identity=commit_identity,
-        )
+        with use_github_api_client(bootstrap_client):
+            applied = create_adoption_pr(
+                request.repository, SOURCE_REPOSITORY, source_commit, root, "standard-agent",
+                expected_plan_id=preview.get("plan_id"),
+                gateway_child_result=child_result,
+                commit_identity=commit_identity,
+            )
     except Exception as exc:
         source_module = sys.modules.get("template_update")
         source_checkout_error = getattr(source_module, "SourceCheckoutError", None)

@@ -146,6 +146,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn('params.get("operation") == "apply"',guard)
         self.assertIn("gateway-bootstrap-adoption-",self.apply)
         self.assertIn("inputs.operation == 'bootstrap.adoption'",self.apply)
+        self.assertIn("inputs.operation == 'bootstrap.self_adoption'",self.apply)
         self.assertIn("inputs[repository]",self.preview)
         self.assertIn("inputs[idempotency_key]",self.preview)
 
@@ -170,7 +171,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn('os.environ.get("GH_TOKEN") != target_app_token',adapter)
         self.assertIn('os.environ.get("GH_APP_TOKEN") != target_app_token',adapter)
         cli=(ROOT/"gateway/api_cli.py").read_text(encoding="utf-8")
-        self.assertIn('request.operation in {"gateway.instance.qualify", "bootstrap.adoption"}',cli)
+        self.assertIn('request.operation in {"gateway.instance.qualify", "bootstrap.adoption", "bootstrap.self_adoption"}',cli)
         executor=(ROOT/"gateway/api_executor.py").read_text(encoding="utf-8")
         self.assertIn("target_app_token=token",executor)
         self.assertIn("target_repository_id=repository_id",executor)
