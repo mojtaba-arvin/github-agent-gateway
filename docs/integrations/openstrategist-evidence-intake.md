@@ -1,67 +1,87 @@
 # OpenStrategist source collection through Gateway
 
-## Status
+## Architecture and operator boundary
 
-The first implementation slice discovers public repositories installed on the dedicated OpenStrategist Collector GitHub App. It is not yet a complete evidence collection or persistence pipeline.
+The source maintainer's only action is a one-time installation of the public, read-only OpenStrategist Collector GitHub App and selection of repositories. Source repositories receive no workflow, secret, collaborator grant, Issue, CLI command, or code change.
 
-Workflow: `.github/workflows/openstrategist-source-discovery.yml`
+The Gateway workflow is the control plane. OpenStrategist owns the Evidence Bundle contract, provisional source-candidate contract, and evidence destination. The source-reader identity and destination-writer identity are separate.
 
-Implementation: `scripts/openstrategist_collection.py`
+## One-time Gateway configuration
 
-Tests: `tests/test_openstrategist_collection.py` and `tests/test_openstrategist_collection_workflow.py`
+Configure the dedicated OpenStrategist Collector App:
 
-## Operator configuration
-
-The operator configures a dedicated GitHub App for OpenStrategist source collection and installs it on selected source repositories. The App must request read-only permissions only:
-
-| Permission | Purpose |
+| Gateway setting | Value |
 |---|---|
-| Metadata: read | Repository identity and installation repository listing |
-| Contents: read | Commit and release metadata |
-| Issues: read | Issue metadata |
-| Pull requests: read | Pull request metadata |
-| Actions: read | Workflow run metadata |
+| Actions variable | `OPENSTRATEGIST_COLLECTOR_APP_ID` |
+| Actions secret | `OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY` |
 
-The App must not request Contents, Issues, Pull requests, Actions, or Administration write permissions.
+The Collector App must have only read permissions for repository metadata, contents, issues, pull requests, and Actions metadata. Publish the App so external maintainers can install it on selected repositories.
 
-Store the App ID as the Gateway repository Actions variable `OPENSTRATEGIST_COLLECTOR_APP_ID` and its private key as the Gateway repository Actions secret `OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY`. These values belong only in the operator-controlled Gateway repository. Never put them in a source repository, request Issue, artifact, or log.
+The destination writer reuses the existing Gateway operator App, but mints a short-lived token scoped only to `mojtaba-arvin/openstrategist` with Contents write, Pull requests write, and Checks read. Its credentials remain `GATEWAY_APP_ID` and `GATEWAY_APP_PRIVATE_KEY`; no destination PAT or source-repository secret is required. The Gateway App must have those permissions on the OpenStrategist destination installation.
 
-The existing Gateway operator App remains a separate identity. It is not the read-only source Collector App. Destination writes, when implemented, must use a separate token scoped only to the OpenStrategist evidence destination.
+The source Collector App private key is never used for destination writes. The Gateway operator App is never used to read source repositories.
 
 ## External maintainer experience
 
-1. OpenStrategist publishes the Collector GitHub App.
+1. OpenStrategist publishes the Collector App.
 2. The maintainer installs it and selects one or more repositories.
-3. No workflow, secret, Issue, CLI, URL form, collaborator role, or code change is required in the source repository.
-4. Gateway discovers the installation and selected repositories on its scheduled run.
+3. No additional source-side setup or recurring action is required.
+4. Gateway discovers the installation and selected public repositories automatically.
 
-App installation is the only required source-owner action. Routine collection must not require a human-created Gateway Issue.
+## Automated workflow
 
-## Current discovery behavior
+Workflow: `.github/workflows/openstrategist-evidence-ingestion.yml`
 
-- Runs on a best-effort 15-minute schedule; there is no manual trigger. Retries and recovery are handled by later scheduled reconciliation.
-- Lists installations using a short-lived GitHub App JWT.
-- Skips suspended installations.
-- Lists only repositories selected by each installation.
-- Excludes private, internal, and unknown-visibility repositories before including them in the inventory.
-- Mints read-only installation tokens for discovery.
-- Writes a short-lived inventory artifact with one-day retention.
-- Does not write to source repositories.
-- Does not collect evidence or persist Evidence Bundles yet.
+Orchestrator: `scripts/openstrategist_ingest.py`
 
-The workflow is not a real-time event receiver. GitHub Actions does not expose an inbound webhook endpoint. Do not describe this scheduled inventory as webhook delivery or real-time collection.
+Discovery helper: `scripts/openstrategist_collection.py`
 
-## Next implementation stages
+Canonical collector source is checked out from a reviewed, immutable OpenStrategist commit. Source-controlled repository code is never executed.
 
-1. Turn each eligible public repository inventory entry into a bounded collection job using the canonical OpenStrategist Collector.
-2. Mint exact-source, read-only installation tokens and enforce public visibility again immediately before collection.
-3. Validate each Evidence Bundle against the canonical schema.
-4. Persist bundles using a separate destination-writer token restricted to the OpenStrategist repository and approved evidence paths.
-5. Add idempotent run/resource identity, append-only persistence, checkpoints, retries, and periodic reconciliation.
-6. Verify uninstall, suspension, repository deselection, permission downgrade, and API failure behavior with a live test installation.
+Every six hours, the workflow:
+1. Lists active App installations and selected repositories.
+2. Excludes suspended installations and anything not explicitly public.
+3. Selects a rotating batch of at most 25 repositories to bound API usage and avoid starving later repositories.
+4. Mints a separate installation token scoped to exactly one repository ID with read-only permissions.
+5. Rechecks immutable repository ID and public visibility immediately before collection.
+6. Runs the canonical OpenStrategist collector in single-repository mode; no project-map file is needed.
+7. Creates/updates a provisional candidate keyed by immutable repository ID. Attribution remains unknown/unattributed and lifecycle classification remains uncertain.
+8. Validates the candidate and Evidence Bundle against their canonical JSON Schemas.
+9. Writes append-only Evidence Bundles, current candidate manifests, and per-source checkpoints to a branch in OpenStrategist.
+10. Opens a destination PR, waits for its checks, and merges only through normal GitHub merge rules. It never writes directly to the destination `main` branch and never bypasses required checks or reviews.
+11. Appends a sanitized run summary to the automatically maintained Gateway Issue Inbox.
 
-## Security and privacy
+Schedules are best-effort, not real-time. A full inventory sweep may require multiple six-hour runs when more than 25 repositories are installed.
 
-The current OpenStrategist repository is public. This implementation therefore accepts public source metadata only. Private sources are out of scope until a private evidence destination and its authorization, retention, deletion, and tenant-isolation controls are approved.
+## Destination layout
 
-All source metadata is untrusted. Never execute source-controlled code. Never log tokens, App private keys, authorization headers, raw private payloads, or unfiltered external Issue/PR text.
+- `data/ingestion/github/<repository-id>/<bundle-id>.json` — append-only Evidence Bundles.
+- `data/ingestion/github/checkpoints/<repository-id>.json` — last accepted bundle identity and evidence count.
+- `data/source-candidates/github/<repository-id>.json` — current provisional candidate manifest.
+
+GitHub Bundle IDs are deterministic over project identity, normalized evidence IDs, and declared coverage. Identical snapshots reuse the same bundle identity and are not written again; changed evidence or coverage creates a new file. Candidate creation time and first-seen time remain stable across unchanged discoveries.
+
+## Issue Inbox
+
+The workflow creates the single `[OpenStrategist] Collection Inbox` Issue in Gateway on first execution, then appends one sanitized comment per run. It records counts, source IDs/names, coverage gaps, failure codes, and the destination PR/run correlation. It never includes tokens, private keys, raw API errors, source free text, or evidence payloads.
+
+Routine collection and recovery do not require a human-created Issue or workflow dispatch. Failed sources are retried on later scheduled sweeps; transient immediate retry/backoff is a remaining hardening item.
+
+## Security and privacy invariants
+
+- Public-source-only: private, internal, and unknown-visibility repositories are excluded before collection.
+- Source tokens are exact-repository scoped and read-only.
+- Destination tokens are exact-destination scoped and separate from source-reader tokens.
+- No source-controlled code is executed.
+- Payloads exclude source code, Issue/PR bodies and comments, commit messages/patches, user profiles, workflow logs, artifacts, and secrets.
+- External metadata is untrusted and minimized before export.
+- Bundle persistence is append-only and idempotent by deterministic bundle identity.
+- Destination PR checks and repository merge rules remain authoritative.
+
+## Current limitations
+
+- The Collector App must be registered and installed by its owner; GitHub App registration cannot be performed through the repository contents API.
+- A live installation owned by an external maintainer has not yet been used for end-to-end acceptance.
+- Polling is scheduled, not webhook-driven or real-time.
+- The current destination is public, so private source evidence is out of scope.
+- Immediate transient retries, explicit reconciliation of deselected/uninstalled source candidates, and rate-limit-aware adaptive backoff remain follow-up work.
