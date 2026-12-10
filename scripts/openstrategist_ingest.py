@@ -93,6 +93,41 @@ def mark_candidate_unavailable(
     return candidate
 
 
+def mark_access_failures_unavailable(
+    results: list[dict[str, Any]],
+    existing_dir: Path | None,
+    output_dir: Path,
+    collector_root: Path,
+) -> None:
+    if existing_dir is None or not existing_dir.is_dir():
+        return
+    access_failures = {
+        "github_credential_rejected",
+        "github_permission_denied",
+        "github_not_found_or_not_authorized",
+        "source_scope_changed",
+    }
+    schema_path = collector_root / "schemas" / "source-candidate.schema.json"
+    for item in results:
+        if item.get("status") != "failed" or item.get("failure_code") not in access_failures:
+            continue
+        candidate_path = existing_dir / f"{item['repository_id']}.json"
+        if not candidate_path.is_file():
+            continue
+        candidate = validate_json(candidate_path, schema_path)
+        candidate = mark_candidate_unavailable(
+            candidate,
+            state="unavailable",
+            reason="exact-repository read access or public visibility recheck failed; exact cause is unknown",
+        )
+        output_path = output_dir / f"{item['repository_id']}.json"
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(json.dumps(candidate, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        item["status"] = "unavailable"
+        item["coverage_gaps"] = 1
+        item["failure_code"] = "source_access_unavailable"
+
+
 def reconcile_unseen_candidates(
     existing_dir: Path | None,
     output_dir: Path,
@@ -373,6 +408,12 @@ def main() -> int:
             result["failure_code"] = safe_failure_code(exc)
         results.append(result)
 
+    mark_access_failures_unavailable(
+        results,
+        args.existing_candidates_dir,
+        args.output_dir / "candidates",
+        args.collector_root,
+    )
     reconciled = reconcile_unseen_candidates(
         args.existing_candidates_dir,
         args.output_dir / "candidates",
