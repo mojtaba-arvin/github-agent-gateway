@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
 from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT
-from gateway.bootstrap_adoption import execute, _target_snapshot_matches, _bootstrap_client_context
+from gateway.bootstrap_adoption import execute, _target_snapshot_matches, _bootstrap_client_context, _run_pinned_gateway_child_cli
 
 BASE="b"*40
 DIGEST="c"*64
@@ -84,6 +84,7 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
             "BOOTSTRAP_SOURCE_ROOT":str(self.root),
             "GH_APP_TOKEN":"target-installation-token",
             "GH_TOKEN":"target-installation-token",
+            "GATEWAY_CHILD_APP_TOKEN":"read-only-child-token",
             "GITHUB_REPOSITORY":"example/gateway",
             "GITHUB_SHA":GATEWAY_SHA,
             "GATEWAY_ACTOR_ID":"6056661",
@@ -106,6 +107,7 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         return execute(
             request,
             target_app_token="target-installation-token",
+            child_app_token="read-only-child-token",
             gateway_token="gateway-read-token",
             target_app_id=6081322,
             target_installation_id=189590100,
@@ -115,6 +117,30 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
     def request(self, operation, **extra):
         params={"source_commit":BOOTSTRAP_SOURCE_COMMIT,"operation":operation,**extra}
         return SimpleNamespace(repository="example/target",params=params)
+
+    def test_pinned_child_cli_receives_separate_read_only_target_token(self):
+        gateway_source = {
+            "repository": "mojtaba-arvin/github-agent-gateway",
+            "visibility": "public",
+            "commit": GATEWAY_SHA,
+        }
+        completed = [
+            SimpleNamespace(returncode=0, stdout="", stderr=""),
+            SimpleNamespace(returncode=0, stdout="", stderr=""),
+            SimpleNamespace(returncode=0, stdout="", stderr=""),
+            SimpleNamespace(returncode=0, stdout=GATEWAY_SHA, stderr=""),
+            SimpleNamespace(returncode=0, stdout="https://github.com/mojtaba-arvin/github-agent-gateway.git", stderr=""),
+            SimpleNamespace(returncode=0, stdout=json.dumps({"qualified": True, "status": "PREVIEW_PLAN_READY"}), stderr=""),
+        ]
+        with patch("gateway.bootstrap_adoption.subprocess.run", side_effect=completed) as mocked:
+            result = _run_pinned_gateway_child_cli(
+                gateway_source, {"contract": {"name": "BOOTSTRAP_CHILD", "version": 1}},
+                [], child_app_token="read-only-child-token",
+            )
+        child_env = mocked.call_args.kwargs["env"]
+        self.assertEqual(child_env["GATEWAY_TARGET_APP_TOKEN"], "read-only-child-token")
+        self.assertEqual(child_env["GH_APP_TOKEN"], "target-installation-token")
+        self.assertEqual(result["status"], "PREVIEW_PLAN_READY")
 
     def test_bootstrap_refuses_any_cli_token_other_than_the_target_app_installation_token(self):
         with patch.dict(os.environ, {"GH_TOKEN": "workflow-github-token"}):
