@@ -42,8 +42,8 @@ Live acceptance evidence is recorded in the machine-readable capability contract
 ## Bootstrap adoption (GH-021)
 
 - **Operation:** `bootstrap.adoption` over Gateway Protocol v1.
-- **Pinned source:** the canonical Bootstrap implementation is checked out from the fixed public repository at immutable commit `eba8a63d30a1f83df760faa2d6304cdc1b6d0102`; callers cannot select another revision.
-- **Preview parameters:** exactly `contract_version=1`, `operation=preview`, `source_commit=eba8a63d30a1f83df760faa2d6304cdc1b6d0102`, and `profile=standard-agent`; read-only with `contents:read`, `issues:read`, and `pull_requests:read`.
+- **Pinned source:** the canonical Bootstrap implementation is checked out from the fixed public repository at immutable commit `3cf7d42c310f4a708e849321cfc830228b6f3072`; callers cannot select another revision.
+- **Preview parameters:** exactly `contract_version=1`, `operation=preview`, `source_commit=3cf7d42c310f4a708e849321cfc830228b6f3072`, and `profile=standard-agent`; read-only with `contents:read`, `issues:read`, and `pull_requests:read`.
 - **Apply parameters:** the same contract/source/profile fields with `operation=apply`, plus the exact Preview `destination_base_sha`, Bootstrap's `composite_plan_digest` as `plan_digest`, and a unique `idempotency_key`. The protected workflow requests `contents:write`, `workflows:write`, `issues:write`, and `pull_requests:write` for the exact target; token minting fails if the installation does not grant the requested subset.
 - **App identity:** `GATEWAY_APP_ID` and `GATEWAY_APP_PRIVATE_KEY` are consumed only by the protected GitHub App token action, which creates the short-lived JWT and target-scoped Installation Token. GH-022 verifies the App ID, installation ID, exact target repository ID/scope, and the operation-specific minimum permissions before Bootstrap Preview/Apply.
 - **Child execution:** Gateway reads the three `bootstrap_child_files` from the exact Gateway commit pinned by Bootstrap, validates the manifest/tree/modes and source digests, builds the Gateway `BOOTSTRAP_CHILD v1` plan, then adapts it to the pinned Bootstrap adoption input schema. The child is read-only and declares all execution flags false.
@@ -55,7 +55,7 @@ Live acceptance evidence is recorded in the machine-readable capability contract
 ## Bootstrap self-adoption (GH-021)
 
 - **Target:** the canonical `mojtaba-arvin/github-repository-bootstrap` repository only.
-- **Engine/source release:** `source_commit` must equal the Gateway-approved immutable Bootstrap self-adoption source commit (`BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT`, immutable commit `77fb88df0b791aed9c3b75f0342fcb9d3150feb9`) and resolve to the published GitHub Release whose API metadata reports `immutable: true`; its tag must resolve to the same full commit SHA. The legacy `bootstrap.adoption` source pin remains separate.
+- **Engine/source release:** `source_commit` must equal the Gateway-approved immutable Bootstrap self-adoption source commit (`BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT`, immutable commit `e597e3b94f4dc3a84abd6f992c8d8df012e1c7f3`) and resolve to the published GitHub Release whose API metadata reports `immutable: true`; its tag must resolve to the same full commit SHA. The legacy `bootstrap.adoption` source pin remains separate.
 - **Candidate:** `candidate_commit` is a distinct full SHA descended from the source release; it must have been created after the release publication timestamp. Gateway checks ancestry and creates a detached candidate worktree.
 - **Preview:** read-only; returns a deterministic `plan_digest` bound to the release tag/SHA, candidate SHA, exact destination base SHA, and exact updated manifest bytes.
 - **Apply:** requires the exact Preview `destination_base_sha`, `plan_digest`, and unique `idempotency_key`. It recomputes the plan and fails closed on any mismatch.
