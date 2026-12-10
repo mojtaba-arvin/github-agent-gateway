@@ -1,0 +1,136 @@
+"""Recover due, explicitly rate-limited Gateway requests without duplicate execution."""
+from __future__ import annotations
+import json, os, subprocess, sys, tempfile, urllib.error, urllib.parse, urllib.request
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+from typing import Any
+API="https://api.github.com"
+MARKER="gateway-queue:v1"
+MAX_ISSUES=1000
+class QueueAPIError(RuntimeError):
+    def __init__(self,status:int,headers:Any,message:str=""):
+        self.status=status
+        self.headers={str(k).lower():str(v) for k,v in (headers or {}).items()}
+        self.message=message[:2000]
+        super().__init__(f"GitHub queue API returned HTTP {status}")
+def api(token:str,method:str,path:str,payload:Any=None)->tuple[Any,dict[str,str]]:
+    if not path.startswith("/") or path.startswith("//") or ".." in path.split("/"): raise ValueError("unsafe queue API path")
+    data=None if payload is None else json.dumps(payload,separators=(",",":")).encode()
+    headers={"Accept":"application/vnd.github+json","Authorization":"Bearer "+token,"X-GitHub-Api-Version":"2022-11-28","User-Agent":"github-agent-gateway-queue"}
+    if data is not None: headers["Content-Type"]="application/json"
+    req=urllib.request.Request(API+path,data=data,method=method,headers=headers)
+    try:
+        with urllib.request.urlopen(req,timeout=20) as response:
+            raw=response.read(1_000_001)
+            if len(raw)>1_000_000: raise ValueError("queue API response exceeded safety limit")
+            return (json.loads(raw.decode()) if raw else None),{k.lower():v for k,v in response.headers.items()}
+    except urllib.error.HTTPError as exc:
+        detail=exc.read(2048).decode("utf-8","replace")
+        raise QueueAPIError(exc.code,exc.headers,detail) from exc
+def pages(token:str,path:str)->list[dict[str,Any]]:
+    result=[]; next_path=path
+    for _ in range(10):
+        page,headers=api(token,"GET",next_path)
+        if not isinstance(page,list): raise ValueError("queue API returned an unexpected collection")
+        result.extend(x for x in page if isinstance(x,dict))
+        if len(result)>MAX_ISSUES: raise ValueError("queue scan exceeded its 1000-record safety limit")
+        import re
+        match=re.search(r'<([^>]+)>;\s*rel="next"',headers.get("link",""))
+        if not match: return result
+        parsed=urllib.parse.urlparse(match.group(1))
+        if parsed.scheme!="https" or parsed.netloc!="api.github.com" or not parsed.path.startswith("/repos/"): raise ValueError("queue pagination returned an unexpected API URL")
+        next_path=parsed.path+("?"+parsed.query if parsed.query else "")
+    raise ValueError("queue pagination exceeded ten pages")
+def parse_marker(body:str)->dict[str,Any]|None:
+    if not isinstance(body,str) or not body.startswith(MARKER): return None
+    try: value=json.loads(body[len(MARKER):].strip())
+    except (ValueError,TypeError): return None
+    return value if isinstance(value,dict) else None
+def render(record:dict[str,Any])->str: return MARKER+"\n"+json.dumps(record,ensure_ascii=False,sort_keys=True,indent=2)
+def epoch(value:str)->int:
+    parsed=datetime.fromisoformat(value.replace("Z","+00:00"))
+    if parsed.tzinfo is None: parsed=parsed.replace(tzinfo=timezone.utc)
+    return int(parsed.timestamp())
+def write_output(items:list[dict[str,str]])->None:
+    target=os.environ.get("GITHUB_OUTPUT")
+    if target:
+        with open(target,"a",encoding="utf-8") as handle: handle.write("queue="+json.dumps(items,separators=(",",":"))+"\n")
+def main()->int:
+    token=os.environ.get("GH_TOKEN",""); repository=os.environ.get("GITHUB_REPOSITORY",""); current_sha=os.environ.get("GITHUB_SHA","")
+    if not token or "/" not in repository or len(current_sha)!=40: raise SystemExit("queue runner context is incomplete")
+    owner,name=repository.split("/",1)
+    issues=pages(token,f"/repos/{owner}/{name}/issues?state=open&labels=gateway-request&per_page=100")
+    ready=[]; now=int(datetime.now(timezone.utc).timestamp()); summary=[]
+    for issue in issues:
+        if "pull_request" in issue or not isinstance(issue.get("number"),int): continue
+        comments=pages(token,f"/repos/{owner}/{name}/issues/{issue['number']}/comments?per_page=100")
+        markers=[]
+        for comment in comments:
+            value=parse_marker(comment.get("body") or "")
+            if value is not None: markers.append((comment,value))
+        if not markers: continue
+        comment,record=markers[-1]; status=record.get("status")
+        if status=="dispatching":
+            try: expired=not isinstance(record.get("lease_until"),str) or epoch(record["lease_until"])<=now
+            except (ValueError,OverflowError): expired=True
+            if expired:
+                record["status"]="manual_review"
+                record["reason"]="dispatch lease expired without a verifiable terminal result; automatic replay was withheld"
+                api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
+                summary.append(f"Issue #{issue['number']}: manual review required; no automatic replay.")
+            continue
+        if status!="queued": continue
+        if record.get("retry_safe") is not True:
+            summary.append(f"Issue #{issue['number']}: queue record is not marked retry-safe; skipped.")
+            continue
+        try:
+            if not isinstance(record.get("retry_at"),str) or epoch(record["retry_at"])>now: continue
+        except (ValueError,OverflowError):
+            summary.append(f"Issue #{issue['number']}: invalid retry timestamp; skipped."); continue
+        actor=issue.get("user") or {}
+        if str(actor.get("id"))!=str(record.get("actor_id")):
+            summary.append(f"Issue #{issue['number']}: requester identity changed; skipped."); continue
+        body=issue.get("body") or ""
+        if not body.startswith("gateway-request:v1"):
+            summary.append(f"Issue #{issue['number']}: request envelope missing; skipped."); continue
+        from gateway.api_contract import parse_request, request_digest
+        try: request=parse_request(body); digest=request_digest(body)
+        except Exception:
+            summary.append(f"Issue #{issue['number']}: request contract invalid; skipped."); continue
+        if request.request_id!=record.get("request_id") or digest!=record.get("request_digest") or request.repository!=record.get("repository"):
+            summary.append(f"Issue #{issue['number']}: request identity or digest changed; skipped."); continue
+        with tempfile.TemporaryDirectory(prefix="gateway-queue-") as tmp:
+            body_file=Path(tmp)/"request.txt"; output_file=Path(tmp)/"outputs.txt"; body_file.write_text(body,encoding="utf-8")
+            env=os.environ.copy(); env["GITHUB_OUTPUT"]=str(output_file); env["GITHUB_TOKEN"]=token
+            validation=subprocess.run([sys.executable,"-m","gateway.api_cli","validate","--body-file",str(body_file),"--actor-id",str(actor.get("id")),"--actor-login",str(actor.get("login","")),"--expected-digest",digest],env=env,capture_output=True,text=True)
+            if validation.returncode:
+                summary.append(f"Issue #{issue['number']}: actor or contract validation failed; skipped."); continue
+            visibility=subprocess.run([sys.executable,"scripts/check_target_visibility.py","--body-file",str(body_file),"--actor-id",str(actor.get("id"))],env=env,capture_output=True,text=True)
+            if visibility.returncode:
+                summary.append(f"Issue #{issue['number']}: target visibility check failed; skipped."); continue
+        attempt=record.get("attempt",1)
+        if type(attempt) is not int or attempt<1: attempt=1
+        if attempt>=6:
+            record["status"]="manual_review"
+            record["reason"]="maximum automatic rate-limit retry count reached"
+            api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
+            summary.append(f"Issue #{issue['number']}: maximum retry count reached; manual review required.")
+            continue
+        record.update(status="dispatching",attempt=attempt+1,gateway_sha=current_sha,lease_until=(datetime.now(timezone.utc)+timedelta(minutes=20)).replace(microsecond=0).isoformat().replace("+00:00","Z"))
+        api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
+        ready.append({"issue_number":str(issue["number"]),"request_id":request.request_id,"request_digest":digest,"actor_id":str(actor["id"]),"repository":request.repository,"idempotency_key":str(request.params.get("idempotency_key","")),"operation":request.operation,"queue_attempt":str(record["attempt"])})
+        summary.append(f"Issue #{issue['number']}: scheduled one Apply attempt {record['attempt']}.")
+        if len(ready)>=1: break
+    write_output(ready)
+    target=os.environ.get("GITHUB_STEP_SUMMARY")
+    if target: Path(target).write_text("# Gateway rate-limit queue\n\n"+("\n".join("- "+x for x in summary) if summary else "No due requests."),encoding="utf-8")
+    print(json.dumps({"scheduled":len(ready),"scanned":len(issues)},sort_keys=True)); return 0
+if __name__=="__main__":
+    try: raise SystemExit(main())
+    except QueueAPIError as exc:
+        from gateway.rate_limit import is_rate_limit_response,safe_rate_limit_headers,retry_at_iso
+        headers=safe_rate_limit_headers(exc.headers)
+        limited=is_rate_limit_response(exc.status,exc.headers,exc.message)
+        print(json.dumps({"category":"RATE_LIMITED" if limited else "API_ERROR","http_status":exc.status,"headers":headers,
+            "retry_at":retry_at_iso(headers) if limited else ""},sort_keys=True),file=sys.stderr)
+        raise SystemExit(0 if limited else 1)

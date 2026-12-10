@@ -13,6 +13,12 @@ concurrency:
 
 jobs:
   preview:
+    outputs:
+      request_id: ${{ steps.request.outputs.request_id }}
+      request_digest: ${{ steps.request.outputs.request_digest }}
+      repository: ${{ steps.request.outputs.repository }}
+      idempotency_key: ${{ steps.request.outputs.idempotency_key }}
+      operation: ${{ steps.request.outputs.operation }}
     if: >-
       github.event.issue.pull_request == null &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
@@ -68,95 +74,6 @@ jobs:
           set -euo pipefail
           python -m gateway.api_cli validate --body-file gateway-request.txt --actor-id "$ACTOR_ID" --actor-login "$ACTOR_LOGIN"
 
-      - name: Dispatch the protected App-backed apply workflow
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
-          REQUEST_ID: ${{ steps.request.outputs.request_id }}
-          REQUEST_DIGEST: ${{ steps.request.outputs.request_digest }}
-          ACTOR_ID: ${{ github.event.issue.user.id }}
-          TARGET_REPOSITORY: ${{ steps.request.outputs.repository }}
-          IDEMPOTENCY_KEY: ${{ steps.request.outputs.idempotency_key }}
-          OPERATION: ${{ steps.request.outputs.operation }}
-        run: |
-          set -euo pipefail
-          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/gateway-inbox-apply.yml/dispatches" \
-            -f ref=main \
-            -f "inputs[issue_number]=$ISSUE_NUMBER" \
-            -f "inputs[request_id]=$REQUEST_ID" \
-            -f "inputs[request_digest]=$REQUEST_DIGEST" \
-            -f "inputs[actor_id]=$ACTOR_ID" \
-            -f "inputs[repository]=$TARGET_REPOSITORY" \
-            -f "inputs[idempotency_key]=$IDEMPOTENCY_KEY" \
-            -f "inputs[operation]=$OPERATION"
-
-      - name: Resolve exact Apply workflow run
-        id: apply-run
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REQUEST_ID: ${{ steps.request.outputs.request_id }}
-          EXPECTED_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          for attempt in $(seq 1 10); do
-            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/workflows/gateway-inbox-apply.yml/runs?event=workflow_dispatch&per_page=100" > apply-runs.json
-            if python - <<'PY'
-          import json, os
-          from pathlib import Path
-          pages=json.loads(Path("apply-runs.json").read_text(encoding="utf-8"))
-          runs=[]
-          for page in pages:
-              if isinstance(page,dict):
-                  runs.extend(page.get("workflow_runs",[]))
-              elif isinstance(page,list):
-                  runs.extend(page)
-          expected="Gateway Issue Inbox / "+os.environ["REQUEST_ID"]
-          matches=[run for run in runs if run.get("display_title")==expected and run.get("head_sha")==os.environ["EXPECTED_SHA"]]
-          if matches:
-              matches.sort(key=lambda run:str(run.get("created_at","")),reverse=True)
-              url=matches[0].get("html_url","")
-              if url:
-                  with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as output:
-                      output.write(f"url={url}\n")
-                  raise SystemExit(0)
-          raise SystemExit(1)
-          PY
-            then
-              exit 0
-            fi
-            sleep 2
-          done
-          echo "url=" >> "$GITHUB_OUTPUT"
-
-      - name: Record that the request was dispatched
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
-          REQUEST_ID: ${{ steps.request.outputs.request_id }}
-          OPERATION: ${{ steps.request.outputs.operation }}
-          APPLY_RUN_URL: ${{ steps.apply-run.outputs.url }}
-          PREVIEW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          set -euo pipefail
-          if [[ -n "$APPLY_RUN_URL" ]]; then
-            apply_line="- Apply workflow run: $APPLY_RUN_URL"
-          else
-            apply_line="- Apply workflow run: not yet correlated (request ID: $REQUEST_ID)"
-          fi
-          body=$(cat <<EOF
-          gateway-preview:v1
-
-          - Request: $REQUEST_ID
-          - Operation: $OPERATION
-          - Status: submitted_to_gateway_apply
-          - Preview workflow run: $PREVIEW_RUN_URL
-          $apply_line
-
-          The request passed visibility, schema, and actor validation and the App-backed apply workflow was dispatched. This comment is not evidence that the operation ran or succeeded.
-          EOF
-          )
-          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$body"
-
       - name: Redact a private or unverified request and queue this run for log removal
         if: always() && steps.target-visibility.outputs.private_target == 'true'
         env:
@@ -196,3 +113,22 @@ jobs:
         run: |
           body=$(printf 'gateway-preview:v1\n\nStatus: rejected. The request failed validation or dispatch. Sensitive request contents are intentionally not copied into this comment.')
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$body"
+
+  apply:
+    needs: preview
+    if: needs.preview.result == 'success' && needs.preview.outputs.request_id != ''
+    permissions:
+      contents: read
+      issues: write
+      actions: write
+    uses: ./.github/workflows/gateway-inbox-apply.yml
+    with:
+      issue_number: ${{ github.event.issue.number }}
+      request_id: ${{ needs.preview.outputs.request_id }}
+      request_digest: ${{ needs.preview.outputs.request_digest }}
+      actor_id: ${{ github.event.issue.user.id }}
+      repository: ${{ needs.preview.outputs.repository }}
+      idempotency_key: ${{ needs.preview.outputs.idempotency_key }}
+      operation: ${{ needs.preview.outputs.operation }}
+      queue_attempt: "1"
+    secrets: inherit

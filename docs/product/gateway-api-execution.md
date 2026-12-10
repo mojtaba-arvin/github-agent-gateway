@@ -84,6 +84,16 @@ Apply publishes a sanitized terminal failure result when execution fails and clo
 
 Failure results include a stable category, HTTP status when available, fixed execution stage, accepted GitHub permissions when supplied by GitHub, a retryability hint, and a bounded remediation summary. Raw API response bodies, request payloads, and credentials are never copied into the Issue. Categories distinguish `NOT_FOUND`, `FORBIDDEN`, `UNAUTHENTICATED`, `RATE_LIMITED`, `CONFLICT`, `VALIDATION_FAILED`, `UPSTREAM_ERROR`, and transport/internal failures. Retryability is diagnostic, not permission to replay a mutation: inspect the target state and operation preconditions before any new request. Gateway never retries a write by broadening permissions.
 
+## Rate-limit diagnostics and recovery
+
+The executor classifies primary and secondary GitHub API rate limits separately from ordinary permission-denied 403 responses. On an explicit 403/429 rate-limit rejection, it records only the allowlisted response headers: `x-ratelimit-limit`, `x-ratelimit-remaining`, `x-ratelimit-used`, `x-ratelimit-reset`, `x-ratelimit-resource`, and `retry-after`. Authorization headers, raw response bodies, and request payloads are never copied to logs or Issues.
+
+Retry time is computed in this order: `retry-after`, primary-limit `x-ratelimit-reset` when remaining is zero, then a minimum one-minute exponentially increasing delay when GitHub supplies neither. Explicit rate-limit rejections are not retried early by the HTTP client. Automatic queueing is allowed only when the current request was rejected before any write succeeded in that operation. If an earlier write may have succeeded, the rate limit is reported with its retry metadata but automatic replay is withheld. Ambiguous transport failures and 5xx responses are not replayed as mutations.
+
+Preview calls the protected Apply workflow as a reusable workflow in the same Actions run; it no longer calls the workflow-dispatch API to start Apply. A rate-limited Apply records a `gateway-queue:v1` comment and the existing `gateway-request` label. The scheduled queue workflow checks the exact request digest, authenticated actor, trusted-actor policy, target visibility, and retry time before leasing one retry. A lease is persisted before Apply starts. Expired ambiguous leases become `manual_review`, never an automatic replay. Automatic retries are capped at six attempts; permission failures and other terminal failures are not queued.
+
+The queue uses the GitHub Actions token only for Gateway Issue/queue bookkeeping. Target operations continue to use a short-lived, single-repository App token with the operation's exact minimum permissions. Queueing never broadens App permissions or changes target repository policy.
+
 ## Fork-specific configuration
 
 The fork owner must configure `GATEWAY_APP_ID` as a repository Actions variable and `GATEWAY_APP_PRIVATE_KEY` as a repository Actions secret, plus their own trusted actor IDs and target installations. No upstream App registration, secret, actor allowlist, or installation is inherited by a fork. See [Fork setup](../operator/fork-setup.md) and [GitHub App permissions](../reference/gateway/github-app-permissions.md).

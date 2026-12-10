@@ -1,0 +1,62 @@
+name: Gateway Issue Inbox retry queue
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gateway-inbox-retry-queue
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    outputs:
+      queue: ${{ steps.scan.outputs.queue }}
+    steps:
+      - name: Check out protected Gateway source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Discover and lease due queue records
+        id: scan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/process_gateway_queue.py
+
+  apply:
+    needs: discover
+    if: needs.discover.outputs.queue != '[]' && needs.discover.outputs.queue != ''
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        request: ${{ fromJSON(needs.discover.outputs.queue) }}
+    permissions:
+      contents: read
+      issues: write
+      actions: write
+    uses: ./.github/workflows/gateway-inbox-apply.yml
+    with:
+      issue_number: ${{ matrix.request.issue_number }}
+      request_id: ${{ matrix.request.request_id }}
+      request_digest: ${{ matrix.request.request_digest }}
+      actor_id: ${{ matrix.request.actor_id }}
+      repository: ${{ matrix.request.repository }}
+      idempotency_key: ${{ matrix.request.idempotency_key }}
+      operation: ${{ matrix.request.operation }}
+      queue_attempt: ${{ matrix.request.queue_attempt }}
+    secrets: inherit
