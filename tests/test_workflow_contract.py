@@ -39,7 +39,22 @@ class CanonicalContractTests(unittest.TestCase):
         self.assertIn('git -C policy merge-base --is-ancestor "$task_ref" HEAD', workflow)
         self.assertIn("persist-credentials: false", workflow)
         self.assertIn("github.event.issue.pull_request == null", workflow)
+        self.assertIn("!startsWith(github.event.issue.body || '', 'gateway-request:v1')", workflow)
         self.assertIn("contains(fromJSON", workflow)
+
+    def test_gateway_issue_inbox_payload_cannot_trigger_local_task_workflow(self):
+        workflow = (ROOT / "templates/target-agent-task.yml").read_text(encoding="utf-8")
+        inbox_issue_body = (
+            "gateway-request:v1\\n"
+            '{"params":{"inputs":{"task_body":"agent-task:v1\\n{}"}}}'
+        )
+        self.assertTrue(inbox_issue_body.startswith("gateway-request:v1"))
+        self.assertIn("agent-task:v1", inbox_issue_body)
+        condition = workflow.split("    if: >-", 1)[1].split("    runs-on:", 1)[0]
+        guard = "!startsWith(github.event.issue.body || '', 'gateway-request:v1')"
+        self.assertEqual(condition.count(guard), 2)
+        self.assertLess(condition.index(guard), condition.index("github.event_name == 'issues'"))
+        self.assertLess(condition.rindex(guard), condition.index("github.event_name == 'issue_comment'"))
         self.assertIn("inspect", workflow)
         self.assertIn("build", workflow)
 
