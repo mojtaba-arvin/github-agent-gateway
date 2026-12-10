@@ -57,6 +57,15 @@ def select_batch(repositories: list[dict[str, Any]], run_number: int, batch_size
     return repositories[start : start + batch_size]
 
 
+def collector_environment(token: str) -> dict[str, str]:
+    environment = os.environ.copy()
+    environment.pop("OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY", None)
+    environment.pop("OPENSTRATEGIST_COLLECTOR_APP_ID", None)
+    environment["GH_TOKEN"] = token
+    environment["GITHUB_ACTIONS"] = "true"
+    return environment
+
+
 def sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -260,11 +269,7 @@ def main() -> int:
             bundle_dir = source_output / "bundles"
             bundle_dir.mkdir(exist_ok=True)
             candidate_path = source_output / "source-candidate.json"
-            environment = os.environ.copy()
-            environment.pop("OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY", None)
-            environment.pop("OPENSTRATEGIST_COLLECTOR_APP_ID", None)
-            environment["GH_TOKEN"] = token
-            environment["GITHUB_ACTIONS"] = "true"
+            environment = collector_environment(token)
             command = [
                 sys.executable,
                 str(args.collector_root / "scripts" / "github_collector.py"),
