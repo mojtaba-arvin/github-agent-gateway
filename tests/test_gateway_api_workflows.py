@@ -16,6 +16,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
             ".github/workflows/gateway-inbox-queue.yml",
             ".github/workflows/gateway-inbox-apply.yml",
             ".github/workflows/gateway-private-run-cleanup.yml",
+            ".github/workflows/gateway-inbox-ack.yml",
         ):
             workflow=(ROOT/path).read_text(encoding="utf-8")
             self.assertIn("actions/create-github-app-token@",workflow,path)
@@ -243,7 +244,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         execute_step=self.apply.split("Execute only the registered GitHub API operation",1)[1].split("Publish the sanitized result",1)[0]
         self.assertIn("GH_APP_TOKEN: ${{ steps.installation-token.outputs.token || steps.app-token.outputs.token }}",execute_step)
         self.assertIn("GH_TOKEN: ${{ steps.installation-token.outputs.token || steps.app-token.outputs.token }}",execute_step)
-        self.assertIn("GATEWAY_DISCOVERY_TOKEN: ${{ github.token }}",execute_step)
+        self.assertIn("GATEWAY_DISCOVERY_TOKEN: ${{ steps.gateway-app-token.outputs.token }}",execute_step)
         adapter=(ROOT/"gateway/bootstrap_adoption.py").read_text(encoding="utf-8")
         self.assertIn('os.environ.get("GH_TOKEN") != target_app_token',adapter)
         self.assertIn('os.environ.get("GH_APP_TOKEN") != target_app_token',adapter)
