@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
 from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, required_permissions_for_request
-from gateway.bootstrap_adoption import execute, _target_snapshot_matches, _bootstrap_client_context, _build_child_result
+from gateway.bootstrap_adoption import execute, _target_snapshot_matches, _bootstrap_client_context, _build_child_result, _run_pinned_gateway_child_cli
 
 BASE="b"*40
 DIGEST="c"*64
@@ -85,6 +85,7 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
             "BOOTSTRAP_SOURCE_ROOT":str(self.root),
             "GH_APP_TOKEN":"target-installation-token",
             "GH_TOKEN":"target-installation-token",
+            "GATEWAY_CHILD_APP_TOKEN":"read-only-child-token",
             "GITHUB_REPOSITORY":"example/gateway",
             "GITHUB_SHA":GATEWAY_SHA,
             "GATEWAY_ACTOR_ID":"6056661",
@@ -107,6 +108,7 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         return execute(
             request,
             target_app_token="target-installation-token",
+            child_app_token="read-only-child-token",
             gateway_token="gateway-read-token",
             target_app_id=6081322,
             target_installation_id=189590100,
@@ -190,7 +192,7 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
                 request = self.request(operation, **extra)
                 self.assertEqual(required_permissions_for_request(request), parent_permissions)
                 result = _build_child_result(
-                    request, self.root, "gateway-read-token", "target-installation-token",
+                    request, self.root, "gateway-read-token", "target-installation-token", "read-only-child-token",
                     6081322, 189590100, 98765,
                 )
                 self.assertEqual(result["required_permissions"], child_permissions)
@@ -198,6 +200,30 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
                 child_request = run_child.call_args.args[1]
                 self.assertEqual(child_request["required_permissions"], child_permissions)
                 self.assertEqual(build_result.call_args.kwargs["required_permissions"], child_permissions)
+
+    def test_pinned_child_cli_receives_separate_read_only_target_token(self):
+        gateway_source = {
+            "repository": "mojtaba-arvin/github-agent-gateway",
+            "visibility": "public",
+            "commit": GATEWAY_SHA,
+        }
+        completed = [
+            SimpleNamespace(returncode=0, stdout="", stderr=""),
+            SimpleNamespace(returncode=0, stdout="", stderr=""),
+            SimpleNamespace(returncode=0, stdout="", stderr=""),
+            SimpleNamespace(returncode=0, stdout=GATEWAY_SHA, stderr=""),
+            SimpleNamespace(returncode=0, stdout="https://github.com/mojtaba-arvin/github-agent-gateway.git", stderr=""),
+            SimpleNamespace(returncode=0, stdout=json.dumps({"qualified": True, "status": "PREVIEW_PLAN_READY"}), stderr=""),
+        ]
+        with patch("gateway.bootstrap_adoption.subprocess.run", side_effect=completed) as mocked:
+            result = _run_pinned_gateway_child_cli(
+                gateway_source, {"contract": {"name": "BOOTSTRAP_CHILD", "version": 1}},
+                [], child_app_token="read-only-child-token",
+            )
+        child_env = mocked.call_args.kwargs["env"]
+        self.assertEqual(child_env["GATEWAY_TARGET_APP_TOKEN"], "read-only-child-token")
+        self.assertEqual(child_env["GH_APP_TOKEN"], "target-installation-token")
+        self.assertEqual(result["status"], "PREVIEW_PLAN_READY")
 
     def test_graphql_node_id_is_not_confused_with_numeric_repository_id(self):
         snapshot = {
@@ -387,6 +413,32 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         self.assertEqual(result["status"], "error")
         self.assertEqual(result["data"]["error_code"], "STALE_PREVIEW")
         self.assertFalse(result["data"]["writes_performed"])
+
+    def test_destination_preflight_blocks_are_explicit_no_write_errors(self):
+        for status, message, expected_code in (
+            ("BLOCKED_DESTINATION_PREFLIGHT", "DESTINATION_ISSUE_TITLE_CONTRACT_UNSUPPORTED",
+             "DESTINATION_ISSUE_TITLE_CONTRACT_UNSUPPORTED"),
+            ("BLOCKED_EXISTING_BRANCH_IDENTITY", "commit identity read-back failed",
+             "BLOCKED_EXISTING_BRANCH_IDENTITY"),
+        ):
+            with self.subTest(status=status):
+                self.apply_module.create_adoption_pr = lambda *args, **kwargs: {
+                    "status": status,
+                    "reason": "ValueError",
+                    "message": message,
+                    "writes_performed": False,
+                    "no_writes": True,
+                }
+                result = self.run_adapter(self.request("apply", destination_base_sha=BASE,
+                    plan_digest=DIGEST, idempotency_key=f"adoption-preflight-{status.lower()}"))
+                self.assertEqual(result["status"], "error")
+                self.assertEqual(result["data"]["adoption_status"], status)
+                self.assertEqual(result["data"]["error_category"], "APPLY_PREFLIGHT_FAILED")
+                self.assertEqual(result["data"]["error_code"], expected_code)
+                self.assertEqual(result["data"]["stage"], "bootstrap_apply_preflight")
+                self.assertFalse(result["data"]["writes_performed"])
+                self.assertTrue(result["data"]["no_writes"])
+                self.assertNotIn("reconciliation_required", result["data"])
 
     def test_unexpected_apply_exception_includes_safe_diagnostic(self):
         def fail(*args, **kwargs):

@@ -114,6 +114,7 @@ class BootstrapDiagnosticTests(unittest.TestCase):
                 "BOOTSTRAP_SOURCE_ROOT": str(root),
                 "GH_APP_TOKEN": "target-installation-token",
                 "GH_TOKEN": "target-installation-token",
+                "GATEWAY_CHILD_APP_TOKEN": "read-only-child-token",
                 "GITHUB_REPOSITORY": "example/gateway",
                 "GITHUB_SHA": "d" * 40,
             })
@@ -135,6 +136,7 @@ class BootstrapDiagnosticTests(unittest.TestCase):
                     result = execute(
                         request,
                         target_app_token="target-installation-token",
+                        child_app_token="read-only-child-token",
                         gateway_token="gateway-read-token",
                         target_app_id=6081322,
                         target_installation_id=189590100,
