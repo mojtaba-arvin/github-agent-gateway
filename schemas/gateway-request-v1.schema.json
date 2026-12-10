@@ -24,7 +24,7 @@
     },
     "operation": {
       "type": "string",
-      "description": "Must be a registered operation in gateway/api_contract.py. GH-021 bootstrap.adoption uses the Gateway-approved immutable Bootstrap source SHA; Preview is read-only and Apply requires exact destination_base_sha, plan_digest, and idempotency_key. GH-022 gateway.instance.qualify performs read-only Gateway/App/target instance qualification.",
+      "description": "GH-021 bootstrap.adoption uses the legacy approved Bootstrap source pin; bootstrap.self_adoption uses the exact immutable self-adoption Release SHA. Both are Preview-first and PR-only; Apply requires exact destination_base_sha, plan_digest, and idempotency_key.",
       "enum": [
         "workflow.dispatch",
         "workflow.run.get",
@@ -318,7 +318,7 @@
                     "const": "preview"
                   },
                   "source_commit": {
-                    "const": "4040a805eb4c13d8afc17ee1abb45a559dde147f"
+                    "const": "77fb88df0b791aed9c3b75f0342fcb9d3150feb9"
                   },
                   "candidate_commit": {
                     "type": "string",
@@ -346,14 +346,14 @@
                     "const": "apply"
                   },
                   "source_commit": {
-                    "const": "4040a805eb4c13d8afc17ee1abb45a559dde147f"
+                    "const": "77fb88df0b791aed9c3b75f0342fcb9d3150feb9"
                   },
                   "candidate_commit": {
                     "type": "string",
                     "pattern": "^[0-9a-f]{40}$"
                   },
                   "destination_base_sha": {
-                    "const": "4040a805eb4c13d8afc17ee1abb45a559dde147f"
+                    "const": "77fb88df0b791aed9c3b75f0342fcb9d3150feb9"
                   },
                   "plan_digest": {
                     "type": "string",
