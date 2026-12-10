@@ -18,7 +18,6 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      issues: write
     outputs:
       queue: ${{ steps.scan.outputs.queue }}
     steps:
@@ -31,10 +30,20 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Mint a Gateway-repository App token for queue operations
+        id: gateway-app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-metadata: read
+          permission-issues: write
       - name: Discover and lease due queue records
         id: scan
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
         run: python scripts/process_gateway_queue.py
 
   apply:
@@ -47,8 +56,6 @@ jobs:
         request: ${{ fromJSON(needs.discover.outputs.queue) }}
     permissions:
       contents: read
-      issues: write
-      actions: write
     uses: ./.github/workflows/gateway-inbox-apply.yml
     with:
       issue_number: ${{ matrix.request.issue_number }}
