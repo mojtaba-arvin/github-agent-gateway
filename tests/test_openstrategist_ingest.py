@@ -53,7 +53,7 @@ class BatchSelectionTests(unittest.TestCase):
         third = select_batch(repositories, run_number=3, batch_size=25)
         self.assertEqual(len(first), 25)
         self.assertEqual(len(second), 25)
-        self.assertEqual(len(third), 25)
+        self.assertEqual(len(third), 10)
         self.assertEqual(len({item["repository_id"] for item in first + second + third}), 60)
         self.assertEqual(select_batch(repositories, run_number=4, batch_size=25)[0]["repository_id"], 1)
 
@@ -160,7 +160,7 @@ class SafeFailureCodeTests(unittest.TestCase):
             (collection.CollectionError("GitHub API rate limit exhausted (HTTP 403)"), "github_rate_limited"),
             (collection.CollectionError("GitHub API rejected the request (HTTP 404)"), "github_not_found_or_not_authorized"),
             (collection.CollectionError("source identity or public visibility changed"), "source_scope_changed"),
-            (TimeoutError("secret token value must not escape"), "TimeoutError"),
+            (TimeoutError("secret token value must not escape"), "collector_timeout"),
         ]
         for error, expected in cases:
             with self.subTest(error=type(error).__name__):
