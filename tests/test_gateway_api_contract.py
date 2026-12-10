@@ -25,7 +25,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "3cf7d42c310f4a708e849321cfc830228b6f3072")
 
     def test_enabled_capabilities_have_registered_operations_and_sensitive_admin_is_excluded(self):
-        self.assertEqual(set(CAPABILITY_TRANSPORTS), ({f"GH-{i:03d}" for i in range(1, 19)} - {"GH-011", "GH-015"}) | {"GH-019", "GH-020", "GH-021", "GH-022"})
+        self.assertEqual(set(CAPABILITY_TRANSPORTS), ({f"GH-{i:03d}" for i in range(1, 19)} - {"GH-011", "GH-015"}) | {"GH-019", "GH-020", "GH-021", "GH-022", "GH-023"})
         for capability_id, operations in CAPABILITY_TRANSPORTS.items():
             self.assertTrue(operations, capability_id)
             self.assertTrue(all(operation in OPERATIONS for operation in operations), capability_id)
@@ -58,13 +58,11 @@ class GatewayRequestContractTests(unittest.TestCase):
             "issues": "write",
             "pull_requests": "write",
         }
-        preview_permissions = {"contents": "read", "issues": "read", "pull_requests": "read"}
-        self.assertEqual(OPERATIONS["bootstrap.adoption"].permissions, preview_permissions)
-        self.assertEqual(required_permissions_for_request(preview), preview_permissions)
+        self.assertEqual(required_permissions_for_request(preview), {"contents": "read", "issues": "read", "pull_requests": "read"})
         self.assertEqual(required_permissions_for_request(apply), apply_permissions)
         self.assertEqual(
             {key: value for key, value in permission_outputs(preview).items() if value},
-            {"metadata": "read", **preview_permissions},
+            {"metadata": "read", "contents": "read", "issues": "read", "pull_requests": "read"},
         )
         self.assertEqual(
             {key: value for key, value in permission_outputs(apply).items() if value},
@@ -117,6 +115,27 @@ class GatewayRequestContractTests(unittest.TestCase):
         for params in invalid:
             with self.subTest(params=params), self.assertRaises(TaskError):
                 parse_request(body("gateway.instance.qualify", params))
+
+    def test_gh023_is_read_only_and_binds_personal_owner_to_target_locator(self):
+        parsed = parse_request(body("rest.installation.repositories.list", {
+            "owner_id": 6056661,
+            "owner_login": "mojtaba-arvin",
+            "observation_id": "gateway-20261210-run-01",
+        }, repository="mojtaba-arvin/openstrategist"))
+        self.assertEqual(parsed.spec.capability_id, "GH-023")
+        self.assertEqual(parsed.permissions, {"metadata": "read"})
+        self.assertFalse(parsed.spec.high_risk)
+        self.assertEqual(required_permissions_for_request(parsed), {"metadata": "read"})
+        invalid = [
+            ({"owner_id": 0, "owner_login": "mojtaba-arvin", "observation_id": "run-0001"}, "mojtaba-arvin/openstrategist"),
+            ({"owner_id": 6056661, "owner_login": "another-owner", "observation_id": "run-0001"}, "mojtaba-arvin/openstrategist"),
+            ({"owner_id": 6056661, "owner_login": "mojtaba-arvin", "observation_id": "bad id"}, "mojtaba-arvin/openstrategist"),
+            ({"owner_id": 6056661, "owner_login": "mojtaba-arvin", "observation_id": "run-0001", "include_private": True}, "mojtaba-arvin/openstrategist"),
+            ({"owner_id": 6056661, "owner_login": "mojtaba-arvin", "observation_id": "run-0001"}, "another-owner/openstrategist"),
+        ]
+        for params, target in invalid:
+            with self.subTest(params=params, target=target), self.assertRaises(TaskError):
+                parse_request(body("rest.installation.repositories.list", params, repository=target))
 
     def test_workflow_dispatch_requires_exact_correlation_input(self):
         parsed = parse_request(body("workflow.dispatch", {

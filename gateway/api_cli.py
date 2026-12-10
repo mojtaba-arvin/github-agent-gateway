@@ -111,6 +111,10 @@ def validate(args: argparse.Namespace) -> int:
         raise TaskError("Gateway API trusted_actor_ids policy is invalid")
     if type(args.actor_id) is not int or args.actor_id not in trusted:
         raise TaskError("authenticated GitHub actor is not trusted by Gateway policy")
+    if request.operation == "rest.installation.repositories.list":
+        actor_login = args.actor_login
+        if not isinstance(actor_login, str) or request.params["owner_id"] != args.actor_id or request.params["owner_login"].casefold() != actor_login.casefold():
+            raise TaskError("requested personal owner does not match the authenticated Gateway Issue actor")
     digest=request_digest(body)
     if args.expected_digest and digest != args.expected_digest:
         raise TaskError("request body changed after the preview event")
@@ -124,6 +128,8 @@ def validate(args: argparse.Namespace) -> int:
         "explicit_intent_required":str(request.spec.high_risk).lower(),
         "capability_id":request.spec.capability_id,
     }
+    if request.operation == "rest.installation.repositories.list":
+        values["installation_owner"] = request.params["owner_login"]
     if request.operation in {"bootstrap.adoption", "bootstrap.self_adoption"}:
         values["source_commit"] = request.params["source_commit"]
         values["candidate_commit"] = request.params.get("candidate_commit", "")
@@ -142,9 +148,6 @@ def run_execute(args: argparse.Namespace) -> int:
     token=os.environ.get("GH_APP_TOKEN","")
     if not token:
         raise TaskError("GH_APP_TOKEN is unavailable")
-    child_token=os.environ.get("GATEWAY_CHILD_APP_TOKEN","")
-    if request.operation == "bootstrap.adoption" and not child_token:
-        raise TaskError("GATEWAY_CHILD_APP_TOKEN is unavailable for the read-only Bootstrap Child")
     source_issue_number=os.environ.get("GATEWAY_SOURCE_ISSUE_NUMBER")
     actor_id=os.environ.get("GATEWAY_ACTOR_ID")
     actor_login=os.environ.get("GATEWAY_ACTOR_LOGIN")
@@ -155,7 +158,7 @@ def run_execute(args: argparse.Namespace) -> int:
         raise TaskError("authenticated Gateway source Issue context is malformed") from exc
     target_app_id = None
     target_installation_id = None
-    if request.operation in {"gateway.instance.qualify", "bootstrap.adoption", "bootstrap.self_adoption"}:
+    if request.operation in {"gateway.instance.qualify", "bootstrap.adoption", "bootstrap.self_adoption", "rest.installation.repositories.list"}:
         try:
             target_app_id = int(os.environ.get("GATEWAY_APP_ID", ""))
             target_installation_id = int(os.environ.get("GATEWAY_INSTALLATION_ID", ""))
@@ -169,7 +172,6 @@ def run_execute(args: argparse.Namespace) -> int:
         gateway_token=os.environ.get("GATEWAY_DISCOVERY_TOKEN"),
         target_app_id=target_app_id,
         target_installation_id=target_installation_id,
-        child_app_token=child_token or None,
     ))
     encoded=json.dumps(result,ensure_ascii=False,indent=2,sort_keys=True)
     Path(args.output_file).write_text(encoded+"\n",encoding="utf-8")
@@ -184,6 +186,7 @@ def main() -> int:
     v.add_argument("--body-file",required=True)
     v.add_argument("--policy-file",default=".github/control-plane-policy.json")
     v.add_argument("--actor-id",required=True,type=int)
+    v.add_argument("--actor-login")
     v.add_argument("--expected-digest")
     v.set_defaults(func=validate)
     e=sub.add_parser("execute")
