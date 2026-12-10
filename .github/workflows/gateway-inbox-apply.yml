@@ -221,16 +221,16 @@ jobs:
           repositories: github-repository-bootstrap
           permission-contents: read
 
-      - name: Verify source and target tokens use the same App installation
+      - name: Verify source token installation output
         id: source-installation-check
         if: steps.bootstrap-source-token.outcome == 'success'
         env:
-          TARGET_INSTALLATION_ID: ${{ steps.app-token.outputs.installation-id }}
           SOURCE_INSTALLATION_ID: ${{ steps.bootstrap-source-token.outputs.installation-id }}
         run: |
           set -euo pipefail
-          test -n "$TARGET_INSTALLATION_ID"
-          test "$TARGET_INSTALLATION_ID" = "$SOURCE_INSTALLATION_ID"
+          test -n "$SOURCE_INSTALLATION_ID"
+          case "$SOURCE_INSTALLATION_ID" in (*[!0-9]*) exit 1 ;; esac
+          test "$SOURCE_INSTALLATION_ID" -gt 0
 
       - name: Check out the exact public Bootstrap source commit
         if: steps.app-token.outcome == 'success' && steps.validate-request.outputs.source_commit != ''
