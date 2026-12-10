@@ -121,12 +121,12 @@ class GatewayAppGitHubApiClient:
                 token = self._source_installation_token
                 if not token:
                     raise ValueError("read-only Bootstrap source installation token is unavailable")
-                if not re.match(r"^\\s*query\\b", query, re.IGNORECASE):
+                if not re.match(r"^\s*query\b", query, re.IGNORECASE):
                     raise ValueError("Bootstrap source token permits read-only GraphQL queries")
             else:
                 raise ValueError("GraphQL request is outside the exact target/source repository allowlist")
         elif isinstance(variables.get("query"), str):
-            match = re.search(r"\\brepo:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)", variables["query"], re.IGNORECASE)
+            match = re.search(r"\brepo:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)", variables["query"], re.IGNORECASE)
             if match is None or f"{match.group(1)}".lower() != self.target_repository:
                 raise ValueError("GraphQL search is outside the exact target repository")
             token = self._installation_token
