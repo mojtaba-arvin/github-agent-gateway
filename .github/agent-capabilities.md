@@ -47,10 +47,21 @@ Live acceptance evidence is recorded in the machine-readable capability contract
 - **Apply parameters:** the same contract/source/profile fields with `operation=apply`, plus the exact Preview `destination_base_sha`, Bootstrap's `composite_plan_digest` as `plan_digest`, and a unique `idempotency_key`. The protected workflow requests `contents:write`, `workflows:write`, `issues:write`, and `pull_requests:write` for the exact target; token minting fails if the installation does not grant the requested subset.
 - **App identity:** `GATEWAY_APP_ID` and `GATEWAY_APP_PRIVATE_KEY` are consumed only by the protected GitHub App token action, which creates the short-lived JWT and target-scoped Installation Token. GH-022 verifies the App ID, installation ID, exact target repository ID/scope, and `contents:read` minimum before Bootstrap Preview/Apply.
 - **Child execution:** Gateway reads the three `bootstrap_child_files` from the exact Gateway commit pinned by Bootstrap, validates the manifest/tree/modes and source digests, builds the Gateway `BOOTSTRAP_CHILD v1` plan, then adapts it to the pinned Bootstrap adoption input schema. The child is read-only and declares all execution flags false.
-- **Target writes:** Bootstrap's canonical engine creates the tracking Issue, adoption commit/ref/branch, and PR. All Bootstrap GitHub CLI calls are required to use `GH_TOKEN == GH_APP_TOKEN`; the workflow token is used only for Gateway Inbox/audit work and Gateway-source reads. The result carries the real child validation and Bootstrap composite digest; no `NOT_RUN` fallback is accepted.
+- **Target writes:** Bootstrap's canonical engine creates the tracking Issue, adoption commit/ref/branch, and PR through the injected Gateway App HTTP client. Bootstrap does not invoke GitHub CLI or read credentials; the target App token remains in Gateway memory. The workflow token is used only for Gateway Inbox/audit work and Gateway-source reads. The result carries the real child validation and Bootstrap composite digest; no `NOT_RUN` fallback is accepted.
 - **Safety:** actor comes from the authenticated Gateway Issue event; Apply is serialized per target, replay-checked, stale-base guarded, PR-only, and read-back verified. Private keys, JWTs, and Installation Tokens never enter destination files, result payloads, logs, or artifacts.
 - **Acceptance:** exact-head CI and live App-backed Preview/Apply against a non-template destination remain required before claiming end-to-end acceptance.
 
+
+## Bootstrap self-adoption (GH-021)
+
+- **Target:** the canonical `mojtaba-arvin/github-repository-bootstrap` repository only.
+- **Engine/source release:** `source_commit` must equal the Gateway-approved immutable Bootstrap source SHA (`BOOTSTRAP_SOURCE_COMMIT`) and resolve to a published release tag.
+- **Candidate:** `candidate_commit` is a distinct full SHA descended from the source release; it must have been created after the release publication timestamp. Gateway checks ancestry and creates a detached candidate worktree.
+- **Preview:** read-only; returns a deterministic `plan_digest` bound to the release tag/SHA, candidate SHA, exact destination base SHA, and exact updated manifest bytes.
+- **Apply:** requires the exact Preview `destination_base_sha`, `plan_digest`, and unique `idempotency_key`. It recomputes the plan and fails closed on any mismatch.
+- **Write set:** `bootstrap-manifest.json` only. Managed file contents, modes, and ownership classifications are preserved. Destination base must equal the released source SHA; a newer destination is never downgraded.
+- **Permissions:** Preview requests `contents:read`; Apply requests only `contents:write`, `issues:write`, and `pull_requests:write` for the exact target repository.
+- **Execution:** Gateway injects its target-scoped App HTTP client into the pinned Bootstrap engine. No destination workflow token, user PAT, or implicit CLI identity is used.
 
 ## Gateway instance qualification (GH-022)
 
