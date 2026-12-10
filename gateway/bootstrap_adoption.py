@@ -12,10 +12,10 @@ import sys
 import tempfile
 from typing import Any
 from .api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY, GatewayRequest, TaskError
-
-BOOTSTRAP_CHILD_REQUIRED_PERMISSIONS = {"contents": "read"}
 from .api_executor import _result
 from .bootstrap_github_api_client import GatewayAppGitHubApiClient
+
+BOOTSTRAP_CHILD_REQUIRED_PERMISSIONS = {"contents": "read"}
 
 SOURCE_REPOSITORY = BOOTSTRAP_SOURCE_REPOSITORY
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
