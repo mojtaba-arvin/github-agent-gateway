@@ -46,12 +46,7 @@ class GitHubAPIError(RuntimeError):
         self.rate_limit_remaining = self.headers.get("x-ratelimit-remaining")
         self.rate_limit_reset = self.headers.get("x-ratelimit-reset")
         self.stage: str | None = None
-        lowered = message.lower()
-        self.rate_limited = status == 429 or (
-            status == 403 and (
-                self.rate_limit_remaining == "0" or "secondary rate limit" in lowered or bool(self.retry_after)
-            )
-        )
+        self.rate_limited = is_rate_limit_response(status, self.headers, message)
 
 
 def _call_with_stage(client: Any, stage: str, callback: Any, *args: Any, **kwargs: Any) -> Any:
