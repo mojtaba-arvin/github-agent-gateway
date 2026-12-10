@@ -434,6 +434,20 @@ class GatewayRequestContractTests(unittest.TestCase):
         parsed = parse_request(body("graphql.projects.list", {"organization": "example-org", "first": 20}))
         self.assertEqual(parsed.permissions, {"organization_projects": "read"})
 
+    def test_namespaced_label_names_accept_colons_only_for_label_operations(self):
+        created = parse_request(body("rest.labels.create", {"name": "kind:process", "color": "ededed"}))
+        self.assertEqual(created.params["name"], "kind:process")
+        updated = parse_request(body("rest.labels.update", {
+            "name": "kind:process", "new_name": "kind:workflow",
+        }))
+        self.assertEqual(updated.params["new_name"], "kind:workflow")
+        deleted = parse_request(body("rest.labels.delete", {"name": "kind:process"}))
+        self.assertTrue(deleted.spec.high_risk)
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.tags.create", {
+                "tag": "kind:process", "target_sha": SHA, "message": "test tag",
+            }))
+
     def test_permission_selection_is_minimal_per_operation(self):
         self.assertEqual(parse_request(body("rest.labels.list", {})).permissions, {"issues": "read"})
         self.assertEqual(parse_request(body("rest.labels.create", {"name":"bug","color":"ff0000"})).permissions, {"issues":"write"})
