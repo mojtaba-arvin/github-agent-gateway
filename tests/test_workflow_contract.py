@@ -43,6 +43,20 @@ class CanonicalContractTests(unittest.TestCase):
         self.assertIn("inspect", workflow)
         self.assertIn("build", workflow)
 
+    def test_task_workflow_supports_central_gateway_dispatch_with_bound_request_context(self):
+        workflow = (ROOT / "templates/target-agent-task.yml").read_text(encoding="utf-8")
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn("gateway_source_issue_number:", workflow)
+        self.assertIn("gateway_requester_id:", workflow)
+        self.assertIn("gateway_requester_login:", workflow)
+        self.assertIn("task_body:", workflow)
+        self.assertIn("Verify central Gateway dispatch provenance", workflow)
+        self.assertIn("mojtaba-repository-automation[bot]", workflow)
+        self.assertIn('payload.get("operation") != "workflow.dispatch"', workflow)
+        self.assertIn('params.get("inputs") or {}).get("task_body") != task_body', workflow)
+        self.assertIn('inputs.gateway_requester_id', workflow)
+        self.assertIn('github.event_name == \'workflow_dispatch\'', workflow)
+
 
 if __name__ == "__main__":
     unittest.main()
