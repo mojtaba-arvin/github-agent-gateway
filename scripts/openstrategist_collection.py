@@ -288,7 +288,7 @@ def main() -> int:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
     print(
-        "Discovered public repositories: "
+        "Discovered eligible public repositories (pushed within 14 days, non-fork, non-archived): "
         f"installations={inventory['installation_count']} repositories={inventory['repository_count']}"
     )
     return 0
