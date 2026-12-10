@@ -1895,6 +1895,31 @@
           }
         ]
       }
+    },
+    {
+      "id": "GH-023",
+      "name": "Verified public personal-owner installation repository inventory",
+      "priority": "P0",
+      "status": "code_implemented_pending_live_app_acceptance",
+      "owner_surface": "github_agent_gateway",
+      "authentication": "github_app_installation_access_token",
+      "required_permissions": [
+        "metadata:read"
+      ],
+      "api_surface": "GET /installation/repositories (installation-wide token scope; no repository write permission)",
+      "required_behavior": "For a trusted Gateway Issue actor, require requested personal owner ID/login to match the re-fetched actor; verify the exact public target repository belongs to that actor and the same App installation; paginate the complete installation inventory; filter in memory to explicitly public repositories owned by the actor before constructing any result.",
+      "safety_constraints": "The installation-wide token is minted only for GH-023 inside the protected Gateway workflow, remains in that job, and requests metadata:read only. Private/internal and unknown-visibility records, identifiers, names, counts, raw payloads, and errors are never returned, logged, commented, or uploaded. All other operations retain exact single-repository tokens.",
+      "acceptance_criteria": "Permission tests prove metadata:read only; negative tests cover actor/target mismatch, private/internal redaction, collaborator repositories, duplicate IDs, truncated pagination, inaccessible pages, and malformed lifecycle metadata; live App-backed acceptance proves complete pagination and sanitized read-back.",
+      "implementation_notes": "The operation is a narrowly registered exception to the usual single-repository token scope. It never writes to source repositories and returns only immutable ID, canonical public locator, verified owner, explicit public visibility, default branch, archived/disabled state, observation time, and non-secret installation identity.",
+      "live_e2e_evidence": {
+        "verified_operations": [],
+        "pending_acceptance": [
+          "Protected Inbox execution using the installation-wide metadata:read token",
+          "Live complete pagination and exact-target inclusion check",
+          "Private/internal sentinel redaction and sanitized result read-back"
+        ],
+        "evidence": []
+      }
     }
   ],
   "implementation_phases": [
