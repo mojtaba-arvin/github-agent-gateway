@@ -1729,7 +1729,7 @@
       "required_behavior": "Qualify the pinned Gateway source and exact target App installation through GH-022 before Preview/Apply. Build the Gateway BOOTSTRAP_CHILD v1 plan from exactly the three manifest-declared Gateway files, then adapt it to schemas/bootstrap-adoption-child-v1.schema.json for the pinned Bootstrap contract. Preview is read-only and returns Bootstrap's composite_plan_digest. Apply requires that exact READY digest and destination SHA plus an idempotency key; Bootstrap creates the tracking Issue, adoption commit/branch, and PR with the same single-repository App Installation Token, then verifies PR/tree/file modes/content digests by read-back.",
       "safety_constraints": "No caller-supplied actor, credential, token, URL, host, shell command, or arbitrary API operation. The App private key is consumed only by actions/create-github-app-token; the short-lived token is scoped to the exact target and is never placed in the request, result, destination, log, or artifact. Enforce GH_TOKEN == GH_APP_TOKEN before Bootstrap invokes GitHub CLI. Actor is derived from the authenticated Gateway Issue event and checked against trusted-actor policy. Reject private/internal/unknown targets before public Inbox writes. Require the exact existing App grants; never broaden permissions. The child is read-only with all execution flags false; Bootstrap alone performs Issue, Git Database, branch, and PR writes. Serialize Apply per target, reject replayed request IDs/idempotency keys, fail closed on stale destination/plan, never write the default branch or force-update refs, and report PARTIAL after ambiguous post-write failure.",
       "acceptance_criteria": "Contract tests prove strict Preview/Apply schemas and dynamic minimum permissions. Conformance tests prove canonical plan digest parity, read-only Preview, stale-base/digest rejection, replay rejection, partial-failure reconciliation, and exact read-back. Live acceptance separately proves trusted actor, privacy preflight, exact App installation/permissions, no-write Preview, PR-only Apply, and target read-back.",
-      "implementation_notes": "Gateway mints a single-target App Installation Token with actions/create-github-app-token using GATEWAY_APP_ID and GATEWAY_APP_PRIVATE_KEY. GH-022 verifies App ID, installation ID, exact target repository ID/scope, and contents:read minimum. Gateway loads the three BOOTSTRAP_CHILD files from the exact Gateway commit pinned by Bootstrap, validates the installation manifest and Git tree modes, runs the canonical Gateway child-plan builder (including its attestation and aggregate file digest), and adapts that verified plan to the Bootstrap-consumed schema. Bootstrap source commit: be0522849b708367065a6ca4a85f6035a8a9fe02. Bootstrap computes composite_plan_digest and owns all Issue/branch/commit/PR writes. Its gh CLI calls inherit GH_TOKEN set to the same target App Installation Token; GITHUB_TOKEN is limited to Gateway Inbox/workflow audit and Gateway-source reads.",
+      "implementation_notes": "Gateway mints a single-target App Installation Token with actions/create-github-app-token using GATEWAY_APP_ID and GATEWAY_APP_PRIVATE_KEY. GH-022 verifies App ID, installation ID, exact target repository ID/scope, and contents:read minimum. Gateway loads the three BOOTSTRAP_CHILD files from the exact Gateway commit pinned by Bootstrap, validates the installation manifest and Git tree modes, runs the canonical Gateway child-plan builder (including its attestation and aggregate file digest), and adapts that verified plan to the Bootstrap-consumed schema. Bootstrap source commit: 970f1f3180a25b9e1d693ea17d3a1a0e9cb98f86. Bootstrap computes composite_plan_digest and owns all Issue/branch/commit/PR writes. Its gh CLI calls inherit GH_TOKEN set to the same target App Installation Token; GITHUB_TOKEN is limited to Gateway Inbox/workflow audit and Gateway-source reads.",
       "live_e2e_evidence": {
         "verified_operations": [],
         "pending_acceptance": [
@@ -1749,7 +1749,7 @@
           "values": {
             "contract_version": 1,
             "operation": "preview",
-            "source_commit": "be0522849b708367065a6ca4a85f6035a8a9fe02",
+            "source_commit": "970f1f3180a25b9e1d693ea17d3a1a0e9cb98f86",
             "profile": "standard-agent"
           },
           "permissions": {
@@ -1769,7 +1769,7 @@
           "values": {
             "contract_version": 1,
             "operation": "apply",
-            "source_commit": "be0522849b708367065a6ca4a85f6035a8a9fe02",
+            "source_commit": "970f1f3180a25b9e1d693ea17d3a1a0e9cb98f86",
             "profile": "standard-agent"
           },
           "constraints": {
