@@ -19,7 +19,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-import jwt
+try:
+    import jwt
+except ImportError:  # Tests can exercise contracts without installing the optional workflow dependency.
+    jwt = None
 
 API_ROOT = "https://api.github.com"
 API_VERSION = "2022-11-28"
@@ -50,6 +53,8 @@ def create_app_jwt(app_id: str, private_key: str, *, now: int | None = None) -> 
         raise CollectionError("Collector App identity is not configured")
     issued_at = int(time.time()) if now is None else now
     payload = {"iat": issued_at - 60, "exp": issued_at + 540, "iss": app_id}
+    if jwt is None:
+        raise CollectionError("PyJWT is required by the scheduled collection workflow")
     try:
         token = jwt.encode(payload, private_key, algorithm="RS256")
     except Exception as exc:
