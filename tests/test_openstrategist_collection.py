@@ -101,6 +101,10 @@ class OpenStrategistCollectionTests(unittest.TestCase):
         self.assertEqual(kwargs["algorithm"], "RS256")
         self.assertNotIn("private-key-material", token)
 
+    def test_source_permissions_are_read_only(self):
+        self.assertTrue(collection.SOURCE_PERMISSIONS)
+        self.assertTrue(all(value == "read" for value in collection.SOURCE_PERMISSIONS.values()))
+
     def test_invalid_app_configuration_is_rejected(self):
         with self.assertRaises(collection.CollectionError):
             collection.create_app_jwt("not-an-app-id", "key")
