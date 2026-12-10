@@ -83,7 +83,7 @@ OPERATIONS: dict[str, Operation] = {
     "rest.deployments.delete": Operation("GH-010", {"deployments":"write"}, frozenset({"deployment_id","expected_sha","expected_environment"}), high_risk=True),
     "rest.deployments.cleanup": Operation("GH-010", {"deployments":"write"}, frozenset({"deployments"}), high_risk=True),
     "rest.repository.metadata.get": Operation("GH-012", {"metadata":"read"}, frozenset()),
-    "rest.repository.metadata.update": Operation("GH-012", {"administration":"write"}, frozenset(), frozenset({"description","topics","is_template"}), high_risk=True),
+    "rest.repository.metadata.update": Operation("GH-012", {"administration":"write"}, frozenset(), frozenset({"description","topics","is_template","homepage"}), high_risk=True),
     "rest.environments.list": Operation("GH-019", {"actions":"read"}, frozenset()),
     "rest.environments.get": Operation("GH-019", {"actions":"read"}, frozenset({"environment_name"})),
     "rest.environments.delete": Operation("GH-019", {"actions":"read","administration":"write","deployments":"read","contents":"read"}, frozenset({"environment_name","expected_updated_at","expected_config_sha256","confirm_delete_protection_rules","confirm_delete_environment_secrets"}), high_risk=True),
