@@ -235,6 +235,18 @@ jobs:
           permission-metadata: read
           permission-contents: read
 
+      - name: Verify Parent and Child tokens share the target installation
+        if: steps.child-app-token.outcome == 'success'
+        env:
+          PARENT_INSTALLATION_ID: ${{ steps.app-token.outputs.installation-id }}
+          CHILD_INSTALLATION_ID: ${{ steps.child-app-token.outputs.installation-id }}
+        run: |
+          set -euo pipefail
+          if [ -z "$PARENT_INSTALLATION_ID" ] || [ -z "$CHILD_INSTALLATION_ID" ] || [ "$PARENT_INSTALLATION_ID" != "$CHILD_INSTALLATION_ID" ]; then
+            echo "::error::GATEWAY_CHILD_INSTALLATION_MISMATCH"
+            exit 1
+          fi
+
       - name: Check out the exact public Bootstrap source commit
         if: steps.app-token.outcome == 'success' && steps.validate-request.outputs.source_commit != ''
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -261,7 +273,7 @@ jobs:
           GH_TOKEN: ${{ steps.installation-token.outputs.token || steps.app-token.outputs.token }}
           GATEWAY_DISCOVERY_TOKEN: ${{ github.token }}
           GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}
-          GATEWAY_INSTALLATION_ID: ${{ steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id }}
+          GATEWAY_INSTALLATION_ID: ${{ steps.child-app-token.outputs.installation-id || steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id }}
           BOOTSTRAP_SOURCE_ROOT: bootstrap-source
           GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.issue_number }}
           GATEWAY_ACTOR_ID: ${{ inputs.actor_id }}
