@@ -38,7 +38,7 @@ In the account or organization that owns the Gateway fork:
 3. Disable webhook delivery if the App creation form offers a webhook toggle. The Issue Inbox is driven by GitHub Actions in the Gateway repository; it does not need an App webhook endpoint.
 4. Configure repository permissions for the capability groups you intend to use. Start with the smallest set; do not grant every permission simply because it appears in the catalog.
 5. Generate and securely download a private key. Store the PEM in a password manager or another protected location.
-6. Install the App on the repositories that will be targets. If you choose selected repositories, add each target explicitly. Include the Gateway fork itself only if you intend to use it as a target.
+6. Install the App on the Gateway fork itself; the Issue Inbox mints a Gateway-repository control-plane token for Issue, queue, and cleanup operations. Also install the App on the repositories that will be targets. If you choose selected repositories, add each target explicitly.
 
 ### Permission selection
 
@@ -62,7 +62,7 @@ The full endpoint-level map and official GitHub references are in [GitHub App pe
 
 A feature may need more than one permission. GH-005 branch deletion, for example, needs Contents: write, Administration: read, and Pull requests: read. GH-018 uses an organization-level Projects permission and is limited to organization-owned Projects; it is not the personal Projects workflow. Configure and approve that organization permission only if you intend to use GH-018. GH-018 is not available for personal user-owned Projects. The separate maintainer-only Personal Projects provisioner uses a different user-authorized PAT flow and is not part of a normal Gateway fork.
 
-After changing App permissions, approve the updated permissions on the App installation. The installation grant is the actual ceiling; Gateway cannot elevate it.
+After changing App permissions, approve the updated permissions on the App installation. The installation grant is the actual ceiling; Gateway cannot elevate it. The Gateway Inbox fails closed if the Gateway-repository installation or any required control-plane permission is missing; it does not fall back to the Actions `GITHUB_TOKEN`.
 
 ## 3. Configure the Gateway fork credentials
 

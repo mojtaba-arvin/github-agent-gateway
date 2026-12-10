@@ -22,12 +22,21 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      issues: write
     steps:
+      - name: Mint a Gateway-repository App token for requester acknowledgement
+        id: gateway-app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-metadata: read
+          permission-issues: write
       - name: Validate requester acknowledgement against a published result
         id: validate
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           COMMENTER_ID: ${{ github.event.comment.user.id }}
         run: |
@@ -72,7 +81,7 @@ jobs:
       - name: Record requester acknowledgement
         if: steps.validate.outputs.already_acknowledged != 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           COMMENTER: ${{ github.event.comment.user.login }}
         run: |
