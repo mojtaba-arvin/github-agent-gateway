@@ -55,6 +55,11 @@ def _safe_exception_detail(exc: Exception) -> str | None:
     detail = " ".join(str(exc).split())
     if not detail:
         return None
+    detail = re.sub(
+        r"(?i)(?:/private/runner|/home/runner|/Users/[^/\\s]+|/tmp/[^/\\s]+)(?:/[^\\s]*)?",
+        "[redacted path]",
+        detail,
+    )
     credential_pattern = re.compile(
         r"(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|"
         r"bearer\\s+\\S+|-----BEGIN [A-Z ]*PRIVATE KEY-----)",
