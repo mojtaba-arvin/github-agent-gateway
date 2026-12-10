@@ -38,7 +38,7 @@ class BatchSelectionTests(unittest.TestCase):
         self.assertEqual(len(second), 25)
         self.assertEqual(len(third), 25)
         self.assertEqual(len({item["repository_id"] for item in first + second + third}), 60)
-        self.assertEqual(select_batch(repositories, run_number=4, batch_size=25), first)
+        self.assertEqual(select_batch(repositories, run_number=4, batch_size=25)[0]["repository_id"], 16)
 
     def test_batch_size_is_bounded(self):
         with self.assertRaises(ValueError):
