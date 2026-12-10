@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 import unittest
 
-from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, CAPABILITY_TRANSPORTS, MARKER, OPERATIONS, PERMISSION_INPUTS, parse_request, permission_outputs, required_permissions_for_request
+from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, CAPABILITY_TRANSPORTS, MARKER, OPERATIONS, PERMISSION_INPUTS, parse_request, permission_outputs, required_permissions_for_request
 from gateway.api_executor import GitHubClient, TaskError, _run_name_contains_request_input
 
 REPOSITORY = "example-org/example-repo"
@@ -906,3 +907,72 @@ if __name__ == "__main__":
         for params in invalid:
             with self.subTest(params=params), self.assertRaises(TaskError):
                 parse_request(body("rest.request", params))
+
+class BootstrapTemplateUpdateContractTests(unittest.TestCase):
+    def idempotency_key(self, base_sha, digest):
+        payload = {
+            "target_repository": REPOSITORY,
+            "source_repository": "mojtaba-arvin/github-repository-bootstrap",
+            "source_commit": BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+            "destination_base_sha": base_sha,
+            "plan_digest": digest,
+        }
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        return "template-update-v1:" + hashlib.sha256(canonical).hexdigest()
+
+    def make_request(self, mode, **extra):
+        params = {
+            "contract_version": 1,
+            "operation": mode,
+            "source_commit": BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+        }
+        params.update(extra)
+        return parse_request(body("bootstrap.adoption", params))
+
+    def test_template_update_preview_is_read_only_and_pinned(self):
+        request = self.make_request("template_update_preview")
+        self.assertEqual(request.spec.capability_id, "GH-021")
+        self.assertEqual(request.permissions, {"contents": "read"})
+        self.assertEqual(required_permissions_for_request(request), {"contents": "read"})
+        self.assertFalse(request.spec.high_risk)
+        self.assertEqual(request.params["source_commit"], BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
+
+    def test_template_update_apply_has_minimum_write_permissions(self):
+        request = self.make_request(
+            "template_update_apply",
+            destination_base_sha="b" * 40,
+            plan_digest="c" * 64,
+            idempotency_key=self.idempotency_key("b" * 40, "c" * 64),
+        )
+        expected = {"contents": "write", "issues": "write", "pull_requests": "write"}
+        self.assertEqual(request.permissions, expected)
+        self.assertEqual(required_permissions_for_request(request), expected)
+        self.assertTrue(request.spec.high_risk)
+
+    def test_template_update_apply_rejects_bad_key_and_unknown_fields(self):
+        with self.assertRaises(TaskError):
+            self.make_request(
+                "template_update_apply",
+                destination_base_sha="b" * 40,
+                plan_digest="c" * 64,
+                idempotency_key=self.idempotency_key("b" * 40, "d" * 64),
+            )
+        with self.assertRaises(TaskError):
+            self.make_request(
+                "template_update_apply",
+                destination_base_sha="b" * 40,
+                plan_digest="c" * 64,
+                idempotency_key="not-a-valid-template-update-key",
+            )
+        with self.assertRaises(TaskError):
+            self.make_request("template_update_preview", profile="standard-agent")
+
+    def test_template_update_rejects_unpinned_source_commit(self):
+        params = {
+            "contract_version": 1,
+            "operation": "template_update_preview",
+            "source_commit": "f" * 40,
+        }
+        with self.assertRaises(TaskError):
+            parse_request(body("bootstrap.adoption", params))
+
