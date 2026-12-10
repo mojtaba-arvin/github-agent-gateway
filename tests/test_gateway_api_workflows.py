@@ -103,7 +103,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
 
     def test_self_adoption_skips_gateway_child_token_and_installation_check(self):
         child = self.apply.split("Mint a separate read-only target-scoped App token for Gateway Child",1)[1].split("Check out the exact public Bootstrap source commit",1)[0]
-        self.assertIn("inputs.operation == 'bootstrap.adoption'", child)
+        self.assertIn("steps.validate-request.outputs.operation == 'bootstrap.adoption'", child)
         self.assertNotIn("inputs.operation == 'bootstrap.self_adoption'", child)
         execute = self.apply.split("Execute only the registered GitHub API operation",1)[1].split("Publish the sanitized result",1)[0]
         self.assertIn("inputs.operation != 'bootstrap.adoption' || steps.child-app-token.outcome == 'success'", execute)
