@@ -4,7 +4,9 @@
 
 GitHub Agent Gateway is a self-hosted, GitHub-native execution layer for AI-powered repository operators and tool builders. It fills the gaps left by direct GitHub integrations and provides a separate GitHub App identity, tightly scoped permissions, and an auditable request lifecycle.
 
-**The central idea: keep using your direct GitHub integration for everything it already supports. Route only the operations that need additional capabilities or a separate execution identity through Gateway.**
+Imagine an AI assistant is connected to your project through the official GitHub Connector. You use it for everyday repository work, and that limited access is enough—until you ask it to publish a Release or clean up labels, and the Connector does not expose that operation (or you do not want to grant the Connector broader permissions). Instead of handing the assistant a personal access token, you ask it to use GitHub Agent Gateway: the assistant writes a structured Issue in your own Gateway fork, and the Gateway uses your GitHub App to perform the registered operation on the target repository. The result is posted back to that same Issue.
+
+**Keep using the direct GitHub integration for everything it already supports. Route only the missing operations—or operations that need a separate execution identity—through your Gateway fork.**
 
 ## The idea: two paths, one GitHub workflow
 
@@ -52,7 +54,7 @@ The operator forks this repository, configures their own GitHub App, authorizes 
 1. **Choose the right route.** The agent uses the direct GitHub integration if it supports the requested operation and identity. Otherwise, it checks whether the required Gateway capability is registered.
 2. **Verify the destination before submission.** The agent identifies the operator's configured Gateway fork, checks Gateway and target repository visibility, and confirms that the target is in the App installation. A public Gateway may receive requests only for targets positively verified as public.
 3. **Submit a structured Issue.** The agent creates one Issue in the operator's Gateway fork using the versioned `gateway-request:v1` envelope. The Issue author is authenticated from GitHub event context and must be trusted by that Gateway instance.
-4. **Validate and execute.** Gateway Actions validate the actor, target, operation, parameters, installation, permissions, and replay state. The workflow mints a short-lived installation token scoped to the exact target repository and the minimum permissions required by that operation.
+4. **Validate, then execute.** Before any credential is issued, Gateway validates the actor, target, operation, parameters, installation, permissions, and request/replay state. Duplicate or replayed requests are rejected at this stage. Only an accepted request proceeds to mint a short-lived installation token scoped to the exact target repository and the minimum permissions required by that operation.
 5. **Publish and verify the outcome.** Gateway records a preview and a correlated result on the request Issue. The agent checks the terminal result and verifies the target state—or the correlated target workflow run—before reporting success.
 
 The Issue is the request record, not a credential container. Never put tokens, private keys, passwords, authorization headers, or secret workflow inputs in an Issue or comment.
@@ -73,14 +75,14 @@ Gateway exposes an explicit capability catalog rather than an unrestricted GitHu
 | **Bounded API access** | Execute registered REST method/path combinations and constrained, repository-bound GraphQL operations |
 | **Bootstrap adoption** | Build a pinned, digest-checked adoption plan and apply it through a target-scoped App token; live acceptance is still pending |
 
-The exact operation names, permission requirements, limitations, and evidence status are maintained in the [capability catalog](docs/product/capabilities.md) and its [machine-readable contract](docs/reference/gateway/github-app-capabilities.json). The catalog is authoritative: a feature being listed does not mean every fork has enabled or accepted it.
+The exact operation names, permission requirements, limitations, and evidence status are maintained in the [capability catalog](docs/product/capabilities.md) and its [machine-readable contract](docs/reference/gateway/github-app-capabilities.json). The catalog is authoritative: a feature being listed does not mean every fork has enabled or accepted it. New operations extend this shared catalog through a reviewed implementation, an explicit input and permission contract, and corresponding automated tests; they do not require a separate bespoke integration for each operation.
 
 ## Why this architecture matters
 
 | Design choice | Benefit |
 |---|---|
 | **GitHub-native transport and execution** | Requests are GitHub Issues; execution runs in GitHub Actions; results remain in GitHub. |
-| **No separate execution server** | Operators do not need to deploy or maintain a standalone Gateway server, MCP server, or always-on runner for the default Issue Inbox path. |
+| **No separate execution server or local runtime** | Operators do not need to deploy or maintain a standalone Gateway server, MCP server, or always-on runner for the default Issue Inbox path. The agent does not need a personal access token stored on its laptop or a local execution environment to perform Gateway operations. |
 | **Independent App identity** | Operations run as the operator's GitHub App, not as the assistant's connected user identity. |
 | **Short-lived, repository-scoped tokens** | Each execution receives a token limited to one target repository and the operation's required permissions, within the App installation's approved grant. |
 | **Explicit capability registry** | Only registered operations and constrained parameter shapes are accepted; Gateway is not an open HTTP, GraphQL, or shell proxy. |
@@ -121,7 +123,7 @@ Gateway's current request transport is a GitHub Issue Inbox backed by GitHub Act
 - **Exact target installation:** the App must be installed on the requested target repository; installation scope is not inferred from Gateway ownership.
 - **Least privilege:** each installation token is short-lived, restricted to the exact target repository, and requests only the permissions needed by the selected operation. The App's approved installation grant remains the upper bound.
 - **Registered operations only:** the catalog constrains operation names, routes, and payloads. There is no arbitrary API or shell execution.
-- **Replay and duplicate protection:** repeated request identifiers and invalid request states are rejected before execution.
+- **Replay and duplicate protection:** request identity and replay state are checked before token minting; duplicate or replayed requests are rejected without issuing an installation token.
 - **Target policy remains authoritative:** Gateway does not elevate the requester's repository role or override repository protections.
 
 **Privacy is enforced before the Issue is created.** A public Gateway may receive requests only for targets verified as public. Private, internal, inaccessible, or unknown targets must use an appropriately private Gateway or a supported direct integration. Automated screening after Issue creation is defense-in-depth; it cannot undo the initial public disclosure.
@@ -162,7 +164,7 @@ The separate personal-account Projects v2 provisioner is a maintainer-only excep
 
 ## Development
 
-Python 3.12+; the core and tests use the Python standard library.
+Python 3.12+; the core and tests use the Python standard library. Catalog changes should include tests for request validation, permission requirements, execution behavior, and relevant failure or replay cases.
 
 ```bash
 python3 -m unittest discover -s tests -v
