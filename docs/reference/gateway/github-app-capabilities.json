@@ -1745,7 +1745,7 @@
       "required_behavior": "Qualify the pinned Gateway source and exact target App installation through GH-022 before Preview/Apply. Build the Gateway BOOTSTRAP_CHILD v1 plan from exactly the three manifest-declared Gateway files, then adapt it to schemas/bootstrap-adoption-child-v1.schema.json for the pinned Bootstrap contract. Preview is read-only and returns Bootstrap's composite_plan_digest. Apply requires that exact READY digest and destination SHA plus an idempotency key; Bootstrap creates the tracking Issue, adoption commit/branch, and PR with the same single-repository App Installation Token, then verifies PR/tree/file modes/content digests by read-back.",
       "safety_constraints": "No caller-supplied actor, credential, token, URL, host, shell command, or arbitrary API operation. The App private key is consumed only by actions/create-github-app-token; the short-lived token is scoped to the exact target and is never placed in the request, result, destination, log, or artifact. Enforce GH_TOKEN == GH_APP_TOKEN before Bootstrap invokes GitHub CLI. Actor is derived from the authenticated Gateway Issue event and checked against trusted-actor policy. Reject private/internal/unknown targets before public Inbox writes. Require the exact existing App grants; never broaden permissions. The child is read-only with all execution flags false; Bootstrap alone performs Issue, Git Database, branch, and PR writes. Serialize Apply per target, reject replayed request IDs/idempotency keys, fail closed on stale destination/plan, never write the default branch or force-update refs, and report PARTIAL after ambiguous post-write failure.",
       "acceptance_criteria": "Contract tests prove strict Preview/Apply schemas and dynamic minimum permissions. Conformance tests prove canonical plan digest parity, read-only Preview, stale-base/digest rejection, replay rejection, partial-failure reconciliation, and exact read-back. Live acceptance separately proves trusted actor, privacy preflight, exact App installation/permissions, no-write Preview, PR-only Apply, and target read-back.",
-      "implementation_notes": "Gateway control-plane VERSION is 0.1.0-dev.21; legacy bootstrap.adoption remains pinned to Bootstrap commit 096f5ca04ec6ffdd53940f9bbfd146ae3082d9d5 (VERSION 0.1.0-dev.6) and uses the read-only Gateway BOOTSTRAP_CHILD v1 CLI plus the exact target-scoped App Installation Token for Bootstrap parent writes. New bootstrap.self_adoption is separately pinned to Bootstrap commit e597e3b94f4dc3a84abd6f992c8d8df012e1c7f3; that SHA is published as v0.1.0-dev.2 and GitHub reports immutable:true. The self-adoption executor verifies the exact source checkout, immutable Release tag, later candidate ancestry and timestamp, then injects the Gateway target-scoped App HTTP client into the pinned Bootstrap engine. Preview is read-only; Apply writes only bootstrap-manifest.json through a PR. GITHUB_TOKEN remains limited to target-local workflows, read-only policy checks, and Gateway-source reads; Gateway-owned privileged control-plane operations use the scoped App installation token.",
+      "implementation_notes": "Gateway control-plane VERSION is 0.1.0-dev.21; legacy bootstrap.adoption remains pinned to Bootstrap commit 810b970fa14fffd0ecef4514a656e3d43bf49e88 (VERSION 0.1.0-dev.6) and uses the read-only Gateway BOOTSTRAP_CHILD v1 CLI plus the exact target-scoped App Installation Token for Bootstrap parent writes. New bootstrap.self_adoption is separately pinned to Bootstrap commit e597e3b94f4dc3a84abd6f992c8d8df012e1c7f3; that SHA is published as v0.1.0-dev.2 and GitHub reports immutable:true. The self-adoption executor verifies the exact source checkout, immutable Release tag, later candidate ancestry and timestamp, then injects the Gateway target-scoped App HTTP client into the pinned Bootstrap engine. Preview is read-only; Apply writes only bootstrap-manifest.json through a PR. GITHUB_TOKEN remains limited to target-local workflows, read-only policy checks, and Gateway-source reads; Gateway-owned privileged control-plane operations use the scoped App installation token.",
       "live_e2e_evidence": {
         "verified_operations": [],
         "pending_acceptance": [
@@ -1765,7 +1765,7 @@
           "values": {
             "contract_version": 1,
             "operation": "preview",
-            "source_commit": "096f5ca04ec6ffdd53940f9bbfd146ae3082d9d5",
+            "source_commit": "810b970fa14fffd0ecef4514a656e3d43bf49e88",
             "profile": "standard-agent"
           },
           "permissions": {
@@ -1785,7 +1785,7 @@
           "values": {
             "contract_version": 1,
             "operation": "apply",
-            "source_commit": "096f5ca04ec6ffdd53940f9bbfd146ae3082d9d5",
+            "source_commit": "810b970fa14fffd0ecef4514a656e3d43bf49e88",
             "profile": "standard-agent"
           },
           "constraints": {
