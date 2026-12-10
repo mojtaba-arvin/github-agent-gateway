@@ -330,6 +330,45 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         self.assertFalse(result["data"]["writes_performed"])
         self.assertEqual(len(self.preview["destination_verification"]), 120)
 
+    def test_schema_v2_template_update_preview_exposes_per_file_hash_and_ownership_evidence(self):
+        self.preview.update({
+            "plan_mode": "TEMPLATE_UPDATE",
+            "source_verification": [{
+                "path": ".github/agent-task.yml", "source_path": ".github/agent-task.yml",
+                "status": "VERIFIED", "code": None, "mode": "100644", "owner": "bootstrap-managed",
+                "expected_sha256": "1" * 64, "actual_sha256": "1" * 64,
+            }],
+            "destination_verification": [{
+                "path": "docs/architecture/local.md", "status": "PRESERVED",
+                "code": "NOT_BOOTSTRAP_MANAGED", "expected_sha256": "2" * 64,
+                "actual_sha256": None, "mode": None, "owner": "repository-owned",
+            }],
+            "operations": [{
+                "path": ".github/agent-task.yml", "action": "replace", "mode": "100644",
+                "owner": "bootstrap-managed", "source_path": ".github/agent-task.yml",
+                "sha256": "3" * 64, "content_base64": "must-not-leak",
+            }],
+            "ownership": {
+                "preserved_destination_owners": {"docs/architecture/local.md": "repository-owned"},
+            },
+            "manifest_update": {"path": "bootstrap-manifest.json", "owner": "bootstrap-manifest",
+                "sha256": "4" * 64, "changed": True},
+            "manifest_sha256": "4" * 64,
+            "changed_paths": [".github/agent-task.yml", "bootstrap-manifest.json"],
+        })
+        result = self.run_adapter(self.request("preview"))
+        self.assertEqual(result["status"], "ok")
+        plan = result["data"]["plan"]
+        self.assertEqual(plan["plan_mode"], "TEMPLATE_UPDATE")
+        self.assertEqual(plan["source_verification"][0]["expected_sha256"], "1" * 64)
+        self.assertEqual(plan["destination_verification"][0]["owner"], "repository-owned")
+        self.assertEqual(plan["operation_details"][0]["sha256"], "3" * 64)
+        self.assertEqual(plan["ownership"]["preserved_destination_owners"]["docs/architecture/local.md"], "repository-owned")
+        self.assertEqual(plan["manifest_sha256"], "4" * 64)
+        self.assertEqual(plan["changed_paths"], [".github/agent-task.yml", "bootstrap-manifest.json"])
+        self.assertNotIn("must-not-leak", json.dumps(result, sort_keys=True))
+        self.assertFalse(result["data"]["writes_performed"])
+
     def test_preview_validation_errors_are_structured_and_non_mutating(self):
         self.adoption.inspect_adoption=lambda *args, **kwargs: (_ for _ in ()).throw(ValueError("destination repository has no readable default branch"))
         result=self.run_adapter(self.request("preview"))
