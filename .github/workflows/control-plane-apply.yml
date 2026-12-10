@@ -50,7 +50,6 @@ jobs:
       name: github-admin
     permissions:
       contents: read
-      issues: write
     steps:
       - name: Check out protected Gateway source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -58,10 +57,21 @@ jobs:
           ref: main
           persist-credentials: false
 
+      - name: Mint a Gateway App token for source Issue verification and audit
+        id: gateway-app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-metadata: read
+          permission-issues: write
+
       - name: Re-fetch and validate the original request
         id: request
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           EVENT_ID: ${{ inputs.event_id }}
           EVENT_TYPE: ${{ inputs.event_type }}
@@ -363,7 +373,7 @@ jobs:
       - name: Record sanitized completion audit
         if: success()
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           REQUEST_ID: ${{ inputs.request_id }}
           DIGEST: ${{ inputs.digest }}
@@ -392,10 +402,21 @@ jobs:
           ref: main
           persist-credentials: false
 
+      - name: Mint a Gateway App token for metadata source verification and audit
+        id: gateway-app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-metadata: read
+          permission-issues: write
+
       - name: Re-fetch source event and validate owner-bound request
         id: request
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           EVENT_ID: ${{ inputs.event_id }}
           EVENT_TYPE: ${{ inputs.event_type }}
@@ -541,7 +562,7 @@ jobs:
       - name: Record sanitized metadata completion audit
         if: success()
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           REQUEST_ID: ${{ inputs.request_id }}
           DIGEST: ${{ inputs.digest }}
