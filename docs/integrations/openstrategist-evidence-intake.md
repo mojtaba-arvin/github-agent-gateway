@@ -39,7 +39,7 @@ App installation is the only required source-owner action. Routine collection mu
 
 ## Current discovery behavior
 
-- Runs on a best-effort 15-minute schedule and supports operator-only workflow dispatch for recovery.
+- Runs on a best-effort 15-minute schedule; there is no manual trigger. Retries and recovery are handled by later scheduled reconciliation.
 - Lists installations using a short-lived GitHub App JWT.
 - Skips suspended installations.
 - Lists only repositories selected by each installation.
