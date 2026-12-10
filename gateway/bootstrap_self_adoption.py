@@ -26,6 +26,14 @@ def _git(root: Path, *args: str, check: bool = True) -> subprocess.CompletedProc
     return result
 
 
+def _actor_commit_identity() -> dict[str, str] | None:
+    """Resolve commit metadata only from the Gateway trusted-actor map."""
+    # Local import avoids an api_executor/bootstrap_adoption import cycle.
+    from .bootstrap_adoption import _actor_commit_identity as resolve
+
+    return resolve()
+
+
 def _verify_engine_checkout(root: Path) -> None:
     try:
         head = _git(root, "rev-parse", "HEAD").stdout.strip()
@@ -95,6 +103,11 @@ def execute(
 
     client = GatewayAppGitHubApiClient(target_app_token, request.repository)
     operation = params["operation"]
+    commit_identity = None
+    if operation == "apply":
+        commit_identity = _actor_commit_identity()
+        if commit_identity is None:
+            raise TaskError("self-adoption Apply requires a trusted actor commit identity")
     with tempfile.TemporaryDirectory(prefix="bootstrap-self-adoption-") as temp_dir:
         candidate_root = Path(temp_dir) / "candidate"
         added = _git(engine_root, "worktree", "add", "--detach", str(candidate_root), candidate_commit, check=False)
@@ -111,6 +124,7 @@ def execute(
                     self_adoption_preview=operation == "preview",
                     expected_plan_digest=params.get("plan_digest"),
                     expected_destination_base_sha=params.get("destination_base_sha"),
+                    commit_identity=commit_identity,
                 )
         except Exception as exc:
             raise TaskError("Bootstrap self-adoption execution failed; inspect the request state before retrying") from exc
