@@ -20,6 +20,7 @@ class GatewayGitHubApiClientError(RuntimeError):
 class GatewayAppGitHubApiClient:
     API_BASE = "https://api.github.com/"
     _REPOSITORY = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+    SOURCE_REPOSITORY = "mojtaba-arvin/github-repository-bootstrap"
     _POST_ROUTE = re.compile(
         r"^repos/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/(?:git/(?:blobs|trees|commits|refs)|pulls)$"
     )
@@ -45,6 +46,8 @@ class GatewayAppGitHubApiClient:
         if source_repository is not None:
             if not isinstance(source_repository, str) or not self._REPOSITORY.fullmatch(source_repository):
                 raise ValueError("source repository must use owner/name form")
+            if source_repository.lower() != self.SOURCE_REPOSITORY:
+                raise ValueError("source repository must be the canonical Bootstrap repository")
             if source_repository.lower() == target_repository.lower():
                 raise ValueError("source and target repositories must be distinct")
             if not isinstance(source_installation_token, str) or not source_installation_token.strip():
