@@ -751,6 +751,32 @@ class PullRequestBranchUpdateExecutorTests(unittest.TestCase):
         self.assertEqual(result["data"]["errors"][0]["code"], "STALE_HEAD")
         self.assertEqual(client.writes, 0)
 
+    def test_generic_rest_immutable_release_policy_routes_are_exact_and_permission_scoped(self):
+        read = parse_request(body("rest.request", {
+            "method": "GET",
+            "path": "/immutable-releases",
+        }))
+        self.assertEqual(read.permissions, {"administration": "read"})
+        self.assertFalse(read.spec.high_risk)
+
+        enable = parse_request(body("rest.request", {
+            "method": "PUT",
+            "path": "/immutable-releases",
+        }))
+        self.assertEqual(enable.permissions, {"administration": "write"})
+        self.assertTrue(enable.spec.high_risk)
+
+        invalid = [
+            {"method": "POST", "path": "/immutable-releases"},
+            {"method": "PUT", "path": "/immutable-releases", "body": {"enabled": True}},
+            {"method": "GET", "path": "/immutable-releases/extra"},
+            {"method": "DELETE", "path": "/immutable-releases"},
+            {"method": "GET", "path": "/immutable-releases", "body": {}},
+        ]
+        for params in invalid:
+            with self.subTest(params=params), self.assertRaises(TaskError):
+                parse_request(body("rest.request", params))
+
 if __name__ == "__main__":
     unittest.main()
 
