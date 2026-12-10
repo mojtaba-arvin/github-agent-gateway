@@ -54,6 +54,7 @@ class Operation:
 # URL, host, arbitrary GraphQL document, Authorization header, or token.
 OPERATIONS: dict[str, Operation] = {
     "bootstrap.adoption": Operation("GH-021", {"contents":"read"}, frozenset({"contract_version","operation","source_commit","profile"}), frozenset({"destination_base_sha","plan_digest","idempotency_key"})),
+    "bootstrap.self_adoption": Operation("GH-021", {"contents":"read"}, frozenset({"contract_version","operation","source_commit","candidate_commit"}), frozenset({"destination_base_sha","plan_digest","idempotency_key"})),
     "gateway.instance.qualify": Operation("GH-022", {"metadata":"read"}, frozenset({"instance_config","required_permissions"})),
     "workflow.dispatch": Operation("GH-001", {"actions":"write","contents":"read"}, frozenset({"workflow","ref","inputs","request_id_input"}), frozenset({"source_issue_number_input","actor_id_input","actor_login_input"})),
     "workflow.run.get": Operation("GH-002", {"actions":"read"}, frozenset({"run_id"})),
@@ -496,6 +497,32 @@ def parse_request(body: str) -> GatewayRequest:
                 raise TaskError("plan_digest must be a full lowercase SHA-256 digest")
             if not isinstance(params.get("idempotency_key"), str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,127}", params["idempotency_key"]):
                 raise TaskError("idempotency_key must be 8-128 safe characters")
+    if operation == "bootstrap.self_adoption":
+        if repository.lower() != BOOTSTRAP_SOURCE_REPOSITORY.lower():
+            raise TaskError("bootstrap.self_adoption is restricted to the canonical Bootstrap repository")
+        if type(params.get("contract_version")) is not int or params["contract_version"] != 1:
+            raise TaskError("unsupported Bootstrap self-adoption contract version")
+        if params.get("operation") not in {"preview", "apply"}:
+            raise TaskError("Bootstrap self-adoption operation must be preview or apply")
+        if params.get("source_commit") != BOOTSTRAP_SOURCE_COMMIT:
+            raise TaskError("source_commit must match the Gateway-approved immutable Bootstrap release commit")
+        candidate = params.get("candidate_commit")
+        if not isinstance(candidate, str) or not re.fullmatch(r"[0-9a-f]{40}", candidate) or candidate == params["source_commit"]:
+            raise TaskError("candidate_commit must be a distinct immutable full commit SHA")
+        if params["operation"] == "preview":
+            if set(params) != {"contract_version","operation","source_commit","candidate_commit"}:
+                raise TaskError("Preview accepts only contract_version, operation, source_commit, and candidate_commit")
+        else:
+            if set(params) != {"contract_version","operation","source_commit","candidate_commit","destination_base_sha","plan_digest","idempotency_key"}:
+                raise TaskError("Apply requires the exact Preview base SHA, plan digest, and idempotency key")
+            if params.get("destination_base_sha") != params["source_commit"]:
+                raise TaskError("Apply destination_base_sha must equal the released source commit; self-adoption cannot downgrade")
+            if not isinstance(params.get("destination_base_sha"), str) or not re.fullmatch(r"[0-9a-f]{40}", params["destination_base_sha"]):
+                raise TaskError("destination_base_sha must be a full lowercase 40-character SHA")
+            if not isinstance(params.get("plan_digest"), str) or not re.fullmatch(r"[0-9a-f]{64}", params["plan_digest"]):
+                raise TaskError("plan_digest must be a full lowercase SHA-256 digest")
+            if not isinstance(params.get("idempotency_key"), str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,127}", params["idempotency_key"]):
+                raise TaskError("idempotency_key must be 8-128 safe characters")
     if operation in {"rest.refs.delete", "rest.deployments.delete"}:
         expected_sha = params.get("expected_sha")
         if not isinstance(expected_sha, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", expected_sha):
@@ -515,6 +542,12 @@ def parse_request(body: str) -> GatewayRequest:
         else:
             spec = Operation("GH-021", {"contents":"write","workflows":"write","issues":"write","pull_requests":"write"},
                              frozenset({"contract_version","operation","source_commit","profile","destination_base_sha","plan_digest","idempotency_key"}), high_risk=True)
+    elif operation == "bootstrap.self_adoption":
+        if params["operation"] == "preview":
+            spec = Operation("GH-021", {"contents":"read"}, frozenset({"contract_version","operation","source_commit","candidate_commit"}))
+        else:
+            spec = Operation("GH-021", {"contents":"write","issues":"write","pull_requests":"write"},
+                             frozenset({"contract_version","operation","source_commit","candidate_commit","destination_base_sha","plan_digest","idempotency_key"}), high_risk=True)
     elif operation == "rest.request":
         spec = _resolve_generic_rest(params)
     elif operation == "graphql.request":
