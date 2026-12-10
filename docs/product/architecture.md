@@ -60,7 +60,7 @@ The matrix describes independent ownership surfaces, not automatic access. GitHu
 
 ## Request lifecycle
 
-1. The authenticated GitHub user opens an Issue in the Gateway fork with title prefix `[Gateway Request]` and body marker `gateway-request:v1`.
+1. The authenticated GitHub user opens an Issue in the Gateway fork with the reserved machine-generated title prefix `[Gateway Request]` and body marker `gateway-request:v1`. Human-authored repository Issues follow the separate [Issue title policy](../contributing/issue-title-policy.md).
 2. The Issue event triggers the Preview workflow.
 3. The workflow derives actor identity from GitHub event data and checks the fork-local `.github/control-plane-policy.json` trusted actor IDs.
 4. The request is parsed against the versioned schema and operation registry. The exact target repository and operation parameters are validated.
