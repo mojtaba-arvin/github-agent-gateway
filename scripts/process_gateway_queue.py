@@ -3,6 +3,7 @@ from __future__ import annotations
 import json, os, subprocess, sys, tempfile, urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
+# Direct script execution starts in scripts/; restore the repository import root.
 ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from typing import Any
