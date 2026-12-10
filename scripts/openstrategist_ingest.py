@@ -59,11 +59,46 @@ def select_batch(repositories: list[dict[str, Any]], run_number: int, batch_size
 
 def collector_environment(token: str) -> dict[str, str]:
     environment = os.environ.copy()
-    environment.pop("OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY", None)
-    environment.pop("OPENSTRATEGIST_COLLECTOR_APP_ID", None)
+    for key in (
+        "OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY",
+        "OPENSTRATEGIST_COLLECTOR_APP_ID",
+        "GITHUB_TOKEN",
+        "ACTIONS_RUNTIME_TOKEN",
+        "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
+    ):
+        environment.pop(key, None)
     environment["GH_TOKEN"] = token
     environment["GITHUB_ACTIONS"] = "true"
     return environment
+
+
+def audit_bundle_file(bundle_path: Path, collector_root: Path) -> None:
+    environment = os.environ.copy()
+    for key in (
+        "OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY",
+        "OPENSTRATEGIST_COLLECTOR_APP_ID",
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "ACTIONS_RUNTIME_TOKEN",
+        "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
+    ):
+        environment.pop(key, None)
+    try:
+        subprocess.run(
+            [
+                sys.executable,
+                str(collector_root / "scripts" / "audit_evidence_bundle.py"),
+                str(bundle_path),
+            ],
+            cwd=collector_root,
+            env=environment,
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    except subprocess.CalledProcessError:
+        raise CollectionError("Evidence Bundle privacy audit failed") from None
 
 
 def sha256_file(path: Path) -> str:
@@ -93,6 +128,41 @@ def mark_candidate_unavailable(
     return candidate
 
 
+def mark_access_failures_unavailable(
+    results: list[dict[str, Any]],
+    existing_dir: Path | None,
+    output_dir: Path,
+    collector_root: Path,
+) -> None:
+    if existing_dir is None or not existing_dir.is_dir():
+        return
+    access_failures = {
+        "github_credential_rejected",
+        "github_permission_denied",
+        "github_not_found_or_not_authorized",
+        "source_scope_changed",
+    }
+    schema_path = collector_root / "schemas" / "source-candidate.schema.json"
+    for item in results:
+        if item.get("status") != "failed" or item.get("failure_code") not in access_failures:
+            continue
+        candidate_path = existing_dir / f"{item['repository_id']}.json"
+        if not candidate_path.is_file():
+            continue
+        candidate = validate_json(candidate_path, schema_path)
+        candidate = mark_candidate_unavailable(
+            candidate,
+            state="unavailable",
+            reason="exact-repository read access or public visibility recheck failed; exact cause is unknown",
+        )
+        output_path = output_dir / f"{item['repository_id']}.json"
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(json.dumps(candidate, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        item["status"] = "unavailable"
+        item["coverage_gaps"] = 1
+        item["failure_code"] = "source_access_unavailable"
+
+
 def reconcile_unseen_candidates(
     existing_dir: Path | None,
     output_dir: Path,
@@ -100,6 +170,7 @@ def reconcile_unseen_candidates(
     active_repository_ids: set[int],
     active_installation_ids: set[int],
     suspended_installation_ids: set[int],
+    unavailable_installation_ids: set[int] | None = None,
 ) -> list[dict[str, Any]]:
     if existing_dir is None or not existing_dir.is_dir():
         return []
@@ -114,6 +185,9 @@ def reconcile_unseen_candidates(
         if installation_id is not None and installation_id in suspended_installation_ids:
             state = "suspended"
             reason = "source installation is suspended; repository access is unavailable"
+        elif installation_id is not None and unavailable_installation_ids and installation_id in unavailable_installation_ids:
+            state = "unavailable"
+            reason = "source installation repository inventory could not be read; exact cause is unknown"
         elif installation_id is not None and installation_id in active_installation_ids:
             state = "unavailable"
             reason = "repository is absent from the current public selected-repository inventory; exact cause is unknown"
@@ -186,6 +260,8 @@ def safe_failure_code(exc: Exception) -> str:
         return "github_transport_error"
     if "schema validation" in message:
         return "evidence_schema_invalid"
+    if "privacy audit" in message:
+        return "evidence_privacy_audit_failed"
     if "identity" in message or "visibility" in message:
         return "source_scope_changed"
     if isinstance(exc, (subprocess.TimeoutExpired, TimeoutError)):
@@ -335,6 +411,7 @@ def main() -> int:
             if len(bundle_paths) != 1:
                 raise CollectionError("collector did not produce exactly one Evidence Bundle")
             bundle = validate_json(bundle_paths[0], args.collector_root / "schemas" / "evidence-bundle.schema.json")
+            audit_bundle_file(bundle_paths[0], args.collector_root)
             if candidate["project_id"] != bundle["project_id"] or candidate["source_resources"][0]["resource_id"] != str(repository_id):
                 raise CollectionError("candidate and Evidence Bundle source identity mismatch")
 
@@ -369,6 +446,12 @@ def main() -> int:
             result["failure_code"] = safe_failure_code(exc)
         results.append(result)
 
+    mark_access_failures_unavailable(
+        results,
+        args.existing_candidates_dir,
+        args.output_dir / "candidates",
+        args.collector_root,
+    )
     reconciled = reconcile_unseen_candidates(
         args.existing_candidates_dir,
         args.output_dir / "candidates",
@@ -376,6 +459,7 @@ def main() -> int:
         {item["repository_id"] for item in repositories},
         set(inventory.get("active_installation_ids", [])),
         set(inventory.get("suspended_installation_ids", [])),
+        set(inventory.get("unavailable_installation_ids", [])),
     )
     results.extend(reconciled)
 

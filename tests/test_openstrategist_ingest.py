@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts import openstrategist_collection as collection
-from scripts.openstrategist_ingest import checkpoint_for, collector_environment, mark_candidate_unavailable, markdown_summary, safe_failure_code, merge_candidate_state, reconcile_unseen_candidates, select_batch
+from scripts.openstrategist_ingest import audit_bundle_file, checkpoint_for, collector_environment, mark_access_failures_unavailable, mark_candidate_unavailable, markdown_summary, safe_failure_code, merge_candidate_state, reconcile_unseen_candidates, select_batch
 
 
 class ExactRepositoryTokenTests(unittest.TestCase):
@@ -23,6 +23,9 @@ class ExactRepositoryTokenTests(unittest.TestCase):
         self.assertEqual(environment["GITHUB_ACTIONS"], "true")
         self.assertNotIn("OPENSTRATEGIST_COLLECTOR_APP_ID", environment)
         self.assertNotIn("OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY", environment)
+        self.assertNotIn("GITHUB_TOKEN", environment)
+        self.assertNotIn("ACTIONS_RUNTIME_TOKEN", environment)
+        self.assertNotIn("ACTIONS_ID_TOKEN_REQUEST_TOKEN", environment)
 
 
     def test_token_request_is_limited_to_the_exact_repository_and_read_permissions(self):
@@ -145,6 +148,62 @@ class CandidateAndCheckpointTests(unittest.TestCase):
         self.assertEqual(saved["lifecycle"]["state"], "suspended")
         self.assertEqual(saved["lifecycle"]["last_seen_at"], "2026-12-09T00:00:00Z")
 
+    def test_unreadable_installation_marks_candidate_unavailable(self):
+        candidate = {
+            "display_name": "owner/repo",
+            "provenance": {"installation_id": "77"},
+            "lifecycle": {
+                "state": "active",
+                "first_seen_at": "2026-12-01T00:00:00Z",
+                "last_seen_at": "2026-12-09T00:00:00Z",
+            },
+            "updated_at": "2026-12-10T00:00:00Z",
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            existing = root / "existing"
+            output = root / "output"
+            existing.mkdir()
+            (existing / "123.json").write_text(json.dumps(candidate), encoding="utf-8")
+            with patch("scripts.openstrategist_ingest.validate_json", return_value=candidate):
+                results = reconcile_unseen_candidates(
+                    existing, output, root, set(), {77}, set(), {77}
+                )
+            saved = json.loads((output / "123.json").read_text(encoding="utf-8"))
+        self.assertEqual(results[0]["status"], "unavailable")
+        self.assertEqual(saved["lifecycle"]["state"], "unavailable")
+        self.assertIn("could not be read", saved["lifecycle"]["availability_reason"])
+
+    def test_permission_failure_marks_existing_candidate_unavailable(self):
+        candidate = {
+            "display_name": "owner/repo",
+            "provenance": {"installation_id": "77"},
+            "updated_at": "2026-12-10T00:00:00Z",
+            "lifecycle": {
+                "state": "active",
+                "first_seen_at": "2026-12-01T00:00:00Z",
+                "last_seen_at": "2026-12-09T00:00:00Z",
+            },
+        }
+        results = [{
+            "repository_id": 123,
+            "status": "failed",
+            "failure_code": "github_permission_denied",
+            "coverage_gaps": 0,
+        }]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            existing = root / "existing"
+            output = root / "output"
+            existing.mkdir()
+            (existing / "123.json").write_text(json.dumps(candidate), encoding="utf-8")
+            with patch("scripts.openstrategist_ingest.validate_json", return_value=candidate):
+                mark_access_failures_unavailable(results, existing, output, root)
+            saved = json.loads((output / "123.json").read_text(encoding="utf-8"))
+        self.assertEqual(results[0]["status"], "unavailable")
+        self.assertEqual(results[0]["failure_code"], "source_access_unavailable")
+        self.assertEqual(saved["lifecycle"]["state"], "unavailable")
+
     def test_checkpoint_does_not_advance_for_same_bundle(self):
         bundle = {"bundle_id": "bundle-a", "project_id": "github-repository-123", "evidence": [{}, {}]}
         existing = {"bundle_id": "bundle-a", "last_changed_run_id": "old-run"}
@@ -155,11 +214,34 @@ class CandidateAndCheckpointTests(unittest.TestCase):
 
 
 class SafeFailureCodeTests(unittest.TestCase):
+    def test_privacy_audit_is_run_before_destination_persistence(self):
+        with patch.dict(os.environ, {
+            "OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY": "private-key",
+            "OPENSTRATEGIST_COLLECTOR_APP_ID": "app-id",
+            "GH_TOKEN": "source-token",
+            "GITHUB_TOKEN": "workflow-token",
+            "ACTIONS_RUNTIME_TOKEN": "runtime-token",
+            "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "oidc-token",
+        }, clear=True):
+            with patch("scripts.openstrategist_ingest.subprocess.run") as run:
+                audit_bundle_file(Path("/tmp/bundle.json"), Path("/tmp/openstrategist"))
+        args, kwargs = run.call_args
+        self.assertIn("audit_evidence_bundle.py", args[0][1])
+        self.assertEqual(kwargs["check"], True)
+        self.assertEqual(kwargs["capture_output"], True)
+        self.assertEqual(kwargs["timeout"], 60)
+        self.assertNotIn("GH_TOKEN", kwargs["env"])
+        self.assertNotIn("GITHUB_TOKEN", kwargs["env"])
+        self.assertNotIn("OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY", kwargs["env"])
+        self.assertNotIn("ACTIONS_RUNTIME_TOKEN", kwargs["env"])
+        self.assertNotIn("ACTIONS_ID_TOKEN_REQUEST_TOKEN", kwargs["env"])
+
     def test_failure_messages_are_reduced_to_non_sensitive_codes(self):
         cases = [
             (collection.CollectionError("GitHub API rate limit exhausted (HTTP 403)"), "github_rate_limited"),
             (collection.CollectionError("GitHub API rejected the request (HTTP 404)"), "github_not_found_or_not_authorized"),
             (collection.CollectionError("source identity or public visibility changed"), "source_scope_changed"),
+            (collection.CollectionError("Evidence Bundle privacy audit failed"), "evidence_privacy_audit_failed"),
             (TimeoutError("secret token value must not escape"), "collector_timeout"),
         ]
         for error, expected in cases:

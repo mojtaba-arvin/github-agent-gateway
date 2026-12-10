@@ -46,9 +46,10 @@ Every six hours, the workflow:
 5. Rechecks immutable repository ID and public visibility immediately before collection.
 6. Runs the canonical OpenStrategist collector in single-repository mode; no project-map file is needed.
 7. Creates/updates a provisional candidate keyed by immutable repository ID. Attribution remains unknown/unattributed and lifecycle classification remains uncertain.
-8. Validates the candidate and Evidence Bundle against their canonical JSON Schemas.
+8. Validates the candidate and Evidence Bundle against their canonical JSON Schemas, then runs OpenStrategist's privacy audit to reject prohibited free-text fields and credential-like values.
 9. Writes append-only Evidence Bundles, current candidate manifests, and per-source checkpoints to a branch in OpenStrategist.
 10. Opens a destination PR, waits for its checks, and merges only through normal GitHub merge rules. It never writes directly to the destination `main` branch and never bypasses required checks or reviews.
+11. Fetches destination `main` and verifies the exact Git blob for every changed bundle, candidate, and checkpoint path before treating the run as accepted.
 11. Appends a sanitized run summary to the automatically maintained Gateway Issue Inbox.
 
 Schedules are best-effort, not real-time. A full inventory sweep may require multiple six-hour runs when more than 25 repositories are installed.
@@ -84,4 +85,4 @@ Routine collection and recovery do not require a human-created Issue or workflow
 - A live installation owned by an external maintainer has not yet been used for end-to-end acceptance.
 - Polling is scheduled, not webhook-driven or real-time.
 - The current destination is public, so private source evidence is out of scope.
-- The current reconciliation marks suspended installations as suspended and repositories absent from the active public selected scope as unavailable. It deliberately does not infer whether absence means uninstall, deselection, deletion, or privatization. Adaptive rate-limit backoff beyond one bounded retry and live external-maintainer acceptance remain follow-up work.
+- The current reconciliation marks suspended installations as suspended, per-installation inventory failures and exact-source access/visibility failures as unavailable, and repositories absent from the active public selected scope as unavailable. It deliberately does not infer whether absence means uninstall, deselection, deletion, privatization, or a permission downgrade. Adaptive rate-limit backoff beyond one bounded retry and live external-maintainer acceptance remain follow-up work.
