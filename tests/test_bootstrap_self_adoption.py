@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY
+from gateway.api_contract import BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY
 from gateway.bootstrap_self_adoption import execute
 from gateway.task import TaskError
 
@@ -60,12 +60,12 @@ class BootstrapSelfAdoptionExecutorTests(unittest.TestCase):
         params = {
             "contract_version": 1,
             "operation": operation,
-            "source_commit": BOOTSTRAP_SOURCE_COMMIT,
+            "source_commit": BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT,
             "candidate_commit": CANDIDATE,
         }
         if operation == "apply":
             params.update({
-                "destination_base_sha": BOOTSTRAP_SOURCE_COMMIT,
+                "destination_base_sha": BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT,
                 "plan_digest": "a" * 64,
                 "idempotency_key": "self-adoption-test-0001",
             })
@@ -78,7 +78,7 @@ class BootstrapSelfAdoptionExecutorTests(unittest.TestCase):
     def fake_git(self, root, *args, check=True):
         self.git_calls.append(args)
         if args[:2] == ("rev-parse", "HEAD"):
-            output = BOOTSTRAP_SOURCE_COMMIT
+            output = BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT
         elif args[:2] == ("remote", "get-url"):
             output = f"https://github.com/{BOOTSTRAP_SOURCE_REPOSITORY}.git"
         elif args[:2] == ("merge-base", "--is-ancestor"):
@@ -115,12 +115,12 @@ class BootstrapSelfAdoptionExecutorTests(unittest.TestCase):
         args, kwargs = self.update_calls[0]
         self.assertFalse(kwargs["self_adoption_preview"])
         self.assertEqual(kwargs["expected_plan_digest"], "a" * 64)
-        self.assertEqual(kwargs["expected_destination_base_sha"], BOOTSTRAP_SOURCE_COMMIT)
+        self.assertEqual(kwargs["expected_destination_base_sha"], BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT)
 
     def test_candidate_not_descended_from_release_fails_before_client_injection(self):
         def not_ancestor(root, *args, check=True):
             if args[:2] == ("rev-parse", "HEAD"):
-                return subprocess.CompletedProcess(["git"], 0, stdout=BOOTSTRAP_SOURCE_COMMIT, stderr="")
+                return subprocess.CompletedProcess(["git"], 0, stdout=BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, stderr="")
             if args[:2] == ("remote", "get-url"):
                 return subprocess.CompletedProcess(["git"], 0, stdout=f"https://github.com/{BOOTSTRAP_SOURCE_REPOSITORY}.git", stderr="")
             if args[:2] == ("merge-base", "--is-ancestor"):
