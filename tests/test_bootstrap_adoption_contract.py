@@ -59,13 +59,27 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
                 "source_commit":"a"*40,"profile":"standard-agent"}))
 
     def test_exact_consumer_bootstrap_pin_is_accepted_and_main_pin_rejected(self):
-        self.assertEqual(SOURCE, "eba8a63d30a1f83df760faa2d6304cdc1b6d0102")
+        self.assertEqual(SOURCE, "4a30b9e5f063d0664ddd4b2ba4f488c6e0c98507")
+        with self.assertRaises(TaskError):
+            parse_request(make({"contract_version":1,"operation":"preview",
+                "source_commit":"eba8a63d30a1f83df760faa2d6304cdc1b6d0102","profile":"standard-agent"}))
         with self.assertRaises(TaskError):
             parse_request(make({"contract_version":1,"operation":"preview",
                 "source_commit":"77fb88df0b791aed9c3b75f0342fcb9d3150feb9","profile":"standard-agent"}))
         with self.assertRaises(TaskError):
             parse_request(make({"contract_version":1,"operation":"preview",
                 "source_commit":"4040a805eb4c13d8afc17ee1abb45a559dde147f","profile":"standard-agent"}))
+
+    def test_product_and_machine_capability_catalogs_match_executable_bootstrap_pin(self):
+        product = (Path(__file__).resolve().parents[1] / "docs" / "product" / "capabilities.md").read_text()
+        self.assertIn(SOURCE, product)
+        self.assertNotIn("eba8a63d30a1f83df760faa2d6304cdc1b6d0102", product)
+        catalog_path = Path(__file__).resolve().parents[1] / "docs" / "reference" / "gateway" / "github-app-capabilities.json"
+        catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+        capability = next(item for item in catalog["capabilities"] if item["id"] == "GH-021")
+        serialized = json.dumps(capability, sort_keys=True)
+        self.assertIn(SOURCE, serialized)
+        self.assertNotIn("eba8a63d30a1f83df760faa2d6304cdc1b6d0102", serialized)
 
     def test_human_capability_catalog_matches_executable_bootstrap_pin(self):
         catalog = (Path(__file__).resolve().parents[1] / ".github" / "agent-capabilities.md").read_text()
