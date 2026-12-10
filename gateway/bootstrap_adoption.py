@@ -776,6 +776,8 @@ def execute(
     target_app_id: int,
     target_installation_id: int,
     target_repository_id: int,
+    source_app_token: str | None = None,
+    source_installation_id: int | None = None,
 ) -> dict[str, Any]:
     params = request.params
     source_commit = params["source_commit"]
