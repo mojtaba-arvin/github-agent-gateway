@@ -788,6 +788,35 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         if query:
             resource_path += "?" + urllib.parse.urlencode(query, doseq=True)
         try:
+            if p["path"] == "/actions/permissions/workflow":
+                if method == "GET":
+                    data = client.get(resource_path)
+                    if (not isinstance(data, dict)
+                            or data.get("default_workflow_permissions") not in {"read", "write"}
+                            or type(data.get("can_approve_pull_request_reviews")) is not bool):
+                        raise TaskError("workflow permissions response is incomplete or invalid")
+                    return _result(op, "ok", {"method": method, "path": p["path"], "data": data})
+                current = client.get(resource_path)
+                if (not isinstance(current, dict)
+                        or current.get("default_workflow_permissions") not in {"read", "write"}
+                        or type(current.get("can_approve_pull_request_reviews")) is not bool):
+                    raise TaskError("workflow permissions preflight is incomplete; refusing to overwrite settings")
+                desired = p["body"]["can_approve_pull_request_reviews"]
+                payload = {
+                    "default_workflow_permissions": current["default_workflow_permissions"],
+                    "can_approve_pull_request_reviews": desired,
+                }
+                response, _ = client.request("PUT", resource_path, payload)
+                readback = client.get(resource_path)
+                if (not isinstance(readback, dict)
+                        or readback.get("default_workflow_permissions") != current["default_workflow_permissions"]
+                        or readback.get("can_approve_pull_request_reviews") is not desired):
+                    raise TaskError("workflow approval permission read-back did not match the requested change")
+                return _result(op, "ok", {
+                    "method": method, "path": p["path"], "response": response,
+                    "readback": readback, "preserved_fields": ["default_workflow_permissions"],
+                    "verified": True,
+                })
             if method == "GET" and request.spec.collection:
                 data = client.paginate(resource_path)
                 return _result(op, "ok", {"method": method, "path": p["path"], "data": data})
