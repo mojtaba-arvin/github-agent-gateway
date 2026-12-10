@@ -70,7 +70,7 @@ class GatewayAppGitHubApiClientTests(unittest.TestCase):
 
         query = (
             "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){"
-            "defaultBranchRef{target{... on Commit{history(first:100,orderBy:{field:COMMITTED_DATE,direction:DESC}){"
+            "defaultBranchRef{target{... on Commit{history(first:100){"
             "nodes{oid author{name email user{login}} committer{name email user{login}}}}}}}}}"
         )
         with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen", side_effect=urlopen):
@@ -111,7 +111,26 @@ class GatewayAppGitHubApiClientTests(unittest.TestCase):
 
         query = (
             "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){"
-            "defaultBranchRef{target{... on Commit{history(first:99,orderBy:{field:COMMITTED_DATE,direction:DESC}){"
+            "defaultBranchRef{target{... on Commit{history(first:99){"
+            "nodes{oid author{name email user{login}} committer{name email user{login}}}}}}}}}"
+        )
+        with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen", side_effect=urlopen):
+            self.client.graphql(query, {"owner": "mojtaba-arvin", "name": "github-repository-bootstrap"})
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].get_method(), "POST")
+        self.assertEqual(calls[0].full_url, "https://api.github.com/graphql")
+
+    def test_retired_history_query_with_order_by_is_not_translated(self):
+        calls = []
+        response = {"data": {"repository": {"id": "R_target_node", "nameWithOwner": TARGET}}}
+
+        def urlopen(request, timeout):
+            calls.append(request)
+            return FakeResponse(response)
+
+        query = (
+            "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){"
+            "defaultBranchRef{target{... on Commit{history(first:100,orderBy:{field:COMMITTED_DATE,direction:DESC}){"
             "nodes{oid author{name email user{login}} committer{name email user{login}}}}}}}}}"
         )
         with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen", side_effect=urlopen):
@@ -128,7 +147,7 @@ class GatewayAppGitHubApiClientTests(unittest.TestCase):
 
         query = (
             "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){"
-            "defaultBranchRef{target{... on Commit{history(first:100,orderBy:{field:COMMITTED_DATE,direction:DESC}){"
+            "defaultBranchRef{target{... on Commit{history(first:100){"
             "nodes{oid author{name email user{login}} committer{name email user{login}}}}}}}}}"
         )
         with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen", side_effect=urlopen):
