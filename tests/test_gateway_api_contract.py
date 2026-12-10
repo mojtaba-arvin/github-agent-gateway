@@ -906,3 +906,17 @@ if __name__ == "__main__":
         for params in invalid:
             with self.subTest(params=params), self.assertRaises(TaskError):
                 parse_request(body("rest.request", params))
+
+
+class GatewaySelfPinTests(unittest.TestCase):
+    def test_self_consumer_locator_and_lock_match_the_prior_immutable_release(self):
+        root = Path(__file__).resolve().parents[1]
+        config = json.loads((root / ".github/agent-gateway.json").read_text(encoding="utf-8"))
+        lock = json.loads((root / ".github/agent-gateway-skill.json").read_text(encoding="utf-8"))
+        self.assertEqual(config["gateway_ref"], "3dfc180ba6697d4ccd7406103d01d1d24842568a")
+        self.assertEqual(config["gateway_skill_version"], "0.1.0-dev.23")
+        self.assertEqual(lock["source"]["ref"], config["gateway_ref"])
+        self.assertEqual(lock["version"], config["gateway_skill_version"])
+        self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), "0.1.0-dev.24")
+        target_lock = json.loads((root / "templates/target-agent-skill.json").read_text(encoding="utf-8"))
+        self.assertEqual(target_lock["version"], "0.1.0-dev.24")
