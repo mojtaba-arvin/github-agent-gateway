@@ -7,12 +7,23 @@ import os
 import unittest
 from unittest.mock import patch
 
-from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, MARKER, parse_request
+from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, MARKER, parse_request
 from gateway.api_executor import GitHubAPIError, GitHubClient, _pagination_path_is_allowed, execute
 from gateway.task import TaskError
 
 REPO = "example-org/example-repo"
 SHA = "a" * 40
+
+def template_update_key(base_sha, digest):
+    payload = {
+        "target_repository": REPO,
+        "source_repository": BOOTSTRAP_SOURCE_REPOSITORY,
+        "source_commit": BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+        "destination_base_sha": base_sha,
+        "plan_digest": digest,
+    }
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return "template-update-v1:" + hashlib.sha256(canonical).hexdigest()
 
 
 def request(operation: str, params: dict, request_id: str = "gateway-20261207-acceptance", repository: str = REPO):
@@ -1583,7 +1594,7 @@ class BootstrapTemplateUpdateRoutingTests(unittest.TestCase):
             ("template_update_apply", {
                 "destination_base_sha": "b" * 40,
                 "plan_digest": "c" * 64,
-                "idempotency_key": "template-update-v1:" + "d" * 64,
+                "idempotency_key": template_update_key("b" * 40, "c" * 64),
             }),
         ):
             with self.subTest(mode=mode):
