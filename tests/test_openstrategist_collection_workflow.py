@@ -58,7 +58,8 @@ class OpenStrategistDiscoveryWorkflowTests(unittest.TestCase):
 
     def test_collection_script_does_not_target_arbitrary_destinations(self):
         script = (ROOT / "scripts/openstrategist_collection.py").read_text(encoding="utf-8")
-        self.assertIn('"visibility_policy": "public-only"', script)
+        self.assertIn('"visibility_policy": "public-and-recently-active-14-days-nonfork-nonarchived"', script)
+        self.assertIn("SOURCE_ACTIVITY_WINDOW = timedelta(days=14)", script)
         self.assertIn('"private")', script)
         self.assertNotIn("contents: write", script)
         self.assertNotIn("GATEWAY_APP_PRIVATE_KEY", script)
