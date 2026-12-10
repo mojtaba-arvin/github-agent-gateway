@@ -111,6 +111,7 @@ jobs:
           EXPECTED_REPOSITORY: ${{ inputs.repository }}
           IDEMPOTENCY_KEY: ${{ inputs.idempotency_key }}
           ACTOR_ID: ${{ inputs.actor_id }}
+          ACTOR_LOGIN: ${{ steps.request.outputs.actor_login }}
         run: |
           set -euo pipefail
           python -m gateway.api_cli validate \
