@@ -718,10 +718,27 @@ def parse_request(body: str) -> GatewayRequest:
         raise TaskError("organization Projects operations must target the same organization as the repository")
     return GatewayRequest(rid, operation, repository.lower(), params, spec)
 
+BOOTSTRAP_ADOPTION_APPLY_PERMISSIONS = {
+    "contents": "write",
+    "workflows": "write",
+    "issues": "write",
+    "pull_requests": "write",
+}
+
+
+def required_permissions_for_request(request: GatewayRequest) -> dict[str, str]:
+    """Return the exact target App scopes required by this registered operation mode."""
+    if request.operation == "bootstrap.adoption":
+        if request.params.get("operation") == "apply":
+            return dict(BOOTSTRAP_ADOPTION_APPLY_PERMISSIONS)
+        return {"contents": "read"}
+    return dict(request.permissions)
+
+
 def permission_outputs(request: GatewayRequest) -> dict[str, str]:
     values = {name: "" for name in PERMISSION_INPUTS}
     values["metadata"] = "read"
-    for permission, access in request.permissions.items():
+    for permission, access in required_permissions_for_request(request).items():
         values[permission] = access
     return values
 
