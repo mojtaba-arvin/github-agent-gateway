@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""Discover public repositories installed on the read-only OpenStrategist Collector App.
+
+This stage inventories installation scope only. It never writes to source repositories
+and never emits installation tokens or private repository metadata.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+try:
+    import jwt
+except ImportError:  # Tests can exercise contracts without installing the optional workflow dependency.
+    jwt = None
+
+API_ROOT = "https://api.github.com"
+API_VERSION = "2022-11-28"
+USER_AGENT = "OpenStrategist-Gateway-Collector"
+SOURCE_PERMISSIONS = {
+    "actions": "read",
+    "contents": "read",
+    "issues": "read",
+    "metadata": "read",
+    "pull_requests": "read",
+}
+MAX_INSTALLATIONS = 200
+MAX_REPOSITORIES = 1000
+MAX_PAGES = 20
+REPOSITORY_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+
+
+class CollectionError(RuntimeError):
+    """Safe, non-sensitive collection failure."""
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def create_app_jwt(app_id: str, private_key: str, *, now: int | None = None) -> str:
+    if not app_id.isdigit() or not private_key.strip():
+        raise CollectionError("Collector App identity is not configured")
+    issued_at = int(time.time()) if now is None else now
+    payload = {"iat": issued_at - 60, "exp": issued_at + 540, "iss": app_id}
+    if jwt is None:
+        raise CollectionError("PyJWT is required by the scheduled collection workflow")
+    try:
+        token = jwt.encode(payload, private_key, algorithm="RS256")
+    except Exception as exc:
+        raise CollectionError("could not create Collector App authentication token") from exc
+    if not isinstance(token, str) or not token:
+        raise CollectionError("Collector App authentication token was empty")
+    return token
+
+
+class GitHubAppClient:
+    def __init__(self, token: str, *, timeout: int = 20):
+        if not token or "\n" in token or "\r" in token:
+            raise CollectionError("GitHub authentication token is missing or invalid")
+        self.token = token
+        self.timeout = timeout
+
+    def request(self, method: str, path: str, payload: dict[str, Any] | None = None) -> tuple[Any, dict[str, str]]:
+        if not path.startswith("/") or path.startswith("//") or ".." in path.split("/"):
+            raise CollectionError("unsafe GitHub API path")
+        body = None if payload is None else json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        request = urllib.request.Request(
+            API_ROOT + path,
+            data=body,
+            method=method,
+            headers={
+                "Accept": "application/vnd.github+json",
+                "Authorization": "Bearer " + self.token,
+                "X-GitHub-Api-Version": API_VERSION,
+                "User-Agent": USER_AGENT,
+                **({"Content-Type": "application/json"} if body is not None else {}),
+            },
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                raw = response.read(2_000_001)
+                if len(raw) > 2_000_000:
+                    raise CollectionError("GitHub API response exceeded the configured size limit")
+                value = json.loads(raw.decode("utf-8")) if raw else None
+                return value, {key.lower(): value for key, value in response.headers.items()}
+        except urllib.error.HTTPError as exc:
+            if exc.code in (401, 403, 404, 429):
+                raise CollectionError(f"GitHub API rejected the request (HTTP {exc.code})") from None
+            if exc.code >= 500:
+                raise CollectionError(f"GitHub API is temporarily unavailable (HTTP {exc.code})") from None
+            raise CollectionError(f"GitHub API request failed (HTTP {exc.code})") from None
+        except (urllib.error.URLError, TimeoutError, UnicodeDecodeError, json.JSONDecodeError):
+            raise CollectionError("GitHub API transport or response validation failed") from None
+
+    def paginate(self, path: str, *, collection_key: str | None = None) -> list[dict[str, Any]]:
+        next_url = API_ROOT + path
+        expected_path = urllib.parse.urlparse(next_url).path
+        results: list[dict[str, Any]] = []
+        for _ in range(MAX_PAGES):
+            parsed = urllib.parse.urlparse(next_url)
+            if parsed.scheme != "https" or parsed.netloc != "api.github.com" or parsed.path != expected_path:
+                raise CollectionError("GitHub pagination escaped the expected API collection")
+            payload, headers = self.request_url(next_url)
+            items = payload.get(collection_key, []) if collection_key and isinstance(payload, dict) else payload
+            if not isinstance(items, list):
+                raise CollectionError("GitHub API returned an unexpected collection shape")
+            results.extend(item for item in items if isinstance(item, dict))
+            if len(results) > MAX_REPOSITORIES:
+                raise CollectionError("collection exceeded the configured repository/installations limit")
+            link = headers.get("link", "")
+            match = re.search(r'<([^>]+)>;\\s*rel="next"', link)
+            if not match:
+                return results
+            next_url = match.group(1)
+        raise CollectionError("GitHub API pagination exceeded the configured page limit")
+
+    def request_url(self, url: str) -> tuple[Any, dict[str, str]]:
+        parsed = urllib.parse.urlparse(url)
+        if parsed.scheme != "https" or parsed.netloc != "api.github.com":
+            raise CollectionError("refusing a GitHub API URL outside api.github.com")
+        return self.request("GET", parsed.path + (("?" + parsed.query) if parsed.query else ""))
+
+    def list_installations(self) -> list[dict[str, Any]]:
+        return self.paginate("/app/installations?per_page=100")
+
+    def create_installation_token(self, installation_id: int) -> str:
+        if type(installation_id) is not int or installation_id <= 0:
+            raise CollectionError("invalid GitHub App installation identifier")
+        result, _ = self.request(
+            "POST",
+            f"/app/installations/{installation_id}/access_tokens",
+            {"permissions": SOURCE_PERMISSIONS},
+        )
+        token = result.get("token") if isinstance(result, dict) else None
+        if not isinstance(token, str) or not token:
+            raise CollectionError("GitHub did not return an installation token")
+        return token
+
+    def list_installation_repositories(self, installation_id: int) -> list[dict[str, Any]]:
+        token = self.create_installation_token(installation_id)
+        return GitHubAppClient(token, timeout=self.timeout).paginate(
+            "/installation/repositories?per_page=100", collection_key="repositories"
+        )
+
+
+def discover_public_repositories(client: Any) -> dict[str, Any]:
+    installations = client.list_installations()
+    if len(installations) > MAX_INSTALLATIONS:
+        raise CollectionError("installation count exceeded the configured limit")
+    output: list[dict[str, Any]] = []
+    total_repositories = 0
+    for installation in installations:
+        installation_id = installation.get("id")
+        if type(installation_id) is not int or installation_id <= 0:
+            raise CollectionError("GitHub returned an installation without a valid ID")
+        if installation.get("suspended_at") or installation.get("suspended_by"):
+            continue
+        repositories = client.list_installation_repositories(installation_id)
+        total_repositories += len(repositories)
+        if total_repositories > MAX_REPOSITORIES:
+            raise CollectionError("installed repository count exceeded the configured limit")
+        public_repositories = []
+        for repository in repositories:
+            full_name = repository.get("full_name")
+            repository_id = repository.get("id")
+            if (
+                repository.get("private") is not False
+                or repository.get("visibility") != "public"
+                or type(repository_id) is not int
+                or repository_id <= 0
+                or not isinstance(full_name, str)
+                or not REPOSITORY_NAME_RE.fullmatch(full_name)
+            ):
+                continue
+            public_repositories.append({
+                "repository_id": repository_id,
+                "full_name": full_name,
+                "default_branch": repository.get("default_branch"),
+                "installation_id": installation_id,
+            })
+        if public_repositories:
+            public_repositories.sort(key=lambda item: (item["repository_id"], item["full_name"].lower()))
+            account = installation.get("account") or {}
+            output.append({
+                "installation_id": installation_id,
+                "account_login": account.get("login") if isinstance(account, dict) else None,
+                "repository_selection": installation.get("repository_selection"),
+                "repositories": public_repositories,
+            })
+    output.sort(key=lambda item: item["installation_id"])
+    return {
+        "schema_version": 1,
+        "generated_at": utc_now(),
+        "visibility_policy": "public-only",
+        "installation_count": len(output),
+        "repository_count": sum(len(item["repositories"]) for item in output),
+        "installations": output,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", required=True, type=Path)
+    args = parser.parse_args()
+    app_id = os.environ.get("OPENSTRATEGIST_COLLECTOR_APP_ID", "")
+    private_key = os.environ.get("OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY", "")
+    try:
+        app_jwt = create_app_jwt(app_id, private_key)
+        inventory = discover_public_repositories(GitHubAppClient(app_jwt))
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(json.dumps(inventory, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    except (OSError, CollectionError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+    print(
+        "Discovered public repositories: "
+        f"installations={inventory['installation_count']} repositories={inventory['repository_count']}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
