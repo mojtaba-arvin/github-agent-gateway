@@ -8,7 +8,6 @@ on:
 
 permissions:
   contents: read
-  issues: write
 
 concurrency:
   group: openstrategist-public-evidence-ingestion
@@ -20,7 +19,6 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
-      issues: write
     steps:
       - name: Check out protected Gateway orchestration
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -35,6 +33,16 @@ jobs:
           ref: 130c514799fb088c57eb896b5d98855d6db5bfb5
           path: openstrategist-source
           persist-credentials: false
+
+      - name: Mint a Gateway App token for the collection Inbox
+        id: gateway-inbox-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-issues: write
 
       - name: Mint exact-destination Gateway writer token
         id: destination-token
@@ -146,7 +154,7 @@ jobs:
       - name: Publish sanitized summary to the Gateway Issue Inbox
         if: always()
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-inbox-token.outputs.token }}
           SUMMARY_MARKDOWN: ${{ runner.temp }}/openstrategist-ingestion-summary.md
         run: |
           set -euo pipefail
