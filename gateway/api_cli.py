@@ -160,12 +160,21 @@ def run_execute(args: argparse.Namespace) -> int:
             raise TaskError("Gateway App identity or installation ID output is unavailable") from exc
         if target_app_id <= 0 or target_installation_id <= 0:
             raise TaskError("Gateway App identity or installation ID output is invalid")
+    source_app_token = os.environ.get("GATEWAY_BOOTSTRAP_SOURCE_TOKEN")
+    source_installation_id = None
+    if request.operation == "bootstrap.adoption":
+        try:
+            source_installation_id = int(os.environ.get("GATEWAY_BOOTSTRAP_SOURCE_INSTALLATION_ID", ""))
+        except ValueError as exc:
+            raise TaskError("read-only Bootstrap source App installation ID is unavailable") from exc
     result=build_protocol_result(request,execute(
         request,token,source_issue_number=source_issue_number_int,
         actor_id=actor_id_int,actor_login=actor_login,
         gateway_token=os.environ.get("GATEWAY_DISCOVERY_TOKEN"),
         target_app_id=target_app_id,
         target_installation_id=target_installation_id,
+        source_app_token=source_app_token,
+        source_installation_id=source_installation_id,
     ))
     encoded=json.dumps(result,ensure_ascii=False,indent=2,sort_keys=True)
     Path(args.output_file).write_text(encoded+"\n",encoding="utf-8")
