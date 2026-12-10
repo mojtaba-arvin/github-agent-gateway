@@ -97,7 +97,10 @@ class GitHubAppClient:
                     return value, {key.lower(): value for key, value in response.headers.items()}
             except urllib.error.HTTPError as exc:
                 rate_limited = exc.code == 429 or (
-                    exc.code == 403 and exc.headers.get("X-RateLimit-Remaining") == "0"
+                    exc.code == 403 and (
+                        exc.headers.get("X-RateLimit-Remaining") == "0"
+                        or exc.headers.get("Retry-After") is not None
+                    )
                 )
                 retryable = rate_limited or exc.code >= 500
                 if retryable and attempt == 0:
