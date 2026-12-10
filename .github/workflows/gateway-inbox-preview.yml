@@ -52,8 +52,6 @@ jobs:
           permission-actions: write
 
       - name: Extract the request without logging its contents
-        env:
-          GATEWAY_APP_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
         run: |
           set -euo pipefail
           python - <<'PY'
@@ -118,7 +116,7 @@ jobs:
       - name: Report rejected request without echoing its contents
         if: failure() && steps.target-visibility.outputs.private_target != 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
         run: |
           body=$(printf 'gateway-preview:v1\n\nStatus: rejected. The request failed validation or dispatch. Sensitive request contents are intentionally not copied into this comment.')
