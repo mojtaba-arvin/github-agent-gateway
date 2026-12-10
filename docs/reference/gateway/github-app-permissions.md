@@ -61,6 +61,8 @@ The API host, version, Accept header, authentication header, and request method 
 | GH-021 Bootstrap Adoption Preview | Contents: read; Issues: read; Pull requests: read | GH-022 qualifies the pinned Gateway App installation and exact target; child planning is read-only. |
 | GH-023 Public personal-owner inventory | Metadata: read only; installation-wide token scope is limited to this operation and remains inside the protected Gateway workflow. |
 | GH-021 Bootstrap Adoption Apply | Contents: write; Workflows: write; Issues: write; Pull requests: write | Git Database blob/tree/commit/ref creation, including the Bootstrap workflow file, plus GraphQL `createIssue` and `createPullRequest`. Workflows: write is required for the workflow-bearing ref update. |
+| GH-021 Existing-adopter Template Update Preview | Contents: read | The pinned `template_update_contract.py` planner reads the exact source and destination trees; no target Issue, ref, commit, or PR write occurs. |
+| GH-021 Existing-adopter Template Update Apply | Contents: write; Issues: write; Pull requests: write | The pinned Template Update API uses Git Database blob/tree/commit/ref creation and GraphQL `createIssue` / `createPullRequest`; it does not call the Contents API or dispatch a target workflow. The exact permission set is verified by GH-022 and must be confirmed by live App acceptance. |
 
 The machine-readable operation mapping is maintained in `docs/gateway/github-app-capabilities.json` and the executable permission registry in `gateway/api_contract.py`. Keep both synchronized in the same change.
 
