@@ -137,9 +137,9 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
             with self.assertRaisesRegex(Exception, "exact source-token output"):
                 self.run_adapter(self.request("preview"))
 
-    def test_source_and_target_tokens_must_share_the_same_app_installation(self):
-        with self.assertRaisesRegex(Exception, "same verified Gateway App installation"):
-            self.run_adapter(self.request("preview"), source_installation_id=123456)
+    def test_source_token_installation_identity_must_be_positive(self):
+        with self.assertRaisesRegex(Exception, "valid installation identity"):
+            self.run_adapter(self.request("preview"), source_installation_id=0)
 
     def test_preview_injects_gateway_app_client_object_into_bootstrap_engine(self):
         result = self.run_adapter(self.request("preview"))
