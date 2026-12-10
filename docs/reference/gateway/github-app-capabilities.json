@@ -20,7 +20,8 @@
       "Installation access tokens expire after one hour.",
       "Request only the required repository IDs/names and permission subset when minting a token.",
       "Never return JWTs, private keys, installation tokens, or secret plaintext to the ChatGPT agent or target repository.",
-      "Do not assume an endpoint accepts installation tokens; verify the official endpoint contract and token type."
+      "Do not assume an endpoint accepts installation tokens; verify the official endpoint contract and token type.",
+      "GH-023 is the only explicit exception: an installation-wide metadata:read token is minted inside the protected Gateway workflow solely for GET /installation/repositories, filtered in memory to the authenticated personal actor's explicitly public repositories, and never exposed or logged."
     ],
     "identity_rule": "The App installation identity is distinct from the human requester. A successful App operation proves App authorization, not that the human requester personally has an equivalent permission. Apply Gateway actor authorization before privileged writes."
   },
@@ -95,7 +96,7 @@
         "purpose": "Create deployment status transitions and delete only verified inactive deployment records after exact environment and source-SHA checks."
       }
     ],
-    "installation_scope": "Repository-scoped installation access tokens only for repository operations. Organization-level operations require a separate explicitly authorized scope and must not be silently inherited from a repository request.",
+    "installation_scope": "Repository-scoped installation access tokens are used for all ordinary repository operations. GH-023 alone uses an installation-wide metadata:read token because GET /installation/repositories is installation-scoped; the protected workflow filters before any result is constructed. Organization-level operations require separate explicit authorization.",
     "permission_failure_semantics": "A 403/404 or missing permission must be reported as denied/inaccessible/unsupported as distinguishable from a missing resource. Never retry by broadening permissions automatically."
   },
   "capabilities": [
