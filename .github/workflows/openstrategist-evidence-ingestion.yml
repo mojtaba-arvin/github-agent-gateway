@@ -103,7 +103,7 @@ jobs:
             echo "No evidence or candidate state changes were produced; no destination PR is needed."
             exit 0
           fi
-          branch="evidence/ingest/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          branch="feat/issue-36-evidence-ingestion-run-${GITHUB_RUN_ID}"
           mkdir -p "$DESTINATION_DIR/data/ingestion/github" "$DESTINATION_DIR/data/source-candidates/github"
           cp -Rn "$OUTPUT_DIR/bundles/." "$DESTINATION_DIR/data/ingestion/github/"
           cp -R "$OUTPUT_DIR/candidates/." "$DESTINATION_DIR/data/source-candidates/github/"
@@ -124,7 +124,7 @@ jobs:
             --base main \
             --head "$branch" \
             --title "feat(ingestion): ingest public github evidence batch" \
-            --body-file "$SUMMARY_MARKDOWN")"
+            --body "$(<"$SUMMARY_MARKDOWN")\n\nRefs #36.")"
           echo "Created destination PR: $pr_url"
           gh pr checks "$pr_url" --watch --fail-fast
           gh pr merge "$pr_url" --squash --delete-branch
