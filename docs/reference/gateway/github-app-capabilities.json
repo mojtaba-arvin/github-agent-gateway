@@ -1729,7 +1729,7 @@
       "owner_surface": "github_agent_gateway",
       "authentication": "authenticated_gateway_issue_actor_and_single_repository_github_app_installation_access_token",
       "required_permissions": [
-        "Legacy adoption Preview: contents:read",
+        "Legacy adoption Preview: contents:read, issues:read, pull_requests:read",
         "Legacy adoption Apply: contents:write",
         "Legacy adoption Apply: workflows:write (Bootstrap-managed .github/workflows files)",
         "Legacy adoption Apply: issues:write",
