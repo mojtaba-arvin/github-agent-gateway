@@ -107,15 +107,25 @@ class BootstrapSelfAdoptionExecutorTests(unittest.TestCase):
         self.assertEqual(args[0], BOOTSTRAP_SOURCE_REPOSITORY)
         self.assertTrue(kwargs["self_adoption_preview"])
         self.assertIsNone(kwargs["expected_plan_digest"])
+        self.assertIsNone(kwargs["commit_identity"])
 
-    def test_apply_passes_exact_preview_digest_and_destination_base(self):
-        with patch("gateway.bootstrap_self_adoption._git", side_effect=self.fake_git):
+    def test_apply_passes_exact_preview_digest_base_and_trusted_identity(self):
+        identity = {"name": "Mojtaba Arvin", "email": "m.arvin@example.com", "login": "mojtaba-arvin"}
+        with patch("gateway.bootstrap_self_adoption._actor_commit_identity", return_value=identity), patch("gateway.bootstrap_self_adoption._git", side_effect=self.fake_git):
             result = execute(self.request("apply"), target_app_token=TOKEN)
         self.assertEqual(result["status"], "ok")
         args, kwargs = self.update_calls[0]
         self.assertFalse(kwargs["self_adoption_preview"])
         self.assertEqual(kwargs["expected_plan_digest"], "a" * 64)
         self.assertEqual(kwargs["expected_destination_base_sha"], BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT)
+        self.assertEqual(kwargs["commit_identity"], identity)
+
+    def test_apply_fails_closed_without_trusted_actor_identity(self):
+        with patch("gateway.bootstrap_self_adoption._actor_commit_identity", return_value=None):
+            with self.assertRaisesRegex(TaskError, "trusted actor commit identity"):
+                execute(self.request("apply"), target_app_token=TOKEN)
+        self.assertEqual(self.clients, [])
+        self.assertEqual(self.update_calls, [])
 
     def test_candidate_not_descended_from_release_fails_before_client_injection(self):
         def not_ancestor(root, *args, check=True):
