@@ -40,9 +40,88 @@
     "trusted_actor_ids": []
   },
   "verification": {
-    "last_verified_at": null,
     "state": "NOT_VERIFIED",
-    "evidence": {}
+    "last_verified_at": "2026-12-10T08:45:18Z",
+    "evidence": {
+      "bootstrap": {
+        "source_repository": "mojtaba-arvin/github-repository-bootstrap",
+        "source_commit": "4040a805eb4c13d8afc17ee1abb45a559dde147f",
+        "managed_path_count": 72,
+        "bootstrap_managed_path_count": 52,
+        "bootstrap_managed_sha256_matches": 52,
+        "bootstrap_managed_sha256_mismatches": 0,
+        "source_manifest_sha256_matches": 51,
+        "source_manifest_reconciled_exception": {
+          "path": ".github/agent-policy.json",
+          "migration_id": "legacy-agent-policy-v1",
+          "target_manifest_sha256_matches": true,
+          "pre_adoption_policy_blob_sha": "50dadfacf6ec3ac0b8fc0740c9005e5b5813a6d7",
+          "current_policy_blob_sha": "50dadfacf6ec3ac0b8fc0740c9005e5b5813a6d7",
+          "preserved_without_adoption_write": true
+        }
+      },
+      "ownership": {
+        "repository_owned_manifest_entries": 16,
+        "owner_managed_manifest_entries": 1,
+        "preexisting_paths_deleted": 0,
+        "owner_managed_path_deleted": 0,
+        "docs_and_tests": {
+          "pre_adoption_file_count": 62,
+          "current_file_count": 70,
+          "deleted_file_count": 0,
+          "added_bootstrap_docs": 8,
+          "changed_existing_file_count": 9
+        },
+        "agents_md_existing_instructions_preserved": true,
+        "agents_md_bootstrap_pointer_added": true,
+        "readme_later_change_commit": "d335b1e83ac87a6e1405e8f71cb1c418c3d43463"
+      },
+      "gateway_pin": {
+        "repository": "mojtaba-arvin/github-agent-gateway",
+        "commit": "e9920a81af2ca57e0843c494c9241bceb9ee852c",
+        "version": "0.1.0-dev.14",
+        "locator_lock_ref_match": true,
+        "locator_lock_version_match": true,
+        "source_version_file_match": true,
+        "canonical_skill_blob_sha": "87bb168856627d14a9161f7f27fc56f6a2d1de99"
+      },
+      "task_v1": {
+        "contract": "task-v1",
+        "schema_blob_sha": "16bf30e386cdd1ead517b7b7d653abfeb8632b84",
+        "target_workflow_blob_sha": "c102b6f835ce15d8747ec642ebe453bcc27436b8",
+        "canonical_template_blob_sha": "c102b6f835ce15d8747ec642ebe453bcc27436b8",
+        "workflow_template_byte_match": true,
+        "validation_job_conclusion": "success",
+        "test_execution_job_conclusion": "failure",
+        "failure_code": "UNSUPPORTED_TEST_LAYOUT",
+        "failure_detail": "No supported test convention was detected. Do not customize this script; add a standard project test entry point.",
+        "workflow_run_id": 48507566255,
+        "validation_job_id": 149017235508,
+        "test_job_id": 149017356012,
+        "task_issue_number": 1170,
+        "task_ref": "d335b1e83ac87a6e1405e8f71cb1c418c3d43463"
+      },
+      "pull_requests": {
+        "adoption": {
+          "number": 1030,
+          "merged": true,
+          "merge_commit_sha": "bfef2e8fcfc878fc13d018285caec04b52c6e0e9"
+        },
+        "bootstrap_update": {
+          "number": 1054,
+          "merged": true,
+          "merge_commit_sha": "1c800d443aa74765de49cfb1845a0b652d116487"
+        },
+        "gateway_skill_upgrade": {
+          "number": 1058,
+          "merged": true,
+          "merge_commit_sha": "bfb28a5f967ee9f7340940fe3229acfc143661dc"
+        }
+      },
+      "blockers": [
+        "Task-v1 test task execution failed because this repository has no supported test entry point (Makefile test target or recognized project test manifest). The workflow authenticated and validated the request, but the test script did not execute the unit-test suite."
+      ]
+    }
   },
   "template_provenance": {
     "used": true,
@@ -412,10 +491,344 @@
     }
   },
   "observed_state": {
-    "status": "NOT_OBSERVED",
-    "observed_at": null,
-    "repository": {},
-    "managed_paths": {}
+    "status": "OBSERVED",
+    "observed_at": "2026-12-10T08:45:18Z",
+    "repository": {
+      "id": 1485549376,
+      "visibility": "public",
+      "default_branch": "main",
+      "head_sha": "d335b1e83ac87a6e1405e8f71cb1c418c3d43463",
+      "tree_sha": "e5905699f958c4f44007d82160a98ec0a9abcd75"
+    },
+    "managed_paths": {
+      ".agents/skills/README.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "cac52d84cc0ab6c3530380bcfcdcfe4dae391adbd39c5a16ffea8815efcd2c2b"
+      },
+      ".agents/skills/actions-policy-blocker-remediation/SKILL.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "60ae1eac6f6db4428a66f1272d703086512129b1a754e868d5d55d48da617aa6"
+      },
+      ".agents/skills/bootstrap-adoption/SKILL.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "f2192b2586e584598bb36489332fcc9086fd72cb7a1607923adc3a6b7afe98d3"
+      },
+      ".agents/skills/branch-lifecycle/SKILL.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "0be408b605407b140022089d3d7d7a7a4532c199d84618aed89af4d409bd5f4b"
+      },
+      ".agents/skills/branch-policy-implementation/SKILL.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "b51c8380f6f0cb814833209af76be54be64439005d1caf508eb3969f3d2a4f60"
+      },
+      ".agents/skills/cli-data-efficiency/SKILL.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "1ec8db0cc316a2447a250ebf183292ad66fc44eed4aa668f752b0cf8c3dd66df"
+      },
+      ".agents/skills/commit-message-audit/SKILL.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "3c1d80dbc63daa5d3760b29b18915341a26af14cb41c29f3254cbc32da243299"
+      },
+      ".agents/skills/commit-message-audit/references/ci-enforcement-contract.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "4e522a78ea4c931c6e2db1ec242104da9c985786d904e05c3b2caf8c57d154b8"
+      },
+      ".agents/skills/commit-message-audit/references/conventional-commit-baseline.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "bb30ffa84258aeb7bad25e6abf3f230d0752fc9fa71209ad251338a1b679b7b3"
+      },
+      ".agents/skills/data-enablement/ADOPTION-PLAN-TEMPLATE.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "f1b060e7d7beeaf5a607d2816aa4e23b43a5e93d499c787a7922ce449f47e2bd"
+      },
+      ".agents/skills/data-enablement/SKILL.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "5262a909a063bc12c394090f22492a17dc7aa00429581251c1f9f4d60ef1c84f"
+      },
+      ".agents/skills/data-enablement/references/domain-adaptation.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "5d247c931bf5a20b7ef654b8d8d9152564418de679989901ac747f3da5101e05"
+      },
+      ".agents/skills/data-enablement/references/new-repository-onboarding.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "a55e31fe93099667509689feaf2094a61f7e68cdf0bdacc6787f69b291666071"
+      },
+      ".agents/skills/dataset-readiness/SKILL.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "e6d5090585519598ef745ee7d6d119c8650ebace86d8523093a9b07bf41d8c71"
+      },
+      ".agents/skills/engineering-evidence/SKILL.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "95db49b2f08cf6d1ed7fdbd52106cb24942610921ba0102d8b1d45017c1546e7"
+      },
+      ".agents/skills/engineering-standards/SKILL.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "11b3c995ced357beaa1d4e57bf7924c60bcdb6460df001179c60dcfa6c298db6"
+      },
+      ".agents/skills/github-operation-routing/SKILL.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "569b44b9bf147305ce7a646c938f2ef03820c26c9641a6cb3912732eb2ac4972"
+      },
+      ".agents/skills/issue-creation-decision/SKILL.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "bb74e42a8b87529a56ba69b9272969119600c51d6f63621663a77a9d5327bce9"
+      },
+      ".agents/skills/issue-creation-decision/references/backlog-reconciliation.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "98644131f9e9cb4968cb06e04172d8ad3ff9621f3918292fb926bbbc2740cfcf"
+      },
+      ".agents/skills/issue-creation-decision/references/decision-model.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "409b153d6b04f5d9e32cac3f132c29d02e21cdc5a7c911015bef42b7fedee10c"
+      },
+      ".agents/skills/issue-creation-decision/references/issue-authoring.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "9a53f62b174cc58c124b62536c8ef96c380763a34bf8e004909bddc707ea9048"
+      },
+      ".agents/skills/issue-naming/SKILL.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "e6e590c876a3b52352d7c1e6fef2c9fb917ac806e6a9376e0c7d2607b2ac766f"
+      },
+      ".agents/skills/issue-naming/scripts/check_issue_title.py": {
+        "exists": true,
+        "readable": true,
+        "sha256": "20f19ec9d27e1e3af7c17514303662f8d47556074f1ba4a4e0754896e6dfafb1"
+      },
+      ".agents/skills/prebuilt-image-external-acceptance/ACCEPTANCE-PLAN-TEMPLATE.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "e7d2eb25e51e4d7eb3fc2193038cc8f9a78a9e47453e395cd8eaa649e1dbb514"
+      },
+      ".agents/skills/prebuilt-image-external-acceptance/SKILL.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "bbb434f2d5013888c77f67bd5e36afbd2d14c670f3f0ff6bf7d70177a26e9974"
+      },
+      ".agents/skills/prebuilt-image-external-acceptance/references/e-002-case-study.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "eb3aaacd7d5e70d2a97de556328f4a1afda7f1d0a8ae424079078e8a33c16d0b"
+      },
+      ".agents/skills/prebuilt-image-external-acceptance/references/image-transfer-optimization.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "69ab3f3f93327c55fab957c54faff3b29ce78715c170395a2849b7f54bf9daf9"
+      },
+      ".agents/skills/prebuilt-image-external-acceptance/references/registry-blob-diagnostics.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "455bae6c905f25fadbb4665db08ff55bebb256d74bf89064e8f8f7e1b6ecc8b1"
+      },
+      ".agents/skills/repository-engineering-governance/SKILL.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "af5c5dbc01caf72cfc50e3d9ae99c41fa64561e4f06c0d4f6e50c6e85f1fd9e3"
+      },
+      ".agents/skills/repository-engineering-governance/references/baseline-adoption.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "a04ead767e5769d2e8e1fddd026a6ed0eee244e61954c19d45ab1eea7f3e8359"
+      },
+      ".agents/skills/repository-engineering-governance/references/governance-repair.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "982fb285cb0255af5aca439ba7f024359af643d071e413a58c9601a88a287ec2"
+      },
+      ".github/ISSUE_TEMPLATE/bug_report.yml": {
+        "exists": false
+      },
+      ".github/ISSUE_TEMPLATE/feature_request.yml": {
+        "exists": false
+      },
+      ".github/PULL_REQUEST_TEMPLATE.md": {
+        "exists": false
+      },
+      ".github/agent-capabilities.md": {
+        "exists": true,
+        "readable": true
+      },
+      ".github/agent-gateway-skill.json": {
+        "exists": true,
+        "readable": true
+      },
+      ".github/agent-gateway.json": {
+        "exists": true,
+        "readable": true
+      },
+      ".github/agent-policy.json": {
+        "exists": true,
+        "readable": true,
+        "sha256": "5832f9fb8b2a68e017b2db428b358c0569d866defdf109e5b2214b02d4a4ad48"
+      },
+      ".github/agent-tasks/build.sh": {
+        "exists": true,
+        "readable": true,
+        "sha256": "75b21bd10b39d70c0f007be28003b62d3b3c9bf58b9601b0552ec0f3feb47843"
+      },
+      ".github/agent-tasks/inspect.sh": {
+        "exists": true,
+        "readable": true,
+        "sha256": "debeff93bd8a53211255dcf85294cdca5b45febffffba1f7d4365566d2771619"
+      },
+      ".github/agent-tasks/test.sh": {
+        "exists": true,
+        "readable": true,
+        "sha256": "91a57d21cb72ae6cdc34e659debe9fe46df78470765adfef04fa20957e9dfda9"
+      },
+      ".github/workflows/agent-task.yml": {
+        "exists": true,
+        "readable": true,
+        "sha256": "9e5e0d9371cf7ea91662839766f96d41daccf0db13ce2b81b6e0b1250129d091"
+      },
+      ".github/workflows/initialize-template.yml": {
+        "exists": false
+      },
+      ".github/workflows/template-update.yml": {
+        "exists": true,
+        "readable": true,
+        "sha256": "604b099386a8f4e4005321b7f3108e7fd06b8fdaa48fc5f175e99ed7b3e41f6c"
+      },
+      "AGENTS.md": {
+        "exists": true,
+        "readable": true
+      },
+      "Makefile": {
+        "exists": false
+      },
+      "README.md": {
+        "exists": true,
+        "readable": true
+      },
+      "SECURITY.md": {
+        "exists": false
+      },
+      "agent-customizations/README.md": {
+        "exists": false
+      },
+      "docs/": {
+        "exists": true,
+        "readable": true
+      },
+      "docs/architecture/adoption-execution-contract.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "f75f23cb97d0230c8b1dcafaf304258200a1faf189bd3f9685a6a707c9caf534"
+      },
+      "docs/architecture/agent-skill-host-compatibility.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "887e95a9a8b49f1b5ad9f45ef2dee58ebb742cd1de20500b4446a347b47e9395"
+      },
+      "docs/architecture/bootstrap-adoption-architecture.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "c04c306bc0f469bb647cb0e3708096befef5b99921eb6b4673b5667685e8d65d"
+      },
+      "docs/architecture/component-ownership.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "20cf8b1a7f3d7ef620c21de31d457d81d269c113c49a221e8d91a485f49be711"
+      },
+      "docs/architecture/data-enablement.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "c586272ee39b160b164c24ad9946a47e301f0668ac6cf8c298dcaac8bf829cdd"
+      },
+      "docs/architecture/repository-engineering-lifecycle.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "34d4efd068ab8124f73f8238542a26f303fa4d6491e65f27dacd0b20f5037cb6"
+      },
+      "docs/architecture/skill-customization.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "ca70047b331bedbf41dd727f96a12a52d80d2963a79ab7a1fcfdcd7d3f99773c"
+      },
+      "docs/architecture/template-maintenance.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "b6a59983d5125f63cd0f3feb6f4449aab671184805b37a2c6fdc40fd3ea0b35a"
+      },
+      "policies/engineering-baseline/v1/ISSUE-LIFECYCLE.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "3af3f7b235b7daff352dfd97ce97d09cf5053d613f016ced8a6de6913465cdb2"
+      },
+      "policies/engineering-baseline/v1/README.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "b2c640299f8786a85abae130ab9a8c18cb2202aa1c3be4af31cbdd5e1d8b1985"
+      },
+      "policies/engineering-baseline/v1/STANDARD.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "e91e33d5a9cc69ffa6eb2f71153c7e90ee102c6acd86f1e7897935ea9b0557b3"
+      },
+      "policies/engineering-baseline/v1/engineering-policy.json": {
+        "exists": true,
+        "readable": true,
+        "sha256": "1c190e5a39b453bd3b4ad2ac62082ab5d6a56fa83d41046ac94f32beb234ad72"
+      },
+      "policies/engineering-baseline/v1/engineering-policy.schema.json": {
+        "exists": true,
+        "readable": true,
+        "sha256": "9b12d8195b3ce355db4b107b53ff944129f0419da141027f49b050d5fc5e817f"
+      },
+      "schemas/adoption-execution-v1.schema.json": {
+        "exists": true,
+        "readable": true,
+        "sha256": "7e01ae57fec08c1241fced2c89fce397044dbd3e1a5c5042b7c205b57bd70e6a"
+      },
+      "scripts/check_trusted_actor_policy.py": {
+        "exists": false
+      },
+      "scripts/github-repository-bootstrap/bootstrap.sh": {
+        "exists": false
+      },
+      "scripts/github-repository-bootstrap/gateway_attestation.py": {
+        "exists": false
+      },
+      "scripts/github-repository-bootstrap/initialize-template-ci.sh": {
+        "exists": false
+      },
+      "scripts/github-repository-bootstrap/initialize-template.sh": {
+        "exists": false
+      },
+      "scripts/github-repository-bootstrap/initialize_template.py": {
+        "exists": false
+      },
+      "tests/": {
+        "exists": true,
+        "readable": true
+      },
+      ".agents/skills/branch-lifecycle/references/branch-disposition-playbook.md": {
+        "exists": true,
+        "readable": true,
+        "sha256": "5f76521a2ec046cfc0d38292d0b2d4c72bef19211c1fad225a9a45fca443583d"
+      }
+    }
   },
   "applied_state": {
     "status": "APPLIED",
