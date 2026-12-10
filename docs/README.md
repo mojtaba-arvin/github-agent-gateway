@@ -37,6 +37,7 @@ For implementers who need exact capability and permission inventories:
 
 ## Contributing and maintaining
 
+- [Issue title policy](contributing/issue-title-policy.md) — Conventional Issue Titles, reserved Gateway transport prefixes, and validation.
 - [Branch naming policy](contributing/branch-naming-policy.md) — branch naming requirements.
 - [Commit message policy](contributing/commit-message-policy.md) — commit title and message requirements.
 - [Projects v2 maintainer workflow](maintainers/projects-v2.md) — narrow upstream-maintainer-only personal-account provisioner; not GH-018 or a general fork capability.
