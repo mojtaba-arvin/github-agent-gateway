@@ -490,7 +490,7 @@ def parse_request(body: str) -> GatewayRequest:
             raise TaskError("Bootstrap adoption operation must be preview or apply")
         if params.get("profile") != "standard-agent":
             raise TaskError("unsupported Bootstrap adoption profile")
-        if params.get("source_commit") != BOOTSTRAP_ADOPTION_SOURCE_COMMIT:
+        if params.get("source_commit") != BOOTSTRAP_SOURCE_COMMIT:
             raise TaskError("source_commit must match the Gateway-approved immutable Bootstrap revision")
         if params["operation"] == "preview":
             if set(params) != {"contract_version","operation","source_commit","profile"}:

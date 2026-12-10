@@ -609,6 +609,16 @@ def _run_pinned_gateway_child_cli(
         return result
 
 
+def _bootstrap_client_context(adoption_scripts: Path, target_app_token: str, repository: str):
+    """Use the pinned source's client injection contract when available."""
+    if (adoption_scripts / "github_api_client.py").is_file():
+        from github_api_client import use_github_api_client
+        return use_github_api_client(GatewayAppGitHubApiClient(target_app_token, repository))
+    # Immutable legacy Bootstrap revisions use gh CLI directly. In the
+    # protected workflow GH_TOKEN is the exact-target App token only.
+    return nullcontext()
+
+
 def _build_child_result(
     request: GatewayRequest,
     source_root: Path,
@@ -792,20 +802,11 @@ def execute(
     sys.path.insert(0, str(adoption_scripts))
     try:
         import adoption
-        if (adoption_scripts / "github_api_client.py").is_file():
-            from github_api_client import use_github_api_client
-            bootstrap_client_context = use_github_api_client(
-                GatewayAppGitHubApiClient(target_app_token, request.repository)
-            )
-        else:
-            # Immutable legacy Bootstrap revisions use gh CLI directly. In the
-            # protected workflow GH_TOKEN is the exact-target App token only.
-            bootstrap_client_context = nullcontext()
     except Exception as exc:
         raise _adapter_error(exc, "bootstrap_import") from exc
 
     try:
-        with bootstrap_client_context:
+        with _bootstrap_client_context(adoption_scripts, target_app_token, request.repository):
             child_result = _build_child_result(
                 request, root, gateway_token, target_app_token, target_app_id,
                 target_installation_id, target_repository_id,
@@ -927,7 +928,7 @@ def execute(
         })
     try:
         from adoption_apply import create_adoption_pr
-        with use_github_api_client(bootstrap_client):
+        with _bootstrap_client_context(adoption_scripts, target_app_token, request.repository):
             applied = create_adoption_pr(
                 request.repository, SOURCE_REPOSITORY, source_commit, root, "standard-agent",
                 expected_plan_id=preview.get("plan_id"),
