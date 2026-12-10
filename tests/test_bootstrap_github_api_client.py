@@ -52,6 +52,91 @@ class GatewayAppGitHubApiClientTests(unittest.TestCase):
         self.assertEqual(timeout, 30)
         self.assertNotIn(TOKEN, repr(self.client))
 
+    def test_target_identity_history_query_uses_bounded_rest_and_maps_identity_fields(self):
+        calls = []
+        commits = [{
+            "sha": "a" * 40,
+            "commit": {
+                "author": {"name": "Mojtaba Arvin", "email": "m.arvin@live.com"},
+                "committer": {"name": "GitHub", "email": "noreply@github.com"},
+            },
+            "author": {"login": "mojtaba-arvin"},
+            "committer": {"login": "web-flow"},
+        }]
+
+        def urlopen(request, timeout):
+            calls.append((request, timeout))
+            return FakeResponse(commits)
+
+        query = (
+            "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){"
+            "defaultBranchRef{target{... on Commit{history(first:100,orderBy:{field:COMMITTED_DATE,direction:DESC}){"
+            "nodes{oid author{name email user{login}} committer{name email user{login}}}}}}}}}"
+        )
+        with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen", side_effect=urlopen):
+            result = self.client.graphql(
+                query,
+                {"owner": "mojtaba-arvin", "name": "github-repository-bootstrap"},
+            )
+
+        history = result["repository"]["defaultBranchRef"]["target"]["history"]["nodes"]
+        self.assertEqual(len(history), 1)
+        self.assertEqual(history[0]["oid"], "a" * 40)
+        self.assertEqual(history[0]["author"], {
+            "name": "Mojtaba Arvin",
+            "email": "m.arvin@live.com",
+            "user": {"login": "mojtaba-arvin"},
+        })
+        self.assertEqual(history[0]["committer"], {
+            "name": "GitHub",
+            "email": "noreply@github.com",
+            "user": {"login": "web-flow"},
+        })
+        request, timeout = calls[0]
+        self.assertEqual(request.get_method(), "GET")
+        self.assertEqual(
+            request.full_url,
+            f"https://api.github.com/repos/{TARGET}/commits?per_page=100",
+        )
+        self.assertEqual(request.get_header("Authorization"), f"Bearer {TOKEN}")
+        self.assertEqual(timeout, 30)
+
+    def test_target_identity_history_translation_is_exact(self):
+        calls = []
+        response = {"data": {"repository": {"id": "R_target_node", "nameWithOwner": TARGET}}}
+
+        def urlopen(request, timeout):
+            calls.append(request)
+            return FakeResponse(response)
+
+        query = (
+            "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){"
+            "defaultBranchRef{target{... on Commit{history(first:99,orderBy:{field:COMMITTED_DATE,direction:DESC}){"
+            "nodes{oid author{name email user{login}} committer{name email user{login}}}}}}}}}"
+        )
+        with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen", side_effect=urlopen):
+            self.client.graphql(query, {"owner": "mojtaba-arvin", "name": "github-repository-bootstrap"})
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].get_method(), "POST")
+        self.assertEqual(calls[0].full_url, "https://api.github.com/graphql")
+
+    def test_target_identity_history_rest_errors_remain_sanitized(self):
+        def urlopen(request, timeout):
+            raise urllib.error.HTTPError(
+                request.full_url, 403, "Forbidden", {}, io.BytesIO(TOKEN.encode("utf-8"))
+            )
+
+        query = (
+            "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){"
+            "defaultBranchRef{target{... on Commit{history(first:100,orderBy:{field:COMMITTED_DATE,direction:DESC}){"
+            "nodes{oid author{name email user{login}} committer{name email user{login}}}}}}}}}"
+        )
+        with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen", side_effect=urlopen):
+            with self.assertRaises(GatewayGitHubApiClientError) as caught:
+                self.client.graphql(query, {"owner": "mojtaba-arvin", "name": "github-repository-bootstrap"})
+        self.assertIn("HTTP 403", str(caught.exception))
+        self.assertNotIn(TOKEN, str(caught.exception))
+
     def test_create_issue_mutation_requires_and_uses_cached_target_repository_id(self):
         calls = []
         responses = [
@@ -232,6 +317,10 @@ class GatewayAppGitHubApiClientTests(unittest.TestCase):
                 self.client.rest("POST", "repos/someone/else/git/blobs", {"content": "x"})
             with self.assertRaisesRegex(ValueError, "not allowlisted"):
                 self.client.rest("GET", f"repos/{TARGET}/issues")
+            with self.assertRaisesRegex(ValueError, "not allowlisted"):
+                self.client.rest("GET", f"repos/{TARGET}/commits")
+            with self.assertRaisesRegex(ValueError, "not allowlisted"):
+                self.client.rest("GET", f"repos/{TARGET}/commits?per_page=99")
             with self.assertRaisesRegex(ValueError, "not allowlisted"):
                 self.client.rest("DELETE", f"repos/{TARGET}/git/refs/heads/main")
         mocked.assert_not_called()
