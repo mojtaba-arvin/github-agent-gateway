@@ -1256,11 +1256,11 @@ class BootstrapSourceTokenExecutorTests(unittest.TestCase):
             target_app_id=6081322,
             target_installation_id=189590100,
             source_app_token="source-read-token",
-            source_installation_id=189590100,
+            source_installation_id=555,
         )
         self.assertEqual(result, {"status": "READY"})
         self.assertEqual(bootstrap_execute.call_args.kwargs["source_app_token"], "source-read-token")
-        self.assertEqual(bootstrap_execute.call_args.kwargs["source_installation_id"], 189590100)
+        self.assertEqual(bootstrap_execute.call_args.kwargs["source_installation_id"], 555)
         self.assertEqual(bootstrap_execute.call_args.kwargs["target_app_token"], "target-token")
 
 
