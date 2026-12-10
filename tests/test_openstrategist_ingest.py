@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts import openstrategist_collection as collection
-from scripts.openstrategist_ingest import checkpoint_for, collector_environment, mark_candidate_unavailable, markdown_summary, safe_failure_code, merge_candidate_state, reconcile_unseen_candidates, select_batch
+from scripts.openstrategist_ingest import checkpoint_for, collector_environment, mark_access_failures_unavailable, mark_candidate_unavailable, markdown_summary, safe_failure_code, merge_candidate_state, reconcile_unseen_candidates, select_batch
 
 
 class ExactRepositoryTokenTests(unittest.TestCase):
@@ -170,6 +170,36 @@ class CandidateAndCheckpointTests(unittest.TestCase):
         self.assertEqual(results[0]["status"], "unavailable")
         self.assertEqual(saved["lifecycle"]["state"], "unavailable")
         self.assertIn("could not be read", saved["lifecycle"]["availability_reason"])
+
+    def test_permission_failure_marks_existing_candidate_unavailable(self):
+        candidate = {
+            "display_name": "owner/repo",
+            "provenance": {"installation_id": "77"},
+            "updated_at": "2026-12-10T00:00:00Z",
+            "lifecycle": {
+                "state": "active",
+                "first_seen_at": "2026-12-01T00:00:00Z",
+                "last_seen_at": "2026-12-09T00:00:00Z",
+            },
+        }
+        results = [{
+            "repository_id": 123,
+            "status": "failed",
+            "failure_code": "github_permission_denied",
+            "coverage_gaps": 0,
+        }]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            existing = root / "existing"
+            output = root / "output"
+            existing.mkdir()
+            (existing / "123.json").write_text(json.dumps(candidate), encoding="utf-8")
+            with patch("scripts.openstrategist_ingest.validate_json", return_value=candidate):
+                mark_access_failures_unavailable(results, existing, output, root)
+            saved = json.loads((output / "123.json").read_text(encoding="utf-8"))
+        self.assertEqual(results[0]["status"], "unavailable")
+        self.assertEqual(results[0]["failure_code"], "source_access_unavailable")
+        self.assertEqual(saved["lifecycle"]["state"], "unavailable")
 
     def test_checkpoint_does_not_advance_for_same_bundle(self):
         bundle = {"bundle_id": "bundle-a", "project_id": "github-repository-123", "evidence": [{}, {}]}
