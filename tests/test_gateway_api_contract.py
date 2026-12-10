@@ -825,6 +825,33 @@ class PullRequestBranchUpdateExecutorTests(unittest.TestCase):
         self.assertEqual(result["data"]["errors"][0]["code"], "STALE_HEAD")
         self.assertEqual(client.writes, 0)
 
+    def test_gh003_workflow_approval_permission_is_narrow_and_admin_scoped(self):
+        read = parse_request(body("rest.request", {
+            "method": "GET", "path": "/actions/permissions/workflow",
+        }))
+        self.assertEqual(read.permissions, {"administration": "read"})
+        self.assertFalse(read.spec.high_risk)
+
+        write = parse_request(body("rest.request", {
+            "method": "PUT", "path": "/actions/permissions/workflow",
+            "body": {"can_approve_pull_request_reviews": True},
+        }))
+        self.assertEqual(write.permissions, {"administration": "write"})
+        self.assertTrue(write.spec.high_risk)
+
+        invalid = [
+            {"method": "PUT", "path": "/actions/permissions/workflow"},
+            {"method": "PUT", "path": "/actions/permissions/workflow",
+             "body": {"can_approve_pull_request_reviews": "true"}},
+            {"method": "PUT", "path": "/actions/permissions/workflow",
+             "body": {"can_approve_pull_request_reviews": True, "default_workflow_permissions": "write"}},
+            {"method": "PATCH", "path": "/actions/permissions/workflow"},
+            {"method": "GET", "path": "/actions/permissions/workflow/extra"},
+        ]
+        for params in invalid:
+            with self.subTest(params=params), self.assertRaises(TaskError):
+                parse_request(body("rest.request", params))
+
     def test_generic_rest_immutable_release_policy_routes_are_exact_and_permission_scoped(self):
         read = parse_request(body("rest.request", {
             "method": "GET",

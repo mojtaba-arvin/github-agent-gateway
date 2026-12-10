@@ -1104,6 +1104,138 @@ class P1RestCapabilityTests(unittest.TestCase):
         self.assertIn("projectsV2", result["data"]["data"]["organization"])
 
 
+class ActionsWorkflowPermissionExecutionTests(unittest.TestCase):
+    class WorkflowPermissionClient:
+        def __init__(self, *, apply=True, initial=None, deny=False, denial_status=403):
+            self.settings = initial or {
+                "default_workflow_permissions": "read",
+                "can_approve_pull_request_reviews": False,
+            }
+            self.apply = apply
+            self.deny = deny
+            self.denial_status = denial_status
+            self.calls = []
+
+        def get(self, path):
+            self.calls.append(("GET", path, None))
+            if path == "/repos/" + REPO:
+                return {"full_name": REPO, "default_branch": "main", "node_id": "REPO_NODE"}
+            if path != "/repos/" + REPO + "/actions/permissions/workflow":
+                raise AssertionError("unexpected GET " + path)
+            return dict(self.settings)
+
+        def request(self, method, path, payload=None, **kwargs):
+            self.calls.append((method, path, payload))
+            if self.deny:
+                raise GitHubAPIError(self.denial_status, "Resource not accessible by integration", {
+                    "X-Accepted-GitHub-Permissions": "administration=write",
+                })
+            if method != "PUT" or path != "/repos/" + REPO + "/actions/permissions/workflow":
+                raise AssertionError("unexpected request " + method + " " + path)
+            if self.apply:
+                self.settings.update(payload or {})
+            return dict(self.settings), {}
+
+    def test_read_returns_valid_workflow_permissions_with_admin_read(self):
+        client = self.WorkflowPermissionClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.request", {
+                "method": "GET", "path": "/actions/permissions/workflow",
+            }), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"]["data"], {
+            "default_workflow_permissions": "read",
+            "can_approve_pull_request_reviews": False,
+        })
+        self.assertEqual(client.calls, [
+            ("GET", "/repos/" + REPO, None),
+            ("GET", "/repos/" + REPO + "/actions/permissions/workflow", None),
+        ])
+
+    def test_write_preserves_default_workflow_permissions_and_verifies_readback(self):
+        client = self.WorkflowPermissionClient(initial={
+            "default_workflow_permissions": "write",
+            "can_approve_pull_request_reviews": False,
+        })
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.request", {
+                "method": "PUT", "path": "/actions/permissions/workflow",
+                "body": {"can_approve_pull_request_reviews": True},
+            }), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["data"]["verified"])
+        self.assertEqual(result["data"]["readback"]["default_workflow_permissions"], "write")
+        self.assertTrue(result["data"]["readback"]["can_approve_pull_request_reviews"])
+        self.assertEqual(client.calls[2][2], {
+            "default_workflow_permissions": "write",
+            "can_approve_pull_request_reviews": True,
+        })
+        self.assertEqual([call[0] for call in client.calls], ["GET", "GET", "PUT", "GET"])
+
+    def test_write_can_disable_approval_without_changing_token_permission(self):
+        client = self.WorkflowPermissionClient(initial={
+            "default_workflow_permissions": "read",
+            "can_approve_pull_request_reviews": True,
+        })
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.request", {
+                "method": "PUT", "path": "/actions/permissions/workflow",
+                "body": {"can_approve_pull_request_reviews": False},
+            }), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"]["readback"], {
+            "default_workflow_permissions": "read",
+            "can_approve_pull_request_reviews": False,
+        })
+        self.assertEqual(client.calls[2][2], {
+            "default_workflow_permissions": "read",
+            "can_approve_pull_request_reviews": False,
+        })
+
+    def test_write_fails_closed_when_preflight_settings_are_incomplete(self):
+        client = self.WorkflowPermissionClient(initial={
+            "default_workflow_permissions": "read",
+        })
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "preflight is incomplete"):
+                execute(request("rest.request", {
+                    "method": "PUT", "path": "/actions/permissions/workflow",
+                    "body": {"can_approve_pull_request_reviews": True},
+                }), "app-token")
+        self.assertEqual([call[0] for call in client.calls], ["GET", "GET"])
+
+    def test_write_fails_when_readback_does_not_match_and_does_not_claim_success(self):
+        client = self.WorkflowPermissionClient(apply=False)
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "read-back did not match"):
+                execute(request("rest.request", {
+                    "method": "PUT", "path": "/actions/permissions/workflow",
+                    "body": {"can_approve_pull_request_reviews": True},
+                }), "app-token")
+
+    def test_organization_policy_conflict_is_a_terminal_structured_rejection(self):
+        client = self.WorkflowPermissionClient(deny=True, denial_status=422)
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.request", {
+                "method": "PUT", "path": "/actions/permissions/workflow",
+                "body": {"can_approve_pull_request_reviews": True},
+            }), "app-token")
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["data"]["errors"][0]["code"], "POLICY_CONFLICT")
+        self.assertEqual([call[0] for call in client.calls], ["GET", "GET", "PUT"])
+
+    def test_administration_denial_is_reported_without_retry_or_broader_permission(self):
+        client = self.WorkflowPermissionClient(deny=True)
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.request", {
+                "method": "PUT", "path": "/actions/permissions/workflow",
+                "body": {"can_approve_pull_request_reviews": True},
+            }), "app-token")
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["data"]["errors"][0]["code"], "FORBIDDEN")
+        self.assertEqual([call[0] for call in client.calls], ["GET", "GET", "PUT"])
+
+
 class RepositoryMetadataExecutionTests(unittest.TestCase):
     class MetadataClient:
         def __init__(self, *, apply_template=True):
