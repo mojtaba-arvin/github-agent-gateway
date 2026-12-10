@@ -52,8 +52,8 @@ class GatewayAppGitHubApiClientTests(unittest.TestCase):
         self.assertEqual(timeout, 30)
         self.assertNotIn(TOKEN, repr(self.client))
 
-    def test_public_bootstrap_source_graphql_uses_anonymous_rest_and_is_read_only(self):
-        target_client = GatewayAppGitHubApiClient(TOKEN, "mojtaba-arvin/ai-service-marketplace")
+    def test_public_bootstrap_source_graphql_uses_gateway_read_token_and_is_read_only(self):
+        target_client = GatewayAppGitHubApiClient(TOKEN, "mojtaba-arvin/ai-service-marketplace", source_token="gateway-read-token")
         calls = []
         repository = {
             "id": 12345,
@@ -75,7 +75,9 @@ class GatewayAppGitHubApiClientTests(unittest.TestCase):
         self.assertEqual(result["repository"]["nameWithOwner"], "mojtaba-arvin/github-repository-bootstrap")
         self.assertEqual(result["repository"]["defaultBranchRef"]["target"]["oid"], "a" * 40)
         self.assertEqual(len(calls), 2)
-        self.assertTrue(all(request.get_header("Authorization") is None for request, _ in calls))
+        self.assertTrue(all(request.get_header("Authorization") == "Bearer gateway-read-token" for request, _ in calls))
+        self.assertNotIn("gateway-read-token", repr(target_client))
+        self.assertNotIn(TOKEN, repr(target_client))
         self.assertTrue(all(request.get_method() == "GET" for request, _ in calls))
         self.assertEqual([timeout for _, timeout in calls], [30, 30])
 
@@ -90,6 +92,16 @@ class GatewayAppGitHubApiClientTests(unittest.TestCase):
                 target_client.graphql(
                     "mutation($input:CreateIssueInput!){createIssue(input:$input){issue{number}}}",
                     variables,
+                )
+        mocked.assert_not_called()
+
+    def test_public_source_access_fails_closed_without_gateway_read_token(self):
+        target_client = GatewayAppGitHubApiClient(TOKEN, "mojtaba-arvin/ai-service-marketplace")
+        with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen") as mocked:
+            with self.assertRaisesRegex(ValueError, "Gateway source read token is required"):
+                target_client.graphql(
+                    "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){id}}",
+                    {"owner": "mojtaba-arvin", "name": "github-repository-bootstrap"},
                 )
         mocked.assert_not_called()
 
