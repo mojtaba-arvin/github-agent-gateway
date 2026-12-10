@@ -297,6 +297,30 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         self.assertEqual(result["data"]["error_code"], "STALE_PREVIEW")
         self.assertFalse(result["data"]["writes_performed"])
 
+    def test_unexpected_apply_exception_includes_safe_diagnostic(self):
+        def fail(*args, **kwargs):
+            raise TypeError("combine_composite_plan() missing required destination_base_sha")
+        self.apply_module.create_adoption_pr = fail
+        result = self.run_adapter(self.request("apply", destination_base_sha=BASE,
+            plan_digest=DIGEST, idempotency_key="adoption-run-0011"))
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual(result["data"]["error_type"], "TypeError")
+        self.assertIn("missing required destination_base_sha", result["data"]["error_detail"])
+        self.assertTrue(result["data"]["writes_may_have_occurred"])
+        self.assertTrue(result["data"]["reconciliation_required"])
+
+    def test_unexpected_apply_exception_redacts_credential_details(self):
+        secret = "ghp_" + "A" * 40
+        self.apply_module.create_adoption_pr = lambda *args, **kwargs: (_ for _ in ()).throw(
+            RuntimeError(f"GitHub token {secret} rejected")
+        )
+        result = self.run_adapter(self.request("apply", destination_base_sha=BASE,
+            plan_digest=DIGEST, idempotency_key="adoption-run-0012"))
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual(result["data"]["error_type"], "RuntimeError")
+        self.assertEqual(result["data"]["error_detail"], "[redacted credential-bearing exception detail]")
+        self.assertNotIn(secret, str(result))
+
     def test_ambiguous_apply_failure_is_partial_and_retry_reconciles_exact_pr(self):
         first=self.run_adapter(self.request("apply",destination_base_sha=BASE,
             plan_digest=DIGEST,idempotency_key="adoption-run-0001"))
