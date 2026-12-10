@@ -222,6 +222,7 @@ jobs:
           permission-contents: read
 
       - name: Verify source and target tokens use the same App installation
+        id: source-installation-check
         if: steps.bootstrap-source-token.outcome == 'success'
         env:
           TARGET_INSTALLATION_ID: ${{ steps.app-token.outputs.installation-id }}
@@ -250,7 +251,7 @@ jobs:
 
       - name: Execute only the registered GitHub API operation
         id: execute
-        if: steps.app-token.outcome == 'success'
+        if: steps.app-token.outcome == 'success' && (steps.validate-request.outputs.operation != 'bootstrap.adoption' || steps.source-installation-check.outcome == 'success')
         env:
           GH_APP_TOKEN: ${{ steps.app-token.outputs.token }}
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
