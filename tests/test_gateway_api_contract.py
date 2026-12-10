@@ -22,7 +22,7 @@ def body(operation: str, params: dict, *, repository: str = REPOSITORY, request_
 
 class GatewayRequestContractTests(unittest.TestCase):
     def test_gh021_uses_bootstrap_revision_with_optional_process_label(self):
-        self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "7f112af7d1296bf24957535f24d0ce10d912056c")
+        self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "cf77438ce8bf0e04de75a2867ab0aa1fe6f07a0b")
 
     def test_gateway_version_matches_target_skill_template_version(self):
         root = Path(__file__).resolve().parents[1]
@@ -913,10 +913,10 @@ class GatewaySelfPinTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         config = json.loads((root / ".github/agent-gateway.json").read_text(encoding="utf-8"))
         lock = json.loads((root / ".github/agent-gateway-skill.json").read_text(encoding="utf-8"))
-        self.assertEqual(config["gateway_ref"], "3dfc180ba6697d4ccd7406103d01d1d24842568a")
-        self.assertEqual(config["gateway_skill_version"], "0.1.0-dev.23")
+        self.assertEqual(config["gateway_ref"], "02f80f6c40089e7689b4e470c49b1b3289a13084")
+        self.assertEqual(config["gateway_skill_version"], "0.1.0-dev.24")
         self.assertEqual(lock["source"]["ref"], config["gateway_ref"])
         self.assertEqual(lock["version"], config["gateway_skill_version"])
-        self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), "0.1.0-dev.24")
+        self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), "0.1.0-dev.25")
         target_lock = json.loads((root / "templates/target-agent-skill.json").read_text(encoding="utf-8"))
-        self.assertEqual(target_lock["version"], "0.1.0-dev.24")
+        self.assertEqual(target_lock["version"], "0.1.0-dev.25")
