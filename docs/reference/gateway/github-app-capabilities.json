@@ -1114,10 +1114,10 @@
         "endpoint-specific permission preflight"
       ],
       "api_surface": "PATCH /repos/{owner}/{repo}; PUT /repos/{owner}/{repo}/topics",
-      "required_behavior": "Update repository description, topics, and the boolean is_template flag through typed fields with read-after-write verification; omitted fields remain unchanged.",
-      "safety_constraints": "Explicit field allowlist for description, topics, and boolean is_template only; do not alter visibility, ownership, transfer, archive, or deletion through this operation.",
-      "acceptance_criteria": "Update description and/or topics and/or is_template; verify every requested field; reject invalid booleans and fields outside the allowlist.",
-      "implementation_notes": "Description, Topics, and is_template are updated through an allowlisted payload. All three update operations have live E2E evidence; is_template was enabled on the public Bootstrap target and independently read back as true.",
+      "required_behavior": "Update repository description, homepage URL, topics, and the boolean is_template flag through typed fields with read-after-write verification; omitted fields remain unchanged.",
+      "safety_constraints": "Explicit field allowlist for description, homepage, topics, and boolean is_template only; do not alter visibility, ownership, transfer, archive, or deletion through this operation.",
+      "acceptance_criteria": "Update description and/or homepage and/or topics and/or is_template; verify every requested field; reject non-HTTP(S) homepage URLs, invalid booleans, and fields outside the allowlist.",
+      "implementation_notes": "Description, homepage, Topics, and is_template are updated through an allowlisted payload. Requested values are read back; is_template was enabled on the public Bootstrap target and independently read back as true.",
       "live_e2e_evidence": {
         "verified_operations": [
           "rest.repository.metadata.get",
