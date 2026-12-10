@@ -1,0 +1,222 @@
+name: OpenStrategist scheduled public owner portfolio discovery
+
+run-name: OpenStrategist portfolio discovery / ${{ github.run_id }}
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openstrategist-owner-portfolio-discovery
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out protected Gateway source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Validate protected OpenStrategist owner and destination configuration
+        id: config
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, re
+          from pathlib import Path
+          config=json.loads(Path(".github/openstrategist-portfolio.json").read_text(encoding="utf-8"))
+          policy=json.loads(Path(".github/control-plane-policy.json").read_text(encoding="utf-8"))
+          owner=config.get("owner") or {}
+          target=config.get("target") or {}
+          if config.get("schema_version") != 1:
+              raise SystemExit("unsupported portfolio integration config")
+          if type(owner.get("github_user_id")) is not int or owner["github_user_id"] not in policy.get("trusted_actor_ids",[]):
+              raise SystemExit("portfolio owner is not a trusted Gateway actor")
+          if owner.get("login","").casefold() != policy.get("owner","").casefold():
+              raise SystemExit("portfolio owner does not match Gateway owner")
+          repository=target.get("repository","")
+          repository_id=target.get("repository_id")
+          if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",repository):
+              raise SystemExit("invalid OpenStrategist destination repository")
+          if type(repository_id) is not int or repository_id <= 0:
+              raise SystemExit("invalid OpenStrategist destination repository ID")
+          if repository.split("/",1)[0].casefold() != owner["login"].casefold():
+              raise SystemExit("OpenStrategist destination must be owned by the configured personal account")
+          with open(__import__("os").environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as output:
+              output.write(f"owner_login={owner['login']}\n")
+              output.write(f"owner_id={owner['github_user_id']}\n")
+              output.write(f"destination_repository={repository}\n")
+              output.write(f"destination_repository_name={repository.split('/',1)[1]}\n")
+              output.write(f"destination_repository_id={repository_id}\n")
+          PY
+
+      - name: Check out the public OpenStrategist processor source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ${{ steps.config.outputs.destination_repository }}
+          ref: main
+          path: openstrategist-source
+          persist-credentials: false
+
+      - name: Mint installation-wide metadata-read token for portfolio discovery only
+        id: inventory-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ steps.config.outputs.owner_login }}
+          permission-metadata: read
+
+      - name: Mint exact OpenStrategist destination PR token
+        id: destination-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ steps.config.outputs.owner_login }}
+          repositories: ${{ steps.config.outputs.destination_repository_name }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-checks: read
+
+      - name: Verify both tokens belong to the same App installation
+        env:
+          INVENTORY_INSTALLATION_ID: ${{ steps.inventory-token.outputs.installation-id }}
+          DESTINATION_INSTALLATION_ID: ${{ steps.destination-token.outputs.installation-id }}
+        run: |
+          set -euo pipefail
+          test -n "$INVENTORY_INSTALLATION_ID"
+          test "$INVENTORY_INSTALLATION_ID" = "$DESTINATION_INSTALLATION_ID"
+
+      - name: Check out the OpenStrategist PR destination
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ${{ steps.config.outputs.destination_repository }}
+          ref: main
+          path: openstrategist-destination
+          token: ${{ steps.destination-token.outputs.token }}
+          persist-credentials: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pinned JSON Schema validation dependency
+        run: python -m pip install --disable-pip-version-check jsonschema==4.23.0
+
+      - name: Restore or create the managed portfolio PR branch
+        env:
+          DESTINATION_DIR: ${{ github.workspace }}/openstrategist-destination
+          BRANCH: feat/issue-63-portfolio-discovery
+        run: |
+          set -euo pipefail
+          git -C "$DESTINATION_DIR" fetch origin main
+          if git -C "$DESTINATION_DIR" ls-remote --exit-code origin "refs/heads/$BRANCH" >/dev/null 2>&1; then
+            git -C "$DESTINATION_DIR" fetch origin "refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
+            git -C "$DESTINATION_DIR" checkout -B "$BRANCH" "origin/$BRANCH"
+            git -C "$DESTINATION_DIR" merge --no-edit origin/main
+          else
+            git -C "$DESTINATION_DIR" checkout -b "$BRANCH" origin/main
+          fi
+
+      - name: Discover, sanitize, reconcile, and validate the public owner inventory
+        id: discovery
+        env:
+          GH_APP_TOKEN: ${{ steps.inventory-token.outputs.token }}
+          GATEWAY_INSTALLATION_ID: ${{ steps.inventory-token.outputs.installation-id }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+          SOURCE_DIR: ${{ github.workspace }}/openstrategist-source
+          DESTINATION_DIR: ${{ github.workspace }}/openstrategist-destination
+          SNAPSHOT_PATH: ${{ runner.temp }}/openstrategist-owner-inventory.json
+          SUMMARY_PATH: ${{ runner.temp }}/openstrategist-owner-inventory-summary.json
+        run: |
+          set -euo pipefail
+          python scripts/openstrategist_portfolio_discovery.py \
+            --config .github/openstrategist-portfolio.json \
+            --source-root "$SOURCE_DIR" \
+            --destination-root "$DESTINATION_DIR" \
+            --snapshot-output "$SNAPSHOT_PATH" \
+            --summary-output "$SUMMARY_PATH"
+
+      - name: Create or update the normal destination pull request and verify read-back
+        env:
+          GH_TOKEN: ${{ steps.destination-token.outputs.token }}
+          DESTINATION_REPOSITORY: ${{ steps.config.outputs.destination_repository }}
+          DESTINATION_DIR: ${{ github.workspace }}/openstrategist-destination
+          SUMMARY_PATH: ${{ runner.temp }}/openstrategist-owner-inventory-summary.json
+          BRANCH: feat/issue-63-portfolio-discovery
+          SOURCE_SHA: ${{ steps.discovery.outputs.processor_sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          cd "$DESTINATION_DIR"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/portfolio/manifest.json data/portfolio/observations
+          if git diff --cached --quiet; then
+            echo "No portfolio state changes were produced."
+            exit 0
+          fi
+          git diff --cached --name-only > "$RUNNER_TEMP/openstrategist-portfolio-changed-paths.txt"
+          git commit -m "feat(portfolio): refresh public owner inventory"
+          git push --set-upstream origin "$BRANCH"
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          summary=json.loads(Path(os.environ["SUMMARY_PATH"]).read_text(encoding="utf-8"))
+          body=(
+              "## Automated public owner portfolio discovery\n\n"
+              "- Gateway workflow: " + os.environ["RUN_URL"] + "\n"
+              "- Processor source SHA: `" + os.environ["SOURCE_SHA"] + "`\n"
+              "- Observation: `" + summary["observation_id"] + "`\n"
+              "- Public owner repositories: " + str(summary["public_repository_count"]) + "\n"
+              "- Collection-eligible repositories: " + str(summary["eligible_repository_count"]) + "\n"
+              "- Manifest SHA-256: `" + summary["manifest_sha256"] + "`\n\n"
+              "Only explicitly public repositories owned by the verified personal account are included. "
+              "Private/internal repository identifiers, names, counts, and raw API records are excluded. "
+              "No source repository is modified. This PR is opened through the destination's normal checks and ruleset; "
+              "the OpenStrategist autonomy policy currently disables automatic merging.\n\nRefs #63."
+          )
+          Path(os.environ["RUNNER_TEMP"] + "/openstrategist-portfolio-pr-body.md").write_text(body,encoding="utf-8")
+          PY
+          if gh pr view "$BRANCH" --repo "$DESTINATION_REPOSITORY" --json url --jq .url >/dev/null 2>&1; then
+            PR_URL="$(gh pr view "$BRANCH" --repo "$DESTINATION_REPOSITORY" --json url --jq .url)"
+          else
+            PR_URL="$(gh pr create --repo "$DESTINATION_REPOSITORY" --base main --head "$BRANCH" \
+              --title "feat(portfolio): refresh public owner inventory" \
+              --body-file "$RUNNER_TEMP/openstrategist-portfolio-pr-body.md")"
+          fi
+          echo "Destination PR: $PR_URL"
+          gh pr checks "$PR_URL" --watch --fail-fast
+          git fetch origin "$BRANCH"
+          LOCAL_SHA="$(git rev-parse HEAD)"
+          REMOTE_SHA="$(git rev-parse FETCH_HEAD)"
+          test "$LOCAL_SHA" = "$REMOTE_SHA"
+          while IFS= read -r path; do
+            [ -n "$path" ] || continue
+            expected_blob="$(git hash-object "$path")"
+            actual_blob="$(git rev-parse "FETCH_HEAD:$path")"
+            test "$expected_blob" = "$actual_blob"
+          done < "$RUNNER_TEMP/openstrategist-portfolio-changed-paths.txt"
+          {
+            echo "## OpenStrategist public owner portfolio discovery"
+            echo ""
+            echo "- Status: complete"
+            echo "- Public repository inventory: sanitized and reconciled"
+            echo "- Destination PR: $PR_URL"
+            echo "- PR head SHA: $REMOTE_SHA"
+            echo "- Read-back: all changed manifest/observation blobs verified"
+            echo "- Merge: not attempted; OpenStrategist autonomy policy keeps merge disabled"
+          } >> "$GITHUB_STEP_SUMMARY"
