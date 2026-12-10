@@ -132,7 +132,7 @@
                     "const": "preview"
                   },
                   "source_commit": {
-                    "const": "eba8a63d30a1f83df760faa2d6304cdc1b6d0102"
+                    "const": "3cf7d42c310f4a708e849321cfc830228b6f3072"
                   },
                   "profile": {
                     "const": "standard-agent"
@@ -159,7 +159,7 @@
                     "const": "apply"
                   },
                   "source_commit": {
-                    "const": "eba8a63d30a1f83df760faa2d6304cdc1b6d0102"
+                    "const": "3cf7d42c310f4a708e849321cfc830228b6f3072"
                   },
                   "profile": {
                     "const": "standard-agent"
@@ -318,7 +318,7 @@
                     "const": "preview"
                   },
                   "source_commit": {
-                    "const": "77fb88df0b791aed9c3b75f0342fcb9d3150feb9"
+                    "const": "e597e3b94f4dc3a84abd6f992c8d8df012e1c7f3"
                   },
                   "candidate_commit": {
                     "type": "string",
@@ -346,14 +346,14 @@
                     "const": "apply"
                   },
                   "source_commit": {
-                    "const": "77fb88df0b791aed9c3b75f0342fcb9d3150feb9"
+                    "const": "e597e3b94f4dc3a84abd6f992c8d8df012e1c7f3"
                   },
                   "candidate_commit": {
                     "type": "string",
                     "pattern": "^[0-9a-f]{40}$"
                   },
                   "destination_base_sha": {
-                    "const": "77fb88df0b791aed9c3b75f0342fcb9d3150feb9"
+                    "const": "e597e3b94f4dc3a84abd6f992c8d8df012e1c7f3"
                   },
                   "plan_digest": {
                     "type": "string",
