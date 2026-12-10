@@ -145,6 +145,32 @@ class CandidateAndCheckpointTests(unittest.TestCase):
         self.assertEqual(saved["lifecycle"]["state"], "suspended")
         self.assertEqual(saved["lifecycle"]["last_seen_at"], "2026-12-09T00:00:00Z")
 
+    def test_unreadable_installation_marks_candidate_unavailable(self):
+        candidate = {
+            "display_name": "owner/repo",
+            "provenance": {"installation_id": "77"},
+            "lifecycle": {
+                "state": "active",
+                "first_seen_at": "2026-12-01T00:00:00Z",
+                "last_seen_at": "2026-12-09T00:00:00Z",
+            },
+            "updated_at": "2026-12-10T00:00:00Z",
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            existing = root / "existing"
+            output = root / "output"
+            existing.mkdir()
+            (existing / "123.json").write_text(json.dumps(candidate), encoding="utf-8")
+            with patch("scripts.openstrategist_ingest.validate_json", return_value=candidate):
+                results = reconcile_unseen_candidates(
+                    existing, output, root, set(), {77}, set(), {77}
+                )
+            saved = json.loads((output / "123.json").read_text(encoding="utf-8"))
+        self.assertEqual(results[0]["status"], "unavailable")
+        self.assertEqual(saved["lifecycle"]["state"], "unavailable")
+        self.assertIn("could not be read", saved["lifecycle"]["availability_reason"])
+
     def test_checkpoint_does_not_advance_for_same_bundle(self):
         bundle = {"bundle_id": "bundle-a", "project_id": "github-repository-123", "evidence": [{}, {}]}
         existing = {"bundle_id": "bundle-a", "last_changed_run_id": "old-run"}
