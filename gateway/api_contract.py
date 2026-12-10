@@ -57,6 +57,7 @@ OPERATIONS: dict[str, Operation] = {
     "bootstrap.adoption": Operation("GH-021", {"contents":"read"}, frozenset({"contract_version","operation","source_commit","profile"}), frozenset({"destination_base_sha","plan_digest","idempotency_key"})),
     "bootstrap.self_adoption": Operation("GH-021", {"contents":"read"}, frozenset({"contract_version","operation","source_commit","candidate_commit"}), frozenset({"destination_base_sha","plan_digest","idempotency_key"})),
     "gateway.instance.qualify": Operation("GH-022", {"metadata":"read"}, frozenset({"instance_config","required_permissions"})),
+    "rest.installation.repositories.list": Operation("GH-023", {"metadata":"read"}, frozenset({"owner_id","owner_login","observation_id"})),
     "workflow.dispatch": Operation("GH-001", {"actions":"write","contents":"read"}, frozenset({"workflow","ref","inputs","request_id_input"}), frozenset({"source_issue_number_input","actor_id_input","actor_login_input"})),
     "workflow.run.get": Operation("GH-002", {"actions":"read"}, frozenset({"run_id"})),
     "workflow.run.cancel": Operation("GH-002", {"actions":"write"}, frozenset({"run_id"}), high_risk=True),
@@ -393,6 +394,7 @@ CAPABILITY_TRANSPORTS = {
     "GH-020": ("rest.pull_requests.update_branch",),
     "GH-021": ("bootstrap.adoption", "bootstrap.self_adoption"),
     "GH-022": ("gateway.instance.qualify",),
+    "GH-023": ("rest.installation.repositories.list",),
 }
 
 @dataclass(frozen=True)
@@ -540,7 +542,20 @@ def parse_request(body: str) -> GatewayRequest:
         expected_head_sha = params.get("expected_head_sha")
         if not isinstance(expected_head_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", expected_head_sha):
             raise TaskError("expected_head_sha must be a full lowercase 40-character commit SHA")
-    if operation == "gateway.instance.qualify":
+    if operation == "rest.installation.repositories.list":
+        owner_id = params.get("owner_id")
+        owner_login = params.get("owner_login")
+        observation_id = params.get("observation_id")
+        if type(owner_id) is not int or owner_id <= 0:
+            raise TaskError("owner_id must be a positive numeric GitHub user ID")
+        if not isinstance(owner_login, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,39}", owner_login):
+            raise TaskError("owner_login must be a valid GitHub personal account login")
+        if repository.split("/", 1)[0].casefold() != owner_login.casefold():
+            raise TaskError("target repository owner must match the requested personal owner")
+        if not isinstance(observation_id, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", observation_id):
+            raise TaskError("observation_id must be a safe non-empty identifier")
+        spec = OPERATIONS[operation]
+    elif operation == "gateway.instance.qualify":
         spec = Operation("GH-022", {"metadata":"read", **params["required_permissions"]},
                          frozenset({"instance_config", "required_permissions"}))
     elif operation == "bootstrap.adoption":
