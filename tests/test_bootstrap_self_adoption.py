@@ -27,11 +27,12 @@ class BootstrapSelfAdoptionExecutorTests(unittest.TestCase):
         for name in ("template_update.py", "github_api_client.py"):
             (self.root / "scripts" / "github-repository-bootstrap" / name).write_text("# test stub\n", encoding="utf-8")
         self.clients = []
-        self.calls = []
+        self.git_calls = []
+        self.update_calls = []
         self.template_update = types.ModuleType("template_update")
 
         def create_update_pr(*args, **kwargs):
-            self.calls.append((args, kwargs))
+            self.update_calls.append((args, kwargs))
             return {"status": "READY" if kwargs.get("self_adoption_preview") else "PR_CREATED", "plan_digest": "a" * 64}
 
         self.template_update.create_update_pr = create_update_pr
@@ -75,7 +76,7 @@ class BootstrapSelfAdoptionExecutorTests(unittest.TestCase):
         )
 
     def fake_git(self, root, *args, check=True):
-        self.calls.append(("git", args))
+        self.git_calls.append(args)
         if args[:2] == ("rev-parse", "HEAD"):
             output = BOOTSTRAP_SOURCE_COMMIT
         elif args[:2] == ("remote", "get-url"):
@@ -102,7 +103,7 @@ class BootstrapSelfAdoptionExecutorTests(unittest.TestCase):
         self.assertEqual(len(self.clients), 1)
         self.assertEqual(self.clients[0].target_repository, BOOTSTRAP_SOURCE_REPOSITORY)
         self.assertNotIn(TOKEN, repr(self.clients[0]))
-        args, kwargs = self.calls[0]
+        args, kwargs = self.update_calls[0]
         self.assertEqual(args[0], BOOTSTRAP_SOURCE_REPOSITORY)
         self.assertTrue(kwargs["self_adoption_preview"])
         self.assertIsNone(kwargs["expected_plan_digest"])
