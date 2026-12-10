@@ -14,10 +14,10 @@ REPO = "example-org/example-repo"
 SHA = "a" * 40
 
 
-def request(operation: str, params: dict, request_id: str = "gateway-20261207-acceptance"):
+def request(operation: str, params: dict, request_id: str = "gateway-20261207-acceptance", repository: str = REPO):
     import json
     payload = {"schema_version": 1, "request_id": request_id, "operation": operation,
-               "target": {"repository": REPO}, "params": params}
+               "target": {"repository": repository}, "params": params}
     return parse_request(MARKER + "\n" + json.dumps(payload))
 
 
