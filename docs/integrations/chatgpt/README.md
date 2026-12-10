@@ -29,7 +29,7 @@ The observed Connector capability inventory is a dated observation, not a guaran
 ## Issue authoring
 
 - Gateway repository: the operator's own `owner/repository` fork.
-- Title: `[Gateway Request] <operation> — <target-owner/target-repository>`.
+- Title: `[Gateway Request] <operation> — <target-owner/target-repository>`; this reserved transport prefix is exempt from the human-authored [Issue title policy](../../contributing/issue-title-policy.md).
 - Body: marker `gateway-request:v1`, newline, then raw JSON (not a fenced block).
 - The Issue author must be in that Gateway fork's `.github/control-plane-policy.json` `trusted_actor_ids`.
 - Use only registered operations and exact parameters from `gateway/api_contract.py`.
