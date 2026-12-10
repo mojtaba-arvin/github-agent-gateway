@@ -40,6 +40,7 @@ class OpenStrategistPortfolioWorkflowTests(unittest.TestCase):
         self.assertIn("GATEWAY_INSTALLATION_ID", self.workflow)
 
     def test_processor_runs_only_sanitized_snapshot_and_never_uploads_it(self):
+        self.assertIn("sys.path.insert(0, str(ROOT))", self.script)
         self.assertIn("rest.installation.repositories.list", self.script)
         self.assertIn("item.get(\"visibility\") != \"public\"", self.script)
         self.assertIn("item.get(\"private\") is not False", self.script)
