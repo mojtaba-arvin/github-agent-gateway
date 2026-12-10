@@ -62,8 +62,9 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("uses: ./.github/workflows/gateway-inbox-apply.yml",self.preview)
         self.assertIn("request_digest: ${{ needs.preview.outputs.request_digest }}",self.preview)
         self.assertNotIn("actions/workflows/gateway-inbox-apply.yml/dispatches",self.preview)
-        self.assertNotIn("GATEWAY_APP_PRIVATE_KEY",self.preview)
-        self.assertNotIn("GATEWAY_APP_ID",self.preview)
+        self.assertIn("secrets.GATEWAY_APP_PRIVATE_KEY",self.preview)
+        self.assertIn("vars.GATEWAY_APP_ID",self.preview)
+        self.assertIn("id: gateway-app-token",self.preview)
 
     def test_apply_uses_gateway_repo_secret_without_environment_gate(self):
         self.assertNotIn("name: github-admin",self.apply)
@@ -186,7 +187,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("gateway-result:v1",self.apply)
         self.assertIn("Sensitive request data",self.apply)
         self.assertIn("GATEWAY_APP_SLUG: ${{ steps.installation-token.outputs.app-slug || steps.app-token.outputs.app-slug }}",self.apply)
-        result_step=self.apply.split("Publish the sanitized result",1)[1]
+        result_step=self.apply.split("Publish the sanitized result",1)[1].split("Close a terminal result",1)[0]
         self.assertIn("Gateway App: {app_slug}[bot]",result_step)
         self.assertIn('re.fullmatch(r"[A-Za-z0-9-]+",app_slug)',result_step)
         self.assertNotIn("GATEWAY_APP_PRIVATE_KEY",result_step)
