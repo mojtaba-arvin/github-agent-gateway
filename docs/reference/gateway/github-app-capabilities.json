@@ -1755,7 +1755,8 @@
         "pending_acceptance": [
           "App-backed Preview with no target write side effects",
           "App-backed Apply with exact PR/tree/blob read-back",
-          "target privacy and installation permission gates"
+          "target privacy and installation permission gates",
+          "Existing-adopter Template Update Preview and PR-only Apply with exact Manifest read-back"
         ]
       },
       "parameters": {
