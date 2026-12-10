@@ -51,8 +51,10 @@ def select_batch(repositories: list[dict[str, Any]], run_number: int, batch_size
         return []
     if not 1 <= batch_size <= MAX_BATCH_SIZE:
         raise ValueError(f"batch size must be between 1 and {MAX_BATCH_SIZE}")
-    start = ((max(run_number, 1) - 1) * batch_size) % len(repositories)
-    return [repositories[(start + offset) % len(repositories)] for offset in range(min(batch_size, len(repositories)))]
+    batches_per_cycle = (len(repositories) + batch_size - 1) // batch_size
+    batch_index = (max(run_number, 1) - 1) % batches_per_cycle
+    start = batch_index * batch_size
+    return repositories[start : start + batch_size]
 
 
 def sha256_file(path: Path) -> str:
