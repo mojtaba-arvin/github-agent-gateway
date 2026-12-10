@@ -113,6 +113,8 @@ jobs:
           git -C "$DESTINATION_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git -C "$DESTINATION_DIR" checkout -b "$branch"
           git -C "$DESTINATION_DIR" add data/ingestion/github data/source-candidates/github
+          changed_paths="$RUNNER_TEMP/openstrategist-changed-paths.txt"
+          git -C "$DESTINATION_DIR" diff --cached --name-only > "$changed_paths"
           if git -C "$DESTINATION_DIR" diff --cached --quiet; then
             echo "No new evidence changes to persist."
             exit 0
@@ -129,6 +131,17 @@ jobs:
           echo "Created destination PR: $pr_url"
           gh pr checks "$pr_url" --watch --fail-fast
           gh pr merge "$pr_url" --squash --delete-branch
+          git -C "$DESTINATION_DIR" fetch origin main
+          while IFS= read -r path; do
+            [ -n "$path" ] || continue
+            expected_blob="$(git -C "$DESTINATION_DIR" hash-object "$DESTINATION_DIR/$path")"
+            actual_blob="$(git -C "$DESTINATION_DIR" rev-parse "origin/main:$path")"
+            if [ "$expected_blob" != "$actual_blob" ]; then
+              echo "Destination read-back verification failed for an accepted evidence path."
+              exit 1
+            fi
+          done < "$changed_paths"
+          echo "Verified every changed evidence, candidate, and checkpoint blob on destination main."
 
       - name: Publish sanitized summary to the Gateway Issue Inbox
         if: always()
