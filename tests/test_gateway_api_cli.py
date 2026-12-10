@@ -16,6 +16,41 @@ from gateway.task import TaskError
 class GatewayInstanceCliTests(unittest.TestCase):
     @patch("gateway.api_cli.build_protocol_result")
     @patch("gateway.api_cli.execute")
+    @patch("gateway.api_cli.build_protocol_result")
+    @patch("gateway.api_cli.execute")
+    def test_run_execute_forwards_separate_child_token_for_bootstrap_adoption(self, execute, build_result):
+        payload = {
+            "schema_version": 1,
+            "request_id": "gateway-bootstrap-child-token-cli-test",
+            "operation": "bootstrap.adoption",
+            "target": {"repository": "mojtaba-arvin/github-agent-gateway"},
+            "params": {
+                "contract_version": 1,
+                "operation": "preview",
+                "source_commit": "3cf7d42c310f4a708e849321cfc830228b6f3072",
+                "profile": "standard-agent",
+            },
+        }
+        build_result.return_value = {"status": "ok"}
+        with tempfile.TemporaryDirectory() as directory:
+            body = Path(directory) / "request.json"
+            output = Path(directory) / "result.json"
+            body.write_text("gateway-request:v1\\n" + json.dumps(payload), encoding="utf-8")
+            env = {
+                "GH_APP_TOKEN": "parent-target-token",
+                "GATEWAY_CHILD_APP_TOKEN": "read-only-child-token",
+                "GATEWAY_DISCOVERY_TOKEN": "gateway-read-token",
+                "GATEWAY_APP_ID": "6081322",
+                "GATEWAY_INSTALLATION_ID": "444",
+            }
+            with patch.dict(os.environ, env, clear=True):
+                result = run_execute(argparse.Namespace(body_file=str(body), output_file=str(output)))
+        self.assertEqual(result, 0)
+        self.assertEqual(execute.call_args.args[1], "parent-target-token")
+        self.assertEqual(execute.call_args.kwargs["child_app_token"], "read-only-child-token")
+        self.assertEqual(execute.call_args.kwargs["target_app_id"], 6081322)
+        self.assertEqual(execute.call_args.kwargs["target_installation_id"], 444)
+
     def test_run_execute_passes_workflow_minted_app_and_installation_identity(self, execute, build_result):
         config = {
             "schema_version": 1,
