@@ -52,6 +52,16 @@ Live acceptance evidence is recorded in the machine-readable capability contract
 - **Acceptance:** exact-head CI and live App-backed Preview/Apply against a non-template destination remain required before claiming end-to-end acceptance.
 
 
+## Bootstrap self-adoption (GH-021)
+
+- **Target:** the canonical `mojtaba-arvin/github-repository-bootstrap` repository only.
+- **Source release:** the full immutable SHA approved by `BOOTSTRAP_SOURCE_COMMIT`; it must resolve to a published release tag. The candidate must be a later commit descended from that release.
+- **Preview:** read-only; returns a deterministic `plan_digest` bound to the release tag/SHA, candidate SHA, exact destination base SHA, and exact manifest bytes.
+- **Apply:** requires the exact Preview `destination_base_sha`, `plan_digest`, and unique `idempotency_key`. It re-computes the plan and fails closed on any mismatch.
+- **Write set:** `bootstrap-manifest.json` only. Managed file contents, modes, and ownership classifications are preserved. The destination base must equal the released source SHA; a newer destination is never downgraded.
+- **Permissions:** Preview requests `contents:read`; Apply requests only `contents:write`, `issues:write`, and `pull_requests:write` for the exact target repository.
+- **Execution:** the Gateway injects its target-scoped App client into the pinned Bootstrap engine. No destination workflow token, user PAT, or implicit CLI identity is used.
+
 ## Gateway instance qualification (GH-022)
 
 - **Operation:** `gateway.instance.qualify` over Gateway Protocol v1.
