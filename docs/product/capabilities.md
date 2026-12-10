@@ -15,7 +15,7 @@ The machine-readable contract at [github-app-capabilities.json](../reference/gat
 |---|---|---|
 | GH-001 | Workflow dispatch | Live verified. Dispatch acceptance is not workflow success; target run must be correlated and inspected. Optional source-Issue/actor identity inputs are injected from the re-fetched, authenticated Issue context and cannot be caller-overridden. |
 | GH-002 | Workflow run lookup and cancellation | Live verified. Cancellation requires Actions: write. |
-| GH-003 | Generic REST | Bounded live verified. Only exact registered method/path pairs and endpoint body/query fields are accepted. Collaborator effective-role lookup is live E2E verified through the Issue Inbox against the Bootstrap template repository using only `metadata:read`; the effective owner permission returned `admin`. |
+| GH-003 | Generic REST | Bounded live verified for existing routes. Only exact registered method/path pairs and endpoint body/query fields are accepted. A new `PUT /pages` route is code-implemented to set `build_type=workflow` only; it requires `Pages: write` and `Administration: write` and is pending App permission grant and live acceptance. |
 | GH-004 | Generic GraphQL | Live verified for repository-bound reads, reviewed mutations, permission validation, and bounded pagination. Not an arbitrary GraphQL tunnel. |
 | GH-005 | Ref/branch deletion | Live verified with a non-atomic delete limitation. Preflight expected-SHA comparison and protection/PR checks reduce risk, but GitHub does not offer atomic compare-and-delete. |
 | GH-006 | Repository label-definition lifecycle | Live E2E verified on Gateway and independent Consumer; create/read-back and deletion were exercised through the central Issue Inbox. The retired consumer-local label workflow artifact was removed through GH-006. |
@@ -64,7 +64,7 @@ Common operations include:
 | `rest.pull_requests.update_branch` | Merge the latest base into an open same-repository PR head using expected-head-SHA protection; HTTP 202 is polled and read-back verified |
 | `bootstrap.adoption` | Preview: `contract_version`, `operation`, approved `source_commit`, `profile`. Apply adds `destination_base_sha`, Bootstrap `composite_plan_digest` as `plan_digest`, and `idempotency_key`; permissions are `contents:read` for Preview and `contents:write`, `workflows:write`, `issues:write`, `pull_requests:write` for Apply |
 | `workflow.dispatch` / `workflow.run.get` / `workflow.run.cancel` | Dispatch and inspect/cancel target workflows |
-| `rest.request` | Execute a catalogued REST method/path pair |
+| `rest.request` | Execute a catalogued REST method/path pair; `PUT /pages` is restricted to `{"build_type":"workflow"}` and requires Pages: write plus Administration: write |
 | `graphql.request` | Execute a bounded repository-bound GraphQL query or reviewed mutation |
 | `graphql.projects.list/fields` | Discover Organization-owned Projects v2 and inspect field definitions |
 | `graphql.projects.add_item/remove_item/update_field` | Manage Project items and supported typed fields; Organization live acceptance pending |
