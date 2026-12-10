@@ -171,7 +171,7 @@ jobs:
       - name: Reject duplicate request IDs and completed replays
         if: steps.validate-request.outcome == 'success'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           REQUEST_ID: ${{ inputs.request_id }}
           IDEMPOTENCY_KEY: ${{ inputs.idempotency_key }}
@@ -326,7 +326,7 @@ jobs:
         id: publish-result
         if: success() && steps.execute.outcome == 'success'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           REQUEST_ID: ${{ inputs.request_id }}
           ACTOR_ID: ${{ inputs.actor_id }}
@@ -360,7 +360,7 @@ jobs:
       - name: Close a terminal result
         if: steps.publish-result.outcome == 'success'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           RESULT_FILE: gateway-result.json
         run: |
@@ -381,7 +381,7 @@ jobs:
       - name: Queue an explicitly rate-limited request for scheduled retry
         if: failure() && steps.execute.outputs.error_category == 'RATE_LIMITED' && steps.execute.outputs.error_retry_safe == 'true' && steps.target-visibility.outputs.private_target != 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           REQUEST_ID: ${{ inputs.request_id }}
           REQUEST_DIGEST: ${{ inputs.request_digest }}
@@ -437,7 +437,7 @@ jobs:
         id: publish-failure
         if: failure() && steps.execute.outputs.error_category != 'RATE_LIMITED' && steps.target-visibility.outputs.private_target != 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           REQUEST_ID: ${{ inputs.request_id }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -478,7 +478,7 @@ jobs:
       - name: Close the Issue after a published terminal failure
         if: always() && steps.publish-failure.outcome == 'success'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
         run: |
           set -euo pipefail
@@ -505,7 +505,7 @@ jobs:
           permission-actions: write
       - name: Redact the rejected request and queue run-log removal
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           RUN_ID: ${{ github.run_id }}
         run: |
