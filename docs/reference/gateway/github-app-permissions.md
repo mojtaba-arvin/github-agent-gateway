@@ -59,6 +59,7 @@ The API host, version, Accept header, authentication header, and request method 
 | GH-019 Environment list/get | Actions: read | Environment metadata and visible protection rules only. |
 | GH-019 Environment deletion | Administration: write; Contents: read and Deployments: read for safety preflight | Exact config preconditions, no references/deployments, explicit confirmation; read-back 404. |
 | GH-021 Bootstrap Adoption Preview | Contents: read | GH-022 qualifies the pinned Gateway App installation and exact target; child planning is read-only. |
+| GH-023 Public personal-owner inventory | Metadata: read only; installation-wide token scope is limited to this operation and remains inside the protected Gateway workflow. |
 | GH-021 Bootstrap Adoption Apply | Contents: write; Workflows: write; Issues: write; Pull requests: write | Git Database blob/tree/commit/ref creation, including the Bootstrap workflow file, plus GraphQL `createIssue` and `createPullRequest`. Workflows: write is required for the workflow-bearing ref update. |
 
 The machine-readable operation mapping is maintained in `docs/gateway/github-app-capabilities.json` and the executable permission registry in `gateway/api_contract.py`. Keep both synchronized in the same change.
@@ -122,3 +123,6 @@ Do not copy the numeric App ID, private key, actor IDs, or installation settings
 ## Effective collaborator permission lookup
 
 The Gateway's read-only generic REST catalog includes `GET /repos/{owner}/{repo}/collaborators/{username}/permission` with only `metadata:read`. GitHub supports GitHub App installation access tokens for this endpoint. It returns the user's calculated effective repository permission, including repository, team, organization, and enterprise grants; it does not require `administration:read`. The Gateway binds the username to the repository-relative path and returns only `permission`, optional `role_name`, and the verified user's `login` and numeric `id`. A missing, malformed, or mismatched response must not be interpreted as an authorization grant. This lookup proves the target user's effective repository role; it does not replace the Gateway requester's own trusted-actor check.
+
+
+GH-023 is a narrowly scoped exception to the normal single-repository installation token rule: `GET /installation/repositories` requires an installation token and the inventory cannot be obtained with a token scoped to one repository. The protected workflow mints this token only after re-fetching and authenticating the Gateway Issue actor, requests `metadata:read` only, filters to the actor's public personal repositories in memory, and never returns or logs unfiltered inventory data. All non-GH-023 operations continue to use exact single-repository tokens.
