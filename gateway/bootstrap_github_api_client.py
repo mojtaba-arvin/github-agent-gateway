@@ -75,17 +75,19 @@ class GatewayAppGitHubApiClient:
         except (UnicodeDecodeError, json.JSONDecodeError):
             raise GatewayGitHubApiClientError("GitHub API returned invalid JSON") from None
 
-    def _public_source_graphql(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
-        """Read only the fixed public Bootstrap source without target credentials."""
-        if not re.match(r"^\s*query\b", query, re.IGNORECASE):
-            raise ValueError("public Bootstrap source access permits read-only GraphQL queries")
+    def _public_source_rest(self, endpoint: str) -> Any:
+        """Read only allowlisted public Bootstrap metadata/commit endpoints without credentials."""
+        if endpoint != "repos/mojtaba-arvin/github-repository-bootstrap" and not re.fullmatch(
+            r"repos/mojtaba-arvin/github-repository-bootstrap/commits/[A-Za-z0-9._/-]{1,200}", endpoint
+        ):
+            raise ValueError("public Bootstrap REST route is not allowlisted")
+        if ".." in endpoint:
+            raise ValueError("public Bootstrap REST route is not allowlisted")
         request = urllib.request.Request(
-            self.API_BASE + "graphql",
-            data=json.dumps({"query": query, "variables": variables}, separators=(",", ":")).encode("utf-8"),
-            method="POST",
+            self.API_BASE + endpoint,
+            method="GET",
             headers={
                 "Accept": "application/vnd.github+json",
-                "Content-Type": "application/json",
                 "X-GitHub-Api-Version": "2022-11-28",
                 "User-Agent": "github-agent-gateway-public-bootstrap-reader",
             },
@@ -94,19 +96,56 @@ class GatewayAppGitHubApiClient:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 raw = response.read()
         except urllib.error.HTTPError as exc:
-            raise GatewayGitHubApiClientError(f"Public Bootstrap GraphQL returned HTTP {exc.code}") from None
+            raise GatewayGitHubApiClientError(f"Public Bootstrap REST returned HTTP {exc.code}") from None
         except (urllib.error.URLError, TimeoutError, OSError):
-            raise GatewayGitHubApiClientError("Public Bootstrap GraphQL transport failed") from None
+            raise GatewayGitHubApiClientError("Public Bootstrap REST transport failed") from None
         try:
             result = json.loads(raw.decode("utf-8")) if raw else {}
         except (UnicodeDecodeError, json.JSONDecodeError):
-            raise GatewayGitHubApiClientError("Public Bootstrap GraphQL returned invalid JSON") from None
-        if not isinstance(result, dict) or result.get("errors"):
-            raise GatewayGitHubApiClientError("Public Bootstrap GraphQL request returned an error")
-        data = result.get("data")
-        if not isinstance(data, dict):
-            raise GatewayGitHubApiClientError("Public Bootstrap GraphQL response has no data object")
-        return data
+            raise GatewayGitHubApiClientError("Public Bootstrap REST returned invalid JSON") from None
+        if not isinstance(result, (dict, list)):
+            raise GatewayGitHubApiClientError("Public Bootstrap REST response is invalid")
+        return result
+
+    def _public_source_graphql(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
+        """Translate the two reviewed public-source GraphQL reads to anonymous REST GETs."""
+        if not re.match(r"^\s*query\b", query, re.IGNORECASE):
+            raise ValueError("public Bootstrap source access permits read-only GraphQL queries")
+        if "defaultBranchRef" in query and "nameWithOwner" in query:
+            repository = self._public_source_rest("repos/mojtaba-arvin/github-repository-bootstrap")
+            branch = repository.get("default_branch") if isinstance(repository, dict) else None
+            if not isinstance(branch, str) or not re.fullmatch(r"[A-Za-z0-9._/-]{1,200}", branch) or ".." in branch:
+                raise GatewayGitHubApiClientError("Public Bootstrap repository default branch is invalid")
+            commit = self._public_source_rest(
+                f"repos/mojtaba-arvin/github-repository-bootstrap/commits/{branch}"
+            )
+            if not isinstance(commit, dict) or not isinstance(commit.get("sha"), str):
+                raise GatewayGitHubApiClientError("Public Bootstrap default branch commit is unavailable")
+            return {"repository": {
+                "id": repository.get("id"),
+                "nameWithOwner": repository.get("full_name"),
+                "isArchived": repository.get("archived"),
+                "isDisabled": repository.get("disabled", False),
+                "defaultBranchRef": {
+                    "name": branch,
+                    "target": {"oid": commit["sha"]},
+                },
+            }}
+        expression = variables.get("expression")
+        if "object(expression:$expression)" in query and isinstance(expression, str) and re.fullmatch(r"[0-9a-f]{40}", expression):
+            commit = self._public_source_rest(
+                f"repos/mojtaba-arvin/github-repository-bootstrap/commits/{expression}"
+            )
+            if not isinstance(commit, dict) or not isinstance(commit.get("sha"), str) or not isinstance(commit.get("commit"), dict):
+                raise GatewayGitHubApiClientError("Public Bootstrap commit object is unavailable")
+            tree = commit["commit"].get("tree") or {}
+            parents = commit.get("parents") or []
+            return {"repository": {"object": {
+                "oid": commit["sha"],
+                "tree": {"oid": tree.get("sha")},
+                "parents": {"nodes": [{"oid": item.get("sha")} for item in parents if isinstance(item, dict)]},
+            }}}
+        raise ValueError("public Bootstrap source GraphQL operation is not in the read-only allowlist")
 
     def graphql(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(query, str) or not query.strip() or not isinstance(variables, dict):
