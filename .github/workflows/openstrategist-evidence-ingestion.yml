@@ -119,12 +119,13 @@ jobs:
           fi
           git -C "$DESTINATION_DIR" commit -m "feat(ingestion): append github evidence batch"
           git -C "$DESTINATION_DIR" push --set-upstream origin "$branch"
+          printf '\\nRefs #36.\\n' >> "$SUMMARY_MARKDOWN"
           pr_url="$(gh pr create \
             --repo mojtaba-arvin/openstrategist \
             --base main \
             --head "$branch" \
             --title "feat(ingestion): ingest public github evidence batch" \
-            --body "$(<"$SUMMARY_MARKDOWN")\n\nRefs #36.")"
+            --body-file "$SUMMARY_MARKDOWN")"
           echo "Created destination PR: $pr_url"
           gh pr checks "$pr_url" --watch --fail-fast
           gh pr merge "$pr_url" --squash --delete-branch
