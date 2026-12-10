@@ -227,8 +227,16 @@ jobs:
                   except (IndexError,json.JSONDecodeError):
                       continue
                   params=payload.get("params") if isinstance(payload,dict) else None
-                  if payload.get("operation") in {"bootstrap.adoption", "bootstrap.self_adoption"} and isinstance(params,dict) and params.get("operation") == "apply" and params.get("idempotency_key") == idempotency_key:
-                      raise SystemExit("BOOTSTRAP_ADOPTION_REPLAY_REJECTED: idempotency_key already exists on another Gateway Issue")
+                  if (
+                      payload.get("operation") in {"bootstrap.adoption", "bootstrap.self_adoption"}
+                      and isinstance(params,dict)
+                      and (
+                          params.get("operation") == "apply"
+                          or params.get("operation") == "template_update_apply"
+                      )
+                      and params.get("idempotency_key") == idempotency_key
+                  ):
+                      raise SystemExit("BOOTSTRAP_APPLY_REPLAY_REJECTED: idempotency_key already exists on another Gateway Issue")
           PY
 
       - name: Mint installation-wide metadata-read token for GH-023 only
