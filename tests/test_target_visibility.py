@@ -49,6 +49,32 @@ class TargetVisibilityTests(unittest.TestCase):
         )
         self.assertEqual(result, "public")
 
+
+    def test_public_gateway_accepts_private_false_without_visibility_enum(self):
+        result = check_target_visibility(
+            BODY, self.policy, 123, "octo/public-gateway", "token",
+            opener=self.sequence({"visibility": "public"}, {"private": False}),
+        )
+        self.assertEqual(result, "public")
+
+    def test_private_flag_fallback_rejects_private_target(self):
+        with self.assertRaises(PrivateTargetRejected):
+            check_target_visibility(
+                BODY, self.policy, 123, "octo/public-gateway", "token",
+                opener=self.sequence({"visibility": "public"}, {"private": True}),
+            )
+
+    def test_conflicting_visibility_fields_fail_closed(self):
+        with self.assertRaises(PrivateTargetRejected):
+            check_target_visibility(
+                BODY, self.policy, 123, "octo/public-gateway", "token",
+                opener=self.sequence(
+                    {"visibility": "public"},
+                    {"visibility": "public", "private": True},
+                    {"visibility": "public", "private": True},
+                ),
+            )
+
     def test_public_target_visibility_is_independent_of_bootstrap_source_pin(self):
         stale_bootstrap_body = """gateway-request:v1
 {
