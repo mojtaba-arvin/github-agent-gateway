@@ -2,6 +2,10 @@
 
 **Extend what AI agents can do with GitHub—without giving them unrestricted access.**
 
+<p align="center">
+  <img src="assets/github-agent-gateway-landscape.gif" alt="GitHub Agent Gateway workflow demonstration" width="100%" />
+</p>
+
 GitHub Agent Gateway is a self-hosted, GitHub-native execution layer for AI-powered repository operators and tool builders. It fills the gaps left by direct GitHub integrations and provides a separate GitHub App identity, tightly scoped permissions, and an auditable request lifecycle.
 
 Imagine your AI assistant is connected to a project through the official GitHub Connector. It handles everyday repository work. Then you ask it to publish a Release or clean up labels—but the Connector does not expose that operation, or you do not want to grant it broader access.
