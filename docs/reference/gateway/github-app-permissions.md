@@ -58,7 +58,7 @@ The API host, version, Accept header, authentication header, and request method 
 | GH-013 Governance inspection | Administration: read | Missing/inaccessible ruleset data fails closed. |
 | GH-019 Environment list/get | Actions: read | Environment metadata and visible protection rules only. |
 | GH-019 Environment deletion | Administration: write; Contents: read and Deployments: read for safety preflight | Exact config preconditions, no references/deployments, explicit confirmation; read-back 404. |
-| GH-021 Bootstrap Adoption Preview | Contents: read | GH-022 qualifies the pinned Gateway App installation and exact target; child planning is read-only. |
+| GH-021 Bootstrap Adoption Preview | Contents: read; Issues: read; Pull requests: read | GH-022 qualifies the pinned Gateway App installation and exact target; child planning is read-only. |
 | GH-023 Public personal-owner inventory | Metadata: read only; installation-wide token scope is limited to this operation and remains inside the protected Gateway workflow. |
 | GH-021 Bootstrap Adoption Apply | Contents: write; Workflows: write; Issues: write; Pull requests: write | Git Database blob/tree/commit/ref creation, including the Bootstrap workflow file, plus GraphQL `createIssue` and `createPullRequest`. Workflows: write is required for the workflow-bearing ref update. |
 
