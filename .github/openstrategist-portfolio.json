@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "owner": {
+    "github_user_id": 6056661,
+    "login": "mojtaba-arvin"
+  },
+  "target": {
+    "repository": "mojtaba-arvin/openstrategist",
+    "repository_id": 1484734686
+  },
+  "processor": {
+    "repository": "mojtaba-arvin/openstrategist",
+    "ref": "main",
+    "policy_path": "policies/autonomy/v1/self-owned-pilot.example.json",
+    "manifest_path": "data/portfolio/manifest.json",
+    "observations_path": "data/portfolio/observations"
+  }
+}

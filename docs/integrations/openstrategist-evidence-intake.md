@@ -83,6 +83,15 @@ Routine collection and recovery do not require a human-created Issue or workflow
 - Bundle persistence is append-only and idempotent by deterministic bundle identity.
 - Destination PR checks and repository merge rules remain authoritative.
 
+## Operator-owned public portfolio inventory (separate from Collector App intake)
+
+The self-owned OpenStrategist pilot uses the Gateway operator App, not the external Collector App described above. Capability GH-023 (`rest.installation.repositories.list`) mints a short-lived installation-wide token with `metadata:read` only, because GitHub's `GET /installation/repositories` endpoint is installation-scoped. The token exists only inside the protected Gateway workflow. The operation re-fetches the Gateway Issue to authenticate the actor, requires the requested personal owner ID/login to match that actor, verifies the exact public OpenStrategist target is owned by that actor and belongs to the same installation, and paginates the installation inventory to completion.
+
+Before any result, comment, artifact, or log is constructed, the Gateway filters in memory to repositories with an exact owner ID/login match and explicit `public` visibility. Private/internal and unknown-visibility records, identifiers, names, raw payloads, and counts are not emitted. The result contains only public owner repository IDs/locators, default branch, archived/disabled state, observation time, and non-secret installation identity. All other Gateway API operations continue using exact single-repository tokens.
+
+The scheduled workflow `.github/workflows/openstrategist-owner-portfolio-discovery.yml` uses the protected owner configuration in `.github/openstrategist-portfolio.json`, runs daily, checks out the public OpenStrategist processor at an immutable run-time SHA, and feeds the sanitized snapshot into `scripts/portfolio.py`. It writes the manifest and append-only observation into a managed topic branch in `mojtaba-arvin/openstrategist`, opens or updates one normal PR, waits for the destination policy gate, and verifies the exact remote branch SHA and changed Git blobs. It never writes directly to `main`. The OpenStrategist policy currently disables automatic merging, so this workflow does not merge the PR.
+
+This operator-owned inventory path is not the Collector App onboarding path. It does not enumerate repositories selected by external maintainers, does not use Collector App credentials, and does not change any source repository.
 ## Current limitations
 
 - The Collector App must be registered and installed by its owner; GitHub App registration cannot be performed through the repository contents API.

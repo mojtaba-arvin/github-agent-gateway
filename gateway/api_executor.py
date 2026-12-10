@@ -178,6 +178,50 @@ class GitHubClient:
             next_path = parsed.path + ("?" + parsed.query if parsed.query else "")
         raise TaskError("GitHub API pagination exceeded the 10-page safety limit")
 
+
+    def paginate_installation_repositories(self) -> tuple[list[dict[str, Any]], int]:
+        """Read the complete App installation inventory using the explicit GH-023 scope."""
+        path = "/installation/repositories?per_page=100"
+        records: list[dict[str, Any]] = []
+        seen_ids: set[int] = set()
+        expected_total: int | None = None
+        page_number = 1
+        for _ in range(MAX_PAGES):
+            response, headers = self.request("GET", path)
+            if not isinstance(response, dict) or not isinstance(response.get("repositories"), list):
+                raise TaskError("installation inventory returned an invalid response shape")
+            total = response.get("total_count")
+            page_records = response["repositories"]
+            if type(total) is not int or total < 0 or total > MAX_PAGES * 100:
+                raise TaskError("installation inventory total is outside the bounded pagination contract")
+            if expected_total is None:
+                expected_total = total
+            elif total != expected_total:
+                raise TaskError("installation inventory changed during pagination; refusing an incomplete snapshot")
+            for record in page_records:
+                if not isinstance(record, dict):
+                    raise TaskError("installation inventory contains a malformed repository record")
+                repository_id = record.get("id")
+                if type(repository_id) is not int or repository_id <= 0 or repository_id in seen_ids:
+                    raise TaskError("installation inventory contains an invalid or duplicate repository identity")
+                seen_ids.add(repository_id)
+                records.append(record)
+            link = headers.get("link", "")
+            next_match = re.search(r'<([^>]+)>;\s*rel="next"', link)
+            if not next_match:
+                if len(records) != expected_total:
+                    raise TaskError("installation inventory pagination ended before total_count was reached")
+                return records, page_number
+            next_url = urllib.parse.urlparse(next_match.group(1))
+            if next_url.scheme != "https" or next_url.netloc != "api.github.com" or next_url.path != "/installation/repositories":
+                raise TaskError("installation inventory pagination returned an unexpected host or endpoint")
+            query = urllib.parse.parse_qs(next_url.query, strict_parsing=True)
+            if set(query) != {"per_page", "page"} or query.get("per_page") != ["100"] or query.get("page") != [str(page_number + 1)]:
+                raise TaskError("installation inventory pagination returned an unexpected page cursor")
+            path = next_url.path + "?" + next_url.query
+            page_number += 1
+        raise TaskError("installation inventory pagination exceeded the 10-page safety limit")
+
 def _repo_path(request: GatewayRequest) -> str:
     owner, name = request.repository.split("/", 1)
     return f"/repos/{urllib.parse.quote(owner, safe='')}/{urllib.parse.quote(name, safe='')}"
@@ -428,6 +472,83 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
     repository_id = target_info.get("id")
     if type(repository_id) is int and repository_id > 0:
         client.expected_repository_id = repository_id
+
+    if op == "rest.installation.repositories.list":
+        if type(actor_id) is not int or actor_id <= 0 or not isinstance(actor_login, str):
+            raise TaskError("authenticated Gateway actor identity is unavailable")
+        if p["owner_id"] != actor_id or p["owner_login"].casefold() != actor_login.casefold():
+            raise TaskError("requested personal owner does not match the authenticated Gateway Issue actor")
+        if request.repository.split("/", 1)[0].casefold() != actor_login.casefold():
+            raise TaskError("target repository owner does not match the authenticated personal account")
+        if type(target_installation_id) is not int or target_installation_id <= 0:
+            raise TaskError("App installation identity from the protected token action is unavailable")
+        target_owner = target_info.get("owner") if isinstance(target_info.get("owner"), dict) else {}
+        if (
+            target_info.get("visibility") != "public"
+            or target_info.get("private") is not False
+            or target_owner.get("id") != actor_id
+            or str(target_owner.get("login", "")).casefold() != actor_login.casefold()
+            or type(repository_id) is not int or repository_id <= 0
+        ):
+            raise TaskError("exact target repository is not a verified public repository owned by the authenticated actor")
+        inventory, page_count = client.paginate_installation_repositories()
+        target_in_installation = any(
+            item.get("id") == repository_id
+            and str(item.get("full_name", "")).casefold() == request.repository.casefold()
+            and item.get("visibility") == "public"
+            and item.get("private") is False
+            for item in inventory
+        )
+        if not target_in_installation:
+            raise TaskError("exact public target repository was not verified in the same App installation inventory")
+        public_repositories: list[dict[str, Any]] = []
+        for item in inventory:
+            owner = item.get("owner") if isinstance(item.get("owner"), dict) else {}
+            if owner.get("id") != actor_id or str(owner.get("login", "")).casefold() != actor_login.casefold():
+                continue
+            if item.get("visibility") in {"private", "internal"} or item.get("private") is True:
+                continue
+            if item.get("visibility") != "public" or item.get("private") is not False:
+                raise TaskError("owner repository visibility is unknown; refusing to publish an incomplete inventory")
+            full_name = item.get("full_name")
+            if not isinstance(full_name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", full_name):
+                raise TaskError("public owner repository locator is malformed")
+            if full_name.split("/", 1)[0].casefold() != actor_login.casefold():
+                raise TaskError("public owner repository locator does not match the authenticated actor")
+            default_branch = item.get("default_branch")
+            archived = item.get("archived")
+            disabled = item.get("disabled")
+            if default_branch is not None and (not isinstance(default_branch, str) or not default_branch):
+                raise TaskError("public owner repository default branch is malformed")
+            if type(archived) is not bool or type(disabled) is not bool:
+                raise TaskError("public owner repository lifecycle state is not explicit")
+            public_repositories.append({
+                "id": item["id"],
+                "full_name": full_name,
+                "owner": {"id": actor_id, "login": actor_login},
+                "visibility": "public",
+                "private": False,
+                "default_branch": default_branch,
+                "archived": archived,
+                "disabled": disabled,
+            })
+        public_repositories.sort(key=lambda item: item["id"])
+        from datetime import datetime, timezone
+        return _result(op, "ok", {
+            "owner": {"github_user_id": actor_id, "login": actor_login},
+            "source": {
+                "provider": "github",
+                "discovery_method": "gateway_app_installation",
+                "installation_id": str(target_installation_id),
+                "connection_id": f"github-app-installation:{target_installation_id}",
+            },
+            "observed_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            "observation_id": p["observation_id"],
+            "complete": True,
+            "pagination_exhausted": True,
+            "pages": page_count,
+            "repositories": public_repositories,
+        })
 
     if op == "bootstrap.adoption":
         from .bootstrap_adoption import execute as execute_bootstrap_adoption

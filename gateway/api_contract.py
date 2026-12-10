@@ -14,7 +14,6 @@ from .task import REQUEST_ID_RE, SHA_RE, TaskError, strict_json_loads
 MARKER = "gateway-request:v1"
 BOOTSTRAP_SOURCE_REPOSITORY = "mojtaba-arvin/github-repository-bootstrap"
 BOOTSTRAP_SOURCE_COMMIT = "eba8a63d30a1f83df760faa2d6304cdc1b6d0102"
-BOOTSTRAP_ADOPTION_PREVIEW_PERMISSIONS = {"contents": "read", "issues": "read", "pull_requests": "read"}
 BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = "77fb88df0b791aed9c3b75f0342fcb9d3150feb9"
 MAX_BODY_BYTES = 60_000
 MAX_PARAM_DEPTH = 8
@@ -55,9 +54,10 @@ class Operation:
 # The registry is the only public API surface. Callers never submit an HTTP method,
 # URL, host, arbitrary GraphQL document, Authorization header, or token.
 OPERATIONS: dict[str, Operation] = {
-    "bootstrap.adoption": Operation("GH-021", BOOTSTRAP_ADOPTION_PREVIEW_PERMISSIONS, frozenset({"contract_version","operation","source_commit","profile"}), frozenset({"destination_base_sha","plan_digest","idempotency_key"})),
+    "bootstrap.adoption": Operation("GH-021", {"contents":"read"}, frozenset({"contract_version","operation","source_commit","profile"}), frozenset({"destination_base_sha","plan_digest","idempotency_key"})),
     "bootstrap.self_adoption": Operation("GH-021", {"contents":"read"}, frozenset({"contract_version","operation","source_commit","candidate_commit"}), frozenset({"destination_base_sha","plan_digest","idempotency_key"})),
     "gateway.instance.qualify": Operation("GH-022", {"metadata":"read"}, frozenset({"instance_config","required_permissions"})),
+    "rest.installation.repositories.list": Operation("GH-023", {"metadata":"read"}, frozenset({"owner_id","owner_login","observation_id"})),
     "workflow.dispatch": Operation("GH-001", {"actions":"write","contents":"read"}, frozenset({"workflow","ref","inputs","request_id_input"}), frozenset({"source_issue_number_input","actor_id_input","actor_login_input"})),
     "workflow.run.get": Operation("GH-002", {"actions":"read"}, frozenset({"run_id"})),
     "workflow.run.cancel": Operation("GH-002", {"actions":"write"}, frozenset({"run_id"}), high_risk=True),
@@ -394,6 +394,7 @@ CAPABILITY_TRANSPORTS = {
     "GH-020": ("rest.pull_requests.update_branch",),
     "GH-021": ("bootstrap.adoption", "bootstrap.self_adoption"),
     "GH-022": ("gateway.instance.qualify",),
+    "GH-023": ("rest.installation.repositories.list",),
 }
 
 @dataclass(frozen=True)
@@ -541,12 +542,25 @@ def parse_request(body: str) -> GatewayRequest:
         expected_head_sha = params.get("expected_head_sha")
         if not isinstance(expected_head_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", expected_head_sha):
             raise TaskError("expected_head_sha must be a full lowercase 40-character commit SHA")
-    if operation == "gateway.instance.qualify":
+    if operation == "rest.installation.repositories.list":
+        owner_id = params.get("owner_id")
+        owner_login = params.get("owner_login")
+        observation_id = params.get("observation_id")
+        if type(owner_id) is not int or owner_id <= 0:
+            raise TaskError("owner_id must be a positive numeric GitHub user ID")
+        if not isinstance(owner_login, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,39}", owner_login):
+            raise TaskError("owner_login must be a valid GitHub personal account login")
+        if repository.split("/", 1)[0].casefold() != owner_login.casefold():
+            raise TaskError("target repository owner must match the requested personal owner")
+        if not isinstance(observation_id, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", observation_id):
+            raise TaskError("observation_id must be a safe non-empty identifier")
+        spec = OPERATIONS[operation]
+    elif operation == "gateway.instance.qualify":
         spec = Operation("GH-022", {"metadata":"read", **params["required_permissions"]},
                          frozenset({"instance_config", "required_permissions"}))
     elif operation == "bootstrap.adoption":
         if params["operation"] == "preview":
-            spec = Operation("GH-021", BOOTSTRAP_ADOPTION_PREVIEW_PERMISSIONS, frozenset({"contract_version","operation","source_commit","profile"}))
+            spec = Operation("GH-021", {"contents":"read"}, frozenset({"contract_version","operation","source_commit","profile"}))
         else:
             spec = Operation("GH-021", {"contents":"write","workflows":"write","issues":"write","pull_requests":"write"},
                              frozenset({"contract_version","operation","source_commit","profile","destination_base_sha","plan_digest","idempotency_key"}), high_risk=True)
@@ -733,7 +747,7 @@ def required_permissions_for_request(request: GatewayRequest) -> dict[str, str]:
     if request.operation == "bootstrap.adoption":
         if request.params.get("operation") == "apply":
             return dict(BOOTSTRAP_ADOPTION_APPLY_PERMISSIONS)
-        return dict(BOOTSTRAP_ADOPTION_PREVIEW_PERMISSIONS)
+        return {"contents": "read"}
     return dict(request.permissions)
 
 
