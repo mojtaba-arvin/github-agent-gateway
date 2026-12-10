@@ -116,3 +116,13 @@ The Gateway Issue Inbox is not a native ChatGPT tool or MCP endpoint. ChatGPT us
 - **Safety:** GET-only; no target Issue, ref, commit, PR, workflow run, settings, or merge is created. A public Gateway qualifies public targets only; private/internal/unknown targets require an explicitly configured private Gateway and never fall back to a public Inbox.
 - **Boundary:** qualification is not authorization for a later mutation. The parent still applies its own policy and obtains explicit user intent for high-impact actions.
 <!-- github-agent-gateway:required-operation-routing:end -->
+
+
+## Public personal-owner installation inventory (GH-023)
+
+- **Operation:** `rest.installation.repositories.list` over the Gateway Issue Inbox.
+- **Actor binding:** owner ID/login must match the authenticated actor on the re-fetched source Issue; the target must be an exact public repository owned by that actor and present in the same App installation.
+- **Token exception:** only this operation mints an installation-wide token, with `metadata:read` and no repository write permission. It remains inside the protected Gateway workflow and is never passed to the target or returned.
+- **Filtering:** paginate `/installation/repositories` to completion, reject duplicate/truncated/malformed inventory, and filter to explicitly public repositories owned by the actor before constructing any result. Private/internal/unknown records and counts are not emitted.
+- **Result:** public repository immutable IDs and locators, verified owner, default branch, archived/disabled state, observation timestamp, and non-secret installation identity.
+- **Acceptance:** unit/negative tests are not live evidence; require a protected App-backed run and sanitized read-back before claiming production support.
