@@ -131,7 +131,7 @@
                     "const": "preview"
                   },
                   "source_commit": {
-                    "const": "eba8a63d30a1f83df760faa2d6304cdc1b6d0102"
+                    "const": "e597e3b94f4dc3a84abd6f992c8d8df012e1c7f3"
                   },
                   "profile": {
                     "const": "standard-agent"
@@ -158,7 +158,7 @@
                     "const": "apply"
                   },
                   "source_commit": {
-                    "const": "eba8a63d30a1f83df760faa2d6304cdc1b6d0102"
+                    "const": "e597e3b94f4dc3a84abd6f992c8d8df012e1c7f3"
                   },
                   "profile": {
                     "const": "standard-agent"
