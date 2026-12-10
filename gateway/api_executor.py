@@ -1099,7 +1099,11 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             if homepage is not None:
                 if not isinstance(homepage, str) or len(homepage) > 255:
                     raise TaskError("homepage must be null or an HTTP(S) URL no longer than 255 characters")
-                parsed_homepage = urllib.parse.urlsplit(homepage)
+                try:
+                    parsed_homepage = urllib.parse.urlsplit(homepage)
+                    parsed_homepage.port
+                except ValueError as exc:
+                    raise TaskError("homepage must be a valid absolute HTTP(S) URL") from exc
                 if (parsed_homepage.scheme not in {"http", "https"} or not parsed_homepage.hostname
                         or parsed_homepage.username is not None or parsed_homepage.password is not None
                         or any(ch.isspace() for ch in homepage)):
