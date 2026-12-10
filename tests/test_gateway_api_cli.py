@@ -70,11 +70,14 @@ class SafeTaskErrorTests(unittest.TestCase):
         self.assertIn("retryable=false", message)
         self.assertNotIn("private response body", message)
 
-    def test_rate_limit_and_server_errors_are_marked_retryable(self):
-        rate_limit = _safe_execution_error(GitHubAPIError(429, "limited"))
+    def test_only_pre_write_rate_limits_are_marked_retryable(self):
+        safe_rate_limit = _safe_execution_error(GitHubAPIError(429, "limited", retry_safe=True))
+        unsafe_rate_limit = _safe_execution_error(GitHubAPIError(429, "limited", retry_safe=False))
         server_error = _safe_execution_error(GitHubAPIError(503, "unavailable"))
-        self.assertIn("category=RATE_LIMITED", rate_limit)
-        self.assertIn("retryable=true", rate_limit)
+        self.assertIn("category=RATE_LIMITED", safe_rate_limit)
+        self.assertIn("retryable=true", safe_rate_limit)
+        self.assertIn("category=RATE_LIMITED", unsafe_rate_limit)
+        self.assertIn("retryable=false", unsafe_rate_limit)
         self.assertIn("category=UPSTREAM_ERROR", server_error)
         self.assertIn("retryable=true", server_error)
 
