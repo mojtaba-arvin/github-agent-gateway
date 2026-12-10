@@ -131,7 +131,7 @@
                     "const": "preview"
                   },
                   "source_commit": {
-                    "const": "3d8288cf57b31ab246a545bb4ec1f973a4940737"
+                    "const": "2013d84a65eb57ecaae24880a3f5512ac73fef4f"
                   },
                   "profile": {
                     "const": "standard-agent"
@@ -158,14 +158,15 @@
                     "const": "apply"
                   },
                   "source_commit": {
-                    "const": "3d8288cf57b31ab246a545bb4ec1f973a4940737"
+                    "const": "2013d84a65eb57ecaae24880a3f5512ac73fef4f"
                   },
                   "profile": {
                     "const": "standard-agent"
                   },
                   "destination_base_sha": {
                     "type": "string",
-                    "pattern": "^[0-9a-f]{40}$"
+                    "pattern": "^[0-9a-f]{40}$",
+                    "const": "2013d84a65eb57ecaae24880a3f5512ac73fef4f"
                   },
                   "plan_digest": {
                     "type": "string",
@@ -353,6 +354,99 @@
                   },
                   "destination_base_sha": {
                     "const": "7a3c5a3b7fe858d454fb3431935a50df0ee2ed3f"
+                  },
+                  "plan_digest": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "idempotency_key": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "const": "bootstrap.self_adoption"
+          }
+        },
+        "required": [
+          "operation"
+        ]
+      },
+      "then": {
+        "properties": {
+          "target": {
+            "properties": {
+              "repository": {
+                "const": "mojtaba-arvin/github-repository-bootstrap"
+              }
+            }
+          },
+          "params": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "contract_version",
+                  "operation",
+                  "source_commit",
+                  "candidate_commit"
+                ],
+                "properties": {
+                  "contract_version": {
+                    "const": 1
+                  },
+                  "operation": {
+                    "const": "preview"
+                  },
+                  "source_commit": {
+                    "const": "2013d84a65eb57ecaae24880a3f5512ac73fef4f"
+                  },
+                  "candidate_commit": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{40}$"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "contract_version",
+                  "operation",
+                  "source_commit",
+                  "candidate_commit",
+                  "destination_base_sha",
+                  "plan_digest",
+                  "idempotency_key"
+                ],
+                "properties": {
+                  "contract_version": {
+                    "const": 1
+                  },
+                  "operation": {
+                    "const": "apply"
+                  },
+                  "source_commit": {
+                    "const": "2013d84a65eb57ecaae24880a3f5512ac73fef4f"
+                  },
+                  "candidate_commit": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{40}$"
+                  },
+                  "destination_base_sha": {
+                    "const": "2013d84a65eb57ecaae24880a3f5512ac73fef4f"
                   },
                   "plan_digest": {
                     "type": "string",
