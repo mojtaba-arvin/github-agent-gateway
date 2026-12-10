@@ -205,6 +205,23 @@ def _compact_preview(preview: dict[str, Any]) -> dict[str, Any]:
         "destination_verification_summary": verification_summary("destination_verification"),
         "operation_paths": operation_paths,
         "operation_count": len(operation_paths),
+        "plan_mode": preview.get("plan_mode"),
+        "source_verification": [
+            {key: entry[key] for key in ("path", "source_path", "status", "code", "mode", "owner", "expected_sha256", "actual_sha256") if key in entry}
+            for entry in preview.get("source_verification", []) if isinstance(entry, dict)
+        ],
+        "destination_verification": [
+            {key: entry[key] for key in ("path", "status", "code", "owner", "mode", "expected_sha256", "actual_sha256", "planned_sha256", "planned_mode") if key in entry}
+            for entry in preview.get("destination_verification", []) if isinstance(entry, dict)
+        ],
+        "operation_details": [
+            {key: item[key] for key in ("path", "action", "mode", "owner", "source_path", "sha256", "expected_sha256") if key in item}
+            for item in raw_operations if isinstance(item, dict)
+        ] if isinstance(raw_operations, list) else [],
+        "ownership": preview.get("ownership", {}),
+        "manifest_update": preview.get("manifest_update"),
+        "manifest_sha256": preview.get("manifest_sha256"),
+        "changed_paths": preview.get("changed_paths", []),
         "plan_id": preview.get("plan_id"),
         "adopt_identical": preview.get("adopt_identical", []),
         "preserved_destination_paths": preview.get("preserved_destination_paths", []),
