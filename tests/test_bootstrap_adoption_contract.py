@@ -59,7 +59,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
                 "source_commit":"a"*40,"profile":"standard-agent"}))
 
     def test_exact_consumer_bootstrap_pin_is_accepted_and_main_pin_rejected(self):
-        self.assertEqual(SOURCE, "249950ff6854e23864ad0bd71ef1534c3ea58e7e")
+        self.assertEqual(SOURCE, "ed6550cb41cd28c903de6b2293613904cbcccd61")
         with self.assertRaises(TaskError):
             parse_request(make({"contract_version":1,"operation":"preview",
                 "source_commit":"77fb88df0b791aed9c3b75f0342fcb9d3150feb9","profile":"standard-agent"}))
@@ -78,7 +78,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
             "4819a1f1a4d10f9632678e656eea251578b2dc50",
             "3d14d6fa47bd3ef0190957a09b965668e217d1b5",
             "603c210ad5330e5d8c6e81d7336b3c2f82aeccc4",
-            "249950ff6854e23864ad0bd71ef1534c3ea58e7",
+            "249950ff6854e23864ad0bd71ef1534c3ea58e7e",
         ):
             with self.subTest(source_commit=retired_source), self.assertRaises(TaskError):
                 parse_request(make({"contract_version":1,"operation":"preview",
@@ -92,7 +92,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         self.assertNotIn("4819a1f1a4d10f9632678e656eea251578b2dc50", catalog)
         self.assertNotIn("3d14d6fa47bd3ef0190957a09b965668e217d1b5", catalog)
         self.assertNotIn("603c210ad5330e5d8c6e81d7336b3c2f82aeccc4", catalog)
-        self.assertNotIn("249950ff6854e23864ad0bd71ef1534c3ea58e7", catalog)
+        self.assertNotIn("249950ff6854e23864ad0bd71ef1534c3ea58e7e", catalog)
         self.assertIn(f"immutable commit `{SELF_SOURCE}`", catalog)
 
     def test_machine_readable_schema_matches_the_executable_source_pin(self):
