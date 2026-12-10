@@ -86,7 +86,7 @@ def markdown_summary(summary: dict[str, Any]) -> str:
             label = "unavailable"
         lines.append(
             f"| {item.get('repository_id', '—')} | {label} | {item['status']} | "
-            f"{item.get('evidence_count', 0)} | {item.get('coverage_gaps', 0)} |"
+            f"{item.get('evidence_count', 0)} | {item.get('coverage_gaps', 0)} | {item.get('failure_code', '—')} |"
         )
     lines.extend(["", "Only public repository metadata and minimized evidence are included. No source code, free-text Issue/PR content, credentials, or private payloads are exported.", ""])
     return "\n".join(lines)
