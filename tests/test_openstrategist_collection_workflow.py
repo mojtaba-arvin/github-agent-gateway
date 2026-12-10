@@ -5,6 +5,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/openstrategist-source-discovery.yml"
+INGESTION_WORKFLOW = ROOT / ".github/workflows/openstrategist-evidence-ingestion.yml"
 
 
 class OpenStrategistDiscoveryWorkflowTests(unittest.TestCase):
@@ -29,6 +30,27 @@ class OpenStrategistDiscoveryWorkflowTests(unittest.TestCase):
         self.assertIn("scripts/openstrategist_collection.py", workflow)
         self.assertNotIn("actions: write", workflow)
         self.assertNotIn("issues: write", workflow)
+
+    def test_ingestion_workflow_is_scheduled_and_has_no_manual_or_source_side_triggers(self):
+        workflow = INGESTION_WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn('cron: "31 */6 * * *"', workflow)
+        self.assertNotIn("\n  workflow_dispatch:", workflow)
+        self.assertNotIn("\n  push:", workflow)
+        self.assertNotIn("\n  pull_request:", workflow)
+        self.assertIn("permission-contents: write", workflow)
+        self.assertIn("permission-pull-requests: write", workflow)
+        self.assertIn("permission-checks: read", workflow)
+        self.assertIn("GITHUB_RUN_NUMBER", workflow)
+        self.assertIn("--batch-size 25", workflow)
+        self.assertIn("cp -Rn", workflow)
+        self.assertIn("persist-credentials: true", workflow)
+        self.assertNotIn("OPENSTRATEGIST_EVIDENCE_WRITER_TOKEN", workflow)
+        self.assertIn("repositories: openstrategist", workflow)
+        self.assertIn("OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY", workflow)
+        self.assertIn("GATEWAY_APP_PRIVATE_KEY", workflow)
+        self.assertIn("gh pr checks", workflow)
+        self.assertIn("gh pr merge", workflow)
+        self.assertIn("[OpenStrategist] Collection Inbox", workflow)
 
     def test_collection_script_does_not_target_arbitrary_destinations(self):
         script = (ROOT / "scripts/openstrategist_collection.py").read_text(encoding="utf-8")
