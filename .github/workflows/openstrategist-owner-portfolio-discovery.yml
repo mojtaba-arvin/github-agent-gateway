@@ -34,6 +34,9 @@ jobs:
 
       - name: Validate protected OpenStrategist owner and destination configuration
         id: config
+        env:
+          GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
           python - <<'PY'
