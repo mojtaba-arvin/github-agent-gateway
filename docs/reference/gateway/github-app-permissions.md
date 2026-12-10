@@ -91,6 +91,22 @@ All operations below ran through the protected Gateway Issue Inbox and App-backe
 
 The temporary Consumer PR #126 was closed after comment verification. Its test branch was deleted through GH-005; no Consumer source change was merged. The original Topics list was restored exactly.
 
+## Gateway Issue Inbox control-plane identity
+
+The Issue Inbox uses the Gateway App installation as its explicit API identity for Gateway-repository operations. This is separate from the exact-target App installation token used for the requested operation.
+
+| Token | Repository scope | Minimum permissions | Purpose |
+|---|---|---|---|
+| Gateway control-plane token | The Gateway repository only | Metadata: read; Issues: write; Actions: write | Read and update source Issues/comments, queue records and labels, publish terminal results, and dispatch/delete privacy-cleanup runs |
+| Target operation token | The exact validated target repository only | Metadata: read plus only the permissions derived for the registered operation | Execute the requested target operation |
+| GH-023 installation inventory token | Installation-wide, protected workflow only | Metadata: read | The narrowly scoped `GET /installation/repositories` exception; never published or passed to a target |
+
+The Gateway control-plane token is minted independently in Preview, Apply, queue discovery, and privacy cleanup with `actions/create-github-app-token`, using `GATEWAY_APP_ID` and `GATEWAY_APP_PRIVATE_KEY`. It is explicitly restricted to `github-agent-gateway`; it must never be reused as the target operation token. The target token remains separately scoped to the exact target repository.
+
+The Gateway App must therefore be installed on the Gateway repository itself and its installation grant must already include the control-plane permissions above. A missing grant or failed token mint is a hard failure: do not fall back to `GITHUB_TOKEN`, widen permissions automatically, or reuse a target-scoped token. GitHub Actions' automatically supplied `GITHUB_TOKEN` remains available for runner context and checkout's read-only access, but is not the Inbox API credential.
+
+App-authored Issue comments and workflow dispatches are intentional. The Inbox retains explicit event filters, request-digest/actor revalidation, request-ID and idempotency checks, per-request concurrency, and serial queue execution to prevent duplicate work. Any new event trigger must be reviewed before it is added to this control-plane path.
+
 ## Contract update procedure
 
 1. Start from the official endpoint reference and permission matrix; record the exact HTTP method, path, required permission(s), token types, and any additional permission.
