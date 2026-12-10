@@ -576,7 +576,7 @@ class ArtifactBackedReleaseUploadTests(unittest.TestCase):
     def test_repository_metadata_update_accepts_only_boolean_template_flag(self):
         parsed = parse_request(body("rest.repository.metadata.update", {"is_template": True}))
         self.assertEqual(parsed.permissions, {"administration": "write"})
-        self.assertEqual(parsed.spec.optional, frozenset({"description", "topics", "is_template"}))
+        self.assertEqual(parsed.spec.optional, frozenset({"description", "topics", "is_template", "homepage"}))
         self.assertTrue(parsed.spec.high_risk)
         for value in (None, "true", 1, 0, []):
             with self.subTest(value=value), self.assertRaises(TaskError):
@@ -586,6 +586,13 @@ class ArtifactBackedReleaseUploadTests(unittest.TestCase):
         for params in ({}, {"private": True}, {"has_issues": False}):
             with self.subTest(params=params), self.assertRaises(TaskError):
                 parse_request(body("rest.repository.metadata.update", params))
+
+    def test_repository_metadata_update_accepts_homepage_field(self):
+        parsed = parse_request(body("rest.repository.metadata.update", {
+            "homepage": "https://example.com/project/",
+        }))
+        self.assertIn("homepage", parsed.spec.optional)
+        self.assertTrue(parsed.spec.high_risk)
 
 
 
