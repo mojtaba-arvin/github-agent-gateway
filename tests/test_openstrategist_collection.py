@@ -91,11 +91,12 @@ class OpenStrategistCollectionTests(unittest.TestCase):
             collection.discover_public_repositories(client)
 
     def test_app_jwt_uses_short_lived_rs256_claims(self):
-        with patch.object(collection.jwt, "encode", return_value="signed-app-jwt") as encode:
+        with patch.object(collection, "jwt") as jwt_module:
+            jwt_module.encode.return_value = "signed-app-jwt"
             token = collection.create_app_jwt("12345", "private-key-material", now=1_800_000_000)
 
         self.assertEqual(token, "signed-app-jwt")
-        args, kwargs = encode.call_args
+        args, kwargs = jwt_module.encode.call_args
         self.assertEqual(args[0], {"iat": 1_799_999_940, "exp": 1_800_000_540, "iss": "12345"})
         self.assertEqual(kwargs["algorithm"], "RS256")
         self.assertNotIn("private-key-material", token)
