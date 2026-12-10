@@ -1,5 +1,6 @@
 from __future__ import annotations
 import unittest
+from pathlib import Path
 from scripts.process_gateway_queue import parse_marker, render, epoch
 
 class GatewayQueueRecordTests(unittest.TestCase):
