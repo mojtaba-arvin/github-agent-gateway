@@ -115,7 +115,7 @@ class CandidateAndCheckpointTests(unittest.TestCase):
         marked = mark_candidate_unavailable(
             candidate,
             state="unavailable",
-            reason="repository is absent from the current public selected-repository inventory; exact cause is unknown",
+            reason="repository is absent from the current eligible public inventory (recent activity, visibility, archive, fork, or selection may have changed); exact cause is unknown",
             observed_at="2026-12-11T00:00:00Z",
         )
         self.assertEqual(marked["lifecycle"]["state"], "unavailable")
