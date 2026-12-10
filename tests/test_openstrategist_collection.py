@@ -46,6 +46,8 @@ class OpenStrategistCollectionTests(unittest.TestCase):
         self.assertEqual(inventory["visibility_policy"], "public-only")
         self.assertEqual(inventory["repository_count"], 2)
         self.assertEqual(inventory["installation_count"], 2)
+        self.assertEqual(inventory["active_installation_ids"], [10, 20])
+        self.assertEqual(inventory["suspended_installation_ids"], [30])
         self.assertEqual(
             [repo["repository_id"] for item in inventory["installations"] for repo in item["repositories"]],
             [100, 200],
