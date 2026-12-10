@@ -48,6 +48,7 @@ class OpenStrategistDiscoveryWorkflowTests(unittest.TestCase):
         self.assertIn("repositories: openstrategist", workflow)
         self.assertIn("OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY", workflow)
         self.assertIn("GATEWAY_APP_PRIVATE_KEY", workflow)
+        self.assertIn("audit_evidence_bundle.py", (ROOT / "scripts/openstrategist_ingest.py").read_text(encoding="utf-8"))
         self.assertIn("gh pr checks", workflow)
         self.assertIn("gh pr merge", workflow)
         self.assertIn("git -C \"$DESTINATION_DIR\" fetch origin main", workflow)
