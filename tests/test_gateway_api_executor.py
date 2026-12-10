@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from gateway.api_contract import MARKER, parse_request
-from gateway.api_executor import GitHubAPIError, _pagination_path_is_allowed, execute
+from gateway.api_executor import GitHubAPIError, GitHubClient, _pagination_path_is_allowed, execute
 from gateway.task import TaskError
 
 REPO = "example-org/example-repo"
@@ -1269,7 +1269,7 @@ class InstallationInventoryExecutionTests(unittest.TestCase):
             "owner_id": 6056661,
             "owner_login": "mojtaba-arvin",
             "observation_id": "gateway-20261210-run-01",
-        }, request_id="gateway-20261210-gh023-01")
+        }, request_id="gateway-20261210-gh023-01", repository="mojtaba-arvin/openstrategist")
 
     def test_gh023_returns_only_public_owner_repositories_and_sanitized_provenance(self):
         class Client:
