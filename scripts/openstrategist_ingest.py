@@ -70,13 +70,13 @@ def markdown_summary(summary: dict[str, Any]) -> str:
         f"- Public repositories discovered: {summary['discovered']}",
         f"- Repositories selected in this batch: {summary['selected']}",
         f"- Successfully collected: {summary['succeeded']}",
-        f"- Failed or revoked: {summary['failed']}",
+        f"- Failed or unavailable: {summary['failed']}",
         f"- Evidence records: {summary['evidence_count']}",
         "",
         "## Per-source result",
         "",
-        "| Repository ID | Public repository | Result | Evidence | Coverage gaps |",
-        "|---:|---|---|---:|---:|",
+        "| Repository ID | Public repository | Result | Evidence | Coverage gaps | Failure code |",
+        "|---:|---|---|---:|---:|---|",
     ]
     for item in summary["results"]:
         name = item.get("full_name", "unknown")
