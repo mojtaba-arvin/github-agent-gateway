@@ -270,6 +270,7 @@ class BootstrapChildCliExecutionTests(unittest.TestCase):
                 {"repository": GATEWAY_REPOSITORY, "commit": GATEWAY_SHA, "visibility": "public"},
                 child_request(qualification()[0]),
                 child_files(),
+            child_app_token="read-only-child-token",
             )
         self.assertEqual(actual, raw_result)
         fetch = next(command for command, _ in calls if "fetch" in command)
@@ -294,6 +295,7 @@ class BootstrapChildCliExecutionTests(unittest.TestCase):
                     {"repository": GATEWAY_REPOSITORY, "commit": GATEWAY_SHA, "visibility": "public"},
                     child_request(qualification()[0]),
                     child_files(),
+                child_app_token="read-only-child-token",
                 )
         self.assertEqual(caught.exception.error_code, "GATEWAY_CHILD_SOURCE_SHA_MISMATCH")
 
@@ -313,6 +315,7 @@ class BootstrapChildCliExecutionTests(unittest.TestCase):
                     {"repository": GATEWAY_REPOSITORY, "commit": GATEWAY_SHA, "visibility": "public"},
                     child_request(qualification()[0]),
                     child_files(),
+                child_app_token="read-only-child-token",
                 )
         self.assertEqual(caught.exception.error_code, "BOOTSTRAP_CHILD_CLI_OUTPUT_INVALID")
 
