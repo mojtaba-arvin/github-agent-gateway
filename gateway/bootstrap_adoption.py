@@ -18,11 +18,23 @@ from .bootstrap_github_api_client import GatewayAppGitHubApiClient
 SOURCE_REPOSITORY = BOOTSTRAP_SOURCE_REPOSITORY
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 
-def _bootstrap_client_context(adoption_scripts: Path, target_app_token: str, repository: str):
-    """Use the pinned source's client injection contract when available."""
+def _bootstrap_client_context(
+    adoption_scripts: Path,
+    target_app_token: str,
+    repository: str,
+    source_app_token: str | None,
+):
+    """Inject exact target and read-only Bootstrap source credentials separately."""
     if (adoption_scripts / "github_api_client.py").is_file():
+        if not isinstance(source_app_token, str) or not source_app_token:
+            raise TaskError("read-only Bootstrap source App installation token is unavailable")
         from github_api_client import use_github_api_client
-        return use_github_api_client(GatewayAppGitHubApiClient(target_app_token, repository))
+        return use_github_api_client(GatewayAppGitHubApiClient(
+            target_app_token,
+            repository,
+            source_installation_token=source_app_token,
+            source_repository=SOURCE_REPOSITORY,
+        ))
     # Immutable legacy Bootstrap revisions use gh CLI directly. In the
     # protected workflow GH_TOKEN is the exact-target App token only.
     return nullcontext()
@@ -627,6 +639,8 @@ def _build_child_result(
     target_app_id: int,
     target_installation_id: int,
     target_repository_id: int,
+    source_app_token: str | None = None,
+    source_installation_id: int | None = None,
 ) -> dict[str, Any]:
     """Qualify the pinned Gateway/App and execute its independently invocable child contract."""
     from .instance import (
@@ -775,6 +789,20 @@ def execute(
             or type(target_installation_id) is not int or target_installation_id <= 0
             or type(target_repository_id) is not int or target_repository_id <= 0):
         raise TaskError("the protected App token-mint identity or exact target repository ID is unavailable")
+    if not isinstance(source_app_token, str) or not source_app_token:
+        raise BootstrapAdapterError(
+            "SOURCE_TOKEN_UNAVAILABLE", "bootstrap_source_preflight",
+            "A read-only App token scoped to the canonical Bootstrap source repository is unavailable.",
+            error_code="SOURCE_TOKEN_UNAVAILABLE",
+        )
+    if type(source_installation_id) is not int or source_installation_id != target_installation_id:
+        raise BootstrapAdapterError(
+            "SOURCE_INSTALLATION_MISMATCH", "bootstrap_source_preflight",
+            "The source and target tokens do not belong to the same verified Gateway App installation.",
+            error_code="SOURCE_INSTALLATION_MISMATCH",
+        )
+    if os.environ.get("GATEWAY_BOOTSTRAP_SOURCE_TOKEN") != source_app_token:
+        raise TaskError("Bootstrap source token must come from the protected workflow's exact source-token output")
     root_value = os.environ.get("BOOTSTRAP_SOURCE_ROOT")
     if not root_value:
         raise BootstrapAdapterError("SOURCE_VALIDATION_FAILED", "bootstrap_source_preflight", "Pinned Bootstrap source checkout is unavailable.", error_code="SOURCE_CHECKOUT_INVALID")
@@ -806,7 +834,9 @@ def execute(
         raise _adapter_error(exc, "bootstrap_import") from exc
 
     try:
-        with _bootstrap_client_context(adoption_scripts, target_app_token, request.repository):
+        with _bootstrap_client_context(
+            adoption_scripts, target_app_token, request.repository, source_app_token
+        ):
             child_result = _build_child_result(
                 request, root, gateway_token, target_app_token, target_app_id,
                 target_installation_id, target_repository_id,
