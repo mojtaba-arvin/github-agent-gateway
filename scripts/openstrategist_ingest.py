@@ -66,6 +66,25 @@ def collector_environment(token: str) -> dict[str, str]:
     return environment
 
 
+def audit_bundle_file(bundle_path: Path, collector_root: Path, environment: dict[str, str]) -> None:
+    try:
+        subprocess.run(
+            [
+                sys.executable,
+                str(collector_root / "scripts" / "audit_evidence_bundle.py"),
+                str(bundle_path),
+            ],
+            cwd=collector_root,
+            env=environment,
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    except subprocess.CalledProcessError:
+        raise CollectionError("Evidence Bundle privacy audit failed") from None
+
+
 def sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -225,6 +244,8 @@ def safe_failure_code(exc: Exception) -> str:
         return "github_transport_error"
     if "schema validation" in message:
         return "evidence_schema_invalid"
+    if "privacy audit" in message:
+        return "evidence_privacy_audit_failed"
     if "identity" in message or "visibility" in message:
         return "source_scope_changed"
     if isinstance(exc, (subprocess.TimeoutExpired, TimeoutError)):
@@ -374,6 +395,7 @@ def main() -> int:
             if len(bundle_paths) != 1:
                 raise CollectionError("collector did not produce exactly one Evidence Bundle")
             bundle = validate_json(bundle_paths[0], args.collector_root / "schemas" / "evidence-bundle.schema.json")
+            audit_bundle_file(bundle_paths[0], args.collector_root, environment)
             if candidate["project_id"] != bundle["project_id"] or candidate["source_resources"][0]["resource_id"] != str(repository_id):
                 raise CollectionError("candidate and Evidence Bundle source identity mismatch")
 
