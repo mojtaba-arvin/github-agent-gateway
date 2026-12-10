@@ -18,6 +18,9 @@ class OpenStrategistPortfolioWorkflowTests(unittest.TestCase):
         self.assertIn("workflow_dispatch:", self.workflow)
         self.assertIn("gateway_request_id:", self.workflow)
         self.assertIn("run-name: OpenStrategist portfolio discovery / ${{ inputs.gateway_request_id }}", self.workflow)
+        config = self.workflow.split("Validate protected OpenStrategist owner and destination configuration",1)[1].split("Check out the public OpenStrategist processor source",1)[0]
+        self.assertIn("GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id }}", config)
+        self.assertIn("EVENT_NAME: ${{ github.event_name }}", config)
         self.assertIn("Gateway-generated correlation ID", self.workflow)
         self.assertIn("repository: ${{ steps.config.outputs.destination_repository }}", self.workflow)
         self.assertIn("ref: main", self.workflow)
