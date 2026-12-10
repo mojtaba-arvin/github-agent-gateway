@@ -63,9 +63,10 @@ jobs:
         id: request
         env:
           ACTOR_ID: ${{ github.event.issue.user.id }}
+          ACTOR_LOGIN: ${{ github.event.issue.user.login }}
         run: |
           set -euo pipefail
-          python -m gateway.api_cli validate --body-file gateway-request.txt --actor-id "$ACTOR_ID"
+          python -m gateway.api_cli validate --body-file gateway-request.txt --actor-id "$ACTOR_ID" --actor-login "$ACTOR_LOGIN"
 
       - name: Dispatch the protected App-backed apply workflow
         env:

@@ -128,6 +128,8 @@ def validate(args: argparse.Namespace) -> int:
         "explicit_intent_required":str(request.spec.high_risk).lower(),
         "capability_id":request.spec.capability_id,
     }
+    if args.actor_login:
+        values["actor_login"] = args.actor_login
     if request.operation == "rest.installation.repositories.list":
         values["installation_owner"] = request.params["owner_login"]
     if request.operation in {"bootstrap.adoption", "bootstrap.self_adoption"}:

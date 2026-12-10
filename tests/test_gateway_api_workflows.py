@@ -20,6 +20,13 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("pull_request_target",self.preview)
         self.assertNotIn("MCP",self.preview)
 
+    def test_preview_passes_reauthenticated_actor_login_to_gh023_validation(self):
+        validate = self.preview.split("Validate the request contract and trusted actor",1)[1].split("Dispatch the protected App-backed apply workflow",1)[0]
+        self.assertIn("ACTOR_LOGIN: ${{ github.event.issue.user.login }}", validate)
+        self.assertIn('--actor-login "$ACTOR_LOGIN"', validate)
+        cli = (ROOT / "gateway/api_cli.py").read_text(encoding="utf-8")
+        self.assertIn('values["actor_login"] = args.actor_login', cli)
+
     def test_preview_uses_only_github_token_to_dispatch_apply(self):
         self.assertIn("actions: write",self.preview)
         self.assertIn("issues: write",self.preview)
