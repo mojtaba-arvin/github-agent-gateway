@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from scripts import openstrategist_collection as collection
-from scripts.openstrategist_ingest import markdown_summary, select_batch
+from scripts.openstrategist_ingest import checkpoint_for, markdown_summary, merge_candidate_state, select_batch
 
 
 class ExactRepositoryTokenTests(unittest.TestCase):
@@ -43,6 +43,53 @@ class BatchSelectionTests(unittest.TestCase):
     def test_batch_size_is_bounded(self):
         with self.assertRaises(ValueError):
             select_batch([{"repository_id": 1}], run_number=1, batch_size=26)
+
+
+class CandidateAndCheckpointTests(unittest.TestCase):
+    def setUp(self):
+        self.candidate = {
+            "candidate_id": "github:repository:123",
+            "project_id": "github-repository-123",
+            "status": "provisional",
+            "display_name": "owner/repo",
+            "created_at": "2026-12-10T00:00:00Z",
+            "updated_at": "2026-12-10T00:00:00Z",
+            "source_resources": [{"resource_id": "123", "locator": "owner/repo"}],
+            "associations": [{"status": "unknown"}],
+            "classification": {"stage": "uncertain"},
+            "provenance": {"installation_id": "77", "observed_at": "2026-12-10T00:00:00Z"},
+            "lifecycle": {"state": "active", "first_seen_at": "2026-12-10T00:00:00Z", "last_seen_at": "2026-12-10T00:00:00Z"},
+        }
+
+    def test_unchanged_candidate_preserves_first_seen_and_is_idempotent(self):
+        existing = dict(self.candidate)
+        existing["created_at"] = "2026-12-01T00:00:00Z"
+        existing["updated_at"] = "2026-12-02T00:00:00Z"
+        existing["lifecycle"] = dict(self.candidate["lifecycle"], first_seen_at="2026-12-01T00:00:00Z")
+        current = dict(self.candidate)
+        current["provenance"] = dict(self.candidate["provenance"], observed_at="2026-12-11T00:00:00Z")
+        merged = merge_candidate_state(current, existing)
+        self.assertEqual(merged, existing)
+
+    def test_changed_candidate_preserves_created_and_first_seen(self):
+        existing = dict(self.candidate)
+        existing["created_at"] = "2026-12-01T00:00:00Z"
+        existing["lifecycle"] = dict(self.candidate["lifecycle"], first_seen_at="2026-12-01T00:00:00Z")
+        current = dict(self.candidate)
+        current["display_name"] = "owner/renamed"
+        current["provenance"] = dict(self.candidate["provenance"], observed_at="2026-12-11T00:00:00Z")
+        merged = merge_candidate_state(current, existing)
+        self.assertEqual(merged["created_at"], "2026-12-01T00:00:00Z")
+        self.assertEqual(merged["lifecycle"]["first_seen_at"], "2026-12-01T00:00:00Z")
+        self.assertEqual(merged["lifecycle"]["last_seen_at"], "2026-12-11T00:00:00Z")
+
+    def test_checkpoint_does_not_advance_for_same_bundle(self):
+        bundle = {"bundle_id": "bundle-a", "project_id": "github-repository-123", "evidence": [{}, {}]}
+        existing = {"bundle_id": "bundle-a", "last_changed_run_id": "old-run"}
+        self.assertEqual(checkpoint_for(bundle, 123, "new-run", existing), existing)
+        changed = checkpoint_for(dict(bundle, bundle_id="bundle-b"), 123, "new-run", existing)
+        self.assertEqual(changed["last_changed_run_id"], "new-run")
+        self.assertEqual(changed["bundle_id"], "bundle-b")
 
 
 class InboxSummaryTests(unittest.TestCase):
