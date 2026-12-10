@@ -1769,7 +1769,9 @@
             "profile": "standard-agent"
           },
           "permissions": {
-            "contents": "read"
+            "contents": "read",
+            "issues": "read",
+            "pull_requests": "read"
           }
         },
         "apply": {
