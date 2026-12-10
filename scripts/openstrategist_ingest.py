@@ -18,6 +18,7 @@ try:
         GitHubAppClient,
         create_app_jwt,
         discover_public_repositories,
+        is_recently_active_public_repository,
     )
 except ModuleNotFoundError:
     from openstrategist_collection import (
@@ -364,8 +365,7 @@ def main() -> int:
             if (
                 not isinstance(metadata, dict)
                 or metadata.get("id") != repository_id
-                or metadata.get("private") is not False
-                or metadata.get("visibility") != "public"
+                or not is_recently_active_public_repository(metadata)
             ):
                 raise CollectionError("source identity or public visibility changed; collection denied")
 
