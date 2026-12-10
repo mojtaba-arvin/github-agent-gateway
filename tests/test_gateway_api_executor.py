@@ -1172,6 +1172,26 @@ class ActionsWorkflowPermissionExecutionTests(unittest.TestCase):
         })
         self.assertEqual([call[0] for call in client.calls], ["GET", "GET", "PUT", "GET"])
 
+    def test_write_can_disable_approval_without_changing_token_permission(self):
+        client = self.WorkflowPermissionClient(initial={
+            "default_workflow_permissions": "read",
+            "can_approve_pull_request_reviews": True,
+        })
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.request", {
+                "method": "PUT", "path": "/actions/permissions/workflow",
+                "body": {"can_approve_pull_request_reviews": False},
+            }), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"]["readback"], {
+            "default_workflow_permissions": "read",
+            "can_approve_pull_request_reviews": False,
+        })
+        self.assertEqual(client.calls[2][2], {
+            "default_workflow_permissions": "read",
+            "can_approve_pull_request_reviews": False,
+        })
+
     def test_write_fails_closed_when_preflight_settings_are_incomplete(self):
         client = self.WorkflowPermissionClient(initial={
             "default_workflow_permissions": "read",
