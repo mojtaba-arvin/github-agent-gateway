@@ -82,10 +82,15 @@ def check_target_visibility(
     target_repository = _request_target_repository(body)
     if not isinstance(gateway_repository, str) or not REPOSITORY_RE.fullmatch(gateway_repository):
         raise PrivateTargetRejected("Gateway installation visibility could not be verified")
-    if not isinstance(token, str) or not token or "\n" in token or "\r" in token:
-        raise PrivateTargetRejected("Gateway installation visibility could not be verified")
-
-    gateway_visibility = _repository_visibility(gateway_repository, token, opener)
+    token_value = token if isinstance(token, str) and token and "\n" not in token and "\r" not in token else None
+    try:
+        gateway_visibility = _repository_visibility(gateway_repository, token_value, opener)
+    except PrivateTargetRejected:
+        # A public Gateway can be positively verified anonymously when its workflow token is unavailable.
+        # A private Gateway still fails closed because anonymous access cannot prove its visibility.
+        if token_value is None:
+            raise
+        gateway_visibility = _repository_visibility(gateway_repository, None, opener)
     mode = policy.get("target_visibility_policy", "auto")
     if mode not in {"auto", "public-only", "any"}:
         raise TaskError("Gateway target visibility policy is invalid")
@@ -107,8 +112,10 @@ def check_target_visibility(
     # it uses the authenticated API quota. If cross-repository token access is
     # denied, retry anonymously. Both paths must positively prove public.
     try:
-        target_visibility = _repository_visibility(target_repository, token, opener)
+        target_visibility = _repository_visibility(target_repository, token_value, opener)
     except PrivateTargetRejected:
+        if token_value is None:
+            raise
         target_visibility = _repository_visibility(target_repository, None, opener)
     if target_visibility != "public":
         raise PrivateTargetRejected("target visibility is not permitted")
