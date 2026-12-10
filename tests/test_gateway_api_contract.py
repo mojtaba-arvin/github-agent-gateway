@@ -939,14 +939,14 @@ class BootstrapTemplateUpdateContractTests(unittest.TestCase):
         self.assertTrue(request.spec.high_risk)
 
     def test_template_update_apply_rejects_bad_key_and_unknown_fields(self):
-        with self.assertRaises(Exception):
+        with self.assertRaises(TaskError):
             self.make_request(
                 "template_update_apply",
                 destination_base_sha="b" * 40,
                 plan_digest="c" * 64,
                 idempotency_key="not-the-payload-bound-key",
             )
-        with self.assertRaises(Exception):
+        with self.assertRaises(TaskError):
             self.make_request("template_update_preview", profile="standard-agent")
 
     def test_template_update_rejects_unpinned_source_commit(self):
@@ -955,6 +955,6 @@ class BootstrapTemplateUpdateContractTests(unittest.TestCase):
             "operation": "template_update_preview",
             "source_commit": "f" * 40,
         }
-        with self.assertRaises(Exception):
+        with self.assertRaises(TaskError):
             parse_request(body("bootstrap.adoption", params))
 
