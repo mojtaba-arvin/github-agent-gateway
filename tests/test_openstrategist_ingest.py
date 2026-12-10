@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from scripts import openstrategist_collection as collection
-from scripts.openstrategist_ingest import checkpoint_for, markdown_summary, merge_candidate_state, select_batch
+from scripts.openstrategist_ingest import checkpoint_for, mark_candidate_unavailable, markdown_summary, merge_candidate_state, select_batch
 
 
 class ExactRepositoryTokenTests(unittest.TestCase):
@@ -82,6 +82,25 @@ class CandidateAndCheckpointTests(unittest.TestCase):
         self.assertEqual(merged["created_at"], "2026-12-01T00:00:00Z")
         self.assertEqual(merged["lifecycle"]["first_seen_at"], "2026-12-01T00:00:00Z")
         self.assertEqual(merged["lifecycle"]["last_seen_at"], "2026-12-11T00:00:00Z")
+
+    def test_unavailable_candidate_records_unknown_scope_without_deleting_history(self):
+        candidate = {
+            "updated_at": "2026-12-10T00:00:00Z",
+            "lifecycle": {
+                "state": "active",
+                "first_seen_at": "2026-12-01T00:00:00Z",
+                "last_seen_at": "2026-12-09T00:00:00Z",
+            },
+        }
+        marked = mark_candidate_unavailable(
+            candidate,
+            state="unavailable",
+            reason="repository is absent from the current public selected-repository inventory; exact cause is unknown",
+            observed_at="2026-12-11T00:00:00Z",
+        )
+        self.assertEqual(marked["lifecycle"]["state"], "unavailable")
+        self.assertEqual(marked["lifecycle"]["last_seen_at"], "2026-12-09T00:00:00Z")
+        self.assertEqual(marked["updated_at"], "2026-12-11T00:00:00Z")
 
     def test_checkpoint_does_not_advance_for_same_bundle(self):
         bundle = {"bundle_id": "bundle-a", "project_id": "github-repository-123", "evidence": [{}, {}]}
