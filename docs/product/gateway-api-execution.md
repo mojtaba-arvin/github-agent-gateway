@@ -87,3 +87,12 @@ Failure results include a stable category, HTTP status when available, fixed exe
 ## Fork-specific configuration
 
 The fork owner must configure `GATEWAY_APP_ID` as a repository Actions variable and `GATEWAY_APP_PRIVATE_KEY` as a repository Actions secret, plus their own trusted actor IDs and target installations. No upstream App registration, secret, actor allowlist, or installation is inherited by a fork. See [Fork setup](../operator/fork-setup.md) and [GitHub App permissions](../reference/gateway/github-app-permissions.md).
+
+
+## GH-023 — Public personal-owner installation inventory
+
+`rest.installation.repositories.list` is the only registered exception to the usual one-repository installation-token scope. It requires `metadata:read` only and is limited to a verified personal owner. The protected workflow derives the requester ID/login from the re-fetched Gateway Issue and requires the requested owner to match both. The exact public target repository must resolve to that owner and appear in the same App installation inventory.
+
+The GH-023-only token is minted inside the protected Apply job with the owner selected from the validated actor login and without a `repositories` restriction; no other operation can select this scope. It remains in the Gateway job and is never exposed to the target, Issue, artifact, or log. The executor paginates `GET /installation/repositories` to completion, rejects duplicate IDs, inconsistent totals, unexpected pagination links, and truncation, then filters in memory to explicitly public repositories owned by the authenticated actor. Private/internal and unknown-visibility records are never copied into result data, logs, comments, or artifacts. No unfiltered counts or raw API payloads are returned. The result includes only public owner repository IDs/locators, owner identity, default branch, archived/disabled state, observation timestamp, and non-secret installation identity.
+
+This operation is read-only and never modifies a source repository. Live acceptance is required before GH-023 is marked production-verified.
