@@ -142,6 +142,9 @@ def run_execute(args: argparse.Namespace) -> int:
     token=os.environ.get("GH_APP_TOKEN","")
     if not token:
         raise TaskError("GH_APP_TOKEN is unavailable")
+    child_token=os.environ.get("GATEWAY_CHILD_APP_TOKEN","")
+    if request.operation == "bootstrap.adoption" and not child_token:
+        raise TaskError("GATEWAY_CHILD_APP_TOKEN is unavailable for the read-only Bootstrap Child")
     source_issue_number=os.environ.get("GATEWAY_SOURCE_ISSUE_NUMBER")
     actor_id=os.environ.get("GATEWAY_ACTOR_ID")
     actor_login=os.environ.get("GATEWAY_ACTOR_LOGIN")
@@ -166,6 +169,7 @@ def run_execute(args: argparse.Namespace) -> int:
         gateway_token=os.environ.get("GATEWAY_DISCOVERY_TOKEN"),
         target_app_id=target_app_id,
         target_installation_id=target_installation_id,
+        child_app_token=child_token or None,
     ))
     encoded=json.dumps(result,ensure_ascii=False,indent=2,sort_keys=True)
     Path(args.output_file).write_text(encoded+"\n",encoding="utf-8")
