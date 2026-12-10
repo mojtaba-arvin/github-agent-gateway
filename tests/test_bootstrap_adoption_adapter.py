@@ -310,24 +310,29 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
             {"path": f".agents/skills/generated-{index:03d}/SKILL.md", "status": "MATCH"}
             for index in range(120)
         ]
+        self.preview["preview_report"] = {
+            "hash_verification": {
+                "method": "sha256", "verifier_version": 1,
+                "independent_implementations_agree": "PASS", "status": "PASS",
+            },
+            "counts": {"match": 120, "conflict": 0, "add": 120, "noop": 0, "preserve": 0, "changed": 120},
+            "file_changes": [
+                {"path": f".agents/skills/generated-{index:03d}/SKILL.md", "status": "MATCH",
+                 "decision": "ADD", "source_sha256": f"{index:064x}",
+                 "destination_sha256": None, "before_sha256": None,
+                 "after_sha256": f"{index:064x}", "source_mode": "100644", "after_mode": "100644"}
+                for index in range(120)
+            ],
+        }
         result = self.run_adapter(self.request("preview"))
         self.assertEqual(result["status"], "ok")
         self.assertEqual(result["data"]["plan_digest"], DIGEST)
         compact = result["data"]["plan"]
         self.assertEqual(compact["operation_count"], 120)
-        self.assertEqual(len(compact["operation_paths"]), 120)
-        self.assertEqual(compact["operation_paths"][119], ".agents/skills/generated-119/SKILL.md")
         self.assertNotIn("operations", compact)
-        self.assertEqual(compact["destination_verification_summary"], {
-            "count": 120, "status_counts": {"ABSENT": 120},
-        })
-        self.assertEqual(compact["source_verification_summary"], {
-            "count": 120, "status_counts": {"MATCH": 120},
-        })
         self.assertEqual(compact["gateway_child_validation"], {"status": "READY", "mode": "BOOTSTRAP_CHILD", "source_commit": "a"*40})
-        self.assertEqual(len(compact["source_verification"]), 120)
-        self.assertEqual(len(compact["destination_verification"]), 120)
-        self.assertEqual(len(compact["operation_details"]), 120)
+        self.assertEqual(len(compact["file_decisions"]), 120)
+        self.assertEqual(compact["hash_verification"]["independent_implementations_agree"], "PASS")
         self.assertEqual(result["data"]["composite_plan_digest"], DIGEST)
         self.assertFalse(result["data"]["writes_performed"])
         self.assertEqual(len(self.preview["destination_verification"]), 120)
@@ -357,14 +362,27 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
                 "sha256": "4" * 64, "changed": True},
             "manifest_sha256": "4" * 64,
             "changed_paths": [".github/agent-task.yml", "bootstrap-manifest.json"],
+            "preview_report": {
+                "hash_verification": {"independent_implementations_agree": "PASS", "status": "PASS"},
+                "counts": {"match": 2, "conflict": 0, "add": 0, "noop": 0, "preserve": 1, "changed": 1},
+                "file_changes": [
+                    {"path": ".github/agent-task.yml", "status": "MATCH", "decision": "UPDATE",
+                     "source_sha256": "1" * 64, "destination_sha256": "5" * 64,
+                     "before_sha256": "5" * 64, "after_sha256": "3" * 64},
+                    {"path": "docs/architecture/local.md", "status": "MATCH", "decision": "PRESERVE",
+                     "source_sha256": None, "destination_sha256": "2" * 64,
+                     "before_sha256": "2" * 64, "after_sha256": "2" * 64},
+                ],
+            },
         })
         result = self.run_adapter(self.request("preview"))
         self.assertEqual(result["status"], "ok")
         plan = result["data"]["plan"]
         self.assertEqual(plan["plan_mode"], "TEMPLATE_UPDATE")
-        self.assertEqual(plan["source_verification"][0]["expected_sha256"], "1" * 64)
-        self.assertEqual(plan["destination_verification"][0]["owner"], "repository-owned")
-        self.assertEqual(plan["operation_details"][0]["sha256"], "3" * 64)
+        self.assertEqual(plan["hash_verification"]["independent_implementations_agree"], "PASS")
+        self.assertEqual(plan["file_decisions"][0]["after_sha256"], "3" * 64)
+        self.assertEqual(plan["file_ownership"][".github/agent-task.yml"]["source_owner"], "bootstrap-managed")
+        self.assertEqual(plan["file_ownership"]["docs/architecture/local.md"]["destination_owner"], "repository-owned")
         self.assertEqual(plan["ownership"]["preserved_destination_owners"]["docs/architecture/local.md"], "repository-owned")
         self.assertEqual(plan["manifest_sha256"], "4" * 64)
         self.assertEqual(plan["changed_paths"], [".github/agent-task.yml", "bootstrap-manifest.json"])
