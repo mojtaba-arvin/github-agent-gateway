@@ -41,7 +41,7 @@ def _child_cli_diagnostic(child_plan: dict[str, Any]) -> str | None:
     detail = " ".join(message.split())
     # The generic redactor treats the substring "secret" as credential-bearing;
     # normalize the harmless phrase "non-secret" only for the redaction check.
-    redaction_probe = re.sub(r"\\bnon-secret\\b", "noncredential", detail, flags=re.IGNORECASE)
+    redaction_probe = re.sub(r"\bnon-secret\b", "noncredential", detail, flags=re.IGNORECASE)
     safe = _safe_exception_detail(ValueError(redaction_probe))
     if safe is None or safe == "[redacted credential-bearing exception detail]":
         return safe
