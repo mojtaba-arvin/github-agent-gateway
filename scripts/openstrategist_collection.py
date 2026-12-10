@@ -15,7 +15,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +37,7 @@ SOURCE_PERMISSIONS = {
 MAX_INSTALLATIONS = 200
 MAX_REPOSITORIES = 1000
 MAX_PAGES = 20
+SOURCE_ACTIVITY_WINDOW = timedelta(days=14)
 REPOSITORY_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
 
@@ -46,6 +47,26 @@ class CollectionError(RuntimeError):
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def is_recently_active_public_repository(repository: dict[str, Any], *, now: datetime | None = None) -> bool:
+    """Fail closed unless a public, non-fork, non-archived repo was pushed within 14 days."""
+    if repository.get("private") is not False or repository.get("visibility") != "public":
+        return False
+    if repository.get("archived") is not False or repository.get("fork") is not False:
+        return False
+    pushed_at = repository.get("pushed_at")
+    if not isinstance(pushed_at, str) or not pushed_at:
+        return False
+    try:
+        pushed = datetime.fromisoformat(pushed_at.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if pushed.tzinfo is None:
+        return False
+    current = now or datetime.now(timezone.utc)
+    age = current - pushed.astimezone(timezone.utc)
+    return timedelta(0) <= age <= SOURCE_ACTIVITY_WINDOW
 
 
 def create_app_jwt(app_id: str, private_key: str, *, now: int | None = None) -> str:
@@ -215,8 +236,7 @@ def discover_public_repositories(client: Any) -> dict[str, Any]:
             full_name = repository.get("full_name")
             repository_id = repository.get("id")
             if (
-                repository.get("private") is not False
-                or repository.get("visibility") != "public"
+                not is_recently_active_public_repository(repository)
                 or type(repository_id) is not int
                 or repository_id <= 0
                 or not isinstance(full_name, str)
@@ -227,6 +247,7 @@ def discover_public_repositories(client: Any) -> dict[str, Any]:
                 "repository_id": repository_id,
                 "full_name": full_name,
                 "default_branch": repository.get("default_branch"),
+                "pushed_at": repository.get("pushed_at"),
                 "installation_id": installation_id,
             })
         if public_repositories:
@@ -242,7 +263,7 @@ def discover_public_repositories(client: Any) -> dict[str, Any]:
     return {
         "schema_version": 1,
         "generated_at": utc_now(),
-        "visibility_policy": "public-only",
+        "visibility_policy": "public-and-recently-active-14-days-nonfork-nonarchived",
         "installation_count": len(output),
         "repository_count": sum(len(item["repositories"]) for item in output),
         "active_installation_ids": sorted(active_installation_ids),
@@ -267,7 +288,7 @@ def main() -> int:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
     print(
-        "Discovered public repositories: "
+        "Discovered eligible public repositories (pushed within 14 days, non-fork, non-archived): "
         f"installations={inventory['installation_count']} repositories={inventory['repository_count']}"
     )
     return 0
