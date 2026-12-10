@@ -1600,10 +1600,10 @@ class BootstrapTemplateUpdateRoutingTests(unittest.TestCase):
                     with patch("gateway.api_executor.GitHubClient", return_value=TargetClient()):
                         with patch("gateway.bootstrap_template_update.execute", return_value=expected) as adapter:
                             result = execute(
-                            req,
-                            "target-installation-token",
-                            gateway_token="gateway-source-read-token",
-                            target_app_id=6081322,
+                                req,
+                                "target-installation-token",
+                                gateway_token="gateway-source-read-token",
+                                target_app_id=6081322,
                                 target_installation_id=189590100,
                             )
                 self.assertEqual(result, expected)
