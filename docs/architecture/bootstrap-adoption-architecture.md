@@ -74,7 +74,7 @@ Generate a schema-v2 manifest from the pinned Bootstrap contract plus observed d
 - Mark destination-specific files as repository-owned and external settings/configuration as owner-managed only where their ownership is known.
 - Initialize observed/applied state from the exact destination base and adoption plan; do not carry over source repository verification runs, trusted actor IDs, owner identity, or target-specific operational claims.
 - Preserve the exact Gateway repository/ref and Skill lock resolved from the pinned Bootstrap source; install the Gateway-owned target bundle through the canonical Gateway child Skill; record those paths as `externally-managed`. Preserve the source manifest's non-secret `gateway` runtime contract verbatim in the destination manifest; clearing it would sever the pinned component/workflow contract. Keep trusted actors empty. Adoption never installs credentials or grants App access.
-- Validate against the current manifest schema and component compatibility matrix before any write.
+- Validate against the current manifest schema and component compatibility matrix before any write. The matrix pins Bootstrap exactly and defines the minimum supported Gateway development line; each consumer's exact Gateway commit is separately locked and GH-022 qualified.
 
 Unknown ownership is not guessed. If a valid manifest cannot be produced without inventing target-specific values, adoption stops and reports the missing owner decision.
 
