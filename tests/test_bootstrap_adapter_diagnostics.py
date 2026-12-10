@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from contextlib import nullcontext
 from pathlib import Path
 import sys
 import tempfile
@@ -97,6 +98,9 @@ class BootstrapDiagnosticTests(unittest.TestCase):
             scripts.mkdir(parents=True)
             (scripts / "adoption.py").write_text("# test stub\n", encoding="utf-8")
             (scripts / "adoption_contract.py").write_text("# test stub\n", encoding="utf-8")
+            (scripts / "template_update.py").write_text("# test stub\n", encoding="utf-8")
+            (scripts / "github_api_client.py").write_text("# test stub\n", encoding="utf-8")
+            (scripts / "self_adoption.py").write_text("# test stub\n", encoding="utf-8")
             adoption = types.ModuleType("adoption")
             failure = ValueError("missing source default branch")
             failure.code = "SOURCE_DEFAULT_BRANCH_REF_MISSING"
@@ -104,6 +108,8 @@ class BootstrapDiagnosticTests(unittest.TestCase):
             contract = types.ModuleType("adoption_contract")
             apply_module = types.ModuleType("adoption_apply")
             apply_module.create_adoption_pr = lambda *args, **kwargs: self.fail("Apply must not run after Preview failure")
+            client_module = types.ModuleType("github_api_client")
+            client_module.use_github_api_client = lambda client: nullcontext(client)
             env = patch.dict(os.environ, {
                 "BOOTSTRAP_SOURCE_ROOT": str(root),
                 "GH_APP_TOKEN": "target-installation-token",
@@ -115,6 +121,7 @@ class BootstrapDiagnosticTests(unittest.TestCase):
                 "adoption": adoption,
                 "adoption_contract": contract,
                 "adoption_apply": apply_module,
+                "github_api_client": client_module,
             })
             git = patch("gateway.bootstrap_adoption._git", side_effect=lambda _root, *args:
                 BOOTSTRAP_SOURCE_COMMIT if args == ("rev-parse", "HEAD")
