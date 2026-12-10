@@ -416,7 +416,7 @@ def _assert_environment_unreferenced(client: "GitHubClient", repo: str, default_
     return commit_sha
 
 
-def execute(request: GatewayRequest, token: str, *, source_issue_number: int | None = None, actor_id: int | None = None, actor_login: str | None = None, gateway_token: str | None = None, target_app_id: int | None = None, target_installation_id: int | None = None) -> dict[str, Any]:
+def execute(request: GatewayRequest, token: str, *, source_issue_number: int | None = None, actor_id: int | None = None, actor_login: str | None = None, gateway_token: str | None = None, target_app_id: int | None = None, target_installation_id: int | None = None, child_app_token: str | None = None) -> dict[str, Any]:
     client = GitHubClient(token)
     p = request.params
     repo = _repo_path(request)
@@ -440,6 +440,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             target_app_id=target_app_id,
             target_installation_id=target_installation_id,
             target_repository_id=repository_id,
+            child_app_token=child_app_token,
         )
 
     if op == "bootstrap.self_adoption":
