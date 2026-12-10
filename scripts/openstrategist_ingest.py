@@ -62,6 +62,41 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def merge_candidate_state(
+    candidate: dict[str, Any], existing: dict[str, Any] | None
+) -> dict[str, Any]:
+    if existing is None:
+        return candidate
+    signature_fields = ("display_name", "source_resources", "associations", "classification")
+    new_signature = {key: candidate[key] for key in signature_fields}
+    new_signature["installation_id"] = candidate["provenance"].get("installation_id")
+    old_signature = {key: existing[key] for key in signature_fields}
+    old_signature["installation_id"] = existing["provenance"].get("installation_id")
+    candidate["created_at"] = existing["created_at"]
+    candidate["lifecycle"]["first_seen_at"] = existing["lifecycle"]["first_seen_at"]
+    if new_signature == old_signature and existing["lifecycle"]["state"] == "active":
+        return existing
+    candidate["updated_at"] = candidate["provenance"]["observed_at"]
+    candidate["lifecycle"]["last_seen_at"] = candidate["updated_at"]
+    return candidate
+
+
+def checkpoint_for(
+    bundle: dict[str, Any], repository_id: int, run_id: str,
+    existing: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    if existing is not None and existing.get("bundle_id") == bundle["bundle_id"]:
+        return existing
+    return {
+        "schema_version": 1,
+        "repository_id": str(repository_id),
+        "project_id": bundle["project_id"],
+        "bundle_id": bundle["bundle_id"],
+        "evidence_count": len(bundle["evidence"]),
+        "last_changed_run_id": str(run_id),
+    }
+
+
 def markdown_summary(summary: dict[str, Any]) -> str:
     lines = [
         "# OpenStrategist automated collection",
@@ -185,29 +220,14 @@ def main() -> int:
                 timeout=300,
             )
             candidate = validate_json(candidate_path, args.collector_root / "schemas" / "source-candidate.schema.json")
+            existing_candidate = None
             if args.existing_candidates_dir:
                 existing_candidate_path = args.existing_candidates_dir / f"{repository_id}.json"
                 if existing_candidate_path.is_file():
                     existing_candidate = validate_json(
                         existing_candidate_path, args.collector_root / "schemas" / "source-candidate.schema.json"
                     )
-                    new_signature = {
-                        key: candidate[key]
-                        for key in ("display_name", "source_resources", "associations", "classification")
-                    }
-                    new_signature["installation_id"] = candidate["provenance"].get("installation_id")
-                    old_signature = {
-                        key: existing_candidate[key]
-                        for key in ("display_name", "source_resources", "associations", "classification")
-                    }
-                    old_signature["installation_id"] = existing_candidate["provenance"].get("installation_id")
-                    candidate["created_at"] = existing_candidate["created_at"]
-                    candidate["lifecycle"]["first_seen_at"] = existing_candidate["lifecycle"]["first_seen_at"]
-                    if new_signature == old_signature and existing_candidate["lifecycle"]["state"] == "active":
-                        candidate = existing_candidate
-                    else:
-                        candidate["updated_at"] = candidate["provenance"]["observed_at"]
-                        candidate["lifecycle"]["last_seen_at"] = candidate["updated_at"]
+            candidate = merge_candidate_state(candidate, existing_candidate)
             candidate_path.write_text(json.dumps(candidate, indent=2, sort_keys=True) + "\n", encoding="utf-8")
             candidate = validate_json(candidate_path, args.collector_root / "schemas" / "source-candidate.schema.json")
 
@@ -225,20 +245,12 @@ def main() -> int:
             destination_candidate = args.output_dir / "candidates" / f"{repository_id}.json"
             destination_candidate.write_bytes(candidate_path.read_bytes())
 
-            checkpoint = {
-                "schema_version": 1,
-                "repository_id": str(repository_id),
-                "project_id": bundle["project_id"],
-                "bundle_id": bundle["bundle_id"],
-                "evidence_count": len(bundle["evidence"]),
-                "last_changed_run_id": str(args.run_id),
-            }
+            existing_checkpoint = None
             if args.existing_checkpoints_dir:
                 existing_checkpoint_path = args.existing_checkpoints_dir / f"{repository_id}.json"
                 if existing_checkpoint_path.is_file():
                     existing_checkpoint = json.loads(existing_checkpoint_path.read_text(encoding="utf-8"))
-                    if existing_checkpoint.get("bundle_id") == bundle["bundle_id"]:
-                        checkpoint = existing_checkpoint
+            checkpoint = checkpoint_for(bundle, repository_id, str(args.run_id), existing_checkpoint)
             checkpoint_path = args.output_dir / "checkpoints" / f"{repository_id}.json"
             checkpoint_path.write_text(json.dumps(checkpoint, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
