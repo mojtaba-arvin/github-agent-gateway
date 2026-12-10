@@ -52,6 +52,16 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("steps.installation-token.outputs.token || steps.app-token.outputs.token", execute)
         self.assertIn("steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id", execute)
 
+    def test_bootstrap_child_keeps_its_separate_target_scoped_read_token(self):
+        child = self.apply.split("Mint a separate read-only target-scoped App token for Gateway Child",1)[1].split("Check out the exact public Bootstrap source commit",1)[0]
+        self.assertIn("steps.app-token.outcome == 'success'", child)
+        self.assertIn("repositories: ${{ steps.validate-request.outputs.repository_name }}", child)
+        self.assertIn("permission-metadata: read", child)
+        self.assertIn("permission-contents: read", child)
+        execute = self.apply.split("Execute only the registered GitHub API operation",1)[1].split("Publish the sanitized result",1)[0]
+        self.assertIn("steps.child-app-token.outcome == 'success'", execute)
+        self.assertIn("GATEWAY_CHILD_APP_TOKEN: ${{ steps.child-app-token.outputs.token }}", execute)
+
     def test_gh023_result_is_never_silently_truncated(self):
         publish = self.apply.split("Publish the sanitized result to the source Issue",1)[1].split("Close a terminal result",1)[0]
         self.assertIn('result.get("operation") == "rest.installation.repositories.list"', publish)
