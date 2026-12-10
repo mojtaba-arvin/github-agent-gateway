@@ -14,7 +14,7 @@ from check_issue_title import validate
 class IssueTitleTests(unittest.TestCase):
     def test_valid_conventional_issue_titles(self):
         valid = [
-            "feat(protocol): add stable Gateway instance locator",
+            "feat(protocol): add stable gateway instance locator",
             "fix(inbox): handle missing branch references",
             "enhancement(execution): support pull request branch updates",
             "security(auth): enforce operation-scoped authorization",
