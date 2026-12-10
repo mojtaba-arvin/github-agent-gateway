@@ -592,6 +592,52 @@ class ArtifactBackedReleaseUploadTests(unittest.TestCase):
             "homepage": "https://example.com/project/",
         }))
         self.assertIn("homepage", parsed.spec.optional)
+        self.assertEqual(parsed.permissions, {"administration": "write"})
+
+    def test_repository_metadata_homepage_is_validated_and_read_back(self):
+        from unittest.mock import patch
+        from gateway.api_executor import execute
+
+        request = parse_request(body("rest.repository.metadata.update", {
+            "homepage": "https://example.com/project/",
+        }))
+
+        class Client:
+            def __init__(self):
+                self.homepage = None
+                self.writes = []
+            def get(self, path):
+                if path == "/repos/example-org/example-repo":
+                    return {"id": 123, "full_name": REPOSITORY, "homepage": self.homepage}
+                if path.endswith("/topics"):
+                    return {"names": []}
+                raise AssertionError(path)
+            def request(self, method, path, payload=None, **kwargs):
+                self.writes.append((method, path, payload))
+                self.homepage = payload["homepage"]
+                return ({}, {})
+
+        client = Client()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request, "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"]["verified_fields"], ["homepage"])
+        self.assertEqual(client.homepage, "https://example.com/project/")
+        self.assertEqual(client.writes, [("PATCH", "/repos/example-org/example-repo", {
+            "homepage": "https://example.com/project/",
+        })])
+
+        for value in ("javascript:alert(1)", "ftp://example.com", "//example.com", "https://", "https://user:pass@example.com"):
+            invalid = parse_request(body("rest.repository.metadata.update", {"homepage": value}))
+            with patch("gateway.api_executor.GitHubClient", return_value=client):
+                with self.subTest(value=value), self.assertRaises(TaskError):
+                    execute(invalid, "app-token")
+
+    def test_repository_metadata_update_accepts_homepage_field(self):
+        parsed = parse_request(body("rest.repository.metadata.update", {
+            "homepage": "https://example.com/project/",
+        }))
+        self.assertIn("homepage", parsed.spec.optional)
         self.assertTrue(parsed.spec.high_risk)
 
 
