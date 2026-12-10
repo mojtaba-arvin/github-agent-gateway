@@ -31,7 +31,7 @@ class GatewayAppGitHubApiClient:
     )
     _TARGET_COMMIT_HISTORY_QUERY = (
         "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){"
-        "defaultBranchRef{target{... on Commit{history(first:100,orderBy:{field:COMMITTED_DATE,direction:DESC}){"
+        "defaultBranchRef{target{... on Commit{history(first:100){"
         "nodes{oid author{name email user{login}} committer{name email user{login}}}}}}}}}"
     )
 
