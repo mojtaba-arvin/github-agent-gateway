@@ -50,10 +50,11 @@ class CanonicalContractTests(unittest.TestCase):
         )
         self.assertTrue(inbox_issue_body.startswith("gateway-request:v1"))
         self.assertIn("agent-task:v1", inbox_issue_body)
-        issue_trigger = workflow.split("github.event_name == 'issues'", 1)[1].split("||", 1)[0]
-        self.assertIn("!startsWith(github.event.issue.body || '', 'gateway-request:v1')", issue_trigger)
-        comment_trigger = workflow.split("github.event_name == 'issue_comment'", 1)[1].split("||", 1)[0]
-        self.assertIn("!startsWith(github.event.issue.body || '', 'gateway-request:v1')", comment_trigger)
+        condition = workflow.split("    if: >-", 1)[1].split("    runs-on:", 1)[0]
+        guard = "!startsWith(github.event.issue.body || '', 'gateway-request:v1')"
+        self.assertEqual(condition.count(guard), 2)
+        self.assertLess(condition.index(guard), condition.index("github.event_name == 'issues'"))
+        self.assertLess(condition.rindex(guard), condition.index("github.event_name == 'issue_comment'"))
         self.assertIn("inspect", workflow)
         self.assertIn("build", workflow)
 
