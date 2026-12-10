@@ -11,9 +11,11 @@ import subprocess
 import sys
 import tempfile
 from typing import Any
-from .api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY, GatewayRequest, TaskError, required_permissions_for_request
+from .api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY, GatewayRequest, TaskError
 from .api_executor import _result
 from .bootstrap_github_api_client import GatewayAppGitHubApiClient
+
+BOOTSTRAP_CHILD_REQUIRED_PERMISSIONS = {"contents": "read"}
 
 SOURCE_REPOSITORY = BOOTSTRAP_SOURCE_REPOSITORY
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -667,13 +669,16 @@ def _build_child_result(
         "gateway_visibility": gateway_source["visibility"],
         "gateway_skill_version": gateway_source["version"],
     }
-    required_permissions = required_permissions_for_request(request)
+    # The parent App token was already minted with the GH-021 operation scopes.
+    # BOOTSTRAP_CHILD v1 is a separate, strictly read-only contract and keeps
+    # its own minimum permission boundary regardless of the parent operation.
+    child_permissions = dict(BOOTSTRAP_CHILD_REQUIRED_PERMISSIONS)
     qualification = discover_gateway_instance(
         config,
         request.repository,
         gateway_token=gateway_token,
         target_app_token=target_app_token,
-        required_permissions=required_permissions,
+        required_permissions=child_permissions,
         target_app_id=target_app_id,
         target_installation_id=target_installation_id,
         expected_target_repository_id=target_repository_id,
@@ -726,7 +731,7 @@ def _build_child_result(
             "repository_id": target_repository_id,
         },
         "instance_config": config,
-        "required_permissions": required_permissions,
+        "required_permissions": child_permissions,
     }
     # The returned object is the CLI's parsed JSON document; do not reconstruct it.
     child_plan = _run_pinned_gateway_child_cli(gateway_source, child_request, child_files)
@@ -749,7 +754,7 @@ def _build_child_result(
         source_files,
         gateway_source=gateway_source,
         target=target_context,
-        required_permissions=required_permissions,
+        required_permissions=child_permissions,
     )
 
 
