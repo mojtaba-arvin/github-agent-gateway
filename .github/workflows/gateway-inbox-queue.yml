@@ -1,9 +1,17 @@
 name: Gateway Issue Inbox retry queue
 
+run-name: Gateway Issue Inbox retry queue / ${{ inputs.gateway_request_id }}
+
 on:
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Gateway request ID injected by the protected dispatcher
+        required: false
+        default: manual
+        type: string
 
 permissions:
   contents: read

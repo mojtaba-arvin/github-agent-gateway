@@ -68,6 +68,14 @@ class GatewayAppTokenCoverageTests(unittest.TestCase):
         self.assertIn("permission-pull-requests: read", workflow)
         self.assertIn("steps.gateway-app-token.outputs.token", workflow)
 
+    def test_retry_queue_and_private_cleanup_declare_correlated_dispatch_inputs(self):
+        queue = read(".github/workflows/gateway-inbox-queue.yml")
+        self.assertIn("gateway_request_id:", queue)
+        self.assertIn("run-name: Gateway Issue Inbox retry queue / ${{ inputs.gateway_request_id }}", queue)
+        cleanup = read(".github/workflows/gateway-private-run-cleanup.yml")
+        self.assertIn("gateway_request_id:", cleanup)
+        self.assertIn("run-name: Gateway privacy cleanup / ${{ inputs.gateway_request_id }}", cleanup)
+
     def test_intentional_github_token_uses_remain_target_local_or_read_only(self):
         policy = read(".github/workflows/policy.yml")
         self.assertIn("GITHUB_TOKEN: ${{ github.token }}", policy)
