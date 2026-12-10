@@ -81,7 +81,7 @@ class BootstrapSourceTokenCliTests(unittest.TestCase):
                 "GATEWAY_APP_ID": "6081322",
                 "GATEWAY_INSTALLATION_ID": "444",
                 "GATEWAY_BOOTSTRAP_SOURCE_TOKEN": "source-read-only-token",
-                "GATEWAY_BOOTSTRAP_SOURCE_INSTALLATION_ID": "444",
+                "GATEWAY_BOOTSTRAP_SOURCE_INSTALLATION_ID": "555",
                 "GATEWAY_ACTOR_ID": "6056661",
                 "GATEWAY_ACTOR_LOGIN": "mojtaba-arvin",
                 "GATEWAY_SOURCE_ISSUE_NUMBER": "123",
@@ -90,7 +90,7 @@ class BootstrapSourceTokenCliTests(unittest.TestCase):
                 result = run_execute(argparse.Namespace(body_file=str(body), output_file=str(output)))
         self.assertEqual(result, 0)
         self.assertEqual(execute.call_args.kwargs["source_app_token"], "source-read-only-token")
-        self.assertEqual(execute.call_args.kwargs["source_installation_id"], 444)
+        self.assertEqual(execute.call_args.kwargs["source_installation_id"], 555)
         self.assertEqual(execute.call_args.args[1], "target-installation-token")
 
 
