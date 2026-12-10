@@ -4,15 +4,33 @@
 
 GitHub Agent Gateway is a self-hosted, GitHub-native execution layer for AI-powered repository operators and tool builders. It fills the gaps left by direct GitHub integrations and provides a separate GitHub App identity, tightly scoped permissions, and an auditable request lifecycle.
 
-Imagine an AI assistant is connected to your project through the official GitHub Connector. You use it for everyday repository work, and that limited access is enough—until you ask it to publish a Release or clean up labels, and the Connector does not expose that operation (or you do not want to grant the Connector broader permissions). Instead of handing the assistant a personal access token, you ask it to use GitHub Agent Gateway: the assistant writes a structured Issue in your own Gateway fork, and the Gateway uses your GitHub App to perform the registered operation on the target repository. The result is posted back to that same Issue.
+Imagine your AI assistant is connected to a project through the official GitHub Connector. It handles everyday repository work. Then you ask it to publish a Release or clean up labels—but the Connector does not expose that operation, or you do not want to grant it broader access.
+
+Use GitHub Agent Gateway for that gap. The assistant creates a structured Issue in your Gateway fork. GitHub Actions validates the request, your GitHub App performs the registered operation on the target repository, and the result is posted to the same Issue. No personal access token needs to live on your laptop.
 
 **Keep using the direct GitHub integration for everything it already supports. Route only the missing operations—or operations that need a separate execution identity—through your Gateway fork.**
 
-## The idea: two paths, one GitHub workflow
+## Contents
 
-A connected GitHub integration is the right default for everyday repository work. Gateway does not replace it, intercept it, or require every operation to pass through another service.
+- [How it fits your GitHub workflow](#how-it-fits-your-github-workflow)
+- [Why Gateway exists](#why-gateway-exists)
+- [How it works](#how-it-works)
+- [Capabilities](#capabilities)
+- [Design principles](#design-principles)
+- [Who it is for](#who-it-is-for)
+- [Choosing the right path](#choosing-the-right-path)
+- [Security and trust boundaries](#security-and-trust-boundaries)
+- [Cost and requirements](#cost-and-requirements)
+- [Get started](#get-started)
+- [Capability status and evidence](#capability-status-and-evidence)
+- [Development](#development)
 
-When the connected integration supports an operation and its identity is appropriate, the AI assistant should use it directly. When an operation is unavailable through that integration—or should run under the operator's own GitHub App identity—the assistant submits a structured request to the operator's Gateway fork.
+
+## How it fits your GitHub workflow
+
+Use the connected GitHub integration for everyday repository work. Gateway does not replace it or intercept its requests.
+
+The assistant uses the direct integration whenever it supports the operation and the connected identity is appropriate. It submits an Issue to your Gateway fork only when the operation is missing or should run under your separate GitHub App identity.
 
 ```mermaid
 flowchart TB
@@ -35,31 +53,29 @@ flowchart TB
     RESULT -->|"Read through authenticated GitHub access"| AI
 ```
 
-This is a complementary model, not an either/or choice: use the direct integration where it is sufficient and Gateway only where it adds concrete value.
+This is a complementary model: keep the direct integration for supported work and use Gateway only when it adds a capability or a separate execution identity.
 
-## The problem Gateway solves
+## Why Gateway exists
 
-AI agents can already do useful work through GitHub integrations. But the operations exposed by an integration are not necessarily the full set of operations available through GitHub's APIs.
+GitHub integrations expose only a subset of the operations available through GitHub's APIs. An agent may be able to manage Issues and pull requests but still be unable to publish a Release, manage labels, inspect rulesets, or dispatch a workflow.
 
-A workflow may eventually need to publish a Release, manage repository labels or tags, inspect or modify rulesets, dispatch a workflow, manage deployment records, or perform another operation the connected integration does not expose.
+Maintaining a separate integration for every missing operation adds code and credential-management overhead. Giving an agent a broad token is not a safe shortcut.
 
-Building and maintaining a separate integration for every missing operation creates duplicated engineering and credential-management work. Giving an agent a broad token or unrestricted API access is not a safe shortcut.
-
-Gateway provides a third option: a reusable, operator-controlled execution boundary. The assistant asks for a specific registered operation; Gateway validates the request and executes it through the operator's GitHub App, with only the permissions granted for the exact target repository.
+Gateway provides one reusable execution boundary: the agent requests a registered operation, and Gateway validates and runs it through your GitHub App with permissions limited to the target repository.
 
 ## How it works
 
-The operator forks this repository, configures their own GitHub App, authorizes trusted request actors, and installs the App on the repositories they choose to manage. The Gateway fork becomes the operator's Issue Inbox and execution control plane.
+Fork this repository, configure your GitHub App, authorize trusted request actors, and install the App on the repositories you want to manage. Your fork becomes the Issue Inbox and execution control plane.
 
-1. **Choose the right route.** The agent uses the direct GitHub integration if it supports the requested operation and identity. Otherwise, it checks whether the required Gateway capability is registered.
-2. **Verify the destination before submission.** The agent identifies the operator's configured Gateway fork, checks Gateway and target repository visibility, and confirms that the target is in the App installation. A public Gateway may receive requests only for targets positively verified as public.
-3. **Submit a structured Issue.** The agent creates one Issue in the operator's Gateway fork using the versioned `gateway-request:v1` envelope. The Issue author is authenticated from GitHub event context and must be trusted by that Gateway instance.
-4. **Validate, then execute.** Before any credential is issued, Gateway validates the actor, target, operation, parameters, installation, permissions, and request/replay state. Duplicate or replayed requests are rejected at this stage. Only an accepted request proceeds to mint a short-lived installation token scoped to the exact target repository and the minimum permissions required by that operation.
-5. **Publish and verify the outcome.** Gateway records a preview and a correlated result on the request Issue. The agent checks the terminal result and verifies the target state—or the correlated target workflow run—before reporting success.
+1. **Route the request.** Use the direct Connector when it supports the operation and its identity is appropriate. Otherwise, confirm the operation exists in Gateway's capability catalog.
+2. **Check the destination.** Verify the Gateway fork, target visibility, and App installation before creating an Issue. A public Gateway may receive requests only for targets confirmed to be public.
+3. **Create one request Issue.** Submit the versioned `gateway-request:v1` envelope. Gateway authenticates the Issue author from GitHub event context and checks its trusted-actor policy.
+4. **Validate before issuing credentials.** Gateway checks the actor, target, operation, parameters, installation, permissions, and replay state. Duplicate requests are rejected before a token is minted. Accepted requests receive a short-lived installation token scoped to the exact target repository and required permissions.
+5. **Verify the result.** Gateway posts the preview and execution result to the same Issue. The agent checks the terminal result and verifies the target state—or the correlated workflow run—before reporting success.
 
-The Issue is the request record, not a credential container. Never put tokens, private keys, passwords, authorization headers, or secret workflow inputs in an Issue or comment.
+The Issue is the audit record, not a place for credentials. Never include tokens, private keys, passwords, authorization headers, or secret workflow inputs.
 
-## What you can do
+## Capabilities
 
 Gateway exposes an explicit capability catalog rather than an unrestricted GitHub API tunnel. The current catalog includes these capability areas:
 
@@ -77,7 +93,7 @@ Gateway exposes an explicit capability catalog rather than an unrestricted GitHu
 
 The exact operation names, permission requirements, limitations, and evidence status are maintained in the [capability catalog](docs/product/capabilities.md) and its [machine-readable contract](docs/reference/gateway/github-app-capabilities.json). The catalog is authoritative: a feature being listed does not mean every fork has enabled or accepted it. New operations extend this shared catalog through a reviewed implementation, an explicit input and permission contract, and corresponding automated tests; they do not require a separate bespoke integration for each operation.
 
-## Why this architecture matters
+## Design principles
 
 | Design choice | Benefit |
 |---|---|
@@ -90,7 +106,7 @@ The exact operation names, permission requirements, limitations, and evidence st
 | **Auditable lifecycle** | The request, preview, result, and workflow correlation can be followed in GitHub. |
 | **Reusable across clients** | Multiple AI agents and developer tools can use the same operator-managed Gateway and capability catalog. |
 
-Gateway does not bypass target repository permissions, branch protection, rulesets, environment approvals, or other target-owned policy. It is not a replacement for GitHub Actions CI, a general-purpose project-policy engine, or a native ChatGPT tool/MCP endpoint.
+Gateway does not bypass repository permissions, branch protection, rulesets, environment approvals, or other target-owned policy. It is not a CI replacement, a general-purpose policy engine, or a native ChatGPT tool/MCP endpoint.
 
 ## Who it is for
 
@@ -100,7 +116,7 @@ Gateway does not bypass target repository permissions, branch protection, rulese
 - **Open-source maintainers** who want to separate an assistant's ordinary collaboration access from privileged operations performed through their own GitHub App.
 - **AI tool builders** who need a reusable GitHub execution boundary shared by multiple agents or products, rather than a bespoke integration for every API operation.
 
-Gateway is Personal-first, Organization-optional, and ownership-independent:
+Gateway is **Personal-first**, **Organization-optional**, and **ownership-independent**:
 
 - A Personal GitHub account and Personal-owned target repositories are sufficient for the essential repository-scoped capabilities.
 - Organization-specific behavior is enabled only for resources owned by the relevant Organization. Organization Projects v2 is an optional capability, not a requirement for using Gateway.
@@ -108,11 +124,11 @@ Gateway is Personal-first, Organization-optional, and ownership-independent:
 
 See [Architecture and trust boundaries](docs/product/architecture.md#ownership-principles) for the ownership model.
 
-## When to use Gateway—and when not to
+## Choosing the right path
 
-- **Use the direct GitHub integration** when it supports the requested operation and its connected identity is appropriate.
-- **Use Gateway** when the integration does not expose the operation, or when the operation should run under the operator's separate GitHub App identity and permission boundary.
-- **Use another integration or execution system** when you need a direct tool transport, arbitrary custom APIs, shell execution, or capabilities Gateway intentionally does not expose.
+- **Use the direct GitHub integration** for supported operations when its identity is appropriate.
+- **Use Gateway** for missing capabilities or operations that need your separate GitHub App identity.
+- **Use another tool or service** for direct tool transport, arbitrary custom APIs, shell execution, or capabilities Gateway intentionally excludes.
 
 Gateway's current request transport is a GitHub Issue Inbox backed by GitHub Actions. It is not automatically added to ChatGPT by installing the repository, and it is not itself a native MCP server. A client needs authenticated access to create and read Issues in the operator's Gateway fork, or it can use the documented CLI adapter. See [ChatGPT integration notes](docs/integrations/chatgpt/README.md) and the [AI agent guide](docs/agent/agent-guide.md).
 
@@ -130,22 +146,22 @@ Gateway's current request transport is a GitHub Issue Inbox backed by GitHub Act
 
 Read [Architecture](docs/product/architecture.md) and [Fork and operator setup](docs/operator/fork-setup.md) before enabling write capabilities.
 
-## Cost and operational requirements
+## Cost and requirements
 
-The default Gateway Issue Inbox path requires no separately hosted service, paid Gateway subscription, or always-on personal machine. It uses GitHub Actions and GitHub App installations in accounts controlled by the operator.
+The default Issue Inbox path needs no separately hosted service, paid Gateway subscription, or always-on personal machine. It runs on GitHub Actions using your GitHub App installation.
 
-GitHub Actions usage remains subject to GitHub's plan, included quotas, and applicable billing. Gateway does not make Actions usage universally free or remove GitHub platform limits.
+GitHub Actions quotas, plan limits, and applicable billing still apply. Gateway does not make Actions universally free.
 
 ## Get started
 
-Choose the path that matches your role:
+Choose a next step:
 
-- **Evaluate the product:** read this README, then [Capabilities](docs/product/capabilities.md) and [Architecture](docs/product/architecture.md).
-- **Run your own Gateway:** [Fork and operator setup](docs/operator/fork-setup.md) covers App creation, permissions, installation, credentials, and the first safe request.
+- **Set up your fork:** [Fork and operator setup](docs/operator/fork-setup.md) explains App creation, permissions, installation, and your first safe request.
 - **Submit a request:** follow the [User guide](docs/operator/user-guide.md).
-- **Integrate an AI agent or client:** read the [AI agent guide](docs/agent/agent-guide.md) and [Gateway Protocol v1](docs/agent/protocol/gateway-protocol-v1.md).
-- **Understand ChatGPT routing:** see [ChatGPT integration notes](docs/integrations/chatgpt/README.md).
-- **Install or upgrade a consumer repository:** use the canonical [Gateway lifecycle skill](skills/github-agent-gateway/SKILL.md). The complete read-only task-v1 installation bundle is maintained under [templates](templates/README.md).
+- **Connect an agent:** read the [AI agent guide](docs/agent/agent-guide.md) and [Gateway Protocol v1](docs/agent/protocol/gateway-protocol-v1.md).
+- **Configure ChatGPT routing:** see [ChatGPT integration notes](docs/integrations/chatgpt/README.md).
+- **Install or upgrade a consumer repository:** use the [Gateway lifecycle skill](skills/github-agent-gateway/SKILL.md) and [template bundle](templates/README.md).
+- **Explore the design:** see [Capabilities](docs/product/capabilities.md), [Architecture](docs/product/architecture.md), and the [documentation map](docs/README.md).
 - **Contribute:** start with [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 The [documentation map](docs/README.md) lists the product, operator, agent, and reference documentation.
