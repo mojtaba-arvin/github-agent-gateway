@@ -5,6 +5,9 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -141,6 +144,57 @@ class BootstrapChildCliExecutionTests(unittest.TestCase):
         self.assertTrue(result["qualified"])
         self.assertEqual(len(result["files"]), 3)
         self.assertEqual(result["execution"]["creates_pull_request"], False)
+
+    def test_python_module_subprocess_executes_the_real_cli_successfully(self):
+        config, qualified = qualification()
+        repository_root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            request_path = root / "request.json"
+            files_path = root / "files.json"
+            qualification_path = root / "qualification.json"
+            request_path.write_text(json.dumps(child_request(config)), encoding="utf-8")
+            files_path.write_text(json.dumps(child_files()), encoding="utf-8")
+            qualification_path.write_text(json.dumps(qualified), encoding="utf-8")
+            (root / "sitecustomize.py").write_text(
+                "import json, os\\n"
+                "from pathlib import Path\\n"
+                "import gateway.instance\\n"
+                "gateway.instance.discover_gateway_instance = lambda *args, **kwargs: "
+                "json.loads(Path(os.environ['BOOTSTRAP_CHILD_TEST_QUALIFICATION']).read_text())\\n",
+                encoding="utf-8",
+            )
+            environment = os.environ.copy()
+            environment.update({
+                "GATEWAY_APP_ID": str(APP_ID),
+                "GATEWAY_INSTALLATION_ID": str(INSTALLATION_ID),
+                "GATEWAY_DISCOVERY_TOKEN": "test-discovery-token",
+                "GH_APP_TOKEN": "test-target-installation-token",
+                "GH_TOKEN": "test-target-installation-token",
+                "BOOTSTRAP_CHILD_TEST_QUALIFICATION": str(qualification_path),
+            })
+            previous_pythonpath = environment.get("PYTHONPATH")
+            environment["PYTHONPATH"] = os.pathsep.join(
+                item for item in (str(root), str(repository_root), previous_pythonpath) if item
+            )
+            completed = subprocess.run(
+                [
+                    sys.executable, "-m", "gateway.instance_cli",
+                    "--bootstrap-child-request-json", str(request_path),
+                    "--bootstrap-child-files-json", str(files_path),
+                ],
+                cwd=repository_root,
+                env=environment,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=30,
+            )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        result = json.loads(completed.stdout)
+        self.assertEqual(result["status"], "PREVIEW_PLAN_READY")
+        self.assertTrue(result["qualified"])
+        self.assertEqual(len(result["files"]), 3)
 
     def test_actual_cli_fails_closed_when_protected_token_identity_is_unavailable(self):
         config, _ = qualification()
