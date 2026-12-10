@@ -114,7 +114,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
 
 
     def test_self_adoption_preview_is_read_only_and_target_bound(self):
-        self.assertEqual(SELF_SOURCE, "e597e3b94f4dc3a84abd6f992c8d8df012e1c7f3")
+        self.assertEqual(SELF_SOURCE, "c56e18560c34a741be2b771f5fe98271614e4653")
         req=parse_request(make_self({"contract_version":1,"operation":"preview",
             "source_commit":SELF_SOURCE,"candidate_commit":"d"*40}))
         self.assertEqual(req.spec.capability_id,"GH-021")
@@ -136,6 +136,8 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
             parse_request(make_self(params,repository="example/project"))
         with self.assertRaises(TaskError):
             parse_request(make_self(dict(params,source_commit="a"*40)))
+        with self.assertRaises(TaskError):
+            parse_request(make_self(dict(params,source_commit="e597e3b94f4dc3a84abd6f992c8d8df012e1c7f3")))
         with self.assertRaises(TaskError):
             parse_request(make_self(dict(params,candidate_commit=SELF_SOURCE)))
 
