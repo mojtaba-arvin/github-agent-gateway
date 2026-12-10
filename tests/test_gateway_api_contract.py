@@ -706,3 +706,23 @@ class PullRequestBranchUpdateExecutorTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_pages_source_update_is_limited_to_github_actions_and_requires_both_permissions(self):
+        parsed = parse_request(body("rest.request", {
+            "method": "PUT",
+            "path": "/pages",
+            "body": {"build_type": "workflow"},
+        }))
+        self.assertEqual(parsed.permissions, {"pages": "write", "administration": "write"})
+        self.assertTrue(parsed.spec.high_risk)
+        self.assertEqual(PERMISSION_INPUTS["pages"], "pages")
+
+        invalid = [
+            {"method": "PUT", "path": "/pages", "body": {"build_type": "legacy"}},
+            {"method": "PUT", "path": "/pages", "body": {"build_type": "workflow", "source": {"branch": "main", "path": "/"}}},
+            {"method": "POST", "path": "/pages", "body": {"build_type": "workflow"}},
+            {"method": "GET", "path": "/pages"},
+        ]
+        for params in invalid:
+            with self.subTest(params=params), self.assertRaises(TaskError):
+                parse_request(body("rest.request", params))
