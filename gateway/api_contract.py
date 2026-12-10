@@ -5,6 +5,7 @@ The transport is GitHub Issues; this module contains no credentials or network c
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 import json
 import re
 from typing import Any
@@ -15,6 +16,17 @@ MARKER = "gateway-request:v1"
 BOOTSTRAP_SOURCE_REPOSITORY = "mojtaba-arvin/github-repository-bootstrap"
 BOOTSTRAP_SOURCE_COMMIT = "810b970fa14fffd0ecef4514a656e3d43bf49e88"
 BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "a09223d7d606aa15e34b758364a6e1a23268f960"
+
+def template_update_idempotency_key(target_repository: str, source_commit: str, destination_base_sha: str, plan_digest: str) -> str:
+    payload = {
+        "target_repository": target_repository,
+        "source_repository": BOOTSTRAP_SOURCE_REPOSITORY,
+        "source_commit": source_commit,
+        "destination_base_sha": destination_base_sha,
+        "plan_digest": plan_digest,
+    }
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return "template-update-v1:" + hashlib.sha256(canonical).hexdigest()
 BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = "e597e3b94f4dc3a84abd6f992c8d8df012e1c7f3"
 MAX_BODY_BYTES = 60_000
 MAX_PARAM_DEPTH = 8
@@ -510,6 +522,14 @@ def parse_request(body: str) -> GatewayRequest:
                 expected_key = r"template-update-v1:[0-9a-f]{64}"
                 if not isinstance(params.get("idempotency_key"), str) or not re.fullmatch(expected_key, params["idempotency_key"]):
                     raise TaskError("idempotency_key must be the exact payload-bound Template Update v1 key")
+                expected_idempotency_key = template_update_idempotency_key(
+                    repository,
+                    params["source_commit"],
+                    params["destination_base_sha"],
+                    params["plan_digest"],
+                )
+                if params["idempotency_key"] != expected_idempotency_key:
+                    raise TaskError("idempotency_key does not match the exact target/source/base/digest payload")
         else:
             if mode not in {"preview", "apply"}:
                 raise TaskError("Bootstrap adoption operation must be preview or apply")
