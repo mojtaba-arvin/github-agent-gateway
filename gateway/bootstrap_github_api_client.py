@@ -65,7 +65,7 @@ class GatewayAppGitHubApiClient:
 
     def _assert_target(self, owner: str, name: str) -> None:
         if f"{owner}/{name}".lower() != self.target_repository:
-            raise ValueError("GitHub API request is outside the target-scoped installation")
+            raise ValueError("REST operations are restricted to the exact target repository")
 
     def _request(
         self,
