@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import unittest
 
 from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, CAPABILITY_TRANSPORTS, MARKER, OPERATIONS, PERMISSION_INPUTS, parse_request, permission_outputs, required_permissions_for_request
@@ -20,6 +21,9 @@ def body(operation: str, params: dict, *, repository: str = REPOSITORY, request_
     return MARKER + "\n" + json.dumps(payload)
 
 class GatewayRequestContractTests(unittest.TestCase):
+    def test_gh021_uses_bootstrap_revision_with_optional_process_label(self):
+        self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "eba8a63d30a1f83df760faa2d6304cdc1b6d0102")
+
     def test_enabled_capabilities_have_registered_operations_and_sensitive_admin_is_excluded(self):
         self.assertEqual(set(CAPABILITY_TRANSPORTS), ({f"GH-{i:03d}" for i in range(1, 19)} - {"GH-011", "GH-015"}) | {"GH-019", "GH-020", "GH-021", "GH-022"})
         for capability_id, operations in CAPABILITY_TRANSPORTS.items():
@@ -64,6 +68,22 @@ class GatewayRequestContractTests(unittest.TestCase):
             {key: value for key, value in permission_outputs(apply).items() if value},
             {"metadata": "read", **apply_permissions},
         )
+
+    def test_bootstrap_adoption_apply_schema_accepts_the_actual_destination_base_sha(self):
+        schema_path = Path(__file__).resolve().parents[1] / "schemas" / "gateway-request-v1.schema.json"
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        adoption = next(
+            branch for branch in schema["allOf"]
+            if branch.get("if", {}).get("properties", {}).get("operation", {}).get("const") == "bootstrap.adoption"
+        )
+        apply = next(
+            variant for variant in adoption["then"]["properties"]["params"]["oneOf"]
+            if variant.get("properties", {}).get("operation", {}).get("const") == "apply"
+        )
+        destination_sha = apply["properties"]["destination_base_sha"]
+        self.assertEqual(destination_sha.get("pattern"), "^[0-9a-f]{40}$")
+        self.assertNotIn("const", destination_sha)
+        self.assertEqual(apply["properties"]["source_commit"]["const"], BOOTSTRAP_SOURCE_COMMIT)
 
     def test_gateway_instance_qualification_requires_explicit_complete_identity_and_permissions(self):
         config = {
