@@ -56,7 +56,7 @@ Live acceptance evidence is recorded in the machine-readable capability contract
 
 The same registered `bootstrap.adoption` operation has a separate, explicitly versioned existing-adopter mode. It does not reuse the legacy adoption engine or dispatch a target-local workflow.
 
-- **Pinned source:** `mojtaba-arvin/github-repository-bootstrap` at immutable commit `a09223d7d606aa15e34b758364a6e1a23268f960` (Bootstrap VERSION `0.1.0-dev.6`). The legacy adoption pin above remains unchanged.
+- **Pinned source:** `mojtaba-arvin/github-repository-bootstrap` at immutable commit `0ac49935b7aaab4bc0cb78132748b319e5484186` (Bootstrap VERSION `0.1.0-dev.6`). The legacy adoption pin above remains unchanged.
 - **Preview:** `contract_version=1`, `operation=template_update_preview`, and the exact pinned `source_commit`; requires only `contents:read`. Returns the composite plan digest, exact destination base SHA, changed path set, and payload-bound idempotency key. Preview must report `no_writes=true` and `writes_performed=false`.
 - **Apply:** `contract_version=1`, `operation=template_update_apply`, the same source SHA, and the exact Preview `destination_base_sha`, `plan_digest`, and `idempotency_key`. Requires only `contents:write`, `issues:write`, and `pull_requests:write`; it does not request `workflows:write`.
 - **Execution:** the protected Gateway workflow mints the exact target-scoped write token and a separate read-only Gateway Child token from the same App installation. The adapter rebuilds the Child result and Preview before Apply, rejects stale base/digest/key, injects only the trusted actor-map commit identity, then invokes Bootstrap's `template_update_contract.py` through the caller-injected App-backed client.
