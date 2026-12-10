@@ -126,6 +126,8 @@ class GatewayAppGitHubApiClientTests(unittest.TestCase):
         with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen") as mocked:
             with self.assertRaisesRegex(ValueError, "exact target repository"):
                 self.client.rest("POST", "repos/someone/else/git/blobs", {"content": "x"})
+            with self.assertRaisesRegex(ValueError, "exact target repository"):
+                self.client.rest("POST", f"repos/{SOURCE}/git/blobs", {"content": "x"})
             with self.assertRaisesRegex(ValueError, "not allowlisted"):
                 self.client.rest("GET", f"repos/{TARGET}/issues")
             with self.assertRaisesRegex(ValueError, "not allowlisted"):
