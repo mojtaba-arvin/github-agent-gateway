@@ -15,6 +15,24 @@ from .api_executor import _result
 SOURCE_REPOSITORY = BOOTSTRAP_SOURCE_REPOSITORY
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 
+def _safe_exception_detail(exc: Exception) -> str | None:
+    """Expose short diagnostics without leaking credentials or key material."""
+    detail = " ".join(str(exc).split())
+    if not detail:
+        return None
+    credential_pattern = re.compile(
+        r"(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|"
+        r"bearer\\s+\\S+|-----BEGIN [A-Z ]*PRIVATE KEY-----)",
+        re.IGNORECASE,
+    )
+    if credential_pattern.search(detail) or any(
+        term in detail.lower()
+        for term in ("token", "private key", "authorization", "secret")
+    ):
+        return "[redacted credential-bearing exception detail]"
+    return detail[:240]
+
+
 def _git(root: Path, *args: str) -> str:
     try:
         result = subprocess.run(["git", "-C", str(root), *args], capture_output=True,
@@ -661,6 +679,8 @@ def execute(
             "stage": failure.stage,
             "retryable": failure.retryable,
             "summary": failure.summary,
+            "error_type": type(exc).__name__,
+            "error_detail": _safe_exception_detail(exc),
             "repository": request.repository,
             "source_commit": source_commit,
             "destination_base_sha": params["destination_base_sha"],
