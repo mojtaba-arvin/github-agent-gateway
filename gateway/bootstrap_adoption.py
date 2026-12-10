@@ -55,6 +55,11 @@ def _safe_exception_detail(exc: Exception) -> str | None:
     detail = " ".join(str(exc).split())
     if not detail:
         return None
+    detail = re.sub(
+        r"(?i)(?:/private/runner|/home/runner|/Users/[^/\\s]+|/tmp/[^/\\s]+)(?:/[^\\s]*)?",
+        "[redacted path]",
+        detail,
+    )
     credential_pattern = re.compile(
         r"(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|"
         r"bearer\\s+\\S+|-----BEGIN [A-Z ]*PRIVATE KEY-----)",
@@ -156,8 +161,14 @@ def _adapter_error(exc: Exception, stage: str) -> BootstrapAdapterError:
     if isinstance(exc, OSError):
         return BootstrapAdapterError("DESTINATION_UNAVAILABLE", stage,
             "A required repository resource could not be read.")
-    return BootstrapAdapterError("INTERNAL_ERROR", stage,
-        "Bootstrap Preview failed unexpectedly. Inspect the correlated workflow run.")
+    detail = _safe_exception_detail(exc)
+    diagnostic = f"{name}: {detail}" if detail else name
+    return BootstrapAdapterError(
+        "INTERNAL_ERROR",
+        stage,
+        f"Bootstrap Preview failed unexpectedly ({diagnostic}). Inspect the correlated workflow run.",
+        error_code="BOOTSTRAP_UNEXPECTED_EXCEPTION",
+    )
 
 
 def _compact_preview(preview: dict[str, Any]) -> dict[str, Any]:
