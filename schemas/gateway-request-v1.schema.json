@@ -24,7 +24,7 @@
     },
     "operation": {
       "type": "string",
-      "description": "GH-021 bootstrap.adoption uses the legacy approved Bootstrap source pin; bootstrap.self_adoption uses the exact immutable self-adoption Release SHA. Both are Preview-first and PR-only; Apply requires exact destination_base_sha, plan_digest, and idempotency_key.",
+      "description": "GH-021 bootstrap.adoption uses the legacy approved Bootstrap source pin; bootstrap.self_adoption uses the exact immutable self-adoption Release SHA. Both are Preview-first and PR-only; Apply requires exact destination_base_sha, plan_digest, and idempotency_key. GH-023 rest.installation.repositories.list is a metadata-read-only installation-wide exception that filters to the authenticated personal actor's explicitly public repositories before returning any result.",
       "enum": [
         "workflow.dispatch",
         "workflow.run.get",
@@ -77,7 +77,8 @@
         "graphql.projects.remove_item",
         "bootstrap.adoption",
         "gateway.instance.qualify",
-        "bootstrap.self_adoption"
+        "bootstrap.self_adoption",
+        "rest.installation.repositories.list"
       ]
     },
     "target": {
@@ -131,7 +132,7 @@
                     "const": "preview"
                   },
                   "source_commit": {
-                    "const": "3cf7d42c310f4a708e849321cfc830228b6f3072"
+                    "const": "eba8a63d30a1f83df760faa2d6304cdc1b6d0102"
                   },
                   "profile": {
                     "const": "standard-agent"
@@ -158,7 +159,7 @@
                     "const": "apply"
                   },
                   "source_commit": {
-                    "const": "3cf7d42c310f4a708e849321cfc830228b6f3072"
+                    "const": "eba8a63d30a1f83df760faa2d6304cdc1b6d0102"
                   },
                   "profile": {
                     "const": "standard-agent"
@@ -317,7 +318,7 @@
                     "const": "preview"
                   },
                   "source_commit": {
-                    "const": "e597e3b94f4dc3a84abd6f992c8d8df012e1c7f3"
+                    "const": "77fb88df0b791aed9c3b75f0342fcb9d3150feb9"
                   },
                   "candidate_commit": {
                     "type": "string",
@@ -345,14 +346,14 @@
                     "const": "apply"
                   },
                   "source_commit": {
-                    "const": "e597e3b94f4dc3a84abd6f992c8d8df012e1c7f3"
+                    "const": "77fb88df0b791aed9c3b75f0342fcb9d3150feb9"
                   },
                   "candidate_commit": {
                     "type": "string",
                     "pattern": "^[0-9a-f]{40}$"
                   },
                   "destination_base_sha": {
-                    "const": "e597e3b94f4dc3a84abd6f992c8d8df012e1c7f3"
+                    "const": "77fb88df0b791aed9c3b75f0342fcb9d3150feb9"
                   },
                   "plan_digest": {
                     "type": "string",
@@ -367,6 +368,49 @@
                 }
               }
             ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "const": "rest.installation.repositories.list"
+          }
+        },
+        "required": [
+          "operation"
+        ]
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "owner_id",
+              "owner_login",
+              "observation_id"
+            ],
+            "properties": {
+              "owner_id": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "owner_login": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 39,
+                "pattern": "^[A-Za-z0-9-]+$"
+              },
+              "observation_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9._:-]+$"
+              }
+            }
           }
         }
       }
