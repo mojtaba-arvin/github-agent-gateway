@@ -24,7 +24,7 @@ class BootstrapSelfAdoptionExecutorTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name) / "bootstrap-source"
         (self.root / "scripts" / "github-repository-bootstrap").mkdir(parents=True)
-        for name in ("template_update.py", "github_api_client.py"):
+        for name in ("template_update.py", "github_api_client.py", "self_adoption.py"):
             (self.root / "scripts" / "github-repository-bootstrap" / name).write_text("# test stub\n", encoding="utf-8")
         self.clients = []
         self.git_calls = []
