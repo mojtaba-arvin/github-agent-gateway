@@ -1369,6 +1369,19 @@ class InstallationPaginationTests(unittest.TestCase):
         self.assertEqual([item["id"] for item in records], [1, 2])
         self.assertEqual(pages, 1)
 
+    def test_installation_pagination_follows_only_the_next_page_for_the_same_endpoint(self):
+        client = GitHubClient("test-token")
+        responses = [
+            ({"total_count": 2, "repositories": [{"id": 1}]},
+             {"link": '<https://api.github.com/installation/repositories?per_page=100&page=2>; rel="next"'}),
+            ({"total_count": 2, "repositories": [{"id": 2}]}, {"link": ""}),
+        ]
+        with patch.object(client, "request", side_effect=responses) as request_call:
+            records, pages = client.paginate_installation_repositories()
+        self.assertEqual([item["id"] for item in records], [1, 2])
+        self.assertEqual(pages, 2)
+        self.assertEqual(request_call.call_args_list[1].args, ("GET", "/installation/repositories?per_page=100&page=2"))
+
     def test_installation_pagination_rejects_truncated_inventory(self):
         client = GitHubClient("test-token")
         with patch.object(client, "request", return_value=(
