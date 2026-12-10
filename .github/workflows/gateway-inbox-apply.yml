@@ -369,7 +369,7 @@ jobs:
           PY
 
       - name: Queue an explicitly rate-limited request for scheduled retry
-        if: failure() && steps.execute.outputs.error_category == 'RATE_LIMITED' && steps.target-visibility.outputs.private_target != 'true'
+        if: failure() && steps.execute.outputs.error_category == 'RATE_LIMITED' && steps.execute.outputs.error_retry_safe == 'true' && steps.target-visibility.outputs.private_target != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
