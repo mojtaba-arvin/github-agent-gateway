@@ -62,7 +62,7 @@ GH-019 supports Environment listing and inspection plus guarded deletion only; i
 
 ## Permission resolution and token lifecycle
 
-The executor resolves permissions from the registered operation or exact REST method/path descriptor. The App token is scoped to the exact target repository and minimum required permissions, no greater than the approved App installation grant. It is created inside the Gateway Apply job and is not exposed to the target, client, agent, Issue, artifact, or log.
+The executor resolves permissions from the registered operation or exact REST method/path descriptor. Ordinary App tokens are scoped to the exact target repository and minimum required permissions, no greater than the approved App installation grant. GH-023 is the only installation-wide metadata:read exception, isolated to the protected inventory operation. It is created inside the Gateway Apply job and is not exposed to the target, client, agent, Issue, artifact, or log.
 
 A missing App permission or installation does not cause a retry with a broader token. The App registration and installation must be updated by the operator, and the installation owner must approve permission changes. Artifact-backed Release asset upload (`rest.releases.asset_upload_from_artifact`) requires Actions: read and Contents: write so the executor can verify the exact successful target run, artifact, file path, and SHA-256 before uploading.
 
