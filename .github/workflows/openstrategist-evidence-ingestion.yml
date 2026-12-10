@@ -99,8 +99,8 @@ jobs:
           DESTINATION_DIR: ${{ github.workspace }}/openstrategist-destination
         run: |
           set -euo pipefail
-          if ! find "$OUTPUT_DIR/bundles" -type f -name '*.json' -print -quit | grep -q .; then
-            echo "No eligible Evidence Bundles were produced; no destination PR is needed."
+          if ! find "$OUTPUT_DIR/bundles" "$OUTPUT_DIR/candidates" "$OUTPUT_DIR/checkpoints" -type f -name '*.json' -print -quit | grep -q .; then
+            echo "No evidence or candidate state changes were produced; no destination PR is needed."
             exit 0
           fi
           branch="evidence/ingest/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
