@@ -1,11 +1,16 @@
 name: OpenStrategist scheduled public owner portfolio discovery
 
-run-name: OpenStrategist portfolio discovery / ${{ github.run_id }}
+run-name: OpenStrategist portfolio discovery / ${{ inputs.gateway_request_id || github.run_id }}
 
 on:
   schedule:
     - cron: "17 4 * * *"
   workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Correlation ID injected by the authenticated Gateway Issue Inbox
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -40,6 +45,8 @@ jobs:
           target=config.get("target") or {}
           if config.get("schema_version") != 1:
               raise SystemExit("unsupported portfolio integration config")
+          if __import__("os").environ["EVENT_NAME"] == "workflow_dispatch" and not re.fullmatch(r"gateway-[A-Za-z0-9._:-]{1,120}", __import__("os").environ.get("GATEWAY_REQUEST_ID","")):
+              raise SystemExit("workflow_dispatch must carry a Gateway-generated correlation ID")
           if type(owner.get("github_user_id")) is not int or owner["github_user_id"] not in policy.get("trusted_actor_ids",[]):
               raise SystemExit("portfolio owner is not a trusted Gateway actor")
           if owner.get("login","").casefold() != policy.get("owner","").casefold():
