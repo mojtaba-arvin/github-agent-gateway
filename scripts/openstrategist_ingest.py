@@ -195,10 +195,12 @@ def main() -> int:
                         key: candidate[key]
                         for key in ("display_name", "source_resources", "associations", "classification")
                     }
+                    new_signature["installation_id"] = candidate["provenance"].get("installation_id")
                     old_signature = {
                         key: existing_candidate[key]
                         for key in ("display_name", "source_resources", "associations", "classification")
                     }
+                    old_signature["installation_id"] = existing_candidate["provenance"].get("installation_id")
                     candidate["created_at"] = existing_candidate["created_at"]
                     candidate["lifecycle"]["first_seen_at"] = existing_candidate["lifecycle"]["first_seen_at"]
                     if new_signature == old_signature and existing_candidate["lifecycle"]["state"] == "active":
@@ -206,7 +208,7 @@ def main() -> int:
                     else:
                         candidate["updated_at"] = candidate["provenance"]["observed_at"]
                         candidate["lifecycle"]["last_seen_at"] = candidate["updated_at"]
-            candidate_path.write_text(json.dumps(candidate, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
+            candidate_path.write_text(json.dumps(candidate, indent=2, sort_keys=True) + "\n", encoding="utf-8")
             candidate = validate_json(candidate_path, args.collector_root / "schemas" / "source-candidate.schema.json")
 
             bundle_paths = sorted(bundle_dir.glob("bundle-*.json"))
@@ -238,7 +240,7 @@ def main() -> int:
                     if existing_checkpoint.get("bundle_id") == bundle["bundle_id"]:
                         checkpoint = existing_checkpoint
             checkpoint_path = args.output_dir / "checkpoints" / f"{repository_id}.json"
-            checkpoint_path.write_text(json.dumps(checkpoint, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
+            checkpoint_path.write_text(json.dumps(checkpoint, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
             gaps = sum(1 for item in bundle["coverage"] if item["status"] in ("partial", "unavailable", "unknown"))
             result.update({
