@@ -74,12 +74,12 @@ def execute(
     engine_root = Path(root_value).resolve()
     _verify_engine_checkout(engine_root)
 
-    ancestor = _git(engine_root, "merge-base", "--is-ancestor", BOOTSTRAP_SOURCE_COMMIT, candidate_commit, check=False)
-    if ancestor.returncode != 0:
-        raise TaskError("candidate_commit is not a descendant of the approved Bootstrap release")
     fetched = _git(engine_root, "fetch", "--no-tags", "origin", candidate_commit, check=False)
     if fetched.returncode != 0:
         raise TaskError("candidate_commit could not be fetched from the approved Bootstrap repository")
+    ancestor = _git(engine_root, "merge-base", "--is-ancestor", BOOTSTRAP_SOURCE_COMMIT, candidate_commit, check=False)
+    if ancestor.returncode != 0:
+        raise TaskError("candidate_commit is not a descendant of the approved Bootstrap release")
 
     scripts = engine_root / "scripts"
     adoption_scripts = scripts / "github-repository-bootstrap"
@@ -113,7 +113,7 @@ def execute(
                     expected_destination_base_sha=params.get("destination_base_sha"),
                 )
         except Exception as exc:
-            raise TaskError("Bootstrap self-adoption execution failed without confirming any write") from exc
+            raise TaskError("Bootstrap self-adoption execution failed; inspect the request state before retrying") from exc
         finally:
             _git(engine_root, "worktree", "remove", "--force", str(candidate_root), check=False)
 
