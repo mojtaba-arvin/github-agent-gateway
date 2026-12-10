@@ -354,7 +354,7 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
             plan_digest=DIGEST, idempotency_key="adoption-run-0006"))
         self.assertEqual(result["status"], "ok")
         self.assertEqual(captured["commit_identity"], {
-            "name": "Mojtaba Arvin", "email": "m.arvin@live.com",
+            "name": "Mojtaba Arvin", "email": "m.arvin@live.com", "login": "mojtaba-arvin",
         })
         self.assertIs(captured["gateway_child_result"], self.child_result)
         self.assertEqual(len(self.injected_clients), 2)
