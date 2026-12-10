@@ -77,7 +77,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("GH_APP_TOKEN:",self.apply)
         self.assertIn("GATEWAY_DISCOVERY_TOKEN: ${{ github.token }}",self.apply)
         self.assertIn("GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}",self.apply)
-        self.assertIn("GATEWAY_INSTALLATION_ID: ${{ steps.app-token.outputs.installation-id }}",self.apply)
+        self.assertIn("GATEWAY_INSTALLATION_ID: ${{ steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id }}",self.apply)
         self.assertIn("GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}",self.apply)
         self.assertIn("GATEWAY_INSTALLATION_ID: ${{ steps.app-token.outputs.installation-id }}",self.apply)
         self.assertNotIn("installation_token",self.apply.lower())
@@ -178,14 +178,14 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
 
     def test_bootstrap_target_writes_use_the_same_app_installation_token_not_github_token(self):
         execute_step=self.apply.split("Execute only the registered GitHub API operation",1)[1].split("Publish the sanitized result",1)[0]
-        self.assertIn("GH_APP_TOKEN: ${{ steps.app-token.outputs.token }}",execute_step)
-        self.assertIn("GH_TOKEN: ${{ steps.app-token.outputs.token }}",execute_step)
+        self.assertIn("GH_APP_TOKEN: ${{ steps.installation-token.outputs.token || steps.app-token.outputs.token }}",execute_step)
+        self.assertIn("GH_TOKEN: ${{ steps.installation-token.outputs.token || steps.app-token.outputs.token }}",execute_step)
         self.assertIn("GATEWAY_DISCOVERY_TOKEN: ${{ github.token }}",execute_step)
         adapter=(ROOT/"gateway/bootstrap_adoption.py").read_text(encoding="utf-8")
         self.assertIn('os.environ.get("GH_TOKEN") != target_app_token',adapter)
         self.assertIn('os.environ.get("GH_APP_TOKEN") != target_app_token',adapter)
         cli=(ROOT/"gateway/api_cli.py").read_text(encoding="utf-8")
-        self.assertIn('request.operation in {"gateway.instance.qualify", "bootstrap.adoption", "bootstrap.self_adoption"}',cli)
+        self.assertIn('request.operation in {"gateway.instance.qualify", "bootstrap.adoption", "bootstrap.self_adoption", "rest.installation.repositories.list"}',cli)
         executor=(ROOT/"gateway/api_executor.py").read_text(encoding="utf-8")
         self.assertIn("target_app_token=token",executor)
         self.assertIn("target_repository_id=repository_id",executor)
