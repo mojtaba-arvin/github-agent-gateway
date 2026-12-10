@@ -138,7 +138,7 @@ class TargetVisibilityTests(unittest.TestCase):
             requests.append(request)
             return Response({"visibility": "public", "private": False})
         result = check_target_visibility(
-            BODY, self.policy, 123, "octo/public-gateway", " ", opener=lookup,
+            BODY, self.policy, 123, "octo/public-gateway", "", opener=lookup,
         )
         self.assertEqual(result, "public")
         self.assertEqual(len(requests), 2)
