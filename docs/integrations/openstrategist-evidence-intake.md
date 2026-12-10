@@ -46,7 +46,7 @@ Every six hours, the workflow:
 5. Rechecks immutable repository ID and public visibility immediately before collection.
 6. Runs the canonical OpenStrategist collector in single-repository mode; no project-map file is needed.
 7. Creates/updates a provisional candidate keyed by immutable repository ID. Attribution remains unknown/unattributed and lifecycle classification remains uncertain.
-8. Validates the candidate and Evidence Bundle against their canonical JSON Schemas.
+8. Validates the candidate and Evidence Bundle against their canonical JSON Schemas, then runs OpenStrategist's privacy audit to reject prohibited free-text fields and credential-like values.
 9. Writes append-only Evidence Bundles, current candidate manifests, and per-source checkpoints to a branch in OpenStrategist.
 10. Opens a destination PR, waits for its checks, and merges only through normal GitHub merge rules. It never writes directly to the destination `main` branch and never bypasses required checks or reviews.
 11. Fetches destination `main` and verifies the exact Git blob for every changed bundle, candidate, and checkpoint path before treating the run as accepted.
