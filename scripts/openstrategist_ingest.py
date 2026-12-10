@@ -112,7 +112,7 @@ def reconcile_unseen_candidates(
         candidate = mark_candidate_unavailable(candidate, state=state, reason=reason)
         output_path = output_dir / f"{path.stem}.json"
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        output_path.write_text(json.dumps(candidate, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
+        output_path.write_text(json.dumps(candidate, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         results.append({
             "repository_id": int(path.stem),
             "full_name": candidate.get("display_name", "unknown"),
