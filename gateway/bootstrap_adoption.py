@@ -18,11 +18,17 @@ from .bootstrap_github_api_client import GatewayAppGitHubApiClient
 SOURCE_REPOSITORY = BOOTSTRAP_SOURCE_REPOSITORY
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 
-def _bootstrap_client_context(adoption_scripts: Path, target_app_token: str, repository: str):
+def _bootstrap_client_context(adoption_scripts: Path, target_app_token: str, repository: str, gateway_read_token: str | None):
     """Use the pinned source's client injection contract when available."""
     if (adoption_scripts / "github_api_client.py").is_file():
         from github_api_client import use_github_api_client
-        return use_github_api_client(GatewayAppGitHubApiClient(target_app_token, repository))
+        if not gateway_read_token:
+            raise BootstrapAdapterError("SOURCE_READ_UNAVAILABLE", "bootstrap_source_preflight", "Gateway public-source read token is unavailable.")
+        return use_github_api_client(GatewayAppGitHubApiClient(
+            target_app_token, repository,
+            source_token=gateway_read_token,
+            source_repository=SOURCE_REPOSITORY,
+        ))
     # Immutable legacy Bootstrap revisions use gh CLI directly. In the
     # protected workflow GH_TOKEN is the exact-target App token only.
     return nullcontext()
@@ -806,7 +812,7 @@ def execute(
         raise _adapter_error(exc, "bootstrap_import") from exc
 
     try:
-        with _bootstrap_client_context(adoption_scripts, target_app_token, request.repository):
+        with _bootstrap_client_context(adoption_scripts, target_app_token, request.repository, gateway_token):
             child_result = _build_child_result(
                 request, root, gateway_token, target_app_token, target_app_id,
                 target_installation_id, target_repository_id,
