@@ -172,6 +172,7 @@ def run_execute(args: argparse.Namespace) -> int:
         gateway_token=os.environ.get("GATEWAY_DISCOVERY_TOKEN"),
         target_app_id=target_app_id,
         target_installation_id=target_installation_id,
+        child_app_token=os.environ.get("GATEWAY_CHILD_APP_TOKEN") or None,
     ))
     encoded=json.dumps(result,ensure_ascii=False,indent=2,sort_keys=True)
     Path(args.output_file).write_text(encoded+"\n",encoding="utf-8")
