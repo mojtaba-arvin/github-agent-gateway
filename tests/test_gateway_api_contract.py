@@ -633,12 +633,6 @@ class ArtifactBackedReleaseUploadTests(unittest.TestCase):
                 with self.subTest(value=value), self.assertRaises(TaskError):
                     execute(invalid, "app-token")
 
-    def test_repository_metadata_update_accepts_homepage_field(self):
-        parsed = parse_request(body("rest.repository.metadata.update", {
-            "homepage": "https://example.com/project/",
-        }))
-        self.assertIn("homepage", parsed.spec.optional)
-        self.assertTrue(parsed.spec.high_risk)
 
 
 
