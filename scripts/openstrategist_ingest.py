@@ -100,6 +100,7 @@ def reconcile_unseen_candidates(
     active_repository_ids: set[int],
     active_installation_ids: set[int],
     suspended_installation_ids: set[int],
+    unavailable_installation_ids: set[int] | None = None,
 ) -> list[dict[str, Any]]:
     if existing_dir is None or not existing_dir.is_dir():
         return []
@@ -114,6 +115,9 @@ def reconcile_unseen_candidates(
         if installation_id is not None and installation_id in suspended_installation_ids:
             state = "suspended"
             reason = "source installation is suspended; repository access is unavailable"
+        elif installation_id is not None and unavailable_installation_ids and installation_id in unavailable_installation_ids:
+            state = "unavailable"
+            reason = "source installation repository inventory could not be read; exact cause is unknown"
         elif installation_id is not None and installation_id in active_installation_ids:
             state = "unavailable"
             reason = "repository is absent from the current public selected-repository inventory; exact cause is unknown"
@@ -376,6 +380,7 @@ def main() -> int:
         {item["repository_id"] for item in repositories},
         set(inventory.get("active_installation_ids", [])),
         set(inventory.get("suspended_installation_ids", [])),
+        set(inventory.get("unavailable_installation_ids", [])),
     )
     results.extend(reconciled)
 
