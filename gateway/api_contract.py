@@ -35,6 +35,7 @@ PERMISSION_INPUTS = {
     "issues": "issues",
     "metadata": "metadata",
     "organization_projects": "organization-projects",
+    "pages": "pages",
     "pull_requests": "pull-requests",
 }
 
@@ -124,6 +125,7 @@ _GENERIC_REST_ENDPOINTS = (
     ("PATCH", re.compile(r"^/releases/[1-9][0-9]*$"), {"contents": "write"}, False, frozenset({"name", "body", "draft", "prerelease"}), frozenset()),
     ("DELETE", re.compile(r"^/releases/[1-9][0-9]*$"), {"contents": "write"}, False, frozenset(), frozenset()),
     ("GET", re.compile(r"^/deployments$"), {"deployments": "read"}, True, frozenset(), frozenset()),
+    ("PUT", re.compile(r"^/pages$"), {"pages": "write", "administration": "write"}, False, frozenset({"build_type"}), frozenset({"build_type"})),
     ("GET", re.compile(r"^/deployments/[1-9][0-9]*/statuses$"), {"deployments": "read"}, True, frozenset(), frozenset()),
     ("GET", re.compile(r"^/contents/[A-Za-z0-9._~/-]+$"), {"contents": "read"}, False, frozenset(), frozenset()),
     ("PUT", re.compile(r"^/contents/[A-Za-z0-9._~/-]+$"), {"contents": "write"}, False, frozenset({"message", "content", "sha", "branch", "committer", "author"}), frozenset({"message", "content"})),
@@ -165,6 +167,8 @@ def _resolve_generic_rest(params: dict[str, Any]) -> Operation:
     if method in {"POST", "PATCH", "PUT"}:
         if not isinstance(body, dict) or len(body) > 40 or set(body) - body_fields or required_body_fields - set(body):
             raise TaskError("generic REST body has unsupported or missing endpoint fields")
+        if method == "PUT" and path == "/pages" and body.get("build_type") != "workflow":
+            raise TaskError("Pages source update is limited to build_type=workflow")
         if method == "POST" and path == "/git/refs":
             if (not isinstance(body.get("ref"), str) or not re.fullmatch(r"refs/heads/[A-Za-z0-9._/-]{1,200}", body["ref"])
                     or any(part in {"", ".", ".."} for part in body["ref"].split("/")[2:])

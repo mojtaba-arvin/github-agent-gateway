@@ -46,6 +46,9 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         contract=(ROOT/"gateway/api_contract.py").read_text(encoding="utf-8")
         self.assertIn('"workflows": "workflows"', contract)
         self.assertIn('permissions = {**permissions, "workflows": "write"}', contract)
+        self.assertIn("permission-pages: ${{ steps.validate-request.outputs.permission_pages }}", self.apply)
+        self.assertIn('"pages": "pages"', contract)
+        self.assertIn('"pages": "write", "administration": "write"', contract)
 
     def test_apply_revalidates_exact_issue_and_does_not_forward_app_token(self):
         self.assertIn("EXPECTED_DIGEST",self.apply)
