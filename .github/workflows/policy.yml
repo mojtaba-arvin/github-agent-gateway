@@ -1,6 +1,15 @@
 name: Repository policy
 
+run-name: Repository policy / ${{ inputs.gateway_request_id }}
+
 on:
+  workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Gateway request correlation ID
+        required: false
+        default: manual
+        type: string
   pull_request:
     branches: [main]
   push:
