@@ -80,6 +80,8 @@ jobs:
           set -euo pipefail
           python scripts/openstrategist_ingest.py \
             --collector-root "$GITHUB_WORKSPACE/openstrategist-source" \
+            --existing-candidates-dir "$GITHUB_WORKSPACE/openstrategist-destination/data/source-candidates/github" \
+            --existing-checkpoints-dir "$GITHUB_WORKSPACE/openstrategist-destination/data/ingestion/github/checkpoints" \
             --output-dir "$OUTPUT_DIR" \
             --summary-json "$SUMMARY_JSON" \
             --summary-markdown "$SUMMARY_MARKDOWN" \
@@ -103,8 +105,10 @@ jobs:
           fi
           branch="evidence/ingest/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           mkdir -p "$DESTINATION_DIR/data/ingestion/github" "$DESTINATION_DIR/data/source-candidates/github"
-          cp -R "$OUTPUT_DIR/bundles/." "$DESTINATION_DIR/data/ingestion/github/"
+          cp -Rn "$OUTPUT_DIR/bundles/." "$DESTINATION_DIR/data/ingestion/github/"
           cp -R "$OUTPUT_DIR/candidates/." "$DESTINATION_DIR/data/source-candidates/github/"
+          mkdir -p "$DESTINATION_DIR/data/ingestion/github/checkpoints"
+          cp -R "$OUTPUT_DIR/checkpoints/." "$DESTINATION_DIR/data/ingestion/github/checkpoints/"
           git -C "$DESTINATION_DIR" config user.name "github-actions[bot]"
           git -C "$DESTINATION_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git -C "$DESTINATION_DIR" checkout -b "$branch"
