@@ -131,7 +131,7 @@
                     "const": "preview"
                   },
                   "source_commit": {
-                    "const": "4040a805eb4c13d8afc17ee1abb45a559dde147f"
+                    "const": "e597e3b94f4dc3a84abd6f992c8d8df012e1c7f3"
                   },
                   "profile": {
                     "const": "standard-agent"
@@ -158,15 +158,14 @@
                     "const": "apply"
                   },
                   "source_commit": {
-                    "const": "4040a805eb4c13d8afc17ee1abb45a559dde147f"
+                    "const": "e597e3b94f4dc3a84abd6f992c8d8df012e1c7f3"
                   },
                   "profile": {
                     "const": "standard-agent"
                   },
                   "destination_base_sha": {
                     "type": "string",
-                    "pattern": "^[0-9a-f]{40}$",
-                    "const": "4040a805eb4c13d8afc17ee1abb45a559dde147f"
+                    "pattern": "^[0-9a-f]{40}$"
                   },
                   "plan_digest": {
                     "type": "string",
