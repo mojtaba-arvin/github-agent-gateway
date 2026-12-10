@@ -43,7 +43,7 @@ Repository guidance contains the minimum always-on GitHub routing invariants. Th
 
 | Skill | Trigger | Non-trigger |
 |---|---|---|
-| [Branch Lifecycle](branch-lifecycle/SKILL.md) | Reconcile branch refs, open PR heads, workflow activity, branch reuse, PR completion, or safe cleanup. | Routine single-branch operations with no lifecycle decision. |
+| [Branch Lifecycle](branch-lifecycle/SKILL.md) | Reconcile branch refs, resolve every branch to merge/update/repair/close/preserve/archive/delete, complete PR stacks, or perform verified branch cleanup. | Routine single-branch operations with no lifecycle decision. |
 
 | Skill | Trigger | Non-trigger |
 |---|---|---|
