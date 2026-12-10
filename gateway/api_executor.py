@@ -1086,15 +1086,29 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
     if op == "rest.repository.metadata.get":
         return _result(op,"ok",client.get(repo))
     if op == "rest.repository.metadata.update":
-        if not set(p).intersection({"description","topics","is_template"}):
-            raise TaskError("metadata update must include description, topics, and/or is_template")
+        if not set(p).intersection({"description","topics","is_template","homepage"}):
+            raise TaskError("metadata update must include description, homepage, topics, and/or is_template")
         if "description" in p and (p["description"] is not None and (not isinstance(p["description"],str) or len(p["description"])>350)):
             raise TaskError("description must be null or at most 350 characters")
         if "topics" in p and (not isinstance(p["topics"],list) or len(p["topics"])>20 or len(set(p["topics"]))!=len(p["topics"]) or any(not isinstance(x,str) or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?",x) for x in p["topics"])):
             raise TaskError("topics must be up to 20 unique lowercase kebab-case strings")
         if "is_template" in p and type(p["is_template"]) is not bool:
             raise TaskError("is_template must be a boolean")
-        metadata_patch = {key:p[key] for key in ("description","is_template") if key in p}
+        if "homepage" in p:
+            homepage = p["homepage"]
+            if homepage is not None:
+                if not isinstance(homepage, str) or len(homepage) > 255:
+                    raise TaskError("homepage must be null or an HTTP(S) URL no longer than 255 characters")
+                try:
+                    parsed_homepage = urllib.parse.urlsplit(homepage)
+                    parsed_homepage.port
+                except ValueError as exc:
+                    raise TaskError("homepage must be a valid absolute HTTP(S) URL") from exc
+                if (parsed_homepage.scheme not in {"http", "https"} or not parsed_homepage.hostname
+                        or parsed_homepage.username is not None or parsed_homepage.password is not None
+                        or any(ch.isspace() for ch in homepage)):
+                    raise TaskError("homepage must be a valid absolute HTTP(S) URL")
+        metadata_patch = {key:p[key] for key in ("description","homepage","is_template") if key in p}
         if metadata_patch:
             client.request("PATCH",repo,metadata_patch)
         if "topics" in p:
@@ -1103,12 +1117,14 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         topics_readback = client.get(repo+"/topics").get("names",[])
         if "description" in p and repository_readback.get("description") != p["description"]:
             raise TaskError("repository description did not match the requested value after update")
+        if "homepage" in p and repository_readback.get("homepage") != p["homepage"]:
+            raise TaskError("repository homepage did not match the requested value after update")
         if "is_template" in p and repository_readback.get("is_template") is not p["is_template"]:
             raise TaskError("repository template flag did not match the requested value after update")
         if "topics" in p and topics_readback != p["topics"]:
             raise TaskError("repository Topics did not match the requested list after update")
         return _result(op,"ok",{"repository":repository_readback,"topics":topics_readback,
-            "verified_fields":[key for key in ("description","topics","is_template") if key in p]})
+            "verified_fields":[key for key in ("description","homepage","topics","is_template") if key in p]})
 
     if op.startswith("rest.rulesets.") or op == "rest.branch_protection.get":
         if op.endswith(".list"):
