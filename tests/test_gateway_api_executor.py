@@ -1117,6 +1117,8 @@ class ActionsWorkflowPermissionExecutionTests(unittest.TestCase):
 
         def get(self, path):
             self.calls.append(("GET", path, None))
+            if path == "/repos/" + REPO:
+                return {"full_name": REPO, "default_branch": "main", "node_id": "REPO_NODE"}
             if path != "/repos/" + REPO + "/actions/permissions/workflow":
                 raise AssertionError("unexpected GET " + path)
             return dict(self.settings)
