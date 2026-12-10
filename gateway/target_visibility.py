@@ -2,12 +2,36 @@
 from __future__ import annotations
 
 import json
+import re
 import urllib.error
 import urllib.request
 from typing import Callable, Any
 
-from .api_contract import parse_request
 from .task import TaskError
+
+
+REQUEST_MARKER = "gateway-request:v1"
+REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+
+
+def _request_target_repository(body: str) -> str:
+    """Extract only the target locator; full operation/schema validation runs later."""
+    if not isinstance(body, str) or len(body.encode("utf-8")) > 60_000:
+        raise TaskError("Gateway request envelope is invalid")
+    marker, separator, payload = body.partition("\n")
+    if not separator or marker.strip() != REQUEST_MARKER:
+        raise TaskError("Gateway request marker is invalid")
+    try:
+        document = json.loads(payload)
+    except (json.JSONDecodeError, TypeError) as exc:
+        raise TaskError("Gateway request envelope is invalid") from exc
+    if not isinstance(document, dict) or document.get("schema_version") != 1:
+        raise TaskError("Gateway request envelope is invalid")
+    target = document.get("target")
+    repository = target.get("repository") if isinstance(target, dict) else None
+    if not isinstance(repository, str) or not REPOSITORY_RE.fullmatch(repository):
+        raise TaskError("Gateway target repository locator is invalid")
+    return repository
 
 
 class PrivateTargetRejected(TaskError):
@@ -55,8 +79,8 @@ def check_target_visibility(
     opener: Callable[..., Any] = urllib.request.urlopen,
 ) -> str:
     """Public Gateway => public targets only; private Gateway fork => operator policy."""
-    request = parse_request(body)
-    if not isinstance(gateway_repository, str) or gateway_repository.count("/") != 1:
+    target_repository = _request_target_repository(body)
+    if not isinstance(gateway_repository, str) or not REPOSITORY_RE.fullmatch(gateway_repository):
         raise PrivateTargetRejected("Gateway installation visibility could not be verified")
     if not isinstance(token, str) or not token or "\n" in token or "\r" in token:
         raise PrivateTargetRejected("Gateway installation visibility could not be verified")
@@ -83,9 +107,9 @@ def check_target_visibility(
     # it uses the authenticated API quota. If cross-repository token access is
     # denied, retry anonymously. Both paths must positively prove public.
     try:
-        target_visibility = _repository_visibility(request.repository, token, opener)
+        target_visibility = _repository_visibility(target_repository, token, opener)
     except PrivateTargetRejected:
-        target_visibility = _repository_visibility(request.repository, None, opener)
+        target_visibility = _repository_visibility(target_repository, None, opener)
     if target_visibility != "public":
         raise PrivateTargetRejected("target visibility is not permitted")
     _trusted_actor(policy, actor_id)
