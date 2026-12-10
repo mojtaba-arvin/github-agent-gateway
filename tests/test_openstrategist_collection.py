@@ -103,6 +103,15 @@ class OpenStrategistCollectionTests(unittest.TestCase):
         self.assertEqual(kwargs["algorithm"], "RS256")
         self.assertNotIn("private-key-material", token)
 
+    def test_pagination_follows_next_link_header(self):
+        client = collection.GitHubAppClient("test-token")
+        with patch.object(client, "request_url", side_effect=[
+            ([{"id": 1}], {"link": '<https://api.github.com/app/installations?per_page=100&page=2>; rel="next"'}),
+            ([{"id": 2}], {}),
+        ]):
+            items = client.paginate("/app/installations?per_page=100")
+        self.assertEqual([item["id"] for item in items], [1, 2])
+
     def test_source_permissions_are_read_only(self):
         self.assertTrue(collection.SOURCE_PERMISSIONS)
         self.assertTrue(all(value == "read" for value in collection.SOURCE_PERMISSIONS.values()))
