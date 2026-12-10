@@ -38,7 +38,7 @@ class GatewayAppGitHubApiClientTests(unittest.TestCase):
 
         def urlopen(request, timeout):
             calls.append((request, timeout))
-            return FakeResponse({"data": {"repository": {"nameWithOwner": TARGET}}})
+            return FakeResponse({"data": {"repository": {"id": "R_target_node", "nameWithOwner": TARGET}}})
 
         with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen", side_effect=urlopen):
             result = self.client.graphql(
@@ -51,6 +51,87 @@ class GatewayAppGitHubApiClientTests(unittest.TestCase):
         self.assertEqual(request.get_method(), "POST")
         self.assertEqual(timeout, 30)
         self.assertNotIn(TOKEN, repr(self.client))
+
+    def test_create_issue_mutation_requires_and_uses_cached_target_repository_id(self):
+        calls = []
+        responses = [
+            FakeResponse({"data": {"repository": {"id": "R_target_node", "nameWithOwner": TARGET}}}),
+            FakeResponse({"data": {"createIssue": {"issue": {"number": 128}}}}),
+        ]
+
+        def urlopen(request, timeout):
+            calls.append(request)
+            return responses[len(calls) - 1]
+
+        snapshot_query = "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){id nameWithOwner}}"
+        mutation = "mutation($input:CreateIssueInput!){createIssue(input:$input){issue{number url}}}"
+        with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen", side_effect=urlopen):
+            self.client.graphql(snapshot_query, {"owner": "mojtaba-arvin", "name": "github-repository-bootstrap"})
+            result = self.client.graphql(
+                mutation,
+                {"input": {"repositoryId": "R_target_node", "title": "chore(bootstrap): adopt baseline", "body": "body"}},
+            )
+        self.assertEqual(result["createIssue"]["issue"]["number"], 128)
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(all(call.get_header("Authorization") == f"Bearer {TOKEN}" for call in calls))
+
+    def test_create_pull_request_mutation_uses_cached_target_repository_id(self):
+        calls = []
+        responses = [
+            FakeResponse({"data": {"repository": {"id": "R_target_node", "nameWithOwner": TARGET}}}),
+            FakeResponse({"data": {"createPullRequest": {"pullRequest": {"number": 129}}}}),
+        ]
+
+        def urlopen(request, timeout):
+            calls.append(request)
+            return responses[len(calls) - 1]
+
+        snapshot_query = "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){id nameWithOwner}}"
+        mutation = "mutation($input:CreatePullRequestInput!){createPullRequest(input:$input){pullRequest{number}}}"
+        with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen", side_effect=urlopen):
+            self.client.graphql(snapshot_query, {"owner": "mojtaba-arvin", "name": "github-repository-bootstrap"})
+            result = self.client.graphql(
+                mutation,
+                {"input": {"repositoryId": "R_target_node", "title": "chore(bootstrap): adopt baseline"}},
+            )
+        self.assertEqual(result["createPullRequest"]["pullRequest"]["number"], 129)
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(all(call.get_header("Authorization") == f"Bearer {TOKEN}" for call in calls))
+
+    def test_target_mutations_reject_missing_or_mismatched_repository_id_before_network(self):
+        mutation = "mutation($input:CreateIssueInput!){createIssue(input:$input){issue{number}}}"
+        with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen") as mocked:
+            with self.assertRaisesRegex(ValueError, "exact verified target repository"):
+                self.client.graphql(mutation, {"input": {"repositoryId": "R_target_node"}})
+        mocked.assert_not_called()
+
+        with patch(
+            "gateway.bootstrap_github_api_client.urllib.request.urlopen",
+            return_value=FakeResponse({"data": {"repository": {"id": "R_target_node", "nameWithOwner": TARGET}}}),
+        ) as mocked:
+            self.client.graphql(
+                "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){id nameWithOwner}}",
+                {"owner": "mojtaba-arvin", "name": "github-repository-bootstrap"},
+            )
+            with self.assertRaisesRegex(ValueError, "exact verified target repository"):
+                self.client.graphql(mutation, {"input": {"repositoryId": "R_other_node"}})
+        self.assertEqual(mocked.call_count, 1)
+
+    def test_target_mutations_reject_unregistered_operation_even_with_exact_repository_id(self):
+        with patch(
+            "gateway.bootstrap_github_api_client.urllib.request.urlopen",
+            return_value=FakeResponse({"data": {"repository": {"id": "R_target_node", "nameWithOwner": TARGET}}}),
+        ) as mocked:
+            self.client.graphql(
+                "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){id nameWithOwner}}",
+                {"owner": "mojtaba-arvin", "name": "github-repository-bootstrap"},
+            )
+            with self.assertRaisesRegex(ValueError, "exact verified target repository"):
+                self.client.graphql(
+                    "mutation($input:DeleteIssueInput!){deleteIssue(input:$input){clientMutationId}}",
+                    {"input": {"repositoryId": "R_target_node"}},
+                )
+        self.assertEqual(mocked.call_count, 1)
 
     def test_public_bootstrap_source_graphql_uses_gateway_read_token_and_is_read_only(self):
         target_client = GatewayAppGitHubApiClient(TOKEN, "mojtaba-arvin/ai-service-marketplace", source_token="gateway-read-token")
