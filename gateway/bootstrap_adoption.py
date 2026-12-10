@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 from typing import Any
-from .api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY, GatewayRequest, TaskError
+from .api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY, GatewayRequest, TaskError, required_permissions_for_request
 from .api_executor import _result
 from .bootstrap_github_api_client import GatewayAppGitHubApiClient
 
@@ -636,7 +636,7 @@ def _build_child_result(
         "gateway_visibility": gateway_source["visibility"],
         "gateway_skill_version": gateway_source["version"],
     }
-    required_permissions = {"contents": "read"}
+    required_permissions = required_permissions_for_request(request)
     qualification = discover_gateway_instance(
         config,
         request.repository,
