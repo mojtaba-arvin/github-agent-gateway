@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import unittest
 
-from gateway.api_contract import CAPABILITY_TRANSPORTS, MARKER, OPERATIONS, parse_request
+from gateway.api_contract import CAPABILITY_TRANSPORTS, MARKER, OPERATIONS, PERMISSION_INPUTS, parse_request
 from gateway.api_executor import GitHubClient, TaskError, _run_name_contains_request_input
 
 REPOSITORY = "example-org/example-repo"
