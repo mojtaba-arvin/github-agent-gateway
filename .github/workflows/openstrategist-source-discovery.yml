@@ -5,8 +5,6 @@ run-name: OpenStrategist source discovery
 on:
   schedule:
     - cron: "7,22,37,52 * * * *"
-  workflow_dispatch:
-
 permissions:
   contents: read
 
