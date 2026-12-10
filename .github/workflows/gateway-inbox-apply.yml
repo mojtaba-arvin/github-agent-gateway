@@ -223,6 +223,18 @@ jobs:
           permission-pages: ${{ steps.validate-request.outputs.permission_pages }}
           permission-pull-requests: ${{ steps.validate-request.outputs.permission_pull_requests }}
 
+      - name: Mint a separate read-only target-scoped App token for Gateway Child
+        id: child-app-token
+        if: steps.app-token.outcome == 'success' && steps.validate-request.outputs.operation == 'bootstrap.adoption'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ steps.validate-request.outputs.repository_owner }}
+          repositories: ${{ steps.validate-request.outputs.repository_name }}
+          permission-metadata: read
+          permission-contents: read
+
       - name: Check out the exact public Bootstrap source commit
         if: steps.app-token.outcome == 'success' && steps.validate-request.outputs.source_commit != ''
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -242,9 +254,10 @@ jobs:
 
       - name: Execute only the registered GitHub API operation
         id: execute
-        if: success() && (steps.app-token.outcome == 'success' || steps.installation-token.outcome == 'success')
+        if: success() && (steps.app-token.outcome == 'success' || steps.installation-token.outcome == 'success') && (steps.validate-request.outputs.operation != 'bootstrap.adoption' || steps.child-app-token.outcome == 'success')
         env:
           GH_APP_TOKEN: ${{ steps.installation-token.outputs.token || steps.app-token.outputs.token }}
+          GATEWAY_CHILD_APP_TOKEN: ${{ steps.child-app-token.outputs.token }}
           GH_TOKEN: ${{ steps.installation-token.outputs.token || steps.app-token.outputs.token }}
           GATEWAY_DISCOVERY_TOKEN: ${{ github.token }}
           GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}
