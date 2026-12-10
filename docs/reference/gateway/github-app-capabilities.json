@@ -263,7 +263,7 @@
       "required_behavior": "Execute explicitly registered GitHub REST operations with typed schemas, repository scope, method allowlists, API-version control, bounded response size, timeout, and read-after-write verification.",
       "safety_constraints": "Not a generic HTTP proxy. Reject unknown methods/endpoints, alternate hosts, caller-supplied Authorization headers, and operations outside the installation scope.",
       "acceptance_criteria": "Valid registered operation succeeds; unknown endpoint, host, method, oversized response, and missing permission fail closed.",
-      "implementation_notes": "The permission-resolved generic REST transport is live on Gateway and independent Consumer django-api-versioning. The reviewed catalog includes Labels, Issues, Releases, Deployments/statuses, Contents read/write, and branch-ref creation. A narrowly scoped PUT /pages operation is implemented to set build_type=workflow only; it requests pages:write plus administration:write and remains pending App-grant and live acceptance. Live Consumer acceptance covers list/create/update/read-back/cleanup across these route families. This is deliberately a bounded endpoint catalog, not an unrestricted HTTP proxy; unregistered endpoint/method pairs fail closed. Future endpoint families are catalog expansion, not a blocker to the current transport acceptance. The collaborator permission route is registered with metadata:read and response minimization; it passed live E2E acceptance against the Bootstrap template repository. Workflow-file updates under `.github/workflows/` additionally require `workflows:write`; this is requested only for that exact path prefix and requires installation-owner approval.",
+      "implementation_notes": "The permission-resolved generic REST transport is live on Gateway and independent Consumer django-api-versioning. The reviewed catalog includes Labels, Issues, Releases, Deployments/statuses, Contents read/write, branch-ref creation, and repository immutable-release policy inspection/enablement. A narrowly scoped PUT /pages operation is implemented to set build_type=workflow only; it requests pages:write plus administration:write and remains pending App-grant and live acceptance. GET /immutable-releases requires administration:read; bodyless PUT /immutable-releases requires administration:write and remains pending App-grant and live acceptance. Live Consumer acceptance covers list/create/update/read-back/cleanup across these route families. This is deliberately a bounded endpoint catalog, not an unrestricted HTTP proxy; unregistered endpoint/method pairs fail closed. Future endpoint families are catalog expansion, not a blocker to the current transport acceptance. The collaborator permission route is registered with metadata:read and response minimization; it passed live E2E acceptance against the Bootstrap template repository. Workflow-file updates under `.github/workflows/` additionally require `workflows:write`; this is requested only for that exact path prefix and requires installation-owner approval.",
       "live_e2e_evidence": {
         "verified_operations": [
           "rest.request GET /labels",
@@ -284,7 +284,8 @@
           "rest.request GET /collaborators/{username}/permission"
         ],
         "pending_acceptance": [
-          "rest.request PUT /pages with build_type=workflow (requires pages:write and administration:write; pending live acceptance)"
+          "rest.request PUT /pages with build_type=workflow (requires pages:write and administration:write; pending live acceptance)",
+          "rest.request PUT /immutable-releases (requires administration:write; pending live acceptance)"
         ],
         "evidence": [
           {
