@@ -59,8 +59,14 @@ def select_batch(repositories: list[dict[str, Any]], run_number: int, batch_size
 
 def collector_environment(token: str) -> dict[str, str]:
     environment = os.environ.copy()
-    environment.pop("OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY", None)
-    environment.pop("OPENSTRATEGIST_COLLECTOR_APP_ID", None)
+    for key in (
+        "OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY",
+        "OPENSTRATEGIST_COLLECTOR_APP_ID",
+        "GITHUB_TOKEN",
+        "ACTIONS_RUNTIME_TOKEN",
+        "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
+    ):
+        environment.pop(key, None)
     environment["GH_TOKEN"] = token
     environment["GITHUB_ACTIONS"] = "true"
     return environment
@@ -73,6 +79,8 @@ def audit_bundle_file(bundle_path: Path, collector_root: Path) -> None:
         "OPENSTRATEGIST_COLLECTOR_APP_ID",
         "GH_TOKEN",
         "GITHUB_TOKEN",
+        "ACTIONS_RUNTIME_TOKEN",
+        "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
     ):
         environment.pop(key, None)
     try:
