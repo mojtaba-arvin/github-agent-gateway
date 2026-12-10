@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from scripts import openstrategist_collection as collection
-from scripts.openstrategist_ingest import checkpoint_for, mark_candidate_unavailable, markdown_summary, merge_candidate_state, select_batch
+from scripts.openstrategist_ingest import checkpoint_for, mark_candidate_unavailable, markdown_summary, merge_candidate_state, reconcile_unseen_candidates, select_batch
 
 
 class ExactRepositoryTokenTests(unittest.TestCase):
@@ -101,6 +104,32 @@ class CandidateAndCheckpointTests(unittest.TestCase):
         self.assertEqual(marked["lifecycle"]["state"], "unavailable")
         self.assertEqual(marked["lifecycle"]["last_seen_at"], "2026-12-09T00:00:00Z")
         self.assertEqual(marked["updated_at"], "2026-12-11T00:00:00Z")
+
+    def test_suspended_installation_reconciliation_keeps_candidate_history(self):
+        candidate = {
+            "display_name": "owner/repo",
+            "provenance": {"installation_id": "77"},
+            "lifecycle": {
+                "state": "active",
+                "first_seen_at": "2026-12-01T00:00:00Z",
+                "last_seen_at": "2026-12-09T00:00:00Z",
+            },
+            "updated_at": "2026-12-10T00:00:00Z",
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            existing = root / "existing"
+            output = root / "output"
+            existing.mkdir()
+            (existing / "123.json").write_text(json.dumps(candidate), encoding="utf-8")
+            with patch("scripts.openstrategist_ingest.validate_json", return_value=candidate):
+                results = reconcile_unseen_candidates(
+                    existing, output, root, set(), set(), {77}
+                )
+            saved = json.loads((output / "123.json").read_text(encoding="utf-8"))
+        self.assertEqual(results[0]["status"], "suspended")
+        self.assertEqual(saved["lifecycle"]["state"], "suspended")
+        self.assertEqual(saved["lifecycle"]["last_seen_at"], "2026-12-09T00:00:00Z")
 
     def test_checkpoint_does_not_advance_for_same_bundle(self):
         bundle = {"bundle_id": "bundle-a", "project_id": "github-repository-123", "evidence": [{}, {}]}
