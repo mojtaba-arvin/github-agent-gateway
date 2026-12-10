@@ -18,8 +18,6 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      issues: write
-      actions: write
     steps:
       - name: Check out protected Gateway source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -27,10 +25,22 @@ jobs:
           ref: main
           persist-credentials: false
 
+      - name: Mint a Gateway-repository App token for privacy cleanup
+        id: gateway-app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-metadata: read
+          permission-issues: write
+          permission-actions: write
+
       - name: Validate trusted actor and cleanup manifest
         id: manifest
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
           ACTOR_ID: ${{ github.event.issue.user.id }}
         run: |
           set -euo pipefail
@@ -54,7 +64,7 @@ jobs:
 
       - name: Redact legacy request issues and remove their comments
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
           ISSUE_NUMBERS_FILE: privacy-cleanup.json
         run: |
           set -euo pipefail
@@ -89,7 +99,7 @@ jobs:
 
       - name: Delete specified public Gateway workflow runs and logs
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
           ISSUE_NUMBERS_FILE: privacy-cleanup.json
         run: |
           set -euo pipefail
