@@ -38,6 +38,20 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("permission-secrets:",self.apply)
         self.assertNotIn("environment:",self.apply)
 
+    def test_gh023_uses_installation_wide_metadata_only_token_and_authenticated_owner(self):
+        installation = self.apply.split("Mint installation-wide metadata-read token for GH-023 only",1)[1].split("Mint a single-repository",1)[0]
+        self.assertIn("inputs.operation == 'rest.installation.repositories.list'", installation)
+        self.assertIn("outputs.installation_owner", installation)
+        self.assertIn("permission-metadata: read", installation)
+        self.assertNotIn("repositories:", installation)
+        self.assertNotIn("permission-contents:", installation)
+        self.assertIn("--actor-login \"$ACTOR_LOGIN\"", self.apply)
+        validate = self.apply.split("Validate the exact request digest and request ID",1)[1].split("Reject duplicate request IDs",1)[0]
+        self.assertIn("ACTOR_LOGIN: ${{ steps.request.outputs.actor_login }}", validate)
+        execute = self.apply.split("Execute only the registered GitHub API operation",1)[1].split("Publish the sanitized result",1)[0]
+        self.assertIn("steps.installation-token.outputs.token || steps.app-token.outputs.token", execute)
+        self.assertIn("steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id", execute)
+
     def test_apply_forwards_workflows_permission_to_app_token_only_when_derived(self):
         self.assertIn(
             "permission-workflows: ${{ steps.validate-request.outputs.permission_workflows }}",
