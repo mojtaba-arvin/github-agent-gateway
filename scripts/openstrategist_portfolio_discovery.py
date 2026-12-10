@@ -9,6 +9,9 @@ import subprocess
 import sys
 from typing import Any
 
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
 from gateway.api_contract import MARKER, parse_request
 from gateway.api_executor import execute
 
