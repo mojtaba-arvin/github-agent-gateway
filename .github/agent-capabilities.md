@@ -52,6 +52,18 @@ Live acceptance evidence is recorded in the machine-readable capability contract
 - **Acceptance:** exact-head CI and live App-backed Preview/Apply against a non-template destination remain required before claiming end-to-end acceptance.
 
 
+### Existing schema-v2 adopters — Gateway-owned Template Update
+
+The same registered `bootstrap.adoption` operation has a separate, explicitly versioned existing-adopter mode. It does not reuse the legacy adoption engine or dispatch a target-local workflow.
+
+- **Pinned source:** `mojtaba-arvin/github-repository-bootstrap` at immutable commit `a09223d7d606aa15e34b758364a6e1a23268f960` (Bootstrap VERSION `0.1.0-dev.6`). The legacy adoption pin above remains unchanged.
+- **Preview:** `contract_version=1`, `operation=template_update_preview`, and the exact pinned `source_commit`; requires only `contents:read`. Returns the composite plan digest, exact destination base SHA, changed path set, and payload-bound idempotency key. Preview must report `no_writes=true` and `writes_performed=false`.
+- **Apply:** `contract_version=1`, `operation=template_update_apply`, the same source SHA, and the exact Preview `destination_base_sha`, `plan_digest`, and `idempotency_key`. Requires only `contents:write`, `issues:write`, and `pull_requests:write`; it does not request `workflows:write`.
+- **Execution:** the protected Gateway workflow mints the exact target-scoped write token and a separate read-only Gateway Child token from the same App installation. The adapter rebuilds the Child result and Preview before Apply, rejects stale base/digest/key, injects only the trusted actor-map commit identity, then invokes Bootstrap's `template_update_contract.py` through the caller-injected App-backed client.
+- **Writes and verification:** Bootstrap creates/reuses one tracking Issue, branch, and PR; it never writes the default branch or auto-merges. Read-back verifies the PR head, exact changed paths, Git blob type/mode, and content digests. Ambiguous post-write failures are returned as `PARTIAL` and require reconciliation; they are never reported as success.
+- **Credential boundary:** no destination-local `github.token`, `GITHUB_TOKEN`, PAT, or target workflow is used for Template Update writes. The Gateway App owns token minting; Bootstrap remains credential-agnostic.
+- **Acceptance:** contract/adapter tests and exact-head CI are required; live acceptance on the named consumer is separate and remains pending until Preview, Apply, PR CI, and Manifest read-back all pass.
+
 ## Bootstrap self-adoption (GH-021)
 
 - **Target:** the canonical `mojtaba-arvin/github-repository-bootstrap` repository only.
