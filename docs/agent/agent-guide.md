@@ -43,9 +43,9 @@ This is a hard stop, not an optional recommendation. Perform these checks **befo
 
 ## Issue Inbox request rules
 
-Create exactly one Issue in the Gateway fork for each request.
+Create exactly one Issue in the Gateway fork for each request. For ordinary human-authored Issues in this repository, use the separate [Issue title policy](../contributing/issue-title-policy.md). The `[Gateway Request]` and `[Gateway Protocol]` prefixes are reserved transport exceptions; never replace them with Conventional Commit-style titles.
 
-- Title: `[Gateway Request] <operation> — <owner/repository>`
+- Title: `[Gateway Request] <operation> — <owner/repository>` (reserved machine-generated transport format; not a human-authored Conventional Issue Title).
 - Body: first line exactly `gateway-request:v1`; next content is the JSON object, not a fenced code block.
 - Required top-level keys only: `schema_version`, `request_id`, `operation`, `target`, `params`.
 - `schema_version` must be `1`.
