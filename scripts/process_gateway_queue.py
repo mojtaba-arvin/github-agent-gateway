@@ -55,6 +55,13 @@ def write_output(items:list[dict[str,str]])->None:
     target=os.environ.get("GITHUB_OUTPUT")
     if target:
         with open(target,"a",encoding="utf-8") as handle: handle.write("queue="+json.dumps(items,separators=(",",":"))+"\n")
+def validation_environment(token:str,base:dict[str,str]|None=None)->dict[str,str]:
+    """Pass the same scoped Gateway App token to both validation preflights."""
+    env=(os.environ if base is None else base).copy()
+    env["GH_TOKEN"]=token
+    env["GATEWAY_APP_TOKEN"]=token
+    env.pop("GITHUB_TOKEN",None)
+    return env
 def main()->int:
     token=os.environ.get("GH_TOKEN",""); repository=os.environ.get("GITHUB_REPOSITORY",""); current_sha=os.environ.get("GITHUB_SHA","")
     if not token or "/" not in repository or len(current_sha)!=40: raise SystemExit("queue runner context is incomplete")
@@ -101,7 +108,7 @@ def main()->int:
             summary.append(f"Issue #{issue['number']}: request identity or digest changed; skipped."); continue
         with tempfile.TemporaryDirectory(prefix="gateway-queue-") as tmp:
             body_file=Path(tmp)/"request.txt"; output_file=Path(tmp)/"outputs.txt"; body_file.write_text(body,encoding="utf-8")
-            env=os.environ.copy(); env["GITHUB_OUTPUT"]=str(output_file); env["GITHUB_TOKEN"]=token
+            env=validation_environment(token); env["GITHUB_OUTPUT"]=str(output_file)
             validation=subprocess.run([sys.executable,"-m","gateway.api_cli","validate","--body-file",str(body_file),"--actor-id",str(actor.get("id")),"--actor-login",str(actor.get("login","")),"--expected-digest",digest],env=env,capture_output=True,text=True)
             if validation.returncode:
                 summary.append(f"Issue #{issue['number']}: actor or contract validation failed; skipped."); continue

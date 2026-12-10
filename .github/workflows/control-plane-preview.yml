@@ -24,8 +24,6 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      issues: read
-      actions: write
     steps:
       - name: Check out protected Gateway policy
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -33,11 +31,22 @@ jobs:
           ref: main
           persist-credentials: false
 
+      - name: Mint a Gateway App token for protected control-plane reads and dispatch
+        id: gateway-app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-issues: read
+          permission-actions: write
+
       - name: Validate owner request
         id: request
         env:
           REQUEST_BODY: ${{ github.event.comment.body || github.event.issue.body }}
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
           ACTOR_ID: ${{ github.actor_id }}
           EVENT_ID: ${{ github.event.comment.id || github.event.issue.id }}
         run: |
@@ -75,7 +84,7 @@ jobs:
       - name: Reject completed metadata request replay
         if: steps.request.outputs.operation == 'repository.update_metadata'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           REQUEST_ID: ${{ steps.request.outputs.request_id }}
         run: |
@@ -90,7 +99,7 @@ jobs:
         id: preview
         env:
           REQUEST_BODY: ${{ github.event.comment.body || github.event.issue.body }}
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
           ACTOR_ID: ${{ github.actor_id }}
           EVENT_ID: ${{ github.event.comment.id || github.event.issue.id }}
         run: |
@@ -121,7 +130,7 @@ jobs:
 
       - name: Dispatch the protected apply workflow as GitHub Actions
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           EVENT_ID: ${{ github.event.comment.id || github.event.issue.id }}
           EVENT_TYPE: ${{ github.event_name }}
