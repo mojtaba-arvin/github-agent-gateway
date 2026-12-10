@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 from typing import Any
 from .api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY, GatewayRequest, TaskError
 from .api_executor import _result
@@ -360,6 +361,253 @@ def _target_snapshot_matches(
     )
 
 
+def _validate_bootstrap_child_cli_result(
+    child_plan: dict[str, Any],
+    qualification: dict[str, Any],
+    source_files: list[dict[str, Any]],
+) -> None:
+    """Independently validate the unmodified CLI result against live Parent evidence."""
+    from .instance import _canonical_sha256, verify_qualification_attestation
+
+    expected_paths = {
+        ".github/agent-gateway.json": "templates/target-agent-gateway.json",
+        ".github/agent-gateway-skill.json": "templates/target-agent-skill.json",
+        ".github/agent-capabilities.md": "templates/agent-capabilities.md",
+    }
+    expected_top_level = {
+        "contract", "status", "qualified", "gateway", "source", "target",
+        "installation", "attestation", "files", "files_digest", "execution",
+    }
+    if not isinstance(child_plan, dict) or set(child_plan) != expected_top_level:
+        raise BootstrapAdapterError(
+            "GATEWAY_CHILD_PLAN_INVALID", "gateway_child_output",
+            "The pinned Gateway CLI returned an incomplete or unknown BOOTSTRAP_CHILD v1 result.",
+            error_code="BOOTSTRAP_CHILD_SCHEMA_INVALID",
+        )
+    if (child_plan.get("contract") != {"name": "BOOTSTRAP_CHILD", "version": 1}
+            or child_plan.get("status") != "PREVIEW_PLAN_READY"
+            or child_plan.get("qualified") is not True):
+        error = child_plan.get("error") if isinstance(child_plan.get("error"), dict) else {}
+        code = error.get("code") if isinstance(error.get("code"), str) else child_plan.get("status")
+        stage = error.get("stage") if isinstance(error.get("stage"), str) else "gateway_child_output"
+        raise BootstrapAdapterError(
+            "GATEWAY_CHILD_PLAN_FAILED", stage,
+            "The pinned Gateway CLI did not produce a qualified BOOTSTRAP_CHILD plan.",
+            error_code=code if isinstance(code, str) else "BOOTSTRAP_CHILD_QUALIFICATION_FAILED",
+        )
+
+    attestation = qualification.get("attestation")
+    if (not verify_qualification_attestation(attestation)
+            or child_plan.get("attestation") != attestation
+            or any(child_plan.get(key) != qualification.get(key)
+                   for key in ("gateway", "source", "target", "installation"))):
+        raise BootstrapAdapterError(
+            "GATEWAY_CHILD_PLAN_INVALID", "gateway_child_attestation",
+            "The CLI result does not match the independently verified Gateway qualification.",
+            error_code="BOOTSTRAP_CHILD_ATTESTATION_INVALID",
+        )
+
+    expected_execution = {
+        "creates_issue": False, "creates_branch": False, "creates_commit": False,
+        "creates_pull_request": False, "starts_workflow": False, "merges": False,
+    }
+    if child_plan.get("execution") != expected_execution:
+        raise BootstrapAdapterError(
+            "GATEWAY_CHILD_PLAN_INVALID", "gateway_child_execution",
+            "The Gateway child plan violates the read-only execution contract.",
+            error_code="BOOTSTRAP_CHILD_SCHEMA_INVALID",
+        )
+
+    files = child_plan.get("files")
+    if not isinstance(files, list) or len(files) != len(expected_paths):
+        raise BootstrapAdapterError(
+            "GATEWAY_CHILD_PLAN_INVALID", "gateway_child_files",
+            "The Gateway CLI result must contain exactly the three manifest-defined files.",
+            error_code="BOOTSTRAP_CHILD_FILES_INVALID",
+        )
+    source_by_path = {
+        item.get("path"): item for item in source_files if isinstance(item, dict)
+    }
+    seen: set[str] = set()
+    file_manifest: list[dict[str, str]] = []
+    for item in files:
+        if not isinstance(item, dict) or set(item) != {"path", "mode", "content", "sha256"}:
+            raise BootstrapAdapterError(
+                "GATEWAY_CHILD_PLAN_INVALID", "gateway_child_files",
+                "A Gateway child file entry has an invalid schema.",
+                error_code="BOOTSTRAP_CHILD_FILES_INVALID",
+            )
+        path, mode, content, digest = (
+            item.get("path"), item.get("mode"), item.get("content"), item.get("sha256")
+        )
+        if (not isinstance(path, str) or path not in expected_paths or path in seen
+                or mode != "100644" or not isinstance(content, str)
+                or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)):
+            raise BootstrapAdapterError(
+                "GATEWAY_CHILD_PLAN_INVALID", "gateway_child_files",
+                "A Gateway child file path, mode, content, or digest is invalid.",
+                error_code="BOOTSTRAP_CHILD_FILES_INVALID",
+            )
+        encoded = content.encode("utf-8")
+        if hashlib.sha256(encoded).hexdigest() != digest:
+            raise BootstrapAdapterError(
+                "GATEWAY_CHILD_PLAN_INVALID", "gateway_child_digest",
+                "A Gateway child file changed after its digest was computed.",
+                error_code="BOOTSTRAP_CHILD_FILES_INVALID",
+            )
+        source = source_by_path.get(path)
+        if (not isinstance(source, dict)
+                or source.get("source_path") != expected_paths[path]
+                or source.get("owner") != "externally-managed"
+                or source.get("mode") != mode
+                or source.get("sha256") != digest
+                or not isinstance(source.get("content"), bytes)
+                or source["content"] != encoded
+                or hashlib.sha256(source["content"]).hexdigest() != digest):
+            raise BootstrapAdapterError(
+                "GATEWAY_CHILD_PLAN_INVALID", "gateway_child_source_readback",
+                "The CLI file content or digest differs from the independently read pinned Gateway source.",
+                error_code="BOOTSTRAP_CHILD_FILES_INVALID",
+            )
+        seen.add(path)
+        file_manifest.append({"path": path, "mode": mode, "sha256": digest})
+
+    if seen != set(expected_paths):
+        raise BootstrapAdapterError(
+            "GATEWAY_CHILD_PLAN_INVALID", "gateway_child_files",
+            "The Gateway CLI result is missing a manifest-defined child file.",
+            error_code="BOOTSTRAP_CHILD_FILES_INVALID",
+        )
+    if file_manifest != sorted(file_manifest, key=lambda item: item["path"]):
+        raise BootstrapAdapterError(
+            "GATEWAY_CHILD_PLAN_INVALID", "gateway_child_files",
+            "The Gateway CLI file manifest is not in canonical path order.",
+            error_code="BOOTSTRAP_CHILD_FILES_INVALID",
+        )
+    expected_digest = {"algorithm": "sha256", "value": _canonical_sha256(file_manifest)}
+    if child_plan.get("files_digest") != expected_digest:
+        raise BootstrapAdapterError(
+            "GATEWAY_CHILD_PLAN_INVALID", "gateway_child_manifest_digest",
+            "The Gateway CLI aggregate file-manifest digest does not match the Parent recomputation.",
+            error_code="BOOTSTRAP_CHILD_FILES_INVALID",
+        )
+
+
+def _run_pinned_gateway_child_cli(
+    gateway_source: dict[str, Any],
+    request_document: dict[str, Any],
+    child_files: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Execute BOOTSTRAP_CHILD from a detached checkout of the exact Gateway commit."""
+    repository = gateway_source.get("repository")
+    commit = gateway_source.get("commit")
+    if (not isinstance(repository, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository)
+            or gateway_source.get("visibility") != "public"
+            or not isinstance(commit, str) or not SHA_RE.fullmatch(commit)):
+        raise BootstrapAdapterError(
+            "GATEWAY_SOURCE_INVALID", "gateway_child_checkout",
+            "The configured Gateway source must be a public repository pinned to an immutable commit.",
+            error_code="GATEWAY_REF_NOT_VERIFIED",
+        )
+
+    with tempfile.TemporaryDirectory(prefix="gateway-bootstrap-child-") as temporary:
+        root = Path(temporary) / "gateway"
+        commands = (
+            ["git", "clone", "--no-checkout", "--filter=blob:none",
+             f"https://github.com/{repository}.git", str(root)],
+            ["git", "-C", str(root), "fetch", "--depth=1", "origin", commit],
+            ["git", "-C", str(root), "checkout", "--detach", commit],
+        )
+        for command in commands:
+            try:
+                completed = subprocess.run(
+                    command, capture_output=True, text=True, check=False, timeout=120
+                )
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise BootstrapAdapterError(
+                    "GATEWAY_SOURCE_INVALID", "gateway_child_checkout",
+                    "The exact pinned Gateway source checkout could not be prepared.",
+                    error_code="GATEWAY_CHILD_CHECKOUT_FAILED",
+                ) from exc
+            if completed.returncode != 0:
+                raise BootstrapAdapterError(
+                    "GATEWAY_SOURCE_INVALID", "gateway_child_checkout",
+                    "The exact pinned Gateway source checkout could not be prepared.",
+                    error_code="GATEWAY_CHILD_CHECKOUT_FAILED",
+                )
+
+        try:
+            head = subprocess.run(
+                ["git", "-C", str(root), "rev-parse", "HEAD"],
+                capture_output=True, text=True, check=False, timeout=20,
+            )
+            remote = subprocess.run(
+                ["git", "-C", str(root), "remote", "get-url", "origin"],
+                capture_output=True, text=True, check=False, timeout=20,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise BootstrapAdapterError(
+                "GATEWAY_SOURCE_INVALID", "gateway_child_checkout",
+                "The exact pinned Gateway source checkout could not be verified.",
+                error_code="GATEWAY_CHILD_CHECKOUT_FAILED",
+            ) from exc
+        canonical_remote = f"https://github.com/{repository}.git"
+        if (head.returncode != 0 or head.stdout.strip() != commit
+                or remote.returncode != 0 or remote.stdout.strip().removesuffix(".git").lower()
+                != canonical_remote.removesuffix(".git").lower()):
+            raise BootstrapAdapterError(
+                "GATEWAY_SOURCE_INVALID", "gateway_child_checkout",
+                "The Gateway checkout identity does not match the configured immutable source revision.",
+                error_code="GATEWAY_CHILD_SOURCE_SHA_MISMATCH",
+            )
+
+        request_path = Path(temporary) / "bootstrap-child-request.json"
+        files_path = Path(temporary) / "bootstrap-child-files.json"
+        request_path.write_text(json.dumps(request_document, ensure_ascii=False), encoding="utf-8")
+        files_path.write_text(json.dumps(child_files, ensure_ascii=False), encoding="utf-8")
+        try:
+            completed = subprocess.run(
+                [
+                    sys.executable, "-m", "gateway.instance_cli",
+                    "--bootstrap-child-request-json", str(request_path),
+                    "--bootstrap-child-files-json", str(files_path),
+                ],
+                cwd=root,
+                env=os.environ.copy(),
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=120,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise BootstrapAdapterError(
+                "GATEWAY_CHILD_EXECUTION_FAILED", "gateway_child_cli",
+                "The pinned Gateway BOOTSTRAP_CHILD CLI could not be executed.",
+                error_code="GATEWAY_CHILD_CLI_EXECUTION_FAILED",
+            ) from exc
+        try:
+            result = json.loads(completed.stdout)
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise BootstrapAdapterError(
+                "GATEWAY_CHILD_EXECUTION_FAILED", "gateway_child_cli_output",
+                "The pinned Gateway CLI did not return a complete JSON result.",
+                error_code="BOOTSTRAP_CHILD_CLI_OUTPUT_INVALID",
+            ) from exc
+        if not isinstance(result, dict):
+            raise BootstrapAdapterError(
+                "GATEWAY_CHILD_EXECUTION_FAILED", "gateway_child_cli_output",
+                "The pinned Gateway CLI result must be a JSON object.",
+                error_code="BOOTSTRAP_CHILD_CLI_OUTPUT_INVALID",
+            )
+        if completed.returncode != 0 and result.get("qualified") is True:
+            raise BootstrapAdapterError(
+                "GATEWAY_CHILD_EXECUTION_FAILED", "gateway_child_cli_exit",
+                "The pinned Gateway CLI returned a qualified result with a failing process status.",
+                error_code="BOOTSTRAP_CHILD_CLI_EXIT_MISMATCH",
+            )
+        return result
+
+
 def _build_child_result(
     request: GatewayRequest,
     source_root: Path,
@@ -369,10 +617,9 @@ def _build_child_result(
     target_installation_id: int,
     target_repository_id: int,
 ) -> dict[str, Any]:
-    """Qualify the pinned Gateway/App and adapt its validated child plan to Bootstrap's input."""
+    """Qualify the pinned Gateway/App and execute its independently invocable child contract."""
     from .instance import (
         build_bootstrap_adoption_child_result,
-        build_bootstrap_child_result,
         discover_gateway_instance,
     )
 
@@ -440,15 +687,27 @@ def _build_child_result(
         }
         for item in source_files
     ]
-    child_plan = build_bootstrap_child_result(qualification, child_files)
-    if child_plan.get("status") != "PREVIEW_PLAN_READY":
+    child_request = {
+        "contract": {"name": "BOOTSTRAP_CHILD", "version": 1},
+        "mode": "BOOTSTRAP_CHILD",
+        "target": {
+            "repository": request.repository,
+            "repository_id": target_repository_id,
+        },
+        "instance_config": config,
+        "required_permissions": required_permissions,
+    }
+    # The returned object is the CLI's parsed JSON document; do not reconstruct it.
+    child_plan = _run_pinned_gateway_child_cli(gateway_source, child_request, child_files)
+    if child_plan.get("qualified") is not True or child_plan.get("status") != "PREVIEW_PLAN_READY":
         error = child_plan.get("error") if isinstance(child_plan.get("error"), dict) else {}
         raise BootstrapAdapterError(
             "GATEWAY_CHILD_PLAN_FAILED",
-            str(error.get("stage", "gateway_child_files")),
-            "The pinned Gateway BOOTSTRAP_CHILD v1 plan failed validation.",
-            error_code=str(error.get("code", "BOOTSTRAP_CHILD_FILES_INVALID")),
+            str(error.get("stage", child_plan.get("stage", "gateway_child_cli"))),
+            "The pinned Gateway BOOTSTRAP_CHILD v1 CLI did not produce a READY result.",
+            error_code=str(error.get("code", child_plan.get("status", "BOOTSTRAP_CHILD_FAILED"))),
         )
+    _validate_bootstrap_child_cli_result(child_plan, qualification, source_files)
     return build_bootstrap_adoption_child_result(
         qualification,
         child_plan,
