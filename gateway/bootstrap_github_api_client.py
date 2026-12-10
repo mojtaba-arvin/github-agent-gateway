@@ -27,14 +27,17 @@ class GatewayAppGitHubApiClient:
         r"^repos/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/(?:releases|tags)(?:\?per_page=100)?$"
     )
 
-    def __init__(self, installation_token: str, target_repository: str, *, timeout: int = 30) -> None:
+    def __init__(self, installation_token: str, target_repository: str, *, source_token: str | None = None, timeout: int = 30) -> None:
         if not isinstance(installation_token, str) or not installation_token.strip():
             raise ValueError("target installation token is required")
         if not isinstance(target_repository, str) or not self._REPOSITORY.fullmatch(target_repository):
             raise ValueError("target repository must use owner/name form")
         if type(timeout) is not int or timeout < 1 or timeout > 120:
             raise ValueError("timeout must be between 1 and 120 seconds")
+        if source_token is not None and (not isinstance(source_token, str) or not source_token.strip()):
+            raise ValueError("Gateway source read token must be non-empty")
         self._installation_token = installation_token
+        self._source_token = source_token
         self.target_repository = target_repository.lower()
         self.timeout = timeout
 
@@ -76,7 +79,9 @@ class GatewayAppGitHubApiClient:
             raise GatewayGitHubApiClientError("GitHub API returned invalid JSON") from None
 
     def _public_source_rest(self, endpoint: str) -> Any:
-        """Read only allowlisted public Bootstrap metadata/commit endpoints without credentials."""
+        """Read only allowlisted Bootstrap source endpoints with the Gateway discovery token."""
+        if not self._source_token:
+            raise ValueError("Gateway source read token is required for Bootstrap source access")
         if endpoint != "repos/mojtaba-arvin/github-repository-bootstrap" and not re.fullmatch(
             r"repos/mojtaba-arvin/github-repository-bootstrap/commits/[A-Za-z0-9._/-]{1,200}", endpoint
         ):
@@ -87,9 +92,10 @@ class GatewayAppGitHubApiClient:
             self.API_BASE + endpoint,
             method="GET",
             headers={
+                "Authorization": f"Bearer {self._source_token}",
                 "Accept": "application/vnd.github+json",
                 "X-GitHub-Api-Version": "2022-11-28",
-                "User-Agent": "github-agent-gateway-public-bootstrap-reader",
+                "User-Agent": "github-agent-gateway-bootstrap-source-reader",
             },
         )
         try:
@@ -108,7 +114,7 @@ class GatewayAppGitHubApiClient:
         return result
 
     def _public_source_graphql(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
-        """Translate the two reviewed public-source GraphQL reads to anonymous REST GETs."""
+        """Translate the reviewed source GraphQL reads to authenticated, read-only REST GETs."""
         if not re.match(r"^\s*query\b", query, re.IGNORECASE):
             raise ValueError("public Bootstrap source access permits read-only GraphQL queries")
         if "defaultBranchRef" in query and "nameWithOwner" in query:

@@ -125,7 +125,7 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
 
     def test_legacy_bootstrap_source_without_injected_client_uses_scoped_cli_context(self):
         with tempfile.TemporaryDirectory() as directory:
-            with _bootstrap_client_context(Path(directory), "target-app-token", "owner/target"):
+            with _bootstrap_client_context(Path(directory), "target-app-token", "owner/target", "gateway-read-token"):
                 self.assertTrue(True)
 
     def test_preview_injects_gateway_app_client_object_into_bootstrap_engine(self):
@@ -134,7 +134,9 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         self.assertEqual(len(self.injected_clients), 1)
         client = self.injected_clients[0]
         self.assertEqual(client.target_repository, "example/target")
+        self.assertEqual(client._source_token, "gateway-read-token")
         self.assertNotIn("target-installation-token", repr(client))
+        self.assertNotIn("gateway-read-token", repr(client))
 
     def test_graphql_node_id_is_not_confused_with_numeric_repository_id(self):
         snapshot = {
