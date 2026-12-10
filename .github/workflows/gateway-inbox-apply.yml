@@ -97,6 +97,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           ACTOR_ID: ${{ inputs.actor_id }}
+          ACTOR_LOGIN: ${{ steps.request.outputs.actor_login }}
         run: |
           set -euo pipefail
           python scripts/check_target_visibility.py --body-file gateway-request.txt --actor-id "$ACTOR_ID"
@@ -115,6 +116,7 @@ jobs:
           python -m gateway.api_cli validate \
             --body-file gateway-request.txt \
             --actor-id "$ACTOR_ID" \
+            --actor-login "$ACTOR_LOGIN" \
             --expected-digest "$EXPECTED_DIGEST" | tee gateway-validation.json
           python - <<'PY'
           import json, os
@@ -189,9 +191,19 @@ jobs:
                       raise SystemExit("BOOTSTRAP_ADOPTION_REPLAY_REJECTED: idempotency_key already exists on another Gateway Issue")
           PY
 
+      - name: Mint installation-wide metadata-read token for GH-023 only
+        id: installation-token
+        if: steps.validate-request.outcome == 'success' && inputs.operation == 'rest.installation.repositories.list'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ steps.validate-request.outputs.installation_owner }}
+          permission-metadata: read
+
       - name: Mint a single-repository, minimum-permission GitHub App token
         id: app-token
-        if: steps.validate-request.outcome == 'success'
+        if: steps.validate-request.outcome == 'success' && inputs.operation != 'rest.installation.repositories.list'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
           client-id: ${{ vars.GATEWAY_APP_ID }}
@@ -229,13 +241,13 @@ jobs:
 
       - name: Execute only the registered GitHub API operation
         id: execute
-        if: steps.app-token.outcome == 'success'
+        if: success() && (steps.app-token.outcome == 'success' || steps.installation-token.outcome == 'success')
         env:
-          GH_APP_TOKEN: ${{ steps.app-token.outputs.token }}
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_APP_TOKEN: ${{ steps.installation-token.outputs.token || steps.app-token.outputs.token }}
+          GH_TOKEN: ${{ steps.installation-token.outputs.token || steps.app-token.outputs.token }}
           GATEWAY_DISCOVERY_TOKEN: ${{ github.token }}
           GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}
-          GATEWAY_INSTALLATION_ID: ${{ steps.app-token.outputs.installation-id }}
+          GATEWAY_INSTALLATION_ID: ${{ steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id }}
           BOOTSTRAP_SOURCE_ROOT: bootstrap-source
           GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.issue_number }}
           GATEWAY_ACTOR_ID: ${{ inputs.actor_id }}
@@ -252,7 +264,7 @@ jobs:
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           REQUEST_ID: ${{ inputs.request_id }}
           ACTOR_ID: ${{ inputs.actor_id }}
-          GATEWAY_APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          GATEWAY_APP_SLUG: ${{ steps.installation-token.outputs.app-slug || steps.app-token.outputs.app-slug }}
           RESULT_FILE: gateway-result.json
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
