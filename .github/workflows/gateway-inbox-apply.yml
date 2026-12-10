@@ -210,6 +210,27 @@ jobs:
           permission-pages: ${{ steps.validate-request.outputs.permission_pages }}
           permission-pull-requests: ${{ steps.validate-request.outputs.permission_pull_requests }}
 
+      - name: Mint read-only Bootstrap source App token
+        id: bootstrap-source-token
+        if: steps.app-token.outcome == 'success' && steps.validate-request.outputs.operation == 'bootstrap.adoption'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: mojtaba-arvin
+          repositories: github-repository-bootstrap
+          permission-contents: read
+
+      - name: Verify source and target tokens use the same App installation
+        if: steps.bootstrap-source-token.outcome == 'success'
+        env:
+          TARGET_INSTALLATION_ID: ${{ steps.app-token.outputs.installation-id }}
+          SOURCE_INSTALLATION_ID: ${{ steps.bootstrap-source-token.outputs.installation-id }}
+        run: |
+          set -euo pipefail
+          test -n "$TARGET_INSTALLATION_ID"
+          test "$TARGET_INSTALLATION_ID" = "$SOURCE_INSTALLATION_ID"
+
       - name: Check out the exact public Bootstrap source commit
         if: steps.app-token.outcome == 'success' && steps.validate-request.outputs.source_commit != ''
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -234,6 +255,8 @@ jobs:
           GH_APP_TOKEN: ${{ steps.app-token.outputs.token }}
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GATEWAY_DISCOVERY_TOKEN: ${{ github.token }}
+          GATEWAY_BOOTSTRAP_SOURCE_TOKEN: ${{ steps.bootstrap-source-token.outputs.token }}
+          GATEWAY_BOOTSTRAP_SOURCE_INSTALLATION_ID: ${{ steps.bootstrap-source-token.outputs.installation-id }}
           GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}
           GATEWAY_INSTALLATION_ID: ${{ steps.app-token.outputs.installation-id }}
           BOOTSTRAP_SOURCE_ROOT: bootstrap-source
