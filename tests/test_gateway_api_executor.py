@@ -7,17 +7,17 @@ import unittest
 from unittest.mock import patch
 
 from gateway.api_contract import MARKER, parse_request
-from gateway.api_executor import GitHubAPIError, _pagination_path_is_allowed, execute
+from gateway.api_executor import GitHubAPIError, GitHubClient, _pagination_path_is_allowed, execute
 from gateway.task import TaskError
 
 REPO = "example-org/example-repo"
 SHA = "a" * 40
 
 
-def request(operation: str, params: dict, request_id: str = "gateway-20261207-acceptance"):
+def request(operation: str, params: dict, request_id: str = "gateway-20261207-acceptance", repository: str = REPO):
     import json
     payload = {"schema_version": 1, "request_id": request_id, "operation": operation,
-               "target": {"repository": REPO}, "params": params}
+               "target": {"repository": repository}, "params": params}
     return parse_request(MARKER + "\n" + json.dumps(payload))
 
 
@@ -1237,3 +1237,168 @@ class GatewayInstanceQualificationExecutorTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class InstallationInventoryExecutionTests(unittest.TestCase):
+    def _inventory(self):
+        return [
+            {"id": 1484734686, "full_name": "mojtaba-arvin/openstrategist",
+             "owner": {"id": 6056661, "login": "mojtaba-arvin"},
+             "visibility": "public", "private": False, "default_branch": "main",
+             "archived": False, "disabled": False},
+            {"id": 101, "full_name": "mojtaba-arvin/public-service",
+             "owner": {"id": 6056661, "login": "mojtaba-arvin"},
+             "visibility": "public", "private": False, "default_branch": "main",
+             "archived": False, "disabled": False},
+            {"id": 102, "full_name": "mojtaba-arvin/private-sentinel",
+             "owner": {"id": 6056661, "login": "mojtaba-arvin"},
+             "visibility": "private", "private": True, "default_branch": "main",
+             "archived": False, "disabled": False},
+            {"id": 103, "full_name": "mojtaba-arvin/internal-sentinel",
+             "owner": {"id": 6056661, "login": "mojtaba-arvin"},
+             "visibility": "internal", "private": True, "default_branch": "main",
+             "archived": False, "disabled": False},
+            {"id": 104, "full_name": "another-owner/collaborator-repo",
+             "owner": {"id": 9999, "login": "another-owner"},
+             "visibility": "public", "private": False, "default_branch": "main",
+             "archived": False, "disabled": False},
+        ]
+
+    def _request(self):
+        return request("rest.installation.repositories.list", {
+            "owner_id": 6056661,
+            "owner_login": "mojtaba-arvin",
+            "observation_id": "gateway-20261210-run-01",
+        }, request_id="gateway-20261210-gh023-01", repository="mojtaba-arvin/openstrategist")
+
+    def test_gh023_returns_only_public_owner_repositories_and_sanitized_provenance(self):
+        class Client:
+            def __init__(self, token):
+                self.expected_repository_id = None
+            def get(self, path):
+                self.asserted_path = path
+                return {
+                    "id": 1484734686,
+                    "full_name": "mojtaba-arvin/openstrategist",
+                    "visibility": "public",
+                    "private": False,
+                    "owner": {"id": 6056661, "login": "mojtaba-arvin"},
+                }
+            def paginate_installation_repositories(self):
+                return self_test._inventory(), 1
+        self_test = self
+        with patch("gateway.api_executor.GitHubClient", Client):
+            result = execute(self._request(), "installation-token", actor_id=6056661,
+                actor_login="mojtaba-arvin", target_installation_id=189590100)
+        self.assertEqual(result["status"], "ok")
+        data = result["data"]
+        self.assertEqual(data["owner"], {"github_user_id": 6056661, "login": "mojtaba-arvin"})
+        self.assertEqual(data["source"]["installation_id"], "189590100")
+        self.assertEqual(data["pagination_exhausted"], True)
+        self.assertEqual([item["id"] for item in data["repositories"]], [101, 1484734686])
+        serialized = json.dumps(data)
+        self.assertNotIn("private-sentinel", serialized)
+        self.assertNotIn("internal-sentinel", serialized)
+        self.assertNotIn("collaborator-repo", serialized)
+        self.assertNotIn('"102"', serialized)
+        self.assertNotIn('"103"', serialized)
+        self.assertNotIn('"104"', serialized)
+
+    def test_gh023_rejects_actor_mismatch_before_inventory_read(self):
+        class Client:
+            def __init__(self, token):
+                pass
+            def get(self, path):
+                return {
+                    "id": 1484734686, "full_name": "mojtaba-arvin/openstrategist",
+                    "visibility": "public", "private": False,
+                    "owner": {"id": 6056661, "login": "mojtaba-arvin"},
+                }
+            def paginate_installation_repositories(self):
+                raise AssertionError("inventory must not be read for a mismatched actor")
+        with patch("gateway.api_executor.GitHubClient", Client):
+            with self.assertRaisesRegex(TaskError, "authenticated Gateway Issue actor"):
+                execute(self._request(), "installation-token", actor_id=9999,
+                    actor_login="another-owner", target_installation_id=189590100)
+
+    def test_gh023_requires_exact_target_to_be_public_and_present_in_installation(self):
+        class Client:
+            def __init__(self, token):
+                pass
+            def get(self, path):
+                return {
+                    "id": 1484734686, "full_name": "mojtaba-arvin/openstrategist",
+                    "visibility": "private", "private": True,
+                    "owner": {"id": 6056661, "login": "mojtaba-arvin"},
+                }
+            def paginate_installation_repositories(self):
+                raise AssertionError("private target must be rejected before enumeration")
+        with patch("gateway.api_executor.GitHubClient", Client):
+            with self.assertRaisesRegex(TaskError, "verified public repository"):
+                execute(self._request(), "installation-token", actor_id=6056661,
+                    actor_login="mojtaba-arvin", target_installation_id=189590100)
+
+    def test_gh023_rejects_missing_target_from_installation_inventory(self):
+        class Client:
+            def __init__(self, token):
+                pass
+            def get(self, path):
+                return {
+                    "id": 1484734686, "full_name": "mojtaba-arvin/openstrategist",
+                    "visibility": "public", "private": False,
+                    "owner": {"id": 6056661, "login": "mojtaba-arvin"},
+                }
+            def paginate_installation_repositories(self):
+                return [self_test._inventory()[1]], 1
+        self_test = self
+        with patch("gateway.api_executor.GitHubClient", Client):
+            with self.assertRaisesRegex(TaskError, "same App installation inventory"):
+                execute(self._request(), "installation-token", actor_id=6056661,
+                    actor_login="mojtaba-arvin", target_installation_id=189590100)
+
+
+class InstallationPaginationTests(unittest.TestCase):
+    def test_installation_pagination_requires_exact_pages_and_total_count(self):
+        client = GitHubClient("test-token")
+        responses = [
+            ({"total_count": 2, "repositories": [{"id": 1}, {"id": 2}]},
+             {"link": ""}),
+        ]
+        with patch.object(client, "request", side_effect=responses):
+            records, pages = client.paginate_installation_repositories()
+        self.assertEqual([item["id"] for item in records], [1, 2])
+        self.assertEqual(pages, 1)
+
+    def test_installation_pagination_follows_only_the_next_page_for_the_same_endpoint(self):
+        client = GitHubClient("test-token")
+        responses = [
+            ({"total_count": 2, "repositories": [{"id": 1}]},
+             {"link": '<https://api.github.com/installation/repositories?per_page=100&page=2>; rel="next"'}),
+            ({"total_count": 2, "repositories": [{"id": 2}]}, {"link": ""}),
+        ]
+        with patch.object(client, "request", side_effect=responses) as request_call:
+            records, pages = client.paginate_installation_repositories()
+        self.assertEqual([item["id"] for item in records], [1, 2])
+        self.assertEqual(pages, 2)
+        self.assertEqual(request_call.call_args_list[1].args, ("GET", "/installation/repositories?per_page=100&page=2"))
+
+    def test_installation_pagination_rejects_truncated_inventory(self):
+        client = GitHubClient("test-token")
+        with patch.object(client, "request", return_value=(
+            {"total_count": 2, "repositories": [{"id": 1}]}, {"link": ""}
+        )):
+            with self.assertRaisesRegex(TaskError, "before total_count"):
+                client.paginate_installation_repositories()
+
+    def test_installation_pagination_rejects_duplicate_ids_and_foreign_next_links(self):
+        client = GitHubClient("test-token")
+        duplicate = {"total_count": 2, "repositories": [{"id": 1}, {"id": 1}]}
+        with patch.object(client, "request", return_value=(duplicate, {"link": ""})):
+            with self.assertRaisesRegex(TaskError, "duplicate repository identity"):
+                client.paginate_installation_repositories()
+        first_page = {"total_count": 2, "repositories": [{"id": 1}]}
+        with patch.object(client, "request", return_value=(first_page, {
+            "link": '<https://evil.invalid/installation/repositories?per_page=100&page=2>; rel="next"'
+        })):
+            with self.assertRaisesRegex(TaskError, "unexpected host or endpoint"):
+                client.paginate_installation_repositories()

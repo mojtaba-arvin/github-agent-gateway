@@ -62,7 +62,7 @@ GH-019 supports Environment listing and inspection plus guarded deletion only; i
 
 ## Permission resolution and token lifecycle
 
-The executor resolves permissions from the registered operation or exact REST method/path descriptor. The App token is scoped to the exact target repository and minimum required permissions, no greater than the approved App installation grant. It is created inside the Gateway Apply job and is not exposed to the target, client, agent, Issue, artifact, or log.
+The executor resolves permissions from the registered operation or exact REST method/path descriptor. Ordinary App tokens are scoped to the exact target repository and minimum required permissions, no greater than the approved App installation grant. GH-023 is the only installation-wide metadata:read exception, isolated to the protected inventory operation. It is created inside the Gateway Apply job and is not exposed to the target, client, agent, Issue, artifact, or log.
 
 A missing App permission or installation does not cause a retry with a broader token. The App registration and installation must be updated by the operator, and the installation owner must approve permission changes. Artifact-backed Release asset upload (`rest.releases.asset_upload_from_artifact`) requires Actions: read and Contents: write so the executor can verify the exact successful target run, artifact, file path, and SHA-256 before uploading.
 
@@ -87,3 +87,12 @@ Failure results include a stable category, HTTP status when available, fixed exe
 ## Fork-specific configuration
 
 The fork owner must configure `GATEWAY_APP_ID` as a repository Actions variable and `GATEWAY_APP_PRIVATE_KEY` as a repository Actions secret, plus their own trusted actor IDs and target installations. No upstream App registration, secret, actor allowlist, or installation is inherited by a fork. See [Fork setup](../operator/fork-setup.md) and [GitHub App permissions](../reference/gateway/github-app-permissions.md).
+
+
+## GH-023 — Public personal-owner installation inventory
+
+`rest.installation.repositories.list` is the only registered exception to the usual one-repository installation-token scope. It requires `metadata:read` only and is limited to a verified personal owner. The protected workflow derives the requester ID/login from the re-fetched Gateway Issue and requires the requested owner to match both. The exact public target repository must resolve to that owner and appear in the same App installation inventory.
+
+The GH-023-only token is minted inside the protected Apply job with the owner selected from the validated actor login and without a `repositories` restriction; no other operation can select this scope. It remains in the Gateway job and is never exposed to the target, Issue, artifact, or log. The executor paginates `GET /installation/repositories` to completion, rejects duplicate IDs, inconsistent totals, unexpected pagination links, and truncation, then filters in memory to explicitly public repositories owned by the authenticated actor. Private/internal and unknown-visibility records are never copied into result data, logs, comments, or artifacts. No unfiltered counts or raw API payloads are returned. The result includes only public owner repository IDs/locators, owner identity, default branch, archived/disabled state, observation timestamp, and non-secret installation identity.
+
+This operation is read-only and never modifies a source repository. Live acceptance is required before GH-023 is marked production-verified.
