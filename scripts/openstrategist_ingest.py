@@ -170,6 +170,35 @@ def checkpoint_for(
     }
 
 
+def safe_failure_code(exc: Exception) -> str:
+    message = str(exc).lower()
+    if "rate limit" in message or "http 429" in message:
+        return "github_rate_limited"
+    if "http 401" in message:
+        return "github_credential_rejected"
+    if "http 403" in message:
+        return "github_permission_denied"
+    if "http 404" in message:
+        return "github_not_found_or_not_authorized"
+    if "http 5" in message or "temporarily unavailable" in message:
+        return "github_transient_server_error"
+    if "transport" in message:
+        return "github_transport_error"
+    if "schema validation" in message:
+        return "evidence_schema_invalid"
+    if "identity" in message or "visibility" in message:
+        return "source_scope_changed"
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return "collector_timeout"
+    if isinstance(exc, subprocess.CalledProcessError):
+        return "collector_execution_failed"
+    if isinstance(exc, (OSError,)):
+        return "collector_io_error"
+    if isinstance(exc, json.JSONDecodeError):
+        return "invalid_json_response"
+    return type(exc).__name__
+
+
 def markdown_summary(summary: dict[str, Any]) -> str:
     lines = [
         "# OpenStrategist automated collection",
@@ -337,7 +366,7 @@ def main() -> int:
             evidence_count += len(bundle["evidence"])
         except (CollectionError, OSError, ValueError, subprocess.SubprocessError, json.JSONDecodeError) as exc:
             result["status"] = "failed"
-            result["failure_code"] = type(exc).__name__
+            result["failure_code"] = safe_failure_code(exc)
         results.append(result)
 
     reconciled = reconcile_unseen_candidates(
