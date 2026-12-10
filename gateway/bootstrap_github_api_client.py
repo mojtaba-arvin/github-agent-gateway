@@ -164,7 +164,7 @@ class GatewayAppGitHubApiClient:
 
     @staticmethod
     def _normalize_graphql(query: str) -> str:
-        return re.sub(r"\\s+", "", query)
+        return re.sub(r"\s+", "", query)
 
     def _target_commit_history(self, owner: str, name: str) -> dict[str, Any]:
         """Translate only Bootstrap's bounded identity-history read to target-scoped REST."""
