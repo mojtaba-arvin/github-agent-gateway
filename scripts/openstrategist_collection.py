@@ -87,21 +87,40 @@ class GitHubAppClient:
                 **({"Content-Type": "application/json"} if body is not None else {}),
             },
         )
-        try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                raw = response.read(2_000_001)
-                if len(raw) > 2_000_000:
-                    raise CollectionError("GitHub API response exceeded the configured size limit")
-                value = json.loads(raw.decode("utf-8")) if raw else None
-                return value, {key.lower(): value for key, value in response.headers.items()}
-        except urllib.error.HTTPError as exc:
-            if exc.code in (401, 403, 404, 429):
-                raise CollectionError(f"GitHub API rejected the request (HTTP {exc.code})") from None
-            if exc.code >= 500:
-                raise CollectionError(f"GitHub API is temporarily unavailable (HTTP {exc.code})") from None
-            raise CollectionError(f"GitHub API request failed (HTTP {exc.code})") from None
-        except (urllib.error.URLError, TimeoutError, UnicodeDecodeError, json.JSONDecodeError):
-            raise CollectionError("GitHub API transport or response validation failed") from None
+        for attempt in range(2):
+            try:
+                with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                    raw = response.read(2_000_001)
+                    if len(raw) > 2_000_000:
+                        raise CollectionError("GitHub API response exceeded the configured size limit")
+                    value = json.loads(raw.decode("utf-8")) if raw else None
+                    return value, {key.lower(): value for key, value in response.headers.items()}
+            except urllib.error.HTTPError as exc:
+                rate_limited = exc.code == 429 or (
+                    exc.code == 403 and exc.headers.get("X-RateLimit-Remaining") == "0"
+                )
+                retryable = rate_limited or exc.code >= 500
+                if retryable and attempt == 0:
+                    try:
+                        delay = int(exc.headers.get("Retry-After", "2"))
+                    except (TypeError, ValueError):
+                        delay = 2
+                    time.sleep(min(max(delay, 1), 30))
+                    continue
+                if rate_limited:
+                    raise CollectionError(f"GitHub API rate limit exhausted (HTTP {exc.code})") from None
+                if exc.code >= 500:
+                    raise CollectionError(f"GitHub API is temporarily unavailable (HTTP {exc.code})") from None
+                if exc.code in (401, 403, 404):
+                    raise CollectionError(f"GitHub API rejected the request (HTTP {exc.code})") from None
+                raise CollectionError(f"GitHub API request failed (HTTP {exc.code})") from None
+            except (urllib.error.URLError, TimeoutError):
+                if attempt == 0:
+                    time.sleep(2)
+                    continue
+                raise CollectionError("GitHub API transport failed after one retry") from None
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                raise CollectionError("GitHub API response validation failed") from None
 
     def paginate(self, path: str, *, collection_key: str | None = None) -> list[dict[str, Any]]:
         next_url = API_ROOT + path
