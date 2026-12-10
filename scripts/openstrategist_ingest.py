@@ -66,7 +66,15 @@ def collector_environment(token: str) -> dict[str, str]:
     return environment
 
 
-def audit_bundle_file(bundle_path: Path, collector_root: Path, environment: dict[str, str]) -> None:
+def audit_bundle_file(bundle_path: Path, collector_root: Path) -> None:
+    environment = os.environ.copy()
+    for key in (
+        "OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY",
+        "OPENSTRATEGIST_COLLECTOR_APP_ID",
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+    ):
+        environment.pop(key, None)
     try:
         subprocess.run(
             [
@@ -395,7 +403,7 @@ def main() -> int:
             if len(bundle_paths) != 1:
                 raise CollectionError("collector did not produce exactly one Evidence Bundle")
             bundle = validate_json(bundle_paths[0], args.collector_root / "schemas" / "evidence-bundle.schema.json")
-            audit_bundle_file(bundle_paths[0], args.collector_root, environment)
+            audit_bundle_file(bundle_paths[0], args.collector_root)
             if candidate["project_id"] != bundle["project_id"] or candidate["source_resources"][0]["resource_id"] != str(repository_id):
                 raise CollectionError("candidate and Evidence Bundle source identity mismatch")
 
