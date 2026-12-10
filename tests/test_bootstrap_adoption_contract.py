@@ -80,6 +80,8 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         variants = schema["allOf"][0]["then"]["properties"]["params"]["oneOf"]
         self.assertEqual(variants[0]["properties"]["source_commit"]["const"], SOURCE)
         self.assertEqual(variants[1]["properties"]["source_commit"]["const"], SOURCE)
+        self.assertEqual(variants[1]["properties"]["destination_base_sha"]["pattern"], "^[0-9a-f]{40}$")
+        self.assertNotIn("const", variants[1]["properties"]["destination_base_sha"])
 
 
     def test_self_adoption_preview_is_read_only_and_target_bound(self):

@@ -165,8 +165,7 @@
                   },
                   "destination_base_sha": {
                     "type": "string",
-                    "pattern": "^[0-9a-f]{40}$",
-                    "const": "eba8a63d30a1f83df760faa2d6304cdc1b6d0102"
+                    "pattern": "^[0-9a-f]{40}$"
                   },
                   "plan_digest": {
                     "type": "string",
