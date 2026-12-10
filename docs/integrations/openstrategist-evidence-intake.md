@@ -8,7 +8,7 @@ The Gateway workflow is the control plane. OpenStrategist owns the Evidence Bund
 
 ## One-time Gateway configuration
 
-Configure the dedicated OpenStrategist Collector App:
+Create the public Collector App using the [OpenStrategist registration guide and manifest](https://github.com/mojtaba-arvin/openstrategist/blob/main/docs/integrations/openstrategist-collector-app.md), then configure it in Gateway:
 
 | Gateway setting | Value |
 |---|---|
