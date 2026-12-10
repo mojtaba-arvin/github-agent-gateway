@@ -207,6 +207,7 @@ jobs:
           permission-deployments: ${{ steps.validate-request.outputs.permission_deployments }}
           permission-issues: ${{ steps.validate-request.outputs.permission_issues }}
           permission-organization-projects: ${{ steps.validate-request.outputs.permission_organization_projects }}
+          permission-pages: ${{ steps.validate-request.outputs.permission_pages }}
           permission-pull-requests: ${{ steps.validate-request.outputs.permission_pull_requests }}
 
       - name: Check out the exact public Bootstrap source commit
