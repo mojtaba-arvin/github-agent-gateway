@@ -208,7 +208,8 @@ def write_output(key: str, value: Any) -> None:
     if not path:
         raise ValueError("GITHUB_OUTPUT is unavailable")
     with open(path, "a", encoding="utf-8") as handle:
-        handle.write(f"{key}={json.dumps(value, separators=(',', ':'))}\n")
+        encoded = value if isinstance(value, str) else json.dumps(value, separators=(",", ":"))
+        handle.write(f"{key}={encoded}\n")
 
 
 def verify_command(record: dict[str, Any], gateway_repository: str) -> None:
