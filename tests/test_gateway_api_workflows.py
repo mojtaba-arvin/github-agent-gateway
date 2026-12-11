@@ -59,6 +59,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
             "Validate envelope, schema, and operation parameters",
             "Enforce visibility boundary before validation or dispatch",
             "Validate the request contract and trusted actor",
+            "Reject duplicate request IDs before queue admission",
             "Persist the validated request in the shared durable Apply queue",
         )
         positions = [self.preview.index(name) for name in preview_order]
@@ -92,6 +93,8 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("ERROR_CODE:", self.preview)
         self.assertIn("ERROR_MESSAGE:", self.preview)
         self.assertIn("Publish structured request-validation rejection", self.apply)
+        privacy_cleanup = self.apply.split("  privacy-cleanup:", 1)[1]
+        self.assertNotIn("actions/create-github-app-token@", privacy_cleanup)
         self.assertIn("Status: REJECTED", self.apply)
         self.assertIn("ERROR_FIELD:", self.apply)
         self.assertIn("ERROR_CODE:", self.apply)
