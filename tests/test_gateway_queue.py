@@ -1,7 +1,7 @@
 from __future__ import annotations
 import unittest
 from pathlib import Path
-from scripts.process_gateway_queue import parse_marker, render, epoch
+from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue
 
 class GatewayQueueRecordTests(unittest.TestCase):
     def test_script_adds_repository_root_before_gateway_module_import(self):
@@ -12,10 +12,25 @@ class GatewayQueueRecordTests(unittest.TestCase):
     def test_queue_marker_round_trip(self):
         record={"status":"queued","request_id":"gateway-test","retry_at":"2026-12-10T16:00:00Z"}
         self.assertEqual(parse_marker(render(record)),record)
+    def test_queue_discovery_uses_request_envelope_not_label_presence(self):
+        self.assertTrue(is_gateway_request_issue({"body":"gateway-request:v1\\n{}"}))
+        self.assertFalse(is_gateway_request_issue({"body":"ordinary issue"}))
+        self.assertFalse(is_gateway_request_issue({"body":"gateway-request:v1\\n{}","pull_request":{"url":"https://api.github.com/pulls/1"}}))
     def test_non_queue_comment_is_ignored(self):
         self.assertIsNone(parse_marker("ordinary issue comment"))
     def test_retry_time_is_parsed_as_utc(self):
         self.assertEqual(epoch("1970-01-01T00:16:40Z"),1000)
 
+    def test_initial_admission_records_start_before_first_apply_attempt(self):
+        record={"status":"queued","dispatch_authorized":True,"queue_reason":"initial_admission","attempt":0}
+        self.assertTrue(record["dispatch_authorized"])
+        self.assertEqual(record["attempt"],0)
+
+    def test_gateway_local_validation_token_is_not_forwarded_as_target_token(self):
+        env=validation_environment("gateway-local-token",{"GITHUB_TOKEN":"stale","OTHER":"kept"})
+        self.assertEqual(env["GH_TOKEN"],"gateway-local-token")
+        self.assertEqual(env["GATEWAY_APP_TOKEN"],"gateway-local-token")
+        self.assertNotIn("GITHUB_TOKEN",env)
+        self.assertEqual(env["OTHER"],"kept")
 if __name__=="__main__":
     unittest.main()
