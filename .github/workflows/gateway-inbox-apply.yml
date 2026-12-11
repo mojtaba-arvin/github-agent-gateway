@@ -500,6 +500,20 @@ jobs:
               "-f","state=closed","-f",f"state_reason={reason}"],check=True,stdout=subprocess.DEVNULL)
           PY
 
+      - name: Publish structured request-validation rejection
+        if: failure() && (steps.contract.outcome == 'failure' || steps.validate-request.outcome == 'failure') && steps.target-visibility.outputs.private_target != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+          ERROR_STAGE: ${{ steps.contract.outputs.error_stage || steps.validate-request.outputs.error_stage || 'request_validation' }}
+          ERROR_FIELD: ${{ steps.contract.outputs.error_field || steps.validate-request.outputs.error_field || '' }}
+          ERROR_CODE: ${{ steps.contract.outputs.error_code || steps.validate-request.outputs.error_code || 'REQUEST_REJECTED' }}
+          ERROR_MESSAGE: ${{ steps.contract.outputs.error_message || steps.validate-request.outputs.error_message || 'Request validation failed.' }}
+        run: |
+          set -euo pipefail
+          body=$(printf 'gateway-preview:v1\\n\\nStatus: REJECTED\\nstage: %s\\nfield: %s\\ncode: %s\\nmessage: %s' "$ERROR_STAGE" "$ERROR_FIELD" "$ERROR_CODE" "$ERROR_MESSAGE")
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$body"
+
       - name: Queue an explicitly rate-limited request for scheduled retry
         if: failure() && steps.execute.outputs.error_category == 'RATE_LIMITED' && steps.execute.outputs.error_retry_safe == 'true' && steps.target-visibility.outputs.private_target != 'true'
         env:
