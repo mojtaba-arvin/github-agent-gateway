@@ -164,6 +164,7 @@ def main()->int:
         markers=[]
         queue_marker_seen=False
         for comment in comments:
+            if (comment.get("user") or {}).get("login")!="github-actions[bot]": continue
             comment_body=comment.get("body") or ""
             if comment_body.startswith(MARKER): queue_marker_seen=True
             value=parse_marker(comment_body)
@@ -243,18 +244,6 @@ def main()->int:
                 continue
         except (ValueError,OverflowError):
             summary.append(f"Issue #{issue['number']}: invalid retry timestamp; skipped."); continue
-        actor=issue.get("user") or {}
-        if str(actor.get("id"))!=str(record.get("actor_id")):
-            summary.append(f"Issue #{issue['number']}: requester identity changed; skipped."); continue
-        body=issue.get("body") or ""
-        if not body.startswith("gateway-request:v1"):
-            summary.append(f"Issue #{issue['number']}: request envelope missing; skipped."); continue
-        from gateway.api_contract import parse_request, request_digest
-        try: request=parse_request(body); digest=request_digest(body)
-        except Exception:
-            summary.append(f"Issue #{issue['number']}: request contract invalid; skipped."); continue
-        if request.request_id!=record.get("request_id") or digest!=record.get("request_digest") or request.repository!=record.get("repository"):
-            summary.append(f"Issue #{issue['number']}: request identity or digest changed; skipped."); continue
         with tempfile.TemporaryDirectory(prefix="gateway-queue-") as tmp:
             body_file=Path(tmp)/"request.txt"; output_file=Path(tmp)/"outputs.txt"; body_file.write_text(body,encoding="utf-8")
             env=validation_environment(token); env["GITHUB_OUTPUT"]=str(output_file)
