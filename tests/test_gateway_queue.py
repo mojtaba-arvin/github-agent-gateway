@@ -124,6 +124,8 @@ class GatewayQueueRecordTests(unittest.TestCase):
         run={"id":42,"path":".github/workflows/gateway-inbox-queue.yml",
              "repository":{"full_name":"mojtaba-arvin/github-agent-gateway"}}
         self.assertTrue(is_exact_queue_run(run,"mojtaba-arvin/github-agent-gateway","42"))
+        self.assertTrue(is_exact_queue_run({**run,"path":".github/workflows/gateway-inbox-queue.yml@refs/heads/main"},
+            "mojtaba-arvin/github-agent-gateway","42"))
         self.assertFalse(is_exact_queue_run(run,"mojtaba-arvin/github-agent-gateway","43"))
         self.assertFalse(is_exact_queue_run({**run,"path":".github/workflows/other.yml"},
             "mojtaba-arvin/github-agent-gateway","42"))
