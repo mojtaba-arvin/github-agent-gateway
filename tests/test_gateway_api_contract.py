@@ -143,6 +143,57 @@ class GatewayRequestContractTests(unittest.TestCase):
             with self.subTest(params=params, target=target), self.assertRaises(TaskError):
                 parse_request(body("rest.installation.repositories.list", params, repository=target))
 
+    def test_gh023_observation_id_has_an_operation_specific_format_and_diagnostic(self):
+        valid_values = (
+            "openstrategist-portfolio-20261211-1742",
+            "run_2026.12.11-1742",
+        )
+        for observation_id in valid_values:
+            with self.subTest(observation_id=observation_id):
+                parsed = parse_request(body("rest.installation.repositories.list", {
+                    "owner_id": 6056661,
+                    "owner_login": "mojtaba-arvin",
+                    "observation_id": observation_id,
+                }, repository="mojtaba-arvin/openstrategist"))
+                self.assertEqual(parsed.params["observation_id"], observation_id)
+
+        invalid_values = (
+            "2026-12-11T15-42-00+04-00",
+            "run 2026-12-11",
+            "",
+        )
+        for observation_id in invalid_values:
+            with self.subTest(observation_id=observation_id):
+                with self.assertRaises(TaskError) as raised:
+                    parse_request(body("rest.installation.repositories.list", {
+                        "owner_id": 6056661,
+                        "owner_login": "mojtaba-arvin",
+                        "observation_id": observation_id,
+                    }, repository="mojtaba-arvin/openstrategist"))
+                self.assertEqual(raised.exception.field, "params.observation_id")
+                self.assertEqual(raised.exception.code, "INVALID_IDENTIFIER_FORMAT")
+                self.assertEqual(raised.exception.stage, "request_validation")
+
+        with self.assertRaises(TaskError) as timestamp_error:
+            parse_request(body("rest.installation.repositories.list", {
+                "owner_id": 6056661,
+                "owner_login": "mojtaba-arvin",
+                "observation_id": "2026-12-11T15-42-00+04-00",
+            }, repository="mojtaba-arvin/openstrategist"))
+        self.assertEqual(timestamp_error.exception.args[0], "Contains unsupported character: +")
+
+        schema_path = Path(__file__).resolve().parents[1] / "schemas" / "gateway-request-v1.schema.json"
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        operation = next(
+            branch for branch in schema["allOf"]
+            if branch.get("if", {}).get("properties", {}).get("operation", {}).get("const")
+            == "rest.installation.repositories.list"
+        )
+        observation_schema = operation["then"]["properties"]["params"]["properties"]["observation_id"]
+        self.assertEqual(observation_schema["pattern"], "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+        self.assertEqual(observation_schema["minLength"], 1)
+        self.assertEqual(observation_schema["maxLength"], 128)
+
     def test_workflow_dispatch_requires_exact_correlation_input(self):
         parsed = parse_request(body("workflow.dispatch", {
             "workflow": "ci.yml",
