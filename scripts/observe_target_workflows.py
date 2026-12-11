@@ -217,6 +217,8 @@ def verify_command(record: dict[str, Any], gateway_repository: str) -> None:
     owner, name = validated["repository"].split("/", 1)
     write_output("target_owner", owner)
     write_output("target_repository_name", name)
+    needs_observation = validated["status"] not in {"target_succeeded", "target_failed", "target_cancelled"}
+    write_output("needs_target_observation", "true" if needs_observation else "false")
     print(f"Verified target marker for Gateway Issue #{issue['number']}.")
 
 
