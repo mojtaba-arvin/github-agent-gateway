@@ -213,7 +213,6 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("labels=gateway-request",worker)
         self.assertLess(self.preview.index("labels[]="),self.preview.index("issues/$ISSUE_NUMBER/comments"))
         self.assertIn("GATEWAY_REPOSITORY_ID: ${{ github.repository_id }}",queue)
-        self.assertNotIn("labels=gateway-request",worker)
         self.assertIn('issues.sort(key=lambda item:(str(item.get("created_at","")),int(item.get("number",0))))',worker)
         self.assertIn('record.get("dispatch_authorized") is True',worker)
         self.assertIn('record.get("retry_safe") is not True',worker)
