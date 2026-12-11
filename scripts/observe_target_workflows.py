@@ -111,7 +111,9 @@ def validate_marker(issue: dict[str, Any], comment: dict[str, Any], gateway_repo
     repository = target.get("repository") if isinstance(target, dict) else None
     digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
     actor_id = issue_author.get("id")
-    if (not isinstance(request_id, str) or not isinstance(repository, str)
+    if (envelope.get("operation") != "workflow.dispatch"
+            or issue_author.get("type") != "User"
+            or not isinstance(request_id, str) or not isinstance(repository, str)
             or not REPOSITORY.fullmatch(repository)
             or marker.get("request_id") != request_id
             or marker.get("request_digest") != digest
@@ -128,6 +130,7 @@ def validate_marker(issue: dict[str, Any], comment: dict[str, Any], gateway_repo
     if (type(workflow_id) is not int or workflow_id <= 0
             or type(run_id) is not int or run_id <= 0
             or not isinstance(workflow_path, str) or not WORKFLOW_PATH.fullmatch(workflow_path)
+            or ".." in workflow_path.split("/") or "//" in workflow_path
             or not isinstance(head_sha, str) or not HEX_SHA.fullmatch(head_sha)
             or not isinstance(head_branch, str) or not head_branch
             or not isinstance(target_ref, str) or not target_ref
