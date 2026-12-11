@@ -417,14 +417,6 @@ jobs:
               encoding="utf-8")
           PY
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/labels?per_page=100" > gateway-labels.json
-          python - <<'PY'
-          import json
-          from pathlib import Path
-          pages=json.loads(Path("gateway-labels.json").read_text(encoding="utf-8"))
-          labels=[item for page in pages for item in page]
-          if not any(item.get("name")=="gateway-target-run" for item in labels):
-              raise SystemExit(2)
-          PY
           if ! python -c 'import json,sys; p=json.load(open("gateway-labels.json")); sys.exit(0 if any(x.get("name")=="gateway-target-run" for page in p for x in page) else 1)'; then
             gh api --method POST "repos/$GITHUB_REPOSITORY/labels" -f name=gateway-target-run -f color=1d76db -f description="Gateway target workflow lifecycle discovery index" >/dev/null
           fi
