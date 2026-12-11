@@ -499,10 +499,10 @@ jobs:
           import json, os, subprocess
           from pathlib import Path
           result=json.loads(Path(os.environ["RESULT_FILE"]).read_text(encoding="utf-8"))
-          status=result.get("status")
-          if status not in {"ok", "error"}:
+          from gateway.issue_lifecycle import close_reason_for_result
+          reason=close_reason_for_result(result.get("status"))
+          if reason is None:
               raise SystemExit(0)
-          reason="completed" if status=="ok" else "not_planned"
           subprocess.run(["gh","api","--method","PATCH",
               f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{os.environ['ISSUE_NUMBER']}",
               "-f","state=closed","-f",f"state_reason={reason}"],check=True,stdout=subprocess.DEVNULL)
@@ -618,15 +618,6 @@ jobs:
           Path("gateway-failure-comment.txt").write_text(body, encoding="utf-8")
           PY
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-failure-comment.txt)"
-
-      - name: Close the Issue after a published terminal failure
-        if: always() && steps.publish-failure.outcome == 'success'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ISSUE_NUMBER: ${{ inputs.issue_number }}
-        run: |
-          set -euo pipefail
-          gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" -f state=closed -f state_reason=not_planned
 
   privacy-cleanup:
     needs: [execute]
