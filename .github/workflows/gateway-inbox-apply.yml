@@ -338,6 +338,7 @@ jobs:
           set -euo pipefail
           python - <<'PY'
           import json, os, re
+          from datetime import datetime, timezone
           from pathlib import Path
           result=json.loads(Path(os.environ["RESULT_FILE"]).read_text(encoding="utf-8"))
           rendered=json.dumps(result,ensure_ascii=False,indent=2,sort_keys=True)
@@ -364,6 +365,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           REQUEST_ID: ${{ inputs.request_id }}
+          ACTOR_ID: ${{ inputs.actor_id }}
           REQUEST_DIGEST: ${{ inputs.request_digest }}
           TARGET_REPOSITORY: ${{ inputs.repository }}
           RESULT_FILE: gateway-result.json
@@ -400,6 +402,7 @@ jobs:
           marker={
               "schema_version":1,
               "request_id":os.environ["REQUEST_ID"],
+              "actor_id":int(os.environ["ACTOR_ID"]),
               "request_digest":os.environ["REQUEST_DIGEST"],
               "repository":repository,
               "workflow_id":workflow_id,
@@ -411,6 +414,7 @@ jobs:
               "target_ref":target_ref,
               "observed_status":data.get("status"),
               "observed_conclusion":data.get("conclusion"),
+              "observed_at":datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00","Z"),
               "status":"target_running" if data.get("status") != "completed" else (
                   "target_succeeded" if data.get("conclusion") == "success" else
                   "target_cancelled" if data.get("conclusion") == "cancelled" else "target_failed")
