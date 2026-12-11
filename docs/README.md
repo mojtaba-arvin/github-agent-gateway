@@ -42,6 +42,7 @@ For implementers who need exact capability and permission inventories:
 - [ADR-0002: Request lifecycle reconciliation](architecture/decisions/ADR-0002-request-lifecycle-reconciliation.md) — terminal result reconciliation, lease recovery, and retry safety.
 - [ADR-0003: Bounded sequential queue batches](architecture/decisions/ADR-0003-bounded-sequential-queue-batches.md) — five-request FIFO batches, staggered leases, and sanitized queue telemetry.
 - [ADR-0004: Target workflow lifecycle](architecture/decisions/ADR-0004-target-workflow-lifecycle.md) — independent target-run state, exact correlation, target-scoped observation, and no-blind-replay.
+- [ADR-0005: Queue observability and manual review](architecture/decisions/ADR-0005-queue-observability-and-manual-review.md) — scan-cost metrics, a durable manual-review index, and evidence-first optimization.
 
 ## Contributing and maintaining
 

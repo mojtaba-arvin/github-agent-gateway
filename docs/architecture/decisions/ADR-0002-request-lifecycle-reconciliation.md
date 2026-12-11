@@ -25,7 +25,7 @@ The result was an audit record whose queue state could disagree with the actual 
 - The latest valid workflow-authored `gateway-queue:v1` comment is the authoritative queue state.
 - The `gateway-request` label is only a discovery index; it is not proof of acceptance or execution.
 - Scan both open and closed labeled Issues. Terminal Apply results can close their source Issue before the next queue scan.
-- Keep the scan bounded and paginated. Remove the discovery label after a terminal result is reconciled; retain the comments as the audit trail.
+- Keep the scan bounded and paginated. Remove the admission label after a terminal result is reconciled to `completed` or `failed`. A `manual_review` record receives the separate `gateway-manual-review` label and is removed from the admission index only after that review index is persisted.
 
 ### 2. Reconcile terminal results before evaluating leases or retry eligibility
 
@@ -34,7 +34,7 @@ For each labeled request, the scanner must first:
 2. Parse the exact request envelope and recompute its body digest.
 3. Require the request ID, digest, and target repository to match the latest queue record.
 4. Inspect only `github-actions[bot]`-authored result comments on that same Issue, match the exact request ID, and require the Workflow run URL to resolve to the exact Gateway queue workflow in the same repository.
-5. Persist the terminal queue state and result/run references before removing the discovery label.
+5. Persist the terminal queue state and result/run references before removing the admission label; preserve manual-review records under the dedicated operator label.
 
 A result comment on another Issue, a different request ID, or a request whose body no longer matches the queued digest is never evidence for this queue record.
 
@@ -74,7 +74,7 @@ When a lease expires:
 - Reconciliation is safe to run repeatedly. Re-reading the same result cannot create another Apply.
 - Conflicting result statuses fail closed to `manual_review`.
 - Queue decisions log only sanitized Issue numbers, state transitions, and result/run references; no request payloads or credentials.
-- A queue marker remains the audit record even after its discovery label is removed.
+- A queue marker remains the audit record even after its discovery label is removed. `manual_review` remains discoverable through `gateway-manual-review` until it converges to `completed` or `failed`.
 - If the control-plane API cannot persist a marker transition or remove a label, the workflow reports the failure and leaves the record recoverable on a later scan.
 
 ## State model
@@ -106,6 +106,6 @@ The queue test suite must cover:
 - closed-Issue discovery;
 - active-run lease extension and completed/unavailable-run manual review;
 - no replay when a result or ambiguous expired lease exists;
-- idempotent repeated reconciliation and terminal label cleanup.
+- idempotent repeated reconciliation, terminal label cleanup, and durable manual-review indexing.
 
 The full repository test suite and required PR policy/CI checks remain mandatory. No direct push to `main`, force-push, protection bypass, or weakened check is permitted.
