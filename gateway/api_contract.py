@@ -55,7 +55,7 @@ class Operation:
 # The registry is the only public API surface. Callers never submit an HTTP method,
 # URL, host, arbitrary GraphQL document, Authorization header, or token.
 OPERATIONS: dict[str, Operation] = {
-    "bootstrap.adoption": Operation("GH-021", {"contents":"read","issues":"read","pull_requests":"read"}, frozenset({"contract_version","operation","source_commit","profile"}), frozenset({"destination_base_sha","plan_digest","idempotency_key"})),
+    "bootstrap.adoption": Operation("GH-021", {"contents":"read","issues":"read","pull_requests":"read"}, frozenset({"contract_version","operation","source_commit","profile"}), frozenset({"destination_base_sha","plan_digest","idempotency_key","existing_pr"})),
     "bootstrap.self_adoption": Operation("GH-021", {"contents":"read"}, frozenset({"contract_version","operation","source_commit","candidate_commit"}), frozenset({"destination_base_sha","plan_digest","idempotency_key"})),
     "gateway.instance.qualify": Operation("GH-022", {"metadata":"read"}, frozenset({"instance_config","required_permissions"})),
     "rest.installation.repositories.list": Operation("GH-023", {"metadata":"read"}, frozenset({"owner_id","owner_login","observation_id"})),
@@ -534,18 +534,35 @@ def parse_request(body: str) -> GatewayRequest:
             raise TaskError("unsupported Bootstrap adoption profile")
         if params.get("source_commit") != BOOTSTRAP_SOURCE_COMMIT:
             raise TaskError("source_commit must match the Gateway-approved immutable Bootstrap revision")
+        preview_keys = {"contract_version","operation","source_commit","profile"}
+        apply_keys = preview_keys | {"destination_base_sha","plan_digest","idempotency_key"}
         if params["operation"] == "preview":
-            if set(params) != {"contract_version","operation","source_commit","profile"}:
-                raise TaskError("Preview accepts only contract_version, operation, source_commit, and profile")
+            if set(params) not in (preview_keys, preview_keys | {"existing_pr"}):
+                raise TaskError("Preview accepts only the versioned source/profile fields and optional existing_pr binding")
         else:
-            if set(params) != {"contract_version","operation","source_commit","profile","destination_base_sha","plan_digest","idempotency_key"}:
-                raise TaskError("Apply requires the exact Preview base SHA, plan digest, and idempotency key")
+            if set(params) not in (apply_keys, apply_keys | {"existing_pr"}):
+                raise TaskError("Apply requires the exact Preview base SHA, plan digest, idempotency key, and optional unchanged existing_pr binding")
             if not isinstance(params.get("destination_base_sha"), str) or not re.fullmatch(r"[0-9a-f]{40}", params["destination_base_sha"]):
                 raise TaskError("destination_base_sha must be a full lowercase 40-character SHA")
             if not isinstance(params.get("plan_digest"), str) or not re.fullmatch(r"[0-9a-f]{64}", params["plan_digest"]):
                 raise TaskError("plan_digest must be a full lowercase SHA-256 digest")
             if not isinstance(params.get("idempotency_key"), str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,127}", params["idempotency_key"]):
                 raise TaskError("idempotency_key must be 8-128 safe characters")
+        if "existing_pr" in params:
+            existing_pr = params["existing_pr"]
+            required_existing_fields = {"pull_request_number","tracking_issue_number","head_branch","head_sha"}
+            if not isinstance(existing_pr, dict) or set(existing_pr) != required_existing_fields:
+                raise TaskError("existing_pr must contain exactly pull_request_number, tracking_issue_number, head_branch, and head_sha")
+            if any(type(existing_pr.get(field)) is not int or existing_pr[field] <= 0
+                   for field in ("pull_request_number","tracking_issue_number")):
+                raise TaskError("existing_pr pull request and tracking Issue numbers must be positive integers")
+            branch = existing_pr.get("head_branch")
+            if (not isinstance(branch, str) or not BRANCH_RE.fullmatch(branch)
+                    or ".." in branch.split("/")
+                    or any(part in {"", ".", ".."} for part in branch.split("/"))):
+                raise TaskError("existing_pr head_branch must be a safe branch name")
+            if not isinstance(existing_pr.get("head_sha"), str) or not re.fullmatch(r"[0-9a-f]{40}", existing_pr["head_sha"]):
+                raise TaskError("existing_pr head_sha must be a full lowercase 40-character SHA")
     if operation == "bootstrap.self_adoption":
         if repository.lower() != BOOTSTRAP_SOURCE_REPOSITORY.lower():
             raise TaskError("bootstrap.self_adoption is restricted to the canonical Bootstrap repository")
