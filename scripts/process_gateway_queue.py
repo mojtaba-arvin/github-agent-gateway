@@ -1,12 +1,13 @@
 """Dispatch due initial and rate-limited Gateway requests through one durable queue."""
 from __future__ import annotations
-import json, os, re, subprocess, sys, tempfile, urllib.error, urllib.parse, urllib.request
+import json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 # Direct script execution starts in scripts/; restore the repository import root.
 ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from typing import Any
+from gateway.rate_limit import is_rate_limit_response
 API="https://api.github.com"
 MARKER="gateway-queue:v1"
 MAX_ISSUES=1000
@@ -14,6 +15,20 @@ MAX_BATCH=5
 APPLY_TIMEOUT_MINUTES=20
 LEASE_SLOT_MINUTES=APPLY_TIMEOUT_MINUTES+5
 LEASE_SAFETY_MINUTES=15
+METRICS={"api_calls":0,"api_reads":0,"api_writes":0,"api_errors":0,
+    "rate_limit_responses":0,"issues_pages":0,"comments_pages":0,"actions_run_lookups":0}
+def add_manual_review(items:list[dict[str,Any]],issue:dict[str,Any],record:dict[str,Any])->None:
+    number=issue.get("number")
+    if type(number) is not int or any(item.get("issue_number")==number for item in items): return
+    reason=" ".join(str(record.get("reason") or "manual review required").split())[:180]
+    items.append({"issue_number":number,"request_id":str(record.get("request_id") or "")[:128],
+        "reason":reason,"issue_url":f"https://github.com/{os.environ.get('GITHUB_REPOSITORY','')}/issues/{number}"})
+def manual_review_report(items:list[dict[str,Any]])->list[str]:
+    if not items: return ["No requests currently require manual review."]
+    lines=["| Issue | Request ID | Reason |","|---|---|---|"]
+    for item in sorted(items,key=lambda x:x["issue_number"]):
+        lines.append(f"| [#{item['issue_number']}]({item['issue_url']}) | {item['request_id']} | {item['reason']} |")
+    return lines
 class QueueAPIError(RuntimeError):
     def __init__(self,status:int,headers:Any,message:str=""):
         self.status=status
@@ -21,6 +36,9 @@ class QueueAPIError(RuntimeError):
         self.message=message[:2000]
         super().__init__(f"GitHub queue API returned HTTP {status}")
 def api(token:str,method:str,path:str,payload:Any=None)->tuple[Any,dict[str,str]]:
+    METRICS["api_calls"]+=1
+    if method.upper()=="GET": METRICS["api_reads"]+=1
+    else: METRICS["api_writes"]+=1
     if not path.startswith("/") or path.startswith("//") or ".." in path.split("/"): raise ValueError("unsafe queue API path")
     data=None if payload is None else json.dumps(payload,separators=(",",":")).encode()
     headers={"Accept":"application/vnd.github+json","Authorization":"Bearer "+token,"X-GitHub-Api-Version":"2022-11-28","User-Agent":"github-agent-gateway-queue"}
@@ -33,7 +51,12 @@ def api(token:str,method:str,path:str,payload:Any=None)->tuple[Any,dict[str,str]
             return (json.loads(raw.decode()) if raw else None),{k.lower():v for k,v in response.headers.items()}
     except urllib.error.HTTPError as exc:
         detail=exc.read(2048).decode("utf-8","replace")
+        METRICS["api_errors"]+=1
+        if is_rate_limit_response(exc.code,exc.headers,detail): METRICS["rate_limit_responses"]+=1
         raise QueueAPIError(exc.code,exc.headers,detail) from exc
+    except urllib.error.URLError:
+        METRICS["api_errors"]+=1
+        raise
 def next_page_path(link_header:str,repository:str,repository_id:str)->str|None:
     import re
     match=re.search(r'<([^>]+)>;\s*rel="next"',link_header or "")
@@ -48,6 +71,8 @@ def next_page_path(link_header:str,repository:str,repository_id:str)->str|None:
 def pages(token:str,path:str,repository:str,repository_id:str)->list[dict[str,Any]]:
     result=[]; next_path=path
     for _ in range(10):
+        if "/comments?" in path: METRICS["comments_pages"]+=1
+        elif "/issues?" in path: METRICS["issues_pages"]+=1
         page,headers=api(token,"GET",next_path)
         if not isinstance(page,list): raise ValueError("queue API returned an unexpected collection")
         result.extend(x for x in page if isinstance(x,dict))
@@ -146,6 +171,7 @@ def is_exact_queue_run(run:dict[str,Any]|None,repository:str,run_id:str)->bool:
 def inspect_queue_run(token:str,repository:str,run_id:str)->dict[str,Any]|None:
     if not isinstance(run_id,str) or not run_id.isdigit(): return None
     owner,name=repository.split("/",1)
+    METRICS["actions_run_lookups"]+=1
     try: run,_=api(token,"GET",f"/repos/{owner}/{name}/actions/runs/{run_id}")
     except QueueAPIError: return None
     return run if is_exact_queue_run(run,repository,run_id) else None
@@ -166,12 +192,13 @@ def validation_environment(token:str,base:dict[str,str]|None=None)->dict[str,str
     env.pop("GITHUB_TOKEN",None)
     return env
 def main()->int:
+    scan_started=time.monotonic()
     token=os.environ.get("GH_TOKEN",""); repository=os.environ.get("GITHUB_REPOSITORY",""); repository_id=os.environ.get("GATEWAY_REPOSITORY_ID",""); current_sha=os.environ.get("GITHUB_SHA","")
     if not token or repository.count("/")!=1 or not repository_id.isdigit() or len(current_sha)!=40: raise SystemExit("queue runner context is incomplete")
     owner,name=repository.split("/",1)
     issues=pages(token,f"/repos/{owner}/{name}/issues?state=all&labels=gateway-request&per_page=100",repository,repository_id)
     issues.sort(key=lambda item:(str(item.get("created_at","")),int(item.get("number",0))))
-    ready=[]; now=int(datetime.now(timezone.utc).timestamp()); summary=[]; selected_wait_seconds=[]
+    ready=[]; now=int(datetime.now(timezone.utc).timestamp()); summary=[]; selected_wait_seconds=[]; manual_reviews=[]
     for issue in issues:
         if not isinstance(issue.get("number"),int) or not is_gateway_request_issue(issue): continue
         comments=pages(token,f"/repos/{owner}/{name}/issues/{issue['number']}/comments?per_page=100",repository,repository_id)
