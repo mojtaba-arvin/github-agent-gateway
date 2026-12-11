@@ -200,7 +200,8 @@ def main()->int:
             verified_result_comments.append(result_comment)
         reconciled=terminal_record(record,verified_result_comments)
         if reconciled is not None:
-            api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(reconciled)})
+            if reconciled!=record:
+                api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(reconciled)})
             if reconciled.get("status") in {"completed","failed","manual_review"} and reconciled.get("terminal_result_comment_id"):
                 try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/gateway-request")
                 except QueueAPIError as exc:
