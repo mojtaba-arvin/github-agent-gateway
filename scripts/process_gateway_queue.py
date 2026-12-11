@@ -78,9 +78,20 @@ def parse_result(body:str)->dict[str,str]|None:
         return None
     return {"request_id":fields["Request"],"status":fields["Status"],"workflow_run":fields.get("Workflow run","")}
 
+def parse_actions_run_id(url:str,repository:str)->str|None:
+    if not isinstance(url,str): return None
+    parsed=urllib.parse.urlparse(url)
+    owner,name=repository.split("/",1)
+    match=re.fullmatch(r"/"+re.escape(owner)+r"/"+re.escape(name)+r"/actions/runs/(\\d+)",parsed.path)
+    if parsed.scheme!="https" or not parsed.netloc or parsed.username or parsed.password or not match:
+        return None
+    return match.group(1)
+
 def matching_results(comments:list[dict[str,Any]],request_id:str)->list[tuple[dict[str,Any],dict[str,str]]]:
     matches=[]
     for comment in comments:
+        author=(comment.get("user") or {}).get("login")
+        if author!="github-actions[bot]": continue
         parsed=parse_result(comment.get("body") or "")
         if parsed and parsed["request_id"]==request_id:
             matches.append((comment,parsed))
@@ -175,7 +186,17 @@ def main()->int:
             summary.append(f"Issue #{issue['number']}: request contract invalid; skipped."); continue
         if request.request_id!=record.get("request_id") or digest!=record.get("request_digest") or request.repository!=record.get("repository"):
             summary.append(f"Issue #{issue['number']}: request identity or digest changed; skipped."); continue
-        reconciled=terminal_record(record,comments)
+        verified_result_comments=[]
+        checked_run_ids=set()
+        for result_comment,result_header in matching_results(comments,request.request_id):
+            result_run_id=parse_actions_run_id(result_header["workflow_run"],repository)
+            if not result_run_id: continue
+            if record.get("queue_run_id") and str(record["queue_run_id"])!=result_run_id: continue
+            if result_run_id not in checked_run_ids:
+                checked_run_ids.add(result_run_id)
+                if inspect_queue_run(token,repository,result_run_id) is None: continue
+            verified_result_comments.append(result_comment)
+        reconciled=terminal_record(record,verified_result_comments)
         if reconciled is not None:
             api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(reconciled)})
             if reconciled.get("status") in {"completed","failed","manual_review"} and reconciled.get("terminal_result_comment_id"):
