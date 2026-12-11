@@ -120,5 +120,114 @@ class TargetRunObservationTests(unittest.TestCase):
         self.assertEqual(observer.target_state("target-token", self.record)[0], "target_unavailable")
 
 
+class TargetTrackerIssueLifecycleTests(unittest.TestCase):
+    @patch("scripts.observe_target_workflows.request")
+    def test_success_closes_tracker_and_removes_active_index(self, request):
+        disposition = observer.apply_terminal_issue_policy(
+            "gateway-token", GATEWAY, {"number": 41, "state": "open"}, "target_succeeded"
+        )
+        self.assertEqual(disposition, "closed_completed")
+        calls = [(call.args[1], call.args[2], call.args[3] if len(call.args) > 3 else None) for call in request.call_args_list]
+        self.assertIn(("DELETE", "/repos/mojtaba-arvin/github-agent-gateway/issues/41/labels/gateway-target-run", None), calls)
+        self.assertIn(("PATCH", "/repos/mojtaba-arvin/github-agent-gateway/issues/41",
+                       {"state": "closed", "state_reason": "completed"}), calls)
+
+    @patch("scripts.observe_target_workflows.request")
+    def test_failure_remains_open_and_moves_out_of_active_index(self, request):
+        disposition = observer.apply_terminal_issue_policy(
+            "gateway-token", GATEWAY, {"number": 42, "state": "open"}, "target_failed"
+        )
+        self.assertEqual(disposition, "open_follow_up")
+        calls = [(call.args[1], call.args[2], call.args[3] if len(call.args) > 3 else None) for call in request.call_args_list]
+        self.assertIn(("DELETE", "/repos/mojtaba-arvin/github-agent-gateway/issues/42/labels/gateway-target-run", None), calls)
+        self.assertIn(("POST", "/repos/mojtaba-arvin/github-agent-gateway/issues/42/labels",
+                       {"labels": ["gateway-target-failed"]}), calls)
+        self.assertFalse(any(method == "PATCH" and path.endswith("/issues/42") for method, path, _ in calls))
+
+    @patch("scripts.observe_target_workflows.request")
+    def test_cancelled_run_is_open_and_explicitly_classified(self, request):
+        disposition = observer.apply_terminal_issue_policy(
+            "gateway-token", GATEWAY, {"number": 43, "state": "open"}, "target_cancelled"
+        )
+        self.assertEqual(disposition, "open_follow_up")
+        self.assertTrue(any(call.args[2].endswith("/issues/43/labels") and
+                            call.args[3] == {"labels": ["gateway-target-cancelled"]}
+                            for call in request.call_args_list))
+
+    def test_unavailable_target_requires_review_after_one_hour(self):
+        from datetime import datetime, timezone
+        now = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
+        self.assertFalse(observer.target_unavailable_requires_review(
+            {"created_at": "2026-12-11T11:01:00Z"}, now
+        ))
+        self.assertTrue(observer.target_unavailable_requires_review(
+            {"created_at": "2026-12-11T11:00:00Z"}, now
+        ))
+
+    @patch("scripts.observe_target_workflows.request")
+    def test_unavailable_target_moves_to_manual_review_without_replay(self, request):
+        disposition = observer.apply_unavailable_manual_review(
+            "gateway-token", GATEWAY, {"number": 44, "state": "open"}
+        )
+        self.assertEqual(disposition, "manual_review")
+        calls = [(call.args[1], call.args[2], call.args[3] if len(call.args) > 3 else None) for call in request.call_args_list]
+        self.assertIn(("POST", "/repos/mojtaba-arvin/github-agent-gateway/issues/44/labels",
+                       {"labels": ["gateway-manual-review"]}), calls)
+        self.assertIn(("DELETE", "/repos/mojtaba-arvin/github-agent-gateway/issues/44/labels/gateway-target-run", None), calls)
+
+
+class TerminalTrackerRediscoveryTests(unittest.TestCase):
+    def test_terminal_marker_remains_discoverable_for_cleanup_retry(self):
+        issue, comment, marker = fixture()
+        marker["status"] = "target_succeeded"
+        comment["body"] = observer.MARKER + "\n" + json.dumps(marker)
+        with patch("scripts.observe_target_workflows.paginate", side_effect=[[issue], [comment]]):
+            records = observer.discover("gateway-token", GATEWAY)
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["status"], "target_succeeded")
+
+    @patch.dict(os.environ, {"GH_TOKEN": "gateway-token", "GATEWAY_REPOSITORY": GATEWAY, "GITHUB_STEP_SUMMARY": ""}, clear=False)
+    @patch("scripts.observe_target_workflows.apply_terminal_issue_policy", return_value="closed_completed")
+    @patch("scripts.observe_target_workflows.target_state")
+    @patch("scripts.observe_target_workflows.load_record")
+    def test_terminal_cleanup_retries_without_reading_target_or_minting_target_token(
+        self, load_record, target_state, apply_policy
+    ):
+        issue, comment, marker = fixture()
+        marker["status"] = "target_succeeded"
+        validated = observer.validate_marker(issue, {
+            **comment, "body": observer.MARKER + "\n" + json.dumps(marker)
+        }, GATEWAY)
+        load_record.return_value = (issue, comment, validated)
+        observer.observe_command({"issue_number": 7, "comment_id": 99}, GATEWAY)
+        target_state.assert_not_called()
+        apply_policy.assert_called_once()
+
+
+class UntrustedTargetTrackerTests(unittest.TestCase):
+    def test_old_target_tracker_without_a_trusted_marker_is_queued_for_manual_review(self):
+        issue, comment, marker = fixture()
+        issue["labels"] = [{"name": "gateway-target-run"}]
+        issue["created_at"] = "2026-12-11T10:00:00Z"
+        with patch("scripts.observe_target_workflows.paginate", side_effect=[[issue], []]):
+            records = observer.discover("gateway-token", GATEWAY)
+        self.assertEqual(len(records), 1)
+        self.assertTrue(records[0]["untrusted"])
+        self.assertEqual(records[0]["issue_number"], 7)
+
+    @patch("scripts.observe_target_workflows.paginate", return_value=[])
+    @patch("scripts.observe_target_workflows.request")
+    def test_untrusted_issue_revalidation_requires_age_and_active_label(self, request, paginate):
+        issue, comment, marker = fixture()
+        issue["labels"] = [{"name": "gateway-target-run"}]
+        issue["created_at"] = "2026-12-11T10:00:00Z"
+        request.return_value = (issue, {})
+        validated = observer.load_untrusted_target_issue("gateway-token", GATEWAY, 7)
+        self.assertEqual(validated["number"], 7)
+        request.assert_called_once()
+        paginate.assert_called_once()
+
+
+
 if __name__ == "__main__":
     unittest.main()
