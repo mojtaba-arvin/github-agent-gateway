@@ -91,18 +91,6 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Mint a Gateway-repository App token for Inbox control-plane operations
-        id: gateway-app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
-        with:
-          client-id: ${{ vars.GATEWAY_APP_ID }}
-          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-metadata: read
-          permission-issues: write
-          permission-actions: write
-
       - name: Re-fetch and authenticate the exact source Issue
         id: request
         env:
@@ -131,9 +119,24 @@ jobs:
           Path("gateway-request.txt").write_text(issue.get("body") or "",encoding="utf-8")
           PY
 
+      - name: Validate envelope, schema, and operation parameters
+        id: contract
+        if: steps.request.outcome == 'success'
+        env:
+          EXPECTED_REQUEST_ID: ${{ inputs.request_id }}
+          EXPECTED_DIGEST: ${{ inputs.request_digest }}
+          EXPECTED_REPOSITORY: ${{ inputs.repository }}
+        run: |
+          set -euo pipefail
+          python -m gateway.api_cli validate-contract \
+            --body-file gateway-request.txt \
+            --expected-digest "$EXPECTED_DIGEST" \
+            --expected-request-id "$EXPECTED_REQUEST_ID" \
+            --expected-repository "$EXPECTED_REPOSITORY"
+
       - name: Re-check target visibility before App token creation
         id: target-visibility
-        if: steps.request.outcome == 'success'
+        if: steps.contract.outcome == 'success'
         env:
           GATEWAY_APP_TOKEN: ${{ github.token }}
           ACTOR_ID: ${{ inputs.actor_id }}
@@ -171,6 +174,7 @@ jobs:
           PY
 
       - name: Reject duplicate request IDs and completed replays
+        id: duplicate-validation
         if: steps.validate-request.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -257,9 +261,22 @@ jobs:
                       raise SystemExit("BOOTSTRAP_ADOPTION_REPLAY_REJECTED: idempotency_key already exists on another Gateway Issue")
           PY
 
+      - name: Mint a Gateway-repository App token for Inbox control-plane operations
+        id: gateway-app-token
+        if: steps.duplicate-validation.outcome == 'success'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-metadata: read
+          permission-issues: write
+          permission-actions: write
+
       - name: Mint installation-wide metadata-read token for GH-023 only
         id: installation-token
-        if: steps.validate-request.outcome == 'success' && inputs.operation == 'rest.installation.repositories.list'
+        if: steps.validate-request.outcome == 'success' && steps.duplicate-validation.outcome == 'success' && inputs.operation == 'rest.installation.repositories.list'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
           client-id: ${{ vars.GATEWAY_APP_ID }}
@@ -269,7 +286,7 @@ jobs:
 
       - name: Mint a single-repository, minimum-permission GitHub App token
         id: app-token
-        if: steps.validate-request.outcome == 'success' && inputs.operation != 'rest.installation.repositories.list'
+        if: steps.validate-request.outcome == 'success' && steps.duplicate-validation.outcome == 'success' && inputs.operation != 'rest.installation.repositories.list'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
           client-id: ${{ vars.GATEWAY_APP_ID }}
