@@ -323,44 +323,8 @@ jobs:
           set -euo pipefail
           python -m gateway.api_cli execute --body-file gateway-request.txt --output-file gateway-result.json
 
-      - name: Publish the sanitized result to the source Issue
-        id: publish-result
-        if: success() && steps.execute.outcome == 'success'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ISSUE_NUMBER: ${{ inputs.issue_number }}
-          REQUEST_ID: ${{ inputs.request_id }}
-          ACTOR_ID: ${{ inputs.actor_id }}
-          GATEWAY_APP_SLUG: ${{ steps.installation-token.outputs.app-slug || steps.app-token.outputs.app-slug }}
-          RESULT_FILE: gateway-result.json
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          set -euo pipefail
-          python - <<'PY'
-          import json, os, re
-          from datetime import datetime, timezone
-          from pathlib import Path
-          result=json.loads(Path(os.environ["RESULT_FILE"]).read_text(encoding="utf-8"))
-          rendered=json.dumps(result,ensure_ascii=False,indent=2,sort_keys=True)
-          if len(rendered)>42000:
-              if result.get("operation") == "rest.installation.repositories.list":
-                  raise SystemExit("GH-023 sanitized inventory exceeds the bounded Issue result size; refusing to publish a partial inventory")
-              rendered=rendered[:42000]+"\n...[result truncated]"
-          app_slug=os.environ.get("GATEWAY_APP_SLUG","")
-          if not app_slug or not re.fullmatch(r"[A-Za-z0-9-]+",app_slug):
-              raise SystemExit("Gateway App slug is missing or malformed")
-          body=("gateway-result:v1\n\n"
-              f"Request: {os.environ['REQUEST_ID']}\n"
-              f"Actor ID: {os.environ['ACTOR_ID']}\n"
-              f"Gateway App: {app_slug}[bot]\n"
-              f"Status: {result.get('status','unknown')}\n"
-              f"Workflow run: {os.environ['RUN_URL']}\n\nJSON result:\n"+rendered)
-          Path("gateway-comment.txt").write_text(body,encoding="utf-8")
-          PY
-          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-comment.txt)"
-
       - name: Publish a separate trusted target workflow lifecycle marker
-        if: steps.publish-result.outcome == 'success'
+        if: success() && steps.execute.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
@@ -436,6 +400,42 @@ jobs:
             gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" -f "labels[]=gateway-target-run" >/dev/null
             gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-target-run-comment.txt)"
           fi
+
+      - name: Publish the sanitized result to the source Issue
+        id: publish-result
+        if: success() && steps.execute.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          ACTOR_ID: ${{ inputs.actor_id }}
+          GATEWAY_APP_SLUG: ${{ steps.installation-token.outputs.app-slug || steps.app-token.outputs.app-slug }}
+          RESULT_FILE: gateway-result.json
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, re
+          from datetime import datetime, timezone
+          from pathlib import Path
+          result=json.loads(Path(os.environ["RESULT_FILE"]).read_text(encoding="utf-8"))
+          rendered=json.dumps(result,ensure_ascii=False,indent=2,sort_keys=True)
+          if len(rendered)>42000:
+              if result.get("operation") == "rest.installation.repositories.list":
+                  raise SystemExit("GH-023 sanitized inventory exceeds the bounded Issue result size; refusing to publish a partial inventory")
+              rendered=rendered[:42000]+"\n...[result truncated]"
+          app_slug=os.environ.get("GATEWAY_APP_SLUG","")
+          if not app_slug or not re.fullmatch(r"[A-Za-z0-9-]+",app_slug):
+              raise SystemExit("Gateway App slug is missing or malformed")
+          body=("gateway-result:v1\n\n"
+              f"Request: {os.environ['REQUEST_ID']}\n"
+              f"Actor ID: {os.environ['ACTOR_ID']}\n"
+              f"Gateway App: {app_slug}[bot]\n"
+              f"Status: {result.get('status','unknown')}\n"
+              f"Workflow run: {os.environ['RUN_URL']}\n\nJSON result:\n"+rendered)
+          Path("gateway-comment.txt").write_text(body,encoding="utf-8")
+          PY
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-comment.txt)"
 
       - name: Close a terminal result
         if: steps.publish-result.outcome == 'success'
