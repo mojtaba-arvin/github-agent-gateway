@@ -1,0 +1,87 @@
+name: Gateway target workflow lifecycle observer
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gateway-target-workflow-observer
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      matrix: ${{ steps.scan.outputs.matrix }}
+    steps:
+      - name: Check out protected Gateway source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Discover pending target workflow lifecycle records
+        id: scan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GATEWAY_REPOSITORY: ${{ github.repository }}
+        run: python scripts/observe_target_workflows.py discover
+
+  observe:
+    needs: discover
+    if: needs.discover.outputs.matrix != '[]' && needs.discover.outputs.matrix != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        target: ${{ fromJSON(needs.discover.outputs.matrix) }}
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check out protected Gateway source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Re-fetch and authenticate the exact source marker
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GATEWAY_REPOSITORY: ${{ github.repository }}
+          RECORD_JSON: ${{ toJson(matrix.target) }}
+        run: python scripts/observe_target_workflows.py verify
+      - name: Mint a single-repository Actions-read token
+        id: target-app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ steps.verify.outputs.target_owner }}
+          repositories: ${{ steps.verify.outputs.target_repository_name }}
+          permission-metadata: read
+          permission-actions: read
+      - name: Observe and persist target workflow state
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_APP_TOKEN: ${{ steps.target-app-token.outputs.token }}
+          GATEWAY_REPOSITORY: ${{ github.repository }}
+          RECORD_JSON: ${{ toJson(matrix.target) }}
+        run: python scripts/observe_target_workflows.py observe
