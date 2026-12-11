@@ -195,6 +195,7 @@ jobs:
             exit 1
           fi
           DUPLICATE_VALIDATION_ELAPSED_MS=$(( $(date +%s%3N) - DUPLICATE_VALIDATION_STARTED_MS ))
+          export DUPLICATE_VALIDATION_ELAPSED_MS
           python - <<'PY'
           import json, os
           from pathlib import Path
@@ -218,7 +219,6 @@ jobs:
           if terminal_result_exists:
               raise SystemExit("GATEWAY_REPLAY_REJECTED: this request already has a terminal result")
           PY
-          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100" > all-issues.json
           python - <<'PY'
           import json, os
           from pathlib import Path
