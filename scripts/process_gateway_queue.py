@@ -1,4 +1,4 @@
-"""Recover due, explicitly rate-limited Gateway requests without duplicate execution."""
+"""Dispatch due initial and rate-limited Gateway requests through one durable queue."""
 from __future__ import annotations
 import json, os, subprocess, sys, tempfile, urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timezone, timedelta
@@ -59,7 +59,7 @@ def write_output(items:list[dict[str,str]])->None:
     if target:
         with open(target,"a",encoding="utf-8") as handle: handle.write("queue="+json.dumps(items,separators=(",",":"))+"\n")
 def validation_environment(token:str,base:dict[str,str]|None=None)->dict[str,str]:
-    """Pass the same scoped Gateway App token to both validation preflights."""
+    """Pass the Gateway-repository token to Gateway-local validation and visibility checks."""
     env=(os.environ if base is None else base).copy()
     env["GH_TOKEN"]=token
     env["GATEWAY_APP_TOKEN"]=token
@@ -70,6 +70,7 @@ def main()->int:
     if not token or "/" not in repository or len(current_sha)!=40: raise SystemExit("queue runner context is incomplete")
     owner,name=repository.split("/",1)
     issues=pages(token,f"/repos/{owner}/{name}/issues?state=open&labels=gateway-request&per_page=100")
+    issues.sort(key=lambda item:(str(item.get("created_at","")),int(item.get("number",0))))
     ready=[]; now=int(datetime.now(timezone.utc).timestamp()); summary=[]
     for issue in issues:
         if "pull_request" in issue or not isinstance(issue.get("number"),int): continue
@@ -90,8 +91,9 @@ def main()->int:
                 summary.append(f"Issue #{issue['number']}: manual review required; no automatic replay.")
             continue
         if status!="queued": continue
-        if record.get("retry_safe") is not True:
-            summary.append(f"Issue #{issue['number']}: queue record is not marked retry-safe; skipped.")
+        initial_dispatch=record.get("dispatch_authorized") is True and record.get("queue_reason")=="initial_admission"
+        if not initial_dispatch and record.get("retry_safe") is not True:
+            summary.append(f"Issue #{issue['number']}: queue record is not authorized for dispatch; skipped.")
             continue
         try:
             if not isinstance(record.get("retry_at"),str) or epoch(record["retry_at"])>now: continue
@@ -118,15 +120,15 @@ def main()->int:
             visibility=subprocess.run([sys.executable,"scripts/check_target_visibility.py","--body-file",str(body_file),"--actor-id",str(actor.get("id"))],env=env,capture_output=True,text=True)
             if visibility.returncode:
                 summary.append(f"Issue #{issue['number']}: target visibility check failed; skipped."); continue
-        attempt=record.get("attempt",1)
-        if type(attempt) is not int or attempt<1: attempt=1
-        if attempt>=6:
+        attempt=record.get("attempt",0 if initial_dispatch else 1)
+        if type(attempt) is not int or attempt<0: attempt=0 if initial_dispatch else 1
+        if not initial_dispatch and attempt>=6:
             record["status"]="manual_review"
             record["reason"]="maximum automatic rate-limit retry count reached"
             api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
             summary.append(f"Issue #{issue['number']}: maximum retry count reached; manual review required.")
             continue
-        record.update(status="dispatching",attempt=attempt+1,gateway_sha=current_sha,lease_until=(datetime.now(timezone.utc)+timedelta(minutes=20)).replace(microsecond=0).isoformat().replace("+00:00","Z"))
+        record.update(status="dispatching",dispatch_authorized=False,attempt=attempt+1,gateway_sha=current_sha,lease_until=(datetime.now(timezone.utc)+timedelta(minutes=20)).replace(microsecond=0).isoformat().replace("+00:00","Z"))
         api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
         ready.append({"issue_number":str(issue["number"]),"request_id":request.request_id,"request_digest":digest,"actor_id":str(actor["id"]),"repository":request.repository,"idempotency_key":str(request.params.get("idempotency_key","")),"operation":request.operation,"queue_attempt":str(record["attempt"])})
         summary.append(f"Issue #{issue['number']}: scheduled one Apply attempt {record['attempt']}.")

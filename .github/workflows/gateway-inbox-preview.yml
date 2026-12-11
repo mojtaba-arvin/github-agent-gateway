@@ -72,6 +72,53 @@ jobs:
           set -euo pipefail
           python -m gateway.api_cli validate --body-file gateway-request.txt --actor-id "$ACTOR_ID" --actor-login "$ACTOR_LOGIN"
 
+      - name: Persist the validated request in the shared durable Apply queue
+        id: enqueue
+        if: steps.request.outcome == 'success' && steps.target-visibility.outputs.private_target != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          REQUEST_ID: ${{ steps.request.outputs.request_id }}
+          REQUEST_DIGEST: ${{ steps.request.outputs.request_digest }}
+          ACTOR_ID: ${{ github.event.issue.user.id }}
+          REPOSITORY: ${{ steps.request.outputs.repository }}
+          IDEMPOTENCY_KEY: ${{ steps.request.outputs.idempotency_key }}
+          OPERATION: ${{ steps.request.outputs.operation }}
+          GATEWAY_SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os
+          from datetime import datetime, timezone
+          from pathlib import Path
+          record = {
+              "status": "queued",
+              "dispatch_authorized": True,
+              "attempt": 0,
+              "request_id": os.environ["REQUEST_ID"],
+              "request_digest": os.environ["REQUEST_DIGEST"],
+              "actor_id": os.environ["ACTOR_ID"],
+              "repository": os.environ["REPOSITORY"],
+              "idempotency_key": os.environ.get("IDEMPOTENCY_KEY", ""),
+              "operation": os.environ["OPERATION"],
+              "retry_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+              "gateway_sha": os.environ["GATEWAY_SHA"],
+              "queue_reason": "initial_admission",
+              "preview_run": os.environ["RUN_URL"],
+          }
+          Path("gateway-queue-comment.txt").write_text(
+              "gateway-queue:v1\n" + json.dumps(record, ensure_ascii=False, sort_keys=True, indent=2),
+              encoding="utf-8",
+          )
+          PY
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-queue-comment.txt)"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" -f "labels[]=gateway-request" >/dev/null
+          if ! gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/gateway-inbox-queue.yml/dispatches" \
+              -f ref=main -f "inputs[gateway_request_id]=$REQUEST_ID" >/dev/null; then
+            echo "::warning::Queue wake-up dispatch failed; the scheduled scanner remains the recovery path."
+          fi
+          echo "Validated request durably queued for serialized Apply admission."
       - name: Redact a private or unverified request and queue this run for log removal
         if: always() && steps.target-visibility.outputs.private_target == 'true'
         env:
@@ -112,19 +159,3 @@ jobs:
           body=$(printf 'gateway-preview:v1\n\nStatus: rejected. The request failed validation or dispatch. Sensitive request contents are intentionally not copied into this comment.')
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$body"
 
-  apply:
-    needs: preview
-    if: needs.preview.result == 'success' && needs.preview.outputs.request_id != ''
-    permissions:
-      contents: read
-    uses: ./.github/workflows/gateway-inbox-apply.yml
-    with:
-      issue_number: ${{ github.event.issue.number }}
-      request_id: ${{ needs.preview.outputs.request_id }}
-      request_digest: ${{ needs.preview.outputs.request_digest }}
-      actor_id: ${{ github.event.issue.user.id }}
-      repository: ${{ needs.preview.outputs.repository }}
-      idempotency_key: ${{ needs.preview.outputs.idempotency_key }}
-      operation: ${{ needs.preview.outputs.operation }}
-      queue_attempt: "1"
-    secrets: inherit
