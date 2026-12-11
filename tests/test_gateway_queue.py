@@ -1,7 +1,7 @@
 from __future__ import annotations
 import unittest
 from pathlib import Path
-from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue
+from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path
 
 class GatewayQueueRecordTests(unittest.TestCase):
     def test_script_adds_repository_root_before_gateway_module_import(self):
@@ -9,6 +9,21 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertIn('ROOT=Path(__file__).resolve().parents[1]',source)
         self.assertIn('sys.path.insert(0,str(ROOT))',source)
 
+    def test_pagination_accepts_exact_repository_id_link(self):
+        link='<https://api.github.com/repositories/1485549376/issues?page=2>; rel="next"'
+        self.assertEqual(next_page_path(link,"mojtaba-arvin/github-agent-gateway","1485549376"),"/repositories/1485549376/issues?page=2")
+
+    def test_pagination_accepts_exact_owner_repository_link(self):
+        link='<https://api.github.com/repos/mojtaba-arvin/github-agent-gateway/issues?page=2>; rel="next"'
+        self.assertEqual(next_page_path(link,"mojtaba-arvin/github-agent-gateway","1485549376"),"/repos/mojtaba-arvin/github-agent-gateway/issues?page=2")
+
+    def test_pagination_rejects_other_repository_id(self):
+        link='<https://api.github.com/repositories/999999/issues?page=2>; rel="next"'
+        with self.assertRaises(ValueError): next_page_path(link,"mojtaba-arvin/github-agent-gateway","1485549376")
+
+    def test_pagination_rejects_other_host(self):
+        link='<https://evil.example/repos/mojtaba-arvin/github-agent-gateway/issues?page=2>; rel="next"'
+        with self.assertRaises(ValueError): next_page_path(link,"mojtaba-arvin/github-agent-gateway","1485549376")
     def test_queue_marker_round_trip(self):
         record={"status":"queued","request_id":"gateway-test","retry_at":"2026-12-10T16:00:00Z"}
         self.assertEqual(parse_marker(render(record)),record)
