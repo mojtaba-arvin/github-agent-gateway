@@ -44,6 +44,10 @@ def pages(token:str,path:str)->list[dict[str,Any]]:
         if parsed.scheme!="https" or parsed.netloc!="api.github.com" or not parsed.path.startswith("/repos/"): raise ValueError("queue pagination returned an unexpected API URL")
         next_path=parsed.path+("?"+parsed.query if parsed.query else "")
     raise ValueError("queue pagination exceeded ten pages")
+def is_gateway_request_issue(issue:dict[str,Any])->bool:
+    body=issue.get("body")
+    return "pull_request" not in issue and isinstance(body,str) and body.startswith("gateway-request:v1")
+
 def parse_marker(body:str)->dict[str,Any]|None:
     if not isinstance(body,str) or not body.startswith(MARKER): return None
     try: value=json.loads(body[len(MARKER):].strip())
@@ -69,11 +73,11 @@ def main()->int:
     token=os.environ.get("GH_TOKEN",""); repository=os.environ.get("GITHUB_REPOSITORY",""); current_sha=os.environ.get("GITHUB_SHA","")
     if not token or "/" not in repository or len(current_sha)!=40: raise SystemExit("queue runner context is incomplete")
     owner,name=repository.split("/",1)
-    issues=pages(token,f"/repos/{owner}/{name}/issues?state=open&labels=gateway-request&per_page=100")
+    issues=pages(token,f"/repos/{owner}/{name}/issues?state=open&per_page=100")
     issues.sort(key=lambda item:(str(item.get("created_at","")),int(item.get("number",0))))
     ready=[]; now=int(datetime.now(timezone.utc).timestamp()); summary=[]
     for issue in issues:
-        if "pull_request" in issue or not isinstance(issue.get("number"),int): continue
+        if not isinstance(issue.get("number"),int) or not is_gateway_request_issue(issue): continue
         comments=pages(token,f"/repos/{owner}/{name}/issues/{issue['number']}/comments?per_page=100")
         markers=[]
         for comment in comments:
