@@ -9,7 +9,7 @@ class TargetWorkflowLifecycleContractTests(unittest.TestCase):
     def test_apply_publishes_separate_target_marker_only_after_dispatch_result(self):
         workflow = (ROOT / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
         self.assertIn("Publish a separate trusted target workflow lifecycle marker", workflow)
-        self.assertIn("if: steps.publish-result.outcome == 'success'", workflow)
+        self.assertIn("if: success() && steps.execute.outcome == 'success'", workflow)
         self.assertIn('result.get("status") != "dispatched"', workflow)
         self.assertIn('result.get("operation") != "workflow.dispatch"', workflow)
         self.assertIn('"gateway-target-run:v1\\n"', workflow)
