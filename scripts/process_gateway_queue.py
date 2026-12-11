@@ -209,8 +209,9 @@ def reserve_target_repository(selected:set[str],repository:str)->bool:
     """Admit at most one request per target repository in a parallel batch."""
     if not isinstance(repository,str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",repository):
         raise ValueError("target repository is malformed")
-    if repository in selected: return False
-    selected.add(repository)
+    key=repository.casefold()
+    if key in selected: return False
+    selected.add(key)
     return True
 
 def validation_environment(token:str,base:dict[str,str]|None=None)->dict[str,str]:
@@ -263,9 +264,6 @@ def main()->int:
             summary.append(f"Issue #{issue['number']}: request contract invalid; skipped."); continue
         if request.request_id!=record.get("request_id") or digest!=record.get("request_digest") or request.repository!=record.get("repository"):
             summary.append(f"Issue #{issue['number']}: request identity or digest changed; skipped."); continue
-        if request.repository in ready_repositories:
-            summary.append(f"Issue #{issue['number']}: another request for this target is already in the batch; deferred to the next drain.")
-            continue
         verified_result_comments=[]
         checked_run_ids=set()
         for result_comment,result_header in matching_results(comments,request.request_id):
