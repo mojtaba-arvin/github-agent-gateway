@@ -112,8 +112,8 @@ jobs:
               encoding="utf-8",
           )
           PY
-          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-queue-comment.txt)"
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" -f "labels[]=gateway-request" >/dev/null
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-queue-comment.txt)"
           if ! gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/gateway-inbox-queue.yml/dispatches" \
               -f ref=main -f "inputs[gateway_request_id]=$REQUEST_ID" >/dev/null; then
             echo "::warning::Queue wake-up dispatch failed; the scheduled scanner remains the recovery path."
