@@ -33,7 +33,7 @@ def build_protocol_result(request: GatewayRequest, result: dict[str, Any]) -> di
     if not isinstance(result, dict) or result.get("operation") != request.operation:
         raise TaskError("executor result does not match the Gateway protocol request")
     status = result.get("status")
-    if status not in {"ok", "dispatched", "already_dispatched", "dispatched_unmatched", "partial", "error"}:
+    if status not in {"ok", "dispatched", "already_dispatched", "dispatched_unmatched", "partial", "error", "cancelled"}:
         raise TaskError("executor returned an unsupported Gateway protocol result status")
     return {
         **result,

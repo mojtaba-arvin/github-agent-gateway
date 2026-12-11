@@ -99,7 +99,7 @@ To enable or disable GitHub's template-repository flag, use the registered `rest
 ## Result handling
 
 - Do not report success from Issue creation, Preview, or workflow dispatch alone.
-- A terminal `ok` or `error` result closes the request Issue automatically after publication; a failed Apply run is also closed after its failure result is published. `dispatched`, `already_dispatched`, `dispatched_unmatched`, and `partial` remain open for follow-up.
+- A successful `ok` result closes the request Issue with `completed` after publication. An explicit `cancelled` result may close it with `not_planned`. Execution failures (`error` or failed Apply), partial results, dispatched work, queued work, and unknown outcomes remain open for diagnosis or follow-up. Privacy redaction is a separate cleanup policy and is not an execution outcome.
 - Wait for a `gateway-result:v1` comment with the same `request_id`.
 - For `status: ok`, inspect returned data and verify the intended target.
 - For `status: dispatched` or `already_dispatched`, inspect the correlated target workflow run and its terminal conclusion. A dispatch is not a successful run.
