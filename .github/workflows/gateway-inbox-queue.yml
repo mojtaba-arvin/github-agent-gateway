@@ -50,10 +50,10 @@ jobs:
   apply:
     needs: discover
     if: needs.discover.outputs.queue != '[]' && needs.discover.outputs.queue != ''
-    # Bounded batches increase drain efficiency without parallel target writes.
+    # Bounded parallelism is safe because each batch admits at most one request per target repository.
     strategy:
       fail-fast: false
-      max-parallel: 1
+      max-parallel: 5
       matrix:
         request: ${{ fromJSON(needs.discover.outputs.queue) }}
     permissions:
