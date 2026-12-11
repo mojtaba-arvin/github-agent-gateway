@@ -140,8 +140,8 @@ def validate_contract(args: argparse.Namespace) -> int:
         raise TaskError("request_id does not match the authenticated workflow input")
     if args.expected_repository and request.repository != args.expected_repository:
         raise TaskError("target.repository does not match the authenticated workflow input")
-    print(json.dumps({"request_id":request.request_id,"operation":request.operation,
-        "repository":request.repository,"stage":"request_validation","status":"VALIDATED"},sort_keys=True))
+    # Do not expose a target locator or request identifier before the visibility preflight.
+    print(json.dumps({"stage":"request_validation","status":"VALIDATED"},sort_keys=True))
     return 0
 
 
