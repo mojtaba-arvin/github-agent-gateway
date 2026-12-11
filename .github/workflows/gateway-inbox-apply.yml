@@ -428,12 +428,14 @@ jobs:
               "gateway-target-run:v1\n"+json.dumps(marker,ensure_ascii=False,sort_keys=True,indent=2),
               encoding="utf-8")
           PY
-          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/labels?per_page=100" > gateway-labels.json
-          if ! python -c 'import json,sys; p=json.load(open("gateway-labels.json")); sys.exit(0 if any(x.get("name")=="gateway-target-run" for page in p for x in page) else 1)'; then
-            gh api --method POST "repos/$GITHUB_REPOSITORY/labels" -f name=gateway-target-run -f color=1d76db -f description="Gateway target workflow lifecycle discovery index" >/dev/null
+          if [[ -f gateway-target-run-comment.txt ]]; then
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/labels?per_page=100" > gateway-labels.json
+            if ! python -c 'import json,sys; p=json.load(open("gateway-labels.json")); sys.exit(0 if any(x.get("name")=="gateway-target-run" for page in p for x in page) else 1)'; then
+              gh api --method POST "repos/$GITHUB_REPOSITORY/labels" -f name=gateway-target-run -f color=1d76db -f description="Gateway target workflow lifecycle discovery index" >/dev/null
+            fi
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" -f "labels[]=gateway-target-run" >/dev/null
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-target-run-comment.txt)"
           fi
-          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" -f "labels[]=gateway-target-run" >/dev/null
-          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-target-run-comment.txt)"
 
       - name: Close a terminal result
         if: steps.publish-result.outcome == 'success'
