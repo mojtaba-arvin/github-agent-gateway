@@ -24,7 +24,7 @@ LABEL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,49}$")
 BRANCH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$")
 COLOR_RE = re.compile(r"^[0-9a-fA-F]{6}$")
 HEX40_RE = SHA_RE
-OBSERVATION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+OBSERVATION_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 
 # App permission names map to the inputs accepted by actions/create-github-app-token.
 PERMISSION_INPUTS = {
@@ -463,7 +463,7 @@ def _validate_observation_id(value: Any) -> None:
         display = "space" if unsupported.isspace() else unsupported
         message = f"Contains unsupported character: {display}"
     else:
-        message = "Must start with an ASCII letter or digit and contain at most 128 allowed characters"
+        message = "Must contain 1-128 ASCII letters, digits, dot, underscore, colon, or hyphen"
     raise TaskError(message, stage="request_validation", field=field, code="INVALID_IDENTIFIER_FORMAT")
 
 
