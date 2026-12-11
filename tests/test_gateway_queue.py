@@ -1,7 +1,7 @@
 from __future__ import annotations
 import unittest
 from pathlib import Path
-from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id
+from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_batch_position
 
 class GatewayQueueRecordTests(unittest.TestCase):
     def test_script_adds_repository_root_before_gateway_module_import(self):
@@ -28,6 +28,8 @@ class GatewayQueueRecordTests(unittest.TestCase):
     def test_queue_workflow_drains_due_requests_serially(self):
         workflow=(Path(__file__).resolve().parents[1]/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
         self.assertIn("max-parallel: 1",workflow)
+        self.assertIn("fail-fast: false",workflow)
+        self.assertIn("matrix:",workflow)
         self.assertIn("continue:",workflow)
         self.assertIn("needs: [discover, apply]",workflow)
         self.assertIn("always() &&",workflow)
@@ -38,6 +40,24 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertIn("queue-drain-$QUEUE_RUN_ID",workflow)
 
 
+    def test_queue_batch_is_bounded_and_apply_remains_sequential(self):
+        source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        workflow=(Path(__file__).resolve().parents[1]/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
+        self.assertEqual(MAX_BATCH,5)
+        self.assertIn("if len(ready)>=MAX_BATCH: break",source)
+        self.assertIn("max-parallel: 1",workflow)
+        self.assertIn("fail-fast: false",workflow)
+
+    def test_batch_leases_cover_sequential_position_and_safety_margin(self):
+        self.assertEqual([lease_minutes_for_batch_position(i) for i in range(MAX_BATCH)],[40,65,90,115,140])
+        with self.assertRaises(ValueError): lease_minutes_for_batch_position(-1)
+        with self.assertRaises(ValueError): lease_minutes_for_batch_position(MAX_BATCH)
+
+    def test_queue_summary_emits_sanitized_wait_and_throughput_metrics(self):
+        source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        self.assertIn("oldest_selected_wait_seconds",source)
+        self.assertIn("batch_limit={MAX_BATCH}",source)
+        self.assertIn("Queue scan metrics:",source)
     def test_queue_scan_emits_sanitized_decisions_to_workflow_logs(self):
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         self.assertIn("malformed queue marker; skipped.",source)
@@ -89,6 +109,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertEqual(updated["terminal_status"],"ok")
         self.assertEqual(updated["terminal_result_comment_id"],"9")
         self.assertNotIn("lease_until",updated)
+        self.assertNotIn("lease_minutes",updated)
 
     def test_failure_result_reconciles_to_failed_without_replay(self):
         record={"status":"dispatching","request_id":"gateway-test"}
