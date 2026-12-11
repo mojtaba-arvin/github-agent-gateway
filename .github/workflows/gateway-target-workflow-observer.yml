@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
+  workflow_run:
+    workflows:
+      - Gateway target lifecycle smoke
+    types:
+      - completed
 
 permissions:
   contents: read
