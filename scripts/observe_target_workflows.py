@@ -209,9 +209,8 @@ def load_untrusted_target_issue(token: str, gateway_repository: str, issue_numbe
     comments = paginate(
         token,
         f"/repos/{owner}/{name}/issues/{issue_number}/comments?per_page=100",
-        gateway_repository,
-        str(issue.get("repository_id") or ""),
-    ) if issue.get("repository_id") else []
+        f"/repos/{owner}/{name}/issues/{issue_number}/comments",
+    )
     trusted = [
         validate_marker(issue, comment, gateway_repository)
         for comment in comments
