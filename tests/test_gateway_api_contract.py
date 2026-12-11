@@ -534,6 +534,26 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(parse_request(body("rest.check_runs.list", {"sha":SHA})).permissions, {"checks":"read"})
         self.assertEqual(parse_request(body("rest.environments.list", {})).permissions,{"actions":"read"})
 
+    def test_release_tag_creation_requests_admin_scope_without_broadening_other_tags(self):
+        release_tag = parse_request(body("rest.tags.create", {
+            "tag": "v1.6.0", "target_sha": SHA, "message": "release",
+        }))
+        self.assertEqual(release_tag.permissions, {"contents": "write"})
+        self.assertEqual(required_permissions_for_request(release_tag), {
+            "contents": "write",
+            "administration": "write",
+        })
+        outputs = permission_outputs(release_tag)
+        self.assertEqual(outputs["contents"], "write")
+        self.assertEqual(outputs["administration"], "write")
+
+        ordinary_tag = parse_request(body("rest.tags.create", {
+            "tag": "gateway-acceptance-20261211", "target_sha": SHA, "message": "acceptance",
+        }))
+        self.assertEqual(required_permissions_for_request(ordinary_tag), {
+            "contents": "write",
+        })
+
 class GatewayTransportSafetyTests(unittest.TestCase):
     def test_client_rejects_untrusted_hosts_and_path_traversal(self):
         client = GitHubClient("test-token")
