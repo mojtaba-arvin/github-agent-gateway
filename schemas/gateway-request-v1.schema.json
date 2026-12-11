@@ -136,6 +136,34 @@
                   },
                   "profile": {
                     "const": "standard-agent"
+                  },
+                  "existing_pr": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "pull_request_number",
+                      "tracking_issue_number",
+                      "head_branch",
+                      "head_sha"
+                    ],
+                    "properties": {
+                      "pull_request_number": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "tracking_issue_number": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "head_branch": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$"
+                      },
+                      "head_sha": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{40}$"
+                      }
+                    }
                   }
                 }
               },
@@ -177,6 +205,34 @@
                     "minLength": 8,
                     "maxLength": 128,
                     "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$"
+                  },
+                  "existing_pr": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "pull_request_number",
+                      "tracking_issue_number",
+                      "head_branch",
+                      "head_sha"
+                    ],
+                    "properties": {
+                      "pull_request_number": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "tracking_issue_number": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "head_branch": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$"
+                      },
+                      "head_sha": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{40}$"
+                      }
+                    }
                   }
                 }
               }
