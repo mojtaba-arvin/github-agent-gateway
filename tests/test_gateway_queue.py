@@ -171,7 +171,6 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertIn("issues?state=all&labels=gateway-request",source)
         self.assertIn("terminal_record(record,verified_result_comments)",source)
         self.assertIn('comment.get("user") or {}).get("login")!="github-actions[bot]"',source)
-        self.assertIn('comment.get("user") or {}).get("login")!="github-actions[bot]"',source)
         self.assertIn("queue_run_id",source)
         self.assertIn('status=="queued" and issue.get("state")!="open"',source)
 if __name__=="__main__":
