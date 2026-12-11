@@ -42,6 +42,7 @@ jobs:
           python-version: "3.12"
 
       - name: Extract the request without logging its contents
+        id: extract-request
         run: |
           set -euo pipefail
           python - <<'PY'
@@ -62,7 +63,7 @@ jobs:
 
       - name: Enforce visibility boundary before validation or dispatch
         id: target-visibility
-        if: steps.contract.outcome == 'success'
+        if: always() && steps.extract-request.outcome == 'success'
         env:
           GATEWAY_APP_TOKEN: ${{ github.token }}
           ACTOR_ID: ${{ github.event.issue.user.id }}
@@ -72,7 +73,7 @@ jobs:
 
       - name: Validate the request contract and trusted actor
         id: request
-        if: steps.target-visibility.outcome == 'success'
+        if: steps.contract.outcome == 'success' && steps.target-visibility.outcome == 'success'
         env:
           ACTOR_ID: ${{ github.event.issue.user.id }}
           ACTOR_LOGIN: ${{ github.event.issue.user.login }}
@@ -80,9 +81,74 @@ jobs:
           set -euo pipefail
           python -m gateway.api_cli validate --body-file gateway-request.txt --actor-id "$ACTOR_ID" --actor-login "$ACTOR_LOGIN"
 
+      - name: Reject duplicate request IDs before queue admission
+        id: duplicate-validation
+        if: steps.request.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          REQUEST_ID: ${{ steps.request.outputs.request_id }}
+          IDEMPOTENCY_KEY: ${{ steps.request.outputs.idempotency_key }}
+          OPERATION: ${{ steps.request.outputs.operation }}
+        run: |
+          set -euo pipefail
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments?per_page=100" > issue-comments.json
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100" > all-issues.json
+          python - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          request_id=os.environ["REQUEST_ID"]
+          idempotency_key=os.environ.get("IDEMPOTENCY_KEY","")
+          operation=os.environ["OPERATION"]
+          current=int(os.environ["ISSUE_NUMBER"])
+          comment_pages=json.loads(Path("issue-comments.json").read_text(encoding="utf-8"))
+          issue_pages=json.loads(Path("all-issues.json").read_text(encoding="utf-8"))
+          comments=[item for page in comment_pages for item in page]
+          issues=[item for page in issue_pages for item in page]
+          def reject(field, code, message):
+              with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as output:
+                  output.write("error_stage=request_validation\\n")
+                  output.write(f"error_field={field}\\n")
+                  output.write(f"error_code={code}\\n")
+                  output.write(f"error_message={message}\\n")
+              raise SystemExit(message)
+          if any("gateway-result:v1" in str(item.get("body",""))
+                 and re.search(r"(?m)^Request: " + re.escape(request_id) + r"\\s*$",str(item.get("body","")))
+                 for item in comments):
+              reject("request_id","DUPLICATE_REQUEST_ID","This request already has a terminal result.")
+          def issue_request_id(body):
+              if not isinstance(body,str) or not body.startswith("gateway-request:v1"):
+                  return None
+              try:
+                  payload=json.loads(body.split("\\n",1)[1])
+              except (IndexError,json.JSONDecodeError):
+                  return None
+              value=payload.get("request_id")
+              return value if isinstance(value,str) else None
+          matches=[item.get("number") for item in issues
+                   if item.get("number") != current and "pull_request" not in item
+                   and issue_request_id(item.get("body")) == request_id]
+          if matches:
+              reject("request_id","DUPLICATE_REQUEST_ID","This request_id is already present in another Gateway Issue.")
+          if idempotency_key and operation in {"bootstrap.adoption","bootstrap.self_adoption"}:
+              for item in issues:
+                  if item.get("number") == current or "pull_request" in item:
+                      continue
+                  try:
+                      payload=json.loads((item.get("body") or "").split("\\n",1)[1])
+                  except (IndexError,json.JSONDecodeError):
+                      continue
+                  params=payload.get("params") if isinstance(payload,dict) else None
+                  if (payload.get("operation") == operation and isinstance(params,dict)
+                      and params.get("operation") == "apply"
+                      and params.get("idempotency_key") == idempotency_key):
+                      reject("params.idempotency_key","DUPLICATE_IDEMPOTENCY_KEY","This idempotency_key is already present on another Apply request.")
+          print("Duplicate request and idempotency admission checks passed.")
+          PY
+
       - name: Persist the validated request in the shared durable Apply queue
         id: enqueue
-        if: steps.request.outcome == 'success' && steps.target-visibility.outputs.private_target != 'true'
+        if: steps.request.outcome == 'success' && steps.duplicate-validation.outcome == 'success' && steps.target-visibility.outputs.private_target != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
@@ -163,10 +229,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
-          ERROR_STAGE: ${{ steps.contract.outputs.error_stage || steps.request.outputs.error_stage || 'request_validation' }}
-          ERROR_FIELD: ${{ steps.contract.outputs.error_field || steps.request.outputs.error_field || '' }}
-          ERROR_CODE: ${{ steps.contract.outputs.error_code || steps.request.outputs.error_code || 'REQUEST_REJECTED' }}
-          ERROR_MESSAGE: ${{ steps.contract.outputs.error_message || steps.request.outputs.error_message || 'Request validation or target eligibility failed.' }}
+          ERROR_STAGE: ${{ steps.contract.outputs.error_stage || steps.request.outputs.error_stage || steps.duplicate-validation.outputs.error_stage || 'request_validation' }}
+          ERROR_FIELD: ${{ steps.contract.outputs.error_field || steps.request.outputs.error_field || steps.duplicate-validation.outputs.error_field || '' }}
+          ERROR_CODE: ${{ steps.contract.outputs.error_code || steps.request.outputs.error_code || steps.duplicate-validation.outputs.error_code || 'REQUEST_REJECTED' }}
+          ERROR_MESSAGE: ${{ steps.contract.outputs.error_message || steps.request.outputs.error_message || steps.duplicate-validation.outputs.error_message || 'Request validation or target eligibility failed.' }}
         run: |
           set -euo pipefail
           body=$(printf 'gateway-preview:v1\n\nStatus: REJECTED\nstage: %s\nfield: %s\ncode: %s\nmessage: %s' "$ERROR_STAGE" "$ERROR_FIELD" "$ERROR_CODE" "$ERROR_MESSAGE")
