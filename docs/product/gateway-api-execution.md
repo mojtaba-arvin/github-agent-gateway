@@ -6,7 +6,7 @@ This document describes the implementation contract behind the end-user [User gu
 
 The first production transport is a GitHub Issue Inbox hosted by the operator's Gateway fork. The Issue title must start with `[Gateway Request]`; this is a reserved machine-generated transport title and is exempt from the human-authored [Issue title policy](../contributing/issue-title-policy.md). The Issue body begins with `gateway-request:v1` and then contains the JSON envelope defined in `schemas/gateway-request-v1.schema.json`.
 
-The Preview workflow is triggered by an opened Issue. It rejects pull requests, validates the actor and request, and dispatches the Apply workflow. Apply re-fetches the Issue and verifies its author, open state, body digest, request ID, and replay state before minting an App token.
+The Preview workflow is triggered by an opened Issue. It rejects pull requests, validates the actor and request, persists the initial queue record, and dispatches the queue worker as a wake-up hint. The scheduled queue scan is the durable recovery path. The serialized queue worker leases one eligible request and invokes the reusable Apply workflow. Apply re-fetches the Issue and verifies its author, open state, body digest, request ID, and replay state before minting an App token.
 
 ## Request envelope
 
