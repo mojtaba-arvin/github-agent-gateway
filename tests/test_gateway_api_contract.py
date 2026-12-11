@@ -534,6 +534,32 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(parse_request(body("rest.check_runs.list", {"sha":SHA})).permissions, {"checks":"read"})
         self.assertEqual(parse_request(body("rest.environments.list", {})).permissions,{"actions":"read"})
 
+    def test_gh007_catalog_documents_conditional_release_tag_scope(self):
+        root = Path(__file__).resolve().parents[1]
+        catalog = json.loads(
+            (root / "docs/reference/gateway/github-app-capabilities.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        capability = next(
+            item for item in catalog["capabilities"] if item["id"] == "GH-007"
+        )
+        self.assertEqual(
+            capability["conditional_permissions"],
+            [
+                {
+                    "when": "tag name starts with v",
+                    "permissions": ["administration:write"],
+                    "reason": (
+                        "The target may protect refs/tags/v* with a RepositoryRole:admin "
+                        "creation rule. The operation requests the installation's admin "
+                        "scope for this tag namespace without adding a bypass actor or "
+                        "changing the ruleset."
+                    ),
+                }
+            ],
+        )
+
     def test_release_tag_creation_requests_admin_scope_without_broadening_other_tags(self):
         release_tag = parse_request(body("rest.tags.create", {
             "tag": "v1.6.0", "target_sha": SHA, "message": "release",
