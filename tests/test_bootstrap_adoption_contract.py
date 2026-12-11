@@ -172,6 +172,16 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
                 "source_commit":SOURCE,"profile":"custom","source_repository":"attacker/repo"}))
 
 
+
+    def test_template_update_source_pin_uses_verified_pr_readback_fix_without_moving_other_pins(self):
+        self.assertEqual(
+            BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+            "b4b801c73d60da822adf207815f9d1627efd7de8",
+        )
+        self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "920bc03e92feb555c362bfd939f6cfa516058708")
+        self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "00a267317b9a5c93e191de7b890c27ceca80ac5a")
+
+
     def test_existing_adoption_pr_template_update_schema_is_pinned_and_strict(self):
         schema_path = Path(__file__).resolve().parents[1] / "schemas" / "gateway-request-v1.schema.json"
         schema = json.loads(schema_path.read_text())
