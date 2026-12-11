@@ -1,7 +1,7 @@
 from __future__ import annotations
 import unittest
 from pathlib import Path
-from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_batch_position, manual_review_report, METRICS, api
+from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_batch_position, manual_review_report, METRICS, api, index_manual_review
 
 class GatewayQueueRecordTests(unittest.TestCase):
     def test_script_adds_repository_root_before_gateway_module_import(self):
@@ -80,6 +80,27 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertIn('if reconciled.get("status") in {"completed","failed"}',source)
         self.assertIn('if status=="manual_review":',source)
         self.assertIn("add_manual_review(manual_reviews,issue,record)",source)
+
+    def test_manual_review_index_is_separate_and_removes_queue_admission_label(self):
+        from unittest.mock import patch
+        import os
+        from scripts import process_gateway_queue as queue
+        issue={"number":52,"labels":[{"name":"gateway-request"}]}
+        record={"request_id":"gateway-manual-review-52","reason":"ambiguous target dispatch"}
+        previous=queue.MANUAL_REVIEW_LABEL_READY
+        queue.MANUAL_REVIEW_LABEL_READY=False
+        try:
+            with patch.dict(os.environ,{"GITHUB_REPOSITORY":"mojtaba-arvin/github-agent-gateway"}), \
+                 patch("scripts.process_gateway_queue.api",return_value=(None,{})) as api_mock:
+                items=[]
+                index_manual_review("token","mojtaba-arvin","github-agent-gateway",
+                    "mojtaba-arvin/github-agent-gateway","1485549376",issue,record,items)
+            self.assertEqual(api_mock.call_count,3)
+            self.assertIn("gateway-manual-review",api_mock.call_args_list[1].args[2])
+            self.assertIn("/labels/gateway-request",api_mock.call_args_list[2].args[2])
+            self.assertEqual(items[0]["issue_number"],52)
+        finally:
+            queue.MANUAL_REVIEW_LABEL_READY=previous
 
     def test_queue_metrics_count_reads_writes_and_rate_limit_responses(self):
         from unittest.mock import patch
