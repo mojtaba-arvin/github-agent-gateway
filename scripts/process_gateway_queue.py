@@ -184,6 +184,12 @@ def main()->int:
                     if exc.status!=404: summary.append(f"Issue #{issue['number']}: terminal result recorded; queue label cleanup deferred.")
             summary.append(f"Issue #{issue['number']}: reconciled terminal Apply result ({reconciled.get('terminal_status','conflict')}).")
             continue
+        if status=="queued" and issue.get("state")!="open":
+            record["status"]="manual_review"
+            record["reason"]="request Issue was closed before Apply admission; automatic dispatch was withheld"
+            api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
+            summary.append(f"Issue #{issue['number']}: closed before Apply admission; manual review required.")
+            continue
         if status=="dispatching":
             try: expired=not isinstance(record.get("lease_until"),str) or epoch(record["lease_until"])<=now
             except (ValueError,OverflowError): expired=True
