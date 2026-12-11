@@ -130,7 +130,7 @@ def lease_run_action(run:dict[str,Any]|None)->str:
 
 def is_exact_queue_run(run:dict[str,Any]|None,repository:str,run_id:str)->bool:
     if not isinstance(run,dict) or not isinstance(run_id,str) or not run_id.isdigit(): return False
-    if run.get("id")!=int(run_id) or run.get("path")!=".github/workflows/gateway-inbox-queue.yml": return False
+    if run.get("id")!=int(run_id) or run.get("path") not in {".github/workflows/gateway-inbox-queue.yml",".github/workflows/gateway-inbox-queue.yml@refs/heads/main"}: return False
     run_repository=(run.get("repository") or {}).get("full_name")
     return not run_repository or run_repository.lower()==repository.lower()
 
