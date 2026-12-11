@@ -572,6 +572,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         self.assertEqual(result["data"]["repository"], REPO)
         self.assertEqual(result["data"]["workflow_id"], 77)
         self.assertEqual(result["data"]["workflow_path"], ".github/workflows/ci.yml")
+        self.assertEqual(result["data"]["target_ref"], SHA)
         self.assertEqual(result["data"]["run_url"], "https://github.com/example-org/example-repo/actions/runs/123")
 
     def test_workflow_dispatch_does_not_correlate_a_foreign_repository_run(self):
