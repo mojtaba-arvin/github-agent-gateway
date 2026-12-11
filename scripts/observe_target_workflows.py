@@ -258,6 +258,86 @@ def target_state(token: str, record: dict[str, Any]) -> tuple[str, str, str | No
     return "target_unavailable", "target workflow returned an unrecognized status", None
 
 
+def ensure_issue_label(token: str, owner: str, name: str, label: str, color: str, description: str) -> None:
+    try:
+        request(token, "POST", f"/repos/{owner}/{name}/labels", {
+            "name": label, "color": color, "description": description,
+        })
+    except APIError as exc:
+        if exc.status != 422:
+            raise
+
+
+def remove_issue_label(token: str, owner: str, name: str, issue_number: int, label: str) -> None:
+    try:
+        request(token, "DELETE", f"/repos/{owner}/{name}/issues/{issue_number}/labels/{urllib.parse.quote(label, safe='')}")
+    except APIError as exc:
+        if exc.status != 404:
+            raise
+
+
+def apply_terminal_issue_policy(token: str, gateway_repository: str, issue: dict[str, Any], status: str) -> str:
+    """Reconcile the tracker Issue after exact target-run terminal evidence is persisted.
+
+    Success closes the tracking record. Failure/cancellation remain open as follow-up
+    work, but leave the active observer index so they cannot look like queued runs.
+    """
+    if status not in {"target_succeeded", "target_failed", "target_cancelled"}:
+        return "active"
+    number = issue.get("number")
+    if type(number) is not int or number <= 0:
+        raise ValueError("target lifecycle Issue number is invalid")
+    owner, name = gateway_repository.split("/", 1)
+    remove_issue_label(token, owner, name, number, "gateway-target-run")
+    if status == "target_succeeded":
+        request(token, "PATCH", f"/repos/{owner}/{name}/issues/{number}", {
+            "state": "closed", "state_reason": "completed",
+        })
+        return "closed_completed"
+    if status == "target_failed":
+        ensure_issue_label(token, owner, name, "gateway-target-failed", "b60205",
+                           "Target workflow failed; operator follow-up is required. No automatic replay.")
+        request(token, "POST", f"/repos/{owner}/{name}/issues/{number}/labels", {
+            "labels": ["gateway-target-failed"],
+        })
+        return "open_follow_up"
+    ensure_issue_label(token, owner, name, "gateway-target-cancelled", "d4c5f9",
+                       "Target workflow was cancelled; operator disposition is required. No automatic replay.")
+    request(token, "POST", f"/repos/{owner}/{name}/issues/{number}/labels", {
+        "labels": ["gateway-target-cancelled"],
+    })
+    return "open_follow_up"
+
+
+def target_unavailable_requires_review(comment: dict[str, Any], now: datetime | None = None) -> bool:
+    """Move an unobservable target run to manual review after 60 minutes."""
+    created_at = comment.get("created_at")
+    if not isinstance(created_at, str):
+        return False
+    try:
+        created = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=timezone.utc)
+    current = now or datetime.now(timezone.utc)
+    return (current - created).total_seconds() >= 3600
+
+
+def apply_unavailable_manual_review(token: str, gateway_repository: str, issue: dict[str, Any]) -> str:
+    number = issue.get("number")
+    if type(number) is not int or number <= 0:
+        raise ValueError("target lifecycle Issue number is invalid")
+    owner, name = gateway_repository.split("/", 1)
+    ensure_issue_label(token, owner, name, "gateway-manual-review", "d93f0b",
+                       "Gateway lifecycle record requires operator review; automatic replay is disabled.")
+    request(token, "POST", f"/repos/{owner}/{name}/issues/{number}/labels", {
+        "labels": ["gateway-manual-review"],
+    })
+    remove_issue_label(token, owner, name, number, "gateway-target-run")
+    return "manual_review"
+
+
 def observe_command(record: dict[str, Any], gateway_repository: str) -> None:
     gateway_token = os.environ["GH_TOKEN"]
     _, comment, validated = load_record(gateway_token, gateway_repository, record)
@@ -275,7 +355,13 @@ def observe_command(record: dict[str, Any], gateway_repository: str) -> None:
     body = MARKER + "\n" + json.dumps(marker, ensure_ascii=False, sort_keys=True, indent=2)
     owner, name = gateway_repository.split("/", 1)
     request(gateway_token, "PATCH", f"/repos/{owner}/{name}/issues/comments/{validated['comment_id']}", {"body": body})
-    summary_line = f"- Issue #{validated['issue_number']}: **{status}** — {summary} ([target run]({validated['run_url']}))"
+    if status in {"target_succeeded", "target_failed", "target_cancelled"}:
+        disposition = apply_terminal_issue_policy(gateway_token, gateway_repository, issue, status)
+    elif status == "target_unavailable" and target_unavailable_requires_review(comment):
+        disposition = apply_unavailable_manual_review(gateway_token, gateway_repository, issue)
+    else:
+        disposition = "active"
+    summary_line = f"- Issue #{validated['issue_number']}: **{status}** — {summary}; tracker={disposition} ([target run]({validated['run_url']}))"
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary_path:
         with open(summary_path, "a", encoding="utf-8") as handle:
