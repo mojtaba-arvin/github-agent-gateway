@@ -342,11 +342,11 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
     def test_terminal_results_close_requests_only_after_result_publication(self):
         self.assertIn("id: publish-result", self.apply)
         self.assertIn("steps.publish-result.outcome == 'success'", self.apply)
-        self.assertIn('status not in {"ok", "error"}', self.apply)
+        self.assertIn("from gateway.issue_lifecycle import close_reason_for_result", self.apply)
+        self.assertIn("reason=close_reason_for_result(result.get(\"status\"))", self.apply)
         self.assertIn('state_reason={reason}', self.apply)
         self.assertIn("id: publish-failure", self.apply)
-        self.assertIn("always() && steps.publish-failure.outcome == 'success'", self.apply)
-        self.assertIn("state_reason=not_planned", self.apply)
+        self.assertNotIn("Close the Issue after a published terminal failure", self.apply)
 
     def test_requester_ack_is_author_authenticated_and_preserves_audit_issue(self):
         ack=(ROOT/".github/workflows/gateway-inbox-ack.yml").read_text(encoding="utf-8")
