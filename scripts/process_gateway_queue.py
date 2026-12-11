@@ -1,19 +1,56 @@
 """Dispatch due initial and rate-limited Gateway requests through one durable queue."""
 from __future__ import annotations
-import json, os, re, subprocess, sys, tempfile, urllib.error, urllib.parse, urllib.request
+import json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 # Direct script execution starts in scripts/; restore the repository import root.
 ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from typing import Any
+from gateway.rate_limit import is_rate_limit_response
 API="https://api.github.com"
 MARKER="gateway-queue:v1"
 MAX_ISSUES=1000
 MAX_BATCH=5
+MANUAL_REVIEW_LABEL="gateway-manual-review"
+MANUAL_REVIEW_LABEL_READY=False
 APPLY_TIMEOUT_MINUTES=20
 LEASE_SLOT_MINUTES=APPLY_TIMEOUT_MINUTES+5
 LEASE_SAFETY_MINUTES=15
+METRICS={"api_calls":0,"api_reads":0,"api_writes":0,"api_errors":0,
+    "rate_limit_responses":0,"issues_pages":0,"comments_pages":0,"actions_run_lookups":0}
+def add_manual_review(items:list[dict[str,Any]],issue:dict[str,Any],record:dict[str,Any])->None:
+    number=issue.get("number")
+    if type(number) is not int or any(item.get("issue_number")==number for item in items): return
+    reason=" ".join(str(record.get("reason") or "manual review required").split()).replace("|","/")[:180]
+    items.append({"issue_number":number,"request_id":str(record.get("request_id") or "")[:128],
+        "reason":reason,"issue_url":f"https://github.com/{os.environ.get('GITHUB_REPOSITORY','')}/issues/{number}"})
+def manual_review_report(items:list[dict[str,Any]])->list[str]:
+    if not items: return ["No requests currently require manual review."]
+    lines=["| Issue | Request ID | Reason |","|---|---|---|"]
+    for item in sorted(items,key=lambda x:x["issue_number"]):
+        reason=" ".join(str(item.get("reason") or "").split()).replace("|","/")[:180]
+        lines.append(f"| [#{item['issue_number']}]({item['issue_url']}) | {item['request_id']} | {reason} |")
+    return lines
+def index_manual_review(token:str,owner:str,name:str,repository:str,repository_id:str,
+        issue:dict[str,Any],record:dict[str,Any],items:list[dict[str,Any]])->None:
+    global MANUAL_REVIEW_LABEL_READY
+    if not MANUAL_REVIEW_LABEL_READY:
+        try:
+            api(token,"POST",f"/repos/{owner}/{name}/labels",{
+                "name":MANUAL_REVIEW_LABEL,"color":"d93f0b",
+                "description":"Gateway request requires operator review; automatic replay is disabled"})
+        except QueueAPIError as exc:
+            if exc.status!=422: raise
+        MANUAL_REVIEW_LABEL_READY=True
+    labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
+    if MANUAL_REVIEW_LABEL not in labels:
+        api(token,"POST",f"/repos/{owner}/{name}/issues/{issue['number']}/labels",{"labels":[MANUAL_REVIEW_LABEL]})
+    if "gateway-request" in labels:
+        try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/gateway-request")
+        except QueueAPIError as exc:
+            if exc.status!=404: raise
+    add_manual_review(items,issue,record)
 class QueueAPIError(RuntimeError):
     def __init__(self,status:int,headers:Any,message:str=""):
         self.status=status
@@ -21,6 +58,9 @@ class QueueAPIError(RuntimeError):
         self.message=message[:2000]
         super().__init__(f"GitHub queue API returned HTTP {status}")
 def api(token:str,method:str,path:str,payload:Any=None)->tuple[Any,dict[str,str]]:
+    METRICS["api_calls"]+=1
+    if method.upper()=="GET": METRICS["api_reads"]+=1
+    else: METRICS["api_writes"]+=1
     if not path.startswith("/") or path.startswith("//") or ".." in path.split("/"): raise ValueError("unsafe queue API path")
     data=None if payload is None else json.dumps(payload,separators=(",",":")).encode()
     headers={"Accept":"application/vnd.github+json","Authorization":"Bearer "+token,"X-GitHub-Api-Version":"2022-11-28","User-Agent":"github-agent-gateway-queue"}
@@ -33,7 +73,12 @@ def api(token:str,method:str,path:str,payload:Any=None)->tuple[Any,dict[str,str]
             return (json.loads(raw.decode()) if raw else None),{k.lower():v for k,v in response.headers.items()}
     except urllib.error.HTTPError as exc:
         detail=exc.read(2048).decode("utf-8","replace")
+        METRICS["api_errors"]+=1
+        if is_rate_limit_response(exc.code,exc.headers,detail): METRICS["rate_limit_responses"]+=1
         raise QueueAPIError(exc.code,exc.headers,detail) from exc
+    except urllib.error.URLError:
+        METRICS["api_errors"]+=1
+        raise
 def next_page_path(link_header:str,repository:str,repository_id:str)->str|None:
     import re
     match=re.search(r'<([^>]+)>;\s*rel="next"',link_header or "")
@@ -48,6 +93,8 @@ def next_page_path(link_header:str,repository:str,repository_id:str)->str|None:
 def pages(token:str,path:str,repository:str,repository_id:str)->list[dict[str,Any]]:
     result=[]; next_path=path
     for _ in range(10):
+        if "/comments?" in path: METRICS["comments_pages"]+=1
+        elif "/issues?" in path: METRICS["issues_pages"]+=1
         page,headers=api(token,"GET",next_path)
         if not isinstance(page,list): raise ValueError("queue API returned an unexpected collection")
         result.extend(x for x in page if isinstance(x,dict))
@@ -146,6 +193,7 @@ def is_exact_queue_run(run:dict[str,Any]|None,repository:str,run_id:str)->bool:
 def inspect_queue_run(token:str,repository:str,run_id:str)->dict[str,Any]|None:
     if not isinstance(run_id,str) or not run_id.isdigit(): return None
     owner,name=repository.split("/",1)
+    METRICS["actions_run_lookups"]+=1
     try: run,_=api(token,"GET",f"/repos/{owner}/{name}/actions/runs/{run_id}")
     except QueueAPIError: return None
     return run if is_exact_queue_run(run,repository,run_id) else None
@@ -166,12 +214,17 @@ def validation_environment(token:str,base:dict[str,str]|None=None)->dict[str,str
     env.pop("GITHUB_TOKEN",None)
     return env
 def main()->int:
+    scan_started=time.monotonic()
     token=os.environ.get("GH_TOKEN",""); repository=os.environ.get("GITHUB_REPOSITORY",""); repository_id=os.environ.get("GATEWAY_REPOSITORY_ID",""); current_sha=os.environ.get("GITHUB_SHA","")
     if not token or repository.count("/")!=1 or not repository_id.isdigit() or len(current_sha)!=40: raise SystemExit("queue runner context is incomplete")
     owner,name=repository.split("/",1)
-    issues=pages(token,f"/repos/{owner}/{name}/issues?state=all&labels=gateway-request&per_page=100",repository,repository_id)
+    queue_issues=pages(token,f"/repos/{owner}/{name}/issues?state=all&labels=gateway-request&per_page=100",repository,repository_id)
+    review_issues=pages(token,f"/repos/{owner}/{name}/issues?state=all&labels={MANUAL_REVIEW_LABEL}&per_page=100",repository,repository_id)
+    by_number={item.get("number"):item for item in queue_issues+review_issues if isinstance(item.get("number"),int)}
+    issues=list(by_number.values())
+    if len(issues)>MAX_ISSUES: raise ValueError("queue and manual-review indexes exceeded the combined scan limit")
     issues.sort(key=lambda item:(str(item.get("created_at","")),int(item.get("number",0))))
-    ready=[]; now=int(datetime.now(timezone.utc).timestamp()); summary=[]; selected_wait_seconds=[]
+    ready=[]; now=int(datetime.now(timezone.utc).timestamp()); summary=[]; selected_wait_seconds=[]; manual_reviews=[]
     for issue in issues:
         if not isinstance(issue.get("number"),int) or not is_gateway_request_issue(issue): continue
         comments=pages(token,f"/repos/{owner}/{name}/issues/{issue['number']}/comments?per_page=100",repository,repository_id)
@@ -188,9 +241,10 @@ def main()->int:
             continue
         comment,record=markers[-1]; status=record.get("status")
         if status in {"completed","failed"}:
-            try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/gateway-request")
-            except QueueAPIError as exc:
-                if exc.status!=404: summary.append(f"Issue #{issue['number']}: terminal queue label cleanup deferred.")
+            for label in ("gateway-request",MANUAL_REVIEW_LABEL):
+                try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/{label}")
+                except QueueAPIError as exc:
+                    if exc.status!=404: summary.append(f"Issue #{issue['number']}: terminal queue label cleanup deferred.")
             continue
         actor=issue.get("user") or {}
         body=issue.get("body") or ""
@@ -216,16 +270,23 @@ def main()->int:
         if reconciled is not None:
             if reconciled!=record:
                 api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(reconciled)})
-            if reconciled.get("status") in {"completed","failed","manual_review"} and reconciled.get("terminal_result_comment_id"):
+            if reconciled.get("status") in {"completed","failed"} and reconciled.get("terminal_result_comment_id"):
                 try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/gateway-request")
                 except QueueAPIError as exc:
                     if exc.status!=404: summary.append(f"Issue #{issue['number']}: terminal result recorded; queue label cleanup deferred.")
+            if reconciled.get("status")=="manual_review":
+                index_manual_review(token,owner,name,repository,repository_id,issue,reconciled,manual_reviews)
+            elif reconciled.get("status") in {"completed","failed"}:
+                try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/{MANUAL_REVIEW_LABEL}")
+                except QueueAPIError as exc:
+                    if exc.status!=404: summary.append(f"Issue #{issue['number']}: manual-review label cleanup deferred.")
             summary.append(f"Issue #{issue['number']}: reconciled terminal Apply result ({reconciled.get('terminal_status','conflict')}).")
             continue
         if status=="queued" and issue.get("state")!="open":
             record["status"]="manual_review"
             record["reason"]="request Issue was closed before Apply admission; automatic dispatch was withheld"
             api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
+            index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
             summary.append(f"Issue #{issue['number']}: closed before Apply admission; manual review required.")
             continue
         if status=="dispatching":
@@ -243,10 +304,12 @@ def main()->int:
                     record["status"]="manual_review"
                     record["reason"]=f"queue run {record.get('queue_run_id','unknown')} ended or could not be verified ({conclusion}) without a matching terminal result; automatic replay was withheld"
                     api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
+                    index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
                     summary.append(f"Issue #{issue['number']}: Apply outcome remains ambiguous ({conclusion}); manual review required, no replay.")
             continue
         if status!="queued":
             if status=="manual_review":
+                index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
                 summary.append(f"Issue #{issue['number']}: queue status manual_review; awaiting a verifiable terminal result.")
             continue
         initial_dispatch=record.get("dispatch_authorized") is True and record.get("queue_reason")=="initial_admission"
@@ -278,6 +341,7 @@ def main()->int:
             record["status"]="manual_review"
             record["reason"]="maximum automatic rate-limit retry count reached"
             api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
+            index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
             summary.append(f"Issue #{issue['number']}: maximum retry count reached; manual review required.")
             continue
         queue_run_id=os.environ.get("GITHUB_RUN_ID","")
@@ -296,14 +360,24 @@ def main()->int:
     for line in summary:
         print(line)
     oldest_wait=max(selected_wait_seconds,default=0)
+    elapsed_ms=int((time.monotonic()-scan_started)*1000)
+    metrics={**METRICS,"scan_elapsed_ms":elapsed_ms,"issues_scanned":len(issues),
+        "requests_selected":len(ready),"batch_limit":MAX_BATCH,
+        "oldest_selected_wait_seconds":oldest_wait,"manual_review_count":len(manual_reviews)}
     target=os.environ.get("GITHUB_STEP_SUMMARY")
     if target:
         report=["# Gateway queue drain","",*(("- "+x) for x in summary), "",
-            f"- Scanned: {len(issues)}",f"- Selected: {len(ready)} / {MAX_BATCH}",
-            f"- Oldest selected wait (seconds): {oldest_wait}"]
+            f"- Scanned Issues: {len(issues)}",f"- Selected requests: {len(ready)} / {MAX_BATCH}",
+            f"- Oldest selected wait (seconds): {oldest_wait}",f"- Scan elapsed (ms): {elapsed_ms}",
+            f"- API calls: {METRICS['api_calls']} (reads {METRICS['api_reads']}, writes {METRICS['api_writes']})",
+            f"- Issue pages: {METRICS['issues_pages']}",f"- Comment pages: {METRICS['comments_pages']}",
+            f"- Actions run lookups: {METRICS['actions_run_lookups']}",
+            f"- API errors: {METRICS['api_errors']}",f"- Rate-limit responses: {METRICS['rate_limit_responses']}",
+            "", "## Manual review queue", "", *manual_review_report(manual_reviews)]
         Path(target).write_text("\n".join(report)+"\n",encoding="utf-8")
-    print(f"Queue scan metrics: scanned={len(issues)} selected={len(ready)} batch_limit={MAX_BATCH} oldest_selected_wait_seconds={oldest_wait}")
-    print(json.dumps({"scheduled":len(ready),"scanned":len(issues),"batch_limit":MAX_BATCH,"oldest_selected_wait_seconds":oldest_wait},sort_keys=True)); return 0
+    print(f"Queue scan metrics: elapsed_ms={elapsed_ms} scanned={len(issues)} selected={len(ready)} batch_limit={MAX_BATCH} api_calls={METRICS['api_calls']} api_reads={METRICS['api_reads']} api_writes={METRICS['api_writes']} comments_pages={METRICS['comments_pages']} actions_run_lookups={METRICS['actions_run_lookups']} rate_limit_responses={METRICS['rate_limit_responses']} manual_review={len(manual_reviews)}")
+    print(json.dumps({"scheduled":len(ready),"scanned":len(issues),"batch_limit":MAX_BATCH,
+        "oldest_selected_wait_seconds":oldest_wait,"metrics":metrics,"manual_review":manual_reviews},sort_keys=True)); return 0
 if __name__=="__main__":
     try: raise SystemExit(main())
     except QueueAPIError as exc:
