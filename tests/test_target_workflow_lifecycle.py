@@ -25,7 +25,7 @@ class TargetWorkflowLifecycleContractTests(unittest.TestCase):
         self.assertIn('workflow_id = wf.get("id")', source)
         self.assertIn('workflow_path = wf.get("path")', source)
         self.assertIn('r.get("workflow_id") == workflow_id', source)
-        self.assertIn('(r.get("repository") or {}).get("full_name", "").casefold()', source)
+        self.assertIn('str(((r.get("repository") or {}).get("full_name")) or "").casefold()', source)
         self.assertIn('r.get("path", "").split("@", 1)[0] == workflow_path', source)
         self.assertIn('len(candidates) == 1', source)
         self.assertIn('"dispatched_unmatched"', source)
