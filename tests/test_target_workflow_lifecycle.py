@@ -30,6 +30,13 @@ class TargetWorkflowLifecycleContractTests(unittest.TestCase):
         self.assertIn('len(candidates) == 1', source)
         self.assertIn('"dispatched_unmatched"', source)
 
+    def test_observer_wakes_on_smoke_target_completion_and_keeps_periodic_polling(self):
+        workflow=(ROOT/".github/workflows/gateway-target-workflow-observer.yml").read_text(encoding="utf-8")
+        self.assertIn('cron: "*/5 * * * *"',workflow)
+        self.assertIn("workflow_run:",workflow)
+        self.assertIn("- Gateway target lifecycle smoke",workflow)
+        self.assertIn("- completed",workflow)
+
     def test_observer_uses_a_separate_single_repository_actions_read_token(self):
         workflow = (ROOT / ".github/workflows/gateway-target-workflow-observer.yml").read_text(encoding="utf-8")
         self.assertIn("permission-actions: read", workflow)
