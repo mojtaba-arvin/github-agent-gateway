@@ -939,7 +939,7 @@ class GitTagRefValidationTests(unittest.TestCase):
         self.assertEqual(self._delete(tag).params["tag"], tag)
 
     def test_accepts_valid_git_tag_names(self):
-        for tag in ("v1.2.3", "release_candidate", "archive/topic/name", "a/b-c.d_1"):
+        for tag in ("v1.2.3", "release_candidate", "archive/topic/name", "a/b-c.d_1", "a/LOCK"):
             with self.subTest(tag=tag):
                 self._create(tag)
 
@@ -947,7 +947,7 @@ class GitTagRefValidationTests(unittest.TestCase):
         invalid = (
             "", "@", "/leading", "trailing/", "double//slash", "dot..dot",
             "a/../b", "a/./b", ".hidden", "a/.hidden", "trailing.",
-            "a/trailing.", "a.lock", "a/LOCK", "a@{b", "a b", "a\\tb",
+            "a/trailing.", "a.lock", "a@{b", "a b", "a\\tb",
             "a\\nb", "a\\\\b", "a~b", "a^b", "a:b", "a?b", "a*b", "a[b",
         )
         for tag in invalid:
