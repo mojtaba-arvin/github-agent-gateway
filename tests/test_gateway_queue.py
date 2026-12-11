@@ -106,6 +106,16 @@ class GatewayQueueRecordTests(unittest.TestCase):
         second=terminal_record(first,comments)
         self.assertEqual(first,second)
 
+    def test_late_result_can_reconcile_manual_review_without_replay(self):
+        record={"status":"manual_review","request_id":"gateway-test",
+            "reason":"expired lease; no result was visible at first inspection"}
+        comments=[{"id":23,"user":{"login":"github-actions[bot]"},"body":"\n".join([
+            "gateway-result:v1","","Request: gateway-test","Status: ok",
+            "Workflow run: https://github.com/o/r/actions/runs/42"])}]
+        updated=terminal_record(record,comments)
+        self.assertEqual(updated["status"],"completed")
+        self.assertEqual(updated["terminal_status"],"ok")
+
     def test_dispatched_result_is_terminal_for_queue_but_not_target_workflow(self):
         record={"status":"dispatching","request_id":"gateway-test"}
         comments=[{"id":22,"user":{"login":"github-actions[bot]"},"body":"\n".join([
@@ -172,6 +182,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertIn("terminal_record(record,verified_result_comments)",source)
         self.assertIn('comment.get("user") or {}).get("login")!="github-actions[bot]"',source)
         self.assertIn("queue_run_id",source)
+        self.assertIn('digest!=record.get("request_digest")',source)
         self.assertIn('status=="queued" and issue.get("state")!="open"',source)
 if __name__=="__main__":
     unittest.main()
