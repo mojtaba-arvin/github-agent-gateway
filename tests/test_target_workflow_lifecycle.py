@@ -30,6 +30,25 @@ class TargetWorkflowLifecycleContractTests(unittest.TestCase):
         self.assertIn('len(candidates) == 1', source)
         self.assertIn('"dispatched_unmatched"', source)
 
+    def test_observer_uses_a_separate_single_repository_actions_read_token(self):
+        workflow = (ROOT / ".github/workflows/gateway-target-workflow-observer.yml").read_text(encoding="utf-8")
+        self.assertIn("permission-actions: read", workflow)
+        self.assertIn("repositories: ${{ steps.verify.outputs.target_repository_name }}", workflow)
+        self.assertIn("Mint a single-repository Actions-read token", workflow)
+        self.assertIn("max-parallel: 5", workflow)
+        self.assertIn("Re-fetch and authenticate the exact source marker", workflow)
+        self.assertIn("target-app-token.outputs.token", workflow)
+
+    def test_observer_revalidates_issue_digest_and_gateway_bot_marker(self):
+        source = (ROOT / "scripts/observe_target_workflows.py").read_text(encoding="utf-8")
+        self.assertIn('author.get("login") != BOT_LOGIN', source)
+        self.assertIn('hashlib.sha256(body.encode("utf-8")).hexdigest()', source)
+        self.assertIn('marker.get("actor_id") != actor_id', source)
+        self.assertIn('or run.get("workflow_id") != record["workflow_id"]', source)
+        self.assertIn('run.get("event") != "workflow_dispatch"', source)
+        self.assertIn('"target_unavailable"', source)
+        self.assertIn('request(gateway_token, "PATCH"', source)
+
     def test_ambiguous_dispatch_outcomes_are_manual_review_not_success(self):
         source = (ROOT / "scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         self.assertIn('"dispatched_unmatched":"manual_review"', source)
