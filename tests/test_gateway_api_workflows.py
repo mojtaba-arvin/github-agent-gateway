@@ -202,6 +202,15 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("GATEWAY_APP_SLUG",failure_step)
 
 
+    def test_queue_worker_is_fifo_and_accepts_initial_or_retry_records(self):
+        queue=(ROOT/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
+        worker=(ROOT/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        self.assertIn("max-parallel: 1",queue)
+        self.assertIn("gateway-inbox-apply-admission",queue)
+        self.assertIn('issues.sort(key=lambda item:(str(item.get("created_at","")),int(item.get("number",0))))',worker)
+        self.assertIn('record.get("dispatch_authorized") is True',worker)
+        self.assertIn('record.get("retry_safe") is not True',worker)
+        self.assertIn('dispatch_authorized=False',worker)
     def test_preview_never_bypasses_the_durable_queue(self):
         preview=(ROOT/".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
         queue=(ROOT/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
