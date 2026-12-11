@@ -328,14 +328,24 @@ def main()->int:
     for line in summary:
         print(line)
     oldest_wait=max(selected_wait_seconds,default=0)
+    elapsed_ms=int((time.monotonic()-scan_started)*1000)
+    metrics={**METRICS,"scan_elapsed_ms":elapsed_ms,"issues_scanned":len(issues),
+        "requests_selected":len(ready),"batch_limit":MAX_BATCH,
+        "oldest_selected_wait_seconds":oldest_wait,"manual_review_count":len(manual_reviews)}
     target=os.environ.get("GITHUB_STEP_SUMMARY")
     if target:
         report=["# Gateway queue drain","",*(("- "+x) for x in summary), "",
-            f"- Scanned: {len(issues)}",f"- Selected: {len(ready)} / {MAX_BATCH}",
-            f"- Oldest selected wait (seconds): {oldest_wait}"]
+            f"- Scanned Issues: {len(issues)}",f"- Selected requests: {len(ready)} / {MAX_BATCH}",
+            f"- Oldest selected wait (seconds): {oldest_wait}",f"- Scan elapsed (ms): {elapsed_ms}",
+            f"- API calls: {METRICS['api_calls']} (reads {METRICS['api_reads']}, writes {METRICS['api_writes']})",
+            f"- Issue pages: {METRICS['issues_pages']}",f"- Comment pages: {METRICS['comments_pages']}",
+            f"- Actions run lookups: {METRICS['actions_run_lookups']}",
+            f"- API errors: {METRICS['api_errors']}",f"- Rate-limit responses: {METRICS['rate_limit_responses']}",
+            "", "## Manual review queue", "", *manual_review_report(manual_reviews)]
         Path(target).write_text("\n".join(report)+"\n",encoding="utf-8")
-    print(f"Queue scan metrics: scanned={len(issues)} selected={len(ready)} batch_limit={MAX_BATCH} oldest_selected_wait_seconds={oldest_wait}")
-    print(json.dumps({"scheduled":len(ready),"scanned":len(issues),"batch_limit":MAX_BATCH,"oldest_selected_wait_seconds":oldest_wait},sort_keys=True)); return 0
+    print(f"Queue scan metrics: elapsed_ms={elapsed_ms} scanned={len(issues)} selected={len(ready)} api_calls={METRICS['api_calls']} api_reads={METRICS['api_reads']} api_writes={METRICS['api_writes']} comments_pages={METRICS['comments_pages']} actions_run_lookups={METRICS['actions_run_lookups']} rate_limit_responses={METRICS['rate_limit_responses']} manual_review={len(manual_reviews)}")
+    print(json.dumps({"scheduled":len(ready),"scanned":len(issues),"batch_limit":MAX_BATCH,
+        "oldest_selected_wait_seconds":oldest_wait,"metrics":metrics,"manual_review":manual_reviews},sort_keys=True)); return 0
 if __name__=="__main__":
     try: raise SystemExit(main())
     except QueueAPIError as exc:
