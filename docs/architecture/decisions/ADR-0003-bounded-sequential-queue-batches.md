@@ -7,7 +7,7 @@
 
 ## Context
 
-The durable queue correctly admits one request per drain and serializes Apply. Under sustained request volume, one admission per Actions run creates avoidable orchestration overhead and low throughput. The queue also needs operational measurements to distinguish a slow drain from lost or ineligible work.
+The durable Issue Inbox is the source of truth for pending requests. Before this decision, each drain admitted a bounded batch but executed its Apply jobs serially, even when requests targeted independent repositories. Under sustained request volume, serial execution created avoidable head-of-line blocking and low throughput. The queue also needs operational measurements to distinguish a slow drain from lost or ineligible work.
 
 Unbounded concurrency is not acceptable: requests can mutate the same target repository, and the existing lease/result/idempotency boundaries must remain authoritative. Bounded parallelism is safe only when a batch contains at most one request per target repository and the reusable Apply workflow independently serializes all requests for the same target. This also avoids GitHub Actions concurrency-group pending-run replacement for duplicate target groups.
 
@@ -78,7 +78,7 @@ Issue Inbox (durable FIFO)
 Queue Scanner + Admission Control
   - actor / digest / visibility checks
   - bounded batch <= 5
-  - staggered exact-run leases
+  - 40-minute leases bound to the exact parent queue run
         |
         v
 Target-isolated Apply Matrix (max-parallel = 5)
