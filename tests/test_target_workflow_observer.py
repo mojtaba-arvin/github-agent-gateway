@@ -120,5 +120,61 @@ class TargetRunObservationTests(unittest.TestCase):
         self.assertEqual(observer.target_state("target-token", self.record)[0], "target_unavailable")
 
 
+class TargetTrackerIssueLifecycleTests(unittest.TestCase):
+    @patch("scripts.observe_target_workflows.request")
+    def test_success_closes_tracker_and_removes_active_index(self, request):
+        disposition = observer.apply_terminal_issue_policy(
+            "gateway-token", GATEWAY, {"number": 41, "state": "open"}, "target_succeeded"
+        )
+        self.assertEqual(disposition, "closed_completed")
+        calls = [(call.args[1], call.args[2], call.args[3]) for call in request.call_args_list]
+        self.assertIn(("DELETE", "/repos/mojtaba-arvin/github-agent-gateway/issues/41/labels/gateway-target-run", None), calls)
+        self.assertIn(("PATCH", "/repos/mojtaba-arvin/github-agent-gateway/issues/41",
+                       {"state": "closed", "state_reason": "completed"}), calls)
+
+    @patch("scripts.observe_target_workflows.request")
+    def test_failure_remains_open_and_moves_out_of_active_index(self, request):
+        disposition = observer.apply_terminal_issue_policy(
+            "gateway-token", GATEWAY, {"number": 42, "state": "open"}, "target_failed"
+        )
+        self.assertEqual(disposition, "open_follow_up")
+        calls = [(call.args[1], call.args[2], call.args[3]) for call in request.call_args_list]
+        self.assertIn(("DELETE", "/repos/mojtaba-arvin/github-agent-gateway/issues/42/labels/gateway-target-run", None), calls)
+        self.assertIn(("POST", "/repos/mojtaba-arvin/github-agent-gateway/issues/42/labels",
+                       {"labels": ["gateway-target-failed"]}), calls)
+        self.assertFalse(any(method == "PATCH" and path.endswith("/issues/42") for method, path, _ in calls))
+
+    @patch("scripts.observe_target_workflows.request")
+    def test_cancelled_run_is_open_and_explicitly_classified(self, request):
+        disposition = observer.apply_terminal_issue_policy(
+            "gateway-token", GATEWAY, {"number": 43, "state": "open"}, "target_cancelled"
+        )
+        self.assertEqual(disposition, "open_follow_up")
+        self.assertTrue(any(call.args[2].endswith("/issues/43/labels") and
+                            call.args[3] == {"labels": ["gateway-target-cancelled"]}
+                            for call in request.call_args_list))
+
+    def test_unavailable_target_requires_review_after_one_hour(self):
+        from datetime import datetime, timezone
+        now = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
+        self.assertFalse(observer.target_unavailable_requires_review(
+            {"created_at": "2026-12-11T11:01:00Z"}, now
+        ))
+        self.assertTrue(observer.target_unavailable_requires_review(
+            {"created_at": "2026-12-11T11:00:00Z"}, now
+        ))
+
+    @patch("scripts.observe_target_workflows.request")
+    def test_unavailable_target_moves_to_manual_review_without_replay(self, request):
+        disposition = observer.apply_unavailable_manual_review(
+            "gateway-token", GATEWAY, {"number": 44, "state": "open"}
+        )
+        self.assertEqual(disposition, "manual_review")
+        calls = [(call.args[1], call.args[2], call.args[3]) for call in request.call_args_list]
+        self.assertIn(("POST", "/repos/mojtaba-arvin/github-agent-gateway/issues/44/labels",
+                       {"labels": ["gateway-manual-review"]}), calls)
+        self.assertIn(("DELETE", "/repos/mojtaba-arvin/github-agent-gateway/issues/44/labels/gateway-target-run", None), calls)
+
+
 if __name__ == "__main__":
     unittest.main()
