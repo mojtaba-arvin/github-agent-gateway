@@ -54,8 +54,15 @@ jobs:
           Path("gateway-request.txt").write_text(issue.get("body") or "",encoding="utf-8")
           PY
 
+      - name: Validate envelope, schema, and operation parameters
+        id: contract
+        run: |
+          set -euo pipefail
+          python -m gateway.api_cli validate-contract --body-file gateway-request.txt
+
       - name: Enforce visibility boundary before validation or dispatch
         id: target-visibility
+        if: steps.contract.outcome == 'success'
         env:
           GATEWAY_APP_TOKEN: ${{ github.token }}
           ACTOR_ID: ${{ github.event.issue.user.id }}
@@ -65,6 +72,7 @@ jobs:
 
       - name: Validate the request contract and trusted actor
         id: request
+        if: steps.target-visibility.outcome == 'success'
         env:
           ACTOR_ID: ${{ github.event.issue.user.id }}
           ACTOR_LOGIN: ${{ github.event.issue.user.login }}
@@ -155,7 +163,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ERROR_STAGE: ${{ steps.contract.outputs.error_stage || steps.request.outputs.error_stage || 'request_validation' }}
+          ERROR_FIELD: ${{ steps.contract.outputs.error_field || steps.request.outputs.error_field || '' }}
+          ERROR_CODE: ${{ steps.contract.outputs.error_code || steps.request.outputs.error_code || 'REQUEST_REJECTED' }}
+          ERROR_MESSAGE: ${{ steps.contract.outputs.error_message || steps.request.outputs.error_message || 'Request validation or target eligibility failed.' }}
         run: |
-          body=$(printf 'gateway-preview:v1\n\nStatus: rejected. The request failed validation or dispatch. Sensitive request contents are intentionally not copied into this comment.')
+          set -euo pipefail
+          body=$(printf 'gateway-preview:v1\n\nStatus: REJECTED\nstage: %s\nfield: %s\ncode: %s\nmessage: %s' "$ERROR_STAGE" "$ERROR_FIELD" "$ERROR_CODE" "$ERROR_MESSAGE")
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$body"
-
