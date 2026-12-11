@@ -64,6 +64,18 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("secrets.GATEWAY_APP_PRIVATE_KEY",self.preview)
         self.assertNotIn("vars.GATEWAY_APP_ID",self.preview)
         self.assertNotIn("id: gateway-app-token",self.preview)
+    def test_reusable_apply_caller_grants_the_nested_workflow_permission_ceiling(self):
+        queue=(ROOT/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
+        caller=queue.split("  apply:\\n",1)[1].split("    with:\\n",1)[0]
+        self.assertIn(
+            "    permissions:\\n      contents: read\\n      issues: write\\n      actions: write\\n    uses: ./.github/workflows/gateway-inbox-apply.yml",
+            caller,
+        )
+        self.assertIn("issues: write", self.apply.split("  execute:\\n",1)[1].split("  privacy-cleanup:\\n",1)[0])
+        self.assertIn("issues: write", self.apply.split("  privacy-cleanup:\\n",1)[1])
+        self.assertIn("actions: write", self.apply.split("  privacy-cleanup:\\n",1)[1])
+        self.assertNotIn("uses: ./.github/workflows/gateway-inbox-apply.yml", self.preview)
+
     def test_apply_uses_gateway_repo_secret_without_environment_gate(self):
         self.assertNotIn("name: github-admin",self.apply)
         self.assertIn("secrets.GATEWAY_APP_PRIVATE_KEY",self.apply)
