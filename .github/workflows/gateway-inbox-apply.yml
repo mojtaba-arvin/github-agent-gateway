@@ -150,6 +150,7 @@ jobs:
           EXPECTED_DIGEST: ${{ inputs.request_digest }}
           EXPECTED_REPOSITORY: ${{ inputs.repository }}
           IDEMPOTENCY_KEY: ${{ inputs.idempotency_key }}
+          DUPLICATE_VALIDATION_ELAPSED_MS: ${{ env.DUPLICATE_VALIDATION_ELAPSED_MS }}
           ACTOR_ID: ${{ inputs.actor_id }}
           ACTOR_LOGIN: ${{ steps.request.outputs.actor_login }}
         run: |
@@ -178,7 +179,32 @@ jobs:
           IDEMPOTENCY_KEY: ${{ inputs.idempotency_key }}
         run: |
           set -euo pipefail
-          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments?per_page=100" > issue-comments.json
+          DUPLICATE_VALIDATION_STARTED_MS=$(date +%s%3N)
+          if ! gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments?per_page=100" > issue-comments.json; then
+            echo "Duplicate validation failed while reading source Issue comments; no replay is permitted."
+            exit 1
+          fi
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          pages=json.loads(Path("issue-comments.json").read_text(encoding="utf-8"))
+          print(f"Duplicate validation comments: pages={len(pages)} items={sum(len(page) for page in pages)}")
+          PY
+          if ! gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100" > all-issues.json; then
+            echo "Duplicate validation failed while reading repository Issues; no replay is permitted."
+            exit 1
+          fi
+          DUPLICATE_VALIDATION_ELAPSED_MS=$(( $(date +%s%3N) - DUPLICATE_VALIDATION_STARTED_MS ))
+          export DUPLICATE_VALIDATION_ELAPSED_MS
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          comment_pages=json.loads(Path("issue-comments.json").read_text(encoding="utf-8"))
+          issue_pages=json.loads(Path("all-issues.json").read_text(encoding="utf-8"))
+          issues=[item for page in issue_pages for item in page]
+          comments=[item for page in comment_pages for item in page]
+          print(f"Duplicate validation metrics: elapsed_ms={os.environ['DUPLICATE_VALIDATION_ELAPSED_MS']} comment_pages={len(comment_pages)} comments={len(comments)} issue_pages={len(issue_pages)} issues_scanned={len(issues)} api_reads=2")
+          PY
           python - <<'PY'
           import json, os, re
           from pathlib import Path
@@ -193,7 +219,6 @@ jobs:
           if terminal_result_exists:
               raise SystemExit("GATEWAY_REPLAY_REJECTED: this request already has a terminal result")
           PY
-          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100" > all-issues.json
           python - <<'PY'
           import json, os
           from pathlib import Path
