@@ -75,7 +75,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
             "workflow_run":"https://github.com/o/r/actions/runs/42"})
 
     def test_result_for_another_request_does_not_match(self):
-        comments=[{"id":1,"user":{"login":"github-actions[bot]"},"body":"\n".join(["gateway-result:v1","","Request: other","Status: ok"])}]
+        comments=[{"id":1,"user":{"login":"github-actions[bot]"},"body":"\n".join(["gateway-result:v1","","Request: other","Status: ok","Workflow run: https://github.com/o/r/actions/runs/41"])}]
         self.assertEqual(matching_results(comments,"gateway-test"),[])
 
     def test_success_result_reconciles_dispatching_queue_record(self):
@@ -96,6 +96,24 @@ class GatewayQueueRecordTests(unittest.TestCase):
         updated=terminal_record(record,comments)
         self.assertEqual(updated["status"],"failed")
         self.assertEqual(updated["terminal_status"],"failed")
+
+    def test_repeated_reconciliation_is_idempotent(self):
+        record={"status":"dispatching","request_id":"gateway-test"}
+        comments=[{"id":21,"user":{"login":"github-actions[bot]"},"created_at":"2026-12-11T09:00:00Z",
+            "body":"\n".join(["gateway-result:v1","","Request: gateway-test","Status: ok",
+                "Workflow run: https://github.com/o/r/actions/runs/42"])}]
+        first=terminal_record(record,comments)
+        second=terminal_record(first,comments)
+        self.assertEqual(first,second)
+
+    def test_dispatched_result_is_terminal_for_queue_but_not_target_workflow(self):
+        record={"status":"dispatching","request_id":"gateway-test"}
+        comments=[{"id":22,"user":{"login":"github-actions[bot]"},"body":"\n".join([
+            "gateway-result:v1","","Request: gateway-test","Status: dispatched",
+            "Workflow run: https://github.com/o/r/actions/runs/42"])}]
+        updated=terminal_record(record,comments)
+        self.assertEqual(updated["status"],"completed")
+        self.assertEqual(updated["terminal_status"],"dispatched")
 
     def test_partial_result_requires_manual_review(self):
         record={"status":"dispatching","request_id":"gateway-test"}
@@ -153,6 +171,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         self.assertIn("issues?state=all&labels=gateway-request",source)
         self.assertIn("terminal_record(record,verified_result_comments)",source)
+        self.assertIn('comment.get("user") or {}).get("login")!="github-actions[bot]"',source)
         self.assertIn('comment.get("user") or {}).get("login")!="github-actions[bot]"',source)
         self.assertIn("queue_run_id",source)
         self.assertIn('status=="queued" and issue.get("state")!="open"',source)
