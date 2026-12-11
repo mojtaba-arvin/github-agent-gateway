@@ -758,10 +758,10 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                 expected_url = f"https://github.com/{request.repository}/actions/runs/{run_id}"
                 if (type(run_id) is int and run_id > 0 and run_url == expected_url
                         and run.get("head_sha") == resolved.get("sha")
-                        and (not re.fullmatch(r"[0-9a-f]{40}", ref) or run.get("head_branch") == ref)):
+                        and (re.fullmatch(r"[0-9a-f]{40}", ref) or run.get("head_branch") == ref)):
                     return _result(op, "dispatched", {
                         "repository": request.repository, "workflow_id": workflow_id,
-                        "workflow_path": workflow_path, "run_id": run_id, "run_url": run_url,
+                        "workflow_path": workflow_path, "target_ref": ref, "run_id": run_id, "run_url": run_url,
                         "head_sha": run.get("head_sha"), "head_branch": run.get("head_branch"),
                         "status": run.get("status"), "conclusion": run.get("conclusion"),
                     })
