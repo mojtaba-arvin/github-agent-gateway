@@ -375,6 +375,8 @@ jobs:
           result=json.loads(Path(os.environ["RESULT_FILE"]).read_text(encoding="utf-8"))
           if result.get("status") != "dispatched":
               raise SystemExit(0)
+          if result.get("operation") != "workflow.dispatch" or result.get("request_id") != os.environ["REQUEST_ID"]:
+              raise SystemExit("dispatched result does not match the exact Gateway request")
           data=result.get("data")
           if not isinstance(data,dict):
               raise SystemExit("dispatched result omitted target run identity")
@@ -423,6 +425,9 @@ jobs:
           if not any(item.get("name")=="gateway-target-run" for item in labels):
               raise SystemExit(2)
           PY
+          if ! python -c 'import json,sys; p=json.load(open("gateway-labels.json")); sys.exit(0 if any(x.get("name")=="gateway-target-run" for page in p for x in page) else 1)'; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/labels" -f name=gateway-target-run -f color=1d76db -f description="Gateway target workflow lifecycle discovery index" >/dev/null
+          fi
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" -f "labels[]=gateway-target-run" >/dev/null
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-target-run-comment.txt)"
 
