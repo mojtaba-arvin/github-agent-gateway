@@ -556,5 +556,85 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         self.assertTrue(second["data"]["read_back_verified"])
         self.assertEqual(self.last_expected_plan_id, "f"*64)
 
+
+    def test_existing_pr_preview_calls_pinned_template_update_with_exact_context(self):
+        context = {
+            "pull_request_number": 398,
+            "tracking_issue_number": 397,
+            "head_branch": "chore/issue-397-bootstrap-adoption-46101c07f463",
+            "head_sha": "d" * 40,
+        }
+        self.template_update.create_update_pr = Mock(return_value=self.preview)
+        result = self.run_adapter(self.request("preview", existing_pr=context))
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"]["adoption_status"], "READY")
+        self.assertEqual(result["data"]["plan_digest"], DIGEST)
+        self.assertEqual(result["data"]["existing_pr_context"], context)
+        self.assertFalse(result["data"]["writes_performed"])
+        args, kwargs = self.template_update.create_update_pr.call_args
+        self.assertEqual(args[:3], ("example/target", "mojtaba-arvin/github-repository-bootstrap", BOOTSTRAP_SOURCE_COMMIT))
+        self.assertTrue(kwargs["preview_only"])
+        self.assertEqual(kwargs["existing_pr_context"], context)
+        self.assertIs(kwargs["gateway_child_result"], self.child_result)
+        self.adoption.inspect_adoption.assert_not_called()
+
+    def test_existing_pr_apply_passes_exact_preview_binding_and_trusted_identity(self):
+        context = {
+            "pull_request_number": 398,
+            "tracking_issue_number": 397,
+            "head_branch": "chore/issue-397-bootstrap-adoption-46101c07f463",
+            "head_sha": "d" * 40,
+        }
+        applied = {
+            "status": "EXISTING_PR_UPDATED",
+            "pull_request_number": 398,
+            "pull_request_url": "https://github.com/example/target/pull/398",
+            "head_sha": "e" * 40,
+            "parent_shas": ["d" * 40, BASE],
+            "verified_paths": ["AGENTS.md", "bootstrap-manifest.json"],
+        }
+        self.template_update.create_update_pr = Mock(return_value=applied)
+        with patch("gateway.bootstrap_adoption._actor_commit_identity", return_value={
+            "name": "Mojtaba Arvin", "email": "m.arvin@live.com", "login": "mojtaba-arvin",
+        }):
+            result = self.run_adapter(self.request(
+                "apply", existing_pr=context, destination_base_sha=BASE,
+                plan_digest=DIGEST, idempotency_key="existing-pr-update-0001",
+            ))
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"]["adoption_status"], "EXISTING_PR_UPDATED")
+        self.assertEqual(result["data"]["pull_request_number"], 398)
+        self.assertTrue(result["data"]["updated_existing_pull_request"])
+        self.assertTrue(result["data"]["read_back_verified"])
+        self.assertEqual(result["data"]["parent_shas"], ["d" * 40, BASE])
+        kwargs = self.template_update.create_update_pr.call_args.kwargs
+        self.assertFalse(kwargs.get("preview_only", False))
+        self.assertEqual(kwargs["existing_pr_context"], context)
+        self.assertEqual(kwargs["expected_destination_base_sha"], BASE)
+        self.assertEqual(kwargs["expected_plan_digest"], DIGEST)
+        self.assertEqual(kwargs["idempotency_key"], "existing-pr-update-0001")
+        self.assertEqual(kwargs["commit_identity"]["login"], "mojtaba-arvin")
+        self.assertIs(kwargs["gateway_child_result"], self.child_result)
+        self.adoption.inspect_adoption.assert_not_called()
+
+    def test_existing_pr_apply_without_trusted_commit_identity_is_no_write(self):
+        context = {
+            "pull_request_number": 398,
+            "tracking_issue_number": 397,
+            "head_branch": "chore/issue-397-bootstrap-adoption-46101c07f463",
+            "head_sha": "d" * 40,
+        }
+        self.template_update.create_update_pr = Mock()
+        with patch("gateway.bootstrap_adoption._actor_commit_identity", return_value=None):
+            result = self.run_adapter(self.request(
+                "apply", existing_pr=context, destination_base_sha=BASE,
+                plan_digest=DIGEST, idempotency_key="existing-pr-update-0002",
+            ))
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["data"]["error_code"], "COMMIT_IDENTITY_UNAVAILABLE")
+        self.assertFalse(result["data"]["writes_performed"])
+        self.template_update.create_update_pr.assert_not_called()
+
+
 if __name__=="__main__":
     unittest.main()
