@@ -72,7 +72,7 @@ def parse_result(body:str)->dict[str,str]|None:
         return None
     fields={}
     for key in ("Request","Status","Workflow run"):
-        match=re.search(r"(?m)^"+re.escape(key)+r":\s*(.*?)\\s*$",body)
+        match=re.search(r"(?m)^"+re.escape(key)+r":\s*(.*?)\s*$",body)
         if match: fields[key]=match.group(1)
     if not fields.get("Request") or fields.get("Status") not in {"ok","error","failed","dispatched","already_dispatched","partial"}:
         return None
