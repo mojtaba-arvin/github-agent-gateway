@@ -302,8 +302,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn('params.get("idempotency_key") == idempotency_key',guard)
         self.assertIn('params.get("operation") == "apply"',guard)
         self.assertIn("gateway-bootstrap-adoption-",self.apply)
-        self.assertIn("inputs.operation == 'bootstrap.adoption'",self.apply)
-        self.assertIn("inputs.operation == 'bootstrap.self_adoption'",self.apply)
+        self.assertIn("gateway-target-apply-${{ inputs.repository }}",self.apply)
         self.assertIn("REPOSITORY: ${{ steps.request.outputs.repository }}",self.preview)
         self.assertIn("IDEMPOTENCY_KEY: ${{ steps.request.outputs.idempotency_key }}",self.preview)
 
