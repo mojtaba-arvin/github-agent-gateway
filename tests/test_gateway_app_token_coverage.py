@@ -13,19 +13,33 @@ def read(path: str) -> str:
 
 
 class GatewayAppTokenCoverageTests(unittest.TestCase):
-    def test_queue_preflight_receives_the_scoped_app_token_under_its_contract_name(self):
+    def test_queue_preflight_receives_the_gateway_local_control_plane_token_under_its_contract_name(self):
         env = validation_environment("scoped-app-token", {"GITHUB_TOKEN": "stale-token", "OTHER": "kept"})
         self.assertEqual(env["GH_TOKEN"], "scoped-app-token")
         self.assertEqual(env["GATEWAY_APP_TOKEN"], "scoped-app-token")
         self.assertNotIn("GITHUB_TOKEN", env)
         self.assertEqual(env["OTHER"], "kept")
 
-    def test_privileged_gateway_workflows_do_not_fall_back_to_github_token(self):
+    def test_gateway_inbox_control_plane_uses_repo_scoped_github_token(self):
+        preview = read(".github/workflows/gateway-inbox-preview.yml")
+        queue = read(".github/workflows/gateway-inbox-queue.yml")
+        apply = read(".github/workflows/gateway-inbox-apply.yml")
+        self.assertIn("issues: write", preview)
+        self.assertIn("actions: write", preview)
+        self.assertIn('GH_TOKEN: ${{ github.token }}', preview)
+        self.assertIn('GATEWAY_APP_TOKEN: ${{ github.token }}', preview)
+        self.assertNotIn("actions/create-github-app-token@", preview)
+        self.assertIn("issues: write", queue)
+        self.assertIn('GH_TOKEN: ${{ github.token }}', queue)
+        self.assertNotIn("actions/create-github-app-token@", queue)
+        self.assertIn("issues: write", apply)
+        self.assertIn('GH_TOKEN: ${{ github.token }}', apply)
+        self.assertIn('GATEWAY_DISCOVERY_TOKEN: ${{ steps.gateway-app-token.outputs.token }}', apply)
+        self.assertIn('GH_APP_TOKEN: ${{ steps.installation-token.outputs.token || steps.app-token.outputs.token }}', apply)
+
+    def test_other_privileged_gateway_workflows_keep_their_app_tokens(self):
         paths = [
             ".github/workflows/gateway-inbox-ack.yml",
-            ".github/workflows/gateway-inbox-apply.yml",
-            ".github/workflows/gateway-inbox-preview.yml",
-            ".github/workflows/gateway-inbox-queue.yml",
             ".github/workflows/gateway-private-run-cleanup.yml",
             ".github/workflows/projects-v2-app.yml",
             ".github/workflows/gateway-privacy-scrub.yml",
