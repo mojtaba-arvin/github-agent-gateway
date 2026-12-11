@@ -127,7 +127,7 @@ class TargetTrackerIssueLifecycleTests(unittest.TestCase):
             "gateway-token", GATEWAY, {"number": 41, "state": "open"}, "target_succeeded"
         )
         self.assertEqual(disposition, "closed_completed")
-        calls = [(call.args[1], call.args[2], call.args[3]) for call in request.call_args_list]
+        calls = [(call.args[1], call.args[2], call.args[3] if len(call.args) > 3 else None) for call in request.call_args_list]
         self.assertIn(("DELETE", "/repos/mojtaba-arvin/github-agent-gateway/issues/41/labels/gateway-target-run", None), calls)
         self.assertIn(("PATCH", "/repos/mojtaba-arvin/github-agent-gateway/issues/41",
                        {"state": "closed", "state_reason": "completed"}), calls)
@@ -138,7 +138,7 @@ class TargetTrackerIssueLifecycleTests(unittest.TestCase):
             "gateway-token", GATEWAY, {"number": 42, "state": "open"}, "target_failed"
         )
         self.assertEqual(disposition, "open_follow_up")
-        calls = [(call.args[1], call.args[2], call.args[3]) for call in request.call_args_list]
+        calls = [(call.args[1], call.args[2], call.args[3] if len(call.args) > 3 else None) for call in request.call_args_list]
         self.assertIn(("DELETE", "/repos/mojtaba-arvin/github-agent-gateway/issues/42/labels/gateway-target-run", None), calls)
         self.assertIn(("POST", "/repos/mojtaba-arvin/github-agent-gateway/issues/42/labels",
                        {"labels": ["gateway-target-failed"]}), calls)
@@ -170,7 +170,7 @@ class TargetTrackerIssueLifecycleTests(unittest.TestCase):
             "gateway-token", GATEWAY, {"number": 44, "state": "open"}
         )
         self.assertEqual(disposition, "manual_review")
-        calls = [(call.args[1], call.args[2], call.args[3]) for call in request.call_args_list]
+        calls = [(call.args[1], call.args[2], call.args[3] if len(call.args) > 3 else None) for call in request.call_args_list]
         self.assertIn(("POST", "/repos/mojtaba-arvin/github-agent-gateway/issues/44/labels",
                        {"labels": ["gateway-manual-review"]}), calls)
         self.assertIn(("DELETE", "/repos/mojtaba-arvin/github-agent-gateway/issues/44/labels/gateway-target-run", None), calls)
@@ -186,7 +186,7 @@ class TerminalTrackerRediscoveryTests(unittest.TestCase):
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]["status"], "target_succeeded")
 
-    @patch.dict(os.environ, {"GH_TOKEN": "gateway-token", "GATEWAY_REPOSITORY": GATEWAY}, clear=False)
+    @patch.dict(os.environ, {"GH_TOKEN": "gateway-token", "GATEWAY_REPOSITORY": GATEWAY, "GITHUB_STEP_SUMMARY": ""}, clear=False)
     @patch("scripts.observe_target_workflows.apply_terminal_issue_policy", return_value="closed_completed")
     @patch("scripts.observe_target_workflows.target_state")
     @patch("scripts.observe_target_workflows.load_record")
