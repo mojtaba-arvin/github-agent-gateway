@@ -27,6 +27,8 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      issues: write
+      actions: write
     steps:
       - name: Check out protected Gateway source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -38,18 +40,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
-      - name: Mint a Gateway-repository App token for Inbox control-plane operations
-        id: gateway-app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
-        with:
-          client-id: ${{ vars.GATEWAY_APP_ID }}
-          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-metadata: read
-          permission-issues: write
-          permission-actions: write
 
       - name: Extract the request without logging its contents
         run: |
@@ -67,7 +57,7 @@ jobs:
       - name: Enforce visibility boundary before validation or dispatch
         id: target-visibility
         env:
-          GATEWAY_APP_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
+          GATEWAY_APP_TOKEN: ${{ github.token }}
           ACTOR_ID: ${{ github.event.issue.user.id }}
         run: |
           set -euo pipefail
@@ -85,7 +75,7 @@ jobs:
       - name: Redact a private or unverified request and queue this run for log removal
         if: always() && steps.target-visibility.outputs.private_target == 'true'
         env:
-          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           RUN_ID: ${{ github.run_id }}
         run: |
@@ -116,7 +106,7 @@ jobs:
       - name: Report rejected request without echoing its contents
         if: failure() && steps.target-visibility.outputs.private_target != 'true'
         env:
-          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
         run: |
           body=$(printf 'gateway-preview:v1\n\nStatus: rejected. The request failed validation or dispatch. Sensitive request contents are intentionally not copied into this comment.')
