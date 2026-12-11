@@ -37,7 +37,7 @@ The control plane must remain able to publish queue/result state when the target
 
 ### 3. Use one durable admission queue for initial and retry execution
 
-The current retry queue's `max-parallel: 1` does not serialize initial requests because Preview invokes Apply directly and Apply uses request-specific concurrency groups. Route both initial requests and retries through one durable dispatcher with explicit leases, deterministic ordering, bounded pacing, and duplicate-run correlation.
+Preview now writes an initial `gateway-queue:v1` record to the source Issue, labels it for discovery, and dispatches the queue workflow as a wake-up hint. The scheduled scan remains the durable recovery path if the wake-up is coalesced or unavailable. The same worker processes initial admissions and rate-limit retries; it sorts eligible Issues oldest-first, leases one request per queue run, and the reusable Apply matrix is capped at `max-parallel: 1`. The Issue marker—not workflow-dispatch delivery—is the source of truth.
 
 Do not use one global GitHub Actions concurrency group as a substitute for a queue: Actions concurrency permits only one pending run in a group and can replace a pending run. The durable queue must retain every accepted request and recover expired dispatch leases without blindly replaying ambiguous mutations.
 
