@@ -20,6 +20,7 @@ MAX_PARAM_DEPTH = 8
 MAX_GRAPHQL_PAGES = 10
 REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$")
+
 LABEL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,49}$")
 BRANCH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$")
 COLOR_RE = re.compile(r"^[0-9a-fA-F]{6}$")
@@ -431,6 +432,22 @@ def _check_json_depth(value: Any, depth: int = 0) -> None:
     elif not (value is None or isinstance(value, (str, int, float, bool))):
         raise TaskError("unsupported JSON value")
 
+def _valid_git_tag_name(tag: Any) -> bool:
+    """Validate a tag name as a Git ref below refs/tags/."""
+    if not isinstance(tag, str) or not tag or len(tag.encode("utf-8")) > 255 or tag == "@":
+        return False
+    if tag.startswith("/") or tag.endswith("/") or "//" in tag or ".." in tag or "@{" in tag:
+        return False
+    if any(ord(char) <= 0x20 or ord(char) == 0x7f or char in "~^:?*[\\\\]" for char in tag):
+        return False
+    for component in tag.split("/"):
+        if not component or component.startswith(".") or component.endswith("."):
+            return False
+        if component.lower().endswith(".lock"):
+            return False
+    return True
+
+
 def parse_request(body: str) -> GatewayRequest:
     if not isinstance(body, str) or len(body.encode("utf-8")) > MAX_BODY_BYTES:
         raise TaskError("Gateway request must be text no larger than 60 KB")
@@ -710,8 +727,8 @@ def parse_request(body: str) -> GatewayRequest:
         raise TaskError("value exceeds the maximum size")
     if "content_type" in params and (not isinstance(params["content_type"],str) or not re.fullmatch(r"[A-Za-z0-9.+-]+/[A-Za-z0-9.+-]+",params["content_type"])):
         raise TaskError("invalid content_type")
-    if "tag" in params and (not isinstance(params["tag"],str) or not NAME_RE.fullmatch(params["tag"])):
-        raise TaskError("invalid tag")
+    if "tag" in params and not _valid_git_tag_name(params["tag"]):
+        raise TaskError("invalid Git tag ref name")
     if "branch" in params and (not isinstance(params["branch"],str) or not BRANCH_RE.fullmatch(params["branch"]) or ".." in params["branch"] or "//" in params["branch"]):
         raise TaskError("invalid branch")
     if "organization" in params:
