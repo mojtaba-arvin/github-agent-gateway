@@ -1,7 +1,7 @@
 from __future__ import annotations
 import unittest
 from pathlib import Path
-from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run
+from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id
 
 class GatewayQueueRecordTests(unittest.TestCase):
     def test_script_adds_repository_root_before_gateway_module_import(self):
@@ -75,12 +75,12 @@ class GatewayQueueRecordTests(unittest.TestCase):
             "workflow_run":"https://github.com/o/r/actions/runs/42"})
 
     def test_result_for_another_request_does_not_match(self):
-        comments=[{"id":1,"body":"\n".join(["gateway-result:v1","","Request: other","Status: ok"])}]
+        comments=[{"id":1,"user":{"login":"github-actions[bot]"},"body":"\n".join(["gateway-result:v1","","Request: other","Status: ok"])}]
         self.assertEqual(matching_results(comments,"gateway-test"),[])
 
     def test_success_result_reconciles_dispatching_queue_record(self):
         record={"status":"dispatching","request_id":"gateway-test","lease_until":"2026-01-01T00:00:00Z"}
-        comments=[{"id":9,"html_url":"https://github.com/o/r/issues/1#issuecomment-9",
+        comments=[{"id":9,"user":{"login":"github-actions[bot]"},"html_url":"https://github.com/o/r/issues/1#issuecomment-9",
             "created_at":"2026-12-11T09:00:00Z",
             "body":"\n".join(["gateway-result:v1","","Request: gateway-test","Status: ok",
                 "Workflow run: https://github.com/o/r/actions/runs/42"])}]
@@ -92,14 +92,14 @@ class GatewayQueueRecordTests(unittest.TestCase):
 
     def test_failure_result_reconciles_to_failed_without_replay(self):
         record={"status":"dispatching","request_id":"gateway-test"}
-        comments=[{"id":10,"body":"\n".join(["gateway-result:v1","","Request: gateway-test","Status: failed","Workflow run: https://github.com/o/r/actions/runs/43"])}]
+        comments=[{"id":10,"user":{"login":"github-actions[bot]"},"body":"\n".join(["gateway-result:v1","","Request: gateway-test","Status: failed","Workflow run: https://github.com/o/r/actions/runs/43"])}]
         updated=terminal_record(record,comments)
         self.assertEqual(updated["status"],"failed")
         self.assertEqual(updated["terminal_status"],"failed")
 
     def test_partial_result_requires_manual_review(self):
         record={"status":"dispatching","request_id":"gateway-test"}
-        comments=[{"id":11,"body":"\n".join(["gateway-result:v1","","Request: gateway-test","Status: partial","Workflow run: https://github.com/o/r/actions/runs/44"])}]
+        comments=[{"id":11,"user":{"login":"github-actions[bot]"},"body":"\n".join(["gateway-result:v1","","Request: gateway-test","Status: partial","Workflow run: https://github.com/o/r/actions/runs/44"])}]
         updated=terminal_record(record,comments)
         self.assertEqual(updated["status"],"manual_review")
         self.assertIn("partial",updated["reason"])
@@ -107,8 +107,8 @@ class GatewayQueueRecordTests(unittest.TestCase):
     def test_conflicting_result_comments_fail_closed(self):
         record={"status":"dispatching","request_id":"gateway-test"}
         comments=[
-            {"id":12,"body":"\n".join(["gateway-result:v1","","Request: gateway-test","Status: ok","Workflow run: https://github.com/o/r/actions/runs/45"])},
-            {"id":13,"body":"\n".join(["gateway-result:v1","","Request: gateway-test","Status: failed","Workflow run: https://github.com/o/r/actions/runs/46"])},
+            {"id":12,"user":{"login":"github-actions[bot]"},"body":"\n".join(["gateway-result:v1","","Request: gateway-test","Status: ok","Workflow run: https://github.com/o/r/actions/runs/45"])},
+            {"id":13,"user":{"login":"github-actions[bot]"},"body":"\n".join(["gateway-result:v1","","Request: gateway-test","Status: failed","Workflow run: https://github.com/o/r/actions/runs/46"])},
         ]
         updated=terminal_record(record,comments)
         self.assertEqual(updated["status"],"manual_review")
@@ -129,6 +129,23 @@ class GatewayQueueRecordTests(unittest.TestCase):
             "mojtaba-arvin/github-agent-gateway","42"))
         self.assertFalse(is_exact_queue_run({**run,"repository":{"full_name":"other/repo"}},
             "mojtaba-arvin/github-agent-gateway","42"))
+
+    def test_result_comment_must_be_authored_by_github_actions(self):
+        comments=[{"id":20,"user":{"login":"mojtaba-arvin"},
+            "body":"
+".join(["gateway-result:v1","","Request: gateway-test","Status: ok",
+                "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/42"])}]
+        self.assertEqual(matching_results(comments,"gateway-test"),[])
+
+    def test_result_run_url_is_bound_to_exact_gateway_repository(self):
+        self.assertEqual(parse_actions_run_id(
+            "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/42",
+            "mojtaba-arvin/github-agent-gateway"),"42")
+        self.assertIsNone(parse_actions_run_id(
+            "https://github.com/other/repo/actions/runs/42","mojtaba-arvin/github-agent-gateway"))
+        self.assertIsNone(parse_actions_run_id(
+            "https://evil.example/mojtaba-arvin/github-agent-gateway/actions/runs/42",
+            "mojtaba-arvin/github-agent-gateway"))
 
     def test_queue_scan_includes_closed_issues_for_terminal_reconciliation(self):
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
