@@ -152,8 +152,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
 
     def test_result_comment_must_be_authored_by_github_actions(self):
         comments=[{"id":20,"user":{"login":"mojtaba-arvin"},
-            "body":"
-".join(["gateway-result:v1","","Request: gateway-test","Status: ok",
+            "body":"\n".join(["gateway-result:v1","","Request: gateway-test","Status: ok",
                 "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/42"])}]
         self.assertEqual(matching_results(comments,"gateway-test"),[])
 
