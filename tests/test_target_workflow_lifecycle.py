@@ -75,6 +75,14 @@ class TargetWorkflowLifecycleContractTests(unittest.TestCase):
         self.assertIn('"gateway-target-cancelled"', source)
         self.assertIn('"gateway-manual-review"', source)
 
+    def test_terminal_non_dispatch_queue_evidence_cleans_stale_target_index(self):
+        source = (ROOT / "scripts/observe_target_workflows.py").read_text(encoding="utf-8")
+        adr = (ROOT / "docs/architecture/decisions/ADR-0006-issue-lifecycle-reconciliation.md").read_text(encoding="utf-8")
+        self.assertIn("has_terminal_non_dispatch_queue_result", source)
+        self.assertIn('"stale_index"', source)
+        self.assertIn("terminal non-dispatch queue marker", adr)
+        self.assertIn("without misclassifying the Issue as manual review", adr)
+
     def test_adr_0006_separates_age_alerts_from_issue_state_transitions(self):
         adr = (ROOT / "docs/architecture/decisions/ADR-0006-issue-lifecycle-reconciliation.md").read_text(encoding="utf-8")
         self.assertIn("Age alone must never close an Issue", adr)
