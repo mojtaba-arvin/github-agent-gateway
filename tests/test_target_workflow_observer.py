@@ -213,6 +213,7 @@ class UntrustedTargetTrackerTests(unittest.TestCase):
             records = observer.discover("gateway-token", GATEWAY)
         self.assertEqual(len(records), 1)
         self.assertTrue(records[0]["untrusted"])
+        self.assertEqual(records[0]["disposition"], "manual_review")
         self.assertEqual(records[0]["issue_number"], 7)
 
     @patch("scripts.observe_target_workflows.paginate", return_value=[])
@@ -222,10 +223,62 @@ class UntrustedTargetTrackerTests(unittest.TestCase):
         issue["labels"] = [{"name": "gateway-target-run"}]
         issue["created_at"] = "2026-12-11T10:00:00Z"
         request.return_value = (issue, {})
-        validated = observer.load_untrusted_target_issue("gateway-token", GATEWAY, 7)
+        validated, disposition = observer.load_untrusted_target_issue("gateway-token", GATEWAY, 7)
         self.assertEqual(validated["number"], 7)
+        self.assertEqual(disposition, "manual_review")
         request.assert_called_once()
         paginate.assert_called_once()
+
+
+
+class StaleTargetRunIndexTests(unittest.TestCase):
+    def queue_marker_comment(self):
+        marker = {
+            "request_id": REQUEST_ID,
+            "request_digest": DIGEST,
+            "actor_id": "6056661",
+            "repository": TARGET,
+            "status": "completed",
+            "terminal_status": "ok",
+            "terminal_result_comment_id": "12345",
+        }
+        return {
+            "id": 100,
+            "user": {"id": observer.BOT_ID, "login": observer.BOT_LOGIN},
+            "body": "gateway-queue:v1\\n" + json.dumps(marker),
+        }
+
+    def test_terminal_non_dispatch_queue_result_classifies_target_label_as_stale(self):
+        issue, _, _ = fixture()
+        issue["labels"] = [{"name": "gateway-target-run"}]
+        issue["created_at"] = "2026-12-11T17:40:00Z"
+        queue_comment = self.queue_marker_comment()
+        with patch("scripts.observe_target_workflows.paginate", side_effect=[[issue], [queue_comment]]):
+            records = observer.discover("gateway-token", GATEWAY)
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["disposition"], "stale_index")
+
+    @patch("scripts.observe_target_workflows.paginate")
+    @patch("scripts.observe_target_workflows.request")
+    def test_stale_index_requires_matching_terminal_queue_marker(self, request, paginate):
+        issue, _, _ = fixture()
+        issue["labels"] = [{"name": "gateway-target-run"}]
+        request.return_value = (issue, {})
+        paginate.return_value = [self.queue_marker_comment()]
+        validated, disposition = observer.load_untrusted_target_issue("gateway-token", GATEWAY, 7)
+        self.assertEqual(validated["number"], 7)
+        self.assertEqual(disposition, "stale_index")
+
+    @patch.dict(os.environ, {"GH_TOKEN": "gateway-token", "GATEWAY_REPOSITORY": GATEWAY, "GITHUB_STEP_SUMMARY": ""}, clear=False)
+    @patch("scripts.observe_target_workflows.apply_unavailable_manual_review")
+    @patch("scripts.observe_target_workflows.remove_issue_label")
+    @patch("scripts.observe_target_workflows.load_untrusted_target_issue")
+    def test_stale_index_is_removed_without_manual_review(self, load_untrusted, remove_label, manual_review):
+        issue, _, _ = fixture()
+        load_untrusted.return_value = (issue, "stale_index")
+        observer.observe_command({"issue_number": 7, "untrusted": True}, GATEWAY)
+        remove_label.assert_called_once_with("gateway-token", "mojtaba-arvin", "github-agent-gateway", 7, "gateway-target-run")
+        manual_review.assert_not_called()
 
 
 
