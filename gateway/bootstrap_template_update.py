@@ -28,7 +28,7 @@ def _compact_plan(preview: dict[str, Any]) -> dict[str, Any]:
     keys = (
         "status", "plan_id", "plan_mode", "default_branch", "destination_base_sha",
         "summary", "conflicts", "ownership", "changed_paths", "manifest_update",
-        "gateway_child_validation",
+        "gateway_child_validation", "existing_pr",
     )
     compact = {key: plan[key] for key in keys if key in plan}
     compact["changed_paths"] = sorted(set(preview.get("changed_paths", [])))
@@ -153,6 +153,7 @@ def execute(
                 source_root=root,
                 github_api_client=client,
                 gateway_child_result=child_result,
+                existing_pr_context=params.get("existing_pr"),
             )
             if not isinstance(preview, dict):
                 raise TaskError("Bootstrap Template Update Preview returned an invalid result")
@@ -172,6 +173,14 @@ def execute(
             plan = preview.get("plan")
             if not isinstance(plan, dict) or plan.get("status") != "READY":
                 raise TaskError("Bootstrap Template Update Preview did not return a READY composite plan")
+            existing_pr_context = params.get("existing_pr")
+            if existing_pr_context is not None:
+                binding = plan.get("existing_pr")
+                if not isinstance(binding, dict) or any(
+                    binding.get(key) != existing_pr_context.get(key)
+                    for key in ("pull_request_number", "tracking_issue_number", "head_branch", "head_sha")
+                ):
+                    raise TaskError("Bootstrap Preview did not preserve the exact existing PR/Issue/branch/head binding")
             default_branch, child_base_sha = _preview_target_context(plan, child_result, request.repository)
             destination_base_sha = preview.get("destination_base_sha")
             if not isinstance(destination_base_sha, str) or destination_base_sha != child_base_sha:
@@ -262,7 +271,8 @@ def execute(
                 })
 
             status = applied.get("status") if isinstance(applied, dict) else None
-            if status in {"PULL_REQUEST_CREATED", "EXISTING_PR"}:
+            if status in {"PULL_REQUEST_CREATED", "EXISTING_PR", "EXISTING_PR_UPDATED", "EXISTING_PR_ALREADY_UPDATED"}:
+                replay = status == "EXISTING_PR_ALREADY_UPDATED"
                 return _result("bootstrap.adoption", "ok", {
                     "adoption_status": status,
                     "template_update_mode": "apply",
@@ -276,7 +286,10 @@ def execute(
                     "pull_request_url": applied.get("pull_request_url"),
                     "head_sha": applied.get("head_sha"),
                     "verified_paths": applied.get("verified_paths", []),
-                    "read_back_verified": True,
+                    "read_back_verified": not replay,
+                    "previous_apply_verified": replay,
+                    "idempotent_replay": replay,
+                    "no_writes": applied.get("no_writes") is True,
                     "writes_performed": applied.get("writes_performed") is True,
                     "apply_result": applied.get("result"),
                 })
