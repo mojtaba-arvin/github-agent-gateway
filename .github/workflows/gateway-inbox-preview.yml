@@ -107,20 +107,20 @@ jobs:
           issues=[item for page in issue_pages for item in page]
           def reject(field, code, message):
               with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as output:
-                  output.write("error_stage=request_validation\\n")
-                  output.write(f"error_field={field}\\n")
-                  output.write(f"error_code={code}\\n")
-                  output.write(f"error_message={message}\\n")
+                  output.write("error_stage=request_validation\n")
+                  output.write(f"error_field={field}\n")
+                  output.write(f"error_code={code}\n")
+                  output.write(f"error_message={message}\n")
               raise SystemExit(message)
           if any("gateway-result:v1" in str(item.get("body",""))
-                 and re.search(r"(?m)^Request: " + re.escape(request_id) + r"\\s*$",str(item.get("body","")))
+                 and re.search(r"(?m)^Request: " + re.escape(request_id) + r"\s*$",str(item.get("body","")))
                  for item in comments):
               reject("request_id","DUPLICATE_REQUEST_ID","This request already has a terminal result.")
           def issue_request_id(body):
               if not isinstance(body,str) or not body.startswith("gateway-request:v1"):
                   return None
               try:
-                  payload=json.loads(body.split("\\n",1)[1])
+                  payload=json.loads(body.split("\n",1)[1])
               except (IndexError,json.JSONDecodeError):
                   return None
               value=payload.get("request_id")
@@ -135,7 +135,7 @@ jobs:
                   if item.get("number") == current or "pull_request" in item:
                       continue
                   try:
-                      payload=json.loads((item.get("body") or "").split("\\n",1)[1])
+                      payload=json.loads((item.get("body") or "").split("\n",1)[1])
                   except (IndexError,json.JSONDecodeError):
                       continue
                   params=payload.get("params") if isinstance(payload,dict) else None
