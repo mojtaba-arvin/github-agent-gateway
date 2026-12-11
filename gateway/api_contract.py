@@ -648,14 +648,20 @@ def parse_request(body: str) -> GatewayRequest:
     elif operation == "bootstrap.adoption":
         mode = params["operation"]
         if mode == "template_update_preview":
+            preview_permissions = {"contents": "read"}
+            if params.get("existing_pr") is not None:
+                preview_permissions.update({"issues": "read", "pull_requests": "read"})
             spec = Operation(
-                "GH-021", {"contents": "read"},
+                "GH-021", preview_permissions,
                 frozenset({"contract_version", "operation", "source_commit"}),
                 optional=frozenset({"existing_pr"}),
             )
         elif mode == "template_update_apply":
+            apply_permissions = {"contents": "write", "issues": "write", "pull_requests": "write"}
+            if params.get("existing_pr") is not None:
+                apply_permissions = {"contents": "write", "issues": "read", "pull_requests": "read"}
             spec = Operation(
-                "GH-021", {"contents": "write", "issues": "write", "pull_requests": "write"},
+                "GH-021", apply_permissions,
                 frozenset({"contract_version", "operation", "source_commit", "destination_base_sha", "plan_digest", "idempotency_key"}),
                 optional=frozenset({"existing_pr"}), high_risk=True,
             )
@@ -852,6 +858,16 @@ BOOTSTRAP_TEMPLATE_UPDATE_APPLY_PERMISSIONS = {
     "issues": "write",
     "pull_requests": "write",
 }
+BOOTSTRAP_EXISTING_PR_PREVIEW_PERMISSIONS = {
+    "contents": "read",
+    "issues": "read",
+    "pull_requests": "read",
+}
+BOOTSTRAP_EXISTING_PR_APPLY_PERMISSIONS = {
+    "contents": "write",
+    "issues": "read",
+    "pull_requests": "read",
+}
 
 
 def required_permissions_for_request(request: GatewayRequest) -> dict[str, str]:
@@ -859,9 +875,17 @@ def required_permissions_for_request(request: GatewayRequest) -> dict[str, str]:
     if request.operation == "bootstrap.adoption":
         mode = request.params.get("operation")
         if mode == "template_update_apply":
-            return dict(BOOTSTRAP_TEMPLATE_UPDATE_APPLY_PERMISSIONS)
+            return dict(
+                BOOTSTRAP_EXISTING_PR_APPLY_PERMISSIONS
+                if request.params.get("existing_pr") is not None
+                else BOOTSTRAP_TEMPLATE_UPDATE_APPLY_PERMISSIONS
+            )
         if mode == "template_update_preview":
-            return dict(BOOTSTRAP_TEMPLATE_UPDATE_PREVIEW_PERMISSIONS)
+            return dict(
+                BOOTSTRAP_EXISTING_PR_PREVIEW_PERMISSIONS
+                if request.params.get("existing_pr") is not None
+                else BOOTSTRAP_TEMPLATE_UPDATE_PREVIEW_PERMISSIONS
+            )
         if mode == "apply":
             return dict(BOOTSTRAP_ADOPTION_APPLY_PERMISSIONS)
         return dict(BOOTSTRAP_ADOPTION_PREVIEW_PERMISSIONS)
