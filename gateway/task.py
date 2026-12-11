@@ -14,8 +14,8 @@ MARKER = "agent-task:v1"
 class TaskError(ValueError):
     """Raised when a task request or repository policy is invalid."""
 
-    def __init__(self, message: str, *, stage: str = "request_validation", field: str | None = None, code: str | None = None):
-        super().__init__(message)
+    def __init__(self, message: str, *args: Any, stage: str | None = None, field: str | None = None, code: str | None = None):
+        super().__init__(message, *args)
         self.stage = stage
         self.field = field
         self.code = code
