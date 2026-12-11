@@ -54,7 +54,7 @@ The matrix describes independent ownership surfaces, not automatic access. GitHu
 - **Client / agent:** chooses the direct GitHub integration when sufficient, or submits a Gateway request when additional capabilities or the Gateway App identity are needed.
 - **Gateway Issue Inbox:** receives a versioned request Issue in the operator's Gateway fork. This is the current transport; Gateway is not automatically a native ChatGPT tool or MCP server.
 - **Preview workflow:** validates the Issue event, actor, request envelope, target, and registered operation; persists the initial queue record before sending a queue wake-up hint.
-- **Durable queue worker:** scans open and closed labeled request Issues, validates request identity/digest, serializes Apply admission, records a lease tied to its exact Actions run, and reconciles terminal results before retry or lease recovery.
+- **Durable queue worker:** scans open and closed labeled request Issues, validates request identity/digest, admits a bounded FIFO batch of up to five requests, records position-aware leases tied to its exact Actions run, executes Apply sequentially, and reconciles terminal results before retry or lease recovery.
 - **Apply workflow:** re-fetches and revalidates the exact Issue, rejects duplicate/replayed requests, mints a short-lived installation token, executes the operation, and publishes a sanitized result. It never treats a dispatch as operation success.
 - **GitHub App:** the operator's own App identity. It must be installed on each intended target repository with the necessary approved permissions.
 - **Target repository:** owns business policy, protected branches, rulesets, deployment rules, and workflow semantics.
@@ -66,13 +66,13 @@ The matrix describes independent ownership surfaces, not automatic access. GitHu
 3. The workflow derives actor identity from GitHub event data and checks the fork-local `.github/control-plane-policy.json` trusted actor IDs.
 4. The request is parsed against the versioned schema and operation registry. The exact target repository and operation parameters are validated.
 5. Preview validates the request, adds the `gateway-request` discovery label, and persists the initial `gateway-queue:v1` record on the source Issue. It dispatches the queue workflow only as a wake-up hint; the scheduled scan is the recovery path.
-6. The serialized queue worker scans open and closed labeled request Issues, verifies the authenticated actor, exact request digest, target visibility, and retry eligibility, then persists a lease bound to its exact queue workflow run.
+6. The serialized queue worker scans open and closed labeled request Issues, verifies the authenticated actor, exact request digest, target visibility, and retry eligibility, then admits at most five FIFO requests per drain. It persists a position-aware lease for each request, sized for sequential waiting plus the Apply timeout and recovery margin; the Apply matrix remains max-parallel 1.
 7. The queue workflow invokes the reusable Apply workflow with the immutable request identity. Apply re-fetches the source Issue, checks its open state and author, verifies the body digest and request ID, and rejects duplicate request IDs before token creation.
 8. The App token action mints an installation token for exactly one target repository and the smallest operation permission subset.
 9. The executor calls only the registered REST endpoint or constrained GraphQL operation. It applies bounded retry rules, error classification, redaction, and operation-specific verification.
 10. Gateway writes a sanitized `gateway-result:v1` comment to the original Issue. The next queue scan reconciles that result into the authoritative queue marker, records the result/run references, and removes the discovery label.
 
-A workflow dispatch is only a wake-up hint, not proof of queue admission or operation success. A lease is not proof of failure. Expired leases are reconciled against a matching terminal result and the exact queue run; ambiguous outcomes become `manual_review` and are never blindly replayed. For asynchronous target workflow dispatch, the result must be correlated with the exact target run and that target run's terminal conclusion must be inspected.
+Each drain reports sanitized scanned/selected counts and the oldest selected request wait time. A workflow dispatch is only a wake-up hint, not proof of queue admission or operation success. A lease is not proof of failure. Expired leases are reconciled against a matching terminal result and the exact queue run; ambiguous outcomes become `manual_review` and are never blindly replayed. For asynchronous target workflow dispatch, the result must be correlated with the exact target run and that target run's terminal conclusion must be inspected.
 
 ## Credential custody
 
