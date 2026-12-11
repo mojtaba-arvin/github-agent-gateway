@@ -82,7 +82,7 @@ def parse_actions_run_id(url:str,repository:str)->str|None:
     if not isinstance(url,str): return None
     parsed=urllib.parse.urlparse(url)
     owner,name=repository.split("/",1)
-    match=re.fullmatch(r"/"+re.escape(owner)+r"/"+re.escape(name)+r"/actions/runs/(\\d+)",parsed.path)
+    match=re.fullmatch(r"/"+re.escape(owner)+r"/"+re.escape(name)+r"/actions/runs/(\d+)",parsed.path)
     if parsed.scheme!="https" or not parsed.netloc or parsed.username or parsed.password or not match:
         return None
     return match.group(1)
