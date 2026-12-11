@@ -1,0 +1,287 @@
+from __future__ import annotations
+
+import os
+from contextlib import contextmanager
+from pathlib import Path
+import tempfile
+import types
+import unittest
+from unittest.mock import Mock, patch
+from types import SimpleNamespace
+
+from gateway.api_contract import BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT
+from gateway.bootstrap_template_update import execute
+from gateway.task import TaskError
+
+REPOSITORY = "example-org/example-repo"
+BASE = "b" * 40
+DIGEST = "c" * 64
+KEY = "template-update-v1:" + "d" * 64
+TARGET_TOKEN = "target-app-installation-token"
+CHILD_TOKEN = "separate-read-only-child-token"
+
+
+class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name) / "bootstrap-source"
+        scripts = self.root / "scripts" / "github-repository-bootstrap"
+        scripts.mkdir(parents=True)
+        for name in (
+            "adoption.py",
+            "adoption_contract.py",
+            "template_update.py",
+            "template_update_contract.py",
+            "github_api_client.py",
+        ):
+            (scripts / name).write_text("# test source stub\n", encoding="utf-8")
+        self.client = object()
+        self.child = {
+            "target": {
+                "repository": REPOSITORY,
+                "default_branch": "main",
+                "destination_base_sha": BASE,
+            }
+        }
+        self.preview = {
+            "schema_version": 1,
+            "status": "READY",
+            "target_repository": REPOSITORY,
+            "source_repository": "mojtaba-arvin/github-repository-bootstrap",
+            "source_commit": BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+            "destination_base_sha": BASE,
+            "plan_digest": DIGEST,
+            "idempotency_key": KEY,
+            "changed_paths": [".agents/skills/example/SKILL.md"],
+            "no_writes": True,
+            "writes_performed": False,
+            "plan": {
+                "status": "READY",
+                "plan_id": DIGEST,
+                "default_branch": "main",
+                "destination_base_sha": BASE,
+                "summary": {"create": 1, "preserve": 3},
+                "ownership": {"preserved_destination_owners": {"README.md": "repository-owned"}},
+            },
+        }
+        self.preview_function = Mock(return_value=self.preview)
+        self.apply_function = Mock(return_value={
+            "status": "PULL_REQUEST_CREATED",
+            "pull_request_number": 99,
+            "pull_request_url": "https://github.com/example-org/example-repo/pull/99",
+            "head_sha": "e" * 40,
+            "verified_paths": [".agents/skills/example/SKILL.md"],
+            "writes_performed": True,
+            "result": {"status": "PULL_REQUEST_CREATED"},
+        })
+        api_module = types.ModuleType("github_api_client")
+        api_module.current_github_api_client = lambda: self.client
+        contract_module = types.ModuleType("template_update_contract")
+        contract_module.preview_template_update = self.preview_function
+        contract_module.apply_template_update = self.apply_function
+        self.modules = patch.dict(os.environ, {
+            "BOOTSTRAP_SOURCE_ROOT": str(self.root),
+            "GH_APP_TOKEN": TARGET_TOKEN,
+            "GH_TOKEN": TARGET_TOKEN,
+            "GATEWAY_CHILD_APP_TOKEN": CHILD_TOKEN,
+        })
+        self.modules.start()
+        self.addCleanup(self.modules.stop)
+        self.sys_modules = patch.dict("sys.modules", {
+            "github_api_client": api_module,
+            "template_update_contract": contract_module,
+        })
+        self.sys_modules.start()
+        self.addCleanup(self.sys_modules.stop)
+        self.addCleanup(self.temp.cleanup)
+
+    def request(self, mode, **extra):
+        params = {
+            "contract_version": 1,
+            "operation": mode,
+            "source_commit": BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+            **extra,
+        }
+        return SimpleNamespace(repository=REPOSITORY, params=params, operation="bootstrap.adoption")
+
+    @contextmanager
+    def client_context(self, *args, **kwargs):
+        yield self.client
+
+    def execute_with_mocks(self, request):
+        with patch("gateway.bootstrap_template_update._git", side_effect=lambda root, *args: (
+            BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT
+            if args[:2] == ("rev-parse", "HEAD")
+            else "https://github.com/mojtaba-arvin/github-repository-bootstrap"
+        )):
+            with patch("gateway.bootstrap_template_update._bootstrap_client_context", self.client_context):
+                with patch("gateway.bootstrap_template_update._build_child_result", return_value=self.child):
+                    with patch("gateway.bootstrap_template_update._preview_target_context", return_value=("main", BASE)):
+                        with patch("gateway.bootstrap_template_update._actor_commit_identity", return_value={
+                            "name": "Test Gateway Actor", "email": "gateway-test@example.invalid"
+                        }):
+                            return execute(
+                                request,
+                                target_app_token=TARGET_TOKEN,
+                                child_app_token=CHILD_TOKEN,
+                                gateway_token="gateway-source-read-token",
+                                target_app_id=6081322,
+                                target_installation_id=189590100,
+                                target_repository_id=4242,
+                            )
+
+    def test_preview_is_read_only_and_returns_bound_digest_and_key(self):
+        result = self.execute_with_mocks(self.request("template_update_preview"))
+        self.assertEqual(result["status"], "ok")
+        data = result["data"]
+        self.assertEqual(data["adoption_status"], "TEMPLATE_UPDATE_READY")
+        self.assertEqual(data["destination_base_sha"], BASE)
+        self.assertEqual(data["plan_digest"], DIGEST)
+        self.assertEqual(data["idempotency_key"], KEY)
+        self.assertTrue(data["no_writes"])
+        self.assertFalse(data["writes_performed"])
+        self.preview_function.assert_called_once()
+        self.assertIs(self.preview_function.call_args.kwargs["github_api_client"], self.client)
+        self.assertIs(self.preview_function.call_args.kwargs["gateway_child_result"], self.child)
+
+    def test_apply_requires_exact_preview_and_forwards_trusted_identity(self):
+        result = self.execute_with_mocks(self.request(
+            "template_update_apply",
+            destination_base_sha=BASE,
+            plan_digest=DIGEST,
+            idempotency_key=KEY,
+        ))
+        self.assertEqual(result["status"], "ok")
+        data = result["data"]
+        self.assertEqual(data["adoption_status"], "PULL_REQUEST_CREATED")
+        self.assertEqual(data["pull_request_number"], 99)
+        self.assertEqual(data["head_sha"], "e" * 40)
+        self.assertTrue(data["read_back_verified"])
+        self.assertEqual(self.apply_function.call_args.kwargs["idempotency_key"], KEY)
+        self.assertEqual(self.apply_function.call_args.kwargs["commit_identity"], {
+            "name": "Test Gateway Actor", "email": "gateway-test@example.invalid"
+        })
+
+    def test_apply_rejects_stale_base_before_any_write(self):
+        result = self.execute_with_mocks(self.request(
+            "template_update_apply",
+            destination_base_sha="f" * 40,
+            plan_digest=DIGEST,
+            idempotency_key=KEY,
+        ))
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["data"]["adoption_status"], "STALE_DESTINATION")
+        self.assertTrue(result["data"]["no_writes"])
+        self.apply_function.assert_not_called()
+
+    def test_apply_rejects_stale_digest_before_any_write(self):
+        result = self.execute_with_mocks(self.request(
+            "template_update_apply",
+            destination_base_sha=BASE,
+            plan_digest="f" * 64,
+            idempotency_key=KEY,
+        ))
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["data"]["adoption_status"], "STALE_PLAN")
+        self.apply_function.assert_not_called()
+
+    def test_unpinned_source_commit_is_rejected(self):
+        request = self.request("template_update_preview")
+        request.params["source_commit"] = "f" * 40
+        with self.assertRaises(TaskError):
+            execute(
+                request,
+                target_app_token=TARGET_TOKEN,
+                child_app_token=CHILD_TOKEN,
+                gateway_token="gateway-source-read-token",
+                target_app_id=6081322,
+                target_installation_id=189590100,
+                target_repository_id=4242,
+            )
+
+
+    def existing_pr_context(self):
+        return {
+            "pull_request_number": 398,
+            "tracking_issue_number": 397,
+            "head_branch": "chore/issue-397-bootstrap-adoption",
+            "head_sha": "d" * 40,
+        }
+
+    def bind_existing_pr_preview(self, context):
+        self.preview["existing_pr_context"] = dict(context)
+        self.preview["plan"]["existing_pr"] = {
+            **context,
+            "base_branch": "develop",
+            "destination_base_sha": BASE,
+            "merge_base_sha": "e" * 40,
+            "pr_delta": [],
+        }
+
+    def test_existing_adoption_pr_preview_forwards_and_returns_exact_binding(self):
+        context = self.existing_pr_context()
+        self.bind_existing_pr_preview(context)
+        result = self.execute_with_mocks(self.request("template_update_preview", existing_pr=context))
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(self.preview_function.call_args.kwargs["existing_pr_context"], context)
+        self.assertEqual(result["data"]["plan"]["existing_pr"]["pull_request_number"], 398)
+        self.assertTrue(result["data"]["no_writes"])
+
+    def test_existing_adoption_pr_apply_updates_same_pr_without_creating_another(self):
+        context = self.existing_pr_context()
+        self.bind_existing_pr_preview(context)
+        self.apply_function.return_value = {
+            "status": "EXISTING_PR_UPDATED",
+            "pull_request_number": 398,
+            "pull_request_url": "https://github.com/example-org/example-repo/pull/398",
+            "head_sha": "f" * 40,
+            "verified_paths": ["AGENTS.md", "bootstrap-manifest.json"],
+            "writes_performed": True,
+            "no_writes": False,
+            "result": {"status": "EXISTING_PR_UPDATED"},
+        }
+        result = self.execute_with_mocks(self.request(
+            "template_update_apply",
+            existing_pr=context,
+            destination_base_sha=BASE,
+            plan_digest=DIGEST,
+            idempotency_key=KEY,
+        ))
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"]["adoption_status"], "EXISTING_PR_UPDATED")
+        self.assertEqual(result["data"]["pull_request_number"], 398)
+        self.assertTrue(result["data"]["read_back_verified"])
+        self.assertTrue(result["data"]["writes_performed"])
+        self.assertEqual(self.apply_function.call_args.kwargs["idempotency_key"], KEY)
+
+    def test_existing_adoption_pr_apply_replay_reports_no_additional_writes(self):
+        context = self.existing_pr_context()
+        self.bind_existing_pr_preview(context)
+        self.apply_function.return_value = {
+            "status": "EXISTING_PR_ALREADY_UPDATED",
+            "pull_request_number": 398,
+            "pull_request_url": "https://github.com/example-org/example-repo/pull/398",
+            "head_sha": "f" * 40,
+            "verified_paths": [],
+            "writes_performed": False,
+            "no_writes": True,
+            "result": {"status": "EXISTING_PR_ALREADY_UPDATED"},
+        }
+        result = self.execute_with_mocks(self.request(
+            "template_update_apply",
+            existing_pr=context,
+            destination_base_sha=BASE,
+            plan_digest=DIGEST,
+            idempotency_key=KEY,
+        ))
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["data"]["idempotent_replay"])
+        self.assertTrue(result["data"]["previous_apply_verified"])
+        self.assertFalse(result["data"]["read_back_verified"])
+        self.assertTrue(result["data"]["no_writes"])
+        self.assertFalse(result["data"]["writes_performed"])
+
+
+
+if __name__ == "__main__":
+    unittest.main()
