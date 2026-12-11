@@ -47,6 +47,26 @@ After collecting representative runs:
 
 No API reduction is accepted if it makes an ambiguous request eligible for replay or hides manual-review work.
 
+## Initial live baseline
+
+Two sequential live queue scans after instrumentation (2026-12-11):
+
+| Metric | Run 48765893830 | Run 48766040898 |
+|---|---:|---:|
+| Issues scanned | 146 | 147 |
+| Requests selected | 5 | 5 |
+| Scan elapsed | 56,895 ms | 52,107 ms |
+| API calls | 119 | 113 |
+| API reads | 82 | 92 |
+| API writes | 37 | 21 |
+| Issue pages | 3 | 3 |
+| Comment pages | 69 | 74 |
+| Actions run lookups | 10 | 15 |
+| Rate-limit responses | 0 | 0 |
+| Manual-review records surfaced | 13 | 13 |
+
+These two samples establish an initial baseline, not a statistically representative performance target. The high comment-page volume is a candidate for investigation, but no read reduction is approved until more runs confirm the dominant cost and exact live validation remains intact.
+
 ## Acceptance
 
 - Unit tests cover metric counters and manual-review report/index behavior.
