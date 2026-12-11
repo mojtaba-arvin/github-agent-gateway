@@ -109,6 +109,26 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         self.assertNotIn("249950ff6854e23864ad0bd71ef1534c3ea58e7e", catalog)
         self.assertIn(f"immutable commit `{SELF_SOURCE}`", catalog)
 
+    def test_gh021_product_and_machine_catalog_match_executable_template_update_pin_and_version(self):
+        root = Path(__file__).resolve().parents[1]
+        version = (root / "VERSION").read_text(encoding="utf-8").strip()
+        machine = json.loads((root / "docs" / "reference" / "gateway" / "github-app-capabilities.json").read_text(encoding="utf-8"))
+        capability = next(item for item in machine["capabilities"] if item["id"] == "GH-021")
+        template_update = capability["parameters"]["template_update"]
+        self.assertEqual(template_update["preview"]["values"]["source_commit"], BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
+        self.assertEqual(template_update["apply"]["values"]["source_commit"], BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
+        self.assertIn(f"Gateway control-plane VERSION is {version}", capability["implementation_notes"])
+        self.assertIn(f"Existing schema-v2 Template Update adapter is pinned to Bootstrap commit {BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT}", capability["implementation_notes"])
+
+        product = (root / "docs" / "product" / "capabilities.md").read_text(encoding="utf-8")
+        product_line = next(line for line in product.splitlines() if "| GH-021 |" in line)
+        self.assertIn(f"Gateway control-plane VERSION is {version}", product_line)
+        self.assertIn(f"`{BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT}`", product_line)
+
+        human = (root / ".github" / "agent-capabilities.md").read_text(encoding="utf-8")
+        self.assertIn(f"Gateway control-plane VERSION is `{version}`", human)
+        self.assertIn(f"immutable commit `{BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT}`", human)
+
     def test_machine_readable_schema_matches_the_executable_source_pin(self):
         schema_path = Path(__file__).resolve().parents[1] / "schemas" / "gateway-request-v1.schema.json"
         schema = json.loads(schema_path.read_text())
