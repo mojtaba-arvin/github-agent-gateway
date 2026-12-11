@@ -1243,13 +1243,15 @@ class RepositoryMetadataExecutionTests(unittest.TestCase):
             self.metadata = {"full_name": REPO, "default_branch": "main",
                 "description": "Original description", "is_template": False}
             self.topics = ["original-topic"]
+            self.readback_topics = None
             self.apply_template = apply_template
 
         def get(self, path):
             if path == "/repos/" + REPO:
                 return dict(self.metadata)
             if path == "/repos/" + REPO + "/topics":
-                return {"names": list(self.topics)}
+                topics = self.topics if self.readback_topics is None else self.readback_topics
+                return {"names": list(topics)}
             raise AssertionError("unexpected GET " + path)
 
         def request(self, method, path, payload=None, **kwargs):
@@ -1289,6 +1291,26 @@ class RepositoryMetadataExecutionTests(unittest.TestCase):
             ("PATCH", "/repos/" + REPO, {"description": "Updated", "is_template": True}),
             ("PUT", "/repos/" + REPO + "/topics", {"names": ["new-topic"]}),
         ])
+
+    def test_topics_readback_accepts_same_topics_in_different_order(self):
+        client = self.MetadataClient()
+        client.readback_topics = ["second-topic", "first-topic"]
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.repository.metadata.update", {
+                "topics": ["first-topic", "second-topic"]}), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(sorted(result["data"]["topics"]), ["first-topic", "second-topic"])
+        self.assertIn("topics", result["data"]["verified_fields"])
+
+    def test_topics_readback_rejects_missing_or_extra_topics(self):
+        for readback in (["first-topic"], ["first-topic", "second-topic", "extra-topic"]):
+            client = self.MetadataClient()
+            client.readback_topics = readback
+            with self.subTest(readback=readback):
+                with patch("gateway.api_executor.GitHubClient", return_value=client):
+                    with self.assertRaisesRegex(TaskError, "Topics did not match"):
+                        execute(request("rest.repository.metadata.update", {
+                            "topics": ["first-topic", "second-topic"]}), "app-token")
 
     def test_template_flag_update_fails_when_readback_does_not_match(self):
         client = self.MetadataClient(apply_template=False)
