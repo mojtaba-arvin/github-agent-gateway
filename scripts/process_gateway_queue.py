@@ -247,12 +247,14 @@ def main()->int:
                 try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/gateway-request")
                 except QueueAPIError as exc:
                     if exc.status!=404: summary.append(f"Issue #{issue['number']}: terminal result recorded; queue label cleanup deferred.")
+            if reconciled.get("status")=="manual_review": add_manual_review(manual_reviews,issue,reconciled)
             summary.append(f"Issue #{issue['number']}: reconciled terminal Apply result ({reconciled.get('terminal_status','conflict')}).")
             continue
         if status=="queued" and issue.get("state")!="open":
             record["status"]="manual_review"
             record["reason"]="request Issue was closed before Apply admission; automatic dispatch was withheld"
             api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
+            add_manual_review(manual_reviews,issue,record)
             summary.append(f"Issue #{issue['number']}: closed before Apply admission; manual review required.")
             continue
         if status=="dispatching":
@@ -270,10 +272,12 @@ def main()->int:
                     record["status"]="manual_review"
                     record["reason"]=f"queue run {record.get('queue_run_id','unknown')} ended or could not be verified ({conclusion}) without a matching terminal result; automatic replay was withheld"
                     api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
+                    add_manual_review(manual_reviews,issue,record)
                     summary.append(f"Issue #{issue['number']}: Apply outcome remains ambiguous ({conclusion}); manual review required, no replay.")
             continue
         if status!="queued":
             if status=="manual_review":
+                add_manual_review(manual_reviews,issue,record)
                 summary.append(f"Issue #{issue['number']}: queue status manual_review; awaiting a verifiable terminal result.")
             continue
         initial_dispatch=record.get("dispatch_authorized") is True and record.get("queue_reason")=="initial_admission"
@@ -305,6 +309,7 @@ def main()->int:
             record["status"]="manual_review"
             record["reason"]="maximum automatic rate-limit retry count reached"
             api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
+            add_manual_review(manual_reviews,issue,record)
             summary.append(f"Issue #{issue['number']}: maximum retry count reached; manual review required.")
             continue
         queue_run_id=os.environ.get("GITHUB_RUN_ID","")
