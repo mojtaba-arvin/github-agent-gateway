@@ -24,6 +24,18 @@ class GatewayQueueRecordTests(unittest.TestCase):
     def test_pagination_rejects_other_host(self):
         link='<https://evil.example/repos/mojtaba-arvin/github-agent-gateway/issues?page=2>; rel="next"'
         with self.assertRaises(ValueError): next_page_path(link,"mojtaba-arvin/github-agent-gateway","1485549376")
+
+    def test_queue_workflow_drains_due_requests_serially(self):
+        workflow=(Path(__file__).resolve().parents[1]/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
+        self.assertIn("max-parallel: 1",workflow)
+        self.assertIn("continue:",workflow)
+        self.assertIn("needs: [discover, apply]",workflow)
+        self.assertIn("always() &&",workflow)
+        self.assertIn("needs.discover.outputs.queue != '[]'",workflow)
+        self.assertIn("actions: write",workflow)
+        self.assertIn("actions/workflows/gateway-inbox-queue.yml/dispatches",workflow)
+        self.assertIn("queue-drain-$QUEUE_RUN_ID",workflow)
+
     def test_queue_marker_round_trip(self):
         record={"status":"queued","request_id":"gateway-test","retry_at":"2026-12-10T16:00:00Z"}
         self.assertEqual(parse_marker(render(record)),record)
