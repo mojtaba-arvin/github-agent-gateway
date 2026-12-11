@@ -107,8 +107,8 @@ class GatewayQueueRecordTests(unittest.TestCase):
     def test_conflicting_result_comments_fail_closed(self):
         record={"status":"dispatching","request_id":"gateway-test"}
         comments=[
-            {"id":12,"body":"\n".join(["gateway-result:v1","","Request: gateway-test","Status: ok"])},
-            {"id":13,"body":"\n".join(["gateway-result:v1","","Request: gateway-test","Status: failed"])},
+            {"id":12,"body":"\n".join(["gateway-result:v1","","Request: gateway-test","Status: ok","Workflow run: https://github.com/o/r/actions/runs/45"])},
+            {"id":13,"body":"\n".join(["gateway-result:v1","","Request: gateway-test","Status: failed","Workflow run: https://github.com/o/r/actions/runs/46"])},
         ]
         updated=terminal_record(record,comments)
         self.assertEqual(updated["status"],"manual_review")
