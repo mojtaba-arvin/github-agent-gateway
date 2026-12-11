@@ -1,6 +1,6 @@
 # GitHub App permissions and API contract sources
 
-Reviewed: 2026-12-08
+Reviewed: 2026-12-11
 
 This document records the authoritative GitHub sources used by the Gateway's permission catalog and explains how to update the pinned contract. The capability catalog is the operational source of truth for Gateway operations; GitHub documentation is the source of truth for endpoint permissions and API semantics.
 
