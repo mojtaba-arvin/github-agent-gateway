@@ -384,6 +384,10 @@ jobs:
           if not isinstance(data,dict):
               raise SystemExit("dispatched result omitted target run identity")
           repository=os.environ["TARGET_REPOSITORY"]
+          actor_id=int(os.environ["ACTOR_ID"])
+          request_digest=os.environ["REQUEST_DIGEST"]
+          if actor_id <= 0 or not re.fullmatch(r"[0-9a-f]{64}",request_digest):
+              raise SystemExit("source actor or request digest is invalid")
           run_id=data.get("run_id")
           workflow_id=data.get("workflow_id")
           workflow_path=data.get("workflow_path")
@@ -403,8 +407,8 @@ jobs:
           marker={
               "schema_version":1,
               "request_id":os.environ["REQUEST_ID"],
-              "actor_id":int(os.environ["ACTOR_ID"]),
-              "request_digest":os.environ["REQUEST_DIGEST"],
+              "actor_id":actor_id,
+              "request_digest":request_digest,
               "repository":repository,
               "workflow_id":workflow_id,
               "workflow_path":workflow_path,
