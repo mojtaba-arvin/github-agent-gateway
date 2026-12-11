@@ -511,7 +511,7 @@ jobs:
           ERROR_MESSAGE: ${{ steps.contract.outputs.error_message || steps.validate-request.outputs.error_message || 'Request validation failed.' }}
         run: |
           set -euo pipefail
-          body=$(printf 'gateway-preview:v1\\n\\nStatus: REJECTED\\nstage: %s\\nfield: %s\\ncode: %s\\nmessage: %s' "$ERROR_STAGE" "$ERROR_FIELD" "$ERROR_CODE" "$ERROR_MESSAGE")
+          body=$(printf 'gateway-preview:v1\n\nStatus: REJECTED\nstage: %s\nfield: %s\ncode: %s\nmessage: %s' "$ERROR_STAGE" "$ERROR_FIELD" "$ERROR_CODE" "$ERROR_MESSAGE")
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$body"
 
       - name: Queue an explicitly rate-limited request for scheduled retry
