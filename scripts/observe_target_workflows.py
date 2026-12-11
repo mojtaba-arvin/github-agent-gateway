@@ -181,11 +181,11 @@ def has_terminal_non_dispatch_queue_result(issue: dict[str, Any], comments: list
     """Prove that a target-run label is stale when the trusted queue ended without dispatch."""
     body = issue.get("body")
     author = issue.get("user") or {}
-    if (not isinstance(body, str) or not body.startswith(REQUEST_MARKER + "\\n")
+    if (not isinstance(body, str) or not body.startswith(REQUEST_MARKER + "\n")
             or author.get("type") != "User" or type(author.get("id")) is not int):
         return False
     try:
-        envelope = json.loads(body.split("\\n", 1)[1])
+        envelope = json.loads(body.split("\n", 1)[1])
     except (IndexError, json.JSONDecodeError):
         return False
     target = envelope.get("target") if isinstance(envelope, dict) else None
