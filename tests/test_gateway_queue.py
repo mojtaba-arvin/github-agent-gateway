@@ -84,7 +84,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         self.assertIn('if reconciled.get("status") in {"completed","failed"}',source)
         self.assertIn('if status=="manual_review":',source)
-        self.assertIn("add_manual_review(manual_reviews,issue,record)",source)
+        self.assertIn("index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)",source)
 
     def test_manual_review_index_is_separate_and_removes_queue_admission_label(self):
         from unittest.mock import patch
@@ -101,7 +101,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
                 index_manual_review("token","mojtaba-arvin","github-agent-gateway",
                     "mojtaba-arvin/github-agent-gateway","1485549376",issue,record,items)
             self.assertEqual(api_mock.call_count,3)
-            self.assertIn("gateway-manual-review",api_mock.call_args_list[1].args[2])
+            self.assertIn("gateway-manual-review",api_mock.call_args_list[1].args[3]["labels"])
             self.assertIn("/labels/gateway-request",api_mock.call_args_list[2].args[2])
             self.assertEqual(items[0]["issue_number"],52)
         finally:
