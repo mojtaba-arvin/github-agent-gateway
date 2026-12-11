@@ -38,8 +38,9 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("issues:",self.preview)
         self.assertIn("types: [opened]",self.preview)
         self.assertIn("gateway-request:v1",self.preview)
-        self.assertIn("uses: ./.github/workflows/gateway-inbox-apply.yml",self.preview)
-        self.assertNotIn("actions/workflows/gateway-inbox-apply.yml/dispatches",self.preview)
+        self.assertIn("gateway-queue:v1",self.preview)
+        self.assertIn("gateway-inbox-queue.yml/dispatches",self.preview)
+        self.assertNotIn("uses: ./.github/workflows/gateway-inbox-apply.yml",self.preview)
         self.assertNotIn("awaiting_gateway_environment_approval",self.preview)
         self.assertNotIn("workflow_call:",self.preview)
         self.assertNotIn("pull_request_target",self.preview)
@@ -52,16 +53,17 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         cli = (ROOT / "gateway/api_cli.py").read_text(encoding="utf-8")
         self.assertIn('values["actor_login"] = args.actor_login', cli)
 
-    def test_preview_invokes_reusable_apply_without_dispatch_api(self):
+    def test_preview_persists_initial_queue_record_and_dispatches_shared_worker(self):
         self.assertIn("actions: write",self.preview)
         self.assertIn("issues: write",self.preview)
-        self.assertIn("uses: ./.github/workflows/gateway-inbox-apply.yml",self.preview)
-        self.assertIn("request_digest: ${{ needs.preview.outputs.request_digest }}",self.preview)
-        self.assertNotIn("actions/workflows/gateway-inbox-apply.yml/dispatches",self.preview)
+        self.assertIn("gateway-queue:v1",self.preview)
+        self.assertIn("dispatch_authorized",self.preview)
+        self.assertIn("queue_reason",self.preview)
+        self.assertIn("gateway-inbox-queue.yml/dispatches",self.preview)
+        self.assertNotIn("uses: ./.github/workflows/gateway-inbox-apply.yml",self.preview)
         self.assertNotIn("secrets.GATEWAY_APP_PRIVATE_KEY",self.preview)
         self.assertNotIn("vars.GATEWAY_APP_ID",self.preview)
         self.assertNotIn("id: gateway-app-token",self.preview)
-
     def test_apply_uses_gateway_repo_secret_without_environment_gate(self):
         self.assertNotIn("name: github-admin",self.apply)
         self.assertIn("secrets.GATEWAY_APP_PRIVATE_KEY",self.apply)
@@ -200,16 +202,14 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("GATEWAY_APP_SLUG",failure_step)
 
 
-    def test_preview_uses_same_run_reusable_apply(self):
+    def test_preview_never_bypasses_the_durable_queue(self):
         preview=(ROOT/".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
-        apply=(ROOT/".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
-        self.assertIn("uses: ./.github/workflows/gateway-inbox-apply.yml",preview)
-        self.assertIn("needs: preview",preview)
-        self.assertIn("request_id: ${{ needs.preview.outputs.request_id }}",preview)
-        self.assertIn("workflow_call:",apply)
-        self.assertNotIn("Resolve exact Apply workflow run",preview)
-        self.assertNotIn("actions/workflows/gateway-inbox-apply.yml/dispatches",preview)
-
+        queue=(ROOT/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
+        self.assertNotIn("uses: ./.github/workflows/gateway-inbox-apply.yml",preview)
+        self.assertIn("gateway-queue:v1",preview)
+        self.assertIn("gateway-inbox-queue.yml/dispatches",preview)
+        self.assertIn("max-parallel: 1",queue)
+        self.assertIn("gateway-inbox-apply-admission",queue)
 
     def test_acceptance_probe_is_read_only_and_correlatable(self):
         probe=(ROOT/".github/workflows/gateway-acceptance-probe.yml").read_text(encoding="utf-8")
