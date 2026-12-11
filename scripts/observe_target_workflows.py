@@ -1,0 +1,308 @@
+"""Observe target workflow runs using one short-lived, repository-scoped Actions-read token."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+API = "https://api.github.com"
+BOT_LOGIN = "github-actions[bot]"
+BOT_ID = 41898282
+MARKER = "gateway-target-run:v1"
+REQUEST_MARKER = "gateway-request:v1"
+MAX_PAGES = 10
+MAX_RECORDS = 200
+HEX_SHA = re.compile(r"[0-9a-f]{40}")
+REPOSITORY = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+WORKFLOW_PATH = re.compile(r"\.github/workflows/[A-Za-z0-9._/-]+\.ya?ml")
+
+
+class APIError(RuntimeError):
+    def __init__(self, status: int):
+        self.status = status
+        super().__init__(f"GitHub API returned HTTP {status}")
+
+
+def request(token: str, method: str, path: str, payload: Any = None) -> tuple[Any, dict[str, str]]:
+    if not token or not path.startswith("/") or path.startswith("//") or ".." in path.split("/"):
+        raise ValueError("invalid GitHub API request")
+    data = None if payload is None else json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "Authorization": "Bearer " + token,
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "github-agent-gateway-target-observer",
+    }
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(API + path, data=data, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=20) as response:
+            raw = response.read(1_000_001)
+            if len(raw) > 1_000_000:
+                raise ValueError("GitHub API response exceeded safety limit")
+            return (json.loads(raw.decode("utf-8")) if raw else None), {
+                key.lower(): value for key, value in response.headers.items()
+            }
+    except urllib.error.HTTPError as exc:
+        raise APIError(exc.code) from exc
+    except urllib.error.URLError as exc:
+        raise RuntimeError("GitHub API transport failed") from exc
+
+
+def paginate(token: str, path: str, expected_path: str) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    current = path
+    for _ in range(MAX_PAGES):
+        page, headers = request(token, "GET", current)
+        if not isinstance(page, list):
+            raise ValueError("GitHub API collection has an invalid shape")
+        items.extend(item for item in page if isinstance(item, dict))
+        link = headers.get("link", "")
+        match = re.search(r'<([^>]+)>;\s*rel="next"', link)
+        if not match:
+            return items
+        parsed = urllib.parse.urlparse(match.group(1))
+        expected = urllib.parse.urlparse(API)
+        if parsed.scheme != "https" or parsed.netloc != expected.netloc or parsed.path != expected_path:
+            raise ValueError("GitHub pagination escaped the exact repository endpoint")
+        current = parsed.path + (("?" + parsed.query) if parsed.query else "")
+    raise ValueError("GitHub pagination exceeded the bounded page count")
+
+
+def parse_json_marker(body: Any, prefix: str) -> dict[str, Any] | None:
+    if not isinstance(body, str) or not body.startswith(prefix + "\n"):
+        return None
+    try:
+        value = json.loads(body.split("\n", 1)[1])
+    except (IndexError, json.JSONDecodeError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def validate_marker(issue: dict[str, Any], comment: dict[str, Any], gateway_repository: str) -> dict[str, Any] | None:
+    author = comment.get("user") or {}
+    if author.get("login") != BOT_LOGIN or author.get("id") != BOT_ID:
+        return None
+    marker = parse_json_marker(comment.get("body"), MARKER)
+    if not marker or marker.get("schema_version") != 1:
+        return None
+    issue_author = issue.get("user") or {}
+    body = issue.get("body")
+    if not isinstance(body, str) or not body.startswith(REQUEST_MARKER + "\n"):
+        return None
+    try:
+        envelope = json.loads(body.split("\n", 1)[1])
+    except (IndexError, json.JSONDecodeError):
+        return None
+    if not isinstance(envelope, dict):
+        return None
+    request_id = envelope.get("request_id")
+    target = envelope.get("target")
+    repository = target.get("repository") if isinstance(target, dict) else None
+    digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
+    actor_id = issue_author.get("id")
+    if (not isinstance(request_id, str) or not isinstance(repository, str)
+            or not REPOSITORY.fullmatch(repository)
+            or marker.get("request_id") != request_id
+            or marker.get("request_digest") != digest
+            or marker.get("repository") != repository
+            or type(actor_id) is not int or marker.get("actor_id") != actor_id):
+        return None
+    workflow_id = marker.get("workflow_id")
+    run_id = marker.get("run_id")
+    workflow_path = marker.get("workflow_path")
+    head_sha = marker.get("head_sha")
+    head_branch = marker.get("head_branch")
+    target_ref = marker.get("target_ref")
+    run_url = marker.get("run_url")
+    if (type(workflow_id) is not int or workflow_id <= 0
+            or type(run_id) is not int or run_id <= 0
+            or not isinstance(workflow_path, str) or not WORKFLOW_PATH.fullmatch(workflow_path)
+            or not isinstance(head_sha, str) or not HEX_SHA.fullmatch(head_sha)
+            or not isinstance(head_branch, str) or not head_branch
+            or not isinstance(target_ref, str) or not target_ref
+            or run_url != f"https://github.com/{repository}/actions/runs/{run_id}"):
+        return None
+    status = marker.get("status")
+    if status not in {"target_running", "target_unavailable", "target_succeeded", "target_failed", "target_cancelled"}:
+        return None
+    return {
+        "issue_number": issue.get("number"),
+        "comment_id": comment.get("id"),
+        "request_id": request_id,
+        "request_digest": digest,
+        "actor_id": actor_id,
+        "repository": repository,
+        "workflow_id": workflow_id,
+        "workflow_path": workflow_path,
+        "run_id": run_id,
+        "run_url": run_url,
+        "head_sha": head_sha,
+        "head_branch": head_branch,
+        "target_ref": target_ref,
+        "status": status,
+        "observed_at": marker.get("observed_at", ""),
+    }
+
+
+def load_record(token: str, gateway_repository: str, record: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    if not isinstance(record, dict):
+        raise ValueError("target observation record is invalid")
+    issue_number = record.get("issue_number")
+    comment_id = record.get("comment_id")
+    if type(issue_number) is not int or issue_number <= 0 or type(comment_id) is not int or comment_id <= 0:
+        raise ValueError("target observation record lacks source identities")
+    owner, name = gateway_repository.split("/", 1)
+    issue, _ = request(token, "GET", f"/repos/{owner}/{name}/issues/{issue_number}")
+    comment, _ = request(token, "GET", f"/repos/{owner}/{name}/issues/comments/{comment_id}")
+    validated = validate_marker(issue, comment, gateway_repository)
+    if validated is None:
+        raise ValueError("source Issue or target marker failed authenticated revalidation")
+    for key, value in validated.items():
+        if key in record and record[key] != value:
+            raise ValueError("target observation record changed after discovery")
+    return issue, comment, validated
+
+
+def discover(token: str, gateway_repository: str) -> list[dict[str, Any]]:
+    owner, name = gateway_repository.split("/", 1)
+    issues_path = f"/repos/{owner}/{name}/issues?state=all&labels=gateway-target-run&sort=created&direction=asc&per_page=100"
+    issues = paginate(token, issues_path, f"/repos/{owner}/{name}/issues")
+    candidates: list[dict[str, Any]] = []
+    for issue in issues:
+        if "pull_request" in issue or type(issue.get("number")) is not int:
+            continue
+        comments_path = f"/repos/{owner}/{name}/issues/{issue['number']}/comments?per_page=100"
+        comments = paginate(token, comments_path, f"/repos/{owner}/{name}/issues/{issue['number']}/comments")
+        matches = []
+        for comment in comments:
+            record = validate_marker(issue, comment, gateway_repository)
+            if record:
+                record["comment_id"] = comment.get("id")
+                matches.append(record)
+        if len(matches) != 1:
+            continue
+        record = matches[0]
+        if record["status"] in {"target_succeeded", "target_failed", "target_cancelled"}:
+            continue
+        candidates.append(record)
+    candidates.sort(key=lambda item: str(item.get("observed_at") or ""))
+    return candidates[:MAX_RECORDS]
+
+
+def write_output(key: str, value: Any) -> None:
+    path = os.environ.get("GITHUB_OUTPUT")
+    if not path:
+        raise ValueError("GITHUB_OUTPUT is unavailable")
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(f"{key}={json.dumps(value, separators=(',', ':'))}\n")
+
+
+def verify_command(record: dict[str, Any], gateway_repository: str) -> None:
+    issue, comment, validated = load_record(os.environ["GH_TOKEN"], gateway_repository, record)
+    owner, name = validated["repository"].split("/", 1)
+    write_output("target_owner", owner)
+    write_output("target_repository_name", name)
+    print(f"Verified target marker for Gateway Issue #{issue['number']}.")
+
+
+def target_state(token: str, record: dict[str, Any]) -> tuple[str, str, str | None]:
+    owner, name = record["repository"].split("/", 1)
+    path = f"/repos/{owner}/{name}/actions/runs/{record['run_id']}"
+    try:
+        run, _ = request(token, "GET", path)
+    except APIError as exc:
+        if exc.status in {401, 403, 404}:
+            return "target_unavailable", "target run is not currently visible to the scoped observer", None
+        return "target_unavailable", "target run could not be read; inspect permissions and availability", None
+    except RuntimeError:
+        return "target_unavailable", "target run read was interrupted; no redispatch was attempted", None
+    if not isinstance(run, dict):
+        return "target_unavailable", "target run response was malformed", None
+    run_repository = (run.get("repository") or {}).get("full_name")
+    if (run.get("id") != record["run_id"]
+            or not isinstance(run_repository, str) or run_repository.casefold() != record["repository"].casefold()
+            or run.get("workflow_id") != record["workflow_id"]
+            or str(run.get("path", "")).split("@", 1)[0] != record["workflow_path"]
+            or run.get("head_sha") != record["head_sha"]
+            or run.get("head_branch") != record["head_branch"]
+            or run.get("html_url") != record["run_url"]
+            or run.get("event") != "workflow_dispatch"
+            or record["request_id"] not in str(run.get("display_title") or run.get("name") or "")
+            or (not HEX_SHA.fullmatch(record["target_ref"]) and run.get("head_branch") != record["target_ref"])):
+        return "target_unavailable", "target run identity no longer matches the trusted dispatch marker", None
+    status = run.get("status")
+    conclusion = run.get("conclusion")
+    if status in {"queued", "in_progress", "waiting", "requested", "pending"}:
+        return "target_running", "target workflow remains active", None
+    if status == "completed":
+        if conclusion == "success":
+            return "target_succeeded", "target workflow completed successfully", conclusion
+        if conclusion == "cancelled":
+            return "target_cancelled", "target workflow was cancelled", conclusion
+        return "target_failed", "target workflow completed without success", str(conclusion or "unknown")
+    return "target_unavailable", "target workflow returned an unrecognized status", None
+
+
+def observe_command(record: dict[str, Any], gateway_repository: str) -> None:
+    gateway_token = os.environ["GH_TOKEN"]
+    _, comment, validated = load_record(gateway_token, gateway_repository, record)
+    status, summary, conclusion = target_state(os.environ["GH_APP_TOKEN"], validated)
+    marker = parse_json_marker(comment.get("body"), MARKER)
+    if marker is None:
+        raise ValueError("target marker became invalid before update")
+    marker.update({
+        "status": status,
+        "observed_status": status,
+        "observed_conclusion": conclusion,
+        "observed_at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        "observation_summary": summary,
+    })
+    body = MARKER + "\n" + json.dumps(marker, ensure_ascii=False, sort_keys=True, indent=2)
+    owner, name = gateway_repository.split("/", 1)
+    request(gateway_token, "PATCH", f"/repos/{owner}/{name}/issues/comments/{validated['comment_id']}", {"body": body})
+    summary_line = f"- Issue #{validated['issue_number']}: **{status}** — {summary} ([target run]({validated['run_url']}))"
+    summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary_path:
+        with open(summary_path, "a", encoding="utf-8") as handle:
+            handle.write(summary_line + "\n")
+    print(f"Issue #{validated['issue_number']}: {status}.")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("command", choices=("discover", "verify", "observe"))
+    parser.add_argument("--record-json", default=os.environ.get("RECORD_JSON", ""))
+    parser.add_argument("--gateway-repository", default=os.environ.get("GATEWAY_REPOSITORY", os.environ.get("GITHUB_REPOSITORY", "")))
+    args = parser.parse_args()
+    if not REPOSITORY.fullmatch(args.gateway_repository):
+        raise SystemExit("Gateway repository identity is invalid")
+    token = os.environ.get("GH_TOKEN", "")
+    if args.command == "discover":
+        records = discover(token, args.gateway_repository)
+        write_output("matrix", records)
+        print(f"Discovered {len(records)} eligible target workflow lifecycle records.")
+        return 0
+    try:
+        record = json.loads(args.record_json)
+    except json.JSONDecodeError as exc:
+        raise SystemExit("target observation record JSON is invalid") from exc
+    if args.command == "verify":
+        verify_command(record, args.gateway_repository)
+    else:
+        observe_command(record, args.gateway_repository)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
