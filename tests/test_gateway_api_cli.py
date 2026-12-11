@@ -70,7 +70,7 @@ class GatewayRequestValidationSideEffectTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             body = Path(directory) / "request.json"
             output = Path(directory) / "result.json"
-            body.write_text("gateway-request:v1\\n" + json.dumps(payload), encoding="utf-8")
+            body.write_text("gateway-request:v1\n" + json.dumps(payload), encoding="utf-8")
             with patch.dict(os.environ, {"GH_APP_TOKEN": "test-token"}, clear=True):
                 with self.assertRaises(TaskError) as raised:
                     run_execute(argparse.Namespace(body_file=str(body), output_file=str(output)))
