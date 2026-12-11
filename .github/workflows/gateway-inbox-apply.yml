@@ -91,18 +91,6 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Mint a Gateway-repository App token for Inbox control-plane operations
-        id: gateway-app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
-        with:
-          client-id: ${{ vars.GATEWAY_APP_ID }}
-          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-metadata: read
-          permission-issues: write
-          permission-actions: write
-
       - name: Re-fetch and authenticate the exact source Issue
         id: request
         env:
@@ -131,9 +119,24 @@ jobs:
           Path("gateway-request.txt").write_text(issue.get("body") or "",encoding="utf-8")
           PY
 
+      - name: Validate envelope, schema, and operation parameters
+        id: contract
+        if: steps.request.outcome == 'success'
+        env:
+          EXPECTED_REQUEST_ID: ${{ inputs.request_id }}
+          EXPECTED_DIGEST: ${{ inputs.request_digest }}
+          EXPECTED_REPOSITORY: ${{ inputs.repository }}
+        run: |
+          set -euo pipefail
+          python -m gateway.api_cli validate-contract \
+            --body-file gateway-request.txt \
+            --expected-digest "$EXPECTED_DIGEST" \
+            --expected-request-id "$EXPECTED_REQUEST_ID" \
+            --expected-repository "$EXPECTED_REPOSITORY"
+
       - name: Re-check target visibility before App token creation
         id: target-visibility
-        if: steps.request.outcome == 'success'
+        if: always() && steps.request.outcome == 'success'
         env:
           GATEWAY_APP_TOKEN: ${{ github.token }}
           ACTOR_ID: ${{ inputs.actor_id }}
@@ -144,12 +147,13 @@ jobs:
 
       - name: Validate the exact request digest and request ID
         id: validate-request
-        if: steps.target-visibility.outcome == 'success'
+        if: steps.contract.outcome == 'success' && steps.target-visibility.outcome == 'success'
         env:
           EXPECTED_REQUEST_ID: ${{ inputs.request_id }}
           EXPECTED_DIGEST: ${{ inputs.request_digest }}
           EXPECTED_REPOSITORY: ${{ inputs.repository }}
           IDEMPOTENCY_KEY: ${{ inputs.idempotency_key }}
+          DUPLICATE_VALIDATION_ELAPSED_MS: ${{ env.DUPLICATE_VALIDATION_ELAPSED_MS }}
           ACTOR_ID: ${{ inputs.actor_id }}
           ACTOR_LOGIN: ${{ steps.request.outputs.actor_login }}
         run: |
@@ -170,6 +174,7 @@ jobs:
           PY
 
       - name: Reject duplicate request IDs and completed replays
+        id: duplicate-validation
         if: steps.validate-request.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -178,7 +183,32 @@ jobs:
           IDEMPOTENCY_KEY: ${{ inputs.idempotency_key }}
         run: |
           set -euo pipefail
-          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments?per_page=100" > issue-comments.json
+          DUPLICATE_VALIDATION_STARTED_MS=$(date +%s%3N)
+          if ! gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments?per_page=100" > issue-comments.json; then
+            echo "Duplicate validation failed while reading source Issue comments; no replay is permitted."
+            exit 1
+          fi
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          pages=json.loads(Path("issue-comments.json").read_text(encoding="utf-8"))
+          print(f"Duplicate validation comments: pages={len(pages)} items={sum(len(page) for page in pages)}")
+          PY
+          if ! gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100" > all-issues.json; then
+            echo "Duplicate validation failed while reading repository Issues; no replay is permitted."
+            exit 1
+          fi
+          DUPLICATE_VALIDATION_ELAPSED_MS=$(( $(date +%s%3N) - DUPLICATE_VALIDATION_STARTED_MS ))
+          export DUPLICATE_VALIDATION_ELAPSED_MS
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          comment_pages=json.loads(Path("issue-comments.json").read_text(encoding="utf-8"))
+          issue_pages=json.loads(Path("all-issues.json").read_text(encoding="utf-8"))
+          issues=[item for page in issue_pages for item in page]
+          comments=[item for page in comment_pages for item in page]
+          print(f"Duplicate validation metrics: elapsed_ms={os.environ['DUPLICATE_VALIDATION_ELAPSED_MS']} comment_pages={len(comment_pages)} comments={len(comments)} issue_pages={len(issue_pages)} issues_scanned={len(issues)} api_reads=2")
+          PY
           python - <<'PY'
           import json, os, re
           from pathlib import Path
@@ -193,7 +223,6 @@ jobs:
           if terminal_result_exists:
               raise SystemExit("GATEWAY_REPLAY_REJECTED: this request already has a terminal result")
           PY
-          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100" > all-issues.json
           python - <<'PY'
           import json, os
           from pathlib import Path
@@ -240,9 +269,22 @@ jobs:
                       raise SystemExit("BOOTSTRAP_APPLY_REPLAY_REJECTED: idempotency_key already exists on another Gateway Issue")
           PY
 
+      - name: Mint a Gateway-repository App token for Inbox control-plane operations
+        id: gateway-app-token
+        if: steps.duplicate-validation.outcome == 'success'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-metadata: read
+          permission-issues: write
+          permission-actions: write
+
       - name: Mint installation-wide metadata-read token for GH-023 only
         id: installation-token
-        if: steps.validate-request.outcome == 'success' && inputs.operation == 'rest.installation.repositories.list'
+        if: steps.validate-request.outcome == 'success' && steps.duplicate-validation.outcome == 'success' && inputs.operation == 'rest.installation.repositories.list'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
           client-id: ${{ vars.GATEWAY_APP_ID }}
@@ -252,7 +294,7 @@ jobs:
 
       - name: Mint a single-repository, minimum-permission GitHub App token
         id: app-token
-        if: steps.validate-request.outcome == 'success' && inputs.operation != 'rest.installation.repositories.list'
+        if: steps.validate-request.outcome == 'success' && steps.duplicate-validation.outcome == 'success' && inputs.operation != 'rest.installation.repositories.list'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
           client-id: ${{ vars.GATEWAY_APP_ID }}
@@ -331,6 +373,84 @@ jobs:
           set -euo pipefail
           python -m gateway.api_cli execute --body-file gateway-request.txt --output-file gateway-result.json
 
+      - name: Publish a separate trusted target workflow lifecycle marker
+        if: success() && steps.execute.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          ACTOR_ID: ${{ inputs.actor_id }}
+          REQUEST_DIGEST: ${{ inputs.request_digest }}
+          TARGET_REPOSITORY: ${{ inputs.repository }}
+          RESULT_FILE: gateway-result.json
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, re
+          from datetime import datetime, timezone
+          from pathlib import Path
+          result=json.loads(Path(os.environ["RESULT_FILE"]).read_text(encoding="utf-8"))
+          if result.get("status") != "dispatched":
+              raise SystemExit(0)
+          if result.get("operation") != "workflow.dispatch" or result.get("request_id") != os.environ["REQUEST_ID"]:
+              raise SystemExit("dispatched result does not match the exact Gateway request")
+          data=result.get("data")
+          if not isinstance(data,dict):
+              raise SystemExit("dispatched result omitted target run identity")
+          repository=os.environ["TARGET_REPOSITORY"]
+          actor_id=int(os.environ["ACTOR_ID"])
+          request_digest=os.environ["REQUEST_DIGEST"]
+          if actor_id <= 0 or not re.fullmatch(r"[0-9a-f]{64}",request_digest):
+              raise SystemExit("source actor or request digest is invalid")
+          run_id=data.get("run_id")
+          workflow_id=data.get("workflow_id")
+          workflow_path=data.get("workflow_path")
+          run_url=data.get("run_url")
+          head_sha=data.get("head_sha")
+          head_branch=data.get("head_branch")
+          target_ref=data.get("target_ref")
+          if (data.get("repository") != repository
+              or type(run_id) is not int or run_id <= 0
+              or type(workflow_id) is not int or workflow_id <= 0
+              or not isinstance(workflow_path,str) or not re.fullmatch(r"\.github/workflows/[A-Za-z0-9._/-]+\.ya?ml",workflow_path)
+              or run_url != f"https://github.com/{repository}/actions/runs/{run_id}"
+              or not isinstance(head_sha,str) or not re.fullmatch(r"[0-9a-f]{40}",head_sha)
+              or not isinstance(head_branch,str) or not head_branch
+              or not isinstance(target_ref,str) or not target_ref):
+              raise SystemExit("dispatched target run identity failed exact validation")
+          marker={
+              "schema_version":1,
+              "request_id":os.environ["REQUEST_ID"],
+              "actor_id":actor_id,
+              "request_digest":request_digest,
+              "repository":repository,
+              "workflow_id":workflow_id,
+              "workflow_path":workflow_path,
+              "run_id":run_id,
+              "run_url":run_url,
+              "head_sha":head_sha,
+              "head_branch":head_branch,
+              "target_ref":target_ref,
+              "observed_status":data.get("status"),
+              "observed_conclusion":data.get("conclusion"),
+              "observed_at":datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00","Z"),
+              "status":"target_running" if data.get("status") != "completed" else (
+                  "target_succeeded" if data.get("conclusion") == "success" else
+                  "target_cancelled" if data.get("conclusion") == "cancelled" else "target_failed")
+          }
+          Path("gateway-target-run-comment.txt").write_text(
+              "gateway-target-run:v1\n"+json.dumps(marker,ensure_ascii=False,sort_keys=True,indent=2),
+              encoding="utf-8")
+          PY
+          if [[ -f gateway-target-run-comment.txt ]]; then
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/labels?per_page=100" > gateway-labels.json
+            if ! python -c 'import json,sys; p=json.load(open("gateway-labels.json")); sys.exit(0 if any(x.get("name")=="gateway-target-run" for page in p for x in page) else 1)'; then
+              gh api --method POST "repos/$GITHUB_REPOSITORY/labels" -f name=gateway-target-run -f color=1d76db -f description="Gateway target workflow lifecycle discovery index" >/dev/null
+            fi
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" -f "labels[]=gateway-target-run" >/dev/null
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-target-run-comment.txt)"
+          fi
+
       - name: Publish the sanitized result to the source Issue
         id: publish-result
         if: success() && steps.execute.outcome == 'success'
@@ -346,6 +466,7 @@ jobs:
           set -euo pipefail
           python - <<'PY'
           import json, os, re
+          from datetime import datetime, timezone
           from pathlib import Path
           result=json.loads(Path(os.environ["RESULT_FILE"]).read_text(encoding="utf-8"))
           rendered=json.dumps(result,ensure_ascii=False,indent=2,sort_keys=True)
@@ -386,6 +507,20 @@ jobs:
               f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{os.environ['ISSUE_NUMBER']}",
               "-f","state=closed","-f",f"state_reason={reason}"],check=True,stdout=subprocess.DEVNULL)
           PY
+
+      - name: Publish structured request-validation rejection
+        if: failure() && (steps.contract.outcome == 'failure' || steps.validate-request.outcome == 'failure') && steps.target-visibility.outputs.private_target != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+          ERROR_STAGE: ${{ steps.contract.outputs.error_stage || steps.validate-request.outputs.error_stage || 'request_validation' }}
+          ERROR_FIELD: ${{ steps.contract.outputs.error_field || steps.validate-request.outputs.error_field || '' }}
+          ERROR_CODE: ${{ steps.contract.outputs.error_code || steps.validate-request.outputs.error_code || 'REQUEST_REJECTED' }}
+          ERROR_MESSAGE: ${{ steps.contract.outputs.error_message || steps.validate-request.outputs.error_message || 'Request validation failed.' }}
+        run: |
+          set -euo pipefail
+          body=$(printf 'gateway-preview:v1\n\nStatus: REJECTED\nstage: %s\nfield: %s\ncode: %s\nmessage: %s' "$ERROR_STAGE" "$ERROR_FIELD" "$ERROR_CODE" "$ERROR_MESSAGE")
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$body"
 
       - name: Queue an explicitly rate-limited request for scheduled retry
         if: failure() && steps.execute.outputs.error_category == 'RATE_LIMITED' && steps.execute.outputs.error_retry_safe == 'true' && steps.target-visibility.outputs.private_target != 'true'
@@ -503,17 +638,6 @@ jobs:
       issues: write
       actions: write
     steps:
-      - name: Mint a Gateway-repository App token for privacy cleanup
-        id: gateway-app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
-        with:
-          client-id: ${{ vars.GATEWAY_APP_ID }}
-          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-metadata: read
-          permission-issues: write
-          permission-actions: write
       - name: Redact the rejected request and queue run-log removal
         env:
           GH_TOKEN: ${{ github.token }}

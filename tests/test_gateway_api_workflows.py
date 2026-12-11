@@ -53,6 +53,52 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         cli = (ROOT / "gateway/api_cli.py").read_text(encoding="utf-8")
         self.assertIn('values["actor_login"] = args.actor_login', cli)
 
+    def test_contract_validation_and_duplicate_admission_precede_app_token_minting(self):
+        preview_order = (
+            "Extract the request without logging its contents",
+            "Validate envelope, schema, and operation parameters",
+            "Enforce visibility boundary before validation or dispatch",
+            "Validate the request contract and trusted actor",
+            "Reject duplicate request IDs before queue admission",
+            "Persist the validated request in the shared durable Apply queue",
+        )
+        positions = [self.preview.index(name) for name in preview_order]
+        self.assertEqual(positions, sorted(positions))
+
+        apply_order = (
+            "Re-fetch and authenticate the exact source Issue",
+            "Validate envelope, schema, and operation parameters",
+            "Re-check target visibility before App token creation",
+            "Validate the exact request digest and request ID",
+            "Reject duplicate request IDs and completed replays",
+            "Mint a Gateway-repository App token for Inbox control-plane operations",
+            "Mint installation-wide metadata-read token for GH-023 only",
+            "Mint a single-repository, minimum-permission GitHub App token",
+            "Execute only the registered GitHub API operation",
+        )
+        positions = [self.apply.index(name) for name in apply_order]
+        self.assertEqual(positions, sorted(positions))
+        self.assertIn("id: duplicate-validation", self.apply)
+        for token_step in (
+            "Mint a Gateway-repository App token for Inbox control-plane operations",
+            "Mint installation-wide metadata-read token for GH-023 only",
+            "Mint a single-repository, minimum-permission GitHub App token",
+        ):
+            step = self.apply.split(token_step, 1)[1].split("\n      - name:", 1)[0]
+            self.assertIn("steps.duplicate-validation.outcome == 'success'", step)
+
+        self.assertIn("Status: REJECTED", self.preview)
+        self.assertIn("ERROR_STAGE:", self.preview)
+        self.assertIn("ERROR_FIELD:", self.preview)
+        self.assertIn("ERROR_CODE:", self.preview)
+        self.assertIn("ERROR_MESSAGE:", self.preview)
+        self.assertIn("Publish structured request-validation rejection", self.apply)
+        privacy_cleanup = self.apply.split("  privacy-cleanup:", 1)[1]
+        self.assertNotIn("actions/create-github-app-token@", privacy_cleanup)
+        self.assertIn("Status: REJECTED", self.apply)
+        self.assertIn("ERROR_FIELD:", self.apply)
+        self.assertIn("ERROR_CODE:", self.apply)
+
     def test_preview_persists_initial_queue_record_and_dispatches_shared_worker(self):
         self.assertIn("actions: write",self.preview)
         self.assertIn("issues: write",self.preview)
@@ -223,7 +269,8 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("gateway-inbox-apply-admission",queue)
         self.assertIn("is_gateway_request_issue(issue)",worker)
         self.assertIn("labels=gateway-request",worker)
-        self.assertLess(self.preview.index("labels[]="),self.preview.index("issues/$ISSUE_NUMBER/comments"))
+        queue_comment = 'gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments"'
+        self.assertLess(self.preview.index("labels[]="), self.preview.index(queue_comment))
         self.assertIn("GATEWAY_REPOSITORY_ID: ${{ github.repository_id }}",queue)
         self.assertIn('issues.sort(key=lambda item:(str(item.get("created_at","")),int(item.get("number",0))))',worker)
         self.assertIn('record.get("dispatch_authorized") is True',worker)

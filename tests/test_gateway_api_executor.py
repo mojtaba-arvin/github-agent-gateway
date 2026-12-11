@@ -100,7 +100,7 @@ class FakeClient:
                 content+="jobs:\n  apply:\n    environment:\n      name: old-env\n"
             return {"encoding":"base64","content":base64.b64encode(content.encode()).decode()}
         if "/actions/workflows/ci.yml" in path:
-            return {"state": "active", "path": ".github/workflows/ci.yml"}
+            return {"id": 77, "state": "active", "path": ".github/workflows/ci.yml"}
         if "/commits/" in path:
             return {"sha": SHA}
         if "/contents/.github/workflows/ci.yml" in path:
@@ -167,7 +167,8 @@ class FakeClient:
             self.workflow_runs_calls += 1
             if self.workflow_runs_calls == 1:
                 return []
-            return [{"id": 123, "head_branch": "main", "head_sha": SHA,
+            return [{"id": 123, "workflow_id": 77, "path": ".github/workflows/ci.yml@refs/heads/main",
+                     "repository": {"full_name": REPO}, "head_branch": "main", "head_sha": SHA,
                      "display_title": "ci / gateway-20261207-acceptance",
                      "html_url": "https://github.com/example-org/example-repo/actions/runs/123"}]
         if path.endswith("/actions/runs/123/jobs"):
@@ -580,6 +581,49 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         self.assertEqual(result["status"], "dispatched")
         self.assertEqual(result["data"]["run_id"], 123)
         self.assertEqual(result["data"]["head_sha"], SHA)
+        self.assertEqual(result["data"]["repository"], REPO)
+        self.assertEqual(result["data"]["workflow_id"], 77)
+        self.assertEqual(result["data"]["workflow_path"], ".github/workflows/ci.yml")
+        self.assertEqual(result["data"]["target_ref"], SHA)
+        self.assertEqual(result["data"]["run_url"], "https://github.com/example-org/example-repo/actions/runs/123")
+
+    def test_workflow_dispatch_does_not_correlate_a_foreign_repository_run(self):
+        class ForeignRepository(FakeClient):
+            def paginate(self, path):
+                runs=super().paginate(path)
+                if "/actions/workflows/" in path and runs:
+                    runs[0]["repository"]={"full_name":"other-org/other-repo"}
+                return runs
+        with patch("gateway.api_executor.GitHubClient", ForeignRepository), patch("gateway.api_executor.time.sleep"):
+            result=execute(request("workflow.dispatch", {"workflow":"ci.yml","ref":SHA,"inputs":{},
+                "request_id_input":"gateway_request_id"}),"app-token")
+        self.assertEqual(result["status"], "dispatched_unmatched")
+        self.assertEqual(result["data"]["repository"], REPO)
+
+    def test_workflow_dispatch_does_not_correlate_a_different_workflow_path(self):
+        class WrongWorkflow(FakeClient):
+            def paginate(self, path):
+                runs=super().paginate(path)
+                if "/actions/workflows/" in path and runs:
+                    runs[0]["path"]=".github/workflows/other.yml@refs/heads/main"
+                return runs
+        with patch("gateway.api_executor.GitHubClient", WrongWorkflow), patch("gateway.api_executor.time.sleep"):
+            result=execute(request("workflow.dispatch", {"workflow":"ci.yml","ref":SHA,"inputs":{},
+                "request_id_input":"gateway_request_id"}),"app-token")
+        self.assertEqual(result["status"], "dispatched_unmatched")
+
+    def test_workflow_dispatch_does_not_choose_between_duplicate_matching_runs(self):
+        class DuplicateRuns(FakeClient):
+            def paginate(self, path):
+                runs=super().paginate(path)
+                if "/actions/workflows/" in path and runs:
+                    return runs + [dict(runs[0], id=124,
+                        html_url="https://github.com/example-org/example-repo/actions/runs/124")]
+                return runs
+        with patch("gateway.api_executor.GitHubClient", DuplicateRuns), patch("gateway.api_executor.time.sleep"):
+            result=execute(request("workflow.dispatch", {"workflow":"ci.yml","ref":SHA,"inputs":{},
+                "request_id_input":"gateway_request_id"}),"app-token")
+        self.assertEqual(result["status"], "dispatched_unmatched")
 
     def test_workflow_dispatch_injects_authenticated_source_issue_and_actor_context(self):
         client = FakeClient()
@@ -644,7 +688,8 @@ class P0WorkflowExecutionTests(unittest.TestCase):
                     self.workflow_runs_calls += 1
                     if self.workflow_runs_calls <= 4:
                         return []
-                    return [{"id": 123, "head_branch": "main", "head_sha": SHA,
+                    return [{"id": 123, "workflow_id": 77, "path": ".github/workflows/ci.yml@refs/heads/main",
+                             "repository": {"full_name": REPO}, "head_branch": "main", "head_sha": SHA,
                              "display_title": "ci / gateway-20261207-acceptance",
                              "html_url": "https://github.com/example-org/example-repo/actions/runs/123"}]
                 return super().paginate(path)

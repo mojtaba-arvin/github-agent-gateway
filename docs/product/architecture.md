@@ -53,8 +53,11 @@ The matrix describes independent ownership surfaces, not automatic access. GitHu
 
 - **Client / agent:** chooses the direct GitHub integration when sufficient, or submits a Gateway request when additional capabilities or the Gateway App identity are needed.
 - **Gateway Issue Inbox:** receives a versioned request Issue in the operator's Gateway fork. This is the current transport; Gateway is not automatically a native ChatGPT tool or MCP server.
-- **Preview workflow:** validates the Issue event, actor, request envelope, target, and registered operation before dispatching Apply.
-- **Apply workflow:** re-fetches and revalidates the exact Issue, rejects duplicate/replayed requests, mints a short-lived installation token, executes the operation, and publishes a sanitized result.
+- **Preview workflow:** validates the Issue event, actor, request envelope, target, and registered operation; persists the initial queue record before sending a queue wake-up hint.
+- **Durable queue worker:** scans open and closed labeled request Issues, validates request identity/digest, admits a bounded FIFO batch of up to five requests, records position-aware leases tied to its exact Actions run, executes Apply sequentially, and reconciles terminal results before retry or lease recovery.
+- **Queue observability:** records scan duration, API read/write counts, Issue/comment pages, Actions-run lookups, rate-limit responses, and selected-request wait time. Manual-review records are moved to a separate durable label and surfaced in the operator summary; metrics never authorize state transitions.
+- **Target workflow observer:** periodically revalidates the Gateway-authored target-run marker and polls the exact target run with a short-lived App token scoped to one target repository and Actions read permission.
+- **Apply workflow:** re-fetches and revalidates the exact Issue, rejects duplicate/replayed requests, mints a short-lived installation token, executes the operation, and publishes a sanitized result. It never treats a dispatch as operation success.
 - **GitHub App:** the operator's own App identity. It must be installed on each intended target repository with the necessary approved permissions.
 - **Target repository:** owns business policy, protected branches, rulesets, deployment rules, and workflow semantics.
 
@@ -64,13 +67,16 @@ The matrix describes independent ownership surfaces, not automatic access. GitHu
 2. The Issue event triggers the Preview workflow.
 3. The workflow derives actor identity from GitHub event data and checks the fork-local `.github/control-plane-policy.json` trusted actor IDs.
 4. The request is parsed against the versioned schema and operation registry. The exact target repository and operation parameters are validated.
-5. Preview dispatches the Gateway Apply workflow with the request ID, Issue number, body digest, and authenticated actor ID.
-6. Apply fetches the source Issue again, checks its open state and author, verifies the body digest and request ID, and rejects duplicate request IDs before token creation.
-7. The App token action mints an installation token for exactly one target repository and the smallest operation permission subset.
-8. The executor calls only the registered REST endpoint or constrained GraphQL operation. It applies bounded retry rules, error classification, redaction, and operation-specific verification.
-9. Gateway writes a sanitized `gateway-result:v1` comment to the original Issue.
+5. Preview validates the request, adds the `gateway-request` discovery label, and persists the initial `gateway-queue:v1` record on the source Issue. It dispatches the queue workflow only as a wake-up hint; the scheduled scan is the recovery path.
+6. The serialized queue worker scans open and closed labeled request Issues, verifies the authenticated actor, exact request digest, target visibility, and retry eligibility, then admits at most five FIFO requests per drain. It persists a position-aware lease for each request, sized for sequential waiting plus the Apply timeout and recovery margin; the Apply matrix remains max-parallel 1.
+7. The queue workflow invokes the reusable Apply workflow with the immutable request identity. Apply re-fetches the source Issue, checks its open state and author, verifies the body digest and request ID, and rejects duplicate request IDs before token creation.
+8. The App token action mints an installation token for exactly one target repository and the smallest operation permission subset.
+9. The executor calls only the registered REST endpoint or constrained GraphQL operation. It applies bounded retry rules, error classification, redaction, and operation-specific verification.
+10. Gateway writes a sanitized `gateway-result:v1` comment to the original Issue. The next queue scan reconciles that result into the authoritative queue marker, records the result/run references, and removes the discovery label.
 
-Preview dispatch is not operation success. For asynchronous workflow dispatch, the result must be correlated with the exact target run and the target run's terminal conclusion must be inspected.
+Each drain reports sanitized scanned/selected counts and the oldest selected request wait time. A workflow dispatch is only a wake-up hint, not proof of queue admission or operation success. A lease is not proof of failure. Expired leases are reconciled against a matching terminal result and the exact queue run; ambiguous outcomes become `manual_review` and are never blindly replayed.
+
+For an asynchronous target workflow dispatch, Gateway must correlate exactly one run using the target repository, workflow ID/path, request ID, resolved head SHA, and canonical run URL. Apply publishes a separate Gateway-authored `gateway-target-run:v1` marker; the marker and `gateway-target-run` label are distinct from the Gateway queue record. A `dispatched` result means only that the target run was accepted and correlated. The target workflow has its own lifecycle (`target_running`, `target_succeeded`, `target_failed`, `target_cancelled`, `target_unavailable`). Ambiguous dispatch correlation becomes `manual_review`; the observer must use a short-lived target-scoped Actions-read token and must never redispatch because a run is delayed or unavailable. See [ADR-0004](../architecture/decisions/ADR-0004-target-workflow-lifecycle.md).
 
 ## Credential custody
 

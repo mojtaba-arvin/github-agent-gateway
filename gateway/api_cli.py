@@ -129,6 +129,22 @@ def _write_outputs(values: dict[str, object]) -> None:
             else:
                 handle.write(f"{key}={text}\n")
 
+def validate_contract(args: argparse.Namespace) -> int:
+    """Validate the envelope, operation schema, and operation parameters without authorization or side effects."""
+    body=Path(args.body_file).read_text(encoding="utf-8")
+    request=parse_request(body)
+    digest=request_digest(body)
+    if args.expected_digest and digest != args.expected_digest:
+        raise TaskError("request body changed after the preview event")
+    if args.expected_request_id and request.request_id != args.expected_request_id:
+        raise TaskError("request_id does not match the authenticated workflow input")
+    if args.expected_repository and request.repository != args.expected_repository:
+        raise TaskError("target.repository does not match the authenticated workflow input")
+    # Do not expose a target locator or request identifier before the visibility preflight.
+    print(json.dumps({"stage":"request_validation","status":"VALIDATED"},sort_keys=True))
+    return 0
+
+
 def validate(args: argparse.Namespace) -> int:
     body=Path(args.body_file).read_text(encoding="utf-8")
     request=parse_request(body)
@@ -173,7 +189,12 @@ def validate(args: argparse.Namespace) -> int:
 
 def run_execute(args: argparse.Namespace) -> int:
     body=Path(args.body_file).read_text(encoding="utf-8")
-    request=parse_request(body)
+    try:
+        request=parse_request(body)
+    except TaskError as exc:
+        if getattr(exc, "stage", None) is None:
+            exc.stage = "request_validation"
+        raise
     token=os.environ.get("GH_APP_TOKEN","")
     if not token:
         raise TaskError("GH_APP_TOKEN is unavailable")
@@ -211,6 +232,12 @@ def run_execute(args: argparse.Namespace) -> int:
 def main() -> int:
     parser=argparse.ArgumentParser()
     sub=parser.add_subparsers(dest="command",required=True)
+    c=sub.add_parser("validate-contract")
+    c.add_argument("--body-file",required=True)
+    c.add_argument("--expected-digest")
+    c.add_argument("--expected-request-id")
+    c.add_argument("--expected-repository")
+    c.set_defaults(func=validate_contract)
     v=sub.add_parser("validate")
     v.add_argument("--body-file",required=True)
     v.add_argument("--policy-file",default=".github/control-plane-policy.json")
@@ -226,7 +253,23 @@ def main() -> int:
     try:
         return args.func(args)
     except TaskError as exc:
-        print(f"GATEWAY_REQUEST_REJECTED: TaskError: {_safe_task_error(exc)}",file=sys.stderr)
+        message = _safe_task_error(exc)
+        stage = getattr(exc, "stage", None) or ("request_validation" if args.command in {"validate", "validate-contract"} else "execution")
+        _write_outputs({
+            "error_status": "REJECTED" if stage == "request_validation" else "ERROR",
+            "error_stage": stage,
+            "error_field": getattr(exc, "field", "") or "",
+            "error_code": getattr(exc, "code", "") or ("INVALID_REQUEST" if stage == "request_validation" else "EXECUTION_FAILED"),
+            "error_message": message,
+        })
+        prefix = "GATEWAY_REQUEST_REJECTED" if stage == "request_validation" else "GATEWAY_EXECUTION_FAILED"
+        print(prefix + ": " + json.dumps({
+            "status": "REJECTED" if stage == "request_validation" else "ERROR",
+            "stage": stage,
+            "field": getattr(exc, "field", "") or "",
+            "code": getattr(exc, "code", "") or ("INVALID_REQUEST" if stage == "request_validation" else "EXECUTION_FAILED"),
+            "message": message,
+        }, ensure_ascii=False, sort_keys=True), file=sys.stderr)
         return 2
     except (OSError,ValueError,KeyError,TypeError) as exc:
         # Never echo request payloads or API response bodies to Actions logs.

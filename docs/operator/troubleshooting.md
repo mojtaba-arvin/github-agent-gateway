@@ -25,9 +25,11 @@
 
 These responses are not interchangeable. A 403 can be a permission denial or a provider rate limit; the Gateway classifies rate limiting from provider signals. A 404 may indicate a missing resource or that the App cannot see it. Inspect the sanitized result and workflow run, then verify the App installation and endpoint-specific permission.
 
-For an explicit rate-limit rejection, inspect the reported headers and UTC retry time. The Issue remains open with a `gateway-queue:v1` record and is retried by the scheduled Gateway queue after that time. A queue record marked `manual_review` means the bounded retry/lease policy stopped automatic replay; inspect the exact Apply run and target state before creating a new request.
+For an explicit rate-limit rejection, inspect the reported headers and UTC retry time. The `gateway-queue:v1` marker records the retry time and attempt. The scheduled queue scans both open and closed labeled Issues, but only explicitly safe rate-limit failures are eligible for retry.
 
-Never retry by broadening permissions automatically.
+After Apply publishes a result, the next queue scan reconciles the result status and run reference into the queue marker and removes the discovery label. If the Issue is already closed, it is still eligible for this reconciliation. A `manual_review` state means no matching terminal result could be verified, the result was partial/conflicting, or the bounded retry limit was reached. Inspect the recorded queue workflow run, Apply result comment, and target resource before creating a new request.
+
+An expired lease is not evidence that an operation did not happen. The queue inspects the exact run associated with the lease; only an explicitly active run can receive a bounded lease extension. Completed or unverifiable runs without a matching result stay in `manual_review`. Never replay an ambiguous mutation or broaden permissions automatically.
 
 ## A write may have succeeded but no result appeared
 

@@ -14,9 +14,9 @@ from .task import REQUEST_ID_RE, SHA_RE, TaskError, strict_json_loads
 
 MARKER = "gateway-request:v1"
 BOOTSTRAP_SOURCE_REPOSITORY = "mojtaba-arvin/github-repository-bootstrap"
-BOOTSTRAP_SOURCE_COMMIT = "cf77438ce8bf0e04de75a2867ab0aa1fe6f07a0b"
-BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = "453f3d8bd71cef8491988db8783d8a7a9be9e9d9"
-BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "0ac49935b7aaab4bc0cb78132748b319e5484186"
+BOOTSTRAP_SOURCE_COMMIT = "920bc03e92feb555c362bfd939f6cfa516058708"
+BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = "00a267317b9a5c93e191de7b890c27ceca80ac5a"
+BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "09a0bc5f89fe85f289c4dc4fbc164eaeff1968e8"
 
 
 def template_update_idempotency_key(
@@ -65,6 +65,7 @@ LABEL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,49}$")
 BRANCH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$")
 COLOR_RE = re.compile(r"^[0-9a-fA-F]{6}$")
 HEX40_RE = SHA_RE
+OBSERVATION_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 
 # App permission names map to the inputs accepted by actions/create-github-app-token.
 PERMISSION_INPUTS = {
@@ -488,6 +489,25 @@ def _valid_git_tag_name(tag: Any) -> bool:
     return True
 
 
+def _validate_observation_id(value: Any) -> None:
+    """Validate the GH-023 operation identifier without changing other ID contracts."""
+    field = "params.observation_id"
+    if not isinstance(value, str) or not value:
+        raise TaskError(
+            "Must be a non-empty string of 1-128 ASCII letters, digits, dot, underscore, colon, or hyphen",
+            stage="request_validation", field=field, code="INVALID_IDENTIFIER_FORMAT",
+        )
+    if OBSERVATION_ID_RE.fullmatch(value):
+        return
+    unsupported = next((char for char in value if not (char.isascii() and (char.isalnum() or char in "._:-"))), None)
+    if unsupported is not None:
+        display = "space" if unsupported.isspace() else unsupported
+        message = f"Contains unsupported character: {display}"
+    else:
+        message = "Must contain 1-128 ASCII letters, digits, dot, underscore, colon, or hyphen"
+    raise TaskError(message, stage="request_validation", field=field, code="INVALID_IDENTIFIER_FORMAT")
+
+
 def parse_request(body: str) -> GatewayRequest:
     if not isinstance(body, str) or len(body.encode("utf-8")) > MAX_BODY_BYTES:
         raise TaskError("Gateway request must be text no larger than 60 KB")
@@ -639,8 +659,7 @@ def parse_request(body: str) -> GatewayRequest:
             raise TaskError("owner_login must be a valid GitHub personal account login")
         if repository.split("/", 1)[0].casefold() != owner_login.casefold():
             raise TaskError("target repository owner must match the requested personal owner")
-        if not isinstance(observation_id, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", observation_id):
-            raise TaskError("observation_id must be a safe non-empty identifier")
+        _validate_observation_id(observation_id)
         spec = OPERATIONS[operation]
     elif operation == "gateway.instance.qualify":
         spec = Operation("GH-022", {"metadata":"read", **params["required_permissions"]},
@@ -889,7 +908,14 @@ def required_permissions_for_request(request: GatewayRequest) -> dict[str, str]:
         if mode == "apply":
             return dict(BOOTSTRAP_ADOPTION_APPLY_PERMISSIONS)
         return dict(BOOTSTRAP_ADOPTION_PREVIEW_PERMISSIONS)
-    return dict(request.permissions)
+
+    permissions = dict(request.permissions)
+    if request.operation == "rest.tags.create" and request.params["tag"].startswith("v"):
+        # Protected release-tag rulesets commonly grant creation to RepositoryRole:admin.
+        # The App token must carry the installation's Administration:write grant to use
+        # that existing role-based authorization; no ruleset bypass actor is added.
+        permissions["administration"] = "write"
+    return permissions
 
 
 def permission_outputs(request: GatewayRequest) -> dict[str, str]:

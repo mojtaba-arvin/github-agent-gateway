@@ -1,7 +1,7 @@
 from __future__ import annotations
 import unittest
 from pathlib import Path
-from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path
+from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_batch_position, manual_review_report, METRICS, api, index_manual_review
 
 class GatewayQueueRecordTests(unittest.TestCase):
     def test_script_adds_repository_root_before_gateway_module_import(self):
@@ -28,20 +28,119 @@ class GatewayQueueRecordTests(unittest.TestCase):
     def test_queue_workflow_drains_due_requests_serially(self):
         workflow=(Path(__file__).resolve().parents[1]/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
         self.assertIn("max-parallel: 1",workflow)
+        self.assertIn("fail-fast: false",workflow)
+        self.assertIn("matrix:",workflow)
         self.assertIn("continue:",workflow)
         self.assertIn("needs: [discover, apply]",workflow)
         self.assertIn("always() &&",workflow)
         self.assertIn("needs.discover.outputs.queue != '[]'",workflow)
         self.assertIn("actions: write",workflow)
+        self.assertIn("actions: read",workflow)
         self.assertIn("actions/workflows/gateway-inbox-queue.yml/dispatches",workflow)
         self.assertIn("queue-drain-$QUEUE_RUN_ID",workflow)
 
 
+    def test_queue_batch_is_bounded_and_apply_remains_sequential(self):
+        source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        workflow=(Path(__file__).resolve().parents[1]/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
+        self.assertEqual(MAX_BATCH,5)
+        self.assertIn("if len(ready)>=MAX_BATCH: break",source)
+        self.assertIn("max-parallel: 1",workflow)
+        self.assertIn("fail-fast: false",workflow)
+
+    def test_batch_leases_cover_sequential_position_and_safety_margin(self):
+        self.assertEqual([lease_minutes_for_batch_position(i) for i in range(MAX_BATCH)],[40,65,90,115,140])
+        with self.assertRaises(ValueError): lease_minutes_for_batch_position(-1)
+        with self.assertRaises(ValueError): lease_minutes_for_batch_position(MAX_BATCH)
+
+    def test_queue_summary_emits_sanitized_wait_and_throughput_metrics(self):
+        source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        self.assertIn("oldest_selected_wait_seconds",source)
+        self.assertIn("batch_limit={MAX_BATCH}",source)
+        self.assertIn("Queue scan metrics:",source)
+        self.assertIn('"comments_pages"',source)
+        self.assertIn('"actions_run_lookups"',source)
+        self.assertIn('"rate_limit_responses"',source)
+        self.assertIn('"scan_elapsed_ms"',source)
+        self.assertIn('"manual_review_count"',source)
     def test_queue_scan_emits_sanitized_decisions_to_workflow_logs(self):
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         self.assertIn("malformed queue marker; skipped.",source)
         self.assertIn("for line in summary:",source)
         self.assertIn("print(line)",source)
+
+    def test_manual_review_report_is_actionable_and_sanitized(self):
+        report=manual_review_report([{
+            "issue_number":42,"request_id":"gateway-manual-review-42",
+            "reason":"ambiguous dispatch | inspect target",
+            "issue_url":"https://github.com/mojtaba-arvin/github-agent-gateway/issues/42",
+        }])
+        self.assertIn("[#42]", report[2])
+        self.assertIn("gateway-manual-review-42", report[2])
+        self.assertIn("ambiguous dispatch / inspect target", report[2])
+        self.assertEqual(manual_review_report([]),["No requests currently require manual review."])
+
+    def test_manual_review_requests_keep_the_discovery_label_for_follow_up(self):
+        source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        self.assertIn('if reconciled.get("status") in {"completed","failed"}',source)
+        self.assertIn('if status=="manual_review":',source)
+        self.assertIn("index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)",source)
+
+    def test_queue_scan_has_explicit_issue_and_page_load_bounds(self):
+        source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        self.assertIn("MAX_ISSUES=1000",source)
+        self.assertIn("for _ in range(10):",source)
+        self.assertIn("len(result)>MAX_ISSUES",source)
+        self.assertIn("combined scan limit",source)
+
+    def test_manual_review_recovery_is_fail_closed_and_never_reuses_request_id(self):
+        guide=(Path(__file__).resolve().parents[1]/"docs/operator/user-guide.md").read_text(encoding="utf-8")
+        self.assertIn("## Recover a manual-review request",guide)
+        self.assertIn("Do not redispatch",guide)
+        self.assertIn("new request ID",guide)
+        self.assertIn("no manual override",guide)
+        source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        self.assertIn('if status=="manual_review":',source)
+
+    def test_manual_review_index_is_separate_and_removes_queue_admission_label(self):
+        from unittest.mock import patch
+        import os
+        from scripts import process_gateway_queue as queue
+        issue={"number":52,"labels":[{"name":"gateway-request"}]}
+        record={"request_id":"gateway-manual-review-52","reason":"ambiguous target dispatch"}
+        previous=queue.MANUAL_REVIEW_LABEL_READY
+        queue.MANUAL_REVIEW_LABEL_READY=False
+        try:
+            with patch.dict(os.environ,{"GITHUB_REPOSITORY":"mojtaba-arvin/github-agent-gateway"}), \
+                 patch("scripts.process_gateway_queue.api",return_value=(None,{})) as api_mock:
+                items=[]
+                index_manual_review("token","mojtaba-arvin","github-agent-gateway",
+                    "mojtaba-arvin/github-agent-gateway","1485549376",issue,record,items)
+            self.assertEqual(api_mock.call_count,3)
+            self.assertIn("gateway-manual-review",api_mock.call_args_list[1].args[3]["labels"])
+            self.assertIn("/labels/gateway-request",api_mock.call_args_list[2].args[2])
+            self.assertEqual(items[0]["issue_number"],52)
+        finally:
+            queue.MANUAL_REVIEW_LABEL_READY=previous
+
+    def test_queue_metrics_count_reads_writes_and_rate_limit_responses(self):
+        from unittest.mock import patch
+        class Response:
+            headers={}
+            def __enter__(self): return self
+            def __exit__(self,*args): return False
+            def read(self,n): return b"{}"
+        previous=dict(METRICS)
+        try:
+            for key in METRICS: METRICS[key]=0
+            with patch("scripts.process_gateway_queue.urllib.request.urlopen",return_value=Response()):
+                api("test-token","GET","/repos/mojtaba-arvin/github-agent-gateway")
+                api("test-token","PATCH","/repos/mojtaba-arvin/github-agent-gateway/issues/1",{"body":"x"})
+            self.assertEqual(METRICS["api_calls"],2)
+            self.assertEqual(METRICS["api_reads"],1)
+            self.assertEqual(METRICS["api_writes"],1)
+        finally:
+            METRICS.update(previous)
 
     def test_queue_marker_round_trip(self):
         record={"status":"queued","request_id":"gateway-test","retry_at":"2026-12-10T16:00:00Z"}
@@ -66,5 +165,141 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertEqual(env["GATEWAY_APP_TOKEN"],"gateway-local-token")
         self.assertNotIn("GITHUB_TOKEN",env)
         self.assertEqual(env["OTHER"],"kept")
+
+    def test_result_parser_reads_only_sanitized_header(self):
+        body="\n".join(["gateway-result:v1","","Request: gateway-test-1","Actor ID: 123",
+            "Status: ok","Workflow run: https://github.com/o/r/actions/runs/42","","JSON result:","{}"])
+        self.assertEqual(parse_result(body),{"request_id":"gateway-test-1","status":"ok",
+            "workflow_run":"https://github.com/o/r/actions/runs/42"})
+
+    def test_result_for_another_request_does_not_match(self):
+        comments=[{"id":1,"user":{"login":"github-actions[bot]"},"body":"\n".join(["gateway-result:v1","","Request: other","Status: ok","Workflow run: https://github.com/o/r/actions/runs/41"])}]
+        self.assertEqual(matching_results(comments,"gateway-test"),[])
+
+    def test_success_result_reconciles_dispatching_queue_record(self):
+        record={"status":"dispatching","request_id":"gateway-test","lease_until":"2026-01-01T00:00:00Z"}
+        comments=[{"id":9,"user":{"login":"github-actions[bot]"},"html_url":"https://github.com/o/r/issues/1#issuecomment-9",
+            "created_at":"2026-12-11T09:00:00Z",
+            "body":"\n".join(["gateway-result:v1","","Request: gateway-test","Status: ok",
+                "Workflow run: https://github.com/o/r/actions/runs/42"])}]
+        updated=terminal_record(record,comments)
+        self.assertEqual(updated["status"],"completed")
+        self.assertEqual(updated["terminal_status"],"ok")
+        self.assertEqual(updated["terminal_result_comment_id"],"9")
+        self.assertNotIn("lease_until",updated)
+        self.assertNotIn("lease_minutes",updated)
+
+    def test_ambiguous_target_dispatch_results_require_manual_review(self):
+        for status in ("dispatched_unmatched","already_dispatched"):
+            record={"status":"dispatching","request_id":"gateway-test","lease_until":"2026-01-01T00:00:00Z"}
+            body="\n".join(["gateway-result:v1","","Request: gateway-test",f"Status: {status}",
+                "Workflow run: https://github.com/o/r/actions/runs/42"])
+            updated=terminal_record(record,[{"id":10,"user":{"login":"github-actions[bot]"},"body":body}])
+            self.assertEqual(updated["status"],"manual_review")
+            self.assertEqual(updated["terminal_status"],status)
+            self.assertIn("manual review required",updated["reason"])
+
+    def test_dispatched_target_run_is_gateway_terminal_but_not_target_success(self):
+        record={"status":"dispatching","request_id":"gateway-test"}
+        body="\n".join(["gateway-result:v1","","Request: gateway-test","Status: dispatched",
+            "Workflow run: https://github.com/o/r/actions/runs/42"])
+        updated=terminal_record(record,[{"id":11,"user":{"login":"github-actions[bot]"},"body":body}])
+        self.assertEqual(updated["status"],"completed")
+        self.assertEqual(updated["terminal_status"],"dispatched")
+
+    def test_failure_result_reconciles_to_failed_without_replay(self):
+        record={"status":"dispatching","request_id":"gateway-test"}
+        comments=[{"id":10,"user":{"login":"github-actions[bot]"},"body":"\n".join(["gateway-result:v1","","Request: gateway-test","Status: failed","Workflow run: https://github.com/o/r/actions/runs/43"])}]
+        updated=terminal_record(record,comments)
+        self.assertEqual(updated["status"],"failed")
+        self.assertEqual(updated["terminal_status"],"failed")
+
+    def test_repeated_reconciliation_is_idempotent(self):
+        record={"status":"dispatching","request_id":"gateway-test"}
+        comments=[{"id":21,"user":{"login":"github-actions[bot]"},"created_at":"2026-12-11T09:00:00Z",
+            "body":"\n".join(["gateway-result:v1","","Request: gateway-test","Status: ok",
+                "Workflow run: https://github.com/o/r/actions/runs/42"])}]
+        first=terminal_record(record,comments)
+        second=terminal_record(first,comments)
+        self.assertEqual(first,second)
+
+    def test_late_result_can_reconcile_manual_review_without_replay(self):
+        record={"status":"manual_review","request_id":"gateway-test",
+            "reason":"expired lease; no result was visible at first inspection"}
+        comments=[{"id":23,"user":{"login":"github-actions[bot]"},"body":"\n".join([
+            "gateway-result:v1","","Request: gateway-test","Status: ok",
+            "Workflow run: https://github.com/o/r/actions/runs/42"])}]
+        updated=terminal_record(record,comments)
+        self.assertEqual(updated["status"],"completed")
+        self.assertEqual(updated["terminal_status"],"ok")
+
+    def test_dispatched_result_is_terminal_for_queue_but_not_target_workflow(self):
+        record={"status":"dispatching","request_id":"gateway-test"}
+        comments=[{"id":22,"user":{"login":"github-actions[bot]"},"body":"\n".join([
+            "gateway-result:v1","","Request: gateway-test","Status: dispatched",
+            "Workflow run: https://github.com/o/r/actions/runs/42"])}]
+        updated=terminal_record(record,comments)
+        self.assertEqual(updated["status"],"completed")
+        self.assertEqual(updated["terminal_status"],"dispatched")
+
+    def test_partial_result_requires_manual_review(self):
+        record={"status":"dispatching","request_id":"gateway-test"}
+        comments=[{"id":11,"user":{"login":"github-actions[bot]"},"body":"\n".join(["gateway-result:v1","","Request: gateway-test","Status: partial","Workflow run: https://github.com/o/r/actions/runs/44"])}]
+        updated=terminal_record(record,comments)
+        self.assertEqual(updated["status"],"manual_review")
+        self.assertIn("partial",updated["reason"])
+
+    def test_conflicting_result_comments_fail_closed(self):
+        record={"status":"dispatching","request_id":"gateway-test"}
+        comments=[
+            {"id":12,"user":{"login":"github-actions[bot]"},"body":"\n".join(["gateway-result:v1","","Request: gateway-test","Status: ok","Workflow run: https://github.com/o/r/actions/runs/45"])},
+            {"id":13,"user":{"login":"github-actions[bot]"},"body":"\n".join(["gateway-result:v1","","Request: gateway-test","Status: failed","Workflow run: https://github.com/o/r/actions/runs/46"])},
+        ]
+        updated=terminal_record(record,comments)
+        self.assertEqual(updated["status"],"manual_review")
+        self.assertIn("conflicting",updated["reason"])
+
+    def test_expired_lease_only_extends_for_explicitly_active_run(self):
+        self.assertEqual(lease_run_action({"status":"in_progress"}),"extend")
+        self.assertEqual(lease_run_action({"status":"queued"}),"extend")
+        self.assertEqual(lease_run_action({"status":"completed","conclusion":"failure"}),"manual_review")
+        self.assertEqual(lease_run_action(None),"manual_review")
+
+    def test_lease_run_must_match_exact_workflow_repository_and_id(self):
+        run={"id":42,"path":".github/workflows/gateway-inbox-queue.yml",
+             "repository":{"full_name":"mojtaba-arvin/github-agent-gateway"}}
+        self.assertTrue(is_exact_queue_run(run,"mojtaba-arvin/github-agent-gateway","42"))
+        self.assertTrue(is_exact_queue_run({**run,"path":".github/workflows/gateway-inbox-queue.yml@refs/heads/main"},
+            "mojtaba-arvin/github-agent-gateway","42"))
+        self.assertFalse(is_exact_queue_run(run,"mojtaba-arvin/github-agent-gateway","43"))
+        self.assertFalse(is_exact_queue_run({**run,"path":".github/workflows/other.yml"},
+            "mojtaba-arvin/github-agent-gateway","42"))
+        self.assertFalse(is_exact_queue_run({**run,"repository":{"full_name":"other/repo"}},
+            "mojtaba-arvin/github-agent-gateway","42"))
+
+    def test_result_comment_must_be_authored_by_github_actions(self):
+        comments=[{"id":20,"user":{"login":"mojtaba-arvin"},
+            "body":"\n".join(["gateway-result:v1","","Request: gateway-test","Status: ok",
+                "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/42"])}]
+        self.assertEqual(matching_results(comments,"gateway-test"),[])
+
+    def test_result_run_url_is_bound_to_exact_gateway_repository(self):
+        self.assertEqual(parse_actions_run_id(
+            "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/42",
+            "mojtaba-arvin/github-agent-gateway"),"42")
+        self.assertIsNone(parse_actions_run_id(
+            "https://github.com/other/repo/actions/runs/42","mojtaba-arvin/github-agent-gateway"))
+        self.assertIsNone(parse_actions_run_id(
+            "https://evil.example/mojtaba-arvin/github-agent-gateway/actions/runs/42",
+            "mojtaba-arvin/github-agent-gateway"))
+
+    def test_queue_scan_includes_closed_issues_for_terminal_reconciliation(self):
+        source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        self.assertIn("issues?state=all&labels=gateway-request",source)
+        self.assertIn("terminal_record(record,verified_result_comments)",source)
+        self.assertIn('comment.get("user") or {}).get("login")!="github-actions[bot]"',source)
+        self.assertIn("queue_run_id",source)
+        self.assertIn('digest!=record.get("request_digest")',source)
+        self.assertIn('status=="queued" and issue.get("state")!="open"',source)
 if __name__=="__main__":
     unittest.main()

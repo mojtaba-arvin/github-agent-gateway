@@ -197,6 +197,20 @@ After reviewing the result and verifying any target-side effect, the original re
 
 Request Issues are never automatically deleted. The Issue body, result, workflow links, and optional acknowledgement are the audit trail. If a request needs more work, create a new Issue with a new request ID and link it to the previous one.
 
+## Recover a manual-review request
+
+The `gateway-manual-review` label is an operator index, not permission to retry. A manual-review record is deliberately excluded from automatic Apply selection.
+
+1. Open the Issue and verify the exact `gateway-queue:v1` marker, request ID, body digest, actor ID, attempt, queue run ID, and lease history.
+2. Read every Gateway-authored `gateway-result:v1` comment for that request. Conflicting statuses are an ambiguity, not a basis for choosing the newest comment.
+3. Verify the exact Gateway queue run in this repository and confirm its workflow path, run ID, and final conclusion.
+4. For `workflow.dispatch`, inspect the separate `gateway-target-run:v1` marker and the target Actions run. Match target repository, workflow ID/path, run ID/URL, resolved head SHA, and requested ref. Use the observer's terminal status only after its identity checks pass.
+5. If the run or target resource is inaccessible, mismatched, or ambiguous, leave the Issue in manual review. Do not redispatch and do not edit Gateway-authored markers.
+6. If the target-side effect is proven complete, add a human audit note with the evidence URL. If the effect is proven absent and a retry is independently safe, create a new request Issue with a new request ID and link the original Issue. Never edit the original request body or reuse its request ID.
+7. Keep the original manual-review label until a verifiable terminal result is reconciled. `/gateway ack` records requester acknowledgement and closes an Issue; it is not a technical resolution or authorization to retry.
+
+The current Gateway intentionally has no manual override that can convert an ambiguous record directly to success. This is a fail-closed control: the queue marker and operator label remain the audit trail until a verifiable result or a separately reviewed recovery procedure resolves the ambiguity.
+
 ## Optional CLI adapter
 
 The repository includes a protocol CLI adapter. It requires Python 3.12+ and an already-installed, authenticated GitHub CLI; it does not install packages or require a local clone. See [Gateway Protocol v1](../agent/protocol/gateway-protocol-v1.md) for the exact command and adapter contract.

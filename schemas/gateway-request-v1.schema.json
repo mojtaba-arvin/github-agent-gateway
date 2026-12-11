@@ -132,7 +132,7 @@
                     "const": "preview"
                   },
                   "source_commit": {
-                    "const": "cf77438ce8bf0e04de75a2867ab0aa1fe6f07a0b"
+                    "const": "920bc03e92feb555c362bfd939f6cfa516058708"
                   },
                   "profile": {
                     "const": "standard-agent"
@@ -159,7 +159,7 @@
                     "const": "apply"
                   },
                   "source_commit": {
-                    "const": "cf77438ce8bf0e04de75a2867ab0aa1fe6f07a0b"
+                    "const": "920bc03e92feb555c362bfd939f6cfa516058708"
                   },
                   "profile": {
                     "const": "standard-agent"
@@ -435,7 +435,7 @@
                     "const": "preview"
                   },
                   "source_commit": {
-                    "const": "453f3d8bd71cef8491988db8783d8a7a9be9e9d9"
+                    "const": "00a267317b9a5c93e191de7b890c27ceca80ac5a"
                   },
                   "candidate_commit": {
                     "type": "string",
@@ -463,14 +463,14 @@
                     "const": "apply"
                   },
                   "source_commit": {
-                    "const": "453f3d8bd71cef8491988db8783d8a7a9be9e9d9"
+                    "const": "00a267317b9a5c93e191de7b890c27ceca80ac5a"
                   },
                   "candidate_commit": {
                     "type": "string",
                     "pattern": "^[0-9a-f]{40}$"
                   },
                   "destination_base_sha": {
-                    "const": "453f3d8bd71cef8491988db8783d8a7a9be9e9d9"
+                    "const": "00a267317b9a5c93e191de7b890c27ceca80ac5a"
                   },
                   "plan_digest": {
                     "type": "string",
@@ -525,7 +525,8 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 128,
-                "pattern": "^[A-Za-z0-9._:-]+$"
+                "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+                "description": "Operation-specific identifier: 1-128 ASCII letters, digits, dot, underscore, colon, or hyphen."
               }
             }
           }

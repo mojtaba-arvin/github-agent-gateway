@@ -27,6 +27,7 @@ jobs:
     permissions:
       contents: read
       issues: write
+      actions: read
     outputs:
       queue: ${{ steps.scan.outputs.queue }}
     steps:
@@ -49,6 +50,7 @@ jobs:
   apply:
     needs: discover
     if: needs.discover.outputs.queue != '[]' && needs.discover.outputs.queue != ''
+    # Bounded batches increase drain efficiency without parallel target writes.
     strategy:
       fail-fast: false
       max-parallel: 1

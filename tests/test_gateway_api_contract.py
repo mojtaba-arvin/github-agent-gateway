@@ -22,7 +22,7 @@ def body(operation: str, params: dict, *, repository: str = REPOSITORY, request_
 
 class GatewayRequestContractTests(unittest.TestCase):
     def test_gh021_uses_bootstrap_revision_with_optional_process_label(self):
-        self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "cf77438ce8bf0e04de75a2867ab0aa1fe6f07a0b")
+        self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "920bc03e92feb555c362bfd939f6cfa516058708")
 
     def test_gateway_version_matches_target_skill_template_version(self):
         root = Path(__file__).resolve().parents[1]
@@ -142,6 +142,57 @@ class GatewayRequestContractTests(unittest.TestCase):
         for params, target in invalid:
             with self.subTest(params=params, target=target), self.assertRaises(TaskError):
                 parse_request(body("rest.installation.repositories.list", params, repository=target))
+
+    def test_gh023_observation_id_has_an_operation_specific_format_and_diagnostic(self):
+        valid_values = (
+            "openstrategist-portfolio-20261211-1742",
+            "run_2026.12.11-1742",
+        )
+        for observation_id in valid_values:
+            with self.subTest(observation_id=observation_id):
+                parsed = parse_request(body("rest.installation.repositories.list", {
+                    "owner_id": 6056661,
+                    "owner_login": "mojtaba-arvin",
+                    "observation_id": observation_id,
+                }, repository="mojtaba-arvin/openstrategist"))
+                self.assertEqual(parsed.params["observation_id"], observation_id)
+
+        invalid_values = (
+            "2026-12-11T15-42-00+04-00",
+            "run 2026-12-11",
+            "",
+        )
+        for observation_id in invalid_values:
+            with self.subTest(observation_id=observation_id):
+                with self.assertRaises(TaskError) as raised:
+                    parse_request(body("rest.installation.repositories.list", {
+                        "owner_id": 6056661,
+                        "owner_login": "mojtaba-arvin",
+                        "observation_id": observation_id,
+                    }, repository="mojtaba-arvin/openstrategist"))
+                self.assertEqual(raised.exception.field, "params.observation_id")
+                self.assertEqual(raised.exception.code, "INVALID_IDENTIFIER_FORMAT")
+                self.assertEqual(raised.exception.stage, "request_validation")
+
+        with self.assertRaises(TaskError) as timestamp_error:
+            parse_request(body("rest.installation.repositories.list", {
+                "owner_id": 6056661,
+                "owner_login": "mojtaba-arvin",
+                "observation_id": "2026-12-11T15-42-00+04-00",
+            }, repository="mojtaba-arvin/openstrategist"))
+        self.assertEqual(timestamp_error.exception.args[0], "Contains unsupported character: +")
+
+        schema_path = Path(__file__).resolve().parents[1] / "schemas" / "gateway-request-v1.schema.json"
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        operation = next(
+            branch for branch in schema["allOf"]
+            if branch.get("if", {}).get("properties", {}).get("operation", {}).get("const")
+            == "rest.installation.repositories.list"
+        )
+        observation_schema = operation["then"]["properties"]["params"]["properties"]["observation_id"]
+        self.assertEqual(observation_schema["pattern"], "^[A-Za-z0-9._:-]{1,128}$")
+        self.assertEqual(observation_schema["minLength"], 1)
+        self.assertEqual(observation_schema["maxLength"], 128)
 
     def test_workflow_dispatch_requires_exact_correlation_input(self):
         parsed = parse_request(body("workflow.dispatch", {
@@ -534,6 +585,52 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(parse_request(body("rest.check_runs.list", {"sha":SHA})).permissions, {"checks":"read"})
         self.assertEqual(parse_request(body("rest.environments.list", {})).permissions,{"actions":"read"})
 
+    def test_gh007_catalog_documents_conditional_release_tag_scope(self):
+        root = Path(__file__).resolve().parents[1]
+        catalog = json.loads(
+            (root / "docs/reference/gateway/github-app-capabilities.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        capability = next(
+            item for item in catalog["capabilities"] if item["id"] == "GH-007"
+        )
+        self.assertEqual(
+            capability["conditional_permissions"],
+            [
+                {
+                    "when": "tag name starts with v",
+                    "permissions": ["administration:write"],
+                    "reason": (
+                        "The target may protect refs/tags/v* with a RepositoryRole:admin "
+                        "creation rule. The operation requests the installation's admin "
+                        "scope for this tag namespace without adding a bypass actor or "
+                        "changing the ruleset."
+                    ),
+                }
+            ],
+        )
+
+    def test_release_tag_creation_requests_admin_scope_without_broadening_other_tags(self):
+        release_tag = parse_request(body("rest.tags.create", {
+            "tag": "v1.6.0", "target_sha": SHA, "message": "release",
+        }))
+        self.assertEqual(release_tag.permissions, {"contents": "write"})
+        self.assertEqual(required_permissions_for_request(release_tag), {
+            "contents": "write",
+            "administration": "write",
+        })
+        outputs = permission_outputs(release_tag)
+        self.assertEqual(outputs["contents"], "write")
+        self.assertEqual(outputs["administration"], "write")
+
+        ordinary_tag = parse_request(body("rest.tags.create", {
+            "tag": "gateway-acceptance-20261211", "target_sha": SHA, "message": "acceptance",
+        }))
+        self.assertEqual(required_permissions_for_request(ordinary_tag), {
+            "contents": "write",
+        })
+
 class GatewayTransportSafetyTests(unittest.TestCase):
     def test_client_rejects_untrusted_hosts_and_path_traversal(self):
         client = GitHubClient("test-token")
@@ -917,9 +1014,9 @@ class GatewaySelfPinTests(unittest.TestCase):
         self.assertEqual(config["gateway_skill_version"], "0.1.0-dev.24")
         self.assertEqual(lock["source"]["ref"], config["gateway_ref"])
         self.assertEqual(lock["version"], config["gateway_skill_version"])
-        self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), "0.1.0-dev.26")
+        self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), "0.1.0-dev.30")
         target_lock = json.loads((root / "templates/target-agent-skill.json").read_text(encoding="utf-8"))
-        self.assertEqual(target_lock["version"], "0.1.0-dev.26")
+        self.assertEqual(target_lock["version"], "0.1.0-dev.30")
 
 
 class GitTagRefValidationTests(unittest.TestCase):
