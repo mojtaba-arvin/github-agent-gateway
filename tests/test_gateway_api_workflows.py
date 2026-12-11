@@ -239,8 +239,8 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("gateway-bootstrap-adoption-",self.apply)
         self.assertIn("inputs.operation == 'bootstrap.adoption'",self.apply)
         self.assertIn("inputs.operation == 'bootstrap.self_adoption'",self.apply)
-        self.assertIn("repository: ${{ needs.preview.outputs.repository }}",self.preview)
-        self.assertIn("idempotency_key: ${{ needs.preview.outputs.idempotency_key }}",self.preview)
+        self.assertIn("REPOSITORY: ${{ steps.request.outputs.repository }}",self.preview)
+        self.assertIn("IDEMPOTENCY_KEY: ${{ steps.request.outputs.idempotency_key }}",self.preview)
 
     def test_bootstrap_adoption_checks_out_only_the_gateway_approved_source(self):
         checkout=self.apply.split("Check out the exact public Bootstrap source commit",1)[1].split("Execute only the registered GitHub API operation",1)[0]
