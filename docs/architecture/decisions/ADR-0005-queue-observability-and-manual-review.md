@@ -67,6 +67,26 @@ Two sequential live queue scans after instrumentation (2026-12-11):
 
 These two samples establish an initial baseline, not a statistically representative performance target. The high comment-page volume is a candidate for investigation, but no read reduction is approved until more runs confirm the dominant cost and exact live validation remains intact.
 
+## Apply duplicate-validation baseline and safety decision
+
+Five sequential Apply jobs in queue run 48768526166 produced the following live measurements:
+
+| Issue | Duplicate-validation elapsed | Issue pages / items | Comment pages / items |
+|---|---:|---:|---:|
+| #2473 | 19,126 ms | 20 / 1,966 | 1 / 1 |
+| #2475 | 18,860 ms | 20 / 1,966 | 1 / 1 |
+| #2477 | 19,595 ms | 20 / 1,966 | 1 / 1 |
+| #2478 | 19,596 ms | 20 / 1,966 | 1 / 1 |
+| #2479 | 18,406 ms | 20 / 1,966 | 1 / 1 |
+
+Mean elapsed time: **19,117 ms per Apply**. A five-request sequential batch therefore spends approximately **95.6 seconds** in this duplicate-validation step alone. The scan reads all open and closed Issues; it does not rely on search indexing.
+
+### Decision: retain the exact live Apply-boundary check
+
+Do not move this scan into queue discovery or reuse a batch snapshot. A duplicate Issue can be created after discovery and before a later sequential Apply job; the earlier snapshot would then be stale at the authorization boundary. GitHub Search is also not an authoritative uniqueness ledger.
+
+The current cost is material, but the safety invariant takes priority. A future optimization requires a separately reviewed atomic claim design that also handles confirmed rate-limit retries without allowing ambiguous or partially applied requests to replay. Until that design is proven with concurrency and recovery tests, retain the live full scan and its current fail-closed behavior.
+
 ## Acceptance
 
 - Unit tests cover metric counters and manual-review report/index behavior.
