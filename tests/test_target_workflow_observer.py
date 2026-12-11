@@ -176,5 +176,33 @@ class TargetTrackerIssueLifecycleTests(unittest.TestCase):
         self.assertIn(("DELETE", "/repos/mojtaba-arvin/github-agent-gateway/issues/44/labels/gateway-target-run", None), calls)
 
 
+class TerminalTrackerRediscoveryTests(unittest.TestCase):
+    def test_terminal_marker_remains_discoverable_for_cleanup_retry(self):
+        issue, comment, marker = fixture()
+        marker["status"] = "target_succeeded"
+        comment["body"] = observer.MARKER + "\\n" + json.dumps(marker)
+        with patch("scripts.observe_target_workflows.paginate", side_effect=[[issue], [comment]]):
+            records = observer.discover("gateway-token", GATEWAY)
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["status"], "target_succeeded")
+
+    @patch.dict(os.environ, {"GH_TOKEN": "gateway-token", "GATEWAY_REPOSITORY": GATEWAY}, clear=False)
+    @patch("scripts.observe_target_workflows.apply_terminal_issue_policy", return_value="closed_completed")
+    @patch("scripts.observe_target_workflows.target_state")
+    @patch("scripts.observe_target_workflows.load_record")
+    def test_terminal_cleanup_retries_without_reading_target_or_minting_target_token(
+        self, load_record, target_state, apply_policy
+    ):
+        issue, comment, marker = fixture()
+        marker["status"] = "target_succeeded"
+        validated = observer.validate_marker(issue, {
+            **comment, "body": observer.MARKER + "\\n" + json.dumps(marker)
+        }, GATEWAY)
+        load_record.return_value = (issue, comment, validated)
+        observer.observe_command({"issue_number": 7, "comment_id": 99}, GATEWAY)
+        target_state.assert_not_called()
+        apply_policy.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()
