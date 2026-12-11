@@ -49,6 +49,14 @@ class TargetWorkflowLifecycleContractTests(unittest.TestCase):
         self.assertIn('"target_unavailable"', source)
         self.assertIn('request(gateway_token, "PATCH"', source)
 
+    def test_smoke_workflow_exposes_request_id_for_exact_run_correlation(self):
+        workflow = (ROOT / ".github/workflows/gateway-target-lifecycle-smoke.yml").read_text(encoding="utf-8")
+        self.assertIn("run-name: Gateway target lifecycle smoke / ${{ inputs.gateway_request_id }}", workflow)
+        self.assertIn("gateway_source_issue_number:", workflow)
+        self.assertIn("gateway_requester_id:", workflow)
+        self.assertIn("gateway_requester_login:", workflow)
+        self.assertIn("Validate injected Gateway context", workflow)
+
     def test_ambiguous_dispatch_outcomes_are_manual_review_not_success(self):
         source = (ROOT / "scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         self.assertIn('"dispatched_unmatched":"manual_review"', source)

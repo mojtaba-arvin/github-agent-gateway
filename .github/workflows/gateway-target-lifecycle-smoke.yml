@@ -1,0 +1,45 @@
+name: Gateway target lifecycle smoke
+
+run-name: Gateway target lifecycle smoke / ${{ inputs.gateway_request_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Authenticated Gateway request ID
+        required: true
+        type: string
+      gateway_source_issue_number:
+        description: Authenticated Gateway source Issue number
+        required: true
+        type: string
+      gateway_requester_id:
+        description: Authenticated Gateway requester numeric ID
+        required: true
+        type: string
+      gateway_requester_login:
+        description: Authenticated Gateway requester login
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Validate injected Gateway context
+        env:
+          REQUEST_ID: ${{ inputs.gateway_request_id }}
+          SOURCE_ISSUE: ${{ inputs.gateway_source_issue_number }}
+          ACTOR_ID: ${{ inputs.gateway_requester_id }}
+          ACTOR_LOGIN: ${{ inputs.gateway_requester_login }}
+        run: |
+          set -euo pipefail
+          test -n "$REQUEST_ID"
+          test "$SOURCE_ISSUE" -gt 0
+          test "$ACTOR_ID" -gt 0
+          test -n "$ACTOR_LOGIN"
+          echo "Gateway target lifecycle smoke accepted the exact request context."
