@@ -387,13 +387,15 @@ jobs:
           run_url=data.get("run_url")
           head_sha=data.get("head_sha")
           head_branch=data.get("head_branch")
+          target_ref=data.get("target_ref")
           if (data.get("repository") != repository
               or type(run_id) is not int or run_id <= 0
               or type(workflow_id) is not int or workflow_id <= 0
               or not isinstance(workflow_path,str) or not re.fullmatch(r"\.github/workflows/[A-Za-z0-9._/-]+\.ya?ml",workflow_path)
               or run_url != f"https://github.com/{repository}/actions/runs/{run_id}"
               or not isinstance(head_sha,str) or not re.fullmatch(r"[0-9a-f]{40}",head_sha)
-              or not isinstance(head_branch,str) or not head_branch):
+              or not isinstance(head_branch,str) or not head_branch
+              or not isinstance(target_ref,str) or not target_ref):
               raise SystemExit("dispatched target run identity failed exact validation")
           marker={
               "schema_version":1,
@@ -406,6 +408,7 @@ jobs:
               "run_url":run_url,
               "head_sha":head_sha,
               "head_branch":head_branch,
+              "target_ref":target_ref,
               "observed_status":data.get("status"),
               "observed_conclusion":data.get("conclusion"),
               "status":"target_running" if data.get("status") != "completed" else (
