@@ -20,7 +20,7 @@ METRICS={"api_calls":0,"api_reads":0,"api_writes":0,"api_errors":0,
 def add_manual_review(items:list[dict[str,Any]],issue:dict[str,Any],record:dict[str,Any])->None:
     number=issue.get("number")
     if type(number) is not int or any(item.get("issue_number")==number for item in items): return
-    reason=" ".join(str(record.get("reason") or "manual review required").split())[:180]
+    reason=" ".join(str(record.get("reason") or "manual review required").split()).replace("|","/")[:180]
     items.append({"issue_number":number,"request_id":str(record.get("request_id") or "")[:128],
         "reason":reason,"issue_url":f"https://github.com/{os.environ.get('GITHUB_REPOSITORY','')}/issues/{number}"})
 def manual_review_report(items:list[dict[str,Any]])->list[str]:
@@ -243,7 +243,7 @@ def main()->int:
         if reconciled is not None:
             if reconciled!=record:
                 api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(reconciled)})
-            if reconciled.get("status") in {"completed","failed","manual_review"} and reconciled.get("terminal_result_comment_id"):
+            if reconciled.get("status") in {"completed","failed"} and reconciled.get("terminal_result_comment_id"):
                 try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/gateway-request")
                 except QueueAPIError as exc:
                     if exc.status!=404: summary.append(f"Issue #{issue['number']}: terminal result recorded; queue label cleanup deferred.")
