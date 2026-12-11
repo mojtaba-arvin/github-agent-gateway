@@ -87,10 +87,15 @@ def main()->int:
         if not isinstance(issue.get("number"),int) or not is_gateway_request_issue(issue): continue
         comments=pages(token,f"/repos/{owner}/{name}/issues/{issue['number']}/comments?per_page=100",repository,repository_id)
         markers=[]
+        queue_marker_seen=False
         for comment in comments:
-            value=parse_marker(comment.get("body") or "")
+            comment_body=comment.get("body") or ""
+            if comment_body.startswith(MARKER): queue_marker_seen=True
+            value=parse_marker(comment_body)
             if value is not None: markers.append((comment,value))
-        if not markers: continue
+        if not markers:
+            if queue_marker_seen: summary.append(f"Issue #{issue['number']}: malformed queue marker; skipped.")
+            continue
         comment,record=markers[-1]; status=record.get("status")
         if status=="dispatching":
             try: expired=not isinstance(record.get("lease_until"),str) or epoch(record["lease_until"])<=now
@@ -101,13 +106,18 @@ def main()->int:
                 api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
                 summary.append(f"Issue #{issue['number']}: manual review required; no automatic replay.")
             continue
-        if status!="queued": continue
+        if status!="queued":
+            if status in {"dispatching","manual_review"}:
+                summary.append(f"Issue #{issue['number']}: queue status {status}; skipped.")
+            continue
         initial_dispatch=record.get("dispatch_authorized") is True and record.get("queue_reason")=="initial_admission"
         if not initial_dispatch and record.get("retry_safe") is not True:
             summary.append(f"Issue #{issue['number']}: queue record is not authorized for dispatch; skipped.")
             continue
         try:
-            if not isinstance(record.get("retry_at"),str) or epoch(record["retry_at"])>now: continue
+            if not isinstance(record.get("retry_at"),str) or epoch(record["retry_at"])>now:
+                summary.append(f"Issue #{issue['number']}: request is not due yet; skipped.")
+                continue
         except (ValueError,OverflowError):
             summary.append(f"Issue #{issue['number']}: invalid retry timestamp; skipped."); continue
         actor=issue.get("user") or {}
@@ -127,10 +137,14 @@ def main()->int:
             env=validation_environment(token); env["GITHUB_OUTPUT"]=str(output_file)
             validation=subprocess.run([sys.executable,"-m","gateway.api_cli","validate","--body-file",str(body_file),"--actor-id",str(actor.get("id")),"--actor-login",str(actor.get("login","")),"--expected-digest",digest],env=env,capture_output=True,text=True)
             if validation.returncode:
-                summary.append(f"Issue #{issue['number']}: actor or contract validation failed; skipped."); continue
+                detail=" ".join(validation.stderr.split())[:240]
+                summary.append(f"Issue #{issue['number']}: actor or contract validation failed; skipped. {detail}")
+                continue
             visibility=subprocess.run([sys.executable,"scripts/check_target_visibility.py","--body-file",str(body_file),"--actor-id",str(actor.get("id"))],env=env,capture_output=True,text=True)
             if visibility.returncode:
-                summary.append(f"Issue #{issue['number']}: target visibility check failed; skipped."); continue
+                detail=" ".join(visibility.stderr.split())[:160]
+                summary.append(f"Issue #{issue['number']}: target visibility check failed; skipped. {detail}")
+                continue
         attempt=record.get("attempt",0 if initial_dispatch else 1)
         if type(attempt) is not int or attempt<0: attempt=0 if initial_dispatch else 1
         if not initial_dispatch and attempt>=6:
@@ -145,6 +159,8 @@ def main()->int:
         summary.append(f"Issue #{issue['number']}: scheduled one Apply attempt {record['attempt']}.")
         if len(ready)>=1: break
     write_output(ready)
+    for line in summary:
+        print(line)
     target=os.environ.get("GITHUB_STEP_SUMMARY")
     if target: Path(target).write_text("# Gateway rate-limit queue\n\n"+("\n".join("- "+x for x in summary) if summary else "No due requests."),encoding="utf-8")
     print(json.dumps({"scheduled":len(ready),"scanned":len(issues)},sort_keys=True)); return 0
