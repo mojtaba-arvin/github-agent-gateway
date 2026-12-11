@@ -40,6 +40,7 @@ For implementers who need exact capability and permission inventories:
 
 - [ADR-0001: Control-plane quota isolation](architecture/decisions/ADR-0001-gateway-control-plane-quota-isolation.md) — separate Gateway bookkeeping from target execution.
 - [ADR-0002: Request lifecycle reconciliation](architecture/decisions/ADR-0002-request-lifecycle-reconciliation.md) — terminal result reconciliation, lease recovery, and retry safety.
+- [ADR-0003: Bounded sequential queue batches](architecture/decisions/ADR-0003-bounded-sequential-queue-batches.md) — five-request FIFO batches, staggered leases, sanitized queue telemetry, and deferred target-run tracking.
 
 ## Contributing and maintaining
 
