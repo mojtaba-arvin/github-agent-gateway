@@ -55,7 +55,7 @@ Live acceptance evidence is recorded in the machine-readable capability contract
 ## Bootstrap self-adoption (GH-021)
 
 - **Target:** the canonical `mojtaba-arvin/github-repository-bootstrap` repository only.
-- **Engine/source release:** `source_commit` must equal the Gateway-approved immutable Bootstrap self-adoption source commit (`BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT`, immutable commit `453f3d8bd71cef8491988db8783d8a7a9be9e9d9` (Bootstrap VERSION `0.1.0-dev.9`)) and resolve to the published GitHub Release whose API metadata reports `immutable: true`; its tag must resolve to the same full commit SHA. The legacy `bootstrap.adoption` source pin remains separate.
+- **Engine/source release:** `source_commit` must equal the Gateway-approved immutable Bootstrap self-adoption source commit (`BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT`, immutable commit `fd1af8ba3a066d4865f911d6440b937f97395802` (Bootstrap VERSION `0.1.0-dev.10`)) and resolve to the published GitHub Release whose API metadata reports `immutable: true`; its tag must resolve to the same full commit SHA. The legacy `bootstrap.adoption` source pin remains separate.
 - **Candidate:** `candidate_commit` is a distinct full SHA descended from the source release; it must have been created after the release publication timestamp. Gateway checks ancestry and creates a detached candidate worktree.
 - **Preview:** read-only; returns a deterministic `plan_digest` bound to the release tag/SHA, candidate SHA, exact destination base SHA, and exact updated manifest bytes.
 - **Apply:** requires the exact Preview `destination_base_sha`, `plan_digest`, and unique `idempotency_key`. It recomputes the plan and fails closed on any mismatch.
