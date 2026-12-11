@@ -109,6 +109,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertEqual(updated["terminal_status"],"ok")
         self.assertEqual(updated["terminal_result_comment_id"],"9")
         self.assertNotIn("lease_until",updated)
+        self.assertNotIn("lease_minutes",updated)
 
     def test_failure_result_reconciles_to_failed_without_replay(self):
         record={"status":"dispatching","request_id":"gateway-test"}
