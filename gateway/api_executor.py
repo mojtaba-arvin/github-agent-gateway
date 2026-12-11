@@ -748,7 +748,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             runs = client.paginate(runs_path)
             candidates = [r for r in runs if r.get("head_sha") == resolved.get("sha") and
                           r.get("workflow_id") == workflow_id and
-                          r.get("repository", {}).get("full_name", "").casefold() == request.repository.casefold() and
+                          (r.get("repository") or {}).get("full_name", "").casefold() == request.repository.casefold() and
                           r.get("path", "").split("@", 1)[0] == workflow_path and
                           request.request_id in str(r.get("display_title") or r.get("name") or "")]
             if len(candidates) == 1:
