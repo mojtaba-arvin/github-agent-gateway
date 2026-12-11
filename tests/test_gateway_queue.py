@@ -68,20 +68,21 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertEqual(env["OTHER"],"kept")
 
     def test_result_parser_reads_only_sanitized_header(self):
-        body=("gateway-result:v1\\n\\nRequest: gateway-test-1\\nActor ID: 123\\n"
-              "Status: ok\\nWorkflow run: https://github.com/o/r/actions/runs/42\\n\\nJSON result:\\n{}")
+        body="\n".join(["gateway-result:v1","","Request: gateway-test-1","Actor ID: 123",
+            "Status: ok","Workflow run: https://github.com/o/r/actions/runs/42","","JSON result:","{}"])
         self.assertEqual(parse_result(body),{"request_id":"gateway-test-1","status":"ok",
             "workflow_run":"https://github.com/o/r/actions/runs/42"})
 
     def test_result_for_another_request_does_not_match(self):
-        comments=[{"id":1,"body":"gateway-result:v1\\n\\nRequest: other\\nStatus: ok\\n"}]
+        comments=[{"id":1,"body":"\n".join(["gateway-result:v1","","Request: other","Status: ok"])}]
         self.assertEqual(matching_results(comments,"gateway-test"),[])
 
     def test_success_result_reconciles_dispatching_queue_record(self):
         record={"status":"dispatching","request_id":"gateway-test","lease_until":"2026-01-01T00:00:00Z"}
         comments=[{"id":9,"html_url":"https://github.com/o/r/issues/1#issuecomment-9",
             "created_at":"2026-12-11T09:00:00Z",
-            "body":"gateway-result:v1\\n\\nRequest: gateway-test\\nStatus: ok\\nWorkflow run: https://github.com/o/r/actions/runs/42"}]
+            "body":"\n".join(["gateway-result:v1","","Request: gateway-test","Status: ok",
+                "Workflow run: https://github.com/o/r/actions/runs/42"])}]
         updated=terminal_record(record,comments)
         self.assertEqual(updated["status"],"completed")
         self.assertEqual(updated["terminal_status"],"ok")
@@ -90,14 +91,14 @@ class GatewayQueueRecordTests(unittest.TestCase):
 
     def test_failure_result_reconciles_to_failed_without_replay(self):
         record={"status":"dispatching","request_id":"gateway-test"}
-        comments=[{"id":10,"body":"gateway-result:v1\\n\\nRequest: gateway-test\\nStatus: failed\\n"}]
+        comments=[{"id":10,"body":"\n".join(["gateway-result:v1","","Request: gateway-test","Status: failed"])}]
         updated=terminal_record(record,comments)
         self.assertEqual(updated["status"],"failed")
         self.assertEqual(updated["terminal_status"],"failed")
 
     def test_partial_result_requires_manual_review(self):
         record={"status":"dispatching","request_id":"gateway-test"}
-        comments=[{"id":11,"body":"gateway-result:v1\\n\\nRequest: gateway-test\\nStatus: partial\\n"}]
+        comments=[{"id":11,"body":"\n".join(["gateway-result:v1","","Request: gateway-test","Status: partial"])}]
         updated=terminal_record(record,comments)
         self.assertEqual(updated["status"],"manual_review")
         self.assertIn("partial",updated["reason"])
@@ -105,8 +106,8 @@ class GatewayQueueRecordTests(unittest.TestCase):
     def test_conflicting_result_comments_fail_closed(self):
         record={"status":"dispatching","request_id":"gateway-test"}
         comments=[
-            {"id":12,"body":"gateway-result:v1\\n\\nRequest: gateway-test\\nStatus: ok\\n"},
-            {"id":13,"body":"gateway-result:v1\\n\\nRequest: gateway-test\\nStatus: failed\\n"},
+            {"id":12,"body":"\n".join(["gateway-result:v1","","Request: gateway-test","Status: ok"])},
+            {"id":13,"body":"\n".join(["gateway-result:v1","","Request: gateway-test","Status: failed"])},
         ]
         updated=terminal_record(record,comments)
         self.assertEqual(updated["status"],"manual_review")
