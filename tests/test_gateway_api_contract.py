@@ -190,7 +190,7 @@ class GatewayRequestContractTests(unittest.TestCase):
             == "rest.installation.repositories.list"
         )
         observation_schema = operation["then"]["properties"]["params"]["properties"]["observation_id"]
-        self.assertEqual(observation_schema["pattern"], "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+        self.assertEqual(observation_schema["pattern"], "^[A-Za-z0-9._:-]{1,128}$")
         self.assertEqual(observation_schema["minLength"], 1)
         self.assertEqual(observation_schema["maxLength"], 128)
 
