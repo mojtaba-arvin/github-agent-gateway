@@ -12,6 +12,8 @@ API="https://api.github.com"
 MARKER="gateway-queue:v1"
 MAX_ISSUES=1000
 MAX_BATCH=5
+MANUAL_REVIEW_LABEL="gateway-manual-review"
+MANUAL_REVIEW_LABEL_READY=False
 APPLY_TIMEOUT_MINUTES=20
 LEASE_SLOT_MINUTES=APPLY_TIMEOUT_MINUTES+5
 LEASE_SAFETY_MINUTES=15
@@ -29,6 +31,25 @@ def manual_review_report(items:list[dict[str,Any]])->list[str]:
     for item in sorted(items,key=lambda x:x["issue_number"]):
         lines.append(f"| [#{item['issue_number']}]({item['issue_url']}) | {item['request_id']} | {item['reason']} |")
     return lines
+def index_manual_review(token:str,owner:str,name:str,repository:str,repository_id:str,
+        issue:dict[str,Any],record:dict[str,Any],items:list[dict[str,Any]])->None:
+    global MANUAL_REVIEW_LABEL_READY
+    if not MANUAL_REVIEW_LABEL_READY:
+        try:
+            api(token,"POST",f"/repos/{owner}/{name}/labels",{
+                "name":MANUAL_REVIEW_LABEL,"color":"d93f0b",
+                "description":"Gateway request requires operator review; automatic replay is disabled"})
+        except QueueAPIError as exc:
+            if exc.status!=422: raise
+        MANUAL_REVIEW_LABEL_READY=True
+    labels={item.get("name") for item in issue.get("labels",[]) if isinstance(item,dict)}
+    if MANUAL_REVIEW_LABEL not in labels:
+        api(token,"POST",f"/repos/{owner}/{name}/issues/{issue['number']}/labels",{"labels":[MANUAL_REVIEW_LABEL]})
+    if "gateway-request" in labels:
+        try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/gateway-request")
+        except QueueAPIError as exc:
+            if exc.status!=404: raise
+    add_manual_review(items,issue,record)
 class QueueAPIError(RuntimeError):
     def __init__(self,status:int,headers:Any,message:str=""):
         self.status=status
@@ -196,7 +217,10 @@ def main()->int:
     token=os.environ.get("GH_TOKEN",""); repository=os.environ.get("GITHUB_REPOSITORY",""); repository_id=os.environ.get("GATEWAY_REPOSITORY_ID",""); current_sha=os.environ.get("GITHUB_SHA","")
     if not token or repository.count("/")!=1 or not repository_id.isdigit() or len(current_sha)!=40: raise SystemExit("queue runner context is incomplete")
     owner,name=repository.split("/",1)
-    issues=pages(token,f"/repos/{owner}/{name}/issues?state=all&labels=gateway-request&per_page=100",repository,repository_id)
+    queue_issues=pages(token,f"/repos/{owner}/{name}/issues?state=all&labels=gateway-request&per_page=100",repository,repository_id)
+    review_issues=pages(token,f"/repos/{owner}/{name}/issues?state=all&labels={MANUAL_REVIEW_LABEL}&per_page=100",repository,repository_id)
+    by_number={item.get("number"):item for item in queue_issues+review_issues if isinstance(item.get("number"),int)}
+    issues=list(by_number.values())
     issues.sort(key=lambda item:(str(item.get("created_at","")),int(item.get("number",0))))
     ready=[]; now=int(datetime.now(timezone.utc).timestamp()); summary=[]; selected_wait_seconds=[]; manual_reviews=[]
     for issue in issues:
@@ -247,14 +271,19 @@ def main()->int:
                 try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/gateway-request")
                 except QueueAPIError as exc:
                     if exc.status!=404: summary.append(f"Issue #{issue['number']}: terminal result recorded; queue label cleanup deferred.")
-            if reconciled.get("status")=="manual_review": add_manual_review(manual_reviews,issue,reconciled)
+            if reconciled.get("status")=="manual_review":
+                index_manual_review(token,owner,name,repository,repository_id,issue,reconciled,manual_reviews)
+            elif reconciled.get("status") in {"completed","failed"}:
+                try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/{MANUAL_REVIEW_LABEL}")
+                except QueueAPIError as exc:
+                    if exc.status!=404: summary.append(f"Issue #{issue['number']}: manual-review label cleanup deferred.")
             summary.append(f"Issue #{issue['number']}: reconciled terminal Apply result ({reconciled.get('terminal_status','conflict')}).")
             continue
         if status=="queued" and issue.get("state")!="open":
             record["status"]="manual_review"
             record["reason"]="request Issue was closed before Apply admission; automatic dispatch was withheld"
             api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
-            add_manual_review(manual_reviews,issue,record)
+            index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
             summary.append(f"Issue #{issue['number']}: closed before Apply admission; manual review required.")
             continue
         if status=="dispatching":
@@ -272,12 +301,12 @@ def main()->int:
                     record["status"]="manual_review"
                     record["reason"]=f"queue run {record.get('queue_run_id','unknown')} ended or could not be verified ({conclusion}) without a matching terminal result; automatic replay was withheld"
                     api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
-                    add_manual_review(manual_reviews,issue,record)
+                    index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
                     summary.append(f"Issue #{issue['number']}: Apply outcome remains ambiguous ({conclusion}); manual review required, no replay.")
             continue
         if status!="queued":
             if status=="manual_review":
-                add_manual_review(manual_reviews,issue,record)
+                index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
                 summary.append(f"Issue #{issue['number']}: queue status manual_review; awaiting a verifiable terminal result.")
             continue
         initial_dispatch=record.get("dispatch_authorized") is True and record.get("queue_reason")=="initial_admission"
@@ -309,7 +338,7 @@ def main()->int:
             record["status"]="manual_review"
             record["reason"]="maximum automatic rate-limit retry count reached"
             api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
-            add_manual_review(manual_reviews,issue,record)
+            index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
             summary.append(f"Issue #{issue['number']}: maximum retry count reached; manual review required.")
             continue
         queue_run_id=os.environ.get("GITHUB_RUN_ID","")
