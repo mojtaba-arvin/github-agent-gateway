@@ -200,5 +200,88 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
             )
 
 
+    def existing_pr_context(self):
+        return {
+            "pull_request_number": 398,
+            "tracking_issue_number": 397,
+            "head_branch": "chore/issue-397-bootstrap-adoption",
+            "head_sha": "d" * 40,
+        }
+
+    def bind_existing_pr_preview(self, context):
+        self.preview["existing_pr_context"] = dict(context)
+        self.preview["plan"]["existing_pr"] = {
+            **context,
+            "base_branch": "develop",
+            "destination_base_sha": BASE,
+            "merge_base_sha": "e" * 40,
+            "pr_delta": [],
+        }
+
+    def test_existing_adoption_pr_preview_forwards_and_returns_exact_binding(self):
+        context = self.existing_pr_context()
+        self.bind_existing_pr_preview(context)
+        result = self.execute_with_mocks(self.request("template_update_preview", existing_pr=context))
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(self.preview_function.call_args.kwargs["existing_pr_context"], context)
+        self.assertEqual(result["data"]["plan"]["existing_pr"]["pull_request_number"], 398)
+        self.assertTrue(result["data"]["no_writes"])
+
+    def test_existing_adoption_pr_apply_updates_same_pr_without_creating_another(self):
+        context = self.existing_pr_context()
+        self.bind_existing_pr_preview(context)
+        self.apply_function.return_value = {
+            "status": "EXISTING_PR_UPDATED",
+            "pull_request_number": 398,
+            "pull_request_url": "https://github.com/example-org/example-repo/pull/398",
+            "head_sha": "f" * 40,
+            "verified_paths": ["AGENTS.md", "bootstrap-manifest.json"],
+            "writes_performed": True,
+            "no_writes": False,
+            "result": {"status": "EXISTING_PR_UPDATED"},
+        }
+        result = self.execute_with_mocks(self.request(
+            "template_update_apply",
+            existing_pr=context,
+            destination_base_sha=BASE,
+            plan_digest=DIGEST,
+            idempotency_key=KEY,
+        ))
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"]["adoption_status"], "EXISTING_PR_UPDATED")
+        self.assertEqual(result["data"]["pull_request_number"], 398)
+        self.assertTrue(result["data"]["read_back_verified"])
+        self.assertTrue(result["data"]["writes_performed"])
+        self.assertEqual(self.apply_function.call_args.kwargs["idempotency_key"], KEY)
+
+    def test_existing_adoption_pr_apply_replay_reports_no_additional_writes(self):
+        context = self.existing_pr_context()
+        self.bind_existing_pr_preview(context)
+        self.apply_function.return_value = {
+            "status": "EXISTING_PR_ALREADY_UPDATED",
+            "pull_request_number": 398,
+            "pull_request_url": "https://github.com/example-org/example-repo/pull/398",
+            "head_sha": "f" * 40,
+            "verified_paths": [],
+            "writes_performed": False,
+            "no_writes": True,
+            "result": {"status": "EXISTING_PR_ALREADY_UPDATED"},
+        }
+        result = self.execute_with_mocks(self.request(
+            "template_update_apply",
+            existing_pr=context,
+            destination_base_sha=BASE,
+            plan_digest=DIGEST,
+            idempotency_key=KEY,
+        ))
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["data"]["idempotent_replay"])
+        self.assertTrue(result["data"]["previous_apply_verified"])
+        self.assertFalse(result["data"]["read_back_verified"])
+        self.assertTrue(result["data"]["no_writes"])
+        self.assertFalse(result["data"]["writes_performed"])
+
+
+
 if __name__ == "__main__":
     unittest.main()
