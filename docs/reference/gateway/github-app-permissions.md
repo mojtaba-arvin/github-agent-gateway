@@ -63,6 +63,8 @@ The API host, version, Accept header, authentication header, and request method 
 | GH-021 Bootstrap Adoption Apply | Contents: write; Workflows: write; Issues: write; Pull requests: write | Git Database blob/tree/commit/ref creation, including the Bootstrap workflow file, plus GraphQL `createIssue` and `createPullRequest`. Workflows: write is required for the workflow-bearing ref update. |
 | GH-021 Existing-adopter Template Update Preview | Contents: read | The pinned `template_update_contract.py` planner reads the exact source and destination trees; no target Issue, ref, commit, or PR write occurs. |
 | GH-021 Existing-adopter Template Update Apply | Contents: write; Issues: write; Pull requests: write | The pinned Template Update API uses Git Database blob/tree/commit/ref creation and GraphQL `createIssue` / `createPullRequest`; it does not dispatch a target workflow or call the Contents API. The exact permission set is verified by GH-022 and must be confirmed by live App acceptance. |
+| GH-021 Existing-adoption PR Preview | Contents: read; Issues: read; Pull requests: read | Reads and binds the exact open PR, tracking Issue, head branch/SHA, current default-branch SHA, merge base, and changed-file inventory. No target writes occur. |
+| GH-021 Existing-adoption PR Apply | Contents: write; Issues: read; Pull requests: read | Writes blobs/trees/merge commit and advances the existing PR head with a non-force fast-forward Git ref update. It does not create or edit an Issue or PR, so Issues/Pull requests are read-only and no Workflows: write is requested. |
 
 The machine-readable operation mapping is maintained in `docs/gateway/github-app-capabilities.json` and the executable permission registry in `gateway/api_contract.py`. Keep both synchronized in the same change.
 
@@ -160,3 +162,8 @@ The Gateway's read-only generic REST catalog includes `GET /repos/{owner}/{repo}
 
 
 GH-023 is a narrowly scoped exception to the normal single-repository installation token rule: `GET /installation/repositories` requires an installation token and the inventory cannot be obtained with a token scoped to one repository. The protected workflow mints this token only after re-fetching and authenticating the Gateway Issue actor, requests `metadata:read` only, filters to the actor's public personal repositories in memory, and never returns or logs unfiltered inventory data. All non-GH-023 operations continue to use exact single-repository tokens.
+
+
+### Existing-adoption PR update permissions
+
+The initial-adoption-PR mode reuses the Template Update engine but has a narrower permission set than a normal existing-adopter update. Preview reads the PR and linked tracking Issue to verify the exact identity and merge base. Apply reads the same resources, writes Git objects, and performs a non-force fast-forward ref update on the existing PR branch. It does not call `createIssue`, `createPullRequest`, or mutate PR metadata. Therefore the minimum App grants are `contents:write`, `issues:read`, and `pull_requests:read`; no `issues:write`, `pull_requests:write`, or `workflows:write` is requested. Conflicts or a moved base/head fail closed before the ref update.
