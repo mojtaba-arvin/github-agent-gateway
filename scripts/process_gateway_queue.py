@@ -189,7 +189,7 @@ def main()->int:
         verified_result_comments=[]
         checked_run_ids=set()
         for result_comment,result_header in matching_results(comments,request.request_id):
-            result_run_id=parse_actions_run_id(result_header["workflow_run"],repository)
+            result_run_id=parse_actions_run_id(result_header["workflow_run"],repository,os.environ.get("GITHUB_SERVER_URL","https://github.com"))
             if not result_run_id: continue
             if record.get("queue_run_id") and str(record["queue_run_id"])!=result_run_id: continue
             if result_run_id not in checked_run_ids:
