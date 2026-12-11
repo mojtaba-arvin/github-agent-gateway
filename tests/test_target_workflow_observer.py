@@ -204,5 +204,30 @@ class TerminalTrackerRediscoveryTests(unittest.TestCase):
         apply_policy.assert_called_once()
 
 
+class UntrustedTargetTrackerTests(unittest.TestCase):
+    def test_old_target_tracker_without_a_trusted_marker_is_queued_for_manual_review(self):
+        issue, comment, marker = fixture()
+        issue["labels"] = [{"name": "gateway-target-run"}]
+        issue["created_at"] = "2026-12-11T10:00:00Z"
+        with patch("scripts.observe_target_workflows.paginate", side_effect=[[issue], []]):
+            records = observer.discover("gateway-token", GATEWAY)
+        self.assertEqual(len(records), 1)
+        self.assertTrue(records[0]["untrusted"])
+        self.assertEqual(records[0]["issue_number"], 7)
+
+    @patch("scripts.observe_target_workflows.paginate", return_value=[])
+    @patch("scripts.observe_target_workflows.request")
+    def test_untrusted_issue_revalidation_requires_age_and_active_label(self, request, paginate):
+        issue, comment, marker = fixture()
+        issue["labels"] = [{"name": "gateway-target-run"}]
+        issue["created_at"] = "2026-12-11T10:00:00Z"
+        request.return_value = (issue, {})
+        validated = observer.load_untrusted_target_issue("gateway-token", GATEWAY, 7)
+        self.assertEqual(validated["number"], 7)
+        request.assert_called_once()
+        paginate.assert_called_once()
+
+
+
 if __name__ == "__main__":
     unittest.main()
