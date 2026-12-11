@@ -159,6 +159,24 @@ For an upgrade, compare the pinned old source and candidate source, show the ful
 
 ## Phase 4 — Central Gateway API capabilities
 
+### Request construction and validation — mandatory
+
+Before creating a Gateway Inbox Issue, read the exact immutable, qualified Gateway revision's `schemas/gateway-request-v1.schema.json` and the matching `gateway/api_contract.py` operation registry. Do not construct a request from memory, a floating `main` branch, an old example, or a previous request. The JSON Schema defines the public envelope and operation-specific parameter shapes; the Python registry/parser is the executable enforcement contract.
+
+1. Parse and validate the complete `gateway-request:v1` envelope and JSON first, including `schema_version`, `request_id`, operation, target shape, and parameter object.
+2. Validate every operation-specific parameter against that operation's exact schema and registry entry before target authorization, duplicate admission, Preview, Apply, or token creation. Unknown and missing parameters fail closed.
+3. Keep identifier contracts separate:
+   - `request_id` follows the top-level schema's request-correlation pattern.
+   - `observation_id` is an operation parameter, not an envelope field. For GH-023 `rest.installation.repositories.list`, it must match `^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$` (1-128 ASCII letters/digits/dot/underscore/colon/hyphen).
+   - `idempotency_key` is required only by the operations that declare it and follows that operation's own contract.
+   Never transfer a pattern from one identifier to another or relax an unrelated identifier to accommodate a timestamp.
+4. Do not place an ISO-8601 timestamp directly into an identifier. A UTC offset's `+` is not valid in the GH-023 `observation_id`. Keep timestamps in a dedicated timestamp field when the operation defines one; otherwise use a stable safe identifier, for example `openstrategist-portfolio-20261211-1742` or `run_2026.12.11-1742`.
+5. Only after envelope and operation validation succeeds may the workflow check target visibility and trusted actor authorization, reject duplicate request IDs/idempotency keys, and proceed to the relevant Preview/Apply path. The Apply workflow must independently re-fetch and validate the exact request digest and operation parameters before any operation-scoped App token is minted or executor is called.
+6. Treat a rejected validation as terminal for that submitted Issue. Read its structured `gateway-preview:v1` result fields (`stage`, `field`, `code`, and `message`), correct the source data, and submit a fresh request with a fresh request ID. Do not infer success from Issue creation, workflow dispatch, or queue admission.
+7. For operations with a Preview/Apply contract, inspect the terminal Preview result and proceed only when it explicitly authorizes the exact plan and reports no writes. Submit Apply with the exact Preview-bound values and then wait for the terminal Apply result and target read-back. For other registered operations, wait for the terminal operation result and its documented read-after-write verification.
+
+For GH-023, the following are valid `observation_id` examples: `openstrategist-portfolio-20261211-1742`, `run_2026.12.11-1742`. Values containing `+`, spaces, or an empty string are invalid. The rejection must identify `params.observation_id` and `INVALID_IDENTIFIER_FORMAT`; never treat it as an undifferentiated request failure.
+
 Privileged repository API operations are executed through the central Gateway Issue Inbox using the registered `gateway-request:v1` contract. They do not install a target-local workflow, parser, policy, or secret. The operation registry and capability catalog are the source of truth; never route these requests through the repository-local read-only task runner.
 
 ### Public Inbox privacy boundary — mandatory
