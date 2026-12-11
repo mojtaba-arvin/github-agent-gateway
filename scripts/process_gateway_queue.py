@@ -42,7 +42,7 @@ def index_manual_review(token:str,owner:str,name:str,repository:str,repository_i
         except QueueAPIError as exc:
             if exc.status!=422: raise
         MANUAL_REVIEW_LABEL_READY=True
-    labels={item.get("name") for item in issue.get("labels",[]) if isinstance(item,dict)}
+    labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
     if MANUAL_REVIEW_LABEL not in labels:
         api(token,"POST",f"/repos/{owner}/{name}/issues/{issue['number']}/labels",{"labels":[MANUAL_REVIEW_LABEL]})
     if "gateway-request" in labels:
@@ -221,6 +221,7 @@ def main()->int:
     review_issues=pages(token,f"/repos/{owner}/{name}/issues?state=all&labels={MANUAL_REVIEW_LABEL}&per_page=100",repository,repository_id)
     by_number={item.get("number"):item for item in queue_issues+review_issues if isinstance(item.get("number"),int)}
     issues=list(by_number.values())
+    if len(issues)>MAX_ISSUES: raise ValueError("queue and manual-review indexes exceeded the combined scan limit")
     issues.sort(key=lambda item:(str(item.get("created_at","")),int(item.get("number",0))))
     ready=[]; now=int(datetime.now(timezone.utc).timestamp()); summary=[]; selected_wait_seconds=[]; manual_reviews=[]
     for issue in issues:
@@ -239,9 +240,10 @@ def main()->int:
             continue
         comment,record=markers[-1]; status=record.get("status")
         if status in {"completed","failed"}:
-            try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/gateway-request")
-            except QueueAPIError as exc:
-                if exc.status!=404: summary.append(f"Issue #{issue['number']}: terminal queue label cleanup deferred.")
+            for label in ("gateway-request",MANUAL_REVIEW_LABEL):
+                try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/{label}")
+                except QueueAPIError as exc:
+                    if exc.status!=404: summary.append(f"Issue #{issue['number']}: terminal queue label cleanup deferred.")
             continue
         actor=issue.get("user") or {}
         body=issue.get("body") or ""
