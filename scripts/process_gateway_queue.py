@@ -121,6 +121,7 @@ def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str
         terminal_result_run=result.get("workflow_run",""),
         terminal_at=comment.get("created_at",""))
     updated.pop("lease_until",None)
+    updated.pop("lease_minutes",None)
     updated.pop("dispatch_authorized",None)
     if result_status=="partial":
         updated["reason"]="Apply published a partial result; automatic replay is prohibited"
