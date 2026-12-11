@@ -201,10 +201,18 @@ def write_output(items:list[dict[str,str]])->None:
     target=os.environ.get("GITHUB_OUTPUT")
     if target:
         with open(target,"a",encoding="utf-8") as handle: handle.write("queue="+json.dumps(items,separators=(",",":"))+"\n")
-def lease_minutes_for_batch_position(position:int)->int:
-    """Cover sequential Apply position, one execution slot, and a safety margin."""
-    if type(position) is not int or not 0<=position<MAX_BATCH: raise ValueError("batch position is outside the configured bound")
-    return (position+1)*LEASE_SLOT_MINUTES+LEASE_SAFETY_MINUTES
+def lease_minutes_for_parallel_batch()->int:
+    """Cover one target-scoped Apply slot plus scheduling and recovery margins."""
+    return LEASE_SLOT_MINUTES+LEASE_SAFETY_MINUTES
+
+def reserve_target_repository(selected:set[str],repository:str)->bool:
+    """Admit at most one request per target repository in a parallel batch."""
+    if not isinstance(repository,str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",repository):
+        raise ValueError("target repository is malformed")
+    key=repository.casefold()
+    if key in selected: return False
+    selected.add(key)
+    return True
 
 def validation_environment(token:str,base:dict[str,str]|None=None)->dict[str,str]:
     """Pass the Gateway-repository token to Gateway-local validation and visibility checks."""
@@ -224,7 +232,7 @@ def main()->int:
     issues=list(by_number.values())
     if len(issues)>MAX_ISSUES: raise ValueError("queue and manual-review indexes exceeded the combined scan limit")
     issues.sort(key=lambda item:(str(item.get("created_at","")),int(item.get("number",0))))
-    ready=[]; now=int(datetime.now(timezone.utc).timestamp()); summary=[]; selected_wait_seconds=[]; manual_reviews=[]
+    ready=[]; ready_repositories:set[str]=set(); now=int(datetime.now(timezone.utc).timestamp()); summary=[]; selected_wait_seconds=[]; manual_reviews=[]
     for issue in issues:
         if not isinstance(issue.get("number"),int) or not is_gateway_request_issue(issue): continue
         comments=pages(token,f"/repos/{owner}/{name}/issues/{issue['number']}/comments?per_page=100",repository,repository_id)
@@ -344,9 +352,12 @@ def main()->int:
             index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
             summary.append(f"Issue #{issue['number']}: maximum retry count reached; manual review required.")
             continue
+        if not reserve_target_repository(ready_repositories,request.repository):
+            summary.append(f"Issue #{issue['number']}: another request for this target is already in the batch; deferred to the next drain.")
+            continue
         queue_run_id=os.environ.get("GITHUB_RUN_ID","")
         queue_run_url=(os.environ.get("GITHUB_SERVER_URL","https://github.com")+"/"+repository+"/actions/runs/"+queue_run_id) if queue_run_id.isdigit() else ""
-        lease_minutes=lease_minutes_for_batch_position(len(ready))
+        lease_minutes=lease_minutes_for_parallel_batch()
         record.update(status="dispatching",dispatch_authorized=False,attempt=attempt+1,gateway_sha=current_sha,
             queue_run_id=queue_run_id,queue_run_url=queue_run_url,lease_minutes=lease_minutes,
             lease_until=(datetime.now(timezone.utc)+timedelta(minutes=lease_minutes)).replace(microsecond=0).isoformat().replace("+00:00","Z"))

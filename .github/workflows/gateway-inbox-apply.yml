@@ -67,7 +67,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ inputs.operation == 'bootstrap.adoption' && format('gateway-bootstrap-adoption-{0}', inputs.repository) || inputs.operation == 'bootstrap.self_adoption' && format('gateway-bootstrap-self-adoption-{0}', inputs.repository) || format('gateway-api-request-{0}', inputs.request_id) }}
+  group: gateway-target-apply-${{ inputs.repository }}
   cancel-in-progress: false
 
 jobs:

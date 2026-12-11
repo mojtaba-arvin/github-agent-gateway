@@ -1,7 +1,7 @@
 from __future__ import annotations
 import unittest
 from pathlib import Path
-from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_batch_position, manual_review_report, METRICS, api, index_manual_review
+from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, reserve_target_repository, manual_review_report, METRICS, api, index_manual_review
 
 class GatewayQueueRecordTests(unittest.TestCase):
     def test_script_adds_repository_root_before_gateway_module_import(self):
@@ -25,9 +25,12 @@ class GatewayQueueRecordTests(unittest.TestCase):
         link='<https://evil.example/repos/mojtaba-arvin/github-agent-gateway/issues?page=2>; rel="next"'
         with self.assertRaises(ValueError): next_page_path(link,"mojtaba-arvin/github-agent-gateway","1485549376")
 
-    def test_queue_workflow_drains_due_requests_serially(self):
-        workflow=(Path(__file__).resolve().parents[1]/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
-        self.assertIn("max-parallel: 1",workflow)
+    def test_queue_workflow_parallelizes_distinct_targets(self):
+        root=Path(__file__).resolve().parents[1]
+        workflow=(root/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
+        apply=(root/".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
+        self.assertIn("max-parallel: 5",workflow)
+        self.assertIn("gateway-target-apply-${{ inputs.repository }}",apply)
         self.assertIn("fail-fast: false",workflow)
         self.assertIn("matrix:",workflow)
         self.assertIn("continue:",workflow)
@@ -40,18 +43,26 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertIn("queue-drain-$QUEUE_RUN_ID",workflow)
 
 
-    def test_queue_batch_is_bounded_and_apply_remains_sequential(self):
+    def test_queue_batch_is_bounded_and_has_unique_target_repositories(self):
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         workflow=(Path(__file__).resolve().parents[1]/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
         self.assertEqual(MAX_BATCH,5)
         self.assertIn("if len(ready)>=MAX_BATCH: break",source)
-        self.assertIn("max-parallel: 1",workflow)
+        self.assertIn("ready_repositories",source)
+        self.assertIn("another request for this target is already in the batch",source)
+        self.assertIn("max-parallel: 5",workflow)
         self.assertIn("fail-fast: false",workflow)
 
-    def test_batch_leases_cover_sequential_position_and_safety_margin(self):
-        self.assertEqual([lease_minutes_for_batch_position(i) for i in range(MAX_BATCH)],[40,65,90,115,140])
-        with self.assertRaises(ValueError): lease_minutes_for_batch_position(-1)
-        with self.assertRaises(ValueError): lease_minutes_for_batch_position(MAX_BATCH)
+    def test_batch_leases_cover_one_parallel_target_slot_and_recovery_margin(self):
+        self.assertEqual(lease_minutes_for_parallel_batch(),40)
+
+    def test_batch_reserves_only_one_request_per_target(self):
+        selected=set()
+        self.assertTrue(reserve_target_repository(selected,"owner/one"))
+        self.assertTrue(reserve_target_repository(selected,"owner/two"))
+        self.assertFalse(reserve_target_repository(selected,"owner/one"))
+        self.assertFalse(reserve_target_repository(selected,"OWNER/ONE"))
+        with self.assertRaises(ValueError): reserve_target_repository(selected,"not-a-repository")
 
     def test_queue_summary_emits_sanitized_wait_and_throughput_metrics(self):
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")

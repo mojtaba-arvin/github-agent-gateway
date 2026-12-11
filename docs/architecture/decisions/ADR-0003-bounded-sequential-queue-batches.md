@@ -1,4 +1,4 @@
-# ADR-0003: Bounded sequential queue batches and execution observability
+# ADR-0003: Bounded target-isolated queue batches and execution observability
 
 - Status: Accepted
 - Date: 2026-12-11
@@ -9,7 +9,7 @@
 
 The durable queue correctly admits one request per drain and serializes Apply. Under sustained request volume, one admission per Actions run creates avoidable orchestration overhead and low throughput. The queue also needs operational measurements to distinguish a slow drain from lost or ineligible work.
 
-Increasing concurrency is not an acceptable shortcut: requests can mutate the same target repository, and the existing lease/result/idempotency boundaries must remain authoritative. A bounded batch must also account for the fact that its requests execute sequentially: assigning every record the same short lease at discovery time could cause later records to expire while waiting behind earlier Apply jobs.
+Unbounded concurrency is not acceptable: requests can mutate the same target repository, and the existing lease/result/idempotency boundaries must remain authoritative. Bounded parallelism is safe only when a batch contains at most one request per target repository and the reusable Apply workflow independently serializes all requests for the same target. This also avoids GitHub Actions concurrency-group pending-run replacement for duplicate target groups.
 
 ## Decisions
 
@@ -25,25 +25,25 @@ Increasing concurrency is not an acceptable shortcut: requests can mutate the sa
 
 - Each queue scan may lease at most five eligible requests.
 - The bound is deliberately small to limit matrix size, output size, and the blast radius of a single drain.
-- A scan stops after selecting five requests. It must not skip an earlier eligible request to fill the batch.
+- A scan selects at most one request per target repository. If an earlier eligible request for a repository is already selected, later requests for that same repository remain queued for the next drain; the scanner continues looking for eligible requests targeting other repositories.
 - The next scan is dispatched only after the current batch has completed or failed, preserving a single serialized drain chain.
 
-### 3. Preserve sequential Apply
+### 3. Parallelize only across distinct target repositories
 
-- The reusable Apply workflow matrix uses max-parallel: 1.
-- fail-fast: false ensures one failed request does not cancel later independent requests in the same batch.
-- Do not increase Apply parallelism as a throughput optimization without a separate concurrency-safety ADR and target-conflict model.
+- The reusable Apply workflow matrix uses `max-parallel: 5`.
+- The Apply workflow concurrency group is keyed by the exact target repository, so independent repositories may execute concurrently while all requests for the same repository remain serialized across queue and manual dispatch paths.
+- The queue scanner admits at most one request per target repository in a batch. This is required because GitHub Actions concurrency groups retain only one pending run; duplicate target groups in one matrix could otherwise replace a pending request.
+- A later eligible request for a target already represented in the batch is deferred, not discarded; the next drain rediscovers it from its durable Issue marker.
+- `fail-fast: false` ensures one failed request does not cancel other independent target requests in the same batch.
 - Per-request idempotency, exact source Issue validation, least-privilege token minting, and target operation policy remain unchanged.
 
-### 4. Stagger leases by sequential position
+### 4. Use one target-scoped lease per parallel Apply
 
-Each Apply job has a 20-minute timeout. A batch member's lease must cover the time spent waiting for earlier members, one full Apply execution slot, and a safety margin.
+Each Apply job has a 20-minute timeout. Because a batch contains at most one request per target repository and distinct targets execute concurrently, every selected request receives the same lease:
 
-For zero-based batch position p:
+`lease_minutes = 25 + 15 = 40`
 
-`lease_minutes = (p + 1) * 25 + 15`
-
-This produces leases of 40, 65, 90, 115, and 140 minutes for positions zero through four. The 25-minute slot includes the 20-minute Apply timeout plus five minutes of scheduling margin; the additional 15 minutes is a recovery margin. Leases remain bound to the exact parent queue workflow run. Expired leases still follow ADR-0002: reconcile trusted terminal evidence first, extend only for a verified active queue run, otherwise fail closed to manual_review. No batch behavior authorizes blind replay.
+The 25-minute slot includes the 20-minute Apply timeout plus five minutes of scheduling margin; the additional 15 minutes is a recovery margin. Leases remain bound to the exact parent queue workflow run. Expired leases still follow ADR-0002: reconcile trusted terminal evidence first, extend only for a verified active queue run, otherwise fail closed to manual_review. No batch behavior authorizes blind replay.
 
 ### 5. Emit sanitized queue telemetry
 
@@ -81,7 +81,7 @@ Queue Scanner + Admission Control
   - staggered exact-run leases
         |
         v
-Sequential Apply Matrix (max-parallel = 1)
+Target-isolated Apply Matrix (max-parallel = 5)
         |
         +------> Gateway terminal result reconciliation
         |
@@ -97,11 +97,11 @@ Sanitized wait-time and drain telemetry
 ## Acceptance criteria
 
 - Batch size never exceeds five.
-- Apply remains strictly sequential and a failure does not fail-fast cancel later requests.
-- Lease durations are position-aware and cover the configured Apply timeout plus scheduling and recovery margins.
+- No batch contains duplicate target repositories; different targets may execute concurrently and same-target requests remain serialized.
+- Every lease covers one target-scoped Apply timeout plus scheduling and recovery margins.
 - Existing digest, actor, target, result-author, exact workflow-run, and no-blind-replay checks remain intact.
 - Queue summaries expose scanned/selected counts and oldest selected wait without sensitive payloads.
-- Tests cover batch bounds, sequential execution, lease calculations, telemetry, and existing lifecycle recovery behavior.
+- Tests cover batch bounds, unique target selection, cross-target parallelism, same-target serialization, lease calculations, telemetry, and existing lifecycle recovery behavior.
 - Required CI and policy checks pass; live post-merge observation confirms multiple eligible requests can be admitted and reconciled safely.
 
 ## Deferred work
