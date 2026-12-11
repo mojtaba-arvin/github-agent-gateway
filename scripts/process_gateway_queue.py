@@ -29,7 +29,8 @@ def manual_review_report(items:list[dict[str,Any]])->list[str]:
     if not items: return ["No requests currently require manual review."]
     lines=["| Issue | Request ID | Reason |","|---|---|---|"]
     for item in sorted(items,key=lambda x:x["issue_number"]):
-        lines.append(f"| [#{item['issue_number']}]({item['issue_url']}) | {item['request_id']} | {item['reason']} |")
+        reason=" ".join(str(item.get("reason") or "").split()).replace("|","/")[:180]
+        lines.append(f"| [#{item['issue_number']}]({item['issue_url']}) | {item['request_id']} | {reason} |")
     return lines
 def index_manual_review(token:str,owner:str,name:str,repository:str,repository_id:str,
         issue:dict[str,Any],record:dict[str,Any],items:list[dict[str,Any]])->None:
@@ -374,7 +375,7 @@ def main()->int:
             f"- API errors: {METRICS['api_errors']}",f"- Rate-limit responses: {METRICS['rate_limit_responses']}",
             "", "## Manual review queue", "", *manual_review_report(manual_reviews)]
         Path(target).write_text("\n".join(report)+"\n",encoding="utf-8")
-    print(f"Queue scan metrics: elapsed_ms={elapsed_ms} scanned={len(issues)} selected={len(ready)} api_calls={METRICS['api_calls']} api_reads={METRICS['api_reads']} api_writes={METRICS['api_writes']} comments_pages={METRICS['comments_pages']} actions_run_lookups={METRICS['actions_run_lookups']} rate_limit_responses={METRICS['rate_limit_responses']} manual_review={len(manual_reviews)}")
+    print(f"Queue scan metrics: elapsed_ms={elapsed_ms} scanned={len(issues)} selected={len(ready)} batch_limit={MAX_BATCH} api_calls={METRICS['api_calls']} api_reads={METRICS['api_reads']} api_writes={METRICS['api_writes']} comments_pages={METRICS['comments_pages']} actions_run_lookups={METRICS['actions_run_lookups']} rate_limit_responses={METRICS['rate_limit_responses']} manual_review={len(manual_reviews)}")
     print(json.dumps({"scheduled":len(ready),"scanned":len(issues),"batch_limit":MAX_BATCH,
         "oldest_selected_wait_seconds":oldest_wait,"metrics":metrics,"manual_review":manual_reviews},sort_keys=True)); return 0
 if __name__=="__main__":
