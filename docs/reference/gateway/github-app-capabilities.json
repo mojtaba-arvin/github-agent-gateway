@@ -722,18 +722,29 @@
       "required_permissions": [
         "contents:write"
       ],
+      "conditional_permissions": [
+        {
+          "when": "tag name starts with v",
+          "permissions": [
+            "administration:write"
+          ],
+          "reason": "The target may protect refs/tags/v* with a RepositoryRole:admin creation rule. The operation requests the installation's admin scope for this tag namespace without adding a bypass actor or changing the ruleset."
+        }
+      ],
       "api_surface": "GET /repos/{owner}/{repo}/tags; POST /repos/{owner}/{repo}/git/tags; POST /repos/{owner}/{repo}/git/refs",
       "required_behavior": "Resolve, create, and inspect annotated/lightweight tags at an immutable commit SHA; support safe tag verification.",
       "safety_constraints": "Do not overwrite or move existing release tags by default; no force update; require explicit approval for tag deletion or replacement.",
       "acceptance_criteria": "Create tag at exact commit; verify peeled target; reject existing tag mutation and invalid target SHA.",
-      "implementation_notes": "Tags are never overwritten; deletion is rejected when a GitHub Release references the tag.",
+      "implementation_notes": "Tags are never overwritten; deletion is rejected when a GitHub Release references the tag. For v* creation, the target token additionally requests administration:write so existing RepositoryRole:admin tag-creation rulesets can authorize the App without a new bypass actor.",
       "live_e2e_evidence": {
         "verified_operations": [
           "rest.tags.list",
           "rest.tags.create",
           "rest.tags.delete"
         ],
-        "pending_operations": [],
+        "pending_operations": [
+          "rest.tags.create (protected v* permission profile)"
+        ],
         "evidence": [
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
@@ -1745,7 +1756,7 @@
       "required_behavior": "Qualify the pinned Gateway source and exact target App installation through GH-022 before Preview/Apply. Build the Gateway BOOTSTRAP_CHILD v1 plan from exactly the three manifest-declared Gateway files, then adapt it to schemas/bootstrap-adoption-child-v1.schema.json for the pinned Bootstrap contract. Preview is read-only and returns Bootstrap's composite_plan_digest. Apply requires that exact READY digest and destination SHA plus an idempotency key; Bootstrap creates the tracking Issue, adoption commit/branch, and PR with the same single-repository App Installation Token, then verifies PR/tree/file modes/content digests by read-back.",
       "safety_constraints": "No caller-supplied actor, credential, token, URL, host, shell command, or arbitrary API operation. The App private key is consumed only by actions/create-github-app-token; the short-lived token is scoped to the exact target and is never placed in the request, result, destination, log, or artifact. Enforce GH_TOKEN == GH_APP_TOKEN before Bootstrap invokes GitHub CLI. Actor is derived from the authenticated Gateway Issue event and checked against trusted-actor policy. Reject private/internal/unknown targets before public Inbox writes. Require the exact existing App grants; never broaden permissions. The child is read-only with all execution flags false; Bootstrap alone performs Issue, Git Database, branch, and PR writes. Serialize Apply per target, reject replayed request IDs/idempotency keys, fail closed on stale destination/plan, never write the default branch or force-update refs, and report PARTIAL after ambiguous post-write failure.",
       "acceptance_criteria": "Contract tests prove strict Preview/Apply schemas and dynamic minimum permissions. Conformance tests prove canonical plan digest parity, read-only Preview, stale-base/digest rejection, replay rejection, partial-failure reconciliation, and exact read-back. Live acceptance separately proves trusted actor, privacy preflight, exact App installation/permissions, no-write Preview, PR-only Apply, and target read-back.",
-      "implementation_notes": "Gateway control-plane VERSION is 0.1.0-dev.28; bootstrap.adoption pins composite-capable Bootstrap source 920bc03e92feb555c362bfd939f6cfa516058708 (VERSION 0.1.0-dev.9). Existing schema-v2 manifests route through the ownership-aware composite Template Update Preview/Apply contract; destinations without a manifest retain initial-adoption behavior. Preview returns Bootstrap's independent SHA-256 audit status, per-file before/after hashes, and a per-path ownership map with the exact destination base SHA and composite digest. Apply revalidates the same digest/base and creates one issue-linked PR with exact read-back. New bootstrap.self_adoption is separately pinned to Bootstrap commit 00a267317b9a5c93e191de7b890c27ceca80ac5a; that SHA is published as v0.1.0-dev.11 and GitHub reports immutable:true. The self-adoption executor verifies the exact source checkout, immutable Release tag, later candidate ancestry and timestamp, then injects the Gateway target-scoped App HTTP client into the pinned Bootstrap engine. Apply forwards commit author/committer metadata only from the trusted actor map and fails closed if identity is unavailable. Preview is read-only; Apply writes only bootstrap-manifest.json through a PR. GITHUB_TOKEN remains limited to target-local workflows, read-only policy checks, and Gateway-source reads; Gateway-owned privileged control-plane operations use the scoped App installation token.",
+      "implementation_notes": "Gateway control-plane VERSION is 0.1.0-dev.29; bootstrap.adoption pins composite-capable Bootstrap source 920bc03e92feb555c362bfd939f6cfa516058708 (VERSION 0.1.0-dev.9). Existing schema-v2 manifests route through the ownership-aware composite Template Update Preview/Apply contract; destinations without a manifest retain initial-adoption behavior. Preview returns Bootstrap's independent SHA-256 audit status, per-file before/after hashes, and a per-path ownership map with the exact destination base SHA and composite digest. Apply revalidates the same digest/base and creates one issue-linked PR with exact read-back. New bootstrap.self_adoption is separately pinned to Bootstrap commit 00a267317b9a5c93e191de7b890c27ceca80ac5a; that SHA is published as v0.1.0-dev.11 and GitHub reports immutable:true. The self-adoption executor verifies the exact source checkout, immutable Release tag, later candidate ancestry and timestamp, then injects the Gateway target-scoped App HTTP client into the pinned Bootstrap engine. Apply forwards commit author/committer metadata only from the trusted actor map and fails closed if identity is unavailable. Preview is read-only; Apply writes only bootstrap-manifest.json through a PR. GITHUB_TOKEN remains limited to target-local workflows, read-only policy checks, and Gateway-source reads; Gateway-owned privileged control-plane operations use the scoped App installation token.",
       "live_e2e_evidence": {
         "verified_operations": [],
         "pending_acceptance": [

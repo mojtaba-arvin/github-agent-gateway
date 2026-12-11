@@ -534,6 +534,52 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(parse_request(body("rest.check_runs.list", {"sha":SHA})).permissions, {"checks":"read"})
         self.assertEqual(parse_request(body("rest.environments.list", {})).permissions,{"actions":"read"})
 
+    def test_gh007_catalog_documents_conditional_release_tag_scope(self):
+        root = Path(__file__).resolve().parents[1]
+        catalog = json.loads(
+            (root / "docs/reference/gateway/github-app-capabilities.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        capability = next(
+            item for item in catalog["capabilities"] if item["id"] == "GH-007"
+        )
+        self.assertEqual(
+            capability["conditional_permissions"],
+            [
+                {
+                    "when": "tag name starts with v",
+                    "permissions": ["administration:write"],
+                    "reason": (
+                        "The target may protect refs/tags/v* with a RepositoryRole:admin "
+                        "creation rule. The operation requests the installation's admin "
+                        "scope for this tag namespace without adding a bypass actor or "
+                        "changing the ruleset."
+                    ),
+                }
+            ],
+        )
+
+    def test_release_tag_creation_requests_admin_scope_without_broadening_other_tags(self):
+        release_tag = parse_request(body("rest.tags.create", {
+            "tag": "v1.6.0", "target_sha": SHA, "message": "release",
+        }))
+        self.assertEqual(release_tag.permissions, {"contents": "write"})
+        self.assertEqual(required_permissions_for_request(release_tag), {
+            "contents": "write",
+            "administration": "write",
+        })
+        outputs = permission_outputs(release_tag)
+        self.assertEqual(outputs["contents"], "write")
+        self.assertEqual(outputs["administration"], "write")
+
+        ordinary_tag = parse_request(body("rest.tags.create", {
+            "tag": "gateway-acceptance-20261211", "target_sha": SHA, "message": "acceptance",
+        }))
+        self.assertEqual(required_permissions_for_request(ordinary_tag), {
+            "contents": "write",
+        })
+
 class GatewayTransportSafetyTests(unittest.TestCase):
     def test_client_rejects_untrusted_hosts_and_path_traversal(self):
         client = GitHubClient("test-token")
@@ -917,9 +963,9 @@ class GatewaySelfPinTests(unittest.TestCase):
         self.assertEqual(config["gateway_skill_version"], "0.1.0-dev.24")
         self.assertEqual(lock["source"]["ref"], config["gateway_ref"])
         self.assertEqual(lock["version"], config["gateway_skill_version"])
-        self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), "0.1.0-dev.28")
+        self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), "0.1.0-dev.29")
         target_lock = json.loads((root / "templates/target-agent-skill.json").read_text(encoding="utf-8"))
-        self.assertEqual(target_lock["version"], "0.1.0-dev.28")
+        self.assertEqual(target_lock["version"], "0.1.0-dev.29")
 
 
 class GitTagRefValidationTests(unittest.TestCase):

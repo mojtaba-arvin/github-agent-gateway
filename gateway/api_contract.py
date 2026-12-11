@@ -774,7 +774,14 @@ def required_permissions_for_request(request: GatewayRequest) -> dict[str, str]:
         if request.params.get("operation") == "apply":
             return dict(BOOTSTRAP_ADOPTION_APPLY_PERMISSIONS)
         return dict(BOOTSTRAP_ADOPTION_PREVIEW_PERMISSIONS)
-    return dict(request.permissions)
+
+    permissions = dict(request.permissions)
+    if request.operation == "rest.tags.create" and request.params["tag"].startswith("v"):
+        # Protected release-tag rulesets commonly grant creation to RepositoryRole:admin.
+        # The App token must carry the installation's Administration:write grant to use
+        # that existing role-based authorization; no ruleset bypass actor is added.
+        permissions["administration"] = "write"
+    return permissions
 
 
 def permission_outputs(request: GatewayRequest) -> dict[str, str]:
