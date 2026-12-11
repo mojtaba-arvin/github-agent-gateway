@@ -86,6 +86,22 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertIn('if status=="manual_review":',source)
         self.assertIn("index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)",source)
 
+    def test_queue_scan_has_explicit_issue_and_page_load_bounds(self):
+        source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        self.assertIn("MAX_ISSUES=1000",source)
+        self.assertIn("for _ in range(10):",source)
+        self.assertIn("len(result)>MAX_ISSUES",source)
+        self.assertIn("combined scan limit",source)
+
+    def test_manual_review_recovery_is_fail_closed_and_never_reuses_request_id(self):
+        guide=(Path(__file__).resolve().parents[1]/"docs/operator/user-guide.md").read_text(encoding="utf-8")
+        self.assertIn("## Recover a manual-review request",guide)
+        self.assertIn("Do not redispatch",guide)
+        self.assertIn("new request ID",guide)
+        self.assertIn("no manual override",guide)
+        source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        self.assertIn('if status=="manual_review":',source)
+
     def test_manual_review_index_is_separate_and_removes_queue_admission_label(self):
         from unittest.mock import patch
         import os
