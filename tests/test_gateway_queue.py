@@ -114,7 +114,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
     def test_ambiguous_target_dispatch_results_require_manual_review(self):
         for status in ("dispatched_unmatched","already_dispatched"):
             record={"status":"dispatching","request_id":"gateway-test","lease_until":"2026-01-01T00:00:00Z"}
-            body="\\n".join(["gateway-result:v1","","Request: gateway-test",f"Status: {status}",
+            body="\n".join(["gateway-result:v1","","Request: gateway-test",f"Status: {status}",
                 "Workflow run: https://github.com/o/r/actions/runs/42"])
             updated=terminal_record(record,[{"id":10,"user":{"login":"github-actions[bot]"},"body":body}])
             self.assertEqual(updated["status"],"manual_review")
@@ -123,7 +123,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
 
     def test_dispatched_target_run_is_gateway_terminal_but_not_target_success(self):
         record={"status":"dispatching","request_id":"gateway-test"}
-        body="\\n".join(["gateway-result:v1","","Request: gateway-test","Status: dispatched",
+        body="\n".join(["gateway-result:v1","","Request: gateway-test","Status: dispatched",
             "Workflow run: https://github.com/o/r/actions/runs/42"])
         updated=terminal_record(record,[{"id":11,"user":{"login":"github-actions[bot]"},"body":body}])
         self.assertEqual(updated["status"],"completed")
