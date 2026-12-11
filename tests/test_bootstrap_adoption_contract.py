@@ -171,5 +171,59 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
             parse_request(make({"contract_version":1,"operation":"preview",
                 "source_commit":SOURCE,"profile":"custom","source_repository":"attacker/repo"}))
 
+
+    def test_existing_pr_binding_is_accepted_for_preview_and_apply(self):
+        existing_pr = {
+            "pull_request_number": 398,
+            "tracking_issue_number": 397,
+            "head_branch": "chore/issue-397-bootstrap-adoption",
+            "head_sha": "d" * 40,
+        }
+        preview = parse_request(make({
+            "contract_version": 1, "operation": "preview",
+            "source_commit": SOURCE, "profile": "standard-agent",
+            "existing_pr": existing_pr,
+        }))
+        self.assertEqual(preview.params["existing_pr"], existing_pr)
+        self.assertEqual(preview.permissions, {
+            "contents": "read", "issues": "read", "pull_requests": "read",
+        })
+        apply = parse_request(make({
+            "contract_version": 1, "operation": "apply",
+            "source_commit": SOURCE, "profile": "standard-agent",
+            "destination_base_sha": BASE, "plan_digest": DIGEST,
+            "idempotency_key": "existing-pr-update-0001",
+            "existing_pr": existing_pr,
+        }))
+        self.assertEqual(apply.params["existing_pr"], existing_pr)
+        self.assertEqual(apply.permissions, {
+            "contents": "write", "workflows": "write",
+            "issues": "write", "pull_requests": "write",
+        })
+
+    def test_existing_pr_binding_rejects_missing_or_unsafe_identity(self):
+        valid = {
+            "pull_request_number": 398,
+            "tracking_issue_number": 397,
+            "head_branch": "chore/issue-397-bootstrap-adoption",
+            "head_sha": "d" * 40,
+        }
+        invalid_contexts = (
+            {**valid, "extra": "not-allowed"},
+            {**valid, "pull_request_number": 0},
+            {**valid, "tracking_issue_number": True},
+            {**valid, "head_branch": "../main"},
+            {**valid, "head_sha": "D" * 40},
+            {key: value for key, value in valid.items() if key != "head_sha"},
+        )
+        for context in invalid_contexts:
+            with self.subTest(context=context), self.assertRaises(TaskError):
+                parse_request(make({
+                    "contract_version": 1, "operation": "preview",
+                    "source_commit": SOURCE, "profile": "standard-agent",
+                    "existing_pr": context,
+                }))
+
+
 if __name__=="__main__":
     unittest.main()
