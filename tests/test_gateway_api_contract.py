@@ -920,3 +920,41 @@ class GatewaySelfPinTests(unittest.TestCase):
         self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), "0.1.0-dev.26")
         target_lock = json.loads((root / "templates/target-agent-skill.json").read_text(encoding="utf-8"))
         self.assertEqual(target_lock["version"], "0.1.0-dev.26")
+
+
+class GitTagRefValidationTests(unittest.TestCase):
+    def _create(self, tag):
+        return parse_request(body("rest.tags.create", {
+            "tag": tag, "target_sha": SHA, "message": "archive stale branch",
+        }))
+
+    def _delete(self, tag):
+        return parse_request(body("rest.tags.delete", {
+            "tag": tag, "expected_sha": SHA,
+        }))
+
+    def test_create_and_delete_accept_nested_archive_tag_refs(self):
+        tag = "archive/branch-lifecycle/issue-781-stale-template-update-096f5ca04ec6"
+        self.assertEqual(self._create(tag).params["tag"], tag)
+        self.assertEqual(self._delete(tag).params["tag"], tag)
+
+    def test_accepts_valid_git_tag_names(self):
+        for tag in ("v1.2.3", "release_candidate", "archive/topic/name", "a/b-c.d_1"):
+            with self.subTest(tag=tag):
+                self._create(tag)
+
+    def test_rejects_invalid_git_tag_refs(self):
+        invalid = (
+            "", "@", "/leading", "trailing/", "double//slash", "dot..dot",
+            "a/../b", "a/./b", ".hidden", "a/.hidden", "trailing.",
+            "a/trailing.", "a.lock", "a/LOCK", "a@{b", "a b", "a\\tb",
+            "a\\nb", "a\\\\b", "a~b", "a^b", "a:b", "a?b", "a*b", "a[b",
+        )
+        for tag in invalid:
+            with self.subTest(tag=tag), self.assertRaises(TaskError):
+                self._create(tag)
+
+    def test_rejects_non_string_and_oversized_tag_names(self):
+        for tag in (None, 42, "a" * 256):
+            with self.subTest(tag=tag), self.assertRaises(TaskError):
+                self._create(tag)
