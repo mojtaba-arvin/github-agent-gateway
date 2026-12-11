@@ -265,7 +265,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
     def test_queue_worker_is_fifo_and_accepts_initial_or_retry_records(self):
         queue=(ROOT/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
         worker=(ROOT/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
-        self.assertIn("max-parallel: 1",queue)
+        self.assertIn("max-parallel: 5",queue)
         self.assertIn("gateway-inbox-apply-admission",queue)
         self.assertIn("is_gateway_request_issue(issue)",worker)
         self.assertIn("labels=gateway-request",worker)
@@ -282,7 +282,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("uses: ./.github/workflows/gateway-inbox-apply.yml",preview)
         self.assertIn("gateway-queue:v1",preview)
         self.assertIn("gateway-inbox-queue.yml/dispatches",preview)
-        self.assertIn("max-parallel: 1",queue)
+        self.assertIn("max-parallel: 5",queue)
         self.assertIn("gateway-inbox-apply-admission",queue)
 
     def test_acceptance_probe_is_read_only_and_correlatable(self):
