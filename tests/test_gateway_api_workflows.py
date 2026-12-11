@@ -209,6 +209,8 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         worker=(ROOT/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         self.assertIn("max-parallel: 1",queue)
         self.assertIn("gateway-inbox-apply-admission",queue)
+        self.assertIn("is_gateway_request_issue(issue)",worker)
+        self.assertNotIn("labels=gateway-request",worker)
         self.assertIn('issues.sort(key=lambda item:(str(item.get("created_at","")),int(item.get("number",0))))',worker)
         self.assertIn('record.get("dispatch_authorized") is True',worker)
         self.assertIn('record.get("retry_safe") is not True',worker)
