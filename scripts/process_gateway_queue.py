@@ -77,15 +77,15 @@ def validation_environment(token:str,base:dict[str,str]|None=None)->dict[str,str
     env.pop("GITHUB_TOKEN",None)
     return env
 def main()->int:
-    token=os.environ.get("GH_TOKEN",""); repository=os.environ.get("GITHUB_REPOSITORY",""); current_sha=os.environ.get("GITHUB_SHA","")
-    if not token or "/" not in repository or len(current_sha)!=40: raise SystemExit("queue runner context is incomplete")
+    token=os.environ.get("GH_TOKEN",""); repository=os.environ.get("GITHUB_REPOSITORY",""); repository_id=os.environ.get("GATEWAY_REPOSITORY_ID",""); current_sha=os.environ.get("GITHUB_SHA","")
+    if not token or repository.count("/")!=1 or not repository_id.isdigit() or len(current_sha)!=40: raise SystemExit("queue runner context is incomplete")
     owner,name=repository.split("/",1)
-    issues=pages(token,f"/repos/{owner}/{name}/issues?state=open&per_page=100")
+    issues=pages(token,f"/repos/{owner}/{name}/issues?state=open&per_page=100",repository,repository_id)
     issues.sort(key=lambda item:(str(item.get("created_at","")),int(item.get("number",0))))
     ready=[]; now=int(datetime.now(timezone.utc).timestamp()); summary=[]
     for issue in issues:
         if not isinstance(issue.get("number"),int) or not is_gateway_request_issue(issue): continue
-        comments=pages(token,f"/repos/{owner}/{name}/issues/{issue['number']}/comments?per_page=100")
+        comments=pages(token,f"/repos/{owner}/{name}/issues/{issue['number']}/comments?per_page=100",repository,repository_id)
         markers=[]
         for comment in comments:
             value=parse_marker(comment.get("body") or "")
