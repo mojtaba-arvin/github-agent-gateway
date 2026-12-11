@@ -189,7 +189,12 @@ def validate(args: argparse.Namespace) -> int:
 
 def run_execute(args: argparse.Namespace) -> int:
     body=Path(args.body_file).read_text(encoding="utf-8")
-    request=parse_request(body)
+    try:
+        request=parse_request(body)
+    except TaskError as exc:
+        if getattr(exc, "stage", None) is None:
+            exc.stage = "request_validation"
+        raise
     token=os.environ.get("GH_APP_TOKEN","")
     if not token:
         raise TaskError("GH_APP_TOKEN is unavailable")
@@ -249,18 +254,19 @@ def main() -> int:
         return args.func(args)
     except TaskError as exc:
         message = _safe_task_error(exc)
+        stage = getattr(exc, "stage", None) or ("request_validation" if args.command in {"validate", "validate-contract"} else "execution")
         _write_outputs({
-            "error_status": "REJECTED",
-            "error_stage": getattr(exc, "stage", "request_validation"),
+            "error_status": "REJECTED" if stage == "request_validation" else "ERROR",
+            "error_stage": stage,
             "error_field": getattr(exc, "field", "") or "",
-            "error_code": getattr(exc, "code", "") or "INVALID_REQUEST",
+            "error_code": getattr(exc, "code", "") or ("INVALID_REQUEST" if stage == "request_validation" else "EXECUTION_FAILED"),
             "error_message": message,
         })
         print("GATEWAY_REQUEST_REJECTED: " + json.dumps({
-            "status": "REJECTED",
-            "stage": getattr(exc, "stage", "request_validation"),
+            "status": "REJECTED" if stage == "request_validation" else "ERROR",
+            "stage": stage,
             "field": getattr(exc, "field", "") or "",
-            "code": getattr(exc, "code", "") or "INVALID_REQUEST",
+            "code": getattr(exc, "code", "") or ("INVALID_REQUEST" if stage == "request_validation" else "EXECUTION_FAILED"),
             "message": message,
         }, ensure_ascii=False, sort_keys=True), file=sys.stderr)
         return 2
