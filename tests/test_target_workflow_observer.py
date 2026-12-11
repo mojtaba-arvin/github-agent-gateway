@@ -245,7 +245,7 @@ class StaleTargetRunIndexTests(unittest.TestCase):
         return {
             "id": 100,
             "user": {"id": observer.BOT_ID, "login": observer.BOT_LOGIN},
-            "body": "gateway-queue:v1\\n" + json.dumps(marker),
+            "body": "gateway-queue:v1\n" + json.dumps(marker),
         }
 
     def test_terminal_non_dispatch_queue_result_classifies_target_label_as_stale(self):
