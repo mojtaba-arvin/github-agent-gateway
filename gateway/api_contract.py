@@ -24,6 +24,7 @@ LABEL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,49}$")
 BRANCH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$")
 COLOR_RE = re.compile(r"^[0-9a-fA-F]{6}$")
 HEX40_RE = SHA_RE
+OBSERVATION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 
 # App permission names map to the inputs accepted by actions/create-github-app-token.
 PERMISSION_INPUTS = {
@@ -447,6 +448,25 @@ def _valid_git_tag_name(tag: Any) -> bool:
     return True
 
 
+def _validate_observation_id(value: Any) -> None:
+    """Validate the GH-023 operation identifier without changing other ID contracts."""
+    field = "params.observation_id"
+    if not isinstance(value, str) or not value:
+        raise TaskError(
+            "Must be a non-empty string of 1-128 ASCII letters, digits, dot, underscore, colon, or hyphen",
+            field=field, code="INVALID_IDENTIFIER_FORMAT",
+        )
+    if OBSERVATION_ID_RE.fullmatch(value):
+        return
+    unsupported = next((char for char in value if not (char.isascii() and (char.isalnum() or char in "._:-"))), None)
+    if unsupported is not None:
+        display = "space" if unsupported.isspace() else unsupported
+        message = f"Contains unsupported character: {display}"
+    else:
+        message = "Must start with an ASCII letter or digit and contain at most 128 allowed characters"
+    raise TaskError(message, field=field, code="INVALID_IDENTIFIER_FORMAT")
+
+
 def parse_request(body: str) -> GatewayRequest:
     if not isinstance(body, str) or len(body.encode("utf-8")) > MAX_BODY_BYTES:
         raise TaskError("Gateway request must be text no larger than 60 KB")
@@ -572,8 +592,7 @@ def parse_request(body: str) -> GatewayRequest:
             raise TaskError("owner_login must be a valid GitHub personal account login")
         if repository.split("/", 1)[0].casefold() != owner_login.casefold():
             raise TaskError("target repository owner must match the requested personal owner")
-        if not isinstance(observation_id, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", observation_id):
-            raise TaskError("observation_id must be a safe non-empty identifier")
+        _validate_observation_id(observation_id)
         spec = OPERATIONS[operation]
     elif operation == "gateway.instance.qualify":
         spec = Operation("GH-022", {"metadata":"read", **params["required_permissions"]},
