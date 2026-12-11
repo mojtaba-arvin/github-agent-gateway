@@ -262,7 +262,8 @@ def main() -> int:
             "error_code": getattr(exc, "code", "") or ("INVALID_REQUEST" if stage == "request_validation" else "EXECUTION_FAILED"),
             "error_message": message,
         })
-        print("GATEWAY_REQUEST_REJECTED: " + json.dumps({
+        prefix = "GATEWAY_REQUEST_REJECTED" if stage == "request_validation" else "GATEWAY_EXECUTION_FAILED"
+        print(prefix + ": " + json.dumps({
             "status": "REJECTED" if stage == "request_validation" else "ERROR",
             "stage": stage,
             "field": getattr(exc, "field", "") or "",
