@@ -78,12 +78,13 @@ def parse_result(body:str)->dict[str,str]|None:
         return None
     return {"request_id":fields["Request"],"status":fields["Status"],"workflow_run":fields.get("Workflow run","")}
 
-def parse_actions_run_id(url:str,repository:str)->str|None:
+def parse_actions_run_id(url:str,repository:str,server_url:str="https://github.com")->str|None:
     if not isinstance(url,str): return None
     parsed=urllib.parse.urlparse(url)
+    expected=urllib.parse.urlparse(server_url)
     owner,name=repository.split("/",1)
     match=re.fullmatch(r"/"+re.escape(owner)+r"/"+re.escape(name)+r"/actions/runs/(\d+)",parsed.path)
-    if parsed.scheme!="https" or not parsed.netloc or parsed.username or parsed.password or not match:
+    if parsed.scheme!="https" or parsed.netloc.lower()!=expected.netloc.lower() or parsed.username or parsed.password or not match:
         return None
     return match.group(1)
 
