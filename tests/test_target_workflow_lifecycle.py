@@ -37,6 +37,13 @@ class TargetWorkflowLifecycleContractTests(unittest.TestCase):
         self.assertIn("- Gateway target lifecycle smoke",workflow)
         self.assertIn("- completed",workflow)
 
+    def test_observer_manual_dispatch_is_request_correlated_for_gateway(self):
+        workflow = (ROOT / ".github/workflows/gateway-target-workflow-observer.yml").read_text(encoding="utf-8")
+        self.assertIn("run-name: Gateway target workflow lifecycle observer / " + "$" + "{{ inputs.gateway_request_id }}", workflow)
+        self.assertIn("gateway_request_id:", workflow)
+        self.assertIn("required: false", workflow)
+        self.assertIn("default: manual", workflow)
+
     def test_observer_uses_a_separate_single_repository_actions_read_token(self):
         workflow = (ROOT / ".github/workflows/gateway-target-workflow-observer.yml").read_text(encoding="utf-8")
         self.assertIn("permission-actions: read", workflow)
