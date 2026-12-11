@@ -136,7 +136,7 @@ jobs:
 
       - name: Re-check target visibility before App token creation
         id: target-visibility
-        if: steps.contract.outcome == 'success'
+        if: always() && steps.request.outcome == 'success'
         env:
           GATEWAY_APP_TOKEN: ${{ github.token }}
           ACTOR_ID: ${{ inputs.actor_id }}
@@ -147,7 +147,7 @@ jobs:
 
       - name: Validate the exact request digest and request ID
         id: validate-request
-        if: steps.target-visibility.outcome == 'success'
+        if: steps.contract.outcome == 'success' && steps.target-visibility.outcome == 'success'
         env:
           EXPECTED_REQUEST_ID: ${{ inputs.request_id }}
           EXPECTED_DIGEST: ${{ inputs.request_digest }}
@@ -630,17 +630,6 @@ jobs:
       issues: write
       actions: write
     steps:
-      - name: Mint a Gateway-repository App token for privacy cleanup
-        id: gateway-app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
-        with:
-          client-id: ${{ vars.GATEWAY_APP_ID }}
-          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-metadata: read
-          permission-issues: write
-          permission-actions: write
       - name: Redact the rejected request and queue run-log removal
         env:
           GH_TOKEN: ${{ github.token }}
