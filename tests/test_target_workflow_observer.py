@@ -12,7 +12,7 @@ from scripts import observe_target_workflows as observer
 GATEWAY = "mojtaba-arvin/github-agent-gateway"
 TARGET = "mojtaba-arvin/agent-native"
 REQUEST_ID = "target-observer-test-01"
-BODY = "gateway-request:v1\\n" + json.dumps({
+BODY = "gateway-request:v1\n" + json.dumps({
     "schema_version": 1,
     "request_id": REQUEST_ID,
     "operation": "workflow.dispatch",
@@ -33,7 +33,7 @@ def fixture():
         "status": "target_running", "observed_at": "2026-12-11T10:00:00Z",
     }
     comment = {"id": 99, "user": {"id": observer.BOT_ID, "login": observer.BOT_LOGIN},
-               "body": observer.MARKER + "\\n" + json.dumps(marker)}
+               "body": observer.MARKER + "\n" + json.dumps(marker)}
     return issue, comment, marker
 
 
@@ -49,7 +49,7 @@ class TargetMarkerValidationTests(unittest.TestCase):
     def test_rejects_marker_with_wrong_body_digest_or_actor(self):
         issue, comment, marker = fixture()
         marker["request_digest"] = "0" * 64
-        comment["body"] = observer.MARKER + "\\n" + json.dumps(marker)
+        comment["body"] = observer.MARKER + "\n" + json.dumps(marker)
         self.assertIsNone(observer.validate_marker(issue, comment, GATEWAY))
         issue, comment, marker = fixture()
         issue["user"]["id"] = 42
@@ -58,7 +58,7 @@ class TargetMarkerValidationTests(unittest.TestCase):
     def test_rejects_foreign_or_noncanonical_run_urls(self):
         issue, comment, marker = fixture()
         marker["run_url"] = "https://github.com/other-org/other-repo/actions/runs/123"
-        comment["body"] = observer.MARKER + "\\n" + json.dumps(marker)
+        comment["body"] = observer.MARKER + "\n" + json.dumps(marker)
         self.assertIsNone(observer.validate_marker(issue, comment, GATEWAY))
 
     def test_rejects_non_gateway_comment_author(self):
