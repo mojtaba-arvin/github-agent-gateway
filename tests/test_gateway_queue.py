@@ -36,6 +36,13 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertIn("actions/workflows/gateway-inbox-queue.yml/dispatches",workflow)
         self.assertIn("queue-drain-$QUEUE_RUN_ID",workflow)
 
+
+    def test_queue_scan_emits_sanitized_decisions_to_workflow_logs(self):
+        source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        self.assertIn("malformed queue marker; skipped.",source)
+        self.assertIn("for line in summary:",source)
+        self.assertIn("print(line)",source)
+
     def test_queue_marker_round_trip(self):
         record={"status":"queued","request_id":"gateway-test","retry_at":"2026-12-10T16:00:00Z"}
         self.assertEqual(parse_marker(render(record)),record)
