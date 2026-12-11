@@ -722,11 +722,20 @@
       "required_permissions": [
         "contents:write"
       ],
+      "conditional_permissions": [
+        {
+          "when": "tag name starts with v",
+          "permissions": [
+            "administration:write"
+          ],
+          "reason": "The target may protect refs/tags/v* with a RepositoryRole:admin creation rule. The operation requests the installation's admin scope for this tag namespace without adding a bypass actor or changing the ruleset."
+        }
+      ],
       "api_surface": "GET /repos/{owner}/{repo}/tags; POST /repos/{owner}/{repo}/git/tags; POST /repos/{owner}/{repo}/git/refs",
       "required_behavior": "Resolve, create, and inspect annotated/lightweight tags at an immutable commit SHA; support safe tag verification.",
       "safety_constraints": "Do not overwrite or move existing release tags by default; no force update; require explicit approval for tag deletion or replacement.",
       "acceptance_criteria": "Create tag at exact commit; verify peeled target; reject existing tag mutation and invalid target SHA.",
-      "implementation_notes": "Tags are never overwritten; deletion is rejected when a GitHub Release references the tag.",
+      "implementation_notes": "Tags are never overwritten; deletion is rejected when a GitHub Release references the tag. For v* creation, the target token additionally requests administration:write so existing RepositoryRole:admin tag-creation rulesets can authorize the App without a new bypass actor.",
       "live_e2e_evidence": {
         "verified_operations": [
           "rest.tags.list",
