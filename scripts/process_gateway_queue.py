@@ -30,19 +30,26 @@ def api(token:str,method:str,path:str,payload:Any=None)->tuple[Any,dict[str,str]
     except urllib.error.HTTPError as exc:
         detail=exc.read(2048).decode("utf-8","replace")
         raise QueueAPIError(exc.code,exc.headers,detail) from exc
-def pages(token:str,path:str)->list[dict[str,Any]]:
+def next_page_path(link_header:str,repository:str,repository_id:str)->str|None:
+    import re
+    match=re.search(r'<([^>]+)>;\s*rel="next"',link_header or "")
+    if not match: return None
+    parsed=urllib.parse.urlparse(match.group(1))
+    if parsed.scheme!="https" or parsed.netloc!="api.github.com": raise ValueError("queue pagination returned an unexpected API URL")
+    owner,name=repository.split("/",1)
+    allowed=(f"/repos/{owner}/{name}/",f"/repositories/{repository_id}/")
+    if not any(parsed.path.startswith(prefix) for prefix in allowed): raise ValueError("queue pagination escaped the exact Gateway repository")
+    return parsed.path+("?"+parsed.query if parsed.query else "")
+
+def pages(token:str,path:str,repository:str,repository_id:str)->list[dict[str,Any]]:
     result=[]; next_path=path
     for _ in range(10):
         page,headers=api(token,"GET",next_path)
         if not isinstance(page,list): raise ValueError("queue API returned an unexpected collection")
         result.extend(x for x in page if isinstance(x,dict))
         if len(result)>MAX_ISSUES: raise ValueError("queue scan exceeded its 1000-record safety limit")
-        import re
-        match=re.search(r'<([^>]+)>;\s*rel="next"',headers.get("link",""))
-        if not match: return result
-        parsed=urllib.parse.urlparse(match.group(1))
-        if parsed.scheme!="https" or parsed.netloc!="api.github.com" or not parsed.path.startswith("/repos/"): raise ValueError("queue pagination returned an unexpected API URL")
-        next_path=parsed.path+("?"+parsed.query if parsed.query else "")
+        next_path=next_page_path(headers.get("link",""),repository,repository_id)
+        if not next_path: return result
     raise ValueError("queue pagination exceeded ten pages")
 def is_gateway_request_issue(issue:dict[str,Any])->bool:
     body=issue.get("body")
@@ -70,15 +77,15 @@ def validation_environment(token:str,base:dict[str,str]|None=None)->dict[str,str
     env.pop("GITHUB_TOKEN",None)
     return env
 def main()->int:
-    token=os.environ.get("GH_TOKEN",""); repository=os.environ.get("GITHUB_REPOSITORY",""); current_sha=os.environ.get("GITHUB_SHA","")
-    if not token or "/" not in repository or len(current_sha)!=40: raise SystemExit("queue runner context is incomplete")
+    token=os.environ.get("GH_TOKEN",""); repository=os.environ.get("GITHUB_REPOSITORY",""); repository_id=os.environ.get("GATEWAY_REPOSITORY_ID",""); current_sha=os.environ.get("GITHUB_SHA","")
+    if not token or repository.count("/")!=1 or not repository_id.isdigit() or len(current_sha)!=40: raise SystemExit("queue runner context is incomplete")
     owner,name=repository.split("/",1)
-    issues=pages(token,f"/repos/{owner}/{name}/issues?state=open&per_page=100")
+    issues=pages(token,f"/repos/{owner}/{name}/issues?state=open&per_page=100",repository,repository_id)
     issues.sort(key=lambda item:(str(item.get("created_at","")),int(item.get("number",0))))
     ready=[]; now=int(datetime.now(timezone.utc).timestamp()); summary=[]
     for issue in issues:
         if not isinstance(issue.get("number"),int) or not is_gateway_request_issue(issue): continue
-        comments=pages(token,f"/repos/{owner}/{name}/issues/{issue['number']}/comments?per_page=100")
+        comments=pages(token,f"/repos/{owner}/{name}/issues/{issue['number']}/comments?per_page=100",repository,repository_id)
         markers=[]
         for comment in comments:
             value=parse_marker(comment.get("body") or "")
