@@ -129,6 +129,22 @@ def _write_outputs(values: dict[str, object]) -> None:
             else:
                 handle.write(f"{key}={text}\n")
 
+def validate_contract(args: argparse.Namespace) -> int:
+    """Validate the envelope, operation schema, and operation parameters without authorization or side effects."""
+    body=Path(args.body_file).read_text(encoding="utf-8")
+    request=parse_request(body)
+    digest=request_digest(body)
+    if args.expected_digest and digest != args.expected_digest:
+        raise TaskError("request body changed after the preview event")
+    if args.expected_request_id and request.request_id != args.expected_request_id:
+        raise TaskError("request_id does not match the authenticated workflow input")
+    if args.expected_repository and request.repository != args.expected_repository:
+        raise TaskError("target.repository does not match the authenticated workflow input")
+    print(json.dumps({"request_id":request.request_id,"operation":request.operation,
+        "repository":request.repository,"stage":"request_validation","status":"VALIDATED"},sort_keys=True))
+    return 0
+
+
 def validate(args: argparse.Namespace) -> int:
     body=Path(args.body_file).read_text(encoding="utf-8")
     request=parse_request(body)
@@ -211,6 +227,12 @@ def run_execute(args: argparse.Namespace) -> int:
 def main() -> int:
     parser=argparse.ArgumentParser()
     sub=parser.add_subparsers(dest="command",required=True)
+    c=sub.add_parser("validate-contract")
+    c.add_argument("--body-file",required=True)
+    c.add_argument("--expected-digest")
+    c.add_argument("--expected-request-id")
+    c.add_argument("--expected-repository")
+    c.set_defaults(func=validate_contract)
     v=sub.add_parser("validate")
     v.add_argument("--body-file",required=True)
     v.add_argument("--policy-file",default=".github/control-plane-policy.json")
@@ -226,7 +248,21 @@ def main() -> int:
     try:
         return args.func(args)
     except TaskError as exc:
-        print(f"GATEWAY_REQUEST_REJECTED: TaskError: {_safe_task_error(exc)}",file=sys.stderr)
+        message = _safe_task_error(exc)
+        _write_outputs({
+            "error_status": "REJECTED",
+            "error_stage": getattr(exc, "stage", "request_validation"),
+            "error_field": getattr(exc, "field", "") or "",
+            "error_code": getattr(exc, "code", "") or "INVALID_REQUEST",
+            "error_message": message,
+        })
+        print("GATEWAY_REQUEST_REJECTED: " + json.dumps({
+            "status": "REJECTED",
+            "stage": getattr(exc, "stage", "request_validation"),
+            "field": getattr(exc, "field", "") or "",
+            "code": getattr(exc, "code", "") or "INVALID_REQUEST",
+            "message": message,
+        }, ensure_ascii=False, sort_keys=True), file=sys.stderr)
         return 2
     except (OSError,ValueError,KeyError,TypeError) as exc:
         # Never echo request payloads or API response bodies to Actions logs.
