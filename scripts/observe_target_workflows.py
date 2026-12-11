@@ -177,6 +177,50 @@ def load_record(token: str, gateway_repository: str, record: dict[str, Any]) -> 
     return issue, comment, validated
 
 
+def untrusted_target_requires_review(issue: dict[str, Any], now: datetime | None = None) -> bool:
+    """Only age an uncorrelated target tracker into manual review; never infer its outcome."""
+    labels = {
+        item.get("name") for item in (issue.get("labels") or [])
+        if isinstance(item, dict)
+    }
+    created_at = issue.get("created_at")
+    if "gateway-target-run" not in labels or not isinstance(created_at, str):
+        return False
+    try:
+        created = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=timezone.utc)
+    current = now or datetime.now(timezone.utc)
+    return (current - created).total_seconds() >= 3600
+
+
+def load_untrusted_target_issue(token: str, gateway_repository: str, issue_number: int) -> dict[str, Any]:
+    """Revalidate an aged, uncorrelated tracker before moving it to manual review."""
+    if type(issue_number) is not int or issue_number <= 0:
+        raise ValueError("untrusted target tracker Issue number is invalid")
+    owner, name = gateway_repository.split("/", 1)
+    issue, _ = request(token, "GET", f"/repos/{owner}/{name}/issues/{issue_number}")
+    if not isinstance(issue, dict) or issue.get("number") != issue_number:
+        raise ValueError("untrusted target tracker Issue could not be revalidated")
+    if not untrusted_target_requires_review(issue):
+        raise ValueError("untrusted target tracker is no longer eligible for manual review")
+    comments = paginate(
+        token,
+        f"/repos/{owner}/{name}/issues/{issue_number}/comments?per_page=100",
+        gateway_repository,
+        str(issue.get("repository_id") or ""),
+    ) if issue.get("repository_id") else []
+    trusted = [
+        validate_marker(issue, comment, gateway_repository)
+        for comment in comments
+    ]
+    if sum(record is not None for record in trusted) == 1:
+        raise ValueError("a unique trusted target marker appeared; use the authenticated observer path")
+    return issue
+
+
 def discover(token: str, gateway_repository: str) -> list[dict[str, Any]]:
     owner, name = gateway_repository.split("/", 1)
     issues_path = f"/repos/{owner}/{name}/issues?state=all&labels=gateway-target-run&sort=created&direction=asc&per_page=100"
@@ -194,6 +238,12 @@ def discover(token: str, gateway_repository: str) -> list[dict[str, Any]]:
                 record["comment_id"] = comment.get("id")
                 matches.append(record)
         if len(matches) != 1:
+            if untrusted_target_requires_review(issue):
+                candidates.append({
+                    "issue_number": issue["number"],
+                    "untrusted": True,
+                    "observed_at": str(issue.get("created_at") or ""),
+                })
             continue
         record = matches[0]
         # Terminal records remain discoverable until their tracker Issue labels/state
@@ -213,6 +263,11 @@ def write_output(key: str, value: Any) -> None:
 
 
 def verify_command(record: dict[str, Any], gateway_repository: str) -> None:
+    if record.get("untrusted") is True:
+        issue = load_untrusted_target_issue(os.environ["GH_TOKEN"], gateway_repository, record.get("issue_number"))
+        write_output("needs_target_observation", "false")
+        print(f"Gateway Issue #{issue['number']} has no unique trusted target marker; manual review is required.")
+        return
     issue, comment, validated = load_record(os.environ["GH_TOKEN"], gateway_repository, record)
     owner, name = validated["repository"].split("/", 1)
     write_output("target_owner", owner)
@@ -344,6 +399,15 @@ def apply_unavailable_manual_review(token: str, gateway_repository: str, issue: 
 
 def observe_command(record: dict[str, Any], gateway_repository: str) -> None:
     gateway_token = os.environ["GH_TOKEN"]
+    if record.get("untrusted") is True:
+        issue = load_untrusted_target_issue(gateway_token, gateway_repository, record.get("issue_number"))
+        disposition = apply_unavailable_manual_review(gateway_token, gateway_repository, issue)
+        summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary_path:
+            with open(summary_path, "a", encoding="utf-8") as handle:
+                handle.write(f"- Issue #{issue['number']}: uncorrelated target marker; tracker={disposition}.\\n")
+        print(f"Issue #{issue['number']}: uncorrelated target marker moved to manual review.")
+        return
     issue, comment, validated = load_record(gateway_token, gateway_repository, record)
     if validated["status"] in {"target_succeeded", "target_failed", "target_cancelled"}:
         disposition = apply_terminal_issue_policy(gateway_token, gateway_repository, issue, validated["status"])
