@@ -748,7 +748,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             runs = client.paginate(runs_path)
             candidates = [r for r in runs if r.get("head_sha") == resolved.get("sha") and
                           r.get("workflow_id") == workflow_id and
-                          (r.get("repository") or {}).get("full_name", "").casefold() == request.repository.casefold() and
+                          str(((r.get("repository") or {}).get("full_name")) or "").casefold() == request.repository.casefold() and
                           r.get("path", "").split("@", 1)[0] == workflow_path and
                           request.request_id in str(r.get("display_title") or r.get("name") or "")]
             if len(candidates) == 1:
@@ -757,6 +757,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                 run_url = run.get("html_url")
                 expected_url = f"https://github.com/{request.repository}/actions/runs/{run_id}"
                 if (type(run_id) is int and run_id > 0 and run_url == expected_url
+                        and isinstance(run.get("head_branch"), str) and bool(run.get("head_branch"))
                         and run.get("head_sha") == resolved.get("sha")
                         and (re.fullmatch(r"[0-9a-f]{40}", ref) or run.get("head_branch") == ref)):
                     return _result(op, "dispatched", {
