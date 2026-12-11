@@ -1,7 +1,7 @@
 from __future__ import annotations
 import unittest
 from pathlib import Path
-from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path
+from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action
 
 class GatewayQueueRecordTests(unittest.TestCase):
     def test_script_adds_repository_root_before_gateway_module_import(self):
@@ -66,5 +66,62 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertEqual(env["GATEWAY_APP_TOKEN"],"gateway-local-token")
         self.assertNotIn("GITHUB_TOKEN",env)
         self.assertEqual(env["OTHER"],"kept")
+
+    def test_result_parser_reads_only_sanitized_header(self):
+        body=("gateway-result:v1\\n\\nRequest: gateway-test-1\\nActor ID: 123\\n"
+              "Status: ok\\nWorkflow run: https://github.com/o/r/actions/runs/42\\n\\nJSON result:\\n{}")
+        self.assertEqual(parse_result(body),{"request_id":"gateway-test-1","status":"ok",
+            "workflow_run":"https://github.com/o/r/actions/runs/42"})
+
+    def test_result_for_another_request_does_not_match(self):
+        comments=[{"id":1,"body":"gateway-result:v1\\n\\nRequest: other\\nStatus: ok\\n"}]
+        self.assertEqual(matching_results(comments,"gateway-test"),[])
+
+    def test_success_result_reconciles_dispatching_queue_record(self):
+        record={"status":"dispatching","request_id":"gateway-test","lease_until":"2026-01-01T00:00:00Z"}
+        comments=[{"id":9,"html_url":"https://github.com/o/r/issues/1#issuecomment-9",
+            "created_at":"2026-12-11T09:00:00Z",
+            "body":"gateway-result:v1\\n\\nRequest: gateway-test\\nStatus: ok\\nWorkflow run: https://github.com/o/r/actions/runs/42"}]
+        updated=terminal_record(record,comments)
+        self.assertEqual(updated["status"],"completed")
+        self.assertEqual(updated["terminal_status"],"ok")
+        self.assertEqual(updated["terminal_result_comment_id"],"9")
+        self.assertNotIn("lease_until",updated)
+
+    def test_failure_result_reconciles_to_failed_without_replay(self):
+        record={"status":"dispatching","request_id":"gateway-test"}
+        comments=[{"id":10,"body":"gateway-result:v1\\n\\nRequest: gateway-test\\nStatus: failed\\n"}]
+        updated=terminal_record(record,comments)
+        self.assertEqual(updated["status"],"failed")
+        self.assertEqual(updated["terminal_status"],"failed")
+
+    def test_partial_result_requires_manual_review(self):
+        record={"status":"dispatching","request_id":"gateway-test"}
+        comments=[{"id":11,"body":"gateway-result:v1\\n\\nRequest: gateway-test\\nStatus: partial\\n"}]
+        updated=terminal_record(record,comments)
+        self.assertEqual(updated["status"],"manual_review")
+        self.assertIn("partial",updated["reason"])
+
+    def test_conflicting_result_comments_fail_closed(self):
+        record={"status":"dispatching","request_id":"gateway-test"}
+        comments=[
+            {"id":12,"body":"gateway-result:v1\\n\\nRequest: gateway-test\\nStatus: ok\\n"},
+            {"id":13,"body":"gateway-result:v1\\n\\nRequest: gateway-test\\nStatus: failed\\n"},
+        ]
+        updated=terminal_record(record,comments)
+        self.assertEqual(updated["status"],"manual_review")
+        self.assertIn("conflicting",updated["reason"])
+
+    def test_expired_lease_only_extends_for_explicitly_active_run(self):
+        self.assertEqual(lease_run_action({"status":"in_progress"}),"extend")
+        self.assertEqual(lease_run_action({"status":"queued"}),"extend")
+        self.assertEqual(lease_run_action({"status":"completed","conclusion":"failure"}),"manual_review")
+        self.assertEqual(lease_run_action(None),"manual_review")
+
+    def test_queue_scan_includes_closed_issues_for_terminal_reconciliation(self):
+        source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        self.assertIn("issues?state=all&labels=gateway-request",source)
+        self.assertIn("terminal_record(record,comments)",source)
+        self.assertIn("queue_run_id",source)
 if __name__=="__main__":
     unittest.main()
