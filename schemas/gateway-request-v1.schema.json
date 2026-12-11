@@ -408,8 +408,8 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 128,
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
-                "description": "Operation-specific identifier: 1-128 ASCII letters, digits, dot, underscore, colon, or hyphen; must start with a letter or digit."
+                "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+                "description": "Operation-specific identifier: 1-128 ASCII letters, digits, dot, underscore, colon, or hyphen."
               }
             }
           }
