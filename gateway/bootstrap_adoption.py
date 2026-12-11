@@ -1092,6 +1092,41 @@ def execute(
             "no_writes": True,
         })
     if status not in {"PULL_REQUEST_CREATED", "EXISTING_PR"}:
+        no_writes_flag = applied.get("no_writes") if isinstance(applied, dict) else None
+        writes_performed_flag = applied.get("writes_performed") if isinstance(applied, dict) else None
+        confirmed_no_write = (
+            (no_writes_flag is True or writes_performed_flag is False)
+            and no_writes_flag is not False
+            and writes_performed_flag is not True
+        )
+        if confirmed_no_write:
+            safe_status = (
+                status
+                if isinstance(status, str) and re.fullmatch(r"[A-Z0-9_]{3,100}", status)
+                else "UNCLASSIFIED"
+            )
+            reason = applied.get("reason")
+            message = applied.get("message")
+            safe_reason = _safe_exception_detail(ValueError(str(reason))) if reason is not None else None
+            safe_message = _safe_exception_detail(ValueError(str(message))) if message is not None else None
+            return _result("bootstrap.adoption", "error", {
+                "adoption_status": safe_status,
+                "bootstrap_status": safe_status,
+                "bootstrap_reason": safe_reason,
+                "bootstrap_message": safe_message,
+                "error_category": "INTERNAL_ERROR",
+                "error_code": "APPLY_RESULT_UNCLASSIFIED_NO_WRITE",
+                "stage": "bootstrap_apply_result",
+                "summary": "Bootstrap Apply returned an unrecognized result and explicitly confirmed that no writes were performed.",
+                "repository": request.repository,
+                "source_commit": source_commit,
+                "destination_base_sha": params["destination_base_sha"],
+                "plan_digest": digest,
+                "writes_performed": False,
+                "no_writes": True,
+                "reconciliation_required": False,
+                "writes_may_have_occurred": False,
+            })
         return _result("bootstrap.adoption", "partial", {
             "adoption_status": "PARTIAL",
             "error_category": "INTERNAL_ERROR",

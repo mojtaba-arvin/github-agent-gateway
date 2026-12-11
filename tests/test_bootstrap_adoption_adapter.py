@@ -499,6 +499,68 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
                 self.assertTrue(result["data"]["no_writes"])
                 self.assertNotIn("reconciliation_required", result["data"])
 
+    def test_unknown_apply_result_with_explicit_no_write_is_error_and_preserves_safe_details(self):
+        for no_write_fields in (
+            {"no_writes": True},
+            {"writes_performed": False},
+        ):
+            with self.subTest(no_write_fields=no_write_fields):
+                self.apply_module.create_adoption_pr = lambda *args, **kwargs: {
+                    "status": "UNKNOWN_PRECONDITION",
+                    "reason": "NO_WRITE_PRECONDITION",
+                    "message": "destination preflight did not perform a write",
+                    **no_write_fields,
+                }
+                result = self.run_adapter(self.request("apply", destination_base_sha=BASE,
+                    plan_digest=DIGEST, idempotency_key="adoption-unknown-no-write-0001"))
+                self.assertEqual(result["status"], "error")
+                self.assertEqual(result["data"]["adoption_status"], "UNKNOWN_PRECONDITION")
+                self.assertEqual(result["data"]["bootstrap_status"], "UNKNOWN_PRECONDITION")
+                self.assertEqual(result["data"]["bootstrap_reason"], "NO_WRITE_PRECONDITION")
+                self.assertEqual(result["data"]["bootstrap_message"], "destination preflight did not perform a write")
+                self.assertEqual(result["data"]["error_code"], "APPLY_RESULT_UNCLASSIFIED_NO_WRITE")
+                self.assertFalse(result["data"]["writes_performed"])
+                self.assertTrue(result["data"]["no_writes"])
+                self.assertFalse(result["data"]["reconciliation_required"])
+                self.assertFalse(result["data"]["writes_may_have_occurred"])
+
+    def test_unknown_no_write_apply_result_redacts_credential_diagnostic(self):
+        secret = "ghp_" + "A" * 40
+        self.apply_module.create_adoption_pr = lambda *args, **kwargs: {
+            "status": "UNKNOWN_PRECONDITION",
+            "reason": "TOKEN_REJECTED",
+            "message": f"GitHub token {secret} rejected",
+            "no_writes": True,
+        }
+        result = self.run_adapter(self.request("apply", destination_base_sha=BASE,
+            plan_digest=DIGEST, idempotency_key="adoption-unknown-no-write-0002"))
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(
+            result["data"]["bootstrap_message"],
+            "[redacted credential-bearing exception detail]",
+        )
+        self.assertNotIn(secret, str(result))
+
+    def test_unknown_apply_result_with_possible_or_conflicting_writes_remains_partial(self):
+        for flags in (
+            {},
+            {"writes_performed": True},
+            {"no_writes": False, "writes_performed": False},
+            {"no_writes": True, "writes_performed": True},
+        ):
+            with self.subTest(flags=flags):
+                self.apply_module.create_adoption_pr = lambda *args, **kwargs: {
+                    "status": "UNKNOWN_RESULT",
+                    **flags,
+                }
+                result = self.run_adapter(self.request("apply", destination_base_sha=BASE,
+                    plan_digest=DIGEST, idempotency_key="adoption-unknown-possible-write-0003"))
+                self.assertEqual(result["status"], "partial")
+                self.assertEqual(result["data"]["error_code"], "APPLY_RESULT_UNCLASSIFIED")
+                self.assertTrue(result["data"]["reconciliation_required"])
+                self.assertTrue(result["data"]["writes_may_have_occurred"])
+                self.assertNotIn("no_writes", result["data"])
+
     def test_unexpected_preview_exception_includes_safe_diagnostic(self):
         failure = _adapter_error(
             TypeError("combine_composite_plan() missing required destination_base_sha"),
