@@ -167,7 +167,7 @@ Before creating a Gateway Inbox Issue, read the exact immutable, qualified Gatew
 2. Validate every operation-specific parameter against that operation's exact schema and registry entry before target authorization, duplicate admission, Preview, Apply, or token creation. Unknown and missing parameters fail closed.
 3. Keep identifier contracts separate:
    - `request_id` follows the top-level schema's request-correlation pattern.
-   - `observation_id` is an operation parameter, not an envelope field. For GH-023 `rest.installation.repositories.list`, it must match `^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$` (1-128 ASCII letters/digits/dot/underscore/colon/hyphen).
+   - `observation_id` is an operation parameter, not an envelope field. For GH-023 `rest.installation.repositories.list`, it must match `^[A-Za-z0-9._:-]{1,128}$` (1-128 ASCII letters/digits/dot/underscore/colon/hyphen).
    - `idempotency_key` is required only by the operations that declare it and follows that operation's own contract.
    Never transfer a pattern from one identifier to another or relax an unrelated identifier to accommodate a timestamp.
 4. Do not place an ISO-8601 timestamp directly into an identifier. A UTC offset's `+` is not valid in the GH-023 `observation_id`. Keep timestamps in a dedicated timestamp field when the operation defines one; otherwise use a stable safe identifier, for example `openstrategist-portfolio-20261211-1742` or `run_2026.12.11-1742`.
