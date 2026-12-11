@@ -21,7 +21,8 @@ The result was an audit record whose queue state could disagree with the actual 
 
 ### 1. Treat the Issue as the durable record and the label as an index
 
-- The latest valid `gateway-queue:v1` comment is the authoritative queue state.
+- Only `github-actions[bot]`-authored `gateway-queue:v1` comments are eligible as queue state; human-authored lookalikes are ignored.
+- The latest valid workflow-authored `gateway-queue:v1` comment is the authoritative queue state.
 - The `gateway-request` label is only a discovery index; it is not proof of acceptance or execution.
 - Scan both open and closed labeled Issues. Terminal Apply results can close their source Issue before the next queue scan.
 - Keep the scan bounded and paginated. Remove the discovery label after a terminal result is reconciled; retain the comments as the audit trail.
@@ -32,7 +33,7 @@ For each labeled request, the scanner must first:
 1. Re-fetch the Issue and verify its authenticated author ID.
 2. Parse the exact request envelope and recompute its body digest.
 3. Require the request ID, digest, and target repository to match the latest queue record.
-4. Inspect result comments on that same Issue and match the exact request ID.
+4. Inspect only `github-actions[bot]`-authored result comments on that same Issue, match the exact request ID, and require the Workflow run URL to resolve to the exact Gateway queue workflow in the same repository.
 5. Persist the terminal queue state and result/run references before removing the discovery label.
 
 A result comment on another Issue, a different request ID, or a request whose body no longer matches the queued digest is never evidence for this queue record.
