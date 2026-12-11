@@ -78,7 +78,7 @@ def parse_result(body:str)->dict[str,str]|None:
     for key in ("Request","Status","Workflow run"):
         match=re.search(r"(?m)^"+re.escape(key)+r":\s*(.*?)\s*$",body)
         if match: fields[key]=match.group(1)
-    if not fields.get("Request") or not fields.get("Workflow run") or fields.get("Status") not in {"ok","error","failed","dispatched","already_dispatched","partial"}:
+    if not fields.get("Request") or not fields.get("Workflow run") or fields.get("Status") not in {"ok","error","failed","dispatched","dispatched_unmatched","already_dispatched","partial"}:
         return None
     return {"request_id":fields["Request"],"status":fields["Status"],"workflow_run":fields.get("Workflow run","")}
 
@@ -114,7 +114,7 @@ def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str
     comment,result=matches[-1]
     result_status=result["status"]
     queue_status={"ok":"completed","error":"failed","failed":"failed",
-        "dispatched":"completed","already_dispatched":"completed","partial":"manual_review"}[result_status]
+        "dispatched":"completed","dispatched_unmatched":"manual_review","already_dispatched":"manual_review","partial":"manual_review"}[result_status]
     updated.update(status=queue_status,terminal_status=result_status,
         terminal_result_comment_id=str(comment.get("id","")),
         terminal_result_url=comment.get("html_url") or comment.get("url") or "",
@@ -123,8 +123,12 @@ def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str
     updated.pop("lease_until",None)
     updated.pop("lease_minutes",None)
     updated.pop("dispatch_authorized",None)
-    if result_status=="partial":
-        updated["reason"]="Apply published a partial result; automatic replay is prohibited"
+    if result_status in {"partial","dispatched_unmatched","already_dispatched"}:
+        updated["reason"]={
+            "partial":"Apply published a partial result; automatic replay is prohibited",
+            "dispatched_unmatched":"target workflow dispatch was accepted but no unique exact run was correlated; manual review required",
+            "already_dispatched":"a prior target dispatch exists but its exact run could not be correlated; manual review required",
+        }[result_status]
     return updated
 
 def lease_run_action(run:dict[str,Any]|None)->str:

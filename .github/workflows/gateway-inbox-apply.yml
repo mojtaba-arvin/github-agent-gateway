@@ -358,6 +358,74 @@ jobs:
           PY
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-comment.txt)"
 
+      - name: Publish a separate trusted target workflow lifecycle marker
+        if: steps.publish-result.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          REQUEST_DIGEST: ${{ inputs.request_digest }}
+          TARGET_REPOSITORY: ${{ inputs.repository }}
+          RESULT_FILE: gateway-result.json
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          result=json.loads(Path(os.environ["RESULT_FILE"]).read_text(encoding="utf-8"))
+          if result.get("status") != "dispatched":
+              raise SystemExit(0)
+          if result.get("operation") != "workflow.dispatch" or result.get("request_id") != os.environ["REQUEST_ID"]:
+              raise SystemExit("dispatched result does not match the exact Gateway request")
+          data=result.get("data")
+          if not isinstance(data,dict):
+              raise SystemExit("dispatched result omitted target run identity")
+          repository=os.environ["TARGET_REPOSITORY"]
+          run_id=data.get("run_id")
+          workflow_id=data.get("workflow_id")
+          workflow_path=data.get("workflow_path")
+          run_url=data.get("run_url")
+          head_sha=data.get("head_sha")
+          head_branch=data.get("head_branch")
+          target_ref=data.get("target_ref")
+          if (data.get("repository") != repository
+              or type(run_id) is not int or run_id <= 0
+              or type(workflow_id) is not int or workflow_id <= 0
+              or not isinstance(workflow_path,str) or not re.fullmatch(r"\.github/workflows/[A-Za-z0-9._/-]+\.ya?ml",workflow_path)
+              or run_url != f"https://github.com/{repository}/actions/runs/{run_id}"
+              or not isinstance(head_sha,str) or not re.fullmatch(r"[0-9a-f]{40}",head_sha)
+              or not isinstance(head_branch,str) or not head_branch
+              or not isinstance(target_ref,str) or not target_ref):
+              raise SystemExit("dispatched target run identity failed exact validation")
+          marker={
+              "schema_version":1,
+              "request_id":os.environ["REQUEST_ID"],
+              "request_digest":os.environ["REQUEST_DIGEST"],
+              "repository":repository,
+              "workflow_id":workflow_id,
+              "workflow_path":workflow_path,
+              "run_id":run_id,
+              "run_url":run_url,
+              "head_sha":head_sha,
+              "head_branch":head_branch,
+              "target_ref":target_ref,
+              "observed_status":data.get("status"),
+              "observed_conclusion":data.get("conclusion"),
+              "status":"target_running" if data.get("status") != "completed" else (
+                  "target_succeeded" if data.get("conclusion") == "success" else
+                  "target_cancelled" if data.get("conclusion") == "cancelled" else "target_failed")
+          }
+          Path("gateway-target-run-comment.txt").write_text(
+              "gateway-target-run:v1\n"+json.dumps(marker,ensure_ascii=False,sort_keys=True,indent=2),
+              encoding="utf-8")
+          PY
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/labels?per_page=100" > gateway-labels.json
+          if ! python -c 'import json,sys; p=json.load(open("gateway-labels.json")); sys.exit(0 if any(x.get("name")=="gateway-target-run" for page in p for x in page) else 1)'; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/labels" -f name=gateway-target-run -f color=1d76db -f description="Gateway target workflow lifecycle discovery index" >/dev/null
+          fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" -f "labels[]=gateway-target-run" >/dev/null
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-target-run-comment.txt)"
+
       - name: Close a terminal result
         if: steps.publish-result.outcome == 'success'
         env:

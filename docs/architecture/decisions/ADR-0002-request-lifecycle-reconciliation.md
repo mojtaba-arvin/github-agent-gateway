@@ -44,11 +44,12 @@ A result comment on another Issue, a different request ID, or a request whose bo
 |---|---|---|
 | `ok` | `completed` | Never |
 | `error` or `failed` | `failed` | Never |
-| `dispatched` or `already_dispatched` | `completed` | Never; the dispatched target workflow has its own lifecycle |
+| `dispatched` | `completed` | Never; target execution has a separate lifecycle and does not inherit Gateway success |
+| `dispatched_unmatched` or `already_dispatched` | `manual_review` | Never; exact target run correlation is missing or ambiguous |
 | `partial` | `manual_review` | Never |
 | Conflicting terminal result comments | `manual_review` | Never |
 
-The queue records the Apply status, result comment ID/URL, workflow run URL, and publication timestamp. A terminal result is not rewritten into success merely because the enclosing GitHub Actions run completed successfully.
+The queue records the Apply status, result comment ID/URL, workflow run URL, and publication timestamp. A terminal result is not rewritten into success merely because the enclosing GitHub Actions run completed successfully. A `dispatched` result means only that a target run was accepted and uniquely correlated; it is not target workflow success.
 
 ### 4. Bind every dispatch lease to its exact queue workflow run
 
