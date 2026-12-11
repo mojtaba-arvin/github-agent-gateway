@@ -72,7 +72,7 @@ def parse_result(body:str)->dict[str,str]|None:
         return None
     fields={}
     for key in ("Request","Status","Workflow run"):
-        match=re.search(r"(?m)^"+re.escape(key)+r":\\s*(.*?)\\s*$",body)
+        match=re.search(r"(?m)^"+re.escape(key)+r":\s*(.*?)\\s*$",body)
         if match: fields[key]=match.group(1)
     if not fields.get("Request") or fields.get("Status") not in {"ok","error","failed","dispatched","already_dispatched","partial"}:
         return None
@@ -159,6 +159,9 @@ def main()->int:
             continue
         comment,record=markers[-1]; status=record.get("status")
         if status in {"completed","failed"}:
+            try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/gateway-request")
+            except QueueAPIError as exc:
+                if exc.status!=404: summary.append(f"Issue #{issue['number']}: terminal queue label cleanup deferred.")
             continue
         actor=issue.get("user") or {}
         body=issue.get("body") or ""
