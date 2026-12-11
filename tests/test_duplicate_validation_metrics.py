@@ -11,6 +11,7 @@ class DuplicateValidationMetricsTests(unittest.TestCase):
         step=workflow[start:end]
         self.assertIn("DUPLICATE_VALIDATION_STARTED_MS",step)
         self.assertIn("DUPLICATE_VALIDATION_ELAPSED_MS",step)
+        self.assertIn("export DUPLICATE_VALIDATION_ELAPSED_MS",step)
         self.assertIn("comment_pages=",step)
         self.assertIn("comments=",step)
         self.assertIn("issue_pages=",step)
