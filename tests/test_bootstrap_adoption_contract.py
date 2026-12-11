@@ -2,7 +2,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import unittest
-from gateway.api_contract import BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_SOURCE_COMMIT, parse_request
+from gateway.api_contract import BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, parse_request, template_update_idempotency_key
 from gateway.task import TaskError
 
 SOURCE=BOOTSTRAP_SOURCE_COMMIT
@@ -170,6 +170,54 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         with self.assertRaises(TaskError):
             parse_request(make({"contract_version":1,"operation":"preview",
                 "source_commit":SOURCE,"profile":"custom","source_repository":"attacker/repo"}))
+
+
+    def test_existing_adoption_pr_template_update_schema_is_pinned_and_strict(self):
+        schema_path = Path(__file__).resolve().parents[1] / "schemas" / "gateway-request-v1.schema.json"
+        schema = json.loads(schema_path.read_text())
+        adoption = next(item for item in schema["allOf"] if item.get("if", {}).get("properties", {}).get("operation", {}).get("const") == "bootstrap.adoption")
+        variants = adoption["then"]["properties"]["params"]["oneOf"]
+        preview = next(item for item in variants if item["properties"]["operation"]["const"] == "template_update_preview")
+        apply = next(item for item in variants if item["properties"]["operation"]["const"] == "template_update_apply")
+        self.assertEqual(preview["properties"]["source_commit"]["const"], BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
+        self.assertEqual(apply["properties"]["source_commit"]["const"], BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
+        existing_pr = preview["properties"]["existing_pr"]
+        self.assertFalse(existing_pr["additionalProperties"])
+        self.assertEqual(
+            existing_pr["required"],
+            ["pull_request_number", "tracking_issue_number", "head_branch", "head_sha"],
+        )
+        self.assertIn("existing_pr", apply["properties"])
+
+    def test_existing_adoption_pr_template_update_permissions_are_read_only_then_minimal_write(self):
+        context = {
+            "pull_request_number": 398,
+            "tracking_issue_number": 397,
+            "head_branch": "chore/issue-397-bootstrap-adoption",
+            "head_sha": "d" * 40,
+        }
+        preview = parse_request(make({
+            "contract_version": 1,
+            "operation": "template_update_preview",
+            "source_commit": BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+            "existing_pr": context,
+        }))
+        self.assertEqual(preview.permissions, {"contents": "read", "issues": "read", "pull_requests": "read"})
+        base = "b" * 40
+        digest = "c" * 64
+        apply = parse_request(make({
+            "contract_version": 1,
+            "operation": "template_update_apply",
+            "source_commit": BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+            "destination_base_sha": base,
+            "plan_digest": digest,
+            "existing_pr": context,
+            "idempotency_key": template_update_idempotency_key(
+                "example/project", BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, base, digest, context
+            ),
+        }))
+        self.assertEqual(apply.permissions, {"contents": "write", "issues": "read", "pull_requests": "read"})
+
 
 if __name__=="__main__":
     unittest.main()
