@@ -56,6 +56,25 @@ class TargetWorkflowLifecycleContractTests(unittest.TestCase):
         self.assertIn('"target_unavailable"', source)
         self.assertIn('request(gateway_token, "PATCH"', source)
 
+    def test_terminal_tracker_reconciliation_is_retryable_and_skips_target_token(self):
+        source = (ROOT / "scripts/observe_target_workflows.py").read_text(encoding="utf-8")
+        workflow = (ROOT / ".github/workflows/gateway-target-workflow-observer.yml").read_text(encoding="utf-8")
+        self.assertIn('candidates.append(record)', source)
+        self.assertIn('validated["status"] in {"target_succeeded", "target_failed", "target_cancelled"}', source)
+        self.assertIn('write_output("needs_target_observation"', source)
+        self.assertIn("steps.verify.outputs.needs_target_observation == 'true'", workflow)
+        self.assertIn('"state": "closed", "state_reason": "completed"', source)
+        self.assertIn('"gateway-target-failed"', source)
+        self.assertIn('"gateway-target-cancelled"', source)
+        self.assertIn('"gateway-manual-review"', source)
+
+    def test_adr_0006_separates_age_alerts_from_issue_state_transitions(self):
+        adr = (ROOT / "docs/architecture/decisions/ADR-0006-issue-lifecycle-reconciliation.md").read_text(encoding="utf-8")
+        self.assertIn("Age alone must never close an Issue", adr)
+        self.assertIn("60 minutes or more", adr)
+        self.assertIn("No automatic replay", adr)
+        self.assertIn("Ordinary Issues without a trusted Gateway lifecycle marker are not changed", adr)
+
     def test_smoke_workflow_exposes_request_id_for_exact_run_correlation(self):
         workflow = (ROOT / ".github/workflows/gateway-target-lifecycle-smoke.yml").read_text(encoding="utf-8")
         self.assertIn("run-name: Gateway target lifecycle smoke / ${{ inputs.gateway_request_id }}", workflow)

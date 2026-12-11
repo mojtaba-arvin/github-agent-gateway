@@ -74,6 +74,7 @@ jobs:
           RECORD_JSON: ${{ toJson(matrix.target) }}
         run: python scripts/observe_target_workflows.py verify
       - name: Mint a single-repository Actions-read token
+        if: steps.verify.outputs.needs_target_observation == 'true'
         id: target-app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
