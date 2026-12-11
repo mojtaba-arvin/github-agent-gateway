@@ -26,7 +26,7 @@ Use elapsed age only to trigger observation and operator attention:
 | 30–60 minutes | Operational alert; report the exact state and last trusted run reference |
 | 60 minutes or more without a verifiable target outcome | Move the target tracker to `gateway-manual-review`; remove it from the active target-run index |
 
-Age alone must never close an Issue, mark work complete, classify a target as failed, or authorize a retry. No automatic replay is permitted for an aged, delayed, failed, cancelled, or unavailable record.
+Age alone must never close an Issue, mark work complete, classify a target as failed, or authorize a retry. No automatic replay is permitted for an aged, delayed, failed, cancelled, or unavailable record. If no target marker exists but an authenticated terminal queue marker proves the operation ended as `ok`, `error`, or `failed` without dispatch, remove the stale `gateway-target-run` label instead of creating a manual-review record.
 
 ### 2. Keep lifecycle indexes separate
 
@@ -87,6 +87,7 @@ The observer summary reports Issue number, verified target state, tracker dispos
 - Tests prove successful target trackers close only after exact terminal verification.
 - Failed and cancelled target trackers remain open and move to distinct non-active labels.
 - Target-unavailable records enter manual review after 60 minutes without replay.
+- A stale target-run label backed by a digest- and actor-matched terminal non-dispatch queue marker is removed without misclassifying the Issue as manual review.
 - Terminal cleanup is rediscovered and retried after partial API failure.
 - Terminal cleanup does not mint a target-repository token.
 - Age alone never changes an Issue state or triggers replay.
