@@ -53,7 +53,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn('values["actor_login"] = args.actor_login', cli)
 
     def test_preview_invokes_reusable_apply_without_dispatch_api(self):
-        self.assertIn("permission-actions: write",self.preview)
+        self.assertIn("actions: write",self.preview)
         self.assertIn("issues: write",self.preview)
         self.assertIn("uses: ./.github/workflows/gateway-inbox-apply.yml",self.preview)
         self.assertIn("request_digest: ${{ needs.preview.outputs.request_digest }}",self.preview)
