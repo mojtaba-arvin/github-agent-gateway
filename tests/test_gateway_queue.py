@@ -61,6 +61,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertTrue(reserve_target_repository(selected,"owner/one"))
         self.assertTrue(reserve_target_repository(selected,"owner/two"))
         self.assertFalse(reserve_target_repository(selected,"owner/one"))
+        self.assertFalse(reserve_target_repository(selected,"OWNER/ONE"))
         with self.assertRaises(ValueError): reserve_target_repository(selected,"not-a-repository")
 
     def test_queue_summary_emits_sanitized_wait_and_throughput_metrics(self):
