@@ -196,8 +196,8 @@ def discover(token: str, gateway_repository: str) -> list[dict[str, Any]]:
         if len(matches) != 1:
             continue
         record = matches[0]
-        if record["status"] in {"target_succeeded", "target_failed", "target_cancelled"}:
-            continue
+        # Terminal records remain discoverable until their tracker Issue labels/state
+        # are reconciled. This makes cleanup retryable after a partial API failure.
         candidates.append(record)
     candidates.sort(key=lambda item: str(item.get("observed_at") or ""))
     return candidates[:MAX_RECORDS]
@@ -288,11 +288,11 @@ def apply_terminal_issue_policy(token: str, gateway_repository: str, issue: dict
     if type(number) is not int or number <= 0:
         raise ValueError("target lifecycle Issue number is invalid")
     owner, name = gateway_repository.split("/", 1)
-    remove_issue_label(token, owner, name, number, "gateway-target-run")
     if status == "target_succeeded":
         request(token, "PATCH", f"/repos/{owner}/{name}/issues/{number}", {
             "state": "closed", "state_reason": "completed",
         })
+        remove_issue_label(token, owner, name, number, "gateway-target-run")
         return "closed_completed"
     if status == "target_failed":
         ensure_issue_label(token, owner, name, "gateway-target-failed", "b60205",
@@ -300,12 +300,14 @@ def apply_terminal_issue_policy(token: str, gateway_repository: str, issue: dict
         request(token, "POST", f"/repos/{owner}/{name}/issues/{number}/labels", {
             "labels": ["gateway-target-failed"],
         })
+        remove_issue_label(token, owner, name, number, "gateway-target-run")
         return "open_follow_up"
     ensure_issue_label(token, owner, name, "gateway-target-cancelled", "d4c5f9",
                        "Target workflow was cancelled; operator disposition is required. No automatic replay.")
     request(token, "POST", f"/repos/{owner}/{name}/issues/{number}/labels", {
         "labels": ["gateway-target-cancelled"],
     })
+    remove_issue_label(token, owner, name, number, "gateway-target-run")
     return "open_follow_up"
 
 
@@ -340,7 +342,15 @@ def apply_unavailable_manual_review(token: str, gateway_repository: str, issue: 
 
 def observe_command(record: dict[str, Any], gateway_repository: str) -> None:
     gateway_token = os.environ["GH_TOKEN"]
-    _, comment, validated = load_record(gateway_token, gateway_repository, record)
+    issue, comment, validated = load_record(gateway_token, gateway_repository, record)
+    if validated["status"] in {"target_succeeded", "target_failed", "target_cancelled"}:
+        disposition = apply_terminal_issue_policy(gateway_token, gateway_repository, issue, validated["status"])
+        summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary_path:
+            with open(summary_path, "a", encoding="utf-8") as handle:
+                handle.write(f"- Issue #{validated['issue_number']}: terminal tracker cleanup={disposition}.\\n")
+        print(f"Issue #{validated['issue_number']}: terminal tracker cleanup={disposition}.")
+        return
     status, summary, conclusion = target_state(os.environ["GH_APP_TOKEN"], validated)
     marker = parse_json_marker(comment.get("body"), MARKER)
     if marker is None:
