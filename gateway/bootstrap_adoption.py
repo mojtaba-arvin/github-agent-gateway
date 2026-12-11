@@ -233,6 +233,7 @@ def _compact_preview(preview: dict[str, Any]) -> dict[str, Any]:
         "manifest_update": preview.get("manifest_update"),
         "manifest_sha256": preview.get("manifest_sha256"),
         "changed_paths": preview.get("changed_paths", []),
+        "existing_pr": preview.get("existing_pr"),
         "plan_id": preview.get("plan_id"),
         "preserved_destination_paths": preview.get("preserved_destination_paths", []),
         "next_action": preview.get("next_action"),
@@ -890,6 +891,129 @@ def execute(
                 request, root, gateway_token, target_app_token, child_app_token, target_app_id,
                 target_installation_id, target_repository_id,
             )
+            if "existing_pr" in params:
+                from template_update import create_update_pr
+                existing_pr_context = params["existing_pr"]
+                if params["operation"] == "preview":
+                    existing_result = create_update_pr(
+                        request.repository, SOURCE_REPOSITORY, source_commit, root,
+                        preview_only=True,
+                        gateway_child_result=child_result,
+                        existing_pr_context=existing_pr_context,
+                    )
+                    if not isinstance(existing_result, dict):
+                        raise TaskError("existing-PR Preview returned an invalid result")
+                    if existing_result.get("status") != "READY":
+                        return _result("bootstrap.adoption", "error", {
+                            "adoption_status": existing_result.get("status", "INVALID"),
+                            "repository": request.repository,
+                            "source_commit": source_commit,
+                            "preview": _compact_preview(existing_result),
+                            "existing_pr_context": existing_pr_context,
+                            "writes_performed": False,
+                            "no_writes": True,
+                        })
+                    existing_digest = existing_result.get("composite_plan_digest")
+                    existing_base = existing_result.get("destination_base_sha")
+                    existing_default = existing_result.get("default_branch")
+                    if (not isinstance(existing_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", existing_digest)
+                            or not isinstance(existing_base, str) or not SHA_RE.fullmatch(existing_base)
+                            or not isinstance(existing_default, str) or not existing_default):
+                        raise TaskError("existing-PR Preview omitted its exact digest or destination context")
+                    return _result("bootstrap.adoption", "ok", {
+                        "adoption_status": "READY",
+                        "repository": request.repository,
+                        "source_repository": SOURCE_REPOSITORY,
+                        "source_commit": source_commit,
+                        "default_branch": existing_default,
+                        "destination_base_sha": existing_base,
+                        "plan_digest": existing_digest,
+                        "composite_plan_digest": existing_digest,
+                        "plan_id": existing_result.get("plan_id"),
+                        "plan": _compact_preview(existing_result),
+                        "existing_pr_context": existing_pr_context,
+                        "writes_performed": False,
+                        "no_writes": True,
+                    })
+                commit_identity = _actor_commit_identity()
+                if commit_identity is None:
+                    return _result("bootstrap.adoption", "error", {
+                        "adoption_status": "COMMIT_IDENTITY_UNAVAILABLE",
+                        "error_category": "ACTOR_NOT_CONFIGURED",
+                        "error_code": "COMMIT_IDENTITY_UNAVAILABLE",
+                        "stage": "bootstrap_existing_pr_apply_preflight",
+                        "summary": "The authenticated Gateway actor has no trusted commit identity mapping.",
+                        "repository": request.repository,
+                        "source_commit": source_commit,
+                        "writes_performed": False,
+                        "no_writes": True,
+                    })
+                try:
+                    applied_existing = create_update_pr(
+                        request.repository, SOURCE_REPOSITORY, source_commit, root,
+                        expected_plan_digest=params["plan_digest"],
+                        expected_destination_base_sha=params["destination_base_sha"],
+                        gateway_child_result=child_result,
+                        commit_identity=commit_identity,
+                        existing_pr_context=existing_pr_context,
+                        idempotency_key=params["idempotency_key"],
+                    )
+                except Exception as exc:
+                    failure = _adapter_error(exc, "bootstrap_existing_pr_apply")
+                    return _result("bootstrap.adoption", "partial", {
+                        "adoption_status": "PARTIAL",
+                        "error_category": failure.category,
+                        "error_code": failure.error_code,
+                        "stage": failure.stage,
+                        "summary": failure.summary,
+                        "error_type": type(exc).__name__,
+                        "error_detail": _safe_exception_detail(exc),
+                        "repository": request.repository,
+                        "source_commit": source_commit,
+                        "destination_base_sha": params["destination_base_sha"],
+                        "plan_digest": params["plan_digest"],
+                        "idempotency_key": params["idempotency_key"],
+                        "pull_request_number": existing_pr_context["pull_request_number"],
+                        "reconciliation_required": True,
+                        "writes_may_have_occurred": True,
+                    })
+                applied_status = applied_existing.get("status") if isinstance(applied_existing, dict) else None
+                if applied_status in {"EXISTING_PR_UPDATED", "EXISTING_PR_ALREADY_UPDATED"}:
+                    return _result("bootstrap.adoption", "ok", {
+                        "adoption_status": applied_status,
+                        "repository": request.repository,
+                        "source_repository": SOURCE_REPOSITORY,
+                        "source_commit": source_commit,
+                        "destination_base_sha": params["destination_base_sha"],
+                        "plan_digest": params["plan_digest"],
+                        "idempotency_key": params["idempotency_key"],
+                        "pull_request_number": applied_existing.get("pull_request_number"),
+                        "pull_request_url": applied_existing.get("pull_request_url"),
+                        "head_sha": applied_existing.get("head_sha"),
+                        "verified_paths": applied_existing.get("verified_paths", []),
+                        "parent_shas": applied_existing.get("parent_shas", []),
+                        "updated_existing_pull_request": applied_status == "EXISTING_PR_UPDATED",
+                        "read_back_verified": True,
+                        "writes_performed": applied_status == "EXISTING_PR_UPDATED",
+                        "no_writes": applied_status == "EXISTING_PR_ALREADY_UPDATED",
+                    })
+                return _result(
+                    "bootstrap.adoption",
+                    "partial" if applied_status == "PARTIAL" else "error",
+                    {
+                        "adoption_status": applied_status or "INVALID",
+                        "repository": request.repository,
+                        "source_commit": source_commit,
+                        "destination_base_sha": params["destination_base_sha"],
+                        "plan_digest": params["plan_digest"],
+                        "idempotency_key": params["idempotency_key"],
+                        "result": applied_existing,
+                        "writes_performed": bool(applied_existing.get("writes_performed", False)),
+                        "no_writes": bool(applied_existing.get("no_writes", False)),
+                        "reconciliation_required": applied_status == "PARTIAL",
+                        "writes_may_have_occurred": applied_status == "PARTIAL",
+                    },
+                )
             preview = adoption.inspect_adoption(
                 request.repository, SOURCE_REPOSITORY, source_commit, root, "standard-agent",
                 gateway_child_result=child_result,
