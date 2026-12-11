@@ -91,6 +91,10 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("ERROR_FIELD:", self.preview)
         self.assertIn("ERROR_CODE:", self.preview)
         self.assertIn("ERROR_MESSAGE:", self.preview)
+        self.assertIn("Publish structured request-validation rejection", self.apply)
+        self.assertIn("Status: REJECTED", self.apply)
+        self.assertIn("ERROR_FIELD:", self.apply)
+        self.assertIn("ERROR_CODE:", self.apply)
 
     def test_preview_persists_initial_queue_record_and_dispatches_shared_worker(self):
         self.assertIn("actions: write",self.preview)
