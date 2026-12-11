@@ -703,10 +703,14 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         wf = client.get(f"{repo}/actions/workflows/{workflow}")
         if not isinstance(wf, dict) or wf.get("state") != "active":
             raise TaskError("workflow is missing or disabled")
+        workflow_id = wf.get("id")
+        workflow_path = wf.get("path")
+        if type(workflow_id) is not int or workflow_id <= 0 or not isinstance(workflow_path, str) or not workflow_path.startswith(".github/workflows/"):
+            raise TaskError("workflow identity is incomplete; refusing target correlation")
         resolved = client.get(repo + "/commits/" + _segment(ref, "workflow ref"))
         if not isinstance(resolved,dict) or not re.fullmatch(r"[0-9a-f]{40}",str(resolved.get("sha",""))):
             raise TaskError("workflow ref did not resolve to a commit")
-        workflow_file = client.get(repo + "/contents/" + urllib.parse.quote(str(wf.get("path","")),safe="/") + "?ref=" + urllib.parse.quote(ref,safe=""))
+        workflow_file = client.get(repo + "/contents/" + urllib.parse.quote(workflow_path,safe="/") + "?ref=" + urllib.parse.quote(ref,safe=""))
         if not isinstance(workflow_file,dict) or not isinstance(workflow_file.get("content"),str):
             raise TaskError("workflow definition could not be read")
         yaml_text = base64.b64decode(workflow_file["content"]).decode("utf-8")
@@ -737,21 +741,37 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             inputs[p["actor_id_input"]] = str(actor_id)
             inputs[p["actor_login_input"]] = actor_login
         client.request("POST", f"{repo}/actions/workflows/{workflow}/dispatches", {"ref": ref, "inputs": inputs})
-        # The dispatch API returns 204 before the Actions run is always visible in
-        # the list endpoint. Poll for a bounded window so a slow scheduler does not
-        # turn a successful dispatch into a false unmatched result.
+        # Dispatch acceptance is not execution success. Correlate a single exact
+        # run identity; ambiguity remains non-success and is never redispatched.
         for _ in range(15):
             time.sleep(2)
             runs = client.paginate(runs_path)
             candidates = [r for r in runs if r.get("head_sha") == resolved.get("sha") and
+                          r.get("workflow_id") == workflow_id and
+                          str(((r.get("repository") or {}).get("full_name")) or "").casefold() == request.repository.casefold() and
+                          r.get("path", "").split("@", 1)[0] == workflow_path and
                           request.request_id in str(r.get("display_title") or r.get("name") or "")]
-            candidates.sort(key=lambda r: str(r.get("created_at", "")), reverse=True)
-            if candidates:
+            if len(candidates) == 1:
                 run = candidates[0]
-                return _result(op, "dispatched", {"run_id": run.get("id"), "run_url": run.get("html_url"),
-                                 "head_sha": run.get("head_sha"), "head_branch": run.get("head_branch")})
-        return _result(op, "dispatched_unmatched", {"workflow_id": wf.get("id"), "ref": ref},
-                       warning="Dispatch was accepted, but no matching run appeared within the bounded correlation window.")
+                run_id = run.get("id")
+                run_url = run.get("html_url")
+                expected_url = f"https://github.com/{request.repository}/actions/runs/{run_id}"
+                if (type(run_id) is int and run_id > 0 and run_url == expected_url
+                        and isinstance(run.get("head_branch"), str) and bool(run.get("head_branch"))
+                        and run.get("head_sha") == resolved.get("sha")
+                        and (re.fullmatch(r"[0-9a-f]{40}", ref) or run.get("head_branch") == ref)):
+                    return _result(op, "dispatched", {
+                        "repository": request.repository, "workflow_id": workflow_id,
+                        "workflow_path": workflow_path, "target_ref": ref, "run_id": run_id, "run_url": run_url,
+                        "head_sha": run.get("head_sha"), "head_branch": run.get("head_branch"),
+                        "status": run.get("status"), "conclusion": run.get("conclusion"),
+                    })
+            if len(candidates) > 1:
+                break
+        return _result(op, "dispatched_unmatched", {
+            "repository": request.repository, "workflow_id": workflow_id,
+            "workflow_path": workflow_path, "ref": ref, "head_sha": resolved.get("sha")},
+            warning="Dispatch was accepted, but no unique exact target workflow run could be correlated. Do not redispatch.")
 
     if op in {"workflow.run.get", "workflow.run.cancel"}:
         run_id = p["run_id"]
