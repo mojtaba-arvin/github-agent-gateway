@@ -10,6 +10,10 @@ from typing import Any
 API="https://api.github.com"
 MARKER="gateway-queue:v1"
 MAX_ISSUES=1000
+MAX_BATCH=5
+APPLY_TIMEOUT_MINUTES=20
+LEASE_SLOT_MINUTES=APPLY_TIMEOUT_MINUTES+5
+LEASE_SAFETY_MINUTES=15
 class QueueAPIError(RuntimeError):
     def __init__(self,status:int,headers:Any,message:str=""):
         self.status=status
@@ -144,6 +148,11 @@ def write_output(items:list[dict[str,str]])->None:
     target=os.environ.get("GITHUB_OUTPUT")
     if target:
         with open(target,"a",encoding="utf-8") as handle: handle.write("queue="+json.dumps(items,separators=(",",":"))+"\n")
+def lease_minutes_for_batch_position(position:int)->int:
+    """Cover sequential Apply position, one execution slot, and a safety margin."""
+    if type(position) is not int or not 0<=position<MAX_BATCH: raise ValueError("batch position is outside the configured bound")
+    return (position+1)*LEASE_SLOT_MINUTES+LEASE_SAFETY_MINUTES
+
 def validation_environment(token:str,base:dict[str,str]|None=None)->dict[str,str]:
     """Pass the Gateway-repository token to Gateway-local validation and visibility checks."""
     env=(os.environ if base is None else base).copy()
@@ -157,7 +166,7 @@ def main()->int:
     owner,name=repository.split("/",1)
     issues=pages(token,f"/repos/{owner}/{name}/issues?state=all&labels=gateway-request&per_page=100",repository,repository_id)
     issues.sort(key=lambda item:(str(item.get("created_at","")),int(item.get("number",0))))
-    ready=[]; now=int(datetime.now(timezone.utc).timestamp()); summary=[]
+    ready=[]; now=int(datetime.now(timezone.utc).timestamp()); summary=[]; selected_wait_seconds=[]
     for issue in issues:
         if not isinstance(issue.get("number"),int) or not is_gateway_request_issue(issue): continue
         comments=pages(token,f"/repos/{owner}/{name}/issues/{issue['number']}/comments?per_page=100",repository,repository_id)
@@ -268,19 +277,28 @@ def main()->int:
             continue
         queue_run_id=os.environ.get("GITHUB_RUN_ID","")
         queue_run_url=(os.environ.get("GITHUB_SERVER_URL","https://github.com")+"/"+repository+"/actions/runs/"+queue_run_id) if queue_run_id.isdigit() else ""
+        lease_minutes=lease_minutes_for_batch_position(len(ready))
         record.update(status="dispatching",dispatch_authorized=False,attempt=attempt+1,gateway_sha=current_sha,
-            queue_run_id=queue_run_id,queue_run_url=queue_run_url,
-            lease_until=(datetime.now(timezone.utc)+timedelta(minutes=20)).replace(microsecond=0).isoformat().replace("+00:00","Z"))
+            queue_run_id=queue_run_id,queue_run_url=queue_run_url,lease_minutes=lease_minutes,
+            lease_until=(datetime.now(timezone.utc)+timedelta(minutes=lease_minutes)).replace(microsecond=0).isoformat().replace("+00:00","Z"))
         api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
         ready.append({"issue_number":str(issue["number"]),"request_id":request.request_id,"request_digest":digest,"actor_id":str(actor["id"]),"repository":request.repository,"idempotency_key":str(request.params.get("idempotency_key","")),"operation":request.operation,"queue_attempt":str(record["attempt"])})
-        summary.append(f"Issue #{issue['number']}: scheduled one Apply attempt {record['attempt']}.")
-        if len(ready)>=1: break
+        try: selected_wait_seconds.append(max(0,now-epoch(str(issue.get("created_at","")))))
+        except (ValueError,OverflowError): pass
+        summary.append(f"Issue #{issue['number']}: scheduled Apply attempt {record['attempt']} with {lease_minutes}-minute lease.")
+        if len(ready)>=MAX_BATCH: break
     write_output(ready)
     for line in summary:
         print(line)
+    oldest_wait=max(selected_wait_seconds,default=0)
     target=os.environ.get("GITHUB_STEP_SUMMARY")
-    if target: Path(target).write_text("# Gateway rate-limit queue\n\n"+("\n".join("- "+x for x in summary) if summary else "No due requests."),encoding="utf-8")
-    print(json.dumps({"scheduled":len(ready),"scanned":len(issues)},sort_keys=True)); return 0
+    if target:
+        report=["# Gateway queue drain","",*(("- "+x) for x in summary), "",
+            f"- Scanned: {len(issues)}",f"- Selected: {len(ready)} / {MAX_BATCH}",
+            f"- Oldest selected wait (seconds): {oldest_wait}"]
+        Path(target).write_text("\n".join(report)+"\n",encoding="utf-8")
+    print(f"Queue scan metrics: scanned={len(issues)} selected={len(ready)} batch_limit={MAX_BATCH} oldest_selected_wait_seconds={oldest_wait}")
+    print(json.dumps({"scheduled":len(ready),"scanned":len(issues),"batch_limit":MAX_BATCH,"oldest_selected_wait_seconds":oldest_wait},sort_keys=True)); return 0
 if __name__=="__main__":
     try: raise SystemExit(main())
     except QueueAPIError as exc:
