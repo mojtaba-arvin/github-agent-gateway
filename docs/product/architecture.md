@@ -64,13 +64,14 @@ The matrix describes independent ownership surfaces, not automatic access. GitHu
 2. The Issue event triggers the Preview workflow.
 3. The workflow derives actor identity from GitHub event data and checks the fork-local `.github/control-plane-policy.json` trusted actor IDs.
 4. The request is parsed against the versioned schema and operation registry. The exact target repository and operation parameters are validated.
-5. Preview dispatches the Gateway Apply workflow with the request ID, Issue number, body digest, and authenticated actor ID.
-6. Apply fetches the source Issue again, checks its open state and author, verifies the body digest and request ID, and rejects duplicate request IDs before token creation.
-7. The App token action mints an installation token for exactly one target repository and the smallest operation permission subset.
-8. The executor calls only the registered REST endpoint or constrained GraphQL operation. It applies bounded retry rules, error classification, redaction, and operation-specific verification.
-9. Gateway writes a sanitized `gateway-result:v1` comment to the original Issue.
+5. Preview validates the request, adds the `gateway-request` discovery label, and persists the initial `gateway-queue:v1` record on the source Issue. It dispatches the queue workflow only as a wake-up hint; the scheduled scan is the recovery path.
+6. The serialized queue worker scans open and closed labeled request Issues, verifies the authenticated actor, exact request digest, target visibility, and retry eligibility, then persists a lease bound to its exact queue workflow run.
+7. The queue workflow invokes the reusable Apply workflow with the immutable request identity. Apply re-fetches the source Issue, checks its open state and author, verifies the body digest and request ID, and rejects duplicate request IDs before token creation.
+8. The App token action mints an installation token for exactly one target repository and the smallest operation permission subset.
+9. The executor calls only the registered REST endpoint or constrained GraphQL operation. It applies bounded retry rules, error classification, redaction, and operation-specific verification.
+10. Gateway writes a sanitized `gateway-result:v1` comment to the original Issue. The next queue scan reconciles that result into the authoritative queue marker, records the result/run references, and removes the discovery label.
 
-Preview dispatch is not operation success. For asynchronous workflow dispatch, the result must be correlated with the exact target run and the target run's terminal conclusion must be inspected.
+A workflow dispatch is only a wake-up hint, not proof of queue admission or operation success. A lease is not proof of failure. Expired leases are reconciled against a matching terminal result and the exact queue run; ambiguous outcomes become `manual_review` and are never blindly replayed. For asynchronous target workflow dispatch, the result must be correlated with the exact target run and that target run's terminal conclusion must be inspected.
 
 ## Credential custody
 
