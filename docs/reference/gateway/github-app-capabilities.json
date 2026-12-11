@@ -742,7 +742,9 @@
           "rest.tags.create",
           "rest.tags.delete"
         ],
-        "pending_operations": [],
+        "pending_operations": [
+          "rest.tags.create (protected v* permission profile)"
+        ],
         "evidence": [
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
