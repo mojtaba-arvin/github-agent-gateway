@@ -1,9 +1,17 @@
 name: Gateway target workflow lifecycle observer
 
+run-name: Gateway target workflow lifecycle observer / ${{ inputs.gateway_request_id }}
+
 on:
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Authenticated Gateway request ID
+        required: false
+        default: manual
+        type: string
   workflow_run:
     workflows:
       - Gateway target lifecycle smoke
