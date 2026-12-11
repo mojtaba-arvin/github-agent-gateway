@@ -13,7 +13,7 @@ from .task import REQUEST_ID_RE, SHA_RE, TaskError, strict_json_loads
 
 MARKER = "gateway-request:v1"
 BOOTSTRAP_SOURCE_REPOSITORY = "mojtaba-arvin/github-repository-bootstrap"
-BOOTSTRAP_SOURCE_COMMIT = "cf77438ce8bf0e04de75a2867ab0aa1fe6f07a0b"
+BOOTSTRAP_SOURCE_COMMIT = "920bc03e92feb555c362bfd939f6cfa516058708"
 BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = "453f3d8bd71cef8491988db8783d8a7a9be9e9d9"
 MAX_BODY_BYTES = 60_000
 MAX_PARAM_DEPTH = 8

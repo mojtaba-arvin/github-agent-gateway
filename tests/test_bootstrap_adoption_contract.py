@@ -59,10 +59,10 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
                 "source_commit":"a"*40,"profile":"standard-agent"}))
 
     def test_exact_consumer_bootstrap_pin_is_accepted_and_main_pin_rejected(self):
-        self.assertEqual(SOURCE, "cf77438ce8bf0e04de75a2867ab0aa1fe6f07a0b")
+        self.assertEqual(SOURCE, "920bc03e92feb555c362bfd939f6cfa516058708")
         with self.assertRaises(TaskError):
             parse_request(make({"contract_version":1,"operation":"preview",
-                "source_commit":"77fb88df0b791aed9c3b75f0342fcb9d3150feb9","profile":"standard-agent"}))
+                "source_commit":"cf77438ce8bf0e04de75a2867ab0aa1fe6f07a0b","profile":"standard-agent"}))
         with self.assertRaises(TaskError):
             parse_request(make({"contract_version":1,"operation":"preview",
                 "source_commit":"4040a805eb4c13d8afc17ee1abb45a559dde147f","profile":"standard-agent"}))
