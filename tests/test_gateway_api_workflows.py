@@ -210,6 +210,8 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("max-parallel: 1",queue)
         self.assertIn("gateway-inbox-apply-admission",queue)
         self.assertIn("is_gateway_request_issue(issue)",worker)
+        self.assertIn("labels=gateway-request",worker)
+        self.assertLess(self.preview.index("labels[]="),self.preview.index("issues/$ISSUE_NUMBER/comments"))
         self.assertIn("GATEWAY_REPOSITORY_ID: ${{ github.repository_id }}",queue)
         self.assertNotIn("labels=gateway-request",worker)
         self.assertIn('issues.sort(key=lambda item:(str(item.get("created_at","")),int(item.get("number",0))))',worker)
