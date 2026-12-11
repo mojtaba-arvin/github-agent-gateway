@@ -58,6 +58,11 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertIn("oldest_selected_wait_seconds",source)
         self.assertIn("batch_limit={MAX_BATCH}",source)
         self.assertIn("Queue scan metrics:",source)
+        self.assertIn('"comments_pages"',source)
+        self.assertIn('"actions_run_lookups"',source)
+        self.assertIn('"rate_limit_responses"',source)
+        self.assertIn('"scan_elapsed_ms"',source)
+        self.assertIn('"manual_review_count"',source)
     def test_queue_scan_emits_sanitized_decisions_to_workflow_logs(self):
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         self.assertIn("malformed queue marker; skipped.",source)
