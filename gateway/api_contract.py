@@ -438,7 +438,7 @@ def _valid_git_tag_name(tag: Any) -> bool:
         return False
     if tag.startswith("/") or tag.endswith("/") or "//" in tag or ".." in tag or "@{" in tag:
         return False
-    if any(ord(char) <= 0x20 or ord(char) == 0x7f or char in "~^:?*[\\\\]" for char in tag):
+    if any(ord(char) <= 0x20 or ord(char) == 0x7f or char in ("~", "^", ":", "?", "*", "[", chr(92)) for char in tag):
         return False
     for component in tag.split("/"):
         if not component or component.startswith(".") or component.endswith("."):
