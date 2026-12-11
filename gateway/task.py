@@ -14,6 +14,12 @@ MARKER = "agent-task:v1"
 class TaskError(ValueError):
     """Raised when a task request or repository policy is invalid."""
 
+    def __init__(self, message: str, *, stage: str = "request_validation", field: str | None = None, code: str | None = None):
+        super().__init__(message)
+        self.stage = stage
+        self.field = field
+        self.code = code
+
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for key, value in pairs:
