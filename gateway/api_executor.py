@@ -1298,7 +1298,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             raise TaskError("repository homepage did not match the requested value after update")
         if "is_template" in p and repository_readback.get("is_template") is not p["is_template"]:
             raise TaskError("repository template flag did not match the requested value after update")
-        if "topics" in p and topics_readback != p["topics"]:
+        if "topics" in p and sorted(topics_readback) != sorted(p["topics"]):
             raise TaskError("repository Topics did not match the requested list after update")
         return _result(op,"ok",{"repository":repository_readback,"topics":topics_readback,
             "verified_fields":[key for key in ("description","homepage","topics","is_template") if key in p]})
