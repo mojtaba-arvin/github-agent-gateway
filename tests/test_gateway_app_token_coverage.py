@@ -91,7 +91,7 @@ class GatewayAppTokenCoverageTests(unittest.TestCase):
     def test_retry_queue_and_private_cleanup_declare_correlated_dispatch_inputs(self):
         queue = read(".github/workflows/gateway-inbox-queue.yml")
         self.assertIn("gateway_request_id:", queue)
-        self.assertIn("run-name: Gateway Issue Inbox retry queue / ${{ inputs.gateway_request_id }}", queue)
+        self.assertIn("run-name: Gateway Issue Inbox Apply queue / ${{ inputs.gateway_request_id }}", queue)
         cleanup = read(".github/workflows/gateway-private-run-cleanup.yml")
         self.assertIn("gateway_request_id:", cleanup)
         self.assertIn("run-name: Gateway privacy cleanup / ${{ inputs.gateway_request_id }}", cleanup)

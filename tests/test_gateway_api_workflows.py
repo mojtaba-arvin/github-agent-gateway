@@ -38,8 +38,9 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("issues:",self.preview)
         self.assertIn("types: [opened]",self.preview)
         self.assertIn("gateway-request:v1",self.preview)
-        self.assertIn("uses: ./.github/workflows/gateway-inbox-apply.yml",self.preview)
-        self.assertNotIn("actions/workflows/gateway-inbox-apply.yml/dispatches",self.preview)
+        self.assertIn("gateway-queue:v1",self.preview)
+        self.assertIn("gateway-inbox-queue.yml/dispatches",self.preview)
+        self.assertNotIn("uses: ./.github/workflows/gateway-inbox-apply.yml",self.preview)
         self.assertNotIn("awaiting_gateway_environment_approval",self.preview)
         self.assertNotIn("workflow_call:",self.preview)
         self.assertNotIn("pull_request_target",self.preview)
@@ -52,16 +53,17 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         cli = (ROOT / "gateway/api_cli.py").read_text(encoding="utf-8")
         self.assertIn('values["actor_login"] = args.actor_login', cli)
 
-    def test_preview_invokes_reusable_apply_without_dispatch_api(self):
+    def test_preview_persists_initial_queue_record_and_dispatches_shared_worker(self):
         self.assertIn("actions: write",self.preview)
         self.assertIn("issues: write",self.preview)
-        self.assertIn("uses: ./.github/workflows/gateway-inbox-apply.yml",self.preview)
-        self.assertIn("request_digest: ${{ needs.preview.outputs.request_digest }}",self.preview)
-        self.assertNotIn("actions/workflows/gateway-inbox-apply.yml/dispatches",self.preview)
+        self.assertIn("gateway-queue:v1",self.preview)
+        self.assertIn("dispatch_authorized",self.preview)
+        self.assertIn("queue_reason",self.preview)
+        self.assertIn("gateway-inbox-queue.yml/dispatches",self.preview)
+        self.assertNotIn("uses: ./.github/workflows/gateway-inbox-apply.yml",self.preview)
         self.assertNotIn("secrets.GATEWAY_APP_PRIVATE_KEY",self.preview)
         self.assertNotIn("vars.GATEWAY_APP_ID",self.preview)
         self.assertNotIn("id: gateway-app-token",self.preview)
-
     def test_apply_uses_gateway_repo_secret_without_environment_gate(self):
         self.assertNotIn("name: github-admin",self.apply)
         self.assertIn("secrets.GATEWAY_APP_PRIVATE_KEY",self.apply)
@@ -138,7 +140,8 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("approval queue",self.preview)
         self.assertNotIn("Record that the request was dispatched",self.preview)
         self.assertIn("workflow_call:",self.apply)
-        self.assertIn("uses: ./.github/workflows/gateway-inbox-apply.yml",self.preview)
+        self.assertNotIn("uses: ./.github/workflows/gateway-inbox-apply.yml",self.preview)
+        self.assertIn("gateway-queue:v1",self.preview)
         self.assertNotIn("github-admin",self.apply)
         self.assertIn("permission-actions: write",self.apply)
         self.assertNotIn("search/issues",self.apply)
@@ -169,7 +172,8 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
     def test_preview_comment_renders_literal_status_and_posts_rejection_once(self):
         preview=(ROOT/".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
         self.assertNotIn("- Status: submitted_to_gateway_apply",preview)
-        self.assertIn("uses: ./.github/workflows/gateway-inbox-apply.yml",preview)
+        self.assertIn("gateway-queue:v1",preview)
+        self.assertIn("gateway-inbox-queue.yml/dispatches",preview)
         rejected=preview.split("Report rejected request without echoing its contents",1)[1]
         self.assertEqual(rejected.count('gh api --method POST'),1)
 
@@ -200,16 +204,25 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("GATEWAY_APP_SLUG",failure_step)
 
 
-    def test_preview_uses_same_run_reusable_apply(self):
+    def test_queue_worker_is_fifo_and_accepts_initial_or_retry_records(self):
+        queue=(ROOT/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
+        worker=(ROOT/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        self.assertIn("max-parallel: 1",queue)
+        self.assertIn("gateway-inbox-apply-admission",queue)
+        self.assertIn("is_gateway_request_issue(issue)",worker)
+        self.assertNotIn("labels=gateway-request",worker)
+        self.assertIn('issues.sort(key=lambda item:(str(item.get("created_at","")),int(item.get("number",0))))',worker)
+        self.assertIn('record.get("dispatch_authorized") is True',worker)
+        self.assertIn('record.get("retry_safe") is not True',worker)
+        self.assertIn('dispatch_authorized=False',worker)
+    def test_preview_never_bypasses_the_durable_queue(self):
         preview=(ROOT/".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
-        apply=(ROOT/".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
-        self.assertIn("uses: ./.github/workflows/gateway-inbox-apply.yml",preview)
-        self.assertIn("needs: preview",preview)
-        self.assertIn("request_id: ${{ needs.preview.outputs.request_id }}",preview)
-        self.assertIn("workflow_call:",apply)
-        self.assertNotIn("Resolve exact Apply workflow run",preview)
-        self.assertNotIn("actions/workflows/gateway-inbox-apply.yml/dispatches",preview)
-
+        queue=(ROOT/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
+        self.assertNotIn("uses: ./.github/workflows/gateway-inbox-apply.yml",preview)
+        self.assertIn("gateway-queue:v1",preview)
+        self.assertIn("gateway-inbox-queue.yml/dispatches",preview)
+        self.assertIn("max-parallel: 1",queue)
+        self.assertIn("gateway-inbox-apply-admission",queue)
 
     def test_acceptance_probe_is_read_only_and_correlatable(self):
         probe=(ROOT/".github/workflows/gateway-acceptance-probe.yml").read_text(encoding="utf-8")
@@ -230,8 +243,8 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("gateway-bootstrap-adoption-",self.apply)
         self.assertIn("inputs.operation == 'bootstrap.adoption'",self.apply)
         self.assertIn("inputs.operation == 'bootstrap.self_adoption'",self.apply)
-        self.assertIn("repository: ${{ needs.preview.outputs.repository }}",self.preview)
-        self.assertIn("idempotency_key: ${{ needs.preview.outputs.idempotency_key }}",self.preview)
+        self.assertIn("REPOSITORY: ${{ steps.request.outputs.repository }}",self.preview)
+        self.assertIn("IDEMPOTENCY_KEY: ${{ steps.request.outputs.idempotency_key }}",self.preview)
 
     def test_bootstrap_adoption_checks_out_only_the_gateway_approved_source(self):
         checkout=self.apply.split("Check out the exact public Bootstrap source commit",1)[1].split("Execute only the registered GitHub API operation",1)[0]

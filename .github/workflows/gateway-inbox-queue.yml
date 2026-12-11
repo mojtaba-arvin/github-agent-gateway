@@ -1,6 +1,6 @@
-name: Gateway Issue Inbox retry queue
+name: Gateway Issue Inbox durable Apply queue
 
-run-name: Gateway Issue Inbox retry queue / ${{ inputs.gateway_request_id }}
+run-name: Gateway Issue Inbox Apply queue / ${{ inputs.gateway_request_id }}
 
 on:
   schedule:
@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: gateway-inbox-retry-queue
+  group: gateway-inbox-apply-admission
   cancel-in-progress: false
 
 jobs:
@@ -55,6 +55,8 @@ jobs:
         request: ${{ fromJSON(needs.discover.outputs.queue) }}
     permissions:
       contents: read
+      issues: write
+      actions: write
     uses: ./.github/workflows/gateway-inbox-apply.yml
     with:
       issue_number: ${{ matrix.request.issue_number }}
