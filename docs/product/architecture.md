@@ -53,8 +53,9 @@ The matrix describes independent ownership surfaces, not automatic access. GitHu
 
 - **Client / agent:** chooses the direct GitHub integration when sufficient, or submits a Gateway request when additional capabilities or the Gateway App identity are needed.
 - **Gateway Issue Inbox:** receives a versioned request Issue in the operator's Gateway fork. This is the current transport; Gateway is not automatically a native ChatGPT tool or MCP server.
-- **Preview workflow:** validates the Issue event, actor, request envelope, target, and registered operation before dispatching Apply.
-- **Apply workflow:** re-fetches and revalidates the exact Issue, rejects duplicate/replayed requests, mints a short-lived installation token, executes the operation, and publishes a sanitized result.
+- **Preview workflow:** validates the Issue event, actor, request envelope, target, and registered operation; persists the initial queue record before sending a queue wake-up hint.
+- **Durable queue worker:** scans open and closed labeled request Issues, validates request identity/digest, serializes Apply admission, records a lease tied to its exact Actions run, and reconciles terminal results before retry or lease recovery.
+- **Apply workflow:** re-fetches and revalidates the exact Issue, rejects duplicate/replayed requests, mints a short-lived installation token, executes the operation, and publishes a sanitized result. It never treats a dispatch as operation success.
 - **GitHub App:** the operator's own App identity. It must be installed on each intended target repository with the necessary approved permissions.
 - **Target repository:** owns business policy, protected branches, rulesets, deployment rules, and workflow semantics.
 
