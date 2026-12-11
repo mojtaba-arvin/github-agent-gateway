@@ -74,7 +74,7 @@ def parse_result(body:str)->dict[str,str]|None:
     for key in ("Request","Status","Workflow run"):
         match=re.search(r"(?m)^"+re.escape(key)+r":\s*(.*?)\s*$",body)
         if match: fields[key]=match.group(1)
-    if not fields.get("Request") or fields.get("Status") not in {"ok","error","failed","dispatched","already_dispatched","partial"}:
+    if not fields.get("Request") or not fields.get("Workflow run") or fields.get("Status") not in {"ok","error","failed","dispatched","already_dispatched","partial"}:
         return None
     return {"request_id":fields["Request"],"status":fields["Status"],"workflow_run":fields.get("Workflow run","")}
 
@@ -116,16 +116,18 @@ def lease_run_action(run:dict[str,Any]|None)->str:
         return "extend"
     return "manual_review"
 
+def is_exact_queue_run(run:dict[str,Any]|None,repository:str,run_id:str)->bool:
+    if not isinstance(run,dict) or not isinstance(run_id,str) or not run_id.isdigit(): return False
+    if run.get("id")!=int(run_id) or run.get("path")!=".github/workflows/gateway-inbox-queue.yml": return False
+    run_repository=(run.get("repository") or {}).get("full_name")
+    return not run_repository or run_repository.lower()==repository.lower()
+
 def inspect_queue_run(token:str,repository:str,run_id:str)->dict[str,Any]|None:
     if not isinstance(run_id,str) or not run_id.isdigit(): return None
     owner,name=repository.split("/",1)
     try: run,_=api(token,"GET",f"/repos/{owner}/{name}/actions/runs/{run_id}")
     except QueueAPIError: return None
-    if not isinstance(run,dict) or run.get("id")!=int(run_id): return None
-    if run.get("path")!=".github/workflows/gateway-inbox-queue.yml": return None
-    run_repository=(run.get("repository") or {}).get("full_name")
-    if run_repository and run_repository.lower()!=repository.lower(): return None
-    return run
+    return run if is_exact_queue_run(run,repository,run_id) else None
 def write_output(items:list[dict[str,str]])->None:
     target=os.environ.get("GITHUB_OUTPUT")
     if target:
