@@ -3,15 +3,27 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import unittest
 from unittest.mock import patch
 
-from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, MARKER, parse_request
+from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, MARKER, parse_request
 from gateway.api_executor import GitHubAPIError, GitHubClient, _pagination_path_is_allowed, execute
 from gateway.task import TaskError
 
 REPO = "example-org/example-repo"
 SHA = "a" * 40
+
+def template_update_key(base_sha, digest):
+    payload = {
+        "target_repository": REPO,
+        "source_repository": BOOTSTRAP_SOURCE_REPOSITORY,
+        "source_commit": BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+        "destination_base_sha": base_sha,
+        "plan_digest": digest,
+    }
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return "template-update-v1:" + hashlib.sha256(canonical).hexdigest()
 
 
 def request(operation: str, params: dict, request_id: str = "gateway-20261207-acceptance", repository: str = REPO):
@@ -1589,4 +1601,50 @@ class BootstrapAdoptionExecutorTests(unittest.TestCase):
             target_installation_id=444,
             target_repository_id=98765,
         )
+
+
+class BootstrapTemplateUpdateRoutingTests(unittest.TestCase):
+    def test_template_update_modes_use_the_gateway_owned_adapter(self):
+        class TargetClient:
+            expected_repository_id = None
+
+            def get(self, path):
+                return {"full_name": REPO, "id": 4242}
+
+        for mode, extra in (
+            ("template_update_preview", {}),
+            ("template_update_apply", {
+                "destination_base_sha": "b" * 40,
+                "plan_digest": "c" * 64,
+                "idempotency_key": template_update_key("b" * 40, "c" * 64),
+            }),
+        ):
+            with self.subTest(mode=mode):
+                request_params = {
+                    "contract_version": 1,
+                    "operation": mode,
+                    "source_commit": BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+                    **extra,
+                }
+                req = request("bootstrap.adoption", request_params)
+                expected = {"operation": "bootstrap.adoption", "status": "ok", "data": {"mode": mode}}
+                with patch.dict(os.environ, {"GATEWAY_CHILD_APP_TOKEN": "separate-read-only-child-token"}):
+                    with patch("gateway.api_executor.GitHubClient", return_value=TargetClient()):
+                        with patch("gateway.bootstrap_template_update.execute", return_value=expected) as adapter:
+                            result = execute(
+                                req,
+                                "target-installation-token",
+                                gateway_token="gateway-source-read-token",
+                                target_app_id=6081322,
+                                target_installation_id=189590100,
+                            )
+                self.assertEqual(result, expected)
+                self.assertEqual(adapter.call_args.kwargs["target_app_token"], "target-installation-token")
+                self.assertEqual(adapter.call_args.kwargs["target_repository_id"], 4242)
+                self.assertNotEqual(
+                    adapter.call_args.kwargs["target_app_token"],
+                    adapter.call_args.kwargs["child_app_token"],
+                )
+                self.assertEqual(adapter.call_args.kwargs["child_app_token"], "separate-read-only-child-token")
+
 
