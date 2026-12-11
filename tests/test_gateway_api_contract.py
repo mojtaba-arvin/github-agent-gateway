@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import unittest
 
-from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, CAPABILITY_TRANSPORTS, MARKER, OPERATIONS, PERMISSION_INPUTS, parse_request, permission_outputs, required_permissions_for_request
+from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, CAPABILITY_TRANSPORTS, MARKER, OPERATIONS, PERMISSION_INPUTS, parse_request, permission_outputs, required_permissions_for_request, template_update_idempotency_key
 from gateway.api_executor import GitHubClient, TaskError, _run_name_contains_request_input
 
 REPOSITORY = "example-org/example-repo"
@@ -958,3 +958,84 @@ class GitTagRefValidationTests(unittest.TestCase):
         for tag in (None, 42, "a" * 256):
             with self.subTest(tag=tag), self.assertRaises(TaskError):
                 self._create(tag)
+
+
+
+class BootstrapExistingAdoptionPrContractTests(unittest.TestCase):
+    def setUp(self):
+        self.context = {
+            "pull_request_number": 398,
+            "tracking_issue_number": 397,
+            "head_branch": "chore/issue-397-bootstrap-adoption-46101c07f463",
+            "head_sha": "d" * 40,
+        }
+        self.base_sha = "b" * 40
+        self.digest = "c" * 64
+
+    def request(self, mode, *, include_context=True, key_context=None):
+        params = {
+            "contract_version": 1,
+            "operation": mode,
+            "source_commit": BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+        }
+        if include_context:
+            params["existing_pr"] = self.context
+        if mode == "template_update_apply":
+            params.update({
+                "destination_base_sha": self.base_sha,
+                "plan_digest": self.digest,
+                "idempotency_key": template_update_idempotency_key(
+                    REPOSITORY, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+                    self.base_sha, self.digest,
+                    self.context if key_context is None and include_context else key_context,
+                ),
+            })
+        return parse_request(body("bootstrap.adoption", params))
+
+    def test_existing_pr_preview_is_read_only_and_binds_exact_identity(self):
+        request = self.request("template_update_preview")
+        self.assertEqual(request.permissions, {"contents": "read"})
+        self.assertEqual(required_permissions_for_request(request), {"contents": "read"})
+        self.assertEqual(request.params["existing_pr"], self.context)
+        self.assertIn("existing_pr", request.spec.optional)
+        self.assertFalse(request.spec.high_risk)
+
+    def test_existing_pr_apply_uses_only_minimum_pr_update_permissions(self):
+        request = self.request("template_update_apply")
+        expected = {"contents": "write", "issues": "write", "pull_requests": "write"}
+        self.assertEqual(request.permissions, expected)
+        self.assertEqual(required_permissions_for_request(request), expected)
+        self.assertTrue(request.spec.high_risk)
+        self.assertEqual(request.params["existing_pr"], self.context)
+
+    def test_existing_pr_apply_key_is_bound_to_the_exact_pr_context(self):
+        params = {
+            "contract_version": 1,
+            "operation": "template_update_apply",
+            "source_commit": BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+            "destination_base_sha": self.base_sha,
+            "plan_digest": self.digest,
+            "existing_pr": self.context,
+            "idempotency_key": template_update_idempotency_key(
+                REPOSITORY, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+                self.base_sha, self.digest, None,
+            ),
+        }
+        with self.assertRaisesRegex(TaskError, "existing-PR payload"):
+            parse_request(body("bootstrap.adoption", params))
+
+    def test_existing_pr_rejects_unsafe_or_incomplete_context(self):
+        for context in (
+            {**self.context, "unexpected": True},
+            {**self.context, "pull_request_number": 0},
+            {**self.context, "head_branch": "../main"},
+            {**self.context, "head_sha": "not-a-sha"},
+        ):
+            with self.subTest(context=context), self.assertRaises(TaskError):
+                parse_request(body("bootstrap.adoption", {
+                    "contract_version": 1,
+                    "operation": "template_update_preview",
+                    "source_commit": BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+                    "existing_pr": context,
+                }))
+
