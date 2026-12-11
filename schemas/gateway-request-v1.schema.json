@@ -20,11 +20,11 @@
       "minLength": 8,
       "maxLength": 128,
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$",
-      "description": "Must be a registered operation in gateway/api_contract.py. GH-021 bootstrap.adoption and bootstrap.self_adoption are Preview-first, immutable-SHA, PR-only operations; Apply requires exact destination_base_sha, plan_digest, and idempotency_key. GH-022 gateway.instance.qualify performs read-only Gateway/App/target instance qualification."
+      "description": "Must be a registered operation in gateway/api_contract.py. GH-021 bootstrap.adoption and bootstrap.self_adoption are Preview-first, immutable-SHA, PR-only operations; Apply requires exact destination_base_sha, plan_digest, and idempotency_key. GH-022 gateway.instance.qualify performs read-only Gateway/App/target instance qualification. GH-021 Template Update Preview/Apply also supports optional exact existing_pr identity binding for updating an already-open adoption PR in place."
     },
     "operation": {
       "type": "string",
-      "description": "GH-021 bootstrap.adoption uses the legacy approved Bootstrap source pin; bootstrap.self_adoption uses the exact immutable self-adoption Release SHA. Both are Preview-first and PR-only; Apply requires exact destination_base_sha, plan_digest, and idempotency_key. GH-023 rest.installation.repositories.list is a metadata-read-only installation-wide exception that filters to the authenticated personal actor's explicitly public repositories before returning any result.",
+      "description": "GH-021 bootstrap.adoption uses the legacy approved Bootstrap source pin; bootstrap.self_adoption uses the exact immutable self-adoption Release SHA. Both are Preview-first and PR-only; Apply requires exact destination_base_sha, plan_digest, and idempotency_key. GH-023 rest.installation.repositories.list is a metadata-read-only installation-wide exception that filters to the authenticated personal actor's explicitly public repositories before returning any result. bootstrap.adoption additionally supports template_update_preview and template_update_apply modes pinned to the separate immutable Template Update source commit; optional existing_pr binds the exact open PR, tracking Issue, head branch, and head SHA.",
       "enum": [
         "workflow.dispatch",
         "workflow.run.get",
@@ -177,6 +177,123 @@
                     "minLength": 8,
                     "maxLength": 128,
                     "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "contract_version",
+                  "operation",
+                  "source_commit"
+                ],
+                "properties": {
+                  "contract_version": {
+                    "const": 1
+                  },
+                  "operation": {
+                    "const": "template_update_preview"
+                  },
+                  "source_commit": {
+                    "const": "09a0bc5f89fe85f289c4dc4fbc164eaeff1968e8"
+                  },
+                  "existing_pr": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "pull_request_number",
+                      "tracking_issue_number",
+                      "head_branch",
+                      "head_sha"
+                    ],
+                    "properties": {
+                      "pull_request_number": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "tracking_issue_number": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "head_branch": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$"
+                      },
+                      "head_sha": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{40}$"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "contract_version",
+                  "operation",
+                  "source_commit",
+                  "destination_base_sha",
+                  "plan_digest",
+                  "idempotency_key"
+                ],
+                "properties": {
+                  "contract_version": {
+                    "const": 1
+                  },
+                  "operation": {
+                    "const": "template_update_apply"
+                  },
+                  "source_commit": {
+                    "const": "09a0bc5f89fe85f289c4dc4fbc164eaeff1968e8"
+                  },
+                  "destination_base_sha": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{40}$"
+                  },
+                  "plan_digest": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "idempotency_key": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$"
+                  },
+                  "existing_pr": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "pull_request_number",
+                      "tracking_issue_number",
+                      "head_branch",
+                      "head_sha"
+                    ],
+                    "properties": {
+                      "pull_request_number": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "tracking_issue_number": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "head_branch": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$"
+                      },
+                      "head_sha": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{40}$"
+                      }
+                    }
                   }
                 }
               }
