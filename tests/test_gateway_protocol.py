@@ -127,6 +127,16 @@ class GatewayProtocolTests(unittest.TestCase):
         self.assertEqual(result["data"]["workflow_id"], 123)
         self.assertIn("no correlated run", result["warning"])
 
+    def test_result_envelope_accepts_explicit_cancellation(self):
+        request = parse_protocol_payload(json.dumps(PAYLOAD))
+        result = build_protocol_result(request, {
+            "operation": request.operation,
+            "status": "cancelled",
+            "data": {"reason": "operator_requested"},
+        })
+        self.assertEqual(result["status"], "cancelled")
+        self.assertEqual(result["request_id"], request.request_id)
+
     def test_result_rejects_mismatched_operation_or_unknown_status(self):
         request = parse_protocol_payload(json.dumps(PAYLOAD))
         with self.assertRaises(TaskError):
