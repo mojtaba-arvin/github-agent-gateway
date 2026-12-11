@@ -1,0 +1,109 @@
+# ADR-0002: Reconcile Gateway request lifecycle with terminal execution evidence
+
+- Status: Accepted
+- Date: 2026-12-11
+- Owners: Gateway maintainers
+- Related: [ADR-0001](ADR-0001-gateway-control-plane-quota-isolation.md), [Issue #2459](https://github.com/mojtaba-arvin/github-agent-gateway/issues/2459)
+
+## Context
+
+The durable queue writes a `dispatching` lease before invoking the reusable Apply workflow. Apply publishes a sanitized `gateway-result:v1` comment and may close the source Issue. The queue marker is a separate comment and was not transitioned when Apply published its result.
+
+This created two observable inconsistencies:
+
+1. A successful or failed Apply could leave the queue marker at `dispatching`.
+2. The scanner queried only open Issues, while Apply closes terminal requests. A closed Issue therefore disappeared from the queue discovery scan before its queue marker could be reconciled.
+3. When a lease expired, the scanner moved directly to `manual_review` without first looking for a matching terminal result or verifying the exact queue workflow run.
+
+The result was an audit record whose queue state could disagree with the actual Apply result. A timeout must not be interpreted as proof that an operation did not happen.
+
+## Decisions
+
+### 1. Treat the Issue as the durable record and the label as an index
+
+- The latest valid `gateway-queue:v1` comment is the authoritative queue state.
+- The `gateway-request` label is only a discovery index; it is not proof of acceptance or execution.
+- Scan both open and closed labeled Issues. Terminal Apply results can close their source Issue before the next queue scan.
+- Keep the scan bounded and paginated. Remove the discovery label after a terminal result is reconciled; retain the comments as the audit trail.
+
+### 2. Reconcile terminal results before evaluating leases or retry eligibility
+
+For each labeled request, the scanner must first:
+1. Re-fetch the Issue and verify its authenticated author ID.
+2. Parse the exact request envelope and recompute its body digest.
+3. Require the request ID, digest, and target repository to match the latest queue record.
+4. Inspect result comments on that same Issue and match the exact request ID.
+5. Persist the terminal queue state and result/run references before removing the discovery label.
+
+A result comment on another Issue, a different request ID, or a request whose body no longer matches the queued digest is never evidence for this queue record.
+
+### 3. Define terminal queue-state mapping
+
+| Apply result header | Queue state | Automatic retry |
+|---|---|---|
+| `ok` | `completed` | Never |
+| `error` or `failed` | `failed` | Never |
+| `dispatched` or `already_dispatched` | `completed` | Never; the dispatched target workflow has its own lifecycle |
+| `partial` | `manual_review` | Never |
+| Conflicting terminal result comments | `manual_review` | Never |
+
+The queue records the Apply status, result comment ID/URL, workflow run URL, and publication timestamp. A terminal result is not rewritten into success merely because the enclosing GitHub Actions run completed successfully.
+
+### 4. Bind every dispatch lease to its exact queue workflow run
+
+When the scanner changes a record to `dispatching`, it persists the current queue workflow run ID and URL alongside the lease deadline. The queue job receives only `Actions: read` for inspecting that run; it does not gain target-repository authority.
+
+When a lease expires:
+- First reconcile a matching terminal result, regardless of the previous lease status.
+- If no result exists and the exact queue run is explicitly still queued/in progress, extend the lease by a bounded interval. Do not start another Apply.
+- If the run is completed, missing, inaccessible, or cannot be proven to be the exact Gateway queue workflow in this repository, move to `manual_review` with the run conclusion/reference.
+- Never automatically replay an ambiguous or expired Apply. Manual review requires inspection of the exact run and target resource before a new request is considered.
+
+### 5. Preserve the retry safety boundary
+
+- Only an explicitly classified rate-limit rejection that occurred before any successful write may enter automatic retry.
+- Permission failures, ordinary 403/404 responses, 5xx/transport ambiguity, post-write failures, and partial outcomes are not automatic retries.
+- Retry eligibility remains bounded to six Apply attempts.
+- The request ID, body digest, actor ID, target repository, operation, and idempotency key remain immutable across attempts.
+- Queue recovery never broadens App permissions, changes target policy, or uses a PAT/consumer secret.
+
+### 6. Keep state transitions idempotent and observable
+
+- Reconciliation is safe to run repeatedly. Re-reading the same result cannot create another Apply.
+- Conflicting result statuses fail closed to `manual_review`.
+- Queue decisions log only sanitized Issue numbers, state transitions, and result/run references; no request payloads or credentials.
+- A queue marker remains the audit record even after its discovery label is removed.
+- If the control-plane API cannot persist a marker transition or remove a label, the workflow reports the failure and leaves the record recoverable on a later scan.
+
+## State model
+
+```text
+validated request
+      |
+      v
+    queued ---- explicit safe rate-limit rejection ----> queued (retry_at, attempt <= 6)
+      |
+      v
+  dispatching ---- matching terminal result ----------> completed / failed
+      |                         |                       / manual_review
+      |                         +-- partial/conflict --+
+      |
+      +---- expired lease + exact run active ----------> dispatching (lease extended)
+      |
+      +---- expired lease + no verifiable result ------> manual_review
+```
+
+A `manual_review` record may still converge to a terminal state if a matching, digest-validated result is later published. It is never automatically re-dispatched.
+
+## Acceptance and verification
+
+The queue test suite must cover:
+- success and failure result reconciliation;
+- request ID mismatch and conflicting result comments;
+- partial outcomes;
+- closed-Issue discovery;
+- active-run lease extension and completed/unavailable-run manual review;
+- no replay when a result or ambiguous expired lease exists;
+- idempotent repeated reconciliation and terminal label cleanup.
+
+The full repository test suite and required PR policy/CI checks remain mandatory. No direct push to `main`, force-push, protection bypass, or weakened check is permitted.
