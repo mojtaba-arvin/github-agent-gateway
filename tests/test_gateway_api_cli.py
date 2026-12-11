@@ -53,6 +53,32 @@ class GatewayInstanceCliTests(unittest.TestCase):
         self.assertEqual(execute.call_args.args[1], "installation-token")
 
 
+class GatewayRequestValidationSideEffectTests(unittest.TestCase):
+    @patch("gateway.api_cli.execute")
+    def test_invalid_observation_id_stops_before_executor_and_result_write(self, execute):
+        payload = {
+            "schema_version": 1,
+            "request_id": "openstrategist-portfolio-20261211-1742",
+            "operation": "rest.installation.repositories.list",
+            "target": {"repository": "mojtaba-arvin/openstrategist"},
+            "params": {
+                "owner_id": 6056661,
+                "owner_login": "mojtaba-arvin",
+                "observation_id": "2026-12-11T15-42-00+04-00",
+            },
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            body = Path(directory) / "request.json"
+            output = Path(directory) / "result.json"
+            body.write_text("gateway-request:v1\\n" + json.dumps(payload), encoding="utf-8")
+            with patch.dict(os.environ, {"GH_APP_TOKEN": "test-token"}, clear=True):
+                with self.assertRaises(TaskError) as raised:
+                    run_execute(argparse.Namespace(body_file=str(body), output_file=str(output)))
+            self.assertEqual(raised.exception.field, "params.observation_id")
+            execute.assert_not_called()
+            self.assertFalse(output.exists())
+
+
 class SafeTaskErrorTests(unittest.TestCase):
     def test_normalizes_control_characters(self):
         self.assertEqual(_safe_task_error(TaskError("invalid\nrequest\tshape")), "invalid request shape")
