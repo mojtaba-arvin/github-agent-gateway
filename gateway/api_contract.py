@@ -454,7 +454,7 @@ def _validate_observation_id(value: Any) -> None:
     if not isinstance(value, str) or not value:
         raise TaskError(
             "Must be a non-empty string of 1-128 ASCII letters, digits, dot, underscore, colon, or hyphen",
-            field=field, code="INVALID_IDENTIFIER_FORMAT",
+            stage="request_validation", field=field, code="INVALID_IDENTIFIER_FORMAT",
         )
     if OBSERVATION_ID_RE.fullmatch(value):
         return
@@ -464,7 +464,7 @@ def _validate_observation_id(value: Any) -> None:
         message = f"Contains unsupported character: {display}"
     else:
         message = "Must start with an ASCII letter or digit and contain at most 128 allowed characters"
-    raise TaskError(message, field=field, code="INVALID_IDENTIFIER_FORMAT")
+    raise TaskError(message, stage="request_validation", field=field, code="INVALID_IDENTIFIER_FORMAT")
 
 
 def parse_request(body: str) -> GatewayRequest:
