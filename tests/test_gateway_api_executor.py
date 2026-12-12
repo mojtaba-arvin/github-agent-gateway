@@ -767,7 +767,7 @@ class P1RestCapabilityTests(unittest.TestCase):
 
     @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_safe_ref_delete_rejects_protection_and_verifies_absence(self):
-        result = execute(request("rest.refs.delete", {"ref": "heads/old-branch", "expected_sha": SHA}), "app-token")
+        result = execute(request("rest.refs.delete", delete_params()), "app-token")
         self.assertEqual(result["data"]["deleted_ref"], "heads/old-branch")
         self.assertFalse(result["data"]["atomic_sha_guard"])
 
@@ -784,7 +784,7 @@ class P1RestCapabilityTests(unittest.TestCase):
                 return super().get(path)
         client = MainOnly()
         with patch("gateway.api_executor.GitHubClient", return_value=client):
-            result = execute(request("rest.refs.delete", {"ref": "heads/old-branch", "expected_sha": SHA}), "app-token")
+            result = execute(request("rest.refs.delete", delete_params()), "app-token")
         self.assertEqual(result["data"]["deleted_ref"], "heads/old-branch")
 
         class AllBranches(MainOnly):
@@ -795,7 +795,7 @@ class P1RestCapabilityTests(unittest.TestCase):
                 return super().get(path)
         with patch("gateway.api_executor.GitHubClient", return_value=AllBranches()):
             with self.assertRaises(Exception):
-                execute(request("rest.refs.delete", {"ref": "heads/old-branch", "expected_sha": SHA}), "app-token")
+                execute(request("rest.refs.delete", delete_params()), "app-token")
 
         class UnknownConditions(MainOnly):
             def get(self, path):
@@ -804,7 +804,7 @@ class P1RestCapabilityTests(unittest.TestCase):
                 return super().get(path)
         with patch("gateway.api_executor.GitHubClient", return_value=UnknownConditions()):
             with self.assertRaises(Exception):
-                execute(request("rest.refs.delete", {"ref": "heads/old-branch", "expected_sha": SHA}), "app-token")
+                execute(request("rest.refs.delete", delete_params()), "app-token")
 
     def test_ref_delete_rejects_sha_mismatch_before_mutation(self):
         client = FakeClient()
@@ -877,7 +877,7 @@ class P1RestCapabilityTests(unittest.TestCase):
 
     def test_ref_delete_rejects_protected_branch_and_open_pr(self):
         from gateway.api_executor import TaskError
-        request_to_delete=request("rest.refs.delete", {"ref": "heads/old-branch", "expected_sha": SHA})
+        request_to_delete=request("rest.refs.delete", delete_params())
         class Protected(FakeClient):
             def get(self,path):
                 if path.endswith("/branches/old-branch"):
