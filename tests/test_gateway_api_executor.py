@@ -891,6 +891,8 @@ class P1RestCapabilityTests(unittest.TestCase):
         class ArchivedUniqueCommits(FakeClient):
             def get(self, path):
                 if path.endswith("/git/ref/heads/old-branch"):
+                    if self.deleted_ref:
+                        raise GitHubAPIError(404, "not found")
                     return {"object": {"sha": branch_sha}}
                 if path.endswith("/compare/main...old-branch"):
                     return {"status": "ahead", "ahead_by": 3, "behind_by": 1,
