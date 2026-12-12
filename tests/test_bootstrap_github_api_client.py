@@ -351,6 +351,8 @@ class GatewayAppGitHubApiClientTests(unittest.TestCase):
         self.assertEqual(calls[0].get_method(), "GET")
         self.assertEqual(calls[0].full_url, f"https://api.github.com/{endpoint}")
         self.assertEqual(calls[0].get_header("Authorization"), f"Bearer {TOKEN}")
+        with self.assertRaisesRegex(ValueError, "relative allowlisted path"):
+            self.client._request("GET", f"repos/{TARGET}/compare/{base}/../{head}")
 
     def test_rest_rejects_malformed_or_cross_repository_compare_reads(self):
         base = "a" * 40
