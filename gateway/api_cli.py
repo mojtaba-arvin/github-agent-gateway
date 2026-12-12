@@ -296,6 +296,9 @@ def main() -> int:
         return args.func(args)
     except TaskError as exc:
         message = _safe_task_error(exc)
+        context = " ".join(part for part in (getattr(exc, "operation", ""), getattr(exc, "capability_id", "")) if part)
+        if context:
+            message = "Operation/capability " + context + ": " + message
         stage = getattr(exc, "stage", None) or ("request_validation" if args.command in {"validate", "validate-contract"} else "execution")
         _write_outputs({
             "error_status": "REJECTED" if stage == "request_validation" else "ERROR",
