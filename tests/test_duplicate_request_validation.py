@@ -76,7 +76,7 @@ class DuplicateRequestValidationTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, "DUPLICATE_IDEMPOTENCY_KEY")
 
     def test_rejects_template_update_apply_idempotency_replay(self):
-        other = {"number": 9, "body": envelope("another-request", params_operation="template_update_apply")}
+        other = {"number": 9, "body": envelope("another-request", apply=True, params_operation="template_update_apply")}
         data = response(request_nodes=[{"number": 10, "body": envelope()}], idempotency_nodes=[other])
         with self.assertRaises(DuplicateValidationError) as caught:
             validate_duplicate_request(
