@@ -133,7 +133,7 @@ class GitHubClient:
             try:
                 with urllib.request.build_opener(_GitHubRedirectHandler()).open(req, timeout=TIMEOUT) as response:
                     body = response.read(MAX_RESPONSE + 1)
-                    response_headers = {k.lower(): v for k, v in response.headers.items()}
+                    response_headers = {k.lower(): v for k, v in getattr(response, "headers", {}).items()}
                     record_api_request(
                         credential_kind=self.credential_kind, api_family=api_family, method=method,
                         endpoint=path, status_code=getattr(response, "status", 200),
