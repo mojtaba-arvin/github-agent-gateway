@@ -7,8 +7,8 @@ REQUEST_ID = "request-20261212-0001"
 IDEMPOTENCY_KEY = "template-update-v1:" + "a" * 64
 
 
-def envelope(request_id=REQUEST_ID, *, operation="bootstrap.adoption", apply=False, key=IDEMPOTENCY_KEY):
-    params = {"operation": "apply" if apply else "template_update_preview"}
+def envelope(request_id=REQUEST_ID, *, operation="bootstrap.adoption", apply=False, key=IDEMPOTENCY_KEY, params_operation=None):
+    params = {"operation": params_operation or ("apply" if apply else "template_update_preview")}
     if apply:
         params["idempotency_key"] = key
     return "gateway-request:v1\n" + __import__("json").dumps({
@@ -67,6 +67,16 @@ class DuplicateRequestValidationTests(unittest.TestCase):
 
     def test_rejects_duplicate_apply_idempotency_key(self):
         other = {"number": 9, "body": envelope("another-request", apply=True)}
+        data = response(request_nodes=[{"number": 10, "body": envelope()}], idempotency_nodes=[other])
+        with self.assertRaises(DuplicateValidationError) as caught:
+            validate_duplicate_request(
+                data, current_issue=10, request_id=REQUEST_ID,
+                idempotency_key=IDEMPOTENCY_KEY, operation="bootstrap.adoption",
+            )
+        self.assertEqual(caught.exception.code, "DUPLICATE_IDEMPOTENCY_KEY")
+
+    def test_rejects_template_update_apply_idempotency_replay(self):
+        other = {"number": 9, "body": envelope("another-request", params_operation="template_update_apply")}
         data = response(request_nodes=[{"number": 10, "body": envelope()}], idempotency_nodes=[other])
         with self.assertRaises(DuplicateValidationError) as caught:
             validate_duplicate_request(
