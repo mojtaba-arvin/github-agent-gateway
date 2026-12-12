@@ -15,8 +15,18 @@ class DuplicateValidationMetricsTests(unittest.TestCase):
         self.assertIn("requestMatches:search",step)
         self.assertIn("idempotencyMatches:search",step)
         self.assertIn("issueCount",step)
-        self.assertIn("hasNextPage",step)
+        self.assertIn("hasPreviousPage",step)
+        self.assertIn("first:50",step)
+        self.assertIn("comments(last:50)",step)
+        self.assertIn("rateLimit{cost remaining resetAt}",step)
+        self.assertNotIn("first:100",step)
+        self.assertNotIn("comments(first:100)",step)
         self.assertIn("scripts/check_duplicate_request.py",step)
+        self.assertIn("hasPreviousPage",step)
+        self.assertIn("first:50",step)
+        self.assertIn("comments(last:50)",step)
+        self.assertIn("rateLimit{cost remaining resetAt}",step)
+        self.assertNotIn("first:100",step)
         self.assertNotIn("--paginate",step)
         self.assertNotIn("issues?state=all",step)
 
@@ -33,6 +43,17 @@ class DuplicateValidationMetricsTests(unittest.TestCase):
         self.assertNotIn("--paginate",step)
         self.assertNotIn("issues?state=all",step)
         self.assertIn("group: gateway-inbox-admission",workflow)
+
+    def test_duplicate_validator_exports_graphql_cost_and_summary_metrics(self):
+        root=Path(__file__).resolve().parents[1]
+        helper=(root/"scripts/check_duplicate_request.py").read_text(encoding="utf-8")
+        self.assertIn('"graphql_cost"', helper)
+        self.assertIn('"graphql_remaining"', helper)
+        self.assertIn('"graphql_reset_at"', helper)
+        self.assertIn("GITHUB_STEP_SUMMARY", helper)
+        self.assertIn("GITHUB_OUTPUT", helper)
+        self.assertIn("hasPreviousPage", helper)
+        self.assertIn("count > 50", helper)
 
     def test_duplicate_and_terminal_replay_guards_remain_mandatory(self):
         root=Path(__file__).resolve().parents[1]
