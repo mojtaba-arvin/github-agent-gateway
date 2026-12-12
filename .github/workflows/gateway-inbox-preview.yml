@@ -96,17 +96,20 @@ jobs:
           OWNER="${GITHUB_REPOSITORY%%/*}"
           NAME="${GITHUB_REPOSITORY#*/}"
           REQUEST_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:body \"${REQUEST_ID}\""
-          IDEMPOTENCY_QUERY=""
-          QUERY='query($requestQuery:String!,$owner:String!,$name:String!,$issueNumber:Int!){requestMatches:search(query:$requestQuery,type:ISSUE,first:50){issueCount nodes{... on Issue{number body}}} repository(owner:$owner,name:$name){issue(number:$issueNumber){comments(last:50){nodes{body} pageInfo{hasPreviousPage}}}} rateLimit{cost remaining resetAt}}'
+          IDEMPOTENCY_QUERY="$REQUEST_QUERY"
+          INCLUDE_IDEMPOTENCY=false
           if [[ -n "$IDEMPOTENCY_KEY" && ( "$OPERATION" == "bootstrap.adoption" || "$OPERATION" == "bootstrap.self_adoption" ) ]]; then
             IDEMPOTENCY_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:body \"${IDEMPOTENCY_KEY}\""
-            QUERY='query($requestQuery:String!,$idempotencyQuery:String!,$owner:String!,$name:String!,$issueNumber:Int!){requestMatches:search(query:$requestQuery,type:ISSUE,first:50){issueCount nodes{... on Issue{number body}}} idempotencyMatches:search(query:$idempotencyQuery,type:ISSUE,first:50){issueCount nodes{... on Issue{number body}}} repository(owner:$owner,name:$name){issue(number:$issueNumber){comments(last:50){nodes{body} pageInfo{hasPreviousPage}}}} rateLimit{cost remaining resetAt}}'
+            INCLUDE_IDEMPOTENCY=true
           fi
-          GRAPHQL_ARGS=(-f "query=$QUERY" -F "requestQuery=$REQUEST_QUERY" -F "owner=$OWNER" -F "name=$NAME" -F "issueNumber=$ISSUE_NUMBER")
-          if [[ -n "$IDEMPOTENCY_QUERY" ]]; then
-            GRAPHQL_ARGS+=(-F "idempotencyQuery=$IDEMPOTENCY_QUERY")
-          fi
-          gh api graphql "${GRAPHQL_ARGS[@]}" > duplicate-search.json
+          gh api graphql \
+            -f query='query($requestQuery:String!,$idempotencyQuery:String!,$includeIdempotency:Boolean!,$owner:String!,$name:String!,$issueNumber:Int!){requestMatches:search(query:$requestQuery,type:ISSUE,first:50){issueCount nodes{... on Issue{number body}}} idempotencyMatches:search(query:$idempotencyQuery,type:ISSUE,first:50) @include(if:$includeIdempotency){issueCount nodes{... on Issue{number body}}} repository(owner:$owner,name:$name){issue(number:$issueNumber){comments(last:50){nodes{body} pageInfo{hasPreviousPage}}}} rateLimit{cost remaining resetAt}}' \
+            -F requestQuery="$REQUEST_QUERY" \
+            -F idempotencyQuery="$IDEMPOTENCY_QUERY" \
+            -F includeIdempotency="$INCLUDE_IDEMPOTENCY" \
+            -F owner="$OWNER" \
+            -F name="$NAME" \
+            -F issueNumber="$ISSUE_NUMBER" > duplicate-search.json
           python scripts/check_duplicate_request.py \
             --response-file duplicate-search.json \
             --current-issue "$ISSUE_NUMBER" \
