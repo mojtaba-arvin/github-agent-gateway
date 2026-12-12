@@ -18,6 +18,13 @@ class ManualReviewReconciliationTests(unittest.TestCase):
             self.assertNotIn("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER", os.environ)
             queue.assert_called_once_with()
 
+    def test_manual_review_workflow_declares_gateway_correlated_dispatch(self):
+        workflow = Path(__file__).resolve().parents[1] / ".github/workflows/gateway-inbox-manual-review.yml"
+        content = workflow.read_text(encoding="utf-8")
+        self.assertIn("workflow_dispatch:", content)
+        self.assertIn("gateway_request_id:", content)
+        self.assertIn("inputs.gateway_request_id", content)
+
     def test_schedule_runs_full_manual_review_scan(self):
         with patch.dict(os.environ, {
             "GITHUB_EVENT_NAME": "schedule",
