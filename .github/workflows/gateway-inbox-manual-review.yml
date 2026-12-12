@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: gateway-inbox-state-reconciliation
+  group: gateway-inbox-manual-review-state-reconciliation
   cancel-in-progress: false
 
 jobs:
