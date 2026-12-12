@@ -27,6 +27,8 @@ class ManualReviewReconciliationTests(unittest.TestCase):
         self.assertIn("workflow_dispatch:", content)
         self.assertIn("gateway_request_id:", content)
         self.assertIn("run-name: Gateway manual review / ${{ inputs.gateway_request_id }}", content)
+        self.assertIn("mojtaba-repository-automation[bot]", content)
+        self.assertIn("github-actions[bot]", content)
 
     def test_schedule_runs_full_manual_review_scan(self):
         with patch.dict(os.environ, {
@@ -43,7 +45,7 @@ class ManualReviewReconciliationTests(unittest.TestCase):
     def test_issue_comment_targets_only_exact_trusted_gateway_result(self):
         event = {
             "comment": {
-                "user": {"login": "github-actions[bot]"},
+                "user": {"login": "mojtaba-repository-automation[bot]"},
                 "body": "gateway-result:v1\\n{}",
             },
             "issue": {"number": 2960},
@@ -72,6 +74,16 @@ class ManualReviewReconciliationTests(unittest.TestCase):
                 self.assertEqual(os.environ["GATEWAY_RECONCILE_ISSUE_NUMBER"], "2960")
                 self.assertNotIn("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER", os.environ)
                 queue.assert_called_once_with()
+
+    def test_legacy_github_actions_result_comments_remain_trusted(self):
+        event = {
+            "comment": {
+                "user": {"login": "github-actions[bot]"},
+                "body": "gateway-result:v1",
+            },
+            "issue": {"number": 2960},
+        }
+        self.assertEqual(trusted_result_issue_number(event), 2960)
 
     def test_untrusted_or_pull_request_comments_are_ignored(self):
         untrusted = {
