@@ -350,8 +350,8 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("Close the Issue after a published terminal failure", self.apply)
 
     def test_legacy_pre_executor_verification_has_only_gateway_actions_read(self):
-        execute = self.apply.split("  execute:\\n", 1)[1].split("  privacy-cleanup:", 1)[0]
-        permissions = execute.split("    permissions:\\n", 1)[1].split("    steps:", 1)[0]
+        execute = self.apply.split("  execute:\n", 1)[1].split("  privacy-cleanup:", 1)[0]
+        permissions = execute.split("    permissions:\n", 1)[1].split("    steps:", 1)[0]
         self.assertIn("actions: read", permissions)
         self.assertNotIn("actions: write", permissions)
 
