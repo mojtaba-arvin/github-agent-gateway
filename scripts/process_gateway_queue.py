@@ -645,7 +645,7 @@ def main()->int:
     elapsed_ms=int((time.monotonic()-scan_started)*1000)
     metrics={**METRICS,"scan_mode":scan_mode,"scan_elapsed_ms":elapsed_ms,"issues_scanned":len(issues),
         "requests_selected":len(ready),"batch_limit":MAX_BATCH,
-        "oldest_selected_wait_seconds":oldest_wait,"manual_review_count":len(manual_reviews),"inventory_counts":inventory_counts if scan_mode=="inventory_only" else {}}
+        "oldest_selected_wait_seconds":oldest_wait,"manual_review_count":inventory_counts["manual_review"] if scan_mode=="inventory_only" else len(manual_reviews),"inventory_counts":inventory_counts if scan_mode=="inventory_only" else {}}
     target=os.environ.get("GITHUB_STEP_SUMMARY")
     if target and scan_mode=="inventory_only":
         report=["# Gateway queue read-only inventory","",
@@ -680,7 +680,7 @@ def main()->int:
               ["Closed terminal-result recovery only; no Apply admission is performed."]
               if scan_mode=="terminal_recovery" else manual_review_report(manual_reviews))]
         Path(target).write_text("\n".join(report)+"\n",encoding="utf-8")
-    print(f"Queue scan metrics: mode={scan_mode} elapsed_ms={elapsed_ms} scanned={len(issues)} selected={len(ready)} batch_limit={MAX_BATCH} api_calls={METRICS['api_calls']} api_reads={METRICS['api_reads']} api_writes={METRICS['api_writes']} comments_pages={METRICS['comments_pages']} graphql_comment_batches={METRICS['graphql_comment_batches']} graphql_comment_cost={METRICS['graphql_comment_cost']} graphql_comment_fallback_issues={METRICS['graphql_comment_fallback_issues']} graphql_comment_marker_fallback_issues={METRICS['graphql_comment_marker_fallback_issues']} actions_run_lookups={METRICS['actions_run_lookups']} http_error_responses={METRICS['http_error_responses']} handled_http_errors={METRICS['handled_http_errors']} unhandled_api_errors={max(0,METRICS['api_errors']-METRICS['handled_http_errors'])} transport_errors={METRICS['transport_errors']} rate_limit_responses={METRICS['rate_limit_responses']} manual_review={len(manual_reviews)}")
+    print(f"Queue scan metrics: mode={scan_mode} elapsed_ms={elapsed_ms} scanned={len(issues)} selected={len(ready)} batch_limit={MAX_BATCH} api_calls={METRICS['api_calls']} api_reads={METRICS['api_reads']} api_writes={METRICS['api_writes']} comments_pages={METRICS['comments_pages']} graphql_comment_batches={METRICS['graphql_comment_batches']} graphql_comment_cost={METRICS['graphql_comment_cost']} graphql_comment_fallback_issues={METRICS['graphql_comment_fallback_issues']} graphql_comment_marker_fallback_issues={METRICS['graphql_comment_marker_fallback_issues']} actions_run_lookups={METRICS['actions_run_lookups']} http_error_responses={METRICS['http_error_responses']} handled_http_errors={METRICS['handled_http_errors']} unhandled_api_errors={max(0,METRICS['api_errors']-METRICS['handled_http_errors'])} transport_errors={METRICS['transport_errors']} rate_limit_responses={METRICS['rate_limit_responses']} manual_review={inventory_counts['manual_review'] if scan_mode=='inventory_only' else len(manual_reviews)}")
     result={"scheduled":len(ready),"scanned":len(issues),"batch_limit":MAX_BATCH,
         "oldest_selected_wait_seconds":oldest_wait,"metrics":metrics,"manual_review":manual_reviews,
         "inventory":inventory_counts if scan_mode=="inventory_only" else None}
