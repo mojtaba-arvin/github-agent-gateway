@@ -109,6 +109,7 @@ def proves_executor_skipped(
         if isinstance(job.get("name"), str)
         and job["name"].startswith("apply (")
         and expected_fragment in job["name"]
+        and job["name"].endswith("/ execute")
     ]
     if len(matches) != 1:
         raise RuntimeError("could not uniquely correlate the prior Apply job; fail closed")
