@@ -1049,14 +1049,23 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         ahead_by = compare.get("ahead_by")
         behind_by = compare.get("behind_by")
         compared_commits = compare.get("commits")
+        changed_files = compare.get("files")
         if (
             type(ahead_by) is not int or type(behind_by) is not int
-            or not isinstance(compared_commits, list)
-            or ahead_by > 250 or len(compared_commits) != ahead_by
+            or not isinstance(compared_commits, list) or not isinstance(changed_files, list)
+            or ahead_by > 250 or len(compared_commits) != ahead_by or len(changed_files) >= 300
         ):
-            raise TaskError("branch commit comparison is incomplete or exceeds GitHub's bounded comparison window; refusing deletion")
+            raise TaskError("branch comparison is incomplete or exceeds GitHub's bounded comparison window; refusing deletion")
         history_only = ahead_by > 0
-        if history_only:
+        changed_paths = []
+        for item in changed_files:
+            path = item.get("filename") if isinstance(item, dict) else None
+            if not isinstance(path, str) or not path or path in changed_paths:
+                raise TaskError("branch comparison contains an invalid or duplicate changed path; refusing deletion")
+            changed_paths.append(path)
+        if not history_only and changed_paths:
+            raise TaskError("branch comparison reports changes without unique commits; refusing deletion")
+        if history_only and changed_paths:
             def complete_tree(commit_sha: str, stage: str) -> dict[str, tuple[str, str, str]]:
                 commit = _call_with_stage(client, stage + "_commit", client.get, repo + "/git/commits/" + commit_sha)
                 tree_sha = (commit.get("tree") or {}).get("sha") if isinstance(commit, dict) else None
@@ -1085,8 +1094,10 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                 return result
             default_tree = complete_tree(expected_default_sha, "default_branch")
             branch_tree = complete_tree(expected_sha, "branch")
-            if branch_tree != default_tree:
-                raise TaskError("branch has unique tree content not present on the default branch; preserve or integrate it before deletion")
+            for path in changed_paths:
+                if default_tree.get(path) != branch_tree.get(path):
+                    raise TaskError("branch has unique tree content not present on the default branch; preserve or integrate it before deletion")
+
         ruleset_summaries = _call_with_stage(client, "active_ruleset_inventory", client.paginate,
             repo + "/rulesets?includes_parents=true")
         full_ref = "refs/heads/" + branch
@@ -1141,7 +1152,8 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             "deleted_ref": ref, "previous_sha": latest.get("object", {}).get("sha"),
             "expected_default_branch_sha": expected_default_sha, "default_branch": default_branch,
             "ahead_by": ahead_by, "behind_by": behind_by, "history_only": history_only,
-            "tree_identical": True, "lifecycle_disposition": "DELETE",
+            "tree_identical": True, "changed_path_count": len(changed_paths),
+            "lifecycle_disposition": "DELETE",
             "branch_inventory_complete": True, "open_issue_inventory_complete": True,
             "active_workflow_inventory_complete": True,
             "atomic_sha_guard": False, "expected_sha_guard": True,
