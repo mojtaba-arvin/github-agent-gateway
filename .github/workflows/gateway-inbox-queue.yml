@@ -22,6 +22,7 @@ on:
           - active_queue
           - manual_review
           - terminal_recovery
+          - recovery_only
           - all
 
 permissions:
