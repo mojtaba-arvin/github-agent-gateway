@@ -44,6 +44,16 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertIn("queue-drain-$QUEUE_RUN_ID",workflow)
 
 
+    def test_queue_workflow_exposes_non_apply_recovery_modes(self):
+        root=Path(__file__).resolve().parents[1]
+        workflow=(root/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
+        self.assertIn("- manual_review",workflow)
+        self.assertIn("- terminal_recovery",workflow)
+        self.assertIn("needs.discover.outputs.queue",workflow)
+        source=(root/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        self.assertIn('scan_mode=="manual_review"',source)
+        self.assertIn('scan_mode=="terminal_recovery"',source)
+
     def test_inventory_only_mode_is_read_only_and_never_admits_requests(self):
         root=Path(__file__).resolve().parents[1]
         source=(root/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
