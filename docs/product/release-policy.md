@@ -54,7 +54,7 @@ This version describes the Gateway product/control-plane contract as a whole. In
 2. Set root `VERSION` to the intended stable or prerelease version.
 3. Move the relevant entries from `Unreleased` to a dated version heading in `CHANGELOG.md`.
 4. Merge the reviewed release-candidate changes through the normal PR process.
-5. Create or verify the immutable `vVERSION` tag at the exact intended commit. Do not move or overwrite an existing tag.
+5. Verify an active tag ruleset covers `v*` and blocks tag updates and deletion. Then create or verify the `vVERSION` tag at the exact intended commit; never move or overwrite an existing tag. The workflow requires an existing tag and does not create or move one.
 6. From the default branch, explicitly dispatch the **Gateway Product Release** workflow with that tag.
 7. The workflow checks out the selected tag, verifies tag/version/changelog consistency, runs the full unit suite, and creates the GitHub Release only after every check passes.
 8. Verify the Release URL, tag target, prerelease flag, and published notes.
