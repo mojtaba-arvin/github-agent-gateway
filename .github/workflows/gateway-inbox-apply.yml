@@ -236,9 +236,35 @@ jobs:
           permission-issues: write
           permission-actions: write
 
+      - name: Mint Gateway-scoped contents-write claim token
+        id: gateway-claim-token
+        if: steps.duplicate-validation.outcome == 'success'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-metadata: read
+          permission-contents: write
+
+      - name: Acquire atomic Gateway request and idempotency claims
+        id: atomic-claim
+        if: steps.gateway-claim-token.outcome == 'success'
+        env:
+          GATEWAY_APP_TOKEN: ${{ steps.gateway-claim-token.outputs.token }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          IDEMPOTENCY_KEY: ${{ inputs.idempotency_key }}
+          OPERATION: ${{ inputs.operation }}
+          TARGET_REPOSITORY: ${{ inputs.repository }}
+        run: |
+          set -euo pipefail
+          python scripts/acquire_gateway_claim.py --body-file gateway-request.txt
+
       - name: Mint installation-wide metadata-read token for GH-023 only
         id: installation-token
-        if: steps.validate-request.outcome == 'success' && steps.duplicate-validation.outcome == 'success' && steps.validate-request.outputs.operation == 'rest.installation.repositories.list'
+        if: steps.validate-request.outcome == 'success' && steps.duplicate-validation.outcome == 'success' && steps.atomic-claim.outcome == 'success' && steps.validate-request.outputs.operation == 'rest.installation.repositories.list'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
           client-id: ${{ vars.GATEWAY_APP_ID }}
@@ -273,7 +299,7 @@ jobs:
 
       - name: Mint a single-repository, minimum-permission GitHub App token
         id: app-token
-        if: steps.validate-request.outcome == 'success' && steps.duplicate-validation.outcome == 'success' && steps.validate-request.outputs.operation != 'rest.installation.repositories.list'
+        if: steps.validate-request.outcome == 'success' && steps.duplicate-validation.outcome == 'success' && steps.atomic-claim.outcome == 'success' && steps.validate-request.outputs.operation != 'rest.installation.repositories.list'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
           client-id: ${{ vars.GATEWAY_APP_ID }}
