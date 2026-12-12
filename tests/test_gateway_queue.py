@@ -98,7 +98,10 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertLess(guard,admission)
         self.assertIn("Apply withheld",source)
         workflow=(Path(__file__).resolve().parents[1]/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
-        self.assertIn("QUEUE_SCAN_MODE: active_queue",workflow)
+        self.assertIn("QUEUE_SCAN_MODE: ${{ github.event.schedule ==",workflow)
+        self.assertIn("17 3 * * *",workflow)
+        self.assertIn("active_queue",workflow)
+        self.assertIn("scan_mode:",workflow)
         manual=(Path(__file__).resolve().parents[1]/".github/workflows/gateway-inbox-manual-review.yml").read_text(encoding="utf-8")
         self.assertIn("issue_comment:",manual)
         self.assertIn("schedule:",manual)
@@ -388,7 +391,8 @@ class GatewayQueueRecordTests(unittest.TestCase):
 
     def test_queue_scan_includes_closed_issues_for_terminal_reconciliation(self):
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
-        self.assertIn("issues?state=all&labels=gateway-request",source)
+        self.assertIn('queue_state="open" if scan_mode=="active_queue" else "all"',source)
+        self.assertIn('scan_mode in {"all","active_queue"}',source)
         self.assertIn("terminal_record(record,verified_result_comments)",source)
         self.assertIn('comment.get("user") or {}).get("login")!="github-actions[bot]"',source)
         self.assertIn("queue_run_id",source)
