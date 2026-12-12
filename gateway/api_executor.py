@@ -493,6 +493,35 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             or type(repository_id) is not int or repository_id <= 0
         ):
             raise TaskError("exact target repository is not a verified public repository owned by the authenticated actor")
+        app_jwt = os.environ.get("GATEWAY_APP_JWT", "")
+        if not app_jwt:
+            raise TaskError("short-lived Gateway App JWT is required to inspect installation permission scopes")
+        installation_info = GitHubClient(app_jwt).get(
+            f"/app/installations/{target_installation_id}"
+        )
+        if (
+            not isinstance(installation_info, dict)
+            or type(installation_info.get("id")) is not int
+            or installation_info.get("id") != target_installation_id
+        ):
+            raise TaskError("authenticated App installation identity does not match the protected target installation")
+        installation_permissions_raw = installation_info.get("permissions")
+        installation_permission_fields = (
+            "metadata", "contents", "pull_requests", "issues", "actions", "administration"
+        )
+        if (
+            not isinstance(installation_permissions_raw, dict)
+            or installation_permissions_raw.get("metadata") != "read"
+            or any(
+                value not in {"read", "write"}
+                for value in installation_permissions_raw.values()
+            )
+        ):
+            raise TaskError("authenticated App installation permission evidence is missing or malformed")
+        installation_permissions = {
+            field: installation_permissions_raw.get(field, "none")
+            for field in installation_permission_fields
+        }
         inventory, page_count = client.paginate_installation_repositories()
         target_entries = [
             item for item in inventory
@@ -503,16 +532,6 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         ]
         if len(target_entries) != 1:
             raise TaskError("exact public target repository was not uniquely verified in the same App installation inventory")
-        target_permissions_raw = target_entries[0].get("permissions")
-        permission_fields = ("admin", "maintain", "push", "triage", "pull")
-        if (
-            not isinstance(target_permissions_raw, dict)
-            or any(type(target_permissions_raw.get(field)) is not bool for field in permission_fields)
-        ):
-            raise TaskError("target App installation permission evidence is missing or malformed")
-        target_permissions = {
-            field: target_permissions_raw[field] for field in permission_fields
-        }
         public_repositories: list[dict[str, Any]] = []
         for item in inventory:
             owner = item.get("owner") if isinstance(item.get("owner"), dict) else {}
@@ -556,7 +575,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             },
             "observed_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
             "observation_id": p["observation_id"],
-            "target_repository_permissions": target_permissions,
+            "installation_permissions": installation_permissions,
             "complete": True,
             "pagination_exhausted": True,
             "pages": page_count,
