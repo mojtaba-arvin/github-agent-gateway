@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+from pathlib import Path
 
 from scripts.validate_gateway_release import (
     ReleaseValidationError,
@@ -22,6 +23,15 @@ class GatewayReleaseValidationTests(unittest.TestCase):
 ### Security
 - Reject an invalid authorization boundary.
 """
+
+    def test_repository_candidate_metadata_validates_as_a_prerelease(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        version = (root / "VERSION").read_text(encoding="utf-8").strip()
+        changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+        validated, notes = validate_release(version, "v" + version, changelog)
+        self.assertEqual(validated, "0.1.0-rc.1")
+        self.assertIn("### Added", notes)
+        self.assertIn("### Security", notes)
 
     def test_accepts_matching_stable_release(self) -> None:
         version, notes = validate_release("1.2.0\n", "v1.2.0", self.changelog)
