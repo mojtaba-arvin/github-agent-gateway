@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import date
 import re
 import sys
 from pathlib import Path
@@ -39,6 +40,12 @@ def extract_release_section(changelog: str, version: str) -> str:
             continue
         start = match.end()
         end = matches[index + 1].start() if index + 1 < len(matches) else len(changelog)
+        try:
+            date.fromisoformat(match.group("date"))
+        except ValueError as error:
+            raise ReleaseValidationError(
+                f"changelog date for {version} is not a valid calendar date"
+            ) from error
         section = changelog[start:end].strip()
         if not section:
             raise ReleaseValidationError(f"changelog section for {version} is empty")
