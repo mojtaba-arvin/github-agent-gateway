@@ -24,7 +24,7 @@ class ManualReviewReconciliationTests(unittest.TestCase):
         content = workflow.read_text(encoding="utf-8")
         self.assertIn("workflow_dispatch:", content)
         self.assertIn("gateway_request_id:", content)
-        self.assertIn("inputs.gateway_request_id", content)
+        self.assertIn("run-name: Gateway manual review / ${{ inputs.gateway_request_id }}", content)
 
     def test_schedule_runs_full_manual_review_scan(self):
         with patch.dict(os.environ, {

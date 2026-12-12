@@ -1,6 +1,6 @@
 name: Gateway manual-review reconciliation
 
-run-name: Gateway manual review / ${{ inputs.gateway_request_id || github.run_id }}
+run-name: Gateway manual review / ${{ inputs.gateway_request_id }}
 
 on:
   workflow_dispatch:
