@@ -1,0 +1,120 @@
+import unittest
+
+from scripts.check_duplicate_request import DuplicateValidationError, validate_duplicate_request
+
+
+REQUEST_ID = "request-20261212-0001"
+IDEMPOTENCY_KEY = "template-update-v1:" + "a" * 64
+
+
+def envelope(request_id=REQUEST_ID, *, operation="bootstrap.adoption", apply=False, key=IDEMPOTENCY_KEY, params_operation=None):
+    params = {"operation": params_operation or ("apply" if apply else "template_update_preview")}
+    if apply:
+        params["idempotency_key"] = key
+    return "gateway-request:v1\n" + __import__("json").dumps({
+        "schema_version": 1,
+        "request_id": request_id,
+        "operation": operation,
+        "target": {"repository": "owner/repo"},
+        "params": params,
+    })
+
+
+def response(request_nodes=None, idempotency_nodes=None, comments=None, *, request_count=None, idempotency_count=None, has_next=False):
+    request_nodes = request_nodes or []
+    idempotency_nodes = idempotency_nodes or []
+    comments = comments or []
+    return {
+        "data": {
+            "requestMatches": {
+                "issueCount": len(request_nodes) if request_count is None else request_count,
+                "nodes": request_nodes,
+            },
+            "idempotencyMatches": {
+                "issueCount": len(idempotency_nodes) if idempotency_count is None else idempotency_count,
+                "nodes": idempotency_nodes,
+            },
+            "repository": {
+                "issue": {
+                    "comments": {
+                        "nodes": [{"body": body} for body in comments],
+                        "pageInfo": {"hasNextPage": has_next},
+                    }
+                }
+            },
+        }
+    }
+
+
+class DuplicateRequestValidationTests(unittest.TestCase):
+    def test_accepts_unique_request_and_returns_bounded_metrics(self):
+        result = validate_duplicate_request(
+            response(request_nodes=[{"number": 10, "body": envelope()}]),
+            current_issue=10,
+            request_id=REQUEST_ID,
+        )
+        self.assertEqual(result["graphql_searches"], 1)
+        self.assertEqual(result["comments"], 0)
+
+    def test_rejects_duplicate_request_id_in_another_issue(self):
+        data = response(request_nodes=[
+            {"number": 10, "body": envelope()},
+            {"number": 9, "body": envelope()},
+        ])
+        with self.assertRaises(DuplicateValidationError) as caught:
+            validate_duplicate_request(data, current_issue=10, request_id=REQUEST_ID)
+        self.assertEqual(caught.exception.code, "DUPLICATE_REQUEST_ID")
+
+    def test_rejects_duplicate_apply_idempotency_key(self):
+        other = {"number": 9, "body": envelope("another-request", apply=True)}
+        data = response(request_nodes=[{"number": 10, "body": envelope()}], idempotency_nodes=[other])
+        with self.assertRaises(DuplicateValidationError) as caught:
+            validate_duplicate_request(
+                data, current_issue=10, request_id=REQUEST_ID,
+                idempotency_key=IDEMPOTENCY_KEY, operation="bootstrap.adoption",
+            )
+        self.assertEqual(caught.exception.code, "DUPLICATE_IDEMPOTENCY_KEY")
+
+    def test_rejects_template_update_apply_idempotency_replay(self):
+        other = {"number": 9, "body": envelope("another-request", apply=True, params_operation="template_update_apply")}
+        data = response(request_nodes=[{"number": 10, "body": envelope()}], idempotency_nodes=[other])
+        with self.assertRaises(DuplicateValidationError) as caught:
+            validate_duplicate_request(
+                data, current_issue=10, request_id=REQUEST_ID,
+                idempotency_key=IDEMPOTENCY_KEY, operation="bootstrap.adoption",
+            )
+        self.assertEqual(caught.exception.code, "DUPLICATE_IDEMPOTENCY_KEY")
+
+    def test_ignores_preview_with_same_key_and_nonmatching_operation(self):
+        preview = {"number": 9, "body": envelope("another-request", apply=False)}
+        result = validate_duplicate_request(
+            response(request_nodes=[{"number": 10, "body": envelope()}], idempotency_nodes=[preview]),
+            current_issue=10, request_id=REQUEST_ID,
+            idempotency_key=IDEMPOTENCY_KEY, operation="bootstrap.adoption",
+        )
+        self.assertEqual(result["graphql_searches"], 1)
+
+    def test_rejects_terminal_result_replay(self):
+        data = response(
+            request_nodes=[{"number": 10, "body": envelope()}],
+            comments=["gateway-result:v1\n\nRequest: " + REQUEST_ID + "\nStatus: ok"],
+        )
+        with self.assertRaises(DuplicateValidationError) as caught:
+            validate_duplicate_request(data, current_issue=10, request_id=REQUEST_ID)
+        self.assertEqual(caught.exception.code, "DUPLICATE_REQUEST_ID")
+
+    def test_fails_closed_when_search_result_exceeds_limit(self):
+        data = response(request_nodes=[], request_count=101)
+        with self.assertRaises(DuplicateValidationError) as caught:
+            validate_duplicate_request(data, current_issue=10, request_id=REQUEST_ID)
+        self.assertEqual(caught.exception.code, "DUPLICATE_VALIDATION_LIMIT_EXCEEDED")
+
+    def test_fails_closed_when_comment_inventory_is_incomplete(self):
+        data = response(has_next=True)
+        with self.assertRaises(DuplicateValidationError) as caught:
+            validate_duplicate_request(data, current_issue=10, request_id=REQUEST_ID)
+        self.assertEqual(caught.exception.code, "DUPLICATE_VALIDATION_LIMIT_EXCEEDED")
+
+
+if __name__ == "__main__":
+    unittest.main()

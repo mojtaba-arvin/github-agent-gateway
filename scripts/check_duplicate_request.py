@@ -1,0 +1,170 @@
+from __future__ import annotations
+
+import json
+import os
+import re
+from typing import Any
+
+
+class DuplicateValidationError(ValueError):
+    def __init__(self, code: str, message: str):
+        self.code = code
+        super().__init__(message)
+
+
+def _search_nodes(data: dict[str, Any], key: str) -> list[dict[str, Any]]:
+    search = data.get(key) or {}
+    count = search.get("issueCount")
+    nodes = search.get("nodes")
+    if type(count) is not int or not isinstance(nodes, list):
+        raise DuplicateValidationError(
+            "DUPLICATE_VALIDATION_INCOMPLETE",
+            "GitHub Search did not return a complete issue result.",
+        )
+    if count > 100 or len(nodes) > 100:
+        raise DuplicateValidationError(
+            "DUPLICATE_VALIDATION_LIMIT_EXCEEDED",
+            "GitHub Search returned more than the bounded duplicate-validation limit.",
+        )
+    if len(nodes) != count:
+        raise DuplicateValidationError(
+            "DUPLICATE_VALIDATION_INCOMPLETE",
+            "GitHub Search returned fewer issue records than its reported result count.",
+        )
+    return [item for item in nodes if isinstance(item, dict)]
+
+
+def _request_payload(body: Any) -> dict[str, Any] | None:
+    if not isinstance(body, str) or not body.startswith("gateway-request:v1"):
+        return None
+    try:
+        payload = json.loads(body.split("\n", 1)[1])
+    except (IndexError, json.JSONDecodeError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _request_id(body: Any) -> str | None:
+    payload = _request_payload(body)
+    value = payload.get("request_id") if payload else None
+    return value if isinstance(value, str) else None
+
+
+def validate_duplicate_request(
+    response: dict[str, Any],
+    *,
+    current_issue: int,
+    request_id: str,
+    idempotency_key: str = "",
+    operation: str = "",
+) -> dict[str, int]:
+    data = response.get("data") if isinstance(response, dict) else None
+    if not isinstance(data, dict):
+        raise DuplicateValidationError(
+            "DUPLICATE_VALIDATION_INCOMPLETE",
+            "GitHub Search returned no data object.",
+        )
+
+    repository = data.get("repository") or {}
+    issue = repository.get("issue") or {}
+    comments_connection = issue.get("comments") or {}
+    comment_nodes = comments_connection.get("nodes")
+    page_info = comments_connection.get("pageInfo") or {}
+    if not isinstance(comment_nodes, list) or type(page_info.get("hasNextPage")) is not bool:
+        raise DuplicateValidationError(
+            "DUPLICATE_VALIDATION_INCOMPLETE",
+            "The source Issue comment inventory is incomplete.",
+        )
+    if page_info["hasNextPage"]:
+        raise DuplicateValidationError(
+            "DUPLICATE_VALIDATION_LIMIT_EXCEEDED",
+            "The source Issue has more than 100 comments; replay validation failed closed.",
+        )
+
+    for comment in comment_nodes:
+        body = comment.get("body", "") if isinstance(comment, dict) else ""
+        if (
+            "gateway-result:v1" in str(body)
+            and re.search(r"(?m)^Request: " + re.escape(request_id) + r"\s*$", str(body))
+        ):
+            raise DuplicateValidationError(
+                "DUPLICATE_REQUEST_ID",
+                "This request already has a terminal result.",
+            )
+
+    request_nodes = _search_nodes(data, "requestMatches")
+    request_matches = [
+        item.get("number")
+        for item in request_nodes
+        if item.get("number") != current_issue
+        and _request_id(item.get("body")) == request_id
+    ]
+    if request_matches:
+        raise DuplicateValidationError(
+            "DUPLICATE_REQUEST_ID",
+            "This request_id is already present in another Gateway Issue.",
+        )
+
+    idempotency_nodes = _search_nodes(data, "idempotencyMatches")
+    if idempotency_key and operation in {"bootstrap.adoption", "bootstrap.self_adoption"}:
+        for item in idempotency_nodes:
+            if item.get("number") == current_issue:
+                continue
+            payload = _request_payload(item.get("body"))
+            params = payload.get("params") if payload else None
+            if (
+                payload
+                and payload.get("operation") == operation
+                and isinstance(params, dict)
+                and params.get("operation") in {"apply", "template_update_apply"}
+                and params.get("idempotency_key") == idempotency_key
+            ):
+                raise DuplicateValidationError(
+                    "DUPLICATE_IDEMPOTENCY_KEY",
+                    "This idempotency_key is already present on another Apply request.",
+                )
+
+    return {
+        "request_matches": len(request_nodes),
+        "idempotency_matches": len(idempotency_nodes),
+        "comments": len(comment_nodes),
+        "graphql_searches": 1,
+    }
+
+
+def main() -> int:
+    import argparse
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--response-file", required=True)
+    parser.add_argument("--current-issue", required=True, type=int)
+    parser.add_argument("--request-id", required=True)
+    parser.add_argument("--idempotency-key", default="")
+    parser.add_argument("--operation", default="")
+    args = parser.parse_args()
+    response = json.loads(Path(args.response_file).read_text(encoding="utf-8"))
+    try:
+        metrics = validate_duplicate_request(
+            response,
+            current_issue=args.current_issue,
+            request_id=args.request_id,
+            idempotency_key=args.idempotency_key,
+            operation=args.operation,
+        )
+    except DuplicateValidationError as exc:
+        output_path = os.environ.get("GITHUB_OUTPUT")
+        if output_path:
+            with open(output_path, "a", encoding="utf-8") as output:
+                output.write("error_stage=request_validation\\n")
+                output.write("error_field=request_id\\n")
+                output.write(f"error_code={exc.code}\\n")
+                output.write(f"error_message={str(exc)}\\n")
+        raise SystemExit(str(exc))
+    print("Duplicate request and idempotency admission checks passed.")
+    print(" ".join(f"{key}={value}" for key, value in metrics.items()))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

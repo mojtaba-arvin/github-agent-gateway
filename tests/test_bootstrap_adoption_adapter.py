@@ -561,6 +561,45 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
                 self.assertTrue(result["data"]["writes_may_have_occurred"])
                 self.assertNotIn("no_writes", result["data"])
 
+    def test_github_api_error_preserves_allowlisted_http_status(self):
+        error_type = type("GitHubAPIError", (RuntimeError,), {})
+        forbidden = error_type("GitHub API HTTP 403: Resource not accessible by integration")
+        forbidden.status_code = 403
+        failure = _adapter_error(forbidden, "template_update_apply")
+        self.assertEqual(failure.category, "ACCESS_DENIED")
+        self.assertEqual(failure.error_code, "GITHUB_HTTP_403")
+        self.assertIn("HTTP 403", failure.summary)
+
+        protected = error_type("GitHub API HTTP 422: protected branch update failed")
+        protected.status_code = 422
+        failure = _adapter_error(protected, "template_update_apply")
+        self.assertEqual(failure.category, "GITHUB_API_ERROR")
+        self.assertEqual(failure.error_code, "GITHUB_HTTP_422")
+        self.assertIn("HTTP 422", failure.summary)
+        self.assertIn("protected branch update failed", failure.summary)
+
+        missing = error_type("GitHub API HTTP 404: Not Found")
+        missing.status_code = 404
+        failure = _adapter_error(missing, "template_update_apply")
+        self.assertEqual(failure.error_code, "GITHUB_HTTP_404")
+
+    def test_github_graphql_error_has_stable_code_and_safe_detail(self):
+        error_type = type("GitHubAPIError", (RuntimeError,), {})
+        failure = _adapter_error(error_type("GitHub GraphQL request failed: validation error"), "bootstrap_preview")
+        self.assertEqual(failure.category, "GRAPHQL_ERROR")
+        self.assertEqual(failure.error_code, "GITHUB_GRAPHQL_ERROR")
+        self.assertIn("validation error", failure.summary)
+
+    def test_github_api_error_redacts_credential_details_but_keeps_status(self):
+        error_type = type("GitHubAPIError", (RuntimeError,), {})
+        secret = "ghp_" + "A" * 40
+        failure = error_type(f"GitHub API HTTP 422: token={secret}")
+        failure.status_code = 422
+        result = _adapter_error(failure, "template_update_apply")
+        self.assertEqual(result.error_code, "GITHUB_HTTP_422")
+        self.assertIn("[redacted credential-bearing exception detail]", result.summary)
+        self.assertNotIn(secret, result.summary)
+
     def test_unexpected_preview_exception_includes_safe_diagnostic(self):
         failure = _adapter_error(
             TypeError("combine_composite_plan() missing required destination_base_sha"),
