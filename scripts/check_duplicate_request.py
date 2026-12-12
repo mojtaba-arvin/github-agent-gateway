@@ -26,6 +26,11 @@ def _search_nodes(data: dict[str, Any], key: str) -> list[dict[str, Any]]:
             "DUPLICATE_VALIDATION_LIMIT_EXCEEDED",
             "GitHub Search returned more than the bounded duplicate-validation limit.",
         )
+    if len(nodes) != count:
+        raise DuplicateValidationError(
+            "DUPLICATE_VALIDATION_INCOMPLETE",
+            "GitHub Search returned fewer issue records than its reported result count.",
+        )
     return [item for item in nodes if isinstance(item, dict)]
 
 
