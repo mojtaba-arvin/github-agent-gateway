@@ -1749,7 +1749,6 @@
         "Legacy adoption Apply: pull_requests:write",
         "Self-adoption Preview: contents:read",
         "Self-adoption Apply: contents:write",
-        "Self-adoption Apply: issues:write",
         "Self-adoption Apply: pull_requests:write",
         "Existing-adopter Template Update Preview: contents:read",
         "Existing-adopter Template Update Apply: contents:write",
