@@ -124,6 +124,16 @@ def comment_scan_group(issue:dict[str,Any])->str:
     if MANUAL_REVIEW_LABEL in labels: return "manual_review"
     return "other"
 
+def should_archive_closed_manual_review(issue:dict[str,Any],status:str,labels:set[str],scan_mode:str)->bool:
+    """A closed, already-manual-review Issue is not active work; retain its marker but retire its index label."""
+    return (
+        scan_mode=="all"
+        and issue.get("state")=="closed"
+        and status=="manual_review"
+        and MANUAL_REVIEW_LABEL in labels
+        and "gateway-request" not in labels
+    )
+
 def parse_marker(body:str)->dict[str,Any]|None:
     if not isinstance(body,str) or not body.startswith(MARKER): return None
     try: value=json.loads(body[len(MARKER):].strip())
@@ -254,7 +264,8 @@ def main()->int:
     scan_mode=os.environ.get("QUEUE_SCAN_MODE","all")
     if scan_mode not in {"all","active_queue","manual_review"}:
         raise ValueError("QUEUE_SCAN_MODE must be all, active_queue, or manual_review")
-    queue_issues=pages(token,f"/repos/{owner}/{name}/issues?state=all&labels=gateway-request&per_page=100",repository,repository_id) if scan_mode in {"all","active_queue"} else []
+    queue_state="open" if scan_mode=="active_queue" else "all"
+    queue_issues=pages(token,f"/repos/{owner}/{name}/issues?state={queue_state}&labels=gateway-request&per_page=100",repository,repository_id) if scan_mode in {"all","active_queue"} else []
     review_issues=[]
     if scan_mode in {"all","manual_review"}:
         issue_number=os.environ.get("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER","")
@@ -266,7 +277,8 @@ def main()->int:
             if MANUAL_REVIEW_LABEL in labels and "gateway-request" not in labels:
                 review_issues=[candidate]
         else:
-            review_issues=pages(token,f"/repos/{owner}/{name}/issues?state=all&labels={MANUAL_REVIEW_LABEL}&per_page=100",repository,repository_id)
+            review_state="open" if scan_mode=="manual_review" else "all"
+            review_issues=pages(token,f"/repos/{owner}/{name}/issues?state={review_state}&labels={MANUAL_REVIEW_LABEL}&per_page=100",repository,repository_id)
     by_number={item.get("number"):item for item in queue_issues+review_issues if isinstance(item.get("number"),int)}
     issues=list(by_number.values())
     if len(issues)>MAX_ISSUES: raise ValueError("queue and manual-review indexes exceeded the combined scan limit")
@@ -276,7 +288,7 @@ def main()->int:
         if not isinstance(issue.get("number"),int) or not is_gateway_request_issue(issue): continue
         issue_labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
         if scan_mode=="active_queue" and "gateway-request" not in issue_labels: continue
-        if scan_mode=="manual_review" and (MANUAL_REVIEW_LABEL not in issue_labels or "gateway-request" in issue_labels): continue
+        if scan_mode=="manual_review" and (issue.get("state")!="open" or MANUAL_REVIEW_LABEL not in issue_labels or "gateway-request" in issue_labels): continue
         comment_group=comment_scan_group(issue)
         METRICS[f"{comment_group}_issues_scanned"]+=1
         comments_started=time.monotonic()
@@ -375,6 +387,14 @@ def main()->int:
             continue
         if status!="queued":
             if status=="manual_review":
+                if should_archive_closed_manual_review(issue,status,issue_labels,scan_mode):
+                    try:
+                        api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/{MANUAL_REVIEW_LABEL}")
+                        summary.append(f"Issue #{issue['number']}: closed manual-review record archived from the active index; historical marker retained.")
+                    except QueueAPIError as exc:
+                        if exc.status==404: mark_handled_http_error(exc,404)
+                        else: summary.append(f"Issue #{issue['number']}: closed manual-review index cleanup deferred.")
+                    continue
                 index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
                 summary.append(f"Issue #{issue['number']}: queue status manual_review; awaiting a verifiable terminal result.")
             continue
