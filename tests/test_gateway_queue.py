@@ -44,6 +44,21 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertIn("queue-drain-$QUEUE_RUN_ID",workflow)
 
 
+    def test_inventory_only_mode_is_read_only_and_never_admits_requests(self):
+        root=Path(__file__).resolve().parents[1]
+        source=(root/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        workflow=(root/".github/workflows/gateway-queue-inventory.yml").read_text(encoding="utf-8")
+        self.assertIn('"inventory_only"',source)
+        self.assertIn('if scan_mode=="inventory_only":',source)
+        self.assertIn('METRICS["api_writes"]!=0',source)
+        self.assertIn('QUEUE_SCAN_MODE: inventory_only',workflow)
+        self.assertIn("issues: read",workflow)
+        self.assertIn("contents: read",workflow)
+        self.assertNotIn("issues: write",workflow)
+        self.assertNotIn("actions: write",workflow)
+        self.assertIn("gateway_request_id",workflow)
+        self.assertIn("gateway-queue-inventory.json",workflow)
+
     def test_queue_batch_is_bounded_and_has_unique_target_repositories(self):
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         workflow=(Path(__file__).resolve().parents[1]/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
