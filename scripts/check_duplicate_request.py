@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from typing import Any
 
@@ -138,13 +139,23 @@ def main() -> int:
     parser.add_argument("--operation", default="")
     args = parser.parse_args()
     response = json.loads(Path(args.response_file).read_text(encoding="utf-8"))
-    metrics = validate_duplicate_request(
-        response,
-        current_issue=args.current_issue,
-        request_id=args.request_id,
-        idempotency_key=args.idempotency_key,
-        operation=args.operation,
-    )
+    try:
+        metrics = validate_duplicate_request(
+            response,
+            current_issue=args.current_issue,
+            request_id=args.request_id,
+            idempotency_key=args.idempotency_key,
+            operation=args.operation,
+        )
+    except DuplicateValidationError as exc:
+        output_path = os.environ.get("GITHUB_OUTPUT")
+        if output_path:
+            with open(output_path, "a", encoding="utf-8") as output:
+                output.write("error_stage=request_validation\\n")
+                output.write("error_field=request_id\\n")
+                output.write(f"error_code={exc.code}\\n")
+                output.write(f"error_message={str(exc)}\\n")
+        raise SystemExit(str(exc))
     print("Duplicate request and idempotency admission checks passed.")
     print(" ".join(f"{key}={value}" for key, value in metrics.items()))
     return 0
