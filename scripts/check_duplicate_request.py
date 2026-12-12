@@ -13,7 +13,7 @@ class DuplicateValidationError(ValueError):
 
 
 def _search_nodes(data: dict[str, Any], key: str) -> list[dict[str, Any]]:
-    search = ((data.get("data") or {}).get(key) or {})
+    search = data.get(key) or {}
     count = search.get("issueCount")
     nodes = search.get("nodes")
     if type(count) is not int or not isinstance(nodes, list):
