@@ -6,3 +6,6 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Added
+- Define a versioned Gateway product release lifecycle with a curated changelog, compatibility guidance, and deliberate GitHub Release publication.
+
