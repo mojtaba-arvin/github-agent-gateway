@@ -1068,38 +1068,89 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             changed_paths.append(path)
         if not history_only and changed_paths:
             raise TaskError("branch comparison reports changes without unique commits; refusing deletion")
+        tree_lookup_count = 0
         if history_only and changed_paths:
-            def complete_tree(commit_sha: str, stage: str) -> dict[str, tuple[str, str, str]]:
-                commit = _call_with_stage(client, stage + "_commit", client.get, repo + "/git/commits/" + commit_sha)
-                tree_sha = (commit.get("tree") or {}).get("sha") if isinstance(commit, dict) else None
-                if not isinstance(tree_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", tree_sha):
-                    raise TaskError("branch tree identity is incomplete; refusing deletion")
-                tree = _call_with_stage(client, stage + "_tree", client.get, repo + "/git/trees/" + tree_sha + "?recursive=1")
-                entries = tree.get("tree") if isinstance(tree, dict) else None
-                if tree.get("truncated") is not False or not isinstance(entries, list):
-                    raise TaskError("recursive tree inventory is incomplete or truncated; refusing deletion")
-                result: dict[str, tuple[str, str, str]] = {}
-                for entry in entries:
-                    if not isinstance(entry, dict):
-                        raise TaskError("recursive tree entry is malformed; refusing deletion")
-                    path = entry.get("path")
-                    kind = entry.get("type")
-                    mode = entry.get("mode")
-                    object_sha = entry.get("sha")
-                    if (
-                        not isinstance(path, str) or not path or path in result
-                        or kind not in {"blob", "tree", "commit"}
-                        or not isinstance(mode, str)
-                        or not isinstance(object_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", object_sha)
-                    ):
-                        raise TaskError("recursive tree inventory contains an invalid or duplicate entry; refusing deletion")
-                    result[path] = (kind, mode, object_sha)
-                return result
-            default_tree = complete_tree(expected_default_sha, "default_branch")
-            branch_tree = complete_tree(expected_sha, "branch")
+            def path_entry(
+                commit_sha: str,
+                path: str,
+                stage: str,
+                commit_tree_cache: dict[str, str],
+                tree_cache: dict[str, dict[str, tuple[str, str, str]]],
+            ) -> tuple[str, str, str] | None:
+                nonlocal tree_lookup_count
+                parts = path.split("/")
+                if (
+                    not parts or len(parts) > 32
+                    or any(not part or part in {".", ".."} for part in parts)
+                ):
+                    raise TaskError("branch comparison path is invalid or too deep; refusing deletion")
+                tree_sha = commit_tree_cache.get(commit_sha)
+                if tree_sha is None:
+                    commit = _call_with_stage(
+                        client, stage + "_commit", client.get, repo + "/git/commits/" + commit_sha
+                    )
+                    tree_sha = (commit.get("tree") or {}).get("sha") if isinstance(commit, dict) else None
+                    if not isinstance(tree_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", tree_sha):
+                        raise TaskError("branch commit tree identity is incomplete; refusing deletion")
+                    commit_tree_cache[commit_sha] = tree_sha
+                for index, part in enumerate(parts):
+                    entries = tree_cache.get(tree_sha)
+                    if entries is None:
+                        tree = _call_with_stage(
+                            client, stage + "_tree", client.get, repo + "/git/trees/" + tree_sha
+                        )
+                        raw_entries = tree.get("tree") if isinstance(tree, dict) else None
+                        if tree.get("truncated") is not False or not isinstance(raw_entries, list):
+                            raise TaskError("nonrecursive path tree inventory is incomplete or truncated; refusing deletion")
+                        tree_lookup_count += 1
+                        if tree_lookup_count > 200:
+                            raise TaskError("branch path tree inspection exceeds the 200-lookup safety budget; refusing deletion")
+                        entries = {}
+                        for entry in raw_entries:
+                            if not isinstance(entry, dict):
+                                raise TaskError("nonrecursive tree entry is malformed; refusing deletion")
+                            name = entry.get("path")
+                            kind = entry.get("type")
+                            mode = entry.get("mode")
+                            object_sha = entry.get("sha")
+                            if (
+                                not isinstance(name, str) or not name or "/" in name or name in entries
+                                or kind not in {"blob", "tree", "commit"}
+                                or not isinstance(mode, str)
+                                or not isinstance(object_sha, str)
+                                or not re.fullmatch(r"[0-9a-f]{40}", object_sha)
+                            ):
+                                raise TaskError("nonrecursive tree contains an invalid or duplicate entry; refusing deletion")
+                            entries[name] = (kind, mode, object_sha)
+                        tree_cache[tree_sha] = entries
+                    entry = entries.get(part)
+                    if entry is None:
+                        return None
+                    if index == len(parts) - 1:
+                        return entry
+                    if entry[0] != "tree":
+                        return None
+                    tree_sha = entry[2]
+                return None
+
+            default_commit_tree_cache: dict[str, str] = {}
+            branch_commit_tree_cache: dict[str, str] = {}
+            default_tree_cache: dict[str, dict[str, tuple[str, str, str]]] = {}
+            branch_tree_cache: dict[str, dict[str, tuple[str, str, str]]] = {}
             for path in changed_paths:
-                if default_tree.get(path) != branch_tree.get(path):
+                default_entry = path_entry(
+                    expected_default_sha, path, "default_branch",
+                    default_commit_tree_cache, default_tree_cache,
+                )
+                branch_entry = path_entry(
+                    expected_sha, path, "branch",
+                    branch_commit_tree_cache, branch_tree_cache,
+                )
+                if default_entry is None and branch_entry is None:
+                    raise TaskError("changed path is missing from both commit trees; refusing deletion")
+                if default_entry != branch_entry:
                     raise TaskError("branch has unique tree content not present on the default branch; preserve or integrate it before deletion")
+
 
         ruleset_summaries = _call_with_stage(client, "active_ruleset_inventory", client.paginate,
             repo + "/rulesets?includes_parents=true")
@@ -1164,6 +1215,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             "expected_default_branch_sha": expected_default_sha, "default_branch": default_branch,
             "ahead_by": ahead_by, "behind_by": behind_by, "history_only": history_only,
             "changed_paths_preserved": True, "changed_path_count": len(changed_paths),
+            "tree_inspection": "bounded_path_scoped_nonrecursive", "tree_lookup_count": tree_lookup_count,
             "lifecycle_disposition": "DELETE",
             "branch_inventory_complete": True, "open_issue_inventory_complete": True,
             "active_workflow_inventory_complete": True,
