@@ -16,7 +16,7 @@ class DuplicateValidationMetricsTests(unittest.TestCase):
         self.assertIn("comments=",step)
         self.assertIn("issue_pages=",step)
         self.assertIn("issues_scanned=",step)
-        self.assertIn("api_reads=2",step)
+        self.assertIn("base_api_reads=2",step)
         self.assertEqual(step.count('gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100"'),1)
 
     def test_duplicate_and_terminal_replay_guards_remain_mandatory(self):
