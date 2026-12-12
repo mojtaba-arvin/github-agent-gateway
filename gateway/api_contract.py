@@ -645,7 +645,7 @@ def parse_request(body: str) -> GatewayRequest:
             raise TaskError("deletion requires an explicit 40-character expected_sha")
     if operation == "rest.refs.delete":
         ref = params.get("ref")
-        if not isinstance(ref, str) or not re.fullmatch(r"heads/(?!/)[A-Za-z0-9._/-]{1,240}", ref) or ref.endswith("/") or ".." in ref.split("/"):
+        if not isinstance(ref, str) or not re.fullmatch(r"heads/[A-Za-z0-9._/-]{1,240}", ref) or any(part in {"", ".", ".."} for part in ref.split("/")[1:]):
             raise TaskError("branch deletion requires one safe named heads/ ref")
         default_sha = params.get("expected_default_branch_sha")
         if not isinstance(default_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", default_sha):
