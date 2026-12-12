@@ -31,6 +31,9 @@ MAX_RESPONSE = 1_000_000
 TIMEOUT = 25
 MAX_PAGES = 10
 MAX_GRAPHQL_RESULT_BYTES = 4_000_000
+MAX_BRANCH_DELETE_CHANGED_PATHS = 300
+MAX_BRANCH_DELETE_TREE_LOOKUPS = 200
+MAX_BRANCH_DELETE_PATH_DEPTH = 32
 
 class _GitHubRedirectHandler(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -1072,7 +1075,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                 if not isinstance(path, str) or not path or path in changed_paths:
                     raise TaskError("branch comparison contains an invalid or duplicate changed path; refusing deletion")
                 changed_paths.append(path)
-        if len(changed_paths) >= 300:
+        if len(changed_paths) >= MAX_BRANCH_DELETE_CHANGED_PATHS:
             raise TaskError("branch comparison changed-path inventory exceeds the bounded path window; refusing deletion")
         if not history_only and changed_paths:
             raise TaskError("branch comparison reports changes without unique commits; refusing deletion")
@@ -1088,7 +1091,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                 nonlocal tree_lookup_count
                 parts = path.split("/")
                 if (
-                    not parts or len(parts) > 32
+                    not parts or len(parts) > MAX_BRANCH_DELETE_PATH_DEPTH
                     or any(not part or part in {".", ".."} for part in parts)
                 ):
                     raise TaskError("branch comparison path is invalid or too deep; refusing deletion")
@@ -1111,8 +1114,8 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                         if not isinstance(tree, dict) or tree.get("truncated") is not False or not isinstance(raw_entries, list):
                             raise TaskError("nonrecursive path tree inventory is incomplete or truncated; refusing deletion")
                         tree_lookup_count += 1
-                        if tree_lookup_count > 200:
-                            raise TaskError("branch path tree inspection exceeds the 200-lookup safety budget; refusing deletion")
+                        if tree_lookup_count > MAX_BRANCH_DELETE_TREE_LOOKUPS:
+                            raise TaskError("branch path tree inspection exceeds the bounded tree-lookup safety budget; refusing deletion")
                         entries = {}
                         for entry in raw_entries:
                             if not isinstance(entry, dict):
