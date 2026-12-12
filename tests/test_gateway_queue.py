@@ -1,7 +1,7 @@
 from __future__ import annotations
 import unittest
 from pathlib import Path
-from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, graphql_comment_batch, load_issue_comments
+from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments
 
 class GatewayQueueRecordTests(unittest.TestCase):
     def test_script_adds_repository_root_before_gateway_module_import(self):
@@ -108,6 +108,41 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertIn("gateway-result:v1",manual)
         self.assertIn("github-actions[bot]",manual)
         self.assertIn("cancel-in-progress: false",manual)
+
+    def test_targeted_reconciliation_fetches_only_exact_labeled_gateway_issue(self):
+        from unittest.mock import patch
+        candidate={"number":42,"body":"gateway-request:v1\\n{}","labels":[{"name":"gateway-request"}]}
+        with patch("scripts.process_gateway_queue.api",return_value=candidate) as api_mock:
+            result=targeted_reconciliation_issue("token","owner","repo","42")
+        self.assertEqual(result,candidate)
+        api_mock.assert_called_once_with("token","GET","/repos/owner/repo/issues/42")
+        for invalid in (
+            {"number":42,"body":"ordinary issue","labels":[{"name":"gateway-request"}]},
+            {"number":42,"body":"gateway-request:v1\\n{}","labels":[]},
+            {"number":42,"body":"gateway-request:v1\\n{}","labels":[{"name":"gateway-request"}],"pull_request":{"url":"https://api.github.com/pulls/42"}},
+        ):
+            with patch("scripts.process_gateway_queue.api",return_value=invalid):
+                self.assertIsNone(targeted_reconciliation_issue("token","owner","repo","42"))
+        with self.assertRaises(ValueError):
+            targeted_reconciliation_issue("token","owner","repo","0")
+
+    def test_targeted_result_reconciliation_never_admits_queued_apply(self):
+        source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        closed=source.index('if status=="queued" and issue.get("state")!="open":')
+        targeted=source.index('if scan_mode=="targeted_reconcile" and status=="queued":')
+        admission=source.index('initial_dispatch=record.get("dispatch_authorized")')
+        self.assertLess(closed,targeted)
+        self.assertLess(targeted,admission)
+        self.assertIn("read/reconcile-only",source)
+
+    def test_queue_and_event_reconciliation_share_single_writer_group(self):
+        root=Path(__file__).resolve().parents[1]
+        queue=(root/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
+        event=(root/".github/workflows/gateway-inbox-manual-review.yml").read_text(encoding="utf-8")
+        self.assertIn("group: gateway-inbox-state-reconciliation",queue)
+        self.assertIn("group: gateway-inbox-state-reconciliation",event)
+        self.assertIn("cancel-in-progress: false",queue)
+        self.assertIn("cancel-in-progress: false",event)
 
     def test_comment_scan_group_separates_active_queue_from_manual_review(self):
         self.assertEqual(comment_scan_group({"labels":[{"name":"gateway-request"}]}),"active_queue")

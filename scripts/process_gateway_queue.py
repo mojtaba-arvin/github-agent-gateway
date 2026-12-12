@@ -229,6 +229,17 @@ def comment_scan_group(issue:dict[str,Any])->str:
     if MANUAL_REVIEW_LABEL in labels: return "manual_review"
     return "other"
 
+def targeted_reconciliation_issue(token:str,owner:str,name:str,issue_number:str)->dict[str,Any]|None:
+    if not isinstance(issue_number,str) or not issue_number.isdigit() or int(issue_number)<=0:
+        raise ValueError("targeted reconciliation issue number is invalid")
+    candidate=api(token,"GET",f"/repos/{owner}/{name}/issues/{int(issue_number)}")
+    if not isinstance(candidate,dict) or not is_gateway_request_issue(candidate):
+        return None
+    labels={item.get("name") for item in (candidate.get("labels") or []) if isinstance(item,dict)}
+    if not ({"gateway-request",MANUAL_REVIEW_LABEL} & labels):
+        return None
+    return candidate
+
 def should_archive_closed_manual_review(issue:dict[str,Any],status:str,labels:set[str],scan_mode:str)->bool:
     """A closed, already-manual-review Issue is not active work; retain its marker but retire its index label."""
     return (
@@ -367,8 +378,8 @@ def main()->int:
     if not token or repository.count("/")!=1 or not repository_id.isdigit() or len(current_sha)!=40: raise SystemExit("queue runner context is incomplete")
     owner,name=repository.split("/",1)
     scan_mode=os.environ.get("QUEUE_SCAN_MODE","all")
-    if scan_mode not in {"all","active_queue","manual_review"}:
-        raise ValueError("QUEUE_SCAN_MODE must be all, active_queue, or manual_review")
+    if scan_mode not in {"all","active_queue","manual_review","targeted_reconcile"}:
+        raise ValueError("QUEUE_SCAN_MODE must be all, active_queue, manual_review, or targeted_reconcile")
     queue_state="open" if scan_mode=="active_queue" else "all"
     queue_issues=pages(token,f"/repos/{owner}/{name}/issues?state={queue_state}&labels=gateway-request&per_page=100",repository,repository_id) if scan_mode in {"all","active_queue"} else []
     review_issues=[]
@@ -384,8 +395,14 @@ def main()->int:
         else:
             review_state="open" if scan_mode=="manual_review" else "all"
             review_issues=pages(token,f"/repos/{owner}/{name}/issues?state={review_state}&labels={MANUAL_REVIEW_LABEL}&per_page=100",repository,repository_id)
-    by_number={item.get("number"):item for item in queue_issues+review_issues if isinstance(item.get("number"),int)}
-    issues=list(by_number.values())
+    if scan_mode=="targeted_reconcile":
+        candidate=targeted_reconciliation_issue(
+            token,owner,name,os.environ.get("GATEWAY_RECONCILE_ISSUE_NUMBER","")
+        )
+        issues=[candidate] if candidate else []
+    else:
+        by_number={item.get("number"):item for item in queue_issues+review_issues if isinstance(item.get("number"),int)}
+        issues=list(by_number.values())
     if len(issues)>MAX_ISSUES: raise ValueError("queue and manual-review indexes exceeded the combined scan limit")
     issues.sort(key=lambda item:(str(item.get("created_at","")),int(item.get("number",0))))
     comment_issues=[issue for issue in issues if isinstance(issue.get("number"),int) and is_gateway_request_issue(issue)
@@ -471,6 +488,9 @@ def main()->int:
             api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
             index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
             summary.append(f"Issue #{issue['number']}: closed before Apply admission; manual review required.")
+            continue
+        if scan_mode=="targeted_reconcile" and status=="queued":
+            summary.append(f"Issue #{issue['number']}: targeted result reconciliation is read/reconcile-only; Apply admission remains with the scheduled queue scan.")
             continue
         if status=="dispatching":
             try: expired=not isinstance(record.get("lease_until"),str) or epoch(record["lease_until"])<=now
@@ -582,7 +602,9 @@ def main()->int:
             f"- HTTP error responses: {METRICS['http_error_responses']}",f"- Handled expected HTTP errors: {METRICS['handled_http_errors']}",f"- Unhandled API errors: {max(0,METRICS['api_errors']-METRICS['handled_http_errors'])}",f"- Transport errors: {METRICS['transport_errors']}",f"- Rate-limit responses: {METRICS['rate_limit_responses']}",
             "", "## Manual review queue", "",
             *(["Manual-review records are reconciled by the dedicated event-driven and scheduled workflow."]
-              if scan_mode=="active_queue" else manual_review_report(manual_reviews))]
+              if scan_mode=="active_queue" else
+              ["Targeted result event only; no Apply admission is performed."]
+              if scan_mode=="targeted_reconcile" else manual_review_report(manual_reviews))]
         Path(target).write_text("\n".join(report)+"\n",encoding="utf-8")
     print(f"Queue scan metrics: mode={scan_mode} elapsed_ms={elapsed_ms} scanned={len(issues)} selected={len(ready)} batch_limit={MAX_BATCH} api_calls={METRICS['api_calls']} api_reads={METRICS['api_reads']} api_writes={METRICS['api_writes']} comments_pages={METRICS['comments_pages']} graphql_comment_batches={METRICS['graphql_comment_batches']} graphql_comment_cost={METRICS['graphql_comment_cost']} graphql_comment_fallback_issues={METRICS['graphql_comment_fallback_issues']} graphql_comment_marker_fallback_issues={METRICS['graphql_comment_marker_fallback_issues']} actions_run_lookups={METRICS['actions_run_lookups']} http_error_responses={METRICS['http_error_responses']} handled_http_errors={METRICS['handled_http_errors']} unhandled_api_errors={max(0,METRICS['api_errors']-METRICS['handled_http_errors'])} transport_errors={METRICS['transport_errors']} rate_limit_responses={METRICS['rate_limit_responses']} manual_review={len(manual_reviews)}")
     print(json.dumps({"scheduled":len(ready),"scanned":len(issues),"batch_limit":MAX_BATCH,

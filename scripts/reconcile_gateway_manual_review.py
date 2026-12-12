@@ -1,4 +1,4 @@
-"""Run targeted or scheduled reconciliation of Gateway manual-review records."""
+"""Run exact result-event reconciliation or a scheduled manual-review sweep."""
 from __future__ import annotations
 
 import json
@@ -29,6 +29,7 @@ def trusted_result_issue_number(event: dict) -> int | None:
 
 def main() -> int:
     event_name = os.environ.get("GITHUB_EVENT_NAME", "")
+    scan_mode = "manual_review"
     if event_name == "issue_comment":
         event_path = os.environ.get("GITHUB_EVENT_PATH", "")
         if not event_path:
@@ -37,16 +38,19 @@ def main() -> int:
             event = json.load(handle)
         issue_number = trusted_result_issue_number(event)
         if issue_number is None:
-            print("Manual-review event ignored: not an exact trusted Gateway result comment.")
+            print("Gateway result event ignored: not an exact trusted bot-authored result comment.")
             return 0
-        os.environ["GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER"] = str(issue_number)
+        os.environ["GATEWAY_RECONCILE_ISSUE_NUMBER"] = str(issue_number)
+        os.environ.pop("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER", None)
+        scan_mode = "targeted_reconcile"
     elif event_name in {"schedule", "workflow_dispatch"}:
         os.environ.pop("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER", None)
+        os.environ.pop("GATEWAY_RECONCILE_ISSUE_NUMBER", None)
     else:
-        print("Manual-review reconciliation ignored: unsupported event.")
+        print("Gateway result reconciliation ignored: unsupported event.")
         return 0
 
-    os.environ["QUEUE_SCAN_MODE"] = "manual_review"
+    os.environ["QUEUE_SCAN_MODE"] = scan_mode
     return queue_main()
 
 

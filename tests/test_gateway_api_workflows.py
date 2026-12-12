@@ -307,7 +307,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         queue=(ROOT/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
         worker=(ROOT/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         self.assertIn("max-parallel: 5",queue)
-        self.assertIn("gateway-inbox-apply-admission",queue)
+        self.assertIn("gateway-inbox-state-reconciliation",queue)
         self.assertIn("is_gateway_request_issue(issue)",worker)
         self.assertIn("labels=gateway-request",worker)
         queue_comment = 'gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments"'
@@ -324,7 +324,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("gateway-queue:v1",preview)
         self.assertIn("gateway-inbox-queue.yml/dispatches",preview)
         self.assertIn("max-parallel: 5",queue)
-        self.assertIn("gateway-inbox-apply-admission",queue)
+        self.assertIn("gateway-inbox-state-reconciliation",queue)
 
     def test_acceptance_probe_is_read_only_and_correlatable(self):
         probe=(ROOT/".github/workflows/gateway-acceptance-probe.yml").read_text(encoding="utf-8")
