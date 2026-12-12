@@ -637,6 +637,8 @@ class QueueSelfDispatchTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         workflow = (root / ".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
         self.assertIn("self_dispatches_queue", workflow)
+        self.assertIn("gateway_recovery_request_id:", workflow)
+        self.assertIn("inputs.gateway_recovery_request_id", workflow)
         self.assertIn("steps.recovery.outputs.skip != 'true'", workflow)
         self.assertIn("queue self-dispatch is pending", workflow)
 
