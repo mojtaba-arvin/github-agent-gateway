@@ -194,6 +194,14 @@ class ApiClientInstrumentationTests(unittest.TestCase):
         self.assertEqual(snapshot["groups"][0]["credential_kind"], "installation")
 
 
+    def test_apply_workflow_uploads_sanitized_usage_artifact(self):
+        workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
+        self.assertIn("GATEWAY_API_USAGE_FILE: gateway-api-usage.json", workflow)
+        self.assertIn("actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02", workflow)
+        self.assertIn("path: gateway-api-usage.json", workflow)
+        self.assertIn("retention-days: 30", workflow)
+        self.assertIn("hashFiles('gateway-api-usage.json')", workflow)
+
     def test_usage_artifact_persists_only_sanitized_aggregate(self):
         collector = ApiUsageCollector("rest.releases.create", "GH-012")
         collector.record(
