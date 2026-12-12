@@ -1062,10 +1062,18 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         history_only = ahead_by > 0
         changed_paths = []
         for item in changed_files:
-            path = item.get("filename") if isinstance(item, dict) else None
-            if not isinstance(path, str) or not path or path in changed_paths:
-                raise TaskError("branch comparison contains an invalid or duplicate changed path; refusing deletion")
-            changed_paths.append(path)
+            if not isinstance(item, dict):
+                raise TaskError("branch comparison contains a malformed changed-file record; refusing deletion")
+            candidate_paths = [item.get("filename")]
+            previous_filename = item.get("previous_filename")
+            if previous_filename is not None:
+                candidate_paths.append(previous_filename)
+            for path in candidate_paths:
+                if not isinstance(path, str) or not path or path in changed_paths:
+                    raise TaskError("branch comparison contains an invalid or duplicate changed path; refusing deletion")
+                changed_paths.append(path)
+        if len(changed_paths) >= 300:
+            raise TaskError("branch comparison changed-path inventory exceeds the bounded path window; refusing deletion")
         if not history_only and changed_paths:
             raise TaskError("branch comparison reports changes without unique commits; refusing deletion")
         tree_lookup_count = 0
