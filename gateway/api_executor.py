@@ -816,9 +816,11 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         # Atomic request claims cover old request IDs; only the newest bounded page is needed for correlation.
         runs_path = f"{repo}/actions/workflows/{workflow}/runs?event=workflow_dispatch&per_page=20"
         previous_runs = _workflow_runs_page(client, runs_path)
+        current_run_id = str(os.environ.get("GITHUB_RUN_ID", "") or "")
         previous_matches = [
             run for run in previous_runs
-            if request.request_id in str(run.get("display_title") or run.get("name") or "")
+            if str(run.get("id", "")) != current_run_id
+            and request.request_id in str(run.get("display_title") or run.get("name") or "")
         ]
         if previous_matches:
             exact_matches = [
@@ -893,7 +895,8 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         for _ in range(15):
             time.sleep(2)
             runs = _workflow_runs_page(client, runs_path)
-            candidates = [r for r in runs if r.get("head_sha") == resolved.get("sha") and
+            candidates = [r for r in runs if str(r.get("id", "")) != current_run_id and
+                          r.get("head_sha") == resolved.get("sha") and
                           r.get("workflow_id") == workflow_id and
                           str(((r.get("repository") or {}).get("full_name")) or "").casefold() == request.repository.casefold() and
                           r.get("path", "").split("@", 1)[0] == workflow_path and
