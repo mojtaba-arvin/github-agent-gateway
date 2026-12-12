@@ -18,7 +18,10 @@ APPLY_TIMEOUT_MINUTES=20
 LEASE_SLOT_MINUTES=APPLY_TIMEOUT_MINUTES+5
 LEASE_SAFETY_MINUTES=15
 METRICS={"api_calls":0,"api_reads":0,"api_writes":0,"api_errors":0,
-    "rate_limit_responses":0,"issues_pages":0,"comments_pages":0,"actions_run_lookups":0}
+    "rate_limit_responses":0,"issues_pages":0,"comments_pages":0,"actions_run_lookups":0,
+    "active_queue_issues_scanned":0,"manual_review_issues_scanned":0,"other_issues_scanned":0,
+    "active_queue_comments_pages":0,"manual_review_comments_pages":0,"other_comments_pages":0,
+    "active_queue_comments_elapsed_ms":0,"manual_review_comments_elapsed_ms":0,"other_comments_elapsed_ms":0}
 def add_manual_review(items:list[dict[str,Any]],issue:dict[str,Any],record:dict[str,Any])->None:
     number=issue.get("number")
     if type(number) is not int or any(item.get("issue_number")==number for item in items): return
@@ -105,6 +108,12 @@ def pages(token:str,path:str,repository:str,repository_id:str)->list[dict[str,An
 def is_gateway_request_issue(issue:dict[str,Any])->bool:
     body=issue.get("body")
     return "pull_request" not in issue and isinstance(body,str) and body.startswith("gateway-request:v1")
+
+def comment_scan_group(issue:dict[str,Any])->str:
+    labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
+    if "gateway-request" in labels: return "active_queue"
+    if MANUAL_REVIEW_LABEL in labels: return "manual_review"
+    return "other"
 
 def parse_marker(body:str)->dict[str,Any]|None:
     if not isinstance(body,str) or not body.startswith(MARKER): return None
@@ -242,7 +251,13 @@ def main()->int:
     ready=[]; ready_repositories:set[str]=set(); now=int(datetime.now(timezone.utc).timestamp()); summary=[]; selected_wait_seconds=[]; manual_reviews=[]
     for issue in issues:
         if not isinstance(issue.get("number"),int) or not is_gateway_request_issue(issue): continue
+        comment_group=comment_scan_group(issue)
+        METRICS[f"{comment_group}_issues_scanned"]+=1
+        comments_started=time.monotonic()
+        comments_pages_before=METRICS["comments_pages"]
         comments=pages(token,f"/repos/{owner}/{name}/issues/{issue['number']}/comments?per_page=100",repository,repository_id)
+        METRICS[f"{comment_group}_comments_pages"]+=METRICS["comments_pages"]-comments_pages_before
+        METRICS[f"{comment_group}_comments_elapsed_ms"]+=int((time.monotonic()-comments_started)*1000)
         markers=[]
         queue_marker_seen=False
         for comment in comments:
