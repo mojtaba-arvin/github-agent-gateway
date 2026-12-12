@@ -139,13 +139,35 @@ class OpenStrategistCollectionTests(unittest.TestCase):
     def test_app_jwt_uses_short_lived_rs256_claims(self):
         with patch.object(collection, "jwt") as jwt_module:
             jwt_module.encode.return_value = "signed-app-jwt"
-            token = collection.create_app_jwt("12345", "private-key-material", now=1_800_000_000)
+            token = collection.create_app_jwt("12345", "-----BEGIN PRIVATE KEY-----\\nprivate-key-material\\n-----END PRIVATE KEY-----", now=1_800_000_000)
 
         self.assertEqual(token, "signed-app-jwt")
         args, kwargs = jwt_module.encode.call_args
         self.assertEqual(args[0], {"iat": 1_799_999_940, "exp": 1_800_000_540, "iss": "12345"})
         self.assertEqual(kwargs["algorithm"], "RS256")
         self.assertNotIn("private-key-material", token)
+
+    def test_app_jwt_normalizes_escaped_pem_newlines(self):
+        escaped_pem = "-----BEGIN PRIVATE KEY-----\\nbase64-data\\n-----END PRIVATE KEY-----"
+        with patch.object(collection, "jwt") as jwt_module:
+            jwt_module.encode.return_value = "signed-app-jwt"
+            collection.create_app_jwt("12345", escaped_pem, now=1_800_000_000)
+        encoded_key = jwt_module.encode.call_args.args[1]
+        self.assertEqual(encoded_key, "-----BEGIN PRIVATE KEY-----\nbase64-data\n-----END PRIVATE KEY-----")
+
+    def test_app_jwt_reports_safe_crypto_error_type_without_secret(self):
+        with patch.object(collection, "jwt") as jwt_module:
+            jwt_module.encode.side_effect = ValueError("sensitive private key detail")
+            with self.assertRaises(collection.CollectionError) as raised:
+                collection.create_app_jwt("12345", "-----BEGIN PRIVATE KEY-----\nvalue\n-----END PRIVATE KEY-----")
+        self.assertIn("crypto_error=ValueError", str(raised.exception))
+        self.assertNotIn("sensitive private key detail", str(raised.exception))
+
+    def test_app_jwt_rejects_non_pem_secret_before_signing(self):
+        with patch.object(collection, "jwt") as jwt_module:
+            with self.assertRaisesRegex(collection.CollectionError, "not PEM-formatted"):
+                collection.create_app_jwt("12345", "not-a-private-key")
+            jwt_module.encode.assert_not_called()
 
     def test_transient_server_failure_is_retried_once(self):
         headers = Message()
