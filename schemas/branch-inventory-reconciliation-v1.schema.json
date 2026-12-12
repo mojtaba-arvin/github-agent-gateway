@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mojtaba-arvin/github-agent-gateway/blob/main/schemas/branch-inventory-reconciliation-v1.schema.json",
+  "title": "Gateway Branch Inventory Reconciliation Snapshot",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "repository", "branch_inventory", "pull_request_inventory", "direct_ref_observations"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "repository": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["full_name", "default_branch", "default_branch_sha"],
+      "properties": {
+        "full_name": { "type": "string", "pattern": "^[^/]+/[^/]+$" },
+        "default_branch": { "type": "string", "minLength": 1 },
+        "default_branch_sha": { "type": "string", "pattern": "^[0-9a-f]{40}$" }
+      }
+    },
+    "branch_inventory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["complete", "pages", "branches"],
+      "properties": {
+        "complete": { "type": "boolean" },
+        "pages": { "type": "array", "items": { "$ref": "#/$defs/page" } },
+        "branches": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/branch" }
+        }
+      }
+    },
+    "pull_request_inventory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["complete", "pages", "pull_requests"],
+      "properties": {
+        "complete": { "type": "boolean" },
+        "pages": { "type": "array", "items": { "$ref": "#/$defs/page" } },
+        "pull_requests": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/pull_request" }
+        }
+      }
+    },
+    "direct_ref_observations": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/direct_ref" }
+    }
+  },
+  "$defs": {
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["page", "returned_count", "next_cursor", "error"],
+      "properties": {
+        "page": { "type": "integer", "minimum": 1 },
+        "returned_count": { "type": "integer", "minimum": 0 },
+        "next_cursor": { "type": ["string", "null"] },
+        "error": { "type": ["string", "null"] }
+      }
+    },
+    "branch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository_full_name", "ref", "sha"],
+      "properties": {
+        "repository_full_name": { "type": "string", "pattern": "^[^/]+/[^/]+$" },
+        "ref": { "type": "string", "minLength": 1 },
+        "sha": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "protected": { "type": ["boolean", "null"] }
+      }
+    },
+    "pull_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["number", "state", "head_repository_full_name", "head_ref", "head_sha", "base_repository_full_name", "base_ref", "base_sha", "draft", "review_state", "mergeable", "updated_at"],
+      "properties": {
+        "number": { "type": "integer", "minimum": 1 },
+        "state": { "const": "open" },
+        "head_repository_full_name": { "type": "string", "pattern": "^[^/]+/[^/]+$" },
+        "head_ref": { "type": "string", "minLength": 1 },
+        "head_sha": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "base_repository_full_name": { "type": "string", "pattern": "^[^/]+/[^/]+$" },
+        "base_ref": { "type": "string", "minLength": 1 },
+        "base_sha": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "draft": { "type": "boolean" },
+        "review_state": { "type": ["string", "null"] },
+        "mergeable": { "type": ["boolean", "null"] },
+        "updated_at": { "type": ["string", "null"], "format": "date-time" }
+      }
+    },
+    "direct_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository_full_name", "ref", "status"],
+      "properties": {
+        "repository_full_name": { "type": "string", "pattern": "^[^/]+/[^/]+$" },
+        "ref": { "type": "string", "minLength": 1 },
+        "status": { "enum": ["resolved", "not_found", "failed"] },
+        "sha": { "type": ["string", "null"], "pattern": "^[0-9a-f]{40}$" },
+        "error": { "type": ["string", "null"] }
+      }
+    }
+  }
+}
