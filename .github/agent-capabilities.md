@@ -72,7 +72,7 @@ The same registered `bootstrap.adoption` operation has a separate, explicitly ve
 - **Preview:** read-only; returns a deterministic `plan_digest` bound to the release tag/SHA, candidate SHA, exact destination base SHA, and exact updated manifest bytes.
 - **Apply:** requires the exact Preview `destination_base_sha`, `plan_digest`, and unique `idempotency_key`. It recomputes the plan and fails closed on any mismatch.
 - **Write set:** `bootstrap-manifest.json` only. Managed file contents, modes, and ownership classifications are preserved. Destination base must equal the released source SHA; a newer destination is never downgraded.
-- **Permissions:** Preview requests `contents:read`; Apply requests only `contents:write`, `issues:write`, and `pull_requests:write` for the exact target repository.
+- **Permissions:** Preview requests `contents:read`; Apply requests only `contents:write` and `pull_requests:write` for the exact target repository.
 - **Execution:** Gateway injects its target-scoped App HTTP client into the pinned Bootstrap engine. Apply supplies commit author/committer metadata only from the trusted actor map. No destination workflow token, user PAT, or implicit CLI identity is used.
 
 ## Gateway instance qualification (GH-022)
