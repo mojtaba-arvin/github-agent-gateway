@@ -807,7 +807,7 @@
             "gateway_skill_version": "0.1.0-dev.39",
             "target_repository_id": 1486049318,
             "result": "success_verified",
-            "note": "The target's pre-existing release-tag ruleset was not modified; no new bypass actor was added."
+            "note": "The target's pre-existing release-tag ruleset already lists the Gateway App as its configured bypass actor; the operation did not modify the ruleset or add any bypass actor. GitHub's immutable Release lock is verified separately after publication."
           }
         ],
         "cleanup_verified": true,
