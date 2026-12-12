@@ -125,11 +125,11 @@ def graphql_comment_batch(token:str,owner:str,name:str,issues:list[dict[str,Any]
         variable=f"n{index}"
         variables[variable]=item["number"]
         selections.append(
-            f"issue_{\index}: issue(number: $\{variable}) {{ comments(last: 50) {{ "
+            f"issue_{index}: issue(number: $" + variable + ") { comments(last: 50) { "
             "nodes { databaseId body createdAt url author { login } } "
             "pageInfo { hasPreviousPage } } }"
         )
-    declarations=", ".join(f"$n{\index}: Int!" for index in range(len(issues)))
+    declarations=", ".join("$n" + str(index) + ": Int!" for index in range(len(issues)))
     query=(f"query($owner: String!, $name: String!, {declarations}) {{ "
            "repository(owner: $owner, name: $name) { " + " ".join(selections) +
            " } rateLimit { cost remaining } }")
