@@ -244,22 +244,22 @@ jobs:
 
           # The destination policy workflow can be queued shortly after PR creation.
           # Wait for its aggregate check on this exact commit before treating CI as complete.
-          echo "Waiting for the PR gate on exact head $REMOTE_SHA"
+          echo "Waiting for required policy-gate check on exact head $REMOTE_SHA"
           for attempt in $(seq 1 60); do
             GATE_RESULT="$(gh api "repos/$DESTINATION_REPOSITORY/commits/$REMOTE_SHA/check-runs?per_page=100" \
-              --jq '[.check_runs[] | select(.name == "PR gate")] | max_by(.started_at // .created_at) // {} | [.status // "", .conclusion // ""] | @tsv')"
+              --jq '[.check_runs[] | select(.name == "policy-gate")] | max_by(.started_at // .created_at) // {} | [.status // "", .conclusion // ""] | @tsv')"
             GATE_STATUS="$(cut -f1 <<< "$GATE_RESULT")"
             GATE_CONCLUSION="$(cut -f2 <<< "$GATE_RESULT")"
             if [[ "$GATE_STATUS" == "completed" ]]; then
               if [[ "$GATE_CONCLUSION" != "success" ]]; then
-                echo "PR gate did not pass on exact head $REMOTE_SHA (conclusion: $GATE_CONCLUSION)" >&2
+                echo "policy-gate did not pass on exact head $REMOTE_SHA (conclusion: $GATE_CONCLUSION)" >&2
                 exit 1
               fi
-              echo "PR gate passed on exact head $REMOTE_SHA"
+              echo "policy-gate passed on exact head $REMOTE_SHA"
               break
             fi
             if [[ "$attempt" -eq 60 ]]; then
-              echo "Timed out waiting for the PR gate on exact head $REMOTE_SHA" >&2
+              echo "Timed out waiting for policy-gate on exact head $REMOTE_SHA" >&2
               exit 1
             fi
             sleep 10
