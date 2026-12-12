@@ -445,11 +445,11 @@ jobs:
         id: publish-result
         if: success() && steps.execute.outcome == 'success'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token || github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           REQUEST_ID: ${{ inputs.request_id }}
           ACTOR_ID: ${{ inputs.actor_id }}
-          GATEWAY_APP_SLUG: ${{ steps.installation-token.outputs.app-slug || steps.app-token.outputs.app-slug }}
+          GATEWAY_APP_SLUG: ${{ steps.gateway-app-token.outputs.app-slug || steps.installation-token.outputs.app-slug || steps.app-token.outputs.app-slug }}
           RESULT_FILE: gateway-result.json
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -571,7 +571,7 @@ jobs:
         id: publish-failure
         if: failure() && steps.execute.outputs.error_category != 'RATE_LIMITED' && steps.target-visibility.outputs.private_target != 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token || github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           REQUEST_ID: ${{ inputs.request_id }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

@@ -7,12 +7,12 @@
 
 ## Context
 
-The durable queue scan currently inspects active `gateway-request` records every five minutes. Manual-review records are reconciled by a separate workflow. A live scan before the current batching work processed 143 indexed Issues and fetched 102 comment pages:
+The durable queue scan inspects active `gateway-request` records every five minutes. Manual-review records are reconciled by a separate workflow. A live scan before the current batching work processed 143 indexed Issues and fetched 102 comment pages:
 - 52 active-queue Issues: 52 comment pages, 15,533 ms;
 - 50 manual-review Issues: 50 comment pages, 15,207 ms;
 - total: 118 API calls, 39,053 ms, 11 Actions-run lookups, and zero rate-limit responses.
 
-A terminal result comment is already an event identifying the exact source Issue. Scanning every active record again to discover a result that has just been published adds avoidable latency. The event must remain a wake-up signal only; it cannot authorize Apply or replace the durable scheduled scan.
+A terminal result comment identifies the exact source Issue. However, comments created with the repository's `GITHUB_TOKEN` do not trigger another workflow run. Listening to `issue_comment.created` while continuing to publish results with `GITHUB_TOKEN` therefore does not provide an event-driven path. The Gateway Apply workflow already mints a Gateway-repository GitHub App token with the minimum control-plane permissions needed to publish trusted result comments.
 
 ## Decision
 
@@ -23,14 +23,17 @@ A terminal result comment is already an event identifying the exact source Issue
 - Result-event reconciliation fetches one exact source Issue and never enumerates the queue.
 - Existing queue comments remain the durable authoritative state. Labels are discovery indexes only.
 
-### 2. Use GitHub-native targeted result events
+### 2. Use GitHub-native App-authored result events
 
 - A dedicated workflow listens to `issue_comment.created`.
-- It accepts a wake-up only when the author is exactly `github-actions[bot]` and the body starts with `gateway-result:v1`.
-- The workflow fetches the exact source Issue and accepts it only when it is a valid Gateway request with either the active `gateway-request` label or the `gateway-manual-review` label.
+- Successful and post-executor failure result comments are published with the Gateway-repository App token, not `GITHUB_TOKEN`. This causes GitHub to deliver the comment event.
+- The trusted event author is exactly `mojtaba-repository-automation[bot]`; the comment body must start with `gateway-result:v1`.
+- Legacy `github-actions[bot]` result comments remain accepted by scheduled/manual reconciliation for compatibility, but are not relied upon to trigger the event workflow.
+- The Gateway App token is scoped to the Gateway repository and uses the existing `issues:write` permission already required for Inbox control-plane operations. Target-repository tokens are not used to publish Gateway result comments.
+- The event workflow fetches the exact source Issue and accepts it only when it is a valid Gateway request with either the active `gateway-request` label or the `gateway-manual-review` label.
 - The queue processor reads comments for that one Issue, then applies the same trusted queue-marker, requester identity, request envelope and digest, request ID, terminal-result, and exact workflow-run correlation checks used by scheduled reconciliation.
-- A targeted event may reconcile a verified terminal result, extend a verifiably active lease, or move an ambiguous dispatch to manual review. It cannot admit or dispatch a queued request.
-- The event is not proof of a terminal result and cannot authorize Apply.
+- A targeted event may reconcile a verified terminal result, extend a verifiably active lease, or move an ambiguous dispatch to manual review. It cannot admit or dispatch Apply.
+- The event is a wake-up signal only, not proof of a terminal result or authorization for Apply.
 - No public Webhook receiver, external server, PAT, MCP, or consumer-repository secret is introduced.
 
 ### 3. Retain periodic durable recovery
@@ -59,7 +62,7 @@ A terminal result comment is already an event identifying the exact source Issue
 
 ## Consequences
 
-- A trusted result comment can reconcile one exact Issue without enumerating the active queue.
+- A Gateway App-authored result comment can wake reconciliation for one exact Issue; a `GITHUB_TOKEN` comment cannot be relied on to trigger another workflow.
 - Targeted reconciliation cannot dispatch Apply; the scheduled active queue remains the recovery and admission path.
 - Shared concurrency prevents simultaneous queue-marker writes across the scheduled and event workflows.
 - A 30-minute sweep preserves recovery for manual-review records if an event is missed.

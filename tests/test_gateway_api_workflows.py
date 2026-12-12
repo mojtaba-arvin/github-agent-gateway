@@ -293,7 +293,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
     def test_only_sanitized_result_is_written_back(self):
         self.assertIn("gateway-result:v1",self.apply)
         self.assertIn("Sensitive request data",self.apply)
-        self.assertIn("GATEWAY_APP_SLUG: ${{ steps.installation-token.outputs.app-slug || steps.app-token.outputs.app-slug }}",self.apply)
+        self.assertIn("GATEWAY_APP_SLUG: ${{ steps.gateway-app-token.outputs.app-slug || steps.installation-token.outputs.app-slug || steps.app-token.outputs.app-slug }}",self.apply)
         result_step=self.apply.split("Publish the sanitized result",1)[1].split("Close a terminal result",1)[0]
         self.assertIn("Gateway App: {app_slug}[bot]",result_step)
         self.assertIn('re.fullmatch(r"[A-Za-z0-9-]+",app_slug)',result_step)
@@ -382,6 +382,12 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
 
     def test_terminal_results_close_requests_only_after_result_publication(self):
         self.assertIn("id: publish-result", self.apply)
+        success = self.apply.split("Publish the sanitized result to the source Issue", 1)[1].split("Close a terminal result", 1)[0]
+        failure = self.apply.split("Publish a sanitized failure result", 1)[1].split("  privacy-cleanup:", 1)[0]
+        expected_token = "GH_TOKEN: ${{ steps.gateway-app-token.outputs.token || github.token }}"
+        self.assertIn(expected_token, success)
+        self.assertIn(expected_token, failure)
+        self.assertIn("GATEWAY_APP_SLUG: ${{ steps.gateway-app-token.outputs.app-slug || steps.installation-token.outputs.app-slug || steps.app-token.outputs.app-slug }}", success)
         self.assertIn("steps.publish-result.outcome == 'success'", self.apply)
         self.assertIn("from gateway.issue_lifecycle import close_reason_for_result", self.apply)
         self.assertIn("reason=close_reason_for_result(result.get(\"status\"))", self.apply)

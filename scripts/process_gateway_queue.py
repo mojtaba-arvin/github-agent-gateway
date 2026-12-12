@@ -10,6 +10,7 @@ from typing import Any
 from gateway.rate_limit import is_rate_limit_response
 API="https://api.github.com"
 MARKER="gateway-queue:v1"
+TRUSTED_RESULT_AUTHORS={"github-actions[bot]","mojtaba-repository-automation[bot]"}
 MAX_ISSUES=1000
 MAX_BATCH=5
 MANUAL_REVIEW_LABEL="gateway-manual-review"
@@ -192,6 +193,7 @@ def graphql_comment_batch(token:str,owner:str,name:str,issues:list[dict[str,Any]
             login=author.get("login") if isinstance(author,dict) else None
             # GraphQL Actor.login omits the REST API's [bot] suffix for GitHub Actions.
             if login=="github-actions": login="github-actions[bot]"
+            elif login=="mojtaba-repository-automation": login="mojtaba-repository-automation[bot]"
             comments.append({"id":node["databaseId"],"body":node["body"],
                 "created_at":node.get("createdAt",""),"html_url":node.get("url",""),
                 "user":{"login":login} if isinstance(login,str) else None})
@@ -299,7 +301,7 @@ def matching_results(comments:list[dict[str,Any]],request_id:str)->list[tuple[di
     matches=[]
     for comment in comments:
         author=(comment.get("user") or {}).get("login")
-        if author!="github-actions[bot]": continue
+        if author not in TRUSTED_RESULT_AUTHORS: continue
         parsed=parse_result(comment.get("body") or "")
         if parsed and parsed["request_id"]==request_id:
             matches.append((comment,parsed))
