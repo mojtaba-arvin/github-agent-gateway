@@ -403,10 +403,10 @@ def main()->int:
     if not token or repository.count("/")!=1 or not repository_id.isdigit() or len(current_sha)!=40: raise SystemExit("queue runner context is incomplete")
     owner,name=repository.split("/",1)
     scan_mode=os.environ.get("QUEUE_SCAN_MODE","all")
-    if scan_mode not in {"all","active_queue","manual_review","targeted_reconcile","terminal_recovery","inventory_only"}:
-        raise ValueError("QUEUE_SCAN_MODE must be all, active_queue, manual_review, targeted_reconcile, terminal_recovery, or inventory_only")
+    if scan_mode not in {"all","active_queue","manual_review","targeted_reconcile","terminal_recovery","inventory_only","recovery_only"}:
+        raise ValueError("QUEUE_SCAN_MODE must be all, active_queue, manual_review, targeted_reconcile, terminal_recovery, inventory_only, or recovery_only")
     queue_state="open" if scan_mode=="active_queue" else "closed" if scan_mode=="terminal_recovery" else "all"
-    queue_issues=pages(token,f"/repos/{owner}/{name}/issues?state={queue_state}&labels=gateway-request&per_page=100",repository,repository_id) if scan_mode in {"all","active_queue","terminal_recovery","inventory_only"} else []
+    queue_issues=pages(token,f"/repos/{owner}/{name}/issues?state={queue_state}&labels=gateway-request&per_page=100",repository,repository_id) if scan_mode in {"all","active_queue","terminal_recovery","inventory_only","recovery_only"} else []
     review_issues=[]
     if scan_mode in {"all","manual_review","inventory_only"}:
         issue_number=os.environ.get("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER","")
@@ -564,6 +564,9 @@ def main()->int:
                     api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
                     index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
                     summary.append(f"Issue #{issue['number']}: Apply outcome remains ambiguous ({conclusion}); manual review required, no replay.")
+            continue
+        if scan_mode=="recovery_only":
+            summary.append("Recovery-only scan skipped non-dispatching state " + str(status) + "; no Apply admission.")
             continue
         if status!="queued":
             if status=="manual_review":
