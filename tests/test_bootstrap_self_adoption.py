@@ -30,10 +30,11 @@ class BootstrapSelfAdoptionExecutorTests(unittest.TestCase):
         self.git_calls = []
         self.update_calls = []
         self.template_update = types.ModuleType("template_update")
+        self.create_status = "PR_CREATED"
 
         def create_update_pr(*args, **kwargs):
             self.update_calls.append((args, kwargs))
-            return {"status": "READY" if kwargs.get("self_adoption_preview") else "PR_CREATED", "plan_digest": "a" * 64}
+            return {"status": "READY" if kwargs.get("self_adoption_preview") else self.create_status, "plan_digest": "a" * 64}
 
         self.template_update.create_update_pr = create_update_pr
         self.client_module = types.ModuleType("github_api_client")
@@ -120,21 +121,29 @@ class BootstrapSelfAdoptionExecutorTests(unittest.TestCase):
         self.assertEqual(kwargs["expected_destination_base_sha"], BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT)
         self.assertEqual(kwargs["commit_identity"], identity)
 
-    def test_apply_accepts_pinned_bootstrap_pull_request_created_status(self):
-        def create_pull_request(*args, **kwargs):
-            self.update_calls.append((args, kwargs))
-            return {
-                "status": "PULL_REQUEST_CREATED",
-                "pull_request_number": 472,
-                "pull_request_url": "https://github.com/mojtaba-arvin/github-repository-bootstrap/pull/472",
-            }
-
-        self.template_update.create_update_pr = create_pull_request
+    def test_apply_accepts_published_pull_request_created_status(self):
+        self.create_status = "PULL_REQUEST_CREATED"
         identity = {"name": "Mojtaba Arvin", "email": "m.arvin@example.com", "login": "mojtaba-arvin"}
         with patch("gateway.bootstrap_self_adoption._actor_commit_identity", return_value=identity), patch("gateway.bootstrap_self_adoption._git", side_effect=self.fake_git):
             result = execute(self.request("apply"), target_app_token=TOKEN)
         self.assertEqual(result["status"], "ok")
         self.assertEqual(result["data"]["result"]["status"], "PULL_REQUEST_CREATED")
+
+    def test_apply_accepts_existing_pull_request_status(self):
+        self.create_status = "EXISTING_PR"
+        identity = {"name": "Mojtaba Arvin", "email": "m.arvin@example.com", "login": "mojtaba-arvin"}
+        with patch("gateway.bootstrap_self_adoption._actor_commit_identity", return_value=identity), patch("gateway.bootstrap_self_adoption._git", side_effect=self.fake_git):
+            result = execute(self.request("apply"), target_app_token=TOKEN)
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"]["result"]["status"], "EXISTING_PR")
+
+    def test_apply_preserves_error_for_non_success_status(self):
+        self.create_status = "BLOCKED"
+        identity = {"name": "Mojtaba Arvin", "email": "m.arvin@example.com", "login": "mojtaba-arvin"}
+        with patch("gateway.bootstrap_self_adoption._actor_commit_identity", return_value=identity), patch("gateway.bootstrap_self_adoption._git", side_effect=self.fake_git):
+            result = execute(self.request("apply"), target_app_token=TOKEN)
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["data"]["result"]["status"], "BLOCKED")
 
     def test_apply_fails_closed_without_trusted_actor_identity(self):
         with patch("gateway.bootstrap_self_adoption._actor_commit_identity", return_value=None), patch("gateway.bootstrap_self_adoption._git", side_effect=self.fake_git):
