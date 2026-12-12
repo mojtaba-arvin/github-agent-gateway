@@ -495,11 +495,19 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertFalse(is_exact_queue_run({**run,"repository":{"full_name":"other/repo"}},
             "mojtaba-arvin/github-agent-gateway","42"))
 
-    def test_result_comment_must_be_authored_by_github_actions(self):
+    def test_result_comment_rejects_non_gateway_authors(self):
         comments=[{"id":20,"user":{"login":"mojtaba-arvin"},
             "body":"\n".join(["gateway-result:v1","","Request: gateway-test","Status: ok",
                 "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/42"])}]
         self.assertEqual(matching_results(comments,"gateway-test"),[])
+
+    def test_result_comment_accepts_gateway_app_author(self):
+        comments=[{"id":21,"user":{"login":"mojtaba-repository-automation[bot]"},
+            "body":"\\n".join(["gateway-result:v1","","Request: gateway-test","Status: ok",
+                "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/42"])}]
+        matches=matching_results(comments,"gateway-test")
+        self.assertEqual(len(matches),1)
+        self.assertEqual(matches[0][1]["request_id"],"gateway-test")
 
     def test_result_run_url_is_bound_to_exact_gateway_repository(self):
         self.assertEqual(parse_actions_run_id(
