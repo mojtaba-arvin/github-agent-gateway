@@ -1,7 +1,7 @@
 from __future__ import annotations
 import unittest
 from pathlib import Path
-from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, manual_review_report, METRICS, api, index_manual_review
+from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, manual_review_report, METRICS, api, index_manual_review, comment_scan_group
 
 class GatewayQueueRecordTests(unittest.TestCase):
     def test_script_adds_repository_root_before_gateway_module_import(self):
@@ -79,6 +79,39 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertFalse(reserve_target_repository(selected,"OWNER/ONE"))
         with self.assertRaises(ValueError): reserve_target_repository(selected,"not-a-repository")
 
+    def test_manual_review_event_accepts_only_trusted_gateway_result_comments(self):
+        from scripts.reconcile_gateway_manual_review import trusted_result_issue_number
+        valid={"comment":{"user":{"login":"github-actions[bot]"},"body":"gateway-result:v1\\n{}"},
+               "issue":{"number":72}}
+        self.assertEqual(trusted_result_issue_number(valid),72)
+        untrusted={**valid,"comment":{"user":{"login":"external-user"},"body":"gateway-result:v1"}}
+        self.assertIsNone(trusted_result_issue_number(untrusted))
+        wrong_marker={**valid,"comment":{"user":{"login":"github-actions[bot]"},"body":"not-a-result"}}
+        self.assertIsNone(trusted_result_issue_number(wrong_marker))
+        pull_request={**valid,"issue":{"number":72,"pull_request":{"url":"https://api.github.com/repos/a/b/pulls/72"}}}
+        self.assertIsNone(trusted_result_issue_number(pull_request))
+
+    def test_manual_review_scan_is_isolated_from_apply_admission(self):
+        source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        guard=source.index('if scan_mode=="manual_review":')
+        admission=source.index('if status=="queued" and issue.get("state")!="open":')
+        self.assertLess(guard,admission)
+        self.assertIn("Apply withheld",source)
+        workflow=(Path(__file__).resolve().parents[1]/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
+        self.assertIn("QUEUE_SCAN_MODE: active_queue",workflow)
+        manual=(Path(__file__).resolve().parents[1]/".github/workflows/gateway-inbox-manual-review.yml").read_text(encoding="utf-8")
+        self.assertIn("issue_comment:",manual)
+        self.assertIn("schedule:",manual)
+        self.assertIn("gateway-result:v1",manual)
+        self.assertIn("github-actions[bot]",manual)
+        self.assertIn("cancel-in-progress: false",manual)
+
+    def test_comment_scan_group_separates_active_queue_from_manual_review(self):
+        self.assertEqual(comment_scan_group({"labels":[{"name":"gateway-request"}]}),"active_queue")
+        self.assertEqual(comment_scan_group({"labels":[{"name":"gateway-manual-review"}]}),"manual_review")
+        self.assertEqual(comment_scan_group({"labels":[{"name":"gateway-request"},{"name":"gateway-manual-review"}]}),"active_queue")
+        self.assertEqual(comment_scan_group({"labels":[]}),"other")
+
     def test_queue_summary_emits_sanitized_wait_and_throughput_metrics(self):
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         self.assertIn("oldest_selected_wait_seconds",source)
@@ -89,6 +122,10 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertIn('"rate_limit_responses"',source)
         self.assertIn('"scan_elapsed_ms"',source)
         self.assertIn('"manual_review_count"',source)
+        for key in ("active_queue_issues_scanned","manual_review_issues_scanned",
+                    "active_queue_comments_pages","manual_review_comments_pages",
+                    "active_queue_comments_elapsed_ms","manual_review_comments_elapsed_ms"):
+            self.assertIn(f'"{key}"',source)
     def test_queue_scan_emits_sanitized_decisions_to_workflow_logs(self):
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         self.assertIn("malformed queue marker; skipped.",source)

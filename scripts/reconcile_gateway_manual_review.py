@@ -1,0 +1,54 @@
+"""Run targeted or scheduled reconciliation of Gateway manual-review records."""
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.process_gateway_queue import main as queue_main
+
+
+def trusted_result_issue_number(event: dict) -> int | None:
+    comment = event.get("comment") or {}
+    issue = event.get("issue") or {}
+    if (
+        (comment.get("user") or {}).get("login") != "github-actions[bot]"
+        or not str(comment.get("body") or "").startswith("gateway-result:v1")
+        or "pull_request" in issue
+        or type(issue.get("number")) is not int
+        or issue["number"] <= 0
+    ):
+        return None
+    return issue["number"]
+
+
+def main() -> int:
+    event_name = os.environ.get("GITHUB_EVENT_NAME", "")
+    if event_name == "issue_comment":
+        event_path = os.environ.get("GITHUB_EVENT_PATH", "")
+        if not event_path:
+            raise SystemExit("issue_comment event path is missing")
+        with open(event_path, encoding="utf-8") as handle:
+            event = json.load(handle)
+        issue_number = trusted_result_issue_number(event)
+        if issue_number is None:
+            print("Manual-review event ignored: not an exact trusted Gateway result comment.")
+            return 0
+        os.environ["GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER"] = str(issue_number)
+    elif event_name == "schedule":
+        os.environ.pop("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER", None)
+    else:
+        print("Manual-review reconciliation ignored: unsupported event.")
+        return 0
+
+    os.environ["QUEUE_SCAN_MODE"] = "manual_review"
+    return queue_main()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
