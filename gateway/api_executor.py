@@ -1152,7 +1152,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             "deleted_ref": ref, "previous_sha": latest.get("object", {}).get("sha"),
             "expected_default_branch_sha": expected_default_sha, "default_branch": default_branch,
             "ahead_by": ahead_by, "behind_by": behind_by, "history_only": history_only,
-            "tree_identical": True, "changed_path_count": len(changed_paths),
+            "changed_paths_preserved": True, "changed_path_count": len(changed_paths),
             "lifecycle_disposition": "DELETE",
             "branch_inventory_complete": True, "open_issue_inventory_complete": True,
             "active_workflow_inventory_complete": True,
