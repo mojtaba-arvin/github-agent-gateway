@@ -1124,12 +1124,20 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             raise TaskError("branch is referenced by an open pull request")
         open_issues = _call_with_stage(client, "open_issue_dependency_inventory", client.paginate,
             repo + "/issues?state=open&per_page=100")
+        source_issue_raw = os.environ.get("GATEWAY_SOURCE_ISSUE_NUMBER", "")
+        try:
+            source_issue_number = int(source_issue_raw) if source_issue_raw else None
+        except ValueError as exc:
+            raise TaskError("source Issue identity is invalid; refusing branch deletion") from exc
+        if source_issue_number is not None and source_issue_number <= 0:
+            raise TaskError("source Issue identity is invalid; refusing branch deletion")
         if any(
             branch in str(issue.get("title") or "") or branch in str(issue.get("body") or "")
             or expected_sha in str(issue.get("title") or "") or expected_sha in str(issue.get("body") or "")
-            for issue in open_issues if "pull_request" not in issue
+            for issue in open_issues
+            if "pull_request" not in issue and issue.get("number") != source_issue_number
         ):
-            raise TaskError("an open Issue references this branch or SHA; lifecycle dependency must be resolved first")
+            raise TaskError("an open Issue other than this deletion request references the branch or SHA; lifecycle dependency must be resolved first")
         workflow_runs = _call_with_stage(client, "active_workflow_inventory", client.paginate,
             repo + "/actions/runs?branch=" + urllib.parse.quote(branch, safe="") + "&per_page=100")
         if any(run.get("status") in {"queued", "in_progress", "waiting", "pending", "requested"} for run in workflow_runs):
