@@ -284,7 +284,10 @@ class GatewayQueueRecordTests(unittest.TestCase):
                 return json.dumps({"data":{"repository":{"issue_0":{"comments":{
                     "nodes":[{"databaseId":123,"body":"gateway-result:v1","createdAt":"2026-12-12T10:00:00Z",
                               "url":"https://github.com/mojtaba-arvin/github-agent-gateway/issues/42#issuecomment-123",
-                              "author":{"login":"github-actions"}}],
+                              "author":{"login":"github-actions"}},
+                             {"databaseId":124,"body":"gateway-result:v1","createdAt":"2026-12-12T10:01:00Z",
+                              "url":"https://github.com/mojtaba-arvin/github-agent-gateway/issues/42#issuecomment-124",
+                              "author":{"login":"mojtaba-repository-automation"}}],
                     "pageInfo":{"hasPreviousPage":False}}}},"rateLimit":{"cost":7,"remaining":4900}}}).encode()
         previous=dict(METRICS)
         try:
@@ -298,6 +301,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
             self.assertEqual(result[42][1],False)
             self.assertEqual(result[42][0][0]["id"],123)
             self.assertEqual(result[42][0][0]["user"]["login"],"github-actions[bot]")
+            self.assertEqual(result[42][0][1]["user"]["login"],"mojtaba-repository-automation[bot]")
             self.assertEqual(METRICS["graphql_comment_batches"],1)
             self.assertEqual(METRICS["graphql_comment_cost"],7)
         finally:
@@ -495,11 +499,20 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertFalse(is_exact_queue_run({**run,"repository":{"full_name":"other/repo"}},
             "mojtaba-arvin/github-agent-gateway","42"))
 
-    def test_result_comment_must_be_authored_by_github_actions(self):
+    def test_result_comment_rejects_non_gateway_authors(self):
         comments=[{"id":20,"user":{"login":"mojtaba-arvin"},
             "body":"\n".join(["gateway-result:v1","","Request: gateway-test","Status: ok",
                 "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/42"])}]
         self.assertEqual(matching_results(comments,"gateway-test"),[])
+
+    def test_result_comment_accepts_gateway_app_author(self):
+        newline=chr(10)
+        comments=[{"id":21,"user":{"login":"mojtaba-repository-automation[bot]"},
+            "body":newline.join(["gateway-result:v1","","Request: gateway-test","Status: ok",
+                "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/42"])}]
+        matches=matching_results(comments,"gateway-test")
+        self.assertEqual(len(matches),1)
+        self.assertEqual(matches[0][1]["request_id"],"gateway-test")
 
     def test_result_run_url_is_bound_to_exact_gateway_repository(self):
         self.assertEqual(parse_actions_run_id(
