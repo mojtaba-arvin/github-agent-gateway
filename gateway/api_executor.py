@@ -531,11 +531,11 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         permission_fields = ("admin", "maintain", "push", "triage", "pull")
         if (
             not isinstance(target_role_flags_raw, dict)
-            or any(type(target_permissions_raw.get(field)) is not bool for field in permission_fields)
+            or any(type(target_role_flags_raw.get(field)) is not bool for field in permission_fields)
         ):
             raise TaskError("target App installation permission evidence is missing or malformed")
-        target_permissions = {
-            field: target_permissions_raw[field] for field in permission_fields
+        target_role_flags = {
+            field: target_role_flags_raw[field] for field in permission_fields
         }
         public_repositories: list[dict[str, Any]] = []
         for item in inventory:
@@ -580,7 +580,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             },
             "observed_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
             "observation_id": p["observation_id"],
-            "target_repository_permissions": target_permissions,
+            "target_repository_role_flags": target_role_flags,
             "complete": True,
             "pagination_exhausted": True,
             "pages": page_count,
