@@ -223,8 +223,8 @@ jobs:
           for attempt in $(seq 1 60); do
             GATE_RESULT="$(gh api "repos/$DESTINATION_REPOSITORY/commits/$REMOTE_SHA/check-runs?per_page=100" \
               --jq '[.check_runs[] | select(.name == "PR gate")] | max_by(.started_at // .created_at) // {} | [.status // "", .conclusion // ""] | @tsv')"
-            GATE_STATUS="$(printf '%s\\n' "$GATE_RESULT" | cut -f1)"
-            GATE_CONCLUSION="$(printf '%s\\n' "$GATE_RESULT" | cut -f2)"
+            GATE_STATUS="$(cut -f1 <<< "$GATE_RESULT")"
+            GATE_CONCLUSION="$(cut -f2 <<< "$GATE_RESULT")"
             if [[ "$GATE_STATUS" == "completed" ]]; then
               if [[ "$GATE_CONCLUSION" != "success" ]]; then
                 echo "PR gate did not pass on exact head $REMOTE_SHA (conclusion: $GATE_CONCLUSION)" >&2
