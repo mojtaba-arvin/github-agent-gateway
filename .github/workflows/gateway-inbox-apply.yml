@@ -207,7 +207,7 @@ jobs:
           issue_pages=json.loads(Path("all-issues.json").read_text(encoding="utf-8"))
           issues=[item for page in issue_pages for item in page]
           comments=[item for page in comment_pages for item in page]
-          print(f"Duplicate validation metrics: elapsed_ms={os.environ['DUPLICATE_VALIDATION_ELAPSED_MS']} comment_pages={len(comment_pages)} comments={len(comments)} issue_pages={len(issue_pages)} issues_scanned={len(issues)} api_reads=2")
+          print(f"Duplicate validation metrics: elapsed_ms={os.environ['DUPLICATE_VALIDATION_ELAPSED_MS']} comment_pages={len(comment_pages)} comments={len(comments)} issue_pages={len(issue_pages)} issues_scanned={len(issues)} base_api_reads=2")
           PY
           python - <<'PY'
           import json, os, re
@@ -228,7 +228,6 @@ jobs:
           from pathlib import Path
           current=int(os.environ["ISSUE_NUMBER"])
           request_id=os.environ["REQUEST_ID"]
-          idempotency_key=os.environ.get("IDEMPOTENCY_KEY","")
           pages=json.loads(Path("all-issues.json").read_text(encoding="utf-8"))
           issues=[item for page in pages for item in page]
           def issue_request_id(body):
@@ -248,26 +247,14 @@ jobs:
           ]
           if matches:
               raise SystemExit("request_id is already present in another Gateway Issue")
-          if idempotency_key:
-              for item in issues:
-                  if item.get("number") == current or "pull_request" in item:
-                      continue
-                  try:
-                      payload=json.loads((item.get("body") or "").split("\n",1)[1])
-                  except (IndexError,json.JSONDecodeError):
-                      continue
-                  params=payload.get("params") if isinstance(payload,dict) else None
-                  if (
-                      payload.get("operation") in {"bootstrap.adoption", "bootstrap.self_adoption"}
-                      and isinstance(params,dict)
-                      and (
-                          params.get("operation") == "apply"
-                          or params.get("operation") == "template_update_apply"
-                      )
-                      and params.get("idempotency_key") == idempotency_key
-                  ):
-                      raise SystemExit("BOOTSTRAP_APPLY_REPLAY_REJECTED: idempotency_key already exists on another Gateway Issue")
           PY
+          if [[ -n "$IDEMPOTENCY_KEY" ]]; then
+            python scripts/check_apply_replay.py \
+              --issues-file all-issues.json \
+              --current-issue "$ISSUE_NUMBER" \
+              --idempotency-key "$IDEMPOTENCY_KEY" \
+              --repository "$GITHUB_REPOSITORY"
+          fi
 
       - name: Mint a Gateway-repository App token for Inbox control-plane operations
         id: gateway-app-token

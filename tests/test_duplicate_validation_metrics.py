@@ -16,7 +16,7 @@ class DuplicateValidationMetricsTests(unittest.TestCase):
         self.assertIn("comments=",step)
         self.assertIn("issue_pages=",step)
         self.assertIn("issues_scanned=",step)
-        self.assertIn("api_reads=2",step)
+        self.assertIn("base_api_reads=2",step)
         self.assertEqual(step.count('gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100"'),1)
 
     def test_duplicate_and_terminal_replay_guards_remain_mandatory(self):
@@ -24,8 +24,10 @@ class DuplicateValidationMetricsTests(unittest.TestCase):
         workflow=(root/".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
         self.assertIn("GATEWAY_REPLAY_REJECTED",workflow)
         self.assertIn("request_id is already present in another Gateway Issue",workflow)
-        self.assertIn("BOOTSTRAP_APPLY_REPLAY_REJECTED",workflow)
-        self.assertIn("template_update_apply",workflow)
+        helper=(root/"scripts/check_apply_replay.py").read_text(encoding="utf-8")
+        self.assertIn("scripts/check_apply_replay.py",workflow)
+        self.assertIn("BOOTSTRAP_APPLY_REPLAY_REJECTED",helper)
+        self.assertIn("template_update_apply",helper)
         self.assertIn("no replay is permitted",workflow)
 
 

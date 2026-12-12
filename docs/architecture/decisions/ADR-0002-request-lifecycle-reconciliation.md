@@ -109,3 +109,17 @@ The queue test suite must cover:
 - idempotent repeated reconciliation, terminal label cleanup, and durable manual-review indexing.
 
 The full repository test suite and required PR policy/CI checks remain mandatory. No direct push to `main`, force-push, protection bypass, or weakened check is permitted.
+
+
+### 7. Consume Bootstrap Apply idempotency keys only at durable queue admission
+
+A canonical Bootstrap Apply idempotency key identifies the exact logical operation (target repository, immutable Bootstrap source commit, destination base SHA, plan digest, and optional existing-PR context). The key is not consumed merely because it appears in an Issue body.
+
+- A request rejected during Preview validation, or a Preview-ready request that never receives a durable queue-admission marker, has not been admitted and does not consume the key.
+- Only `github-actions[bot]`-authored `gateway-queue:v1` or `gateway-result:v1` markers on the same source Issue are trusted as durable admission evidence. The replay guard re-fetches comments for every prior Issue whose parsed Apply request carries the same key and verifies the marker's exact `request_id` before rejecting the replay; human-authored lookalikes are ignored.
+- A matching terminal `gateway-result:v1` record also consumes the key, even if a queue marker is unexpectedly absent. A terminal failure does not release the key: once admitted, the executor may have reached a write or an ambiguous post-write state.
+- A malformed admission marker, mismatched request ID, excessive candidate set, or inability to read a candidate Issue's comments fails closed to manual diagnosis. Issue open/closed state and Preview status alone are not admission evidence.
+- Global request-ID uniqueness remains independent and stricter: a request ID already present in another Gateway request Issue is rejected even if that earlier request never reached queue admission.
+- The full all-Issue request-ID and candidate-key scan remains at the Apply authorization boundary. This change does not replace it with a stale queue snapshot or GitHub Search. Per-target Apply serialization and durable queue admission remain the concurrency controls.
+
+This distinction prevents a pre-queue validation rejection from permanently blocking a valid retry without weakening replay protection for queued, running, completed, failed, or ambiguous executions.

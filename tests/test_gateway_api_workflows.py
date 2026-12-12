@@ -298,9 +298,10 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
 
     def test_bootstrap_adoption_apply_is_target_serialized_and_idempotency_checked(self):
         guard=self.apply.split("Reject duplicate request IDs and completed replays",1)[1].split("Mint a single-repository",1)[0]
-        self.assertIn("BOOTSTRAP_APPLY_REPLAY_REJECTED",guard)
-        self.assertIn('params.get("idempotency_key") == idempotency_key',guard)
-        self.assertIn('params.get("operation") == "apply"',guard)
+        self.assertIn("scripts/check_apply_replay.py",guard)
+        self.assertIn("BOOTSTRAP_APPLY_REPLAY_REJECTED", (ROOT/"scripts/check_apply_replay.py").read_text(encoding="utf-8"))
+        self.assertIn('user.get("login") != "github-actions[bot]"', (ROOT/"scripts/check_apply_replay.py").read_text(encoding="utf-8"))
+        self.assertIn('issue_request_id(item.get("body")) == request_id',guard)
         self.assertIn("gateway-target-apply-${{ inputs.repository }}",self.apply)
         self.assertIn("REPOSITORY: ${{ steps.request.outputs.repository }}",self.preview)
         self.assertIn("IDEMPOTENCY_KEY: ${{ steps.request.outputs.idempotency_key }}",self.preview)
@@ -368,7 +369,8 @@ class GatewayTemplateUpdateWorkflowTests(unittest.TestCase):
         apply = (ROOT / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
         self.assertIn("steps.validate-request.outputs.operation == 'bootstrap.adoption'", apply)
         self.assertIn("GATEWAY_CHILD_APP_TOKEN: ${{ steps.child-app-token.outputs.token }}", apply)
-        self.assertIn('params.get("operation") == "template_update_apply"', apply)
-        self.assertIn("BOOTSTRAP_APPLY_REPLAY_REJECTED", apply)
+        helper = (ROOT / "scripts/check_apply_replay.py").read_text(encoding="utf-8")
+        self.assertIn('params.get("operation") not in {"apply", "template_update_apply"}', helper)
+        self.assertIn("scripts/check_apply_replay.py", apply)
         self.assertIn("steps.validate-request.outputs.operation != 'bootstrap.adoption' || steps.child-app-token.outcome == 'success'", apply)
 
