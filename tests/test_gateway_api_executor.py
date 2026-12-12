@@ -846,10 +846,12 @@ class P1RestCapabilityTests(unittest.TestCase):
                 execute(request("rest.refs.delete", delete_params(expected_sha="b" * 40)), "app-token")
         self.assertFalse(any(call[0] == "DELETE" for call in client.calls))
 
-    def test_ref_delete_allows_history_only_when_complete_comparison_has_no_changed_files(self):
+    def test_ref_delete_allows_history_only_when_complete_git_trees_are_identical(self):
         class IntegratedHistory(FakeClient):
             def get(self, path):
                 if path.endswith("/git/ref/heads/old-branch"):
+                    if self.deleted_ref:
+                        raise GitHubAPIError(404, "not found")
                     return {"object": {"sha": "b" * 40}}
                 if path.endswith("/compare/main...old-branch"):
                     return {"status": "ahead", "ahead_by": 2, "behind_by": 1, "commits": [{}, {}]}
