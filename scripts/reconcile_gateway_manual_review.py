@@ -40,7 +40,7 @@ def main() -> int:
             print("Manual-review event ignored: not an exact trusted Gateway result comment.")
             return 0
         os.environ["GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER"] = str(issue_number)
-    elif event_name == "schedule":
+    elif event_name in {"schedule", "workflow_dispatch"}:
         os.environ.pop("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER", None)
     else:
         print("Manual-review reconciliation ignored: unsupported event.")
