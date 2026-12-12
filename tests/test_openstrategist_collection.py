@@ -139,7 +139,7 @@ class OpenStrategistCollectionTests(unittest.TestCase):
     def test_app_jwt_uses_short_lived_rs256_claims(self):
         with patch.object(collection, "jwt") as jwt_module:
             jwt_module.encode.return_value = "signed-app-jwt"
-            token = collection.create_app_jwt("12345", "private-key-material", now=1_800_000_000)
+            token = collection.create_app_jwt("12345", "-----BEGIN PRIVATE KEY-----\\nprivate-key-material\\n-----END PRIVATE KEY-----", now=1_800_000_000)
 
         self.assertEqual(token, "signed-app-jwt")
         args, kwargs = jwt_module.encode.call_args
