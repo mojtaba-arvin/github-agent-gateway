@@ -19,14 +19,12 @@ on:
         default: ''
         type: string
       scan_mode:
-        description: Use all only for an operator-requested full recovery and stale-label sweep
+        description: Select active queue, read-only recovery, or orphan diagnosis mode
         required: false
         default: active_queue
         type: choice
         options:
           - active_queue
-          - manual_review
-          - terminal_recovery
           - recovery_only
           - orphan_reconcile
       orphan_grace_minutes:
