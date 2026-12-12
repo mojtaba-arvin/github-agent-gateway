@@ -105,8 +105,11 @@ def validate_duplicate_request(
             "This request_id is already present in another Gateway Issue.",
         )
 
+    requires_idempotency_search = bool(
+        idempotency_key and operation in {"bootstrap.adoption", "bootstrap.self_adoption"}
+    )
     idempotency_nodes: list[dict[str, Any]] = []
-    if idempotency_key and operation in {"bootstrap.adoption", "bootstrap.self_adoption"}:
+    if requires_idempotency_search:
         idempotency_nodes = _search_nodes(data, "idempotencyMatches")
         for item in idempotency_nodes:
             if item.get("number") == current_issue:
@@ -130,7 +133,7 @@ def validate_duplicate_request(
         "request_matches": len(request_nodes),
         "idempotency_matches": len(idempotency_nodes),
         "comments": len(comment_nodes),
-        "graphql_searches": 1,
+        "graphql_requests": 1,\n        "graphql_searches": 1 + int(requires_idempotency_search),\n        "idempotency_searches": int(requires_idempotency_search),
         "graphql_cost": rate_limit.get("cost") if type(rate_limit.get("cost")) is int else -1,
         "graphql_remaining": rate_limit.get("remaining") if type(rate_limit.get("remaining")) is int else -1,
         "graphql_reset_at": rate_limit.get("resetAt") if isinstance(rate_limit.get("resetAt"), str) else "",
