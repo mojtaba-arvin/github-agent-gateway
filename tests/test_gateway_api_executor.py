@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, MARKER, parse_request
-from gateway.api_executor import GitHubAPIError, GitHubClient, _pagination_path_is_allowed, execute
+from gateway.api_executor import GitHubAPIError, GitHubClient, _pagination_path_is_allowed, _run_name_contains_request_input, execute
 from gateway.task import TaskError
 
 REPO = "example-org/example-repo"
@@ -600,6 +600,11 @@ class GenericGraphQLMutationExecutionTests(unittest.TestCase):
 
 
 class P0WorkflowExecutionTests(unittest.TestCase):
+    def test_run_name_correlation_accepts_input_with_fallback_expression(self):
+        workflow = "run-name: Ingestion / ${{ inputs.gateway_request_id || github.run_number }}\\non:\\n  workflow_dispatch:\\n    inputs:\\n      gateway_request_id:\\n"
+        self.assertTrue(_run_name_contains_request_input(workflow, "gateway_request_id"))
+        self.assertFalse(_run_name_contains_request_input(workflow, "other_request_id"))
+
     @patch("gateway.api_executor.time.sleep")
     @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_workflow_dispatch_correlates_exact_request_id_to_run(self, _sleep):
