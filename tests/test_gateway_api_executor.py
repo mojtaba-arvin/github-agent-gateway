@@ -863,7 +863,7 @@ class P1RestCapabilityTests(unittest.TestCase):
     def test_ref_delete_revalidates_default_branch_sha_and_requires_lifecycle_evidence(self):
         class MovedDefault(FakeClient):
             def get(self, path):
-                if path.endswith("/git/ref/heads/main"):
+                if path.endswith("/git/ref/heads/main") and self.default_branch_reads >= 1:
                     return {"object": {"sha": "c" * 40}}
                 return super().get(path)
         client = MovedDefault()
