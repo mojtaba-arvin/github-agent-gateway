@@ -63,6 +63,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GATEWAY_REPOSITORY_ID: ${{ github.repository_id }}
           QUEUE_SCAN_MODE: ${{ github.event.schedule == '17 3 * * *' && 'all' || inputs.scan_mode || 'active_queue' }}
+          GATEWAY_ORPHAN_GRACE_MINUTES: ${{ inputs.orphan_grace_minutes || 10 }}
         run: python scripts/process_gateway_queue.py
 
   apply:
