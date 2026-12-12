@@ -516,7 +516,9 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         app_jwt = os.environ.get("GATEWAY_APP_JWT", "")
         if not app_jwt:
             raise TaskError("short-lived Gateway App JWT is required to inspect installation permission scopes")
-        installation_info = GitHubClient(app_jwt, credential_kind="app_jwt").get(
+        app_jwt_client = GitHubClient(app_jwt)
+        app_jwt_client.credential_kind = "app_jwt"
+        installation_info = app_jwt_client.get(
             f"/app/installations/{target_installation_id}"
         )
         if (
