@@ -1,10 +1,17 @@
 name: OpenStrategist automated public evidence ingestion
 
-run-name: OpenStrategist evidence ingestion
+run-name: OpenStrategist evidence ingestion / ${{ inputs.gateway_request_id || github.run_number }}
 
 on:
   schedule:
     - cron: "31 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Correlation ID supplied by the central Gateway
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
