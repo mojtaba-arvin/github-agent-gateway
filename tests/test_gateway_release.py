@@ -65,8 +65,8 @@ class GatewayReleaseValidationTests(unittest.TestCase):
 
     def test_rejects_invalid_release_date(self) -> None:
         changelog = (
-            "# Changelog\\n\\n## [1.2.0] - 2026-13-40\\n"
-            "### Fixed\\n- Fix a release validator edge case.\\n"
+            "# Changelog\n\n## [1.2.0] - 2026-13-40\n"
+            "### Fixed\n- Fix a release validator edge case.\n"
         )
         with self.assertRaisesRegex(ReleaseValidationError, "valid calendar date"):
             validate_release("1.2.0", "v1.2.0", changelog)
