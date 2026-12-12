@@ -207,7 +207,7 @@ jobs:
           issue_pages=json.loads(Path("all-issues.json").read_text(encoding="utf-8"))
           issues=[item for page in issue_pages for item in page]
           comments=[item for page in comment_pages for item in page]
-          print(f"Duplicate validation metrics: elapsed_ms={os.environ['DUPLICATE_VALIDATION_ELAPSED_MS']} comment_pages={len(comment_pages)} comments={len(comments)} issue_pages={len(issue_pages)} issues_scanned={len(issues)} api_reads=2")
+          print(f"Duplicate validation metrics: elapsed_ms={os.environ['DUPLICATE_VALIDATION_ELAPSED_MS']} comment_pages={len(comment_pages)} comments={len(comments)} issue_pages={len(issue_pages)} issues_scanned={len(issues)} base_api_reads=2")
           PY
           python - <<'PY'
           import json, os, re
