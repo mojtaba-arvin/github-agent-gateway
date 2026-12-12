@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: gateway-inbox-preview-${{ github.event.issue.id }}
+  group: gateway-inbox-admission
   cancel-in-progress: false
 
 jobs:
@@ -92,60 +92,29 @@ jobs:
           OPERATION: ${{ steps.request.outputs.operation }}
         run: |
           set -euo pipefail
-          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments?per_page=100" > issue-comments.json
-          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100" > all-issues.json
-          python - <<'PY'
-          import json, os, re
-          from pathlib import Path
-          request_id=os.environ["REQUEST_ID"]
-          idempotency_key=os.environ.get("IDEMPOTENCY_KEY","")
-          operation=os.environ["OPERATION"]
-          current=int(os.environ["ISSUE_NUMBER"])
-          comment_pages=json.loads(Path("issue-comments.json").read_text(encoding="utf-8"))
-          issue_pages=json.loads(Path("all-issues.json").read_text(encoding="utf-8"))
-          comments=[item for page in comment_pages for item in page]
-          issues=[item for page in issue_pages for item in page]
-          def reject(field, code, message):
-              with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as output:
-                  output.write("error_stage=request_validation\n")
-                  output.write(f"error_field={field}\n")
-                  output.write(f"error_code={code}\n")
-                  output.write(f"error_message={message}\n")
-              raise SystemExit(message)
-          if any("gateway-result:v1" in str(item.get("body",""))
-                 and re.search(r"(?m)^Request: " + re.escape(request_id) + r"\s*$",str(item.get("body","")))
-                 for item in comments):
-              reject("request_id","DUPLICATE_REQUEST_ID","This request already has a terminal result.")
-          def issue_request_id(body):
-              if not isinstance(body,str) or not body.startswith("gateway-request:v1"):
-                  return None
-              try:
-                  payload=json.loads(body.split("\n",1)[1])
-              except (IndexError,json.JSONDecodeError):
-                  return None
-              value=payload.get("request_id")
-              return value if isinstance(value,str) else None
-          matches=[item.get("number") for item in issues
-                   if item.get("number") != current and "pull_request" not in item
-                   and issue_request_id(item.get("body")) == request_id]
-          if matches:
-              reject("request_id","DUPLICATE_REQUEST_ID","This request_id is already present in another Gateway Issue.")
-          if idempotency_key and operation in {"bootstrap.adoption","bootstrap.self_adoption"}:
-              for item in issues:
-                  if item.get("number") == current or "pull_request" in item:
-                      continue
-                  try:
-                      payload=json.loads((item.get("body") or "").split("\n",1)[1])
-                  except (IndexError,json.JSONDecodeError):
-                      continue
-                  params=payload.get("params") if isinstance(payload,dict) else None
-                  if (payload.get("operation") == operation and isinstance(params,dict)
-                      and params.get("operation") == "apply"
-                      and params.get("idempotency_key") == idempotency_key):
-                      reject("params.idempotency_key","DUPLICATE_IDEMPOTENCY_KEY","This idempotency_key is already present on another Apply request.")
-          print("Duplicate request and idempotency admission checks passed.")
-          PY
-
+          DUPLICATE_VALIDATION_STARTED_MS=$(date +%s%3N)
+          OWNER="${GITHUB_REPOSITORY%%/*}"
+          NAME="${GITHUB_REPOSITORY#*/}"
+          REQUEST_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:body \"${REQUEST_ID}\""
+          IDEMPOTENCY_QUERY="$REQUEST_QUERY"
+          if [[ -n "$IDEMPOTENCY_KEY" ]]; then
+            IDEMPOTENCY_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:body \"${IDEMPOTENCY_KEY}\""
+          fi
+          gh api graphql \
+            -f query='query($requestQuery:String!,$idempotencyQuery:String!,$owner:String!,$name:String!,$issueNumber:Int!){requestMatches:search(query:$requestQuery,type:ISSUE,first:100){issueCount nodes{... on Issue{number body}}} idempotencyMatches:search(query:$idempotencyQuery,type:ISSUE,first:100){issueCount nodes{... on Issue{number body}}} repository(owner:$owner,name:$name){issue(number:$issueNumber){comments(first:100){nodes{body} pageInfo{hasNextPage}}}}}' \
+            -F requestQuery="$REQUEST_QUERY" \
+            -F idempotencyQuery="$IDEMPOTENCY_QUERY" \
+            -F owner="$OWNER" \
+            -F name="$NAME" \
+            -F issueNumber="$ISSUE_NUMBER" > duplicate-search.json
+          python scripts/check_duplicate_request.py \
+            --response-file duplicate-search.json \
+            --current-issue "$ISSUE_NUMBER" \
+            --request-id "$REQUEST_ID" \
+            --idempotency-key "$IDEMPOTENCY_KEY" \
+            --operation "$OPERATION"
+          DUPLICATE_VALIDATION_ELAPSED_MS=$(( $(date +%s%3N) - DUPLICATE_VALIDATION_STARTED_MS ))
+          echo "duplicate_validation_elapsed_ms=$DUPLICATE_VALIDATION_ELAPSED_MS"
       - name: Persist the validated request in the shared durable Apply queue
         id: enqueue
         if: steps.request.outcome == 'success' && steps.duplicate-validation.outcome == 'success' && steps.target-visibility.outputs.private_target != 'true'
