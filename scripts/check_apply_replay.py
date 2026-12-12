@@ -48,7 +48,7 @@ def matching_prior_requests(
 
 
 def parse_terminal_result(body: str, request_id: str) -> dict[str, str]:
-    match = re.search(r"(?m)^Request: " + re.escape(request_id) + r"\\s*$", body)
+    match = re.search(r"(?m)^Request: " + re.escape(request_id) + r"\s*$", body)
     if not match:
         raise RuntimeError("terminal result marker does not match its request; replay state is ambiguous")
     fields: dict[str, str] = {}
@@ -149,7 +149,7 @@ def has_queue_admission(
             continue
         if body.startswith(QUEUE_MARKER):
             try:
-                marker = json.loads(body.split("\\n", 1)[1])
+                marker = json.loads(body.split("\n", 1)[1])
             except (IndexError, json.JSONDecodeError) as exc:
                 raise RuntimeError("malformed queue admission marker; replay state is ambiguous") from exc
             if not isinstance(marker, dict) or marker.get("request_id") != request_id:
