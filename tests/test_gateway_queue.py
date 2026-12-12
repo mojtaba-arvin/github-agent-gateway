@@ -316,7 +316,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
         try:
             for key in METRICS: METRICS[key]=0
             with patch("scripts.process_gateway_queue.graphql_comment_batch",
-                       return_value={44:([comment],False)}), \\
+                       return_value={44:([comment],False)}), \
                  patch("scripts.process_gateway_queue.pages",side_effect=AssertionError("REST fallback was unexpected")):
                 result=load_issue_comments("token","owner","repo","owner/repo","1",[issue])
             self.assertEqual(result[44],[comment])
