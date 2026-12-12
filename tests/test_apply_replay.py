@@ -25,7 +25,7 @@ def result_comment(request_id: str, category: str, executor_outcome: str | None 
     ]
     if executor_outcome is not None:
         lines.append(f"Executor outcome: {executor_outcome}")
-    return bot_comment("\\n".join(lines))
+    return bot_comment("\n".join(lines))
 
 
 def request(number: int, request_id: str) -> dict:
@@ -70,13 +70,13 @@ class ApplyReplayGuardTests(unittest.TestCase):
 
     def test_terminal_result_consumes_key_even_without_queue_marker(self):
         issues = [request(10, "finished-request"), request(20, "new-request")]
-        comments = Mock(return_value=[bot_comment("gateway-result:v1\n\nRequest: finished-request\nStatus: failed")])
+        comments = Mock(return_value=[result_comment("finished-request", "EXECUTOR_FAILURE_UNCLASSIFIED", "failure")])
         with self.assertRaisesRegex(RuntimeError, "BOOTSTRAP_APPLY_REPLAY_REJECTED"):
             check_replay(issues, 20, KEY, "owner/gateway", comments)
 
     def test_verified_pre_executor_failure_releases_admitted_key(self):
         comments = [
-            bot_comment("gateway-queue:v1\\n" + json.dumps({"request_id": "pre-executor"})),
+            bot_comment("gateway-queue:v1\n" + json.dumps({"request_id": "pre-executor"})),
             result_comment("pre-executor", "PRE_EXECUTION_FAILURE", "skipped"),
         ]
         self.assertFalse(has_queue_admission(comments, "pre-executor"))
@@ -111,7 +111,7 @@ class ApplyReplayGuardTests(unittest.TestCase):
 
     def test_terminal_success_keeps_key_consumed(self):
         body = (
-            "gateway-result:v1\\n\\nRequest: successful\\nStatus: ok\\n"
+            "gateway-result:v1\n\nRequest: successful\nStatus: ok\n"
             "Workflow run: https://github.com/owner/gateway/actions/runs/123"
         )
         self.assertTrue(has_queue_admission([bot_comment(body)], "successful"))
