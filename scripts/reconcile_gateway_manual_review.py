@@ -17,7 +17,7 @@ def trusted_result_issue_number(event: dict) -> int | None:
     comment = event.get("comment") or {}
     issue = event.get("issue") or {}
     if (
-        (comment.get("user") or {}).get("login") != "github-actions[bot]"
+        (comment.get("user") or {}).get("login") not in {"github-actions[bot", "mojtaba-repository-automation[bot]"}
         or not str(comment.get("body") or "").startswith("gateway-result:v1")
         or "pull_request" in issue
         or type(issue.get("number")) is not int
