@@ -121,7 +121,9 @@ def proves_executor_skipped(
         and step.get("name") == "Execute only the registered GitHub API operation"
     ]
     if (
-        len(executor_steps) != 1
+        matches[0].get("status") != "completed"
+        or matches[0].get("conclusion") != "failure"
+        or len(executor_steps) != 1
         or executor_steps[0].get("status") != "completed"
         or executor_steps[0].get("conclusion") != "skipped"
     ):
