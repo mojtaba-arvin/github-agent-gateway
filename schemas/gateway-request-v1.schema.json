@@ -196,7 +196,7 @@
                     "const": "template_update_preview"
                   },
                   "source_commit": {
-                    "const": "757a1aac4a350d3125272675c0ca0b05ad462411"
+                    "const": "6e261c9d717a64349d7d1c0fc95abc30c60bd9c8"
                   },
                   "existing_pr": {
                     "type": "object",
@@ -249,7 +249,7 @@
                     "const": "template_update_apply"
                   },
                   "source_commit": {
-                    "const": "757a1aac4a350d3125272675c0ca0b05ad462411"
+                    "const": "6e261c9d717a64349d7d1c0fc95abc30c60bd9c8"
                   },
                   "destination_base_sha": {
                     "type": "string",
@@ -435,7 +435,7 @@
                     "const": "preview"
                   },
                   "source_commit": {
-                    "const": "757a1aac4a350d3125272675c0ca0b05ad462411"
+                    "const": "6e261c9d717a64349d7d1c0fc95abc30c60bd9c8"
                   },
                   "candidate_commit": {
                     "type": "string",
@@ -463,14 +463,14 @@
                     "const": "apply"
                   },
                   "source_commit": {
-                    "const": "757a1aac4a350d3125272675c0ca0b05ad462411"
+                    "const": "6e261c9d717a64349d7d1c0fc95abc30c60bd9c8"
                   },
                   "candidate_commit": {
                     "type": "string",
                     "pattern": "^[0-9a-f]{40}$"
                   },
                   "destination_base_sha": {
-                    "const": "757a1aac4a350d3125272675c0ca0b05ad462411"
+                    "const": "6e261c9d717a64349d7d1c0fc95abc30c60bd9c8"
                   },
                   "plan_digest": {
                     "type": "string",
