@@ -807,7 +807,7 @@
             "gateway_skill_version": "0.1.0-dev.39",
             "target_repository_id": 1486049318,
             "result": "success_verified",
-            "note": "The target's pre-existing release-tag ruleset already lists the Gateway App as its configured bypass actor; the operation did not modify the ruleset or add any bypass actor. GitHub's immutable Release lock is verified separately after publication."
+            "note": "The target's pre-existing release-tag ruleset already lists the Gateway App as its configured bypass actor; the operation did not modify the ruleset or add any bypass actor. The subsequent GitHub Release publication was read-back verified with immutable:true."
           }
         ],
         "cleanup_verified": true,
@@ -992,6 +992,23 @@
             "operation": "rest.releases.delete",
             "release_id": 473205150,
             "result": "success"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-repository-bootstrap",
+            "source_issue": 3259,
+            "apply_workflow_run": 48946406827,
+            "operation": "rest.releases.publish",
+            "release_id": 479249547,
+            "tag_name": "v0.1.0-dev.19",
+            "target_sha": "5a970416f0ad503f5f91aca231ab87ec5e30e6cb",
+            "gateway_sha": "2c05d343d76b5b9e471a19e5457df49227f9c3e4",
+            "gateway_skill_version": "0.1.0-dev.39",
+            "target_repository_id": 1486049318,
+            "draft": false,
+            "prerelease": true,
+            "immutable": true,
+            "published_at": "2026-12-12T07:21:50Z",
+            "result": "success_readback_verified"
           }
         ],
         "cleanup_verified": true,
