@@ -94,7 +94,8 @@ class DuplicateValidationMetricsTests(unittest.TestCase):
         queue=(root/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
         self.assertIn("group: gateway-inbox-admission-", preview)
         self.assertIn("cancel-in-progress: false", preview)
-        self.assertIn("group: gateway-inbox-state-reconciliation", queue)
+        self.assertIn("gateway-inbox-state-reconciliation", queue)
+        self.assertIn("gateway-inbox-manual-review-state-reconciliation", queue)
         self.assertIn("cancel-in-progress: false", queue)
 
     def test_search_metrics_distinguish_one_request_from_conditional_search_fields(self):
