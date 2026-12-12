@@ -197,13 +197,17 @@ class DuplicateRequestValidationTests(unittest.TestCase):
             validate_duplicate_request(data, current_issue=10, request_id=REQUEST_ID)
         self.assertEqual(caught.exception.code, "DUPLICATE_REQUEST_ID")
 
-    def test_graphql_error_or_rate_limit_without_data_fails_closed(self):
+    def test_graphql_errors_fail_closed_with_sanitized_error_categories(self):
+        data = response()
+        data["errors"] = [
+            {"type": "RATE_LIMITED", "message": "sensitive request detail must not be echoed"},
+            {"extensions": {"type": "INTERNAL"}, "message": "internal detail"},
+        ]
         with self.assertRaises(DuplicateValidationError) as caught:
-            validate_duplicate_request(
-                {"errors": [{"type": "RATE_LIMITED", "message": "rate limit"}]},
-                current_issue=10,
-                request_id=REQUEST_ID,
-            )
+            validate_duplicate_request(data, current_issue=10, request_id=REQUEST_ID)
         self.assertEqual(caught.exception.code, "DUPLICATE_VALIDATION_INCOMPLETE")
+        self.assertIn("INTERNAL", str(caught.exception))
+        self.assertIn("RATE_LIMITED", str(caught.exception))
+        self.assertNotIn("sensitive request detail", str(caught.exception))
 if __name__ == "__main__":
     unittest.main()
