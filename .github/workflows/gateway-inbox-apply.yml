@@ -572,20 +572,22 @@ jobs:
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           REQUEST_ID: ${{ inputs.request_id }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          ERROR_CATEGORY: ${{ steps.execute.outputs.error_category || (steps.execute.outcome == 'failure' && 'EXECUTOR_FAILURE_UNCLASSIFIED' || 'PRE_EXECUTION_FAILURE') }}
+          EXECUTOR_OUTCOME: ${{ steps.execute.outcome || 'unknown' }}
+          ERROR_CATEGORY: ${{ steps.execute.outputs.error_category || (steps.execute.outcome == 'failure' && 'EXECUTOR_FAILURE_UNCLASSIFIED' || steps.execute.outcome == 'success' && 'POST_EXECUTION_FAILURE' || steps.execute.outcome == 'skipped' && 'PRE_EXECUTION_FAILURE' || 'EXECUTOR_OUTCOME_AMBIGUOUS') }}
           ERROR_CODE: ${{ steps.execute.outputs.error_code }}
           ERROR_HTTP_STATUS: ${{ steps.execute.outputs.error_http_status }}
           ERROR_STAGE: ${{ steps.execute.outputs.error_stage }}
           ERROR_RETRYABLE: ${{ steps.execute.outputs.error_retryable || 'false' }}
           ERROR_ACCEPTED_PERMISSIONS: ${{ steps.execute.outputs.error_accepted_permissions }}
-          ERROR_SUMMARY: ${{ steps.execute.outputs.error_summary || (steps.execute.outcome == 'failure' && 'The executor failed without publishing structured diagnostics. Inspect the exact workflow step; do not retry an ambiguous Apply.' || 'Execution stopped before the registered executor ran. Inspect the first failed preflight or validation step.') }}
+          ERROR_SUMMARY: ${{ steps.execute.outputs.error_summary || (steps.execute.outcome == 'failure' && 'The executor failed without publishing structured diagnostics. Inspect the exact workflow step; do not retry an ambiguous Apply.' || steps.execute.outcome == 'success' && 'The executor completed but a later result-publication step failed; treat the outcome as ambiguous and do not retry.' || steps.execute.outcome == 'skipped' && 'Execution stopped before the registered executor ran. Inspect the first failed preflight or validation step.' || 'The executor outcome could not be established; do not retry.') }}
         run: |
           set -euo pipefail
           python - <<'PY'
           import os
           from pathlib import Path
           fields = [
-              ("Error category", os.environ.get("ERROR_CATEGORY", "PRE_EXECUTION_FAILURE")),
+              ("Error category", os.environ.get("ERROR_CATEGORY", "EXECUTOR_OUTCOME_AMBIGUOUS")),
+              ("Executor outcome", os.environ.get("EXECUTOR_OUTCOME", "unknown")),
               ("Error code", os.environ.get("ERROR_CODE", "")),
               ("HTTP status", os.environ.get("ERROR_HTTP_STATUS", "")),
               ("Stage", os.environ.get("ERROR_STAGE", "")),
