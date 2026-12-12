@@ -1019,19 +1019,39 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         branch = ref[len("heads/"):]
         branch_q = urllib.parse.quote(branch, safe="")
         repository = _call_with_stage(client, "repository_metadata", client.get, repo)
-        if branch == repository.get("default_branch"):
+        default_branch = repository.get("default_branch")
+        if not isinstance(default_branch, str) or not default_branch or branch == default_branch:
             raise TaskError("default branch cannot be deleted")
         current = _call_with_stage(client, "branch_ref_lookup", client.get,
             repo + "/git/ref/" + urllib.parse.quote(ref, safe="/"))
         expected_sha = p["expected_sha"].lower()
         if current.get("object", {}).get("sha") != expected_sha:
             raise TaskError("branch SHA differs from expected_sha; refusing deletion")
+        default_ref = "heads/" + default_branch
+        default_current = _call_with_stage(client, "default_branch_ref_lookup", client.get,
+            repo + "/git/ref/" + urllib.parse.quote(default_ref, safe="/"))
+        expected_default_sha = p["expected_default_branch_sha"]
+        if default_current.get("object", {}).get("sha") != expected_default_sha:
+            raise TaskError("default branch SHA differs from the reviewed lifecycle evidence; refusing deletion")
         branch_metadata = _call_with_stage(client, "branch_protection_lookup", client.get,
             repo + "/branches/" + branch_q)
         if not isinstance(branch_metadata, dict) or type(branch_metadata.get("protected")) is not bool:
             raise TaskError("branch protection metadata is unavailable; refusing deletion")
         if branch_metadata["protected"]:
             raise TaskError("protected branch cannot be deleted")
+        branch_inventory = _call_with_stage(client, "complete_branch_inventory", client.paginate,
+            repo + "/branches?per_page=100")
+        matching_branches = [item for item in branch_inventory if item.get("name") == branch]
+        if len(matching_branches) != 1 or (matching_branches[0].get("commit") or {}).get("sha") != expected_sha:
+            raise TaskError("complete branch inventory does not contain exactly one matching branch at expected_sha")
+        compare = _call_with_stage(client, "branch_unique_commit_comparison", client.get,
+            repo + "/compare/" + urllib.parse.quote(default_branch, safe="/") + "..." + urllib.parse.quote(branch, safe="/"))
+        ahead_by = compare.get("ahead_by")
+        behind_by = compare.get("behind_by")
+        if type(ahead_by) is not int or type(behind_by) is not int:
+            raise TaskError("branch comparison is incomplete; refusing deletion")
+        if ahead_by != 0:
+            raise TaskError("branch contains commits not reachable from the default branch; preserve or integrate them before deletion")
         ruleset_summaries = _call_with_stage(client, "active_ruleset_inventory", client.paginate,
             repo + "/rulesets?includes_parents=true")
         full_ref = "refs/heads/" + branch
@@ -1049,21 +1069,47 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             excludes = ref_conditions.get("exclude") or []
             def matches(pattern: str) -> bool:
                 if pattern == "~ALL": return True
-                if pattern == "~DEFAULT_BRANCH": return branch == repository.get("default_branch")
+                if pattern == "~DEFAULT_BRANCH": return branch == default_branch
                 return fnmatch.fnmatchcase(full_ref, pattern)
             if (not includes or any(matches(x) for x in includes)) and not any(matches(x) for x in excludes):
                 raise TaskError("branch may be protected by an active repository ruleset")
         open_prs = _call_with_stage(client, "open_pull_request_inventory", client.paginate, repo + "/pulls?state=open&per_page=100")
         if any((pr.get("head") or {}).get("ref") == branch or (pr.get("base") or {}).get("ref") == branch for pr in open_prs):
             raise TaskError("branch is referenced by an open pull request")
-        # Record the latest observed SHA for audit; GitHub does not offer a conditional delete.
-        latest = _call_with_stage(client, "pre_delete_ref_revalidation", client.get, repo + "/git/ref/" + urllib.parse.quote(ref, safe="/"))
+        open_issues = _call_with_stage(client, "open_issue_dependency_inventory", client.paginate,
+            repo + "/issues?state=open&per_page=100")
+        if any(
+            branch in str(issue.get("title") or "") or branch in str(issue.get("body") or "")
+            or expected_sha in str(issue.get("title") or "") or expected_sha in str(issue.get("body") or "")
+            for issue in open_issues if "pull_request" not in issue
+        ):
+            raise TaskError("an open Issue references this branch or SHA; lifecycle dependency must be resolved first")
+        workflow_runs = _call_with_stage(client, "active_workflow_inventory", client.paginate,
+            repo + "/actions/runs?branch=" + urllib.parse.quote(branch, safe="") + "&per_page=100")
+        if any(run.get("status") in {"queued", "in_progress", "waiting", "pending", "requested"} for run in workflow_runs):
+            raise TaskError("branch has an active or pending workflow run")
+        if p.get("lifecycle_disposition") != "DELETE" or p.get("confirm_no_linked_issue_work") is not True:
+            raise TaskError("explicit DELETE disposition and no-linked-work confirmation are required")
+        # GitHub does not offer a conditional delete; revalidate both immutable preconditions immediately before mutation.
+        latest_default = _call_with_stage(client, "pre_delete_default_branch_revalidation", client.get,
+            repo + "/git/ref/" + urllib.parse.quote(default_ref, safe="/"))
+        if latest_default.get("object", {}).get("sha") != expected_default_sha:
+            raise TaskError("default branch changed during lifecycle preflight; refusing deletion")
+        latest = _call_with_stage(client, "pre_delete_ref_revalidation", client.get,
+            repo + "/git/ref/" + urllib.parse.quote(ref, safe="/"))
         if latest.get("object", {}).get("sha") != expected_sha:
             raise TaskError("branch SHA changed during preflight; refusing deletion")
         _call_with_stage(client, "delete_ref", client.request, "DELETE", repo + "/git/refs/" + urllib.parse.quote(ref, safe="/"))
         ref_path = repo + "/git/ref/" + urllib.parse.quote(ref, safe="/")
         _verify_ref_absent(client, ref_path, "branch ref", "read_after_delete")
-        return _result(op, "ok", {"deleted_ref": ref, "previous_sha": latest.get("object", {}).get("sha"), "atomic_sha_guard": False, "expected_sha_guard": True})
+        return _result(op, "ok", {
+            "deleted_ref": ref, "previous_sha": latest.get("object", {}).get("sha"),
+            "expected_default_branch_sha": expected_default_sha, "default_branch": default_branch,
+            "ahead_by": ahead_by, "behind_by": behind_by, "lifecycle_disposition": "DELETE",
+            "branch_inventory_complete": True, "open_issue_inventory_complete": True,
+            "active_workflow_inventory_complete": True,
+            "atomic_sha_guard": False, "expected_sha_guard": True,
+        })
 
     if op.startswith("rest.tags."):
         if op.endswith(".list"):
