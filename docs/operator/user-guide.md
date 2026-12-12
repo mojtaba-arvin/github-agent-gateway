@@ -24,6 +24,10 @@ The current interface is a GitHub Issue Inbox backed by GitHub Actions. It is no
 
 The Issue body is persistent GitHub content. Never include secrets, tokens, passwords, private keys, authorization headers, secret workflow inputs, or other credentials. For ordinary human-authored project Issues in the Gateway repository, follow the [Issue title policy](../contributing/issue-title-policy.md); do not change the reserved Gateway request title format.
 
+## Read-only queue inventory
+
+The gateway-queue-inventory.yml workflow provides an operator-dispatched, read-only snapshot of Gateway queue and manual-review indexes. It runs with only Contents: read and Issues: read, uses QUEUE_SCAN_MODE=inventory_only, and fails if it schedules a request or records an API write. It reports aggregate status counts and scan metrics without printing Issue numbers, request IDs, or request bodies. It does not lease, dispatch, edit queue markers, change labels, or close Issues. Use it for non-destructive live verification; the scheduled active_queue and operator-requested all workflows remain the recovery and execution paths.
+
 ## Request envelope
 
 The Issue Inbox envelope has exactly these top-level fields:

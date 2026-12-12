@@ -99,6 +99,17 @@ class DuplicateRequestValidationTests(unittest.TestCase):
         self.assertEqual(result["graphql_searches"], 1)
         self.assertEqual(result["idempotency_searches"], 0)
 
+    def test_ignores_preview_with_same_key_and_nonmatching_operation(self):
+        preview = {"number": 9, "body": envelope("another-request", apply=False)}
+        result = validate_duplicate_request(
+            response(request_nodes=[{"number": 10, "body": envelope()}], idempotency_nodes=[preview]),
+            current_issue=10, request_id=REQUEST_ID,
+            idempotency_key=IDEMPOTENCY_KEY, operation="bootstrap.adoption",
+        )
+        self.assertEqual(result["idempotency_matches"], 1)
+        self.assertEqual(result["graphql_searches"], 2)
+        self.assertEqual(result["idempotency_searches"], 1)
+
     def test_rejects_terminal_result_replay(self):
         data = response(
             request_nodes=[{"number": 10, "body": envelope()}],
