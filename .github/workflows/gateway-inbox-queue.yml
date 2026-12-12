@@ -20,6 +20,8 @@ on:
         type: choice
         options:
           - active_queue
+          - manual_review
+          - terminal_recovery
           - all
 
 permissions:
