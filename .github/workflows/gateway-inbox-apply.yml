@@ -32,6 +32,9 @@ on:
         required: false
         type: string
         default: "1"
+      gateway_sha:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       issue_number:
@@ -62,6 +65,10 @@ on:
         description: Registered Gateway operation name
         required: false
         type: string
+      gateway_sha:
+        description: Exact Gateway source SHA captured at queue admission
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -84,7 +91,7 @@ jobs:
       - name: Check out protected Gateway source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: main
+          ref: ${{ inputs.gateway_sha }}
           persist-credentials: false
 
       - name: Set up Python
