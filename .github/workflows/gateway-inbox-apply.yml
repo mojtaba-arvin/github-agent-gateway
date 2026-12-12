@@ -302,7 +302,7 @@ jobs:
           )
           print(f"::add-mask::{token}")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"token={token}\\n")
+              output.write(f"token={token}\n")
           PY
 
       - name: Mint a single-repository, minimum-permission GitHub App token
