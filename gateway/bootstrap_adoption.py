@@ -137,6 +137,13 @@ def _adapter_error(exc: Exception, stage: str) -> BootstrapAdapterError:
         "DESTINATION_UNAVAILABLE": ("DESTINATION_UNAVAILABLE", "The destination repository metadata could not be read."),
         "DESTINATION_MANIFEST_INVALID": ("DESTINATION_MANIFEST_INVALID", "The destination Bootstrap manifest is invalid or unreadable."),
         "DESTINATION_PATH_COLLISION": ("DESTINATION_CONFLICT", "The destination contains a path collision or managed-file drift."),
+        "GATEWAY_CAPABILITY_BASE_AMBIGUOUS": ("SOURCE_VALIDATION_FAILED", "The pinned Bootstrap source does not identify one unambiguous immutable capability base; use the approved source revision."),
+        "GATEWAY_CAPABILITY_BASE_UNKNOWN": ("SOURCE_VALIDATION_FAILED", "The pinned Bootstrap source capability base cannot be verified; refresh the approved source revision before Preview."),
+        "EXISTING_PR_IDENTITY_MISMATCH": ("DESTINATION_CONFLICT", "An existing destination pull request does not match the requested Bootstrap adoption identity; inspect it before proceeding."),
+        "EXISTING_PR_TRACKING_ISSUE_MISMATCH": ("DESTINATION_CONFLICT", "The existing destination pull request is linked to a different tracking issue; reconcile ownership before proceeding."),
+        "MANAGED_PATH_DRIFT": ("DESTINATION_CONFLICT", "A Bootstrap-managed destination path has drifted from the expected content; review the diff before applying."),
+        "STALE_DESTINATION_BASE": ("DESTINATION_BASE_STALE", "The destination default branch changed after Preview; create a fresh Preview against the current base."),
+        "READ_ONLY_CONTRACT_VIOLATION": ("SOURCE_CONTRACT_FAILED", "The Bootstrap Preview violated its read-only contract; no Apply was started and the source contract must be corrected."),
     }
     if not code and str(exc) in stable_errors:
         code = str(exc)

@@ -60,6 +60,26 @@ class BootstrapDiagnosticTests(unittest.TestCase):
         self.assertIn("unexpected parser failure", result.summary)
         self.assertNotIn("/private/runner", result.summary)
 
+    def test_known_preview_domain_conflicts_are_typed_and_non_retryable(self):
+        cases = {
+            "GATEWAY_CAPABILITY_BASE_AMBIGUOUS": "SOURCE_VALIDATION_FAILED",
+            "GATEWAY_CAPABILITY_BASE_UNKNOWN": "SOURCE_VALIDATION_FAILED",
+            "EXISTING_PR_IDENTITY_MISMATCH": "DESTINATION_CONFLICT",
+            "EXISTING_PR_TRACKING_ISSUE_MISMATCH": "DESTINATION_CONFLICT",
+            "MANAGED_PATH_DRIFT": "DESTINATION_CONFLICT",
+            "STALE_DESTINATION_BASE": "DESTINATION_BASE_STALE",
+            "READ_ONLY_CONTRACT_VIOLATION": "SOURCE_CONTRACT_FAILED",
+        }
+        for code, category in cases.items():
+            with self.subTest(code=code):
+                exc = ValueError(code)
+                result = _adapter_error(exc, "bootstrap_preview")
+                self.assertEqual(result.category, category)
+                self.assertEqual(result.error_code, code)
+                self.assertEqual(result.stage, "bootstrap_preview")
+                self.assertFalse(result.retryable)
+                self.assertNotIn("ValueError", result.summary)
+
     def test_unknown_bootstrap_error_code_is_internal(self):
         exc = ValueError("unrecognized failure")
         exc.code = "UNRECOGNIZED_PRIVATE_CODE"
