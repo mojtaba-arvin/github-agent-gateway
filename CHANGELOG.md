@@ -12,7 +12,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ### Changed
 - Pin GH-021 initial adoption, self-adoption, and existing-adopter Template Update to immutable Bootstrap v0.1.0-dev.19; preserve the existing least-privilege permission model.
 - Align GH-021 capability catalog and operator documentation with the registered minimum permission sets, including `workflows:write` for Template Update and existing-PR Apply.
-- Record fresh GH-022 qualification evidence for the Bootstrap dev19 release path.
+- Record fresh GH-022 qualification evidence for the Bootstrap dev19 release path and PrefetchGuard existing-PR Apply scope.
 
 ### Fixed
 - Add `workflows` to the GH-022 `required_permissions` schema allowlist so workflow-file writes can be qualified before Apply.

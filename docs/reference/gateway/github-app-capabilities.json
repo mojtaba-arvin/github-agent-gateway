@@ -2025,6 +2025,30 @@
               "routing_document": "4de04ab694b48ba4f4ee9ab788021d47e22125b7800cd156af3bf23c452f56cd"
             },
             "result": "GATEWAY_INSTANCE_QUALIFIED"
+          },
+          {
+            "target_repository": "mojtaba-arvin/prefetchguard",
+            "source_issue": 3173,
+            "apply_workflow_run": 48944519722,
+            "gateway_sha": "2c05d343d76b5b9e471a19e5457df49227f9c3e4",
+            "gateway_skill_version": "0.1.0-dev.39",
+            "target_repository_id": 1477360575,
+            "app_id": 6081322,
+            "installation_id": 189590100,
+            "permissions": [
+              "contents:write",
+              "issues:read",
+              "metadata:read",
+              "pull_requests:read",
+              "workflows:write"
+            ],
+            "attestation_sha256": "a50a63baba2b4f852405beb3a51e0b6aa550e0a76099e670d68b1ba8d6dbea09",
+            "source_sha256": {
+              "skill": "047fbbc3868e2e18a21d73b72785f6ff4c88cc6b6eaefd860110354a84365a14",
+              "capability_catalog": "54b0d2ac82ed137cb1783a0021ea8124de5f3e66bef2b6c1f51420dcd90f127a",
+              "routing_document": "4de04ab694b48ba4f4ee9ab788021d47e22125b7800cd156af3bf23c452f56cd"
+            },
+            "result": "GATEWAY_INSTANCE_QUALIFIED"
           }
         ]
       }

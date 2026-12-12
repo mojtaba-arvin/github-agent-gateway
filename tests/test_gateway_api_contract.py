@@ -23,6 +23,7 @@ def body(operation: str, params: dict, *, repository: str = REPOSITORY, request_
 class GatewayRequestContractTests(unittest.TestCase):
     def test_gh021_uses_bootstrap_revision_with_optional_process_label(self):
         self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
+        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
 
     def test_gateway_version_matches_target_skill_template_version(self):
         root = Path(__file__).resolve().parents[1]
@@ -161,6 +162,17 @@ class GatewayRequestContractTests(unittest.TestCase):
         for params in invalid:
             with self.subTest(params=params), self.assertRaises(TaskError):
                 parse_request(body("gateway.instance.qualify", params))
+
+    def test_gh022_schema_allowlist_includes_workflows_permission(self):
+        root = Path(__file__).resolve().parents[1]
+        schema = json.loads((root / "schemas" / "gateway-request-v1.schema.json").read_text())
+        qualify = next(
+            item for item in schema["allOf"]
+            if item.get("if", {}).get("properties", {}).get("operation", {}).get("const")
+            == "gateway.instance.qualify"
+        )
+        allowed = qualify["then"]["properties"]["params"]["properties"]["required_permissions"]["propertyNames"]["enum"]
+        self.assertIn("workflows", allowed)
 
     def test_gh023_is_read_only_and_binds_personal_owner_to_target_locator(self):
         parsed = parse_request(body("rest.installation.repositories.list", {
