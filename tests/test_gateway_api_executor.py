@@ -836,6 +836,10 @@ class P1RestCapabilityTests(unittest.TestCase):
                 if path.endswith("/git/trees/" + "d" * 40 + "?recursive=1"):
                     return {"truncated": False, "tree": [{"path": "unique-work.py", "type": "blob", "mode": "100644", "sha": "f" * 40}]}
                 return super().get(path)
+            def paginate(self, path):
+                if path.endswith("/branches?per_page=100"):
+                    return [{"name": "old-branch", "commit": {"sha": "b" * 40}}]
+                return super().paginate(path)
         client = UniqueCommits()
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             with self.assertRaises(TaskError):
@@ -850,6 +854,10 @@ class P1RestCapabilityTests(unittest.TestCase):
                 if path.endswith("/compare/main...old-branch"):
                     return {"status": "ahead", "ahead_by": 2, "behind_by": 1, "commits": [{}, {}]}
                 return super().get(path)
+            def paginate(self, path):
+                if path.endswith("/branches?per_page=100"):
+                    return [{"name": "old-branch", "commit": {"sha": "b" * 40}}]
+                return super().paginate(path)
         client = IntegratedHistory()
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             result = execute(request("rest.refs.delete", delete_params(expected_sha="b" * 40)), "app-token")
