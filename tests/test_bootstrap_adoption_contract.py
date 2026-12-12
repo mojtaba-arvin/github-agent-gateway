@@ -118,7 +118,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
 
 
     def test_self_adoption_preview_is_read_only_and_target_bound(self):
-        self.assertEqual(SELF_SOURCE, "40481a644958c39b9935d717647999e2520e97c4")
+        self.assertEqual(SELF_SOURCE, "70fe8321b15999ddafae07677ed96e60736e9b53")
         req=parse_request(make_self({"contract_version":1,"operation":"preview",
             "source_commit":SELF_SOURCE,"candidate_commit":"d"*40}))
         self.assertEqual(req.spec.capability_id,"GH-021")
@@ -174,13 +174,30 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
 
 
 
-    def test_template_update_source_pin_uses_read_only_preview_fix_without_moving_other_pins(self):
-        self.assertEqual(
-            BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
-            "191f776df1b5bede31b7545e9c68fc57355db9c6",
-        )
+    def test_gh021_engines_use_immutable_dev18_without_moving_legacy_pin(self):
+        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "70fe8321b15999ddafae07677ed96e60736e9b53")
         self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "920bc03e92feb555c362bfd939f6cfa516058708")
-        self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "40481a644958c39b9935d717647999e2520e97c4")
+        self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "70fe8321b15999ddafae07677ed96e60736e9b53")
+
+    def test_previous_dev17_and_fix_only_pins_are_rejected_for_both_gh021_engines(self):
+        for old_source in (
+            "40481a644958c39b9935d717647999e2520e97c4",
+            "191f776df1b5bede31b7545e9c68fc57355db9c6",
+        ):
+            with self.subTest(source=old_source):
+                with self.assertRaises(TaskError):
+                    parse_request(make({
+                        "contract_version": 1,
+                        "operation": "template_update_preview",
+                        "source_commit": old_source,
+                    }))
+                with self.assertRaises(TaskError):
+                    parse_request(make_self({
+                        "contract_version": 1,
+                        "operation": "preview",
+                        "source_commit": old_source,
+                        "candidate_commit": "d" * 40,
+                    }))
 
     def test_previous_dev15_source_is_rejected_for_template_update_and_self_adoption(self):
         old_source = "757a1aac4a350d3125272675c0ca0b05ad462411"
