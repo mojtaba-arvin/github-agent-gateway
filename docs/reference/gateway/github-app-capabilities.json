@@ -742,9 +742,7 @@
           "rest.tags.create",
           "rest.tags.delete"
         ],
-        "pending_operations": [
-          "rest.tags.create (protected v* permission profile)"
-        ],
+        "pending_operations": [],
         "evidence": [
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
@@ -795,6 +793,21 @@
             "resource": "gateway-acceptance-delete-tag-20261208",
             "result": "success_absence_verified",
             "previous_sha": "642e4b6f7e11686c2f05a7f3098173a1ca368a3c"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-repository-bootstrap",
+            "source_issue": 3229,
+            "apply_workflow_run": 48945494133,
+            "operation": "rest.tags.create",
+            "resource": "v0.1.0-dev.19",
+            "tag_ref": "refs/tags/v0.1.0-dev.19",
+            "target_sha": "5a970416f0ad503f5f91aca231ab87ec5e30e6cb",
+            "tag_object_sha": "43d06a6dae375374b0b8c2abd472bd56315661e8",
+            "gateway_sha": "2c05d343d76b5b9e471a19e5457df49227f9c3e4",
+            "gateway_skill_version": "0.1.0-dev.39",
+            "target_repository_id": 1486049318,
+            "result": "success_verified",
+            "note": "The target's pre-existing release-tag ruleset was not modified; no new bypass actor was added."
           }
         ],
         "cleanup_verified": true,
