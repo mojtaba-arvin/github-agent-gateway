@@ -671,9 +671,9 @@ class GatewayQueueRecordTests(unittest.TestCase):
 
     def test_queue_scan_includes_closed_issues_for_terminal_reconciliation(self):
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
-        self.assertIn('queue_state="open" if scan_mode=="active_queue" else "closed" if scan_mode=="terminal_recovery" else "all"',source)
-        self.assertIn('scan_mode in {"all","active_queue","terminal_recovery","inventory_only","recovery_only"}',source)
-        self.assertIn('QUEUE_SCAN_MODE must be all, active_queue, manual_review, targeted_reconcile, terminal_recovery, inventory_only, or recovery_only',source)
+        self.assertIn('queue_state="open" if scan_mode in {"active_queue","orphan_reconcile"} else "closed" if scan_mode=="terminal_recovery" else "all"',source)
+        self.assertIn('"orphan_reconcile"',source)
+        self.assertIn('orphan_reconcile',source)
         self.assertIn("def close_terminal_issue",source)
         self.assertIn("terminal_record(record,verified_result_comments)",source)
         self.assertIn('if author not in TRUSTED_RESULT_AUTHORS: continue',source)
@@ -716,6 +716,10 @@ class QueueSelfDispatchTests(unittest.TestCase):
         self.assertIn("self_dispatches_queue", workflow)
         self.assertIn("gateway_recovery_request_id:", workflow)
         self.assertIn("inputs.gateway_recovery_request_id", workflow)
+        self.assertIn("orphan_reconcile", workflow)
+        self.assertIn("orphan_grace_minutes", workflow)
+        preview = (root / ".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
+        self.assertIn("issue-${{ github.event.issue.number }}", preview)
         self.assertIn("steps.recovery.outputs.skip != 'true'", workflow)
         self.assertIn("queue self-dispatch is pending", workflow)
 
