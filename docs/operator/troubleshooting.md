@@ -45,7 +45,7 @@ The GitHub Topics endpoint replaces the entire list. Read the current Topics, ap
 
 ## Ref deletion was blocked or uncertain
 
-GH-005 checks the expected SHA, branch protections, and open PR references before deletion. For unique branch commits it compares only the changed paths using bounded nonrecursive tree lookups (maximum 200 tree reads), avoiding a full recursive repository-tree response. A missing, malformed, truncated, or over-budget path tree is a hard refusal; preserve/integrate the branch content rather than bypassing the guard. GitHub does not provide atomic compare-and-delete for refs, so an external concurrent update can still race with the preflight. Verify the ref state before attempting another operation.
+GH-005 checks the expected SHA, branch protections, and open PR references before deletion. For unique branch commits it compares only the changed paths using bounded nonrecursive tree lookups (maximum 200 tree reads, with an 8 MB cap per nonrecursive tree response), avoiding a full recursive repository-tree response. All other API responses and recursive tree reads retain the 1 MB cap. A missing, malformed, truncated, or over-budget path tree is a hard refusal; preserve/integrate the branch content rather than bypassing the guard. GitHub does not provide atomic compare-and-delete for refs, so an external concurrent update can still race with the preflight. Verify the ref state before attempting another operation.
 
 ## Why GitHub shows a Deployments section
 
