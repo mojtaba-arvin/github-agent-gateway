@@ -1,0 +1,69 @@
+name: Gateway Product Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Exact existing v-prefixed Gateway product tag to publish
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gateway-product-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Validate and publish product release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Validate tag input and fetch immutable tag
+        id: source
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid Gateway product release tag: $RELEASE_TAG" >&2
+            exit 1
+          fi
+          git fetch --no-tags origin "refs/tags/$RELEASE_TAG"
+          git checkout --detach FETCH_HEAD
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate release metadata
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          python scripts/validate_gateway_release.py --tag "$RELEASE_TAG" --write-notes "$RUNNER_TEMP/release-notes.md"
+
+      - name: Run complete test suite on the tagged commit
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          gh release create "$RELEASE_TAG" \
+            --target "$RELEASE_SHA" \
+            --title "GitHub Agent Gateway $RELEASE_TAG" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
+            ${RELEASE_TAG/*-/--prerelease}
