@@ -181,10 +181,10 @@ def main() -> int:
         output_path = os.environ.get("GITHUB_OUTPUT")
         if output_path:
             with open(output_path, "a", encoding="utf-8") as output:
-                output.write("error_stage=request_validation\\n")
-                output.write("error_field=request_id\\n")
-                output.write(f"error_code={exc.code}\\n")
-                output.write(f"error_message={str(exc)}\\n")
+                output.write("error_stage=request_validation\n")
+                output.write("error_field=request_id\n")
+                output.write(f"error_code={exc.code}\n")
+                output.write(f"error_message={str(exc)}\n")
         raise SystemExit(str(exc))
     print("Duplicate request and idempotency admission checks passed.")
     print(" ".join(f"{key}={value}" for key, value in metrics.items()))
@@ -192,14 +192,14 @@ def main() -> int:
     if output_path:
         with open(output_path, "a", encoding="utf-8") as output:
             for key, value in metrics.items():
-                output.write(f"{key}={value}\\n")
+                output.write(f"{key}={value}\n")
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary_path:
         with open(summary_path, "a", encoding="utf-8") as summary:
-            summary.write("### Duplicate validation metrics\\n\\n")
-            summary.write("| Metric | Value |\\n|---|---:|\\n")
+            summary.write("### Duplicate validation metrics\n\n")
+            summary.write("| Metric | Value |\n|---|---:|\n")
             for key, value in metrics.items():
-                summary.write(f"| {key} | {value} |\\n")
+                summary.write(f"| {key} | {value} |\n")
     return 0
 
 
