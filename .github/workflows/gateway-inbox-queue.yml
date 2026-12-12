@@ -1,6 +1,6 @@
 name: Gateway Issue Inbox durable Apply queue
 
-run-name: Gateway Issue Inbox Apply queue / ${{ inputs.gateway_request_id }}
+run-name: Gateway Issue Inbox Apply queue / ${{ inputs.gateway_request_id || inputs.gateway_recovery_request_id || github.run_id }}
 
 on:
   schedule:
@@ -12,6 +12,11 @@ on:
         description: Gateway request ID injected by the protected dispatcher
         required: false
         default: manual
+        type: string
+      gateway_recovery_request_id:
+        description: Distinct request ID for a recovery-only queue scan dispatched from an Apply run
+        required: false
+        default: ''
         type: string
       scan_mode:
         description: Use all only for an operator-requested full recovery and stale-label sweep
