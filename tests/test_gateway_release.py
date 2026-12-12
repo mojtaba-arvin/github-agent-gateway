@@ -1,0 +1,81 @@
+from __future__ import annotations
+
+import unittest
+
+from scripts.validate_gateway_release import (
+    ReleaseValidationError,
+    validate_release,
+)
+
+
+class GatewayReleaseValidationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.changelog = """# Changelog
+
+## [Unreleased]
+
+## [1.2.0] - 2026-12-12
+
+### Added
+- Add a documented repository capability.
+
+### Security
+- Reject an invalid authorization boundary.
+"""
+
+    def test_accepts_matching_stable_release(self) -> None:
+        version, notes = validate_release("1.2.0\n", "v1.2.0", self.changelog)
+        self.assertEqual(version, "1.2.0")
+        self.assertIn("### Added", notes)
+        self.assertIn("### Security", notes)
+
+    def test_accepts_matching_prerelease(self) -> None:
+        changelog = self.changelog.replace("[1.2.0]", "[1.2.0-rc.1]")
+        version, _ = validate_release("1.2.0-rc.1", "v1.2.0-rc.1", changelog)
+        self.assertEqual(version, "1.2.0-rc.1")
+
+    def test_rejects_development_version(self) -> None:
+        with self.assertRaisesRegex(ReleaseValidationError, "development versions"):
+            validate_release("0.1.0-dev.38", "v0.1.0-dev.38", self.changelog)
+
+    def test_rejects_tag_version_mismatch(self) -> None:
+        with self.assertRaisesRegex(ReleaseValidationError, "must exactly match"):
+            validate_release("1.2.0", "v1.2.1", self.changelog)
+
+    def test_rejects_non_semver_version(self) -> None:
+        with self.assertRaisesRegex(ReleaseValidationError, "must be SemVer"):
+            validate_release("1.2", "v1.2", self.changelog)
+
+    def test_rejects_missing_changelog_heading(self) -> None:
+        with self.assertRaisesRegex(ReleaseValidationError, "no dated version heading"):
+            validate_release("1.3.0", "v1.3.0", self.changelog)
+
+    def test_rejects_empty_changelog_section(self) -> None:
+        changelog = "# Changelog\n\n## [1.2.0] - 2026-12-12\n"
+        with self.assertRaisesRegex(ReleaseValidationError, "is empty"):
+            validate_release("1.2.0", "v1.2.0", changelog)
+
+    def test_rejects_section_without_recognized_category(self) -> None:
+        changelog = (
+            "# Changelog\n\n## [1.2.0] - 2026-12-12\n"
+            "### Notes\n- Some text.\n"
+        )
+        with self.assertRaisesRegex(ReleaseValidationError, "recognized category"):
+            validate_release("1.2.0", "v1.2.0", changelog)
+
+    def test_rejects_invalid_release_date(self) -> None:
+        changelog = (
+            "# Changelog\n\n## [1.2.0] - 2026-13-40\n"
+            "### Fixed\n- Fix a release validator edge case.\n"
+        )
+        with self.assertRaisesRegex(ReleaseValidationError, "valid calendar date"):
+            validate_release("1.2.0", "v1.2.0", changelog)
+
+    def test_rejects_category_without_user_facing_bullet(self) -> None:
+        changelog = "# Changelog\n\n## [1.2.0] - 2026-12-12\n### Fixed\n"
+        with self.assertRaisesRegex(ReleaseValidationError, "user-facing bullet"):
+            validate_release("1.2.0", "v1.2.0", changelog)
+
+
+if __name__ == "__main__":
+    unittest.main()

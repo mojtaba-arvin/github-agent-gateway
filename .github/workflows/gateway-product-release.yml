@@ -1,0 +1,91 @@
+name: Gateway Product Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Exact existing v-prefixed Gateway product tag to publish
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gateway-product-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Validate and publish product release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 1
+
+      - name: Validate tag input and fetch immutable tag
+        id: source
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid Gateway product release tag: $RELEASE_TAG" >&2
+            exit 1
+          fi
+          git fetch --no-tags origin "refs/tags/$RELEASE_TAG"
+          git checkout --detach FETCH_HEAD
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate release metadata
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          python scripts/validate_gateway_release.py --tag "$RELEASE_TAG" --write-notes "$RUNNER_TEMP/release-notes.md"
+
+      - name: Run complete test suite on the tagged commit
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Validate capability catalog and workflow templates
+        run: |
+          python3 scripts/check_capability_openapi.py
+          ruby -e "require 'yaml'; ARGV.each { |path| YAML.parse_file(path) }" templates/target-agent-task.yml templates/python-pypi-release.yml .github/workflows/projects-v2-app.yml .github/workflows/control-plane-preview.yml .github/workflows/control-plane-apply.yml .github/workflows/gateway-inbox-preview.yml .github/workflows/gateway-inbox-apply.yml .github/workflows/gateway-inbox-queue.yml .github/workflows/gateway-private-run-cleanup.yml .github/workflows/gateway-privacy-scrub.yml .github/workflows/openstrategist-source-discovery.yml .github/workflows/openstrategist-evidence-ingestion.yml .github/workflows/openstrategist-owner-portfolio-discovery.yml .github/workflows/gateway-product-release.yml .github/workflows/policy.yml
+
+      - name: Reconfirm tag target before publication
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          git fetch --no-tags origin "refs/tags/$RELEASE_TAG"
+          current_tag_sha="$(git rev-parse 'FETCH_HEAD^{commit}')"
+          if [[ "$current_tag_sha" != "$RELEASE_SHA" ]]; then
+            echo "Release tag moved during validation; refusing publication." >&2
+            exit 1
+          fi
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          release_args=()
+          if [[ "$RELEASE_TAG" == *-* ]]; then
+            release_args+=(--prerelease)
+          fi
+          gh release create "$RELEASE_TAG" \
+            --verify-tag \
+            --target "$RELEASE_SHA" \
+            --title "GitHub Agent Gateway $RELEASE_TAG" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
+            "${release_args[@]}"
