@@ -1,4 +1,10 @@
+import json
+import os
+import subprocess
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 
 from scripts.check_duplicate_request import DuplicateValidationError, validate_duplicate_request
 
@@ -253,3 +259,45 @@ class DuplicateRequestValidationTests(unittest.TestCase):
         self.assertNotIn("sensitive request detail", str(caught.exception))
 if __name__ == "__main__":
     unittest.main()
+
+
+class DuplicateValidationCliOutputTests(unittest.TestCase):
+    def run_cli(self, payload):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            response_path = root / "response.json"
+            output_path = root / "github-output.txt"
+            summary_path = root / "step-summary.md"
+            response_path.write_text(json.dumps(payload), encoding="utf-8")
+            env = os.environ.copy()
+            env["GITHUB_OUTPUT"] = str(output_path)
+            env["GITHUB_STEP_SUMMARY"] = str(summary_path)
+            script = Path(__file__).resolve().parents[1] / "scripts" / "check_duplicate_request.py"
+            result = subprocess.run(
+                [sys.executable, str(script), "--response-file", str(response_path),
+                 "--current-issue", "10", "--request-id", REQUEST_ID],
+                capture_output=True, text=True, env=env, check=False,
+            )
+            output = output_path.read_text(encoding="utf-8") if output_path.exists() else ""
+            summary = summary_path.read_text(encoding="utf-8") if summary_path.exists() else ""
+            return result, output, summary
+
+    def test_success_writes_parseable_actions_outputs_and_markdown_summary(self):
+        result, output, summary = self.run_cli(
+            response(request_nodes=[{"number": 10, "body": envelope()}])
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("graphql_requests=1\n", output)
+        self.assertNotIn("\\n", output)
+        self.assertIn("### Duplicate validation metrics\n", summary)
+        self.assertIn("| graphql_requests | 1 |\n", summary)
+
+    def test_rejection_writes_structured_error_outputs(self):
+        result, output, _ = self.run_cli(
+            response(request_nodes=[{"number": 10, "body": envelope()},
+                                    {"number": 9, "body": envelope()}])
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("error_stage=request_validation\n", output)
+        self.assertIn("error_code=DUPLICATE_REQUEST_ID\n", output)
+        self.assertNotIn("\\n", output)
