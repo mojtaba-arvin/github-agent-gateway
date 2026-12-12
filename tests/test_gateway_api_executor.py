@@ -832,7 +832,8 @@ class P1RestCapabilityTests(unittest.TestCase):
                 if path.endswith("/git/ref/heads/old-branch"):
                     return {"object": {"sha": "b" * 40}}
                 if path.endswith("/compare/main...old-branch"):
-                    return {"status": "ahead", "ahead_by": 3, "behind_by": 1, "commits": [{}, {}, {}]}
+                    return {"status": "ahead", "ahead_by": 3, "behind_by": 1,
+                            "commits": [{}, {}, {}], "files": [{"filename": "unique-work.py"}]}
                 if path.endswith("/git/trees/" + "d" * 40 + "?recursive=1"):
                     return {"truncated": False, "tree": [{"path": "unique-work.py", "type": "blob", "mode": "100644", "sha": "f" * 40}]}
                 return super().get(path)
@@ -854,7 +855,13 @@ class P1RestCapabilityTests(unittest.TestCase):
                         raise GitHubAPIError(404, "not found")
                     return {"object": {"sha": "b" * 40}}
                 if path.endswith("/compare/main...old-branch"):
-                    return {"status": "ahead", "ahead_by": 2, "behind_by": 1, "commits": [{}, {}]}
+                    return {"status": "ahead", "ahead_by": 2, "behind_by": 1,
+                            "commits": [{}, {}], "files": [{"filename": "README.md"}]}
+                if path.endswith("/git/trees/" + "c" * 40 + "?recursive=1"):
+                    return {"truncated": False, "tree": [
+                        {"path": "README.md", "type": "blob", "mode": "100644", "sha": "e" * 40},
+                        {"path": "later-base-only.md", "type": "blob", "mode": "100644", "sha": "f" * 40},
+                    ]}
                 return super().get(path)
             def paginate(self, path):
                 if path.endswith("/branches?per_page=100"):
@@ -865,7 +872,7 @@ class P1RestCapabilityTests(unittest.TestCase):
             result = execute(request("rest.refs.delete", delete_params(expected_sha="b" * 40)), "app-token")
         self.assertEqual(result["data"]["deleted_ref"], "heads/old-branch")
         self.assertTrue(result["data"]["history_only"])
-        self.assertTrue(result["data"]["tree_identical"])
+        self.assertTrue(result["data"]["changed_paths_preserved"])
 
     def test_ref_delete_rejects_incomplete_comparison_window(self):
         class IncompleteCompare(FakeClient):
