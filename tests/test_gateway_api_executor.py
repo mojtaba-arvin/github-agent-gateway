@@ -1617,7 +1617,7 @@ class InstallationInventoryExecutionTests(unittest.TestCase):
             def paginate_installation_repositories(self):
                 raise AssertionError("inventory must not be read without permission evidence")
         with patch("gateway.api_executor.GitHubClient", Client):
-            with self.assertRaisesRegex(TaskError, "installation repository role flags are missing or malformed"):
+            with self.assertRaisesRegex(TaskError, "installation permission evidence is missing or malformed"):
                 execute(self._request(), "installation-token", actor_id=6056661,
                     actor_login="mojtaba-arvin", target_installation_id=189590100)
 
@@ -1639,7 +1639,7 @@ class InstallationInventoryExecutionTests(unittest.TestCase):
                 raise AssertionError("inventory must not be read with malformed permission evidence")
         self_test = self
         with patch("gateway.api_executor.GitHubClient", Client):
-            with self.assertRaisesRegex(TaskError, "installation repository role flags are missing or malformed"):
+            with self.assertRaisesRegex(TaskError, "installation permission evidence is missing or malformed"):
                 execute(self._request(), "installation-token", actor_id=6056661,
                     actor_login="mojtaba-arvin", target_installation_id=189590100)
 
