@@ -109,7 +109,7 @@ jobs:
           requests = json.loads(os.environ.get("QUEUE") or "[]")
           skip = any(item.get("self_dispatches_queue") is True for item in requests if isinstance(item, dict))
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write("skip=" + str(skip).lower() + "\\n")
+              output.write("skip=" + str(skip).lower() + "\n")
           if skip:
               print("A recovery-only self-dispatch is pending; suppressing the continuation scan to preserve its concurrency slot.")
           PY
