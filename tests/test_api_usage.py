@@ -3,7 +3,9 @@ from __future__ import annotations
 import io
 import json
 import unittest
+import tempfile
 import urllib.error
+from pathlib import Path
 from unittest.mock import patch
 
 from gateway.api_usage import (
@@ -14,6 +16,7 @@ from gateway.api_usage import (
 from gateway.api_executor import GitHubAPIError, GitHubClient
 from gateway.bootstrap_github_api_client import GatewayAppGitHubApiClient
 from gateway.instance import _api_get
+from gateway.api_cli import write_usage_artifact
 
 
 class FakeResponse:
@@ -189,6 +192,42 @@ class ApiClientInstrumentationTests(unittest.TestCase):
         snapshot = collector.snapshot()
         self.assertEqual(snapshot["request_count"], 1)
         self.assertEqual(snapshot["groups"][0]["credential_kind"], "installation")
+
+
+    def test_apply_workflow_uploads_sanitized_usage_artifact(self):
+        workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
+        self.assertIn("GATEWAY_API_USAGE_FILE: gateway-api-usage.json", workflow)
+        self.assertIn("actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02", workflow)
+        self.assertIn("path: gateway-api-usage.json", workflow)
+        self.assertIn("retention-days: 30", workflow)
+        self.assertIn("hashFiles('gateway-api-usage.json')", workflow)
+
+    def test_usage_artifact_persists_only_sanitized_aggregate(self):
+        collector = ApiUsageCollector("rest.releases.create", "GH-012")
+        collector.record(
+            credential_kind="installation",
+            api_family="rest",
+            method="POST",
+            endpoint="/repos/private-owner/private-repo/releases?draft=true",
+            status_code=201,
+            elapsed_ms=12,
+            headers={
+                "X-RateLimit-Limit": "5000",
+                "X-RateLimit-Remaining": "4990",
+                "X-RateLimit-Resource": "core",
+                "Authorization": "Bearer never-store-this",
+            },
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "usage.json"
+            self.assertTrue(write_usage_artifact(collector, target))
+            payload = json.loads(target.read_text(encoding="utf-8"))
+        self.assertEqual(payload["request_count"], 1)
+        self.assertEqual(payload["groups"][0]["credential_kind"], "installation")
+        self.assertEqual(payload["rate_limits"][0]["remaining"], "4990")
+        serialized = json.dumps(payload)
+        for secret in ("private-owner", "private-repo", "never-store-this", "Authorization", "draft=true"):
+            self.assertNotIn(secret, serialized)
 
 
 if __name__ == "__main__":
