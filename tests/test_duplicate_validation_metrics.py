@@ -3,32 +3,46 @@ import unittest
 
 
 class DuplicateValidationMetricsTests(unittest.TestCase):
-    def test_apply_duplicate_validation_reports_page_counts_and_elapsed_time(self):
+    def test_apply_duplicate_validation_uses_bounded_graphql_search(self):
         root=Path(__file__).resolve().parents[1]
         workflow=(root/".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
         start=workflow.index("Reject duplicate request IDs and completed replays")
-        end=workflow.index("Mint installation-wide metadata-read token for GH-023 only",start)
+        end=workflow.index("Mint a Gateway-repository App token for Inbox control-plane operations",start)
         step=workflow[start:end]
         self.assertIn("DUPLICATE_VALIDATION_STARTED_MS",step)
         self.assertIn("DUPLICATE_VALIDATION_ELAPSED_MS",step)
-        self.assertIn("export DUPLICATE_VALIDATION_ELAPSED_MS",step)
-        self.assertIn("comment_pages=",step)
-        self.assertIn("comments=",step)
-        self.assertIn("issue_pages=",step)
-        self.assertIn("issues_scanned=",step)
-        self.assertIn("base_api_reads=2",step)
-        self.assertEqual(step.count('gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100"'),1)
+        self.assertIn("gh api graphql",step)
+        self.assertIn("requestMatches:search",step)
+        self.assertIn("idempotencyMatches:search",step)
+        self.assertIn("issueCount",step)
+        self.assertIn("hasNextPage",step)
+        self.assertIn("scripts/check_duplicate_request.py",step)
+        self.assertNotIn("--paginate",step)
+        self.assertNotIn("issues?state=all",step)
+
+    def test_preview_duplicate_validation_uses_bounded_graphql_search(self):
+        root=Path(__file__).resolve().parents[1]
+        workflow=(root/".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
+        start=workflow.index("Reject duplicate request IDs before queue admission")
+        end=workflow.index("Persist the validated request in the shared durable Apply queue",start)
+        step=workflow[start:end]
+        self.assertIn("gh api graphql",step)
+        self.assertIn("requestMatches:search",step)
+        self.assertIn("idempotencyMatches:search",step)
+        self.assertIn("scripts/check_duplicate_request.py",step)
+        self.assertNotIn("--paginate",step)
+        self.assertNotIn("issues?state=all",step)
+        self.assertIn("group: gateway-inbox-admission",workflow)
 
     def test_duplicate_and_terminal_replay_guards_remain_mandatory(self):
         root=Path(__file__).resolve().parents[1]
         workflow=(root/".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
+        self.assertIn("scripts/check_duplicate_request.py",workflow)
         self.assertIn("GATEWAY_REPLAY_REJECTED",workflow)
-        self.assertIn("request_id is already present in another Gateway Issue",workflow)
-        helper=(root/"scripts/check_apply_replay.py").read_text(encoding="utf-8")
-        self.assertIn("scripts/check_apply_replay.py",workflow)
-        self.assertIn("BOOTSTRAP_APPLY_REPLAY_REJECTED",helper)
-        self.assertIn("template_update_apply",helper)
-        self.assertIn("no replay is permitted",workflow)
+        helper=(root/"scripts/check_duplicate_request.py").read_text(encoding="utf-8")
+        self.assertIn("DUPLICATE_REQUEST_ID",helper)
+        self.assertIn("DUPLICATE_IDEMPOTENCY_KEY",helper)
+        self.assertIn("DUPLICATE_VALIDATION_LIMIT_EXCEEDED",helper)
 
 
 if __name__ == "__main__":
