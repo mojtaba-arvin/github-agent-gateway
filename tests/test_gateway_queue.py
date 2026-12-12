@@ -53,6 +53,12 @@ class GatewayQueueRecordTests(unittest.TestCase):
         source=(root/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         self.assertIn('scan_mode=="manual_review"',source)
         self.assertIn('scan_mode=="terminal_recovery"',source)
+        self.assertIn("- recovery_only",workflow)
+        self.assertIn('scan_mode=="recovery_only"',source)
+        self.assertIn('"recovery_only"}',source)
+        recovery_guard=source.index('if scan_mode=="recovery_only":')
+        queued_admission=source.index('if status!="queued":',recovery_guard)
+        self.assertLess(recovery_guard,queued_admission)
 
     def test_inventory_only_mode_is_read_only_and_never_admits_requests(self):
         root=Path(__file__).resolve().parents[1]
