@@ -110,7 +110,7 @@ jobs:
     permissions:
       actions: write
     steps:
-      - name: Detect a queue self-dispatch in the admitted batch
+      - name: Detect a serialized inbox self-dispatch in the admitted batch
         id: recovery
         env:
           QUEUE: ${{ needs.discover.outputs.queue }}
@@ -120,11 +120,11 @@ jobs:
           import json, os
           from pathlib import Path
           requests = json.loads(os.environ.get("QUEUE") or "[]")
-          skip = any(item.get("self_dispatches_queue") is True for item in requests if isinstance(item, dict))
+          skip = any(item.get("self_dispatches_inbox") is True for item in requests if isinstance(item, dict))
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write("skip=" + str(skip).lower() + "\n")
           if skip:
-              print("A queue self-dispatch is pending; suppressing the continuation scan to preserve its concurrency slot.")
+              print("A same-group inbox workflow dispatch is pending; suppressing the continuation scan to preserve its concurrency slot.")
           PY
       - name: Dispatch the next serialized queue scan
         if: steps.recovery.outputs.skip != 'true'
