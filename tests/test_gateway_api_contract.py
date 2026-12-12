@@ -566,6 +566,35 @@ class GatewayRequestContractTests(unittest.TestCase):
             with self.subTest(params=params), self.assertRaises(TaskError):
                 parse_request(body("rest.refs.delete", params))
 
+    def test_ref_delete_accepts_archive_proof_only_as_a_complete_pair(self):
+        params = self.branch_delete_params(
+            archive_tag="archive/issue-654-superseded-pr682-20261212",
+            expected_archive_tag_sha="c" * 40,
+        )
+        parsed = parse_request(body("rest.refs.delete", params))
+        self.assertEqual(parsed.params["archive_tag"], params["archive_tag"])
+        self.assertEqual(parsed.params["expected_archive_tag_sha"], "c" * 40)
+
+    def test_ref_delete_rejects_incomplete_or_unsafe_archive_proof(self):
+        for params in (
+            self.branch_delete_params(archive_tag="archive/issue-654"),
+            self.branch_delete_params(expected_archive_tag_sha="c" * 40),
+            self.branch_delete_params(archive_tag="release/v1.0", expected_archive_tag_sha="c" * 40),
+            self.branch_delete_params(archive/issue="x", expected_archive_tag_sha="c" * 40),
+            self.branch_delete_params(archive_tag="archive/../release", expected_archive_tag_sha="c" * 40),
+            self.branch_delete_params(archive_tag="archive/issue-654", expected_archive_tag_sha="not-a-sha"),
+        ):
+            with self.subTest(params=params), self.assertRaises(TaskError):
+                parse_request(body("rest.refs.delete", params))
+
+    def test_ref_delete_schema_documents_archive_tag_pair(self):
+        root = Path(__file__).resolve().parents[1]
+        schema = json.loads((root / "schemas/gateway-request-v1.schema.json").read_text(encoding="utf-8"))
+        self.assertIn("rest.refs.delete", json.dumps(schema))
+        serialized = json.dumps(schema)
+        self.assertIn("expected_archive_tag_sha", serialized)
+        self.assertIn('"dependentRequired"', serialized)
+
     def test_ref_delete_requests_permissions_for_complete_lifecycle_preflight(self):
         parsed = parse_request(body("rest.refs.delete", self.branch_delete_params()))
         self.assertEqual(parsed.permissions, {
