@@ -1,8 +1,9 @@
 from __future__ import annotations
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 from pathlib import Path
-from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue
+from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_recovery_only_self_dispatch
 
 class GatewayQueueRecordTests(unittest.TestCase):
     def test_script_adds_repository_root_before_gateway_module_import(self):
@@ -604,3 +605,37 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertIn('status=="queued" and issue.get("state")!="open"',source)
 if __name__=="__main__":
     unittest.main()
+
+class RecoveryOnlySelfDispatchTests(unittest.TestCase):
+    def make_request(self, *, operation="workflow.dispatch", repository="mojtaba-arvin/github-agent-gateway",
+                     workflow="gateway-inbox-queue.yml", ref="main", scan_mode="recovery_only"):
+        return SimpleNamespace(
+            operation=operation,
+            repository=repository,
+            params={"workflow": workflow, "ref": ref, "inputs": {"scan_mode": scan_mode}},
+        )
+
+    def test_exact_recovery_only_queue_self_dispatch_is_detected(self):
+        self.assertTrue(is_recovery_only_self_dispatch(
+            self.make_request(), "mojtaba-arvin/github-agent-gateway"
+        ))
+        self.assertTrue(is_recovery_only_self_dispatch(
+            self.make_request(workflow=".github/workflows/gateway-inbox-queue.yml"),
+            "mojtaba-arvin/github-agent-gateway",
+        ))
+
+    def test_unrelated_dispatches_do_not_suppress_queue_continuation(self):
+        repository = "mojtaba-arvin/github-agent-gateway"
+        self.assertFalse(is_recovery_only_self_dispatch(self.make_request(repository="other/repo"), repository))
+        self.assertFalse(is_recovery_only_self_dispatch(self.make_request(workflow="other.yml"), repository))
+        self.assertFalse(is_recovery_only_self_dispatch(self.make_request(ref="feature"), repository))
+        self.assertFalse(is_recovery_only_self_dispatch(self.make_request(scan_mode="active_queue"), repository))
+        self.assertFalse(is_recovery_only_self_dispatch(self.make_request(operation="rest.refs.delete"), repository))
+
+    def test_queue_continuation_skips_only_when_recovery_self_dispatch_is_admitted(self):
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
+        self.assertIn("self_dispatches_queue", workflow)
+        self.assertIn("steps.recovery.outputs.skip != 'true'", workflow)
+        self.assertIn("preserve its concurrency slot", workflow)
+
