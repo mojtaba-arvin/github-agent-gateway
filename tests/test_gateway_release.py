@@ -36,7 +36,7 @@ class GatewayReleaseValidationTests(unittest.TestCase):
 
     def test_rejects_development_version(self) -> None:
         with self.assertRaisesRegex(ReleaseValidationError, "development versions"):
-            validate_release("0.1.0-dev.38", "v0.1.0-dev.38", self.changelog)
+            validate_release("0.1.0-dev.39", "v0.1.0-dev.39", self.changelog)
 
     def test_rejects_tag_version_mismatch(self) -> None:
         with self.assertRaisesRegex(ReleaseValidationError, "must exactly match"):

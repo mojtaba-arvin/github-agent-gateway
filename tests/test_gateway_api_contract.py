@@ -76,7 +76,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         )
 
     def test_self_adoption_permission_modes_are_least_privilege(self):
-        source = "40481a644958c39b9935d717647999e2520e97c4"
+        source = "70fe8321b15999ddafae07677ed96e60736e9b53"
         candidate = "c" * 40
         preview = parse_request(body("bootstrap.self_adoption", {
             "contract_version": 1,
