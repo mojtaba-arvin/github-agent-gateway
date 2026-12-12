@@ -494,15 +494,25 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         ):
             raise TaskError("exact target repository is not a verified public repository owned by the authenticated actor")
         inventory, page_count = client.paginate_installation_repositories()
-        target_in_installation = any(
-            item.get("id") == repository_id
+        target_entries = [
+            item for item in inventory
+            if item.get("id") == repository_id
             and str(item.get("full_name", "")).casefold() == request.repository.casefold()
             and item.get("visibility") == "public"
             and item.get("private") is False
-            for item in inventory
-        )
-        if not target_in_installation:
-            raise TaskError("exact public target repository was not verified in the same App installation inventory")
+        ]
+        if len(target_entries) != 1:
+            raise TaskError("exact public target repository was not uniquely verified in the same App installation inventory")
+        target_permissions_raw = target_entries[0].get("permissions")
+        permission_fields = ("admin", "maintain", "push", "triage", "pull")
+        if (
+            not isinstance(target_permissions_raw, dict)
+            or any(type(target_permissions_raw.get(field)) is not bool for field in permission_fields)
+        ):
+            raise TaskError("target App installation permission evidence is missing or malformed")
+        target_permissions = {
+            field: target_permissions_raw[field] for field in permission_fields
+        }
         public_repositories: list[dict[str, Any]] = []
         for item in inventory:
             owner = item.get("owner") if isinstance(item.get("owner"), dict) else {}
@@ -546,6 +556,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             },
             "observed_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
             "observation_id": p["observation_id"],
+            "target_repository_permissions": target_permissions,
             "complete": True,
             "pagination_exhausted": True,
             "pages": page_count,
