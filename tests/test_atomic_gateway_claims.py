@@ -198,6 +198,19 @@ class AtomicGatewayClaimTests(unittest.TestCase):
         self.assertTrue(should_claim_idempotency(apply))
         self.assertTrue(should_claim_idempotency(template_apply))
 
+    def test_claim_token_is_gateway_scoped_and_least_privilege(self):
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
+        start = workflow.index("Mint Gateway-scoped contents-write claim token")
+        end = workflow.index("Acquire atomic Gateway request and idempotency claims", start)
+        claim_token_step = workflow[start:end]
+        self.assertIn("owner: ${{ github.repository_owner }}", claim_token_step)
+        self.assertIn("repositories: ${{ github.event.repository.name }}", claim_token_step)
+        self.assertIn("permission-metadata: read", claim_token_step)
+        self.assertIn("permission-contents: write", claim_token_step)
+        self.assertNotIn("permission-issues:", claim_token_step)
+        self.assertNotIn("permission-actions:", claim_token_step)
+
     def test_apply_workflow_requires_claim_before_target_token_and_executor(self):
         root = Path(__file__).resolve().parents[1]
         workflow = (root / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
