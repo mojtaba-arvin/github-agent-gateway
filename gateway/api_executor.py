@@ -311,7 +311,10 @@ def _graphql_rate_limit(headers: dict[str, str]) -> dict[str, str]:
 
 def _run_name_contains_request_input(yaml_text: str, input_name: str) -> bool:
     run_name = next((line for line in yaml_text.splitlines() if line.strip().startswith("run-name:")), "")
-    pattern = r"\$\{\{\s*inputs\." + re.escape(input_name) + r"\s*\}\}"
+    # GitHub expressions may include a fallback (for example, || github.run_number).
+    # Correlation is valid when the requested input is referenced anywhere in the
+    # run-name expression, not only when it is the entire expression.
+    pattern = r"\$\{\{[^}]*\binputs\." + re.escape(input_name) + r"\b[^}]*\}\}"
     return "workflow_dispatch:" in yaml_text and bool(re.search(pattern, run_name))
 
 def _workflow_declares_dispatch_input(yaml_text: str, input_name: str) -> bool:
