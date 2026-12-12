@@ -1476,6 +1476,19 @@ class InstallationInventoryExecutionTests(unittest.TestCase):
              "archived": False, "disabled": False},
         ]
 
+    def _installation_info(self):
+        return {
+            "id": 189590100,
+            "permissions": {
+                "metadata": "read",
+                "contents": "write",
+                "pull_requests": "write",
+                "issues": "write",
+                "actions": "write",
+                "administration": "read",
+            },
+        }
+
     def _request(self):
         return request("rest.installation.repositories.list", {
             "owner_id": 6056661,
@@ -1489,6 +1502,8 @@ class InstallationInventoryExecutionTests(unittest.TestCase):
                 self.expected_repository_id = None
             def get(self, path):
                 self.asserted_path = path
+                if path == "/installation":
+                    return self_test._installation_info()
                 return {
                     "id": 1484734686,
                     "full_name": "mojtaba-arvin/openstrategist",
@@ -1507,8 +1522,16 @@ class InstallationInventoryExecutionTests(unittest.TestCase):
         self.assertEqual(data["owner"], {"github_user_id": 6056661, "login": "mojtaba-arvin"})
         self.assertEqual(data["source"]["installation_id"], "189590100")
         self.assertEqual(data["pagination_exhausted"], True)
-        self.assertEqual(data["target_repository_permissions"], {
+        self.assertEqual(data["target_repository_role_flags"], {
             "admin": False, "maintain": False, "push": True, "triage": False, "pull": True,
+        })
+        self.assertEqual(data["installation_permissions"], {
+            "metadata": "read",
+            "contents": "write",
+            "pull_requests": "write",
+            "issues": "write",
+            "actions": "write",
+            "administration": "read",
         })
         self.assertEqual([item["id"] for item in data["repositories"]], [101, 1484734686])
         serialized = json.dumps(data)
@@ -1524,6 +1547,8 @@ class InstallationInventoryExecutionTests(unittest.TestCase):
             def __init__(self, token):
                 pass
             def get(self, path):
+                if path == "/installation":
+                    return self_test._installation_info()
                 return {
                     "id": 1484734686, "full_name": "mojtaba-arvin/openstrategist",
                     "visibility": "public", "private": False,
@@ -1541,6 +1566,8 @@ class InstallationInventoryExecutionTests(unittest.TestCase):
             def __init__(self, token):
                 pass
             def get(self, path):
+                if path == "/installation":
+                    return self_test._installation_info()
                 return {
                     "id": 1484734686, "full_name": "mojtaba-arvin/openstrategist",
                     "visibility": "private", "private": True,
