@@ -1048,10 +1048,17 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             repo + "/compare/" + urllib.parse.quote(default_branch, safe="/") + "..." + urllib.parse.quote(branch, safe="/"))
         ahead_by = compare.get("ahead_by")
         behind_by = compare.get("behind_by")
-        if type(ahead_by) is not int or type(behind_by) is not int:
-            raise TaskError("branch comparison is incomplete; refusing deletion")
-        if ahead_by != 0:
-            raise TaskError("branch contains commits not reachable from the default branch; preserve or integrate them before deletion")
+        compared_commits = compare.get("commits")
+        changed_files = compare.get("files")
+        if (
+            type(ahead_by) is not int or type(behind_by) is not int
+            or not isinstance(compared_commits, list) or not isinstance(changed_files, list)
+            or ahead_by > 250 or len(compared_commits) != ahead_by or len(changed_files) >= 300
+        ):
+            raise TaskError("branch comparison is incomplete or exceeds GitHub's bounded comparison window; refusing deletion")
+        if changed_files:
+            raise TaskError("branch contains changes not present on the default branch; preserve or integrate them before deletion")
+        history_only = ahead_by > 0
         ruleset_summaries = _call_with_stage(client, "active_ruleset_inventory", client.paginate,
             repo + "/rulesets?includes_parents=true")
         full_ref = "refs/heads/" + branch
@@ -1105,7 +1112,8 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         return _result(op, "ok", {
             "deleted_ref": ref, "previous_sha": latest.get("object", {}).get("sha"),
             "expected_default_branch_sha": expected_default_sha, "default_branch": default_branch,
-            "ahead_by": ahead_by, "behind_by": behind_by, "lifecycle_disposition": "DELETE",
+            "ahead_by": ahead_by, "behind_by": behind_by, "history_only": history_only,
+            "changed_file_count": len(changed_files), "lifecycle_disposition": "DELETE",
             "branch_inventory_complete": True, "open_issue_inventory_complete": True,
             "active_workflow_inventory_complete": True,
             "atomic_sha_guard": False, "expected_sha_guard": True,
