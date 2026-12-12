@@ -532,6 +532,8 @@ def main()->int:
         and (scan_mode!="manual_review" or (issue.get("state")=="open" and MANUAL_REVIEW_LABEL in {item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)} and "gateway-request" not in {item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}))]
     comments_by_issue=load_issue_comments(token,owner,name,repository,repository_id,comment_issues)
     preview_runs=workflow_run_pages(token,f"/repos/{owner}/{name}/actions/workflows/gateway-inbox-preview.yml/runs?event=issues&per_page=100",repository,repository_id) if scan_mode=="orphan_reconcile" else []
+    try: orphan_grace_minutes=max(5,min(1440,int(os.environ.get("GATEWAY_ORPHAN_GRACE_MINUTES","10"))))
+    except ValueError: orphan_grace_minutes=10
     ready=[]; ready_repositories:set[str]=set(); inventory_counts={"records":0,"queued":0,"dispatching":0,"manual_review":0,"completed":0,"failed":0,"other_status":0,"malformed_markers":0,"unmarked_gateway_issues":0,"open_issues":0,"closed_issues":0,"records_with_queue_run_id":0,"records_with_terminal_result":0,"result_comment_candidates":0,"source_identity_mismatches":0,"request_identity_mismatches":0,"invalid_request_contracts":0}; now=int(datetime.now(timezone.utc).timestamp()); summary=[]; selected_wait_seconds=[]; manual_reviews=[]
     for issue in issues:
         if not isinstance(issue.get("number"),int) or not is_gateway_request_issue(issue): continue
@@ -553,7 +555,7 @@ def main()->int:
             if scan_mode=="inventory_only":
                 inventory_counts["malformed_markers" if queue_marker_seen else "unmarked_gateway_issues"]+=1
             elif scan_mode=="orphan_reconcile" and not queue_marker_seen:
-                diagnosis=orphan_inbox_diagnosis(issue,comments,preview_runs,repository,now)
+                diagnosis=orphan_inbox_diagnosis(issue,comments,preview_runs,repository,now,orphan_grace_minutes)
                 if diagnosis is not None:
                     try:
                         from gateway.api_contract import parse_request
