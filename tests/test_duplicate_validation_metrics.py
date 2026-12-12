@@ -66,5 +66,23 @@ class DuplicateValidationMetricsTests(unittest.TestCase):
         self.assertIn("DUPLICATE_VALIDATION_LIMIT_EXCEEDED",helper)
 
 
+    def test_irrelevant_idempotency_search_is_skipped_and_timing_is_summarized(self):
+        root=Path(__file__).resolve().parents[1]
+        for path, start_marker, end_marker in (
+            (".github/workflows/gateway-inbox-apply.yml", "Reject duplicate request IDs and completed replays", "Mint a Gateway-repository App token"),
+            (".github/workflows/gateway-inbox-preview.yml", "Reject duplicate request IDs before queue admission", "Persist the validated request in the shared durable Apply queue"),
+        ):
+            workflow=(root/path).read_text(encoding="utf-8")
+            start=workflow.index(start_marker)
+            end=workflow.index(end_marker,start)
+            step=workflow[start:end]
+            self.assertIn('if [[ -n "$IDEMPOTENCY_KEY"', step)
+            self.assertIn('if [[ -n "$IDEMPOTENCY_QUERY" ]]', step)
+            self.assertIn("idempotencyMatches:search", step)
+            self.assertIn("DUPLICATE_VALIDATION_ELAPSED_MS", step)
+            self.assertIn("GITHUB_STEP_SUMMARY", step)
+            self.assertIn("first:50", step)
+            self.assertIn("comments(last:50)", step)
+
 if __name__ == "__main__":
     unittest.main()
