@@ -21,10 +21,10 @@ def _search_nodes(data: dict[str, Any], key: str) -> list[dict[str, Any]]:
             "DUPLICATE_VALIDATION_INCOMPLETE",
             "GitHub Search did not return a complete issue result.",
         )
-    if count > 100 or len(nodes) > 100:
+    if count > 50 or len(nodes) > 50:
         raise DuplicateValidationError(
             "DUPLICATE_VALIDATION_LIMIT_EXCEEDED",
-            "GitHub Search returned more than the bounded duplicate-validation limit.",
+            "GitHub Search returned more than the bounded 50-issue duplicate-validation limit.",
         )
     if len(nodes) != count:
         raise DuplicateValidationError(
@@ -70,15 +70,15 @@ def validate_duplicate_request(
     comments_connection = issue.get("comments") or {}
     comment_nodes = comments_connection.get("nodes")
     page_info = comments_connection.get("pageInfo") or {}
-    if not isinstance(comment_nodes, list) or type(page_info.get("hasNextPage")) is not bool:
+    if not isinstance(comment_nodes, list) or type(page_info.get("hasPreviousPage")) is not bool:
         raise DuplicateValidationError(
             "DUPLICATE_VALIDATION_INCOMPLETE",
             "The source Issue comment inventory is incomplete.",
         )
-    if page_info["hasNextPage"]:
+    if page_info["hasPreviousPage"]:
         raise DuplicateValidationError(
             "DUPLICATE_VALIDATION_LIMIT_EXCEEDED",
-            "The source Issue has more than 100 comments; replay validation failed closed.",
+            "The source Issue has more than 50 comments; replay validation failed closed.",
         )
 
     for comment in comment_nodes:
@@ -124,11 +124,15 @@ def validate_duplicate_request(
                     "This idempotency_key is already present on another Apply request.",
                 )
 
+    rate_limit = data.get("rateLimit") or {}
     return {
         "request_matches": len(request_nodes),
         "idempotency_matches": len(idempotency_nodes),
         "comments": len(comment_nodes),
         "graphql_searches": 1,
+        "graphql_cost": rate_limit.get("cost") if type(rate_limit.get("cost")) is int else -1,
+        "graphql_remaining": rate_limit.get("remaining") if type(rate_limit.get("remaining")) is int else -1,
+        "graphql_reset_at": rate_limit.get("resetAt") if isinstance(rate_limit.get("resetAt"), str) else "",
     }
 
 
