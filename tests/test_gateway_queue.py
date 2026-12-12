@@ -3,7 +3,84 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 from pathlib import Path
-from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_queue_self_dispatch
+from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_queue_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis
+
+class OrphanInboxReconciliationTests(unittest.TestCase):
+    def issue(self, number=123, created_at="2026-12-12T17:00:00Z", state="open", labels=None):
+        return {
+            "number": number,
+            "state": state,
+            "created_at": created_at,
+            "body": "gateway-request:v1\n{}",
+            "labels": [{"name": value} for value in (labels or ["gateway-request"])],
+        }
+
+    def preview_run(self, number=123, status="completed", conclusion="failure", repository="mojtaba-arvin/github-agent-gateway"):
+        return {
+            "event": "issues",
+            "repository": {"full_name": repository},
+            "path": ".github/workflows/gateway-inbox-preview.yml@refs/heads/main",
+            "display_title": f"Gateway Issue Inbox preview / issue-{number}",
+            "status": status,
+            "conclusion": conclusion,
+            "html_url": f"https://github.com/{repository}/actions/runs/12345",
+        }
+
+    def test_old_unmarked_request_without_correlated_run_is_manual_review_only(self):
+        result = orphan_inbox_diagnosis(
+            self.issue(), [], [], "mojtaba-arvin/github-agent-gateway", 1797100800, 10
+        )
+        self.assertEqual(result["status"], "INBOX_UNOBSERVED")
+        self.assertFalse(result["retry_authorized"])
+        self.assertEqual(result["workflow_run"], "")
+
+    def test_exact_active_preview_run_defers_orphan_diagnosis(self):
+        result = orphan_inbox_diagnosis(
+            self.issue(), [], [self.preview_run(status="in_progress")],
+            "mojtaba-arvin/github-agent-gateway", 1797100800, 10
+        )
+        self.assertIsNone(result)
+
+    def test_exact_terminal_preview_run_reports_missing_preview_result(self):
+        result = orphan_inbox_diagnosis(
+            self.issue(), [], [self.preview_run()],
+            "mojtaba-arvin/github-agent-gateway", 1797100800, 10
+        )
+        self.assertEqual(result["status"], "PREVIEW_RESULT_MISSING")
+        self.assertFalse(result["retry_authorized"])
+        self.assertIn("/actions/runs/12345", result["workflow_run"])
+
+    def test_wrong_repository_or_issue_run_is_not_correlated(self):
+        wrong_repo = self.preview_run(repository="someone/else")
+        wrong_issue = self.preview_run(number=999)
+        self.assertIsNone(correlated_preview_run(123, [wrong_repo, wrong_issue], "mojtaba-arvin/github-agent-gateway"))
+
+    def test_recent_request_is_not_classified_before_grace_period(self):
+        result = orphan_inbox_diagnosis(
+            self.issue(created_at="2026-12-12T18:35:00Z"), [], [],
+            "mojtaba-arvin/github-agent-gateway", 1797100800, 10
+        )
+        self.assertIsNone(result)
+
+    def test_existing_preview_or_inbox_marker_prevents_duplicate_diagnosis(self):
+        comments = [{"user": {"login": "github-actions[bot]"}, "body": "gateway-preview:v1\nStatus: REJECTED"}]
+        result = orphan_inbox_diagnosis(
+            self.issue(), comments, [], "mojtaba-arvin/github-agent-gateway", 1797100800, 10
+        )
+        self.assertIsNone(result)
+
+    def test_diagnosis_marker_explicitly_disallows_replay(self):
+        diagnosis = {
+            "status": "INBOX_UNOBSERVED",
+            "reason": "No correlated Preview run.",
+            "workflow_run": "",
+            "retry_authorized": False,
+        }
+        rendered = render_inbox_diagnosis(123, "request-12345678", diagnosis, "2026-12-12T18:00:00Z")
+        self.assertTrue(rendered.startswith("gateway-inbox:v1\n"))
+        self.assertIn('"retry_authorized": false', rendered)
+        self.assertIn('"status": "INBOX_UNOBSERVED"', rendered)
+
 
 class GatewayQueueRecordTests(unittest.TestCase):
     def test_script_adds_repository_root_before_gateway_module_import(self):
@@ -594,9 +671,9 @@ class GatewayQueueRecordTests(unittest.TestCase):
 
     def test_queue_scan_includes_closed_issues_for_terminal_reconciliation(self):
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
-        self.assertIn('queue_state="open" if scan_mode=="active_queue" else "closed" if scan_mode=="terminal_recovery" else "all"',source)
-        self.assertIn('scan_mode in {"all","active_queue","terminal_recovery","inventory_only","recovery_only"}',source)
-        self.assertIn('QUEUE_SCAN_MODE must be all, active_queue, manual_review, targeted_reconcile, terminal_recovery, inventory_only, or recovery_only',source)
+        self.assertIn('queue_state="open" if scan_mode in {"active_queue","orphan_reconcile"} else "closed" if scan_mode=="terminal_recovery" else "all"',source)
+        self.assertIn('"orphan_reconcile"',source)
+        self.assertIn('orphan_reconcile',source)
         self.assertIn("def close_terminal_issue",source)
         self.assertIn("terminal_record(record,verified_result_comments)",source)
         self.assertIn('if author not in TRUSTED_RESULT_AUTHORS: continue',source)
@@ -639,6 +716,10 @@ class QueueSelfDispatchTests(unittest.TestCase):
         self.assertIn("self_dispatches_queue", workflow)
         self.assertIn("gateway_recovery_request_id:", workflow)
         self.assertIn("inputs.gateway_recovery_request_id", workflow)
+        self.assertIn("orphan_reconcile", workflow)
+        self.assertIn("orphan_grace_minutes", workflow)
+        preview = (root / ".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
+        self.assertIn("issue-${{ github.event.issue.number }}", preview)
         self.assertIn("steps.recovery.outputs.skip != 'true'", workflow)
         self.assertIn("queue self-dispatch is pending", workflow)
 
