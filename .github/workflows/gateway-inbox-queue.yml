@@ -70,6 +70,7 @@ jobs:
       idempotency_key: ${{ matrix.request.idempotency_key }}
       operation: ${{ matrix.request.operation }}
       queue_attempt: ${{ matrix.request.queue_attempt }}
+      gateway_sha: ${{ matrix.request.gateway_sha }}
     secrets: inherit
 
   continue:
