@@ -1176,7 +1176,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                 or tag_ref_object.get("type") != "tag"
                 or tag_ref_object.get("sha") != archive_tag_sha
             ):
-                raise TaskError("archive_tag must resolve to the expected annotated tag object SHA",
+                raise TaskError("archive tag must resolve to the expected annotated tag object SHA",
                     stage="archive_tag_guard", field="params.expected_archive_tag_sha", code="ARCHIVE_TAG_PROOF_INVALID")
             tag_object = _call_with_stage(client, "archive_tag_object_lookup", client.get,
                 repo + "/git/tags/" + archive_tag_sha)
