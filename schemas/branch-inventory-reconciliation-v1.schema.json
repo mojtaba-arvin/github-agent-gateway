@@ -74,7 +74,7 @@
     "pull_request": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["number", "state", "head_repository_full_name", "head_ref", "head_sha"],
+      "required": ["number", "state", "head_repository_full_name", "head_ref", "head_sha", "base_repository_full_name", "base_ref", "base_sha", "draft", "review_state", "mergeable", "updated_at"],
       "properties": {
         "number": { "type": "integer", "minimum": 1 },
         "state": { "const": "open" },
