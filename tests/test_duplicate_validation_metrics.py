@@ -24,8 +24,10 @@ class DuplicateValidationMetricsTests(unittest.TestCase):
         workflow=(root/".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
         self.assertIn("GATEWAY_REPLAY_REJECTED",workflow)
         self.assertIn("request_id is already present in another Gateway Issue",workflow)
-        self.assertIn("BOOTSTRAP_APPLY_REPLAY_REJECTED",workflow)
-        self.assertIn("template_update_apply",workflow)
+        helper=(root/"scripts/check_apply_replay.py").read_text(encoding="utf-8")
+        self.assertIn("scripts/check_apply_replay.py",workflow)
+        self.assertIn("BOOTSTRAP_APPLY_REPLAY_REJECTED",helper)
+        self.assertIn("template_update_apply",helper)
         self.assertIn("no replay is permitted",workflow)
 
 
