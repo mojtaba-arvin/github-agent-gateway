@@ -21,7 +21,8 @@ METRICS={"api_calls":0,"api_reads":0,"api_writes":0,"api_errors":0,"http_error_r
     "rate_limit_responses":0,"issues_pages":0,"comments_pages":0,"actions_run_lookups":0,
     "active_queue_issues_scanned":0,"manual_review_issues_scanned":0,"other_issues_scanned":0,
     "active_queue_comments_pages":0,"manual_review_comments_pages":0,"other_comments_pages":0,
-    "active_queue_comments_elapsed_ms":0,"manual_review_comments_elapsed_ms":0,"other_comments_elapsed_ms":0}
+    "active_queue_comments_elapsed_ms":0,"manual_review_comments_elapsed_ms":0,"other_comments_elapsed_ms":0,
+    "graphql_comment_batches":0,"graphql_comment_cost":0,"graphql_comment_remaining":-1,"graphql_comment_fallback_issues":0,"graphql_comment_errors":0}
 def add_manual_review(items:list[dict[str,Any]],issue:dict[str,Any],record:dict[str,Any])->None:
     number=issue.get("number")
     if type(number) is not int or any(item.get("issue_number")==number for item in items): return
@@ -114,6 +115,100 @@ def pages(token:str,path:str,repository:str,repository_id:str)->list[dict[str,An
         next_path=next_page_path(headers.get("link",""),repository,repository_id)
         if not next_path: return result
     raise ValueError("queue pagination exceeded ten pages")
+def graphql_comment_batch(token:str,owner:str,name:str,issues:list[dict[str,Any]])->dict[int,tuple[list[dict[str,Any]],bool]]:
+    """Read bounded recent comment windows for several exact Issues in one fixed GraphQL query."""
+    if not issues or len(issues)>5 or any(type(item.get("number")) is not int or item["number"]<=0 for item in issues):
+        raise ValueError("GraphQL comment batch is outside its bounded Issue contract")
+    variables={"owner":owner,"name":name}
+    selections=[]
+    for index,item in enumerate(issues):
+        variable=f"n{index}"
+        variables[variable]=item["number"]
+        selections.append(
+            f"issue_{index}: issue(number: $" + variable + ") { comments(last: 50) { "
+            "nodes { databaseId body createdAt url author { login } } "
+            "pageInfo { hasPreviousPage } } }"
+        )
+    declarations=", ".join("$n" + str(index) + ": Int!" for index in range(len(issues)))
+    query=(f"query($owner: String!, $name: String!, {declarations}) {{ "
+           "repository(owner: $owner, name: $name) { " + " ".join(selections) +
+           " } rateLimit { cost remaining } }")
+    payload=json.dumps({"query":query,"variables":variables},separators=(",",":")).encode()
+    METRICS["api_calls"]+=1
+    METRICS["api_reads"]+=1
+    METRICS["graphql_comment_batches"]+=1
+    request=urllib.request.Request(
+        API+"/graphql",data=payload,method="POST",
+        headers={"Accept":"application/vnd.github+json","Authorization":"Bearer "+token,
+            "Content-Type":"application/json","User-Agent":"github-agent-gateway-queue"})
+    try:
+        with urllib.request.urlopen(request,timeout=20) as response:
+            raw=response.read(1_000_001)
+            if len(raw)>1_000_000: raise ValueError("GraphQL comment response exceeded safety limit")
+            document=json.loads(raw.decode())
+    except (urllib.error.HTTPError,urllib.error.URLError,ValueError,json.JSONDecodeError):
+        METRICS["graphql_comment_errors"]+=1
+        raise
+    if not isinstance(document,dict) or document.get("errors"):
+        METRICS["graphql_comment_errors"]+=1
+        raise ValueError("GraphQL comment batch was incomplete")
+    data=document.get("data")
+    repository=data.get("repository") if isinstance(data,dict) else None
+    if not isinstance(repository,dict):
+        METRICS["graphql_comment_errors"]+=1
+        raise ValueError("GraphQL comment batch did not return the exact repository")
+    rate_limit=data.get("rateLimit") or {}
+    if isinstance(rate_limit,dict):
+        if type(rate_limit.get("cost")) is int: METRICS["graphql_comment_cost"]+=rate_limit["cost"]
+        if type(rate_limit.get("remaining")) is int: METRICS["graphql_comment_remaining"]=rate_limit["remaining"]
+    result={}
+    for index,item in enumerate(issues):
+        connection=(repository.get(f"issue_{index}") or {}).get("comments")
+        if not isinstance(connection,dict) or type((connection.get("pageInfo") or {}).get("hasPreviousPage")) is not bool:
+            METRICS["graphql_comment_errors"]+=1
+            raise ValueError("GraphQL comment connection is incomplete")
+        nodes=connection.get("nodes")
+        if not isinstance(nodes,list) or len(nodes)>50:
+            METRICS["graphql_comment_errors"]+=1
+            raise ValueError("GraphQL comment window is malformed")
+        comments=[]
+        for node in nodes:
+            if not isinstance(node,dict) or type(node.get("databaseId")) is not int or not isinstance(node.get("body"),str):
+                METRICS["graphql_comment_errors"]+=1
+                raise ValueError("GraphQL comment identity or body is incomplete")
+            author=node.get("author")
+            login=author.get("login") if isinstance(author,dict) else None
+            comments.append({"id":node["databaseId"],"body":node["body"],
+                "created_at":node.get("createdAt",""),"html_url":node.get("url",""),
+                "user":{"login":login} if isinstance(login,str) else None})
+        result[item["number"]]=(comments,connection["pageInfo"]["hasPreviousPage"])
+    return result
+
+def load_issue_comments(token:str,owner:str,name:str,repository:str,repository_id:str,
+        issues:list[dict[str,Any]])->dict[int,list[dict[str,Any]]]:
+    """Batch recent comments; fall back to complete REST pagination whenever history is older."""
+    result={}
+    for offset in range(0,len(issues),5):
+        batch=issues[offset:offset+5]
+        try:
+            windows=graphql_comment_batch(token,owner,name,batch)
+        except Exception:
+            windows={}
+        for issue in batch:
+            number=issue["number"]
+            group=comment_scan_group(issue)
+            started=time.monotonic()
+            window=windows.get(number)
+            if window is not None and not window[1]:
+                result[number]=window[0]
+                continue
+            METRICS["graphql_comment_fallback_issues"]+=1
+            before=METRICS["comments_pages"]
+            result[number]=pages(token,f"/repos/{owner}/{name}/issues/{number}/comments?per_page=100",repository,repository_id)
+            METRICS[f"{group}_comments_pages"]+=METRICS["comments_pages"]-before
+            METRICS[f"{group}_comments_elapsed_ms"]+=int((time.monotonic()-started)*1000)
+    return result
+
 def is_gateway_request_issue(issue:dict[str,Any])->bool:
     body=issue.get("body")
     return "pull_request" not in issue and isinstance(body,str) and body.startswith("gateway-request:v1")
@@ -283,6 +378,10 @@ def main()->int:
     issues=list(by_number.values())
     if len(issues)>MAX_ISSUES: raise ValueError("queue and manual-review indexes exceeded the combined scan limit")
     issues.sort(key=lambda item:(str(item.get("created_at","")),int(item.get("number",0))))
+    comment_issues=[issue for issue in issues if isinstance(issue.get("number"),int) and is_gateway_request_issue(issue)
+        and (scan_mode!="active_queue" or "gateway-request" in {item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)})
+        and (scan_mode!="manual_review" or (issue.get("state")=="open" and MANUAL_REVIEW_LABEL in {item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)} and "gateway-request" not in {item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}))]
+    comments_by_issue=load_issue_comments(token,owner,name,repository,repository_id,comment_issues)
     ready=[]; ready_repositories:set[str]=set(); now=int(datetime.now(timezone.utc).timestamp()); summary=[]; selected_wait_seconds=[]; manual_reviews=[]
     for issue in issues:
         if not isinstance(issue.get("number"),int) or not is_gateway_request_issue(issue): continue
@@ -291,11 +390,7 @@ def main()->int:
         if scan_mode=="manual_review" and (issue.get("state")!="open" or MANUAL_REVIEW_LABEL not in issue_labels or "gateway-request" in issue_labels): continue
         comment_group=comment_scan_group(issue)
         METRICS[f"{comment_group}_issues_scanned"]+=1
-        comments_started=time.monotonic()
-        comments_pages_before=METRICS["comments_pages"]
-        comments=pages(token,f"/repos/{owner}/{name}/issues/{issue['number']}/comments?per_page=100",repository,repository_id)
-        METRICS[f"{comment_group}_comments_pages"]+=METRICS["comments_pages"]-comments_pages_before
-        METRICS[f"{comment_group}_comments_elapsed_ms"]+=int((time.monotonic()-comments_started)*1000)
+        comments=comments_by_issue.get(issue["number"],[])
         markers=[]
         queue_marker_seen=False
         for comment in comments:
@@ -468,14 +563,17 @@ def main()->int:
             f"- Scanned Issues: {len(issues)}",f"- Selected requests: {len(ready)} / {MAX_BATCH}",
             f"- Oldest selected wait (seconds): {oldest_wait}",f"- Scan elapsed (ms): {elapsed_ms}",
             f"- API calls: {METRICS['api_calls']} (reads {METRICS['api_reads']}, writes {METRICS['api_writes']})",
-            f"- Issue pages: {METRICS['issues_pages']}",f"- Comment pages: {METRICS['comments_pages']}",
+            f"- Issue pages: {METRICS['issues_pages']}",f"- REST comment pages: {METRICS['comments_pages']}",
+            f"- GraphQL comment batches: {METRICS['graphql_comment_batches']}",
+            f"- GraphQL comment point cost: {METRICS['graphql_comment_cost']}",
+            f"- GraphQL comment fallback Issues: {METRICS['graphql_comment_fallback_issues']}",
             f"- Actions run lookups: {METRICS['actions_run_lookups']}",
             f"- HTTP error responses: {METRICS['http_error_responses']}",f"- Handled expected HTTP errors: {METRICS['handled_http_errors']}",f"- Unhandled API errors: {max(0,METRICS['api_errors']-METRICS['handled_http_errors'])}",f"- Transport errors: {METRICS['transport_errors']}",f"- Rate-limit responses: {METRICS['rate_limit_responses']}",
             "", "## Manual review queue", "",
             *(["Manual-review records are reconciled by the dedicated event-driven and scheduled workflow."]
               if scan_mode=="active_queue" else manual_review_report(manual_reviews))]
         Path(target).write_text("\n".join(report)+"\n",encoding="utf-8")
-    print(f"Queue scan metrics: mode={scan_mode} elapsed_ms={elapsed_ms} scanned={len(issues)} selected={len(ready)} batch_limit={MAX_BATCH} api_calls={METRICS['api_calls']} api_reads={METRICS['api_reads']} api_writes={METRICS['api_writes']} comments_pages={METRICS['comments_pages']} actions_run_lookups={METRICS['actions_run_lookups']} http_error_responses={METRICS['http_error_responses']} handled_http_errors={METRICS['handled_http_errors']} unhandled_api_errors={max(0,METRICS['api_errors']-METRICS['handled_http_errors'])} transport_errors={METRICS['transport_errors']} rate_limit_responses={METRICS['rate_limit_responses']} manual_review={len(manual_reviews)}")
+    print(f"Queue scan metrics: mode={scan_mode} elapsed_ms={elapsed_ms} scanned={len(issues)} selected={len(ready)} batch_limit={MAX_BATCH} api_calls={METRICS['api_calls']} api_reads={METRICS['api_reads']} api_writes={METRICS['api_writes']} comments_pages={METRICS['comments_pages']} graphql_comment_batches={METRICS['graphql_comment_batches']} graphql_comment_cost={METRICS['graphql_comment_cost']} graphql_comment_fallback_issues={METRICS['graphql_comment_fallback_issues']} actions_run_lookups={METRICS['actions_run_lookups']} http_error_responses={METRICS['http_error_responses']} handled_http_errors={METRICS['handled_http_errors']} unhandled_api_errors={max(0,METRICS['api_errors']-METRICS['handled_http_errors'])} transport_errors={METRICS['transport_errors']} rate_limit_responses={METRICS['rate_limit_responses']} manual_review={len(manual_reviews)}")
     print(json.dumps({"scheduled":len(ready),"scanned":len(issues),"batch_limit":MAX_BATCH,
         "oldest_selected_wait_seconds":oldest_wait,"metrics":metrics,"manual_review":manual_reviews},sort_keys=True)); return 0
 if __name__=="__main__":
