@@ -423,7 +423,7 @@ class GatewayTemplateUpdateWorkflowTests(unittest.TestCase):
         self.assertIn("steps.validate-request.outputs.operation == 'bootstrap.adoption'", apply)
         self.assertIn("GATEWAY_CHILD_APP_TOKEN: ${{ steps.child-app-token.outputs.token }}", apply)
         helper = (ROOT / "scripts/check_duplicate_request.py").read_text(encoding="utf-8")
-        self.assertIn('params.get("operation") == "apply"', helper)
+        self.assertIn('params.get("operation") in {"apply", "template_update_apply"}', helper)
         self.assertIn('params.get("idempotency_key") == idempotency_key', helper)
         self.assertIn("scripts/check_duplicate_request.py", apply)
         self.assertIn("steps.validate-request.outputs.operation != 'bootstrap.adoption' || steps.child-app-token.outcome == 'success'", apply)
