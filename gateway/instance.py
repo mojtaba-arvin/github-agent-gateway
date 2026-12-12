@@ -13,7 +13,10 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
+import time
 from typing import Any
+
+from .api_usage import record_api_request
 
 REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -501,16 +504,34 @@ def _api_get(path: str, token: str | None) -> tuple[Any, dict[str, str]]:
             raise ValueError("invalid GitHub discovery token")
         headers["Authorization"] = "Bearer " + token
     request = urllib.request.Request("https://api.github.com" + path, headers=headers, method="GET")
+    started = time.monotonic()
+    credential_kind = "installation" if token else "anonymous"
     try:
         with urllib.request.build_opener(_APIRedirectHandler()).open(request, timeout=15) as response:
             raw = response.read(1_000_001)
+            response_headers = {key.lower(): value for key, value in response.headers.items()}
+            record_api_request(
+                credential_kind=credential_kind, api_family="rest", method="GET",
+                endpoint=path, status_code=getattr(response, "status", 200),
+                elapsed_ms=int((time.monotonic() - started) * 1000), headers=response_headers,
+            )
             if len(raw) > 1_000_000:
                 raise ValueError("GitHub discovery response exceeds 1 MB")
             payload = json.loads(raw.decode("utf-8"))
-            return payload, {key.lower(): value for key, value in response.headers.items()}
+            return payload, response_headers
     except urllib.error.HTTPError as exc:
+        record_api_request(
+            credential_kind=credential_kind, api_family="rest", method="GET",
+            endpoint=path, status_code=exc.code,
+            elapsed_ms=int((time.monotonic() - started) * 1000), headers=exc.headers,
+        )
         raise DiscoveryAPIError(exc.code) from exc
     except (urllib.error.URLError, TimeoutError, OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        record_api_request(
+            credential_kind=credential_kind, api_family="rest", method="GET",
+            endpoint=path, status_code=None,
+            elapsed_ms=int((time.monotonic() - started) * 1000), headers={},
+        )
         raise RuntimeError("GitHub discovery transport failed") from exc
 
 
