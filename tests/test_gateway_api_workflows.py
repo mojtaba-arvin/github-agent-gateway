@@ -369,7 +369,8 @@ class GatewayTemplateUpdateWorkflowTests(unittest.TestCase):
         apply = (ROOT / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
         self.assertIn("steps.validate-request.outputs.operation == 'bootstrap.adoption'", apply)
         self.assertIn("GATEWAY_CHILD_APP_TOKEN: ${{ steps.child-app-token.outputs.token }}", apply)
-        self.assertIn('params.get("operation") == "template_update_apply"', apply)
+        helper = (ROOT / "scripts/check_apply_replay.py").read_text(encoding="utf-8")
+        self.assertIn('params.get("operation") not in {"apply", "template_update_apply"}', helper)
         self.assertIn("scripts/check_apply_replay.py", apply)
         self.assertIn("steps.validate-request.outputs.operation != 'bootstrap.adoption' || steps.child-app-token.outcome == 'success'", apply)
 
