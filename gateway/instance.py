@@ -509,7 +509,7 @@ def _api_get(path: str, token: str | None) -> tuple[Any, dict[str, str]]:
     try:
         with urllib.request.build_opener(_APIRedirectHandler()).open(request, timeout=15) as response:
             raw = response.read(1_000_001)
-            response_headers = {key.lower(): value for key, value in response.headers.items()}
+            response_headers = {key.lower(): value for key, value in getattr(response, "headers", {}).items()}
             record_api_request(
                 credential_kind=credential_kind, api_family="rest", method="GET",
                 endpoint=path, status_code=getattr(response, "status", 200),
