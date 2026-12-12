@@ -26,6 +26,9 @@ class GatewayAppGitHubApiClient:
     _GET_ROUTE = re.compile(
         r"^repos/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/(?:releases|tags)(?:\?per_page=100)?$"
     )
+    _COMPARE_ROUTE = re.compile(
+        r"^repos/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/compare/([0-9a-f]{40})\\.\\.\\.([0-9a-f]{40})$"
+    )
     _COMMIT_HISTORY_ROUTE = re.compile(
         r"^repos/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/commits\?per_page=100$"
     )
@@ -263,9 +266,13 @@ class GatewayAppGitHubApiClient:
             self._assert_target(*match.groups())
         elif method == "GET":
             match = self._GET_ROUTE.fullmatch(endpoint) or self._COMMIT_HISTORY_ROUTE.fullmatch(endpoint)
-            if not match or payload is not None:
+            compare_match = self._COMPARE_ROUTE.fullmatch(endpoint)
+            if payload is not None or (match is None and compare_match is None):
                 raise ValueError("REST GET route is not allowlisted")
-            self._assert_target(*match.groups())
+            if compare_match is not None:
+                self._assert_target(*compare_match.groups()[:2])
+            else:
+                self._assert_target(*match.groups())
         else:
             raise ValueError("REST method is not allowlisted")
         response = self._request(method, endpoint, payload)
