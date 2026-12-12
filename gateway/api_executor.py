@@ -493,6 +493,30 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             or type(repository_id) is not int or repository_id <= 0
         ):
             raise TaskError("exact target repository is not a verified public repository owned by the authenticated actor")
+        installation_info = client.get("/installation")
+        if (
+            not isinstance(installation_info, dict)
+            or type(installation_info.get("id")) is not int
+            or installation_info.get("id") != target_installation_id
+        ):
+            raise TaskError("authenticated App installation identity does not match the protected target installation")
+        installation_permissions_raw = installation_info.get("permissions")
+        installation_permission_fields = (
+            "metadata", "contents", "pull_requests", "issues", "actions", "administration"
+        )
+        if (
+            not isinstance(installation_permissions_raw, dict)
+            or installation_permissions_raw.get("metadata") != "read"
+            or any(
+                value not in {"read", "write"}
+                for value in installation_permissions_raw.values()
+            )
+        ):
+            raise TaskError("authenticated App installation permission evidence is missing or malformed")
+        installation_permissions = {
+            field: installation_permissions_raw.get(field, "none")
+            for field in installation_permission_fields
+        }
         inventory, page_count = client.paginate_installation_repositories()
         target_entries = [
             item for item in inventory
@@ -503,10 +527,10 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         ]
         if len(target_entries) != 1:
             raise TaskError("exact public target repository was not uniquely verified in the same App installation inventory")
-        target_permissions_raw = target_entries[0].get("permissions")
+        target_role_flags_raw = target_entries[0].get("permissions")
         permission_fields = ("admin", "maintain", "push", "triage", "pull")
         if (
-            not isinstance(target_permissions_raw, dict)
+            not isinstance(target_role_flags_raw, dict)
             or any(type(target_permissions_raw.get(field)) is not bool for field in permission_fields)
         ):
             raise TaskError("target App installation permission evidence is missing or malformed")
