@@ -1100,7 +1100,7 @@ class BootstrapExistingAdoptionPrContractTests(unittest.TestCase):
 
     def test_existing_pr_apply_uses_only_minimum_pr_update_permissions(self):
         request = self.request("template_update_apply")
-        expected = {"contents": "write", "issues": "read", "pull_requests": "read"}
+        expected = {"contents": "write", "workflows": "write", "issues": "read", "pull_requests": "read"}
         self.assertEqual(request.permissions, expected)
         self.assertEqual(required_permissions_for_request(request), expected)
         self.assertTrue(request.spec.high_risk)
@@ -1170,7 +1170,7 @@ class BootstrapTemplateUpdateContractTests(unittest.TestCase):
             plan_digest="c" * 64,
             idempotency_key=self.idempotency_key("b" * 40, "c" * 64),
         )
-        expected = {"contents": "write", "issues": "write", "pull_requests": "write"}
+        expected = {"contents": "write", "workflows": "write", "issues": "write", "pull_requests": "write"}
         self.assertEqual(request.permissions, expected)
         self.assertEqual(required_permissions_for_request(request), expected)
         self.assertTrue(request.spec.high_risk)

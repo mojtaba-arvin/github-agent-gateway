@@ -1753,10 +1753,11 @@
         "Self-adoption Apply: pull_requests:write",
         "Existing-adopter Template Update Preview: contents:read",
         "Existing-adopter Template Update Apply: contents:write",
+        "Existing-adopter Template Update Apply: workflows:write (Bootstrap-managed .github/workflows files)",
         "Existing-adopter Template Update Apply: issues:write",
         "Existing-adopter Template Update Apply: pull_requests:write",
         "Existing-adoption PR Preview: contents:read, issues:read, pull_requests:read",
-        "Existing-adoption PR Apply: contents:write, issues:read, pull_requests:read"
+        "Existing-adoption PR Apply: contents:write, workflows:write (Bootstrap-managed .github/workflows files), issues:read, pull_requests:read"
       ],
       "api_surface": "Gateway Protocol v1 operations bootstrap.adoption and bootstrap.self_adoption; protected GitHub App token action; separate fixed Bootstrap source commits for the legacy and self-adoption engines; Git Database and GraphQL PR-only writes; existing schema-v2 Template Update uses bootstrap.adoption modes template_update_preview and template_update_apply, pinned to a separate immutable Bootstrap source commit; existing-adoption PR mode binds an exact open PR and tracking Issue",
       "required_behavior": "Qualify the pinned Gateway source and exact target App installation through GH-022 before Preview/Apply. Build the Gateway BOOTSTRAP_CHILD v1 plan from exactly the three manifest-declared Gateway files, then adapt it to schemas/bootstrap-adoption-child-v1.schema.json for the pinned Bootstrap contract. Preview is read-only and returns Bootstrap's composite_plan_digest. Apply requires that exact READY digest and destination SHA plus an idempotency key; Bootstrap creates the tracking Issue, adoption commit/branch, and PR with the same single-repository App Installation Token, then verifies PR/tree/file modes/content digests by read-back. Existing schema-v2 adopters use the credential-agnostic Bootstrap template_update_contract Preview/Apply API. When existing_pr is supplied, Preview verifies the exact open PR, tracking Issue, head branch and SHA, current default branch SHA, merge base, and per-path merge evidence. Apply revalidates the same binding and updates that same PR branch with a non-force fast-forward merge commit whose parents are the original PR head and current default-branch head; it creates no new Issue, branch, or PR.",
