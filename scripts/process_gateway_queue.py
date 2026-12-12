@@ -403,12 +403,12 @@ def main()->int:
     if not token or repository.count("/")!=1 or not repository_id.isdigit() or len(current_sha)!=40: raise SystemExit("queue runner context is incomplete")
     owner,name=repository.split("/",1)
     scan_mode=os.environ.get("QUEUE_SCAN_MODE","all")
-    if scan_mode not in {"all","active_queue","manual_review","targeted_reconcile","terminal_recovery"}:
-        raise ValueError("QUEUE_SCAN_MODE must be all, active_queue, manual_review, targeted_reconcile, or terminal_recovery")
+    if scan_mode not in {"all","active_queue","manual_review","targeted_reconcile","terminal_recovery","inventory_only"}:
+        raise ValueError("QUEUE_SCAN_MODE must be all, active_queue, manual_review, targeted_reconcile, terminal_recovery, or inventory_only")
     queue_state="open" if scan_mode=="active_queue" else "closed" if scan_mode=="terminal_recovery" else "all"
-    queue_issues=pages(token,f"/repos/{owner}/{name}/issues?state={queue_state}&labels=gateway-request&per_page=100",repository,repository_id) if scan_mode in {"all","active_queue","terminal_recovery"} else []
+    queue_issues=pages(token,f"/repos/{owner}/{name}/issues?state={queue_state}&labels=gateway-request&per_page=100",repository,repository_id) if scan_mode in {"all","active_queue","terminal_recovery","inventory_only"} else []
     review_issues=[]
-    if scan_mode in {"all","manual_review"}:
+    if scan_mode in {"all","manual_review","inventory_only"}:
         issue_number=os.environ.get("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER","")
         if issue_number:
             if not issue_number.isdigit() or int(issue_number)<=0:
@@ -434,7 +434,7 @@ def main()->int:
         and (scan_mode!="active_queue" or "gateway-request" in {item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)})
         and (scan_mode!="manual_review" or (issue.get("state")=="open" and MANUAL_REVIEW_LABEL in {item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)} and "gateway-request" not in {item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}))]
     comments_by_issue=load_issue_comments(token,owner,name,repository,repository_id,comment_issues)
-    ready=[]; ready_repositories:set[str]=set(); now=int(datetime.now(timezone.utc).timestamp()); summary=[]; selected_wait_seconds=[]; manual_reviews=[]
+    ready=[]; ready_repositories:set[str]=set(); inventory_counts={"records":0,"queued":0,"dispatching":0,"manual_review":0,"completed":0,"failed":0,"other_status":0,"malformed_markers":0,"unmarked_gateway_issues":0,"open_issues":0,"closed_issues":0,"records_with_queue_run_id":0,"records_with_terminal_result":0,"result_comment_candidates":0,"source_identity_mismatches":0,"request_identity_mismatches":0,"invalid_request_contracts":0}; now=int(datetime.now(timezone.utc).timestamp()); summary=[]; selected_wait_seconds=[]; manual_reviews=[]
     for issue in issues:
         if not isinstance(issue.get("number"),int) or not is_gateway_request_issue(issue): continue
         issue_labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
@@ -452,9 +452,34 @@ def main()->int:
             value=parse_marker(comment_body)
             if value is not None: markers.append((comment,value))
         if not markers:
-            if queue_marker_seen: summary.append(f"Issue #{issue['number']}: malformed queue marker; skipped.")
+            if scan_mode=="inventory_only":
+                inventory_counts["malformed_markers" if queue_marker_seen else "unmarked_gateway_issues"]+=1
+            elif queue_marker_seen:
+                summary.append(f"Issue #{issue['number']}: malformed queue marker; skipped.")
             continue
         comment,record=markers[-1]; status=record.get("status")
+        if scan_mode=="inventory_only":
+            inventory_counts["records"]+=1
+            status_key=status if status in {"queued","dispatching","manual_review","completed","failed"} else "other_status"
+            inventory_counts[status_key]+=1
+            inventory_counts["open_issues" if issue.get("state")=="open" else "closed_issues"]+=1
+            inventory_counts["records_with_queue_run_id"]+=int(isinstance(record.get("queue_run_id"),str) and bool(record.get("queue_run_id")))
+            inventory_counts["records_with_terminal_result"]+=int(bool(record.get("terminal_result_comment_id")))
+            inventory_counts["result_comment_candidates"]+=len(matching_results(comments,str(record.get("request_id",""))))
+            actor=issue.get("user") or {}
+            body=issue.get("body") or ""
+            if str(actor.get("id"))!=str(record.get("actor_id")) or not body.startswith("gateway-request:v1"):
+                inventory_counts["source_identity_mismatches"]+=1
+            else:
+                from gateway.api_contract import parse_request, request_digest
+                try:
+                    request=parse_request(body); digest=request_digest(body)
+                except Exception:
+                    inventory_counts["invalid_request_contracts"]+=1
+                else:
+                    if request.request_id!=record.get("request_id") or digest!=record.get("request_digest") or request.repository!=record.get("repository"):
+                        inventory_counts["request_identity_mismatches"]+=1
+            continue
         if status in {"completed","failed"}:
             for label in ("gateway-request",MANUAL_REVIEW_LABEL):
                 try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/{label}")
@@ -609,6 +634,10 @@ def main()->int:
         except (ValueError,OverflowError): pass
         summary.append(f"Issue #{issue['number']}: scheduled Apply attempt {record['attempt']} with {lease_minutes}-minute lease.")
         if len(ready)>=MAX_BATCH: break
+    if scan_mode=="inventory_only":
+        summary.append("Read-only inventory complete; no queue records were leased, dispatched, or modified.")
+        if ready or METRICS["api_writes"]!=0:
+            raise RuntimeError("inventory_only must not schedule requests or perform API writes")
     write_output(ready)
     for line in summary:
         print(line)
@@ -616,9 +645,22 @@ def main()->int:
     elapsed_ms=int((time.monotonic()-scan_started)*1000)
     metrics={**METRICS,"scan_mode":scan_mode,"scan_elapsed_ms":elapsed_ms,"issues_scanned":len(issues),
         "requests_selected":len(ready),"batch_limit":MAX_BATCH,
-        "oldest_selected_wait_seconds":oldest_wait,"manual_review_count":len(manual_reviews)}
+        "oldest_selected_wait_seconds":oldest_wait,"manual_review_count":len(manual_reviews),"inventory_counts":inventory_counts if scan_mode=="inventory_only" else {}}
     target=os.environ.get("GITHUB_STEP_SUMMARY")
-    if target:
+    if target and scan_mode=="inventory_only":
+        report=["# Gateway queue read-only inventory","",
+            "- Read-only mode: no queue leases, Apply dispatches, marker edits, label edits, or Issue closures.",
+            f"- Indexed Issues: {len(issues)}",f"- Queue records: {inventory_counts['records']}",
+            f"- Status counts: queued={inventory_counts['queued']}, dispatching={inventory_counts['dispatching']}, manual_review={inventory_counts['manual_review']}, completed={inventory_counts['completed']}, failed={inventory_counts['failed']}, other={inventory_counts['other_status']}",
+            f"- Malformed markers: {inventory_counts['malformed_markers']}",f"- Unmarked request Issues: {inventory_counts['unmarked_gateway_issues']}",
+            f"- Result-comment candidates: {inventory_counts['result_comment_candidates']}",
+            f"- Identity mismatches: source={inventory_counts['source_identity_mismatches']}, request={inventory_counts['request_identity_mismatches']}, invalid_contract={inventory_counts['invalid_request_contracts']}",
+            f"- API calls: {METRICS['api_calls']} (reads {METRICS['api_reads']}, writes {METRICS['api_writes']})",
+            f"- REST comment pages: {METRICS['comments_pages']}",f"- GraphQL comment batches: {METRICS['graphql_comment_batches']}",
+            f"- GraphQL comment point cost: {METRICS['graphql_comment_cost']}",f"- Rate-limit responses: {METRICS['rate_limit_responses']}",
+            "", "No source Issue or target repository was modified."]
+        Path(target).write_text("\n".join(report)+"\n",encoding="utf-8")
+    if target and scan_mode!="inventory_only":
         report=["# Gateway queue drain","",*(("- "+x) for x in summary), "",
             f"- Scanned Issues: {len(issues)}",f"- Selected requests: {len(ready)} / {MAX_BATCH}",
             f"- Oldest selected wait (seconds): {oldest_wait}",f"- Scan elapsed (ms): {elapsed_ms}",
@@ -639,8 +681,14 @@ def main()->int:
               if scan_mode=="terminal_recovery" else manual_review_report(manual_reviews))]
         Path(target).write_text("\n".join(report)+"\n",encoding="utf-8")
     print(f"Queue scan metrics: mode={scan_mode} elapsed_ms={elapsed_ms} scanned={len(issues)} selected={len(ready)} batch_limit={MAX_BATCH} api_calls={METRICS['api_calls']} api_reads={METRICS['api_reads']} api_writes={METRICS['api_writes']} comments_pages={METRICS['comments_pages']} graphql_comment_batches={METRICS['graphql_comment_batches']} graphql_comment_cost={METRICS['graphql_comment_cost']} graphql_comment_fallback_issues={METRICS['graphql_comment_fallback_issues']} graphql_comment_marker_fallback_issues={METRICS['graphql_comment_marker_fallback_issues']} actions_run_lookups={METRICS['actions_run_lookups']} http_error_responses={METRICS['http_error_responses']} handled_http_errors={METRICS['handled_http_errors']} unhandled_api_errors={max(0,METRICS['api_errors']-METRICS['handled_http_errors'])} transport_errors={METRICS['transport_errors']} rate_limit_responses={METRICS['rate_limit_responses']} manual_review={len(manual_reviews)}")
-    print(json.dumps({"scheduled":len(ready),"scanned":len(issues),"batch_limit":MAX_BATCH,
-        "oldest_selected_wait_seconds":oldest_wait,"metrics":metrics,"manual_review":manual_reviews},sort_keys=True)); return 0
+    result={"scheduled":len(ready),"scanned":len(issues),"batch_limit":MAX_BATCH,
+        "oldest_selected_wait_seconds":oldest_wait,"metrics":metrics,"manual_review":manual_reviews,
+        "inventory":inventory_counts if scan_mode=="inventory_only" else None}
+    if scan_mode=="inventory_only":
+        output_path=os.environ.get("QUEUE_INVENTORY_OUTPUT","")
+        if output_path:
+            Path(output_path).write_text(json.dumps(result,sort_keys=True)+"\n",encoding="utf-8")
+    print(json.dumps(result,sort_keys=True)); return 0
 if __name__=="__main__":
     try: raise SystemExit(main())
     except QueueAPIError as exc:
