@@ -1,0 +1,64 @@
+import os
+import unittest
+from unittest.mock import patch
+
+from scripts.reconcile_gateway_manual_review import main, trusted_result_issue_number
+
+
+class ManualReviewReconciliationTests(unittest.TestCase):
+    def test_workflow_dispatch_runs_full_manual_review_scan(self):
+        with patch.dict(os.environ, {
+            "GITHUB_EVENT_NAME": "workflow_dispatch",
+            "GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER": "123",
+        }, clear=True), patch(
+            "scripts.reconcile_gateway_manual_review.queue_main", return_value=0
+        ) as queue:
+            self.assertEqual(main(), 0)
+            self.assertEqual(os.environ["QUEUE_SCAN_MODE"], "manual_review")
+            self.assertNotIn("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER", os.environ)
+            queue.assert_called_once_with()
+
+    def test_schedule_runs_full_manual_review_scan(self):
+        with patch.dict(os.environ, {
+            "GITHUB_EVENT_NAME": "schedule",
+            "GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER": "123",
+        }, clear=True), patch(
+            "scripts.reconcile_gateway_manual_review.queue_main", return_value=0
+        ) as queue:
+            self.assertEqual(main(), 0)
+            self.assertEqual(os.environ["QUEUE_SCAN_MODE"], "manual_review")
+            self.assertNotIn("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER", os.environ)
+            queue.assert_called_once_with()
+
+    def test_issue_comment_targets_only_exact_trusted_gateway_result(self):
+        event = {
+            "comment": {
+                "user": {"login": "github-actions[bot]"},
+                "body": "gateway-result:v1\\n{}",
+            },
+            "issue": {"number": 2960},
+        }
+        self.assertEqual(trusted_result_issue_number(event), 2960)
+
+    def test_untrusted_or_pull_request_comments_are_ignored(self):
+        untrusted = {
+            "comment": {"user": {"login": "maintainer"}, "body": "gateway-result:v1"},
+            "issue": {"number": 2960},
+        }
+        pull_request = {
+            "comment": {"user": {"login": "github-actions[bot]"}, "body": "gateway-result:v1"},
+            "issue": {"number": 2960, "pull_request": {"url": "https://api.github.com/..."}},
+        }
+        self.assertIsNone(trusted_result_issue_number(untrusted))
+        self.assertIsNone(trusted_result_issue_number(pull_request))
+
+    def test_unsupported_event_does_not_run_reconciliation(self):
+        with patch.dict(os.environ, {"GITHUB_EVENT_NAME": "push"}, clear=True), patch(
+            "scripts.reconcile_gateway_manual_review.queue_main"
+        ) as queue:
+            self.assertEqual(main(), 0)
+            queue.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
