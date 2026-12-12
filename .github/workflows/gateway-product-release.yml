@@ -62,8 +62,12 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
           RELEASE_SHA: ${{ steps.source.outputs.sha }}
         run: |
+          release_args=()
+          if [[ "$RELEASE_TAG" == *-* ]]; then
+            release_args+=(--prerelease)
+          fi
           gh release create "$RELEASE_TAG" \
             --target "$RELEASE_SHA" \
             --title "GitHub Agent Gateway $RELEASE_TAG" \
             --notes-file "$RUNNER_TEMP/release-notes.md" \
-            ${RELEASE_TAG/*-/--prerelease}
+            "${release_args[@]}"
