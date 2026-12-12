@@ -1548,7 +1548,7 @@ class InstallationInventoryExecutionTests(unittest.TestCase):
             def __init__(self, token):
                 pass
             def get(self, path):
-                if path == "/installation":
+                if path == "/app/installations/189590100":
                     return self_test._installation_info()
                 return {
                     "id": 1484734686, "full_name": "mojtaba-arvin/openstrategist",
@@ -1567,7 +1567,7 @@ class InstallationInventoryExecutionTests(unittest.TestCase):
             def __init__(self, token):
                 pass
             def get(self, path):
-                if path == "/installation":
+                if path == "/app/installations/189590100":
                     return self_test._installation_info()
                 return {
                     "id": 1484734686, "full_name": "mojtaba-arvin/openstrategist",
@@ -1598,7 +1598,7 @@ class InstallationInventoryExecutionTests(unittest.TestCase):
             def __init__(self, token):
                 pass
             def get(self, path):
-                if path == "/installation":
+                if path == "/app/installations/189590100":
                     info = self_test._installation_info()
                     info["id"] = 999
                     return info
@@ -1620,7 +1620,7 @@ class InstallationInventoryExecutionTests(unittest.TestCase):
             def __init__(self, token):
                 pass
             def get(self, path):
-                if path == "/installation":
+                if path == "/app/installations/189590100":
                     return {"id": 189590100}
                 return {
                     "id": 1484734686, "full_name": "mojtaba-arvin/openstrategist",
@@ -1639,7 +1639,7 @@ class InstallationInventoryExecutionTests(unittest.TestCase):
             def __init__(self, token):
                 pass
             def get(self, path):
-                if path == "/installation":
+                if path == "/app/installations/189590100":
                     info = self_test._installation_info()
                     info["permissions"]["contents"] = "admin"
                     return info
@@ -1661,7 +1661,7 @@ class InstallationInventoryExecutionTests(unittest.TestCase):
             def __init__(self, token):
                 pass
             def get(self, path):
-                if path == "/installation":
+                if path == "/app/installations/189590100":
                     return {
                         "id": 189590100,
                         "permissions": {"metadata": "read", "contents": "read", "issues": "write"},
@@ -1690,7 +1690,7 @@ class InstallationInventoryExecutionTests(unittest.TestCase):
             def __init__(self, token):
                 pass
             def get(self, path):
-                if path == "/installation":
+                if path == "/app/installations/189590100":
                     return self_test._installation_info()
                 return {
                     "id": 1484734686, "full_name": "mojtaba-arvin/openstrategist",
