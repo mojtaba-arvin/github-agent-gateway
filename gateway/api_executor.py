@@ -816,8 +816,65 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         # Atomic request claims cover old request IDs; only the newest bounded page is needed for correlation.
         runs_path = f"{repo}/actions/workflows/{workflow}/runs?event=workflow_dispatch&per_page=20"
         previous_runs = _workflow_runs_page(client, runs_path)
-        if any(request.request_id in str(run.get("display_title") or run.get("name") or "") for run in previous_runs):
-            return _result(op,"already_dispatched",{"request_id":request.request_id})
+        previous_matches = [
+            run for run in previous_runs
+            if request.request_id in str(run.get("display_title") or run.get("name") or "")
+        ]
+        if previous_matches:
+            exact_matches = [
+                run for run in previous_matches
+                if run.get("workflow_id") == workflow_id
+                and run.get("path", "").split("@", 1)[0] == workflow_path
+                and str(((run.get("repository") or {}).get("full_name")) or "").casefold() == request.repository.casefold()
+                and run.get("head_sha") == resolved.get("sha")
+                and (re.fullmatch(r"[0-9a-f]{40}", ref) or run.get("head_branch") == ref)
+            ]
+            if len(exact_matches) != 1:
+                return _result(op, "dispatched_unmatched", {
+                    "request_id": request.request_id,
+                    "workflow_id": workflow_id,
+                    "workflow_path": workflow_path,
+                    "target_ref": ref,
+                    "matching_run_count": len(exact_matches),
+                }, warning="A prior run contains this request ID but cannot be uniquely verified against the exact workflow/ref identity. Do not redispatch.")
+            previous = exact_matches[0]
+            previous_id = previous.get("id")
+            previous_url = previous.get("html_url")
+            expected_previous_url = f"https://github.com/{request.repository}/actions/runs/{previous_id}"
+            if (type(previous_id) is not int or previous_id <= 0 or previous_url != expected_previous_url
+                    or not isinstance(previous.get("head_branch"), str) or not previous.get("head_branch")):
+                return _result(op, "dispatched_unmatched", {
+                    "request_id": request.request_id,
+                    "workflow_id": workflow_id,
+                    "workflow_path": workflow_path,
+                    "target_ref": ref,
+                }, warning="A prior run contains this request ID but its exact run identity is incomplete. Do not redispatch.")
+            previous_status = previous.get("status")
+            previous_conclusion = previous.get("conclusion")
+            previous_data = {
+                "request_id": request.request_id,
+                "repository": request.repository,
+                "workflow_id": workflow_id,
+                "workflow_path": workflow_path,
+                "target_ref": ref,
+                "run_id": previous_id,
+                "run_url": previous_url,
+                "head_sha": previous.get("head_sha"),
+                "head_branch": previous.get("head_branch"),
+                "status": previous_status,
+                "conclusion": previous_conclusion,
+            }
+            if previous_status in {"queued", "in_progress", "waiting", "requested", "pending"}:
+                return _result(op, "already_dispatched", previous_data,
+                    warning="The exact prior target workflow run is still active; no second dispatch was attempted.")
+            if previous_status == "completed" and previous_conclusion == "success":
+                return _result(op, "already_dispatched", previous_data,
+                    warning="The exact prior target workflow run completed successfully; no second dispatch was attempted.")
+            if previous_status == "completed" and previous_conclusion in {"failure", "cancelled", "timed_out", "action_required", "stale"}:
+                return _result(op, "error", previous_data,
+                    warning="The exact prior target workflow run reached a non-success terminal conclusion. Read back target state and create a fresh request only when retry safety is established.")
+            return _result(op, "dispatched_unmatched", previous_data,
+                warning="The exact prior target workflow run has an unknown or incomplete state. Do not redispatch until the outcome is verified.")
         inputs = dict(p["inputs"])
         if request_input in inputs:
             raise TaskError("request ID input is reserved and cannot be supplied by the caller")
