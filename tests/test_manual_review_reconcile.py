@@ -29,6 +29,9 @@ class ManualReviewReconciliationTests(unittest.TestCase):
         self.assertIn("run-name: Gateway manual review / ${{ inputs.gateway_request_id }}", content)
         self.assertIn("mojtaba-repository-automation[bot]", content)
         self.assertIn("github-actions[bot]", content)
+        self.assertIn("Recover closed terminal queue records", content)
+        self.assertIn("QUEUE_SCAN_MODE: terminal_recovery", content)
+        self.assertIn("if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'", content)
 
     def test_schedule_runs_full_manual_review_scan(self):
         with patch.dict(os.environ, {

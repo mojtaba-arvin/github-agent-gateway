@@ -22,8 +22,11 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
     def test_workflow_does_not_close_published_failures(self):
         workflow = Path(".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
         self.assertNotIn("Close the Issue after a published terminal failure", workflow)
-        self.assertIn("from gateway.issue_lifecycle import close_reason_for_result", workflow)
+        self.assertNotIn("from gateway.issue_lifecycle import close_reason_for_result", workflow)
         self.assertNotIn('reason="completed" if status=="ok" else "not_planned"', workflow)
+        queue = Path("scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        self.assertIn("from gateway.issue_lifecycle import close_reason_for_result", queue)
+        self.assertIn("def close_terminal_issue", queue)
 
 
 if __name__ == "__main__":

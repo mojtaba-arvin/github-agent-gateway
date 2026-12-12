@@ -1,7 +1,8 @@
 from __future__ import annotations
 import unittest
+from unittest.mock import patch
 from pathlib import Path
-from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments
+from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue
 
 class GatewayQueueRecordTests(unittest.TestCase):
     def test_script_adds_repository_root_before_gateway_module_import(self):
@@ -547,12 +548,26 @@ class GatewayQueueRecordTests(unittest.TestCase):
             "https://evil.example/mojtaba-arvin/github-agent-gateway/actions/runs/42",
             "mojtaba-arvin/github-agent-gateway"))
 
+    def test_verified_success_result_closes_issue_with_shared_lifecycle_reason(self):
+        from gateway.issue_lifecycle import close_reason_for_result
+        with patch("scripts.process_gateway_queue.api") as api_mock:
+            self.assertTrue(close_terminal_issue("token","owner","repo",123,"ok"))
+        api_mock.assert_called_once_with("token","PATCH","/repos/owner/repo/issues/123",
+            {"state":"closed","state_reason":close_reason_for_result("ok")})
+
+    def test_failed_result_does_not_close_issue(self):
+        with patch("scripts.process_gateway_queue.api") as api_mock:
+            self.assertFalse(close_terminal_issue("token","owner","repo",123,"failed"))
+        api_mock.assert_not_called()
+
     def test_queue_scan_includes_closed_issues_for_terminal_reconciliation(self):
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
-        self.assertIn('queue_state="open" if scan_mode=="active_queue" else "all"',source)
-        self.assertIn('scan_mode in {"all","active_queue"}',source)
+        self.assertIn('queue_state="open" if scan_mode=="active_queue" else "closed" if scan_mode=="terminal_recovery" else "all"',source)
+        self.assertIn('scan_mode in {"all","active_queue","terminal_recovery"}',source)
+        self.assertIn('QUEUE_SCAN_MODE must be all, active_queue, manual_review, targeted_reconcile, or terminal_recovery',source)
+        self.assertIn("def close_terminal_issue",source)
         self.assertIn("terminal_record(record,verified_result_comments)",source)
-        self.assertIn('comment.get("user") or {}).get("login")!="github-actions[bot]"',source)
+        self.assertIn('if author not in TRUSTED_RESULT_AUTHORS: continue',source)
         self.assertIn("queue_run_id",source)
         self.assertIn('digest!=record.get("request_digest")',source)
         self.assertIn('status=="queued" and issue.get("state")!="open"',source)

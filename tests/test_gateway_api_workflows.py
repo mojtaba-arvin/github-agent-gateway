@@ -380,20 +380,20 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn('payload.get("request_id")',helper)
         self.assertNotIn('request_id in (item.get("body") or "")',helper)
 
-    def test_terminal_results_close_requests_only_after_result_publication(self):
+    def test_terminal_results_are_closed_only_after_queue_reconciliation(self):
         self.assertIn("id: publish-result", self.apply)
-        success = self.apply.split("Publish the sanitized result to the source Issue", 1)[1].split("Close a terminal result", 1)[0]
+        success = self.apply.split("Publish the sanitized result to the source Issue", 1)[1].split("Publish structured request-validation rejection", 1)[0]
         failure = self.apply.split("Publish a sanitized failure result", 1)[1].split("  privacy-cleanup:", 1)[0]
         expected_token = "GH_TOKEN: ${{ steps.gateway-app-token.outputs.token || github.token }}"
         self.assertIn(expected_token, success)
         self.assertIn(expected_token, failure)
         self.assertIn("GATEWAY_APP_SLUG: ${{ steps.gateway-app-token.outputs.app-slug || steps.installation-token.outputs.app-slug || steps.app-token.outputs.app-slug }}", success)
-        self.assertIn("steps.publish-result.outcome == 'success'", self.apply)
-        self.assertIn("from gateway.issue_lifecycle import close_reason_for_result", self.apply)
-        self.assertIn("reason=close_reason_for_result(result.get(\"status\"))", self.apply)
-        self.assertIn('state_reason={reason}', self.apply)
         self.assertIn("id: publish-failure", self.apply)
-        self.assertNotIn("Close the Issue after a published terminal failure", self.apply)
+        self.assertNotIn("Close a terminal result", self.apply)
+        queue_script = (ROOT / "scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        self.assertIn("def close_terminal_issue", queue_script)
+        self.assertIn('close_terminal_issue(token,owner,name,issue["number"],reconciled.get("terminal_status"))', queue_script)
+        self.assertIn('{"state":"closed","state_reason":reason}', queue_script)
 
     def test_legacy_pre_executor_verification_has_only_gateway_actions_read(self):
         execute = self.apply.split("  execute:\n", 1)[1].split("  privacy-cleanup:", 1)[0]
