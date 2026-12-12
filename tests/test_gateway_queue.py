@@ -249,7 +249,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
                 return json.dumps({"data":{"repository":{"issue_0":{"comments":{
                     "nodes":[{"databaseId":123,"body":"gateway-result:v1","createdAt":"2026-12-12T10:00:00Z",
                               "url":"https://github.com/mojtaba-arvin/github-agent-gateway/issues/42#issuecomment-123",
-                              "author":{"login":"github-actions[bot]"}}],
+                              "author":{"login":"github-actions"}}],
                     "pageInfo":{"hasPreviousPage":False}}}},"rateLimit":{"cost":7,"remaining":4900}}}).encode()
         previous=dict(METRICS)
         try:

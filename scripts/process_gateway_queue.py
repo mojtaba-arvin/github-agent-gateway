@@ -178,6 +178,8 @@ def graphql_comment_batch(token:str,owner:str,name:str,issues:list[dict[str,Any]
                 raise ValueError("GraphQL comment identity or body is incomplete")
             author=node.get("author")
             login=author.get("login") if isinstance(author,dict) else None
+            # GraphQL Actor.login omits the REST API's [bot] suffix for GitHub Actions.
+            if login=="github-actions": login="github-actions[bot]"
             comments.append({"id":node["databaseId"],"body":node["body"],
                 "created_at":node.get("createdAt",""),"html_url":node.get("url",""),
                 "user":{"login":login} if isinstance(login,str) else None})
