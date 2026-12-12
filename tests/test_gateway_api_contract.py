@@ -75,6 +75,39 @@ class GatewayRequestContractTests(unittest.TestCase):
             {"metadata": "read", **apply_permissions},
         )
 
+    def test_self_adoption_permission_modes_are_least_privilege(self):
+        source = "6e261c9d717a64349d7d1c0fc95abc30c60bd9c8"
+        candidate = "c" * 40
+        preview = parse_request(body("bootstrap.self_adoption", {
+            "contract_version": 1,
+            "operation": "preview",
+            "source_commit": source,
+            "candidate_commit": candidate,
+        }, repository="mojtaba-arvin/github-repository-bootstrap"))
+        apply = parse_request(body("bootstrap.self_adoption", {
+            "contract_version": 1,
+            "operation": "apply",
+            "source_commit": source,
+            "candidate_commit": candidate,
+            "destination_base_sha": source,
+            "plan_digest": "d" * 64,
+            "idempotency_key": "self-adoption-apply-20261212-01",
+        }, repository="mojtaba-arvin/github-repository-bootstrap"))
+
+        self.assertEqual(required_permissions_for_request(preview), {"contents": "read"})
+        self.assertEqual(
+            {key: value for key, value in permission_outputs(preview).items() if value},
+            {"metadata": "read", "contents": "read"},
+        )
+        self.assertEqual(
+            required_permissions_for_request(apply),
+            {"contents": "write", "pull_requests": "write"},
+        )
+        self.assertEqual(
+            {key: value for key, value in permission_outputs(apply).items() if value},
+            {"metadata": "read", "contents": "write", "pull_requests": "write"},
+        )
+
     def test_bootstrap_adoption_apply_schema_accepts_the_actual_destination_base_sha(self):
         schema_path = Path(__file__).resolve().parents[1] / "schemas" / "gateway-request-v1.schema.json"
         schema = json.loads(schema_path.read_text(encoding="utf-8"))
@@ -1014,9 +1047,9 @@ class GatewaySelfPinTests(unittest.TestCase):
         self.assertEqual(config["gateway_skill_version"], "0.1.0-dev.24")
         self.assertEqual(lock["source"]["ref"], config["gateway_ref"])
         self.assertEqual(lock["version"], config["gateway_skill_version"])
-        self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), "0.1.0-dev.35")
+        self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), "0.1.0-dev.36")
         target_lock = json.loads((root / "templates/target-agent-skill.json").read_text(encoding="utf-8"))
-        self.assertEqual(target_lock["version"], "0.1.0-dev.35")
+        self.assertEqual(target_lock["version"], "0.1.0-dev.36")
 
 
 class GitTagRefValidationTests(unittest.TestCase):
