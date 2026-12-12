@@ -71,9 +71,9 @@ def is_recently_active_public_repository(repository: dict[str, Any], *, now: dat
 
 def normalize_private_key(private_key: str) -> str:
     """Accept PEM secrets stored with either real or escaped newline characters."""
-    value = private_key.strip().lstrip("\\ufeff")
-    if "\\n" not in value and "\\\\n" in value and "-----BEGIN " in value:
-        value = value.replace("\\\\n", "\\n")
+    value = private_key.strip().lstrip("\ufeff")
+    if "\n" not in value and "\\n" in value and "-----BEGIN " in value:
+        value = value.replace("\\n", "\n")
     return value
 
 
@@ -100,7 +100,6 @@ def create_app_jwt(app_id: str, private_key: str, *, now: int | None = None) -> 
     if not isinstance(token, str) or not token:
         raise CollectionError("Collector App authentication token was empty")
     return token
-
 
 class GitHubAppClient:
     def __init__(self, token: str, *, timeout: int = 20):
