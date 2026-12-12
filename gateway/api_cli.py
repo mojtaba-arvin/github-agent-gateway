@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import sys
 
@@ -13,6 +14,69 @@ from .api_usage import ApiUsageCollector, capture_api_usage
 from .rate_limit import retry_at_iso, safe_rate_limit_headers
 from .protocol import build_protocol_result
 from .task import TaskError
+
+def _request_validation_diagnostic(exc: TaskError) -> tuple[str, str]:
+    """Attach a stable field path and rejection class to request-validation errors."""
+    message = " ".join(str(exc).split())
+    lower = message.lower()
+    field = str(getattr(exc, "field", "") or "")
+    if not field:
+        hints = [
+            ("expected_default_branch_sha", "params.expected_default_branch_sha"),
+            ("destination_base_sha", "params.destination_base_sha"),
+            ("source_commit", "params.source_commit"),
+            ("candidate_commit", "params.candidate_commit"),
+            ("plan_digest", "params.plan_digest"),
+            ("idempotency_key", "params.idempotency_key"),
+            ("required_permissions", "params.required_permissions"),
+            ("existing_pr", "params.existing_pr"),
+            ("instance_config", "params.instance_config"),
+            ("gateway_repository_id", "params.instance_config.gateway_repository_id"),
+            ("gateway_app_id", "params.instance_config.gateway_app_id"),
+            ("gateway_ref", "params.instance_config.gateway_ref"),
+            ("gateway_visibility", "params.instance_config.gateway_visibility"),
+            ("gateway_skill_version", "params.instance_config.gateway_skill_version"),
+            ("target.repository", "target.repository"),
+            ("repository", "target.repository"),
+            ("schema_version", "schema_version"),
+            ("request_id", "request_id"),
+            ("operation", "operation"),
+            ("workflow", "params.workflow"),
+            ("expected_sha", "params.expected_sha"),
+            ("ref", "params.ref"),
+            ("lifecycle_evidence", "params.lifecycle_evidence"),
+            ("lifecycle_disposition", "params.lifecycle_disposition"),
+            ("confirm_no_linked_issue_work", "params.confirm_no_linked_issue_work"),
+            ("organization", "params.organization"),
+            ("actor", "actor_id"),
+        ]
+        for token, path in hints:
+            if token.lower() in lower:
+                field = path
+                break
+        if not field:
+            missing = re.search(r"(?:missing|required parameter|required field)[: ]+([a-zA-Z0-9_.]+)", message, re.IGNORECASE)
+            if missing:
+                token = missing.group(1)
+                field = token if token in {"schema_version", "request_id", "operation"} else "params." + token
+        if not field:
+            field = "params" if "params" in lower else "$"
+    code = str(getattr(exc, "code", "") or "")
+    if not code:
+        if "unsupported operation" in lower or "unsupported capability" in lower:
+            code = "UNSUPPORTED_CAPABILITY"
+        elif "permission" in lower:
+            code = "PERMISSION_REQUIREMENT_INVALID"
+        elif "target" in lower or "owner" in lower or "repository" in lower:
+            code = "TARGET_NOT_ELIGIBLE"
+        elif "changed after" in lower or "does not match the authenticated" in lower:
+            code = "REQUEST_IDENTITY_MISMATCH"
+        elif field in {"$", "params"}:
+            code = "INVALID_REQUEST_CONTRACT"
+        else:
+            code = "INVALID_FIELD_VALUE"
+    return field, code
+
 
 def _safe_task_error(exc: TaskError) -> str:
     # TaskError messages are curated validation/guardrail reasons, not raw API
@@ -300,11 +364,15 @@ def main() -> int:
         if context:
             message = "Operation/capability " + context + ": " + message
         stage = getattr(exc, "stage", None) or ("request_validation" if args.command in {"validate", "validate-contract"} else "execution")
+        field = getattr(exc, "field", "") or ""
+        code = getattr(exc, "code", "") or ""
+        if stage == "request_validation":
+            field, code = _request_validation_diagnostic(exc)
         _write_outputs({
             "error_status": "REJECTED" if stage == "request_validation" else "ERROR",
             "error_stage": stage,
-            "error_field": getattr(exc, "field", "") or "",
-            "error_code": getattr(exc, "code", "") or ("INVALID_REQUEST" if stage == "request_validation" else "EXECUTION_FAILED"),
+            "error_field": field,
+            "error_code": code or ("INVALID_REQUEST" if stage == "request_validation" else "EXECUTION_FAILED"),
             "error_message": message,
             "error_category": "EXECUTOR_REJECTED" if args.command == "execute" else "REQUEST_REJECTED",
             "error_operation": getattr(exc, "operation", "") or "",
