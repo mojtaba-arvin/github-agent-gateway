@@ -28,7 +28,13 @@ on:
           - manual_review
           - terminal_recovery
           - recovery_only
+          - orphan_reconcile
           - all
+      orphan_grace_minutes:
+        description: Minimum age in minutes before an unobserved request is indexed for manual review
+        required: false
+        default: 10
+        type: number
 
 permissions:
   contents: read
