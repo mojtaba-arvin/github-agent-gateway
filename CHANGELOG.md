@@ -17,6 +17,11 @@ The format follows the categories in the [Gateway product release policy](docs/p
 - Use short-lived, minimum-permission GitHub App installation tokens for target operations; keep App credentials in protected Gateway Actions rather than consumer repositories. The installation-wide metadata-read token is a narrowly scoped exception for GH-023 public personal-owner inventory.
 - Preserve consumer-owned branch protection, rulesets, required checks, and approval policies; Gateway operations fail closed when identity, permissions, pagination, or read-back evidence is incomplete.
 - Treat branch deletion as non-atomic because GitHub does not expose compare-and-delete; require exact-SHA and lifecycle preflight, then verify the ref is absent.
+- Document bounded acceptance: GH-003 exposes only registered REST routes, with workflow-permission and immutable-release route acceptance still pending; GH-012 homepage URL support also awaits live acceptance.
+- Keep GH-018 Projects v2 Organization-only and not production-enabled without a qualifying Organization installation and permission grant.
+- Keep GH-021 Bootstrap initial adoption, self-adoption, and fresh current-source consumer acceptance explicitly pending; existing-adopter Template Update evidence remains limited to the recorded consumers and immutable source pins.
+- Preserve the GH-008 24 KB inline Issue upload limit; larger assets use verified workflow artifacts.
+- Identify this as a prerelease candidate, not a stable support-window or compatibility guarantee.
 
 ### Security
 - Separate Gateway control-plane credentials from target execution credentials, redact credentials and private-target metadata from public results, and prohibit automatic replay after ambiguous or partial writes.
@@ -25,13 +30,6 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ### Fixed
 - Add durable lifecycle reconciliation for trusted workflow results, bounded duplicate/idempotency validation, and GraphQL comment batching with complete REST-pagination fallback.
 - Improve queue telemetry to distinguish handled HTTP responses, unhandled API errors, transport errors, and rate-limit responses.
-
-### Compatibility and acceptance limitations
-- GH-003 supports only registered REST routes; workflow-permission and immutable-release route acceptance remains pending. GH-012 homepage URL support also remains pending live acceptance.
-- GH-005 ref deletion is guarded but cannot be atomic. GH-008 inline Issue transport uploads are limited to 24 KB; larger assets use verified workflow artifacts.
-- GH-018 Projects v2 is Organization-only and is not production-enabled without a qualifying Organization installation and permission grant.
-- GH-021 Bootstrap initial adoption, self-adoption, and fresh current-source consumer acceptance are not yet fully qualified. Existing-adopter Template Update evidence is bounded to the explicitly recorded consumers and immutable source pins.
-- This is a prerelease candidate. Pending capability acceptance and limitations above are not implied to be generally available; this candidate does not establish a stable support window or compatibility guarantee.
 
 ## [0.1.0-dev.40] - 2026-12-12
 
