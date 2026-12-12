@@ -229,6 +229,17 @@ def comment_scan_group(issue:dict[str,Any])->str:
     if MANUAL_REVIEW_LABEL in labels: return "manual_review"
     return "other"
 
+def targeted_reconciliation_issue(token:str,owner:str,name:str,issue_number:str)->dict[str,Any]|None:
+    if not isinstance(issue_number,str) or not issue_number.isdigit() or int(issue_number)<=0:
+        raise ValueError("targeted reconciliation issue number is invalid")
+    candidate=api(token,"GET",f"/repos/{owner}/{name}/issues/{int(issue_number)}")
+    if not isinstance(candidate,dict) or not is_gateway_request_issue(candidate):
+        return None
+    labels={item.get("name") for item in (candidate.get("labels") or []) if isinstance(item,dict)}
+    if not ({"gateway-request",MANUAL_REVIEW_LABEL} & labels):
+        return None
+    return candidate
+
 def should_archive_closed_manual_review(issue:dict[str,Any],status:str,labels:set[str],scan_mode:str)->bool:
     """A closed, already-manual-review Issue is not active work; retain its marker but retire its index label."""
     return (
@@ -367,8 +378,8 @@ def main()->int:
     if not token or repository.count("/")!=1 or not repository_id.isdigit() or len(current_sha)!=40: raise SystemExit("queue runner context is incomplete")
     owner,name=repository.split("/",1)
     scan_mode=os.environ.get("QUEUE_SCAN_MODE","all")
-    if scan_mode not in {"all","active_queue","manual_review"}:
-        raise ValueError("QUEUE_SCAN_MODE must be all, active_queue, or manual_review")
+    if scan_mode not in {"all","active_queue","manual_review","targeted_reconcile"}:
+        raise ValueError("QUEUE_SCAN_MODE must be all, active_queue, manual_review, or targeted_reconcile")
     queue_state="open" if scan_mode=="active_queue" else "all"
     queue_issues=pages(token,f"/repos/{owner}/{name}/issues?state={queue_state}&labels=gateway-request&per_page=100",repository,repository_id) if scan_mode in {"all","active_queue"} else []
     review_issues=[]
@@ -384,8 +395,14 @@ def main()->int:
         else:
             review_state="open" if scan_mode=="manual_review" else "all"
             review_issues=pages(token,f"/repos/{owner}/{name}/issues?state={review_state}&labels={MANUAL_REVIEW_LABEL}&per_page=100",repository,repository_id)
-    by_number={item.get("number"):item for item in queue_issues+review_issues if isinstance(item.get("number"),int)}
-    issues=list(by_number.values())
+    if scan_mode=="targeted_reconcile":
+        candidate=targeted_reconciliation_issue(
+            token,owner,name,os.environ.get("GATEWAY_RECONCILE_ISSUE_NUMBER","")
+        )
+        issues=[candidate] if candidate else []
+    else:
+        by_number={item.get("number"):item for item in queue_issues+review_issues if isinstance(item.get("number"),int)}
+        issues=list(by_number.values())
     if len(issues)>MAX_ISSUES: raise ValueError("queue and manual-review indexes exceeded the combined scan limit")
     issues.sort(key=lambda item:(str(item.get("created_at","")),int(item.get("number",0))))
     comment_issues=[issue for issue in issues if isinstance(issue.get("number"),int) and is_gateway_request_issue(issue)
@@ -464,6 +481,9 @@ def main()->int:
                 summary.append(f"Issue #{issue['number']}: manual-review record remains unresolved; Apply withheld.")
             else:
                 summary.append(f"Issue #{issue['number']}: manual-review label has a non-manual queue state; Apply withheld.")
+            continue
+        if scan_mode=="targeted_reconcile" and status=="queued":
+            summary.append(f"Issue #{issue['number']}: targeted result reconciliation is read/reconcile-only; Apply admission remains with the scheduled queue scan.")
             continue
         if status=="queued" and issue.get("state")!="open":
             record["status"]="manual_review"
