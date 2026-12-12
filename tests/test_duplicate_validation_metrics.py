@@ -77,12 +77,31 @@ class DuplicateValidationMetricsTests(unittest.TestCase):
             end=workflow.index(end_marker,start)
             step=workflow[start:end]
             self.assertIn('if [[ -n "$IDEMPOTENCY_KEY"', step)
-            self.assertIn('if [[ -n "$IDEMPOTENCY_QUERY" ]]', step)
+            self.assertIn("INCLUDE_IDEMPOTENCY=false", step)
+            self.assertIn("INCLUDE_IDEMPOTENCY=true", step)
+            self.assertIn("@include(if:$includeIdempotency)", step)
+            self.assertIn('includeIdempotency="$INCLUDE_IDEMPOTENCY"', step)
             self.assertIn("idempotencyMatches:search", step)
             self.assertIn("DUPLICATE_VALIDATION_ELAPSED_MS", step)
             self.assertIn("GITHUB_STEP_SUMMARY", step)
             self.assertIn("first:50", step)
             self.assertIn("comments(last:50)", step)
 
+
+    def test_preview_and_queue_admission_have_bounded_concurrency(self):
+        root=Path(__file__).resolve().parents[1]
+        preview=(root/".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
+        queue=(root/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
+        self.assertIn("group: gateway-inbox-admission-", preview)
+        self.assertIn("cancel-in-progress: false", preview)
+        self.assertIn("group: gateway-inbox-apply-admission", queue)
+        self.assertIn("cancel-in-progress: false", queue)
+
+    def test_search_metrics_distinguish_one_request_from_conditional_search_fields(self):
+        root=Path(__file__).resolve().parents[1]
+        helper=(root/"scripts/check_duplicate_request.py").read_text(encoding="utf-8")
+        self.assertIn('"graphql_requests": 1', helper)
+        self.assertIn('"graphql_searches": 1 + int(requires_idempotency_search)', helper)
+        self.assertIn('"idempotency_searches": int(requires_idempotency_search)', helper)
 if __name__ == "__main__":
     unittest.main()
