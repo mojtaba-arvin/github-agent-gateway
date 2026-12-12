@@ -1172,7 +1172,9 @@
           "rest.repository.metadata.update.topics",
           "rest.repository.metadata.update.is_template"
         ],
-        "pending_operations": [],
+        "pending_operations": [
+          "rest.repository.metadata.update.homepage"
+        ],
         "evidence": [
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
