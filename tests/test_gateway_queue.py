@@ -594,7 +594,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
     def test_queue_scan_includes_closed_issues_for_terminal_reconciliation(self):
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         self.assertIn('queue_state="open" if scan_mode=="active_queue" else "closed" if scan_mode=="terminal_recovery" else "all"',source)
-        self.assertIn('scan_mode in {"all","active_queue","terminal_recovery","inventory_only"}',source)
+        self.assertIn('scan_mode in {"all","active_queue","terminal_recovery","inventory_only","recovery_only"}',source)
         self.assertIn('QUEUE_SCAN_MODE must be all, active_queue, manual_review, targeted_reconcile, terminal_recovery, or inventory_only',source)
         self.assertIn("def close_terminal_issue",source)
         self.assertIn("terminal_record(record,verified_result_comments)",source)
