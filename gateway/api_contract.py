@@ -15,8 +15,8 @@ from .task import REQUEST_ID_RE, SHA_RE, TaskError, strict_json_loads
 MARKER = "gateway-request:v1"
 BOOTSTRAP_SOURCE_REPOSITORY = "mojtaba-arvin/github-repository-bootstrap"
 BOOTSTRAP_SOURCE_COMMIT = "920bc03e92feb555c362bfd939f6cfa516058708"
-BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = "00a267317b9a5c93e191de7b890c27ceca80ac5a"
-BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "b4b801c73d60da822adf207815f9d1627efd7de8"
+BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = "81f72f0ed35a626a66d4daff6e6b3c4bbeaddcd8"
+BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "81f72f0ed35a626a66d4daff6e6b3c4bbeaddcd8"
 
 
 def template_update_idempotency_key(
