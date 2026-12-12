@@ -742,9 +742,7 @@
           "rest.tags.create",
           "rest.tags.delete"
         ],
-        "pending_operations": [
-          "rest.tags.create (protected v* permission profile)"
-        ],
+        "pending_operations": [],
         "evidence": [
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
@@ -795,6 +793,21 @@
             "resource": "gateway-acceptance-delete-tag-20261208",
             "result": "success_absence_verified",
             "previous_sha": "642e4b6f7e11686c2f05a7f3098173a1ca368a3c"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-repository-bootstrap",
+            "source_issue": 3229,
+            "apply_workflow_run": 48945494133,
+            "operation": "rest.tags.create",
+            "resource": "v0.1.0-dev.19",
+            "tag_ref": "refs/tags/v0.1.0-dev.19",
+            "target_sha": "5a970416f0ad503f5f91aca231ab87ec5e30e6cb",
+            "tag_object_sha": "43d06a6dae375374b0b8c2abd472bd56315661e8",
+            "gateway_sha": "2c05d343d76b5b9e471a19e5457df49227f9c3e4",
+            "gateway_skill_version": "0.1.0-dev.39",
+            "target_repository_id": 1486049318,
+            "result": "success_verified",
+            "note": "The target's pre-existing release-tag ruleset already lists the Gateway App as its configured bypass actor; the operation did not modify the ruleset or add any bypass actor. GitHub's immutable Release lock is verified separately after publication."
           }
         ],
         "cleanup_verified": true,
@@ -1762,7 +1775,7 @@
       "required_behavior": "Qualify the pinned Gateway source and exact target App installation through GH-022 before Preview/Apply. Build the Gateway BOOTSTRAP_CHILD v1 plan from exactly the three manifest-declared Gateway files, then adapt it to schemas/bootstrap-adoption-child-v1.schema.json for the pinned Bootstrap contract. Preview is read-only and returns Bootstrap's composite_plan_digest. Apply requires that exact READY digest and destination SHA plus an idempotency key; Bootstrap creates the tracking Issue, adoption commit/branch, and PR with the same single-repository App Installation Token, then verifies PR/tree/file modes/content digests by read-back. Existing schema-v2 adopters use the credential-agnostic Bootstrap template_update_contract Preview/Apply API. When existing_pr is supplied, Preview verifies the exact open PR, tracking Issue, head branch and SHA, current default branch SHA, merge base, and per-path merge evidence. Apply revalidates the same binding and updates that same PR branch with a non-force fast-forward merge commit whose parents are the original PR head and current default-branch head; it creates no new Issue, branch, or PR.",
       "safety_constraints": "No caller-supplied actor, credential, token, URL, host, shell command, or arbitrary API operation. The App private key is consumed only by actions/create-github-app-token; the short-lived token is scoped to the exact target and is never placed in the request, result, destination, log, or artifact. Enforce GH_TOKEN == GH_APP_TOKEN before Bootstrap invokes GitHub CLI. Actor is derived from the authenticated Gateway Issue event and checked against trusted-actor policy. Reject private/internal/unknown targets before public Inbox writes. Require the exact existing App grants; never broaden permissions. The child is read-only with all execution flags false; Bootstrap alone performs Issue, Git Database, branch, and PR writes. Serialize Apply per target, reject replayed request IDs/idempotency keys, fail closed on stale destination/plan, never write the default branch or force-update refs, and report PARTIAL after ambiguous post-write failure. Existing-adoption PR updates must never write the default branch or force-update refs. Three-way content, deletion/modification, unsupported-mode, or file-inventory conflicts fail closed. Apply is idempotent for the exact Preview digest and idempotency key; a replay verifies the exact merge commit marker and parent order and performs no additional writes.",
       "acceptance_criteria": "Contract tests prove strict Preview/Apply schemas and dynamic minimum permissions. Conformance tests prove canonical plan digest parity, read-only Preview, stale-base/digest rejection, replay rejection, partial-failure reconciliation, and exact read-back. Live acceptance separately proves trusted actor, privacy preflight, exact App installation/permissions, no-write Preview, PR-only Apply, and target read-back. Existing-adoption PR acceptance proves exact PR/Issue/branch/head binding, live default-base and merge-base binding, per-path three-way merge evidence, AGENTS.md full-file move preservation, no default-branch writes, same-PR fast-forward update with exact two-parent order, no new Issue/branch/PR, least App permissions, and idempotent Apply replay.",
-      "implementation_notes": "Gateway control-plane VERSION is 0.1.0-dev.39; bootstrap.adoption pins composite-capable Bootstrap source 920bc03e92feb555c362bfd939f6cfa516058708 (VERSION 0.1.0-dev.9). Existing schema-v2 manifests route through the ownership-aware composite Template Update Preview/Apply contract; destinations without a manifest retain initial-adoption behavior. Preview returns Bootstrap's independent SHA-256 audit status, per-file before/after hashes, and a per-path ownership map with the exact destination base SHA and composite digest. Apply revalidates the same digest/base and creates one issue-linked PR with exact read-back. bootstrap.self_adoption is pinned to the immutable Bootstrap v0.1.0-dev.18 Release SHA 70fe8321b15999ddafae07677ed96e60736e9b53; GitHub reports immutable:true. The self-adoption executor verifies the exact source checkout, immutable Release tag, later candidate ancestry and timestamp, then injects the Gateway target-scoped App HTTP client into the pinned Bootstrap engine. Apply forwards commit author/committer metadata only from the trusted actor map and fails closed if identity is unavailable. Preview is read-only; Apply writes only bootstrap-manifest.json through a PR. GITHUB_TOKEN remains limited to target-local workflows, read-only policy checks, and Gateway-source reads; Gateway-owned privileged control-plane operations use the scoped App installation token. Existing schema-v2 Template Update adapter is pinned to the same immutable Bootstrap v0.1.0-dev.18 Release SHA 70fe8321b15999ddafae07677ed96e60736e9b53 and invokes template_update_contract.py through the Gateway-owned API adapter. The existing-adoption PR extension uses the same contract with an exact existing_pr binding; its minimum permissions are contents:write, issues:read, and pull_requests:read. The managed target-local workflow remains a read-only deprecation shim.",
+      "implementation_notes": "Gateway control-plane VERSION is 0.1.0-dev.40; bootstrap.adoption pins composite-capable Bootstrap source 5a970416f0ad503f5f91aca231ab87ec5e30e6cb (VERSION 0.1.0-dev.19). Existing schema-v2 manifests route through the ownership-aware composite Template Update Preview/Apply contract; destinations without a manifest retain initial-adoption behavior. Preview returns Bootstrap's independent SHA-256 audit status, per-file before/after hashes, and a per-path ownership map with the exact destination base SHA and composite digest. Apply revalidates the same digest/base and creates one issue-linked PR with exact read-back. bootstrap.self_adoption is pinned to the immutable Bootstrap v0.1.0-dev.19 Release SHA 5a970416f0ad503f5f91aca231ab87ec5e30e6cb; GitHub reports immutable:true. The self-adoption executor verifies the exact source checkout, immutable Release tag, later candidate ancestry and timestamp, then injects the Gateway target-scoped App HTTP client into the pinned Bootstrap engine. Apply forwards commit author/committer metadata only from the trusted actor map and fails closed if identity is unavailable. Preview is read-only; Apply writes only bootstrap-manifest.json through a PR. GITHUB_TOKEN remains limited to target-local workflows, read-only policy checks, and Gateway-source reads; Gateway-owned privileged control-plane operations use the scoped App installation token. Existing schema-v2 Template Update adapter is pinned to the same immutable Bootstrap v0.1.0-dev.19 Release SHA 5a970416f0ad503f5f91aca231ab87ec5e30e6cb and invokes template_update_contract.py through the Gateway-owned API adapter. The existing-adoption PR extension uses the same contract with an exact existing_pr binding; its minimum permissions are contents:write, workflows:write, issues:read, and pull_requests:read. The managed target-local workflow remains a read-only deprecation shim.",
       "live_e2e_evidence": {
         "verified_operations": [],
         "pending_acceptance": [
@@ -1784,7 +1797,7 @@
           "values": {
             "contract_version": 1,
             "operation": "preview",
-            "source_commit": "920bc03e92feb555c362bfd939f6cfa516058708",
+            "source_commit": "5a970416f0ad503f5f91aca231ab87ec5e30e6cb",
             "profile": "standard-agent"
           },
           "permissions": {
@@ -1806,7 +1819,7 @@
           "values": {
             "contract_version": 1,
             "operation": "apply",
-            "source_commit": "920bc03e92feb555c362bfd939f6cfa516058708",
+            "source_commit": "5a970416f0ad503f5f91aca231ab87ec5e30e6cb",
             "profile": "standard-agent"
           },
           "constraints": {
@@ -1832,7 +1845,7 @@
             "values": {
               "contract_version": 1,
               "operation": "preview",
-              "source_commit": "70fe8321b15999ddafae07677ed96e60736e9b53"
+              "source_commit": "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
             },
             "constraints": {
               "candidate_commit": "distinct full lowercase SHA descended from source_commit and created after the immutable Release publication timestamp"
@@ -1854,7 +1867,7 @@
             "values": {
               "contract_version": 1,
               "operation": "apply",
-              "source_commit": "70fe8321b15999ddafae07677ed96e60736e9b53"
+              "source_commit": "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
             },
             "constraints": {
               "destination_base_sha": "must equal the exact immutable source_commit",
@@ -1878,7 +1891,7 @@
             "values": {
               "contract_version": 1,
               "operation": "template_update_preview",
-              "source_commit": "70fe8321b15999ddafae07677ed96e60736e9b53"
+              "source_commit": "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
             },
             "permissions": {
               "contents": "read"
@@ -1910,7 +1923,7 @@
             "values": {
               "contract_version": 1,
               "operation": "template_update_apply",
-              "source_commit": "70fe8321b15999ddafae07677ed96e60736e9b53"
+              "source_commit": "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
             },
             "constraints": {
               "destination_base_sha": "exact 40-character SHA returned by READY Preview",
@@ -1920,7 +1933,8 @@
             "permissions": {
               "contents": "write",
               "issues": "write",
-              "pull_requests": "write"
+              "pull_requests": "write",
+              "workflows": "write"
             },
             "optional": [
               "existing_pr"
@@ -1934,7 +1948,8 @@
             "existing_pr_permissions": {
               "contents": "write",
               "issues": "read",
-              "pull_requests": "read"
+              "pull_requests": "read",
+              "workflows": "write"
             },
             "existing_pr_apply_behavior": "Update the exact existing PR branch in place using a non-force fast-forward ref update and a merge commit with parents [original PR head SHA, current default-branch SHA]. Do not create a new Issue, branch, or PR."
           }
@@ -1958,7 +1973,7 @@
       "required_behavior": "Qualify an operator-selected Gateway instance and exact target repository by immutable Gateway repository ID, explicit locator resolution, pinned commit and Skill version, SHA-256 digests of the canonical Skill, machine-readable Capability Catalog and routing document, target identity/visibility, exact App installation ID, repository scope, and explicit minimum permission grants. Emit a canonical qualification attestation and a versioned BOOTSTRAP_CHILD v1 result.",
       "safety_constraints": "Read-only GET operations only. Never accept credentials or arbitrary URLs from the request. Public Gateway privacy preflight rejects private, internal, and unknown targets before App token creation. The BOOTSTRAP_CHILD result is a plan only and contains exactly the three Gateway-owned manifest paths with regular-file mode and content digests. No Issue, branch, ref, commit, PR, workflow run, or merge is created.",
       "acceptance_criteria": "Return GATEWAY_INSTANCE_QUALIFIED only when every live identity, ref, Skill, catalog, routing-document, target, App installation, and permission check passes; preserve stable GATEWAY_* failure code and stage otherwise. The attestation digest must verify over canonical JSON and bind all source and identity evidence. The BOOTSTRAP_CHILD v1 output must validate against its schema and its per-file and aggregate digests must recompute. Verify no write request is sent.",
-      "implementation_notes": "Gateway uses its workflow token only for Gateway source reads. It pins the exact Skill, machine-readable Capability Catalog, and target routing document to one immutable Gateway commit and returns their SHA-256 digests in a canonical attestation. The protected token-mint action provides the App ID and installation ID outputs and creates the exact-target, minimum-permission installation token; GET /installation/repositories verifies the exact target is in scope. Never call JWT-only GET /installation with an installation token. BOOTSTRAP_CHILD request/result schemas are schemas/bootstrap-child-request-v1.schema.json and schemas/bootstrap-child-v1.schema.json; Bootstrap independently validates them and retains ownership of the combined adoption transaction.",
+      "implementation_notes": "Gateway uses its workflow token only for Gateway source reads. It pins the exact Skill, machine-readable Capability Catalog, and target routing document to one immutable Gateway commit and returns their SHA-256 digests in a canonical attestation. The protected token-mint action provides the App ID and installation ID outputs and creates the exact-target, minimum-permission installation token; GET /installation/repositories verifies the exact target is in scope. Never call JWT-only GET /installation with an installation token. BOOTSTRAP_CHILD request/result schemas are schemas/bootstrap-child-request-v1.schema.json and schemas/bootstrap-child-v1.schema.json; Bootstrap independently validates them and retains ownership of the combined adoption transaction. The GH-022 required_permissions schema allowlist includes workflows so the qualifier can validate the exact workflows:write grant when a target operation updates .github/workflows paths.",
       "live_e2e_evidence": {
         "verified_operations": [
           "gateway.instance.qualify"
@@ -1985,6 +2000,53 @@
               "skill": "c5e703ce94200181fab5a2369ea5dae1bc39193fd7eec39933e419f9c333b5db",
               "capability_catalog": "92be3fd11b00efca019de599446cf746eab81ae9a69780e8519977c969dd7848",
               "routing_document": "2e81e1baa04c8c36b0f138a29bde14748ec45e6130186e7d5b606aeea4c3bf3a"
+            },
+            "result": "GATEWAY_INSTANCE_QUALIFIED"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-repository-bootstrap",
+            "source_issue": 3215,
+            "apply_workflow_run": 48945177159,
+            "gateway_sha": "2c05d343d76b5b9e471a19e5457df49227f9c3e4",
+            "gateway_skill_version": "0.1.0-dev.39",
+            "target_repository_id": 1486049318,
+            "app_id": 6081322,
+            "installation_id": 189590100,
+            "permissions": [
+              "administration:write",
+              "contents:write",
+              "metadata:read",
+              "pull_requests:write"
+            ],
+            "attestation_sha256": "7223ee7f58e7adf70476a8899dbb34c357910a35b7c55b969762557290c8636b",
+            "source_sha256": {
+              "skill": "047fbbc3868e2e18a21d73b72785f6ff4c88cc6b6eaefd860110354a84365a14",
+              "capability_catalog": "54b0d2ac82ed137cb1783a0021ea8124de5f3e66bef2b6c1f51420dcd90f127a",
+              "routing_document": "4de04ab694b48ba4f4ee9ab788021d47e22125b7800cd156af3bf23c452f56cd"
+            },
+            "result": "GATEWAY_INSTANCE_QUALIFIED"
+          },
+          {
+            "target_repository": "mojtaba-arvin/prefetchguard",
+            "source_issue": 3173,
+            "apply_workflow_run": 48944519722,
+            "gateway_sha": "2c05d343d76b5b9e471a19e5457df49227f9c3e4",
+            "gateway_skill_version": "0.1.0-dev.39",
+            "target_repository_id": 1477360575,
+            "app_id": 6081322,
+            "installation_id": 189590100,
+            "permissions": [
+              "contents:write",
+              "issues:read",
+              "metadata:read",
+              "pull_requests:read",
+              "workflows:write"
+            ],
+            "attestation_sha256": "a50a63baba2b4f852405beb3a51e0b6aa550e0a76099e670d68b1ba8d6dbea09",
+            "source_sha256": {
+              "skill": "047fbbc3868e2e18a21d73b72785f6ff4c88cc6b6eaefd860110354a84365a14",
+              "capability_catalog": "54b0d2ac82ed137cb1783a0021ea8124de5f3e66bef2b6c1f51420dcd90f127a",
+              "routing_document": "4de04ab694b48ba4f4ee9ab788021d47e22125b7800cd156af3bf23c452f56cd"
             },
             "result": "GATEWAY_INSTANCE_QUALIFIED"
           }
