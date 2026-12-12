@@ -1215,10 +1215,15 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             if "pull_request" not in issue and issue.get("number") != source_issue_number
         ):
             raise TaskError("an open Issue other than this deletion request references the branch or SHA; lifecycle dependency must be resolved first")
-        workflow_runs = _call_with_stage(client, "active_workflow_inventory", client.paginate,
-            repo + "/actions/runs?branch=" + urllib.parse.quote(branch, safe="") + "&per_page=100")
-        if any(run.get("status") in {"queued", "in_progress", "waiting", "pending", "requested"} for run in workflow_runs):
-            raise TaskError("branch has an active or pending workflow run")
+        active_workflow_statuses = ("queued", "in_progress", "waiting", "pending", "requested")
+        branch_runs_query = repo + "/actions/runs?branch=" + urllib.parse.quote(branch, safe="")
+        for workflow_status in active_workflow_statuses:
+            workflow_runs = _call_with_stage(
+                client, "active_workflow_inventory_" + workflow_status, client.paginate,
+                branch_runs_query + "&status=" + workflow_status + "&per_page=20",
+            )
+            if any(run.get("status") in set(active_workflow_statuses) for run in workflow_runs):
+                raise TaskError("branch has an active or pending workflow run")
         if p.get("lifecycle_disposition") != "DELETE" or p.get("confirm_no_linked_issue_work") is not True:
             raise TaskError("explicit DELETE disposition and no-linked-work confirmation are required")
         # GitHub does not offer a conditional delete; revalidate both immutable preconditions immediately before mutation.
