@@ -903,7 +903,7 @@ class P1RestCapabilityTests(unittest.TestCase):
                     return {
                         "tag": tag,
                         "object": {"type": "commit", "sha": branch_sha},
-                        "message": "\\n".join([
+                        "message": "\n".join([
                             "Archive superseded branch head.",
                             "Ref: refs/heads/old-branch",
                             "Commit: " + branch_sha,
@@ -955,7 +955,7 @@ class P1RestCapabilityTests(unittest.TestCase):
                     return {
                         "tag": tag,
                         "object": {"type": "commit", "sha": "d" * 40 if self.mode == "wrong_target" else branch_sha},
-                        "message": "Ref: refs/heads/other-branch\\nCommit: " + branch_sha + "\\nDisposition: archive\\nRelease: false",
+                        "message": "Ref: refs/heads/other-branch\nCommit: " + branch_sha + "\nDisposition: archive\nRelease: false",
                     }
                 return super().get(path)
 
