@@ -325,6 +325,16 @@ def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str
         }[result_status]
     return updated
 
+def close_terminal_issue(token:str,owner:str,name:str,issue_number:int,terminal_status:object)->bool:
+    """Close only results whose shared lifecycle policy explicitly authorizes closure."""
+    if type(issue_number) is not int or issue_number<=0:
+        raise ValueError("terminal result Issue number is invalid")
+    reason=close_reason_for_result(terminal_status)
+    if reason is None:
+        return False
+    api(token,"PATCH",f"/repos/{owner}/{name}/issues/{issue_number}",{"state":"closed","state_reason":reason})
+    return True
+
 def lease_run_action(run:dict[str,Any]|None)->str:
     """Only an explicitly active queue run may extend an expired lease."""
     if isinstance(run,dict) and run.get("status") in {"queued","in_progress","waiting","requested","pending"}:
@@ -465,13 +475,11 @@ def main()->int:
             if reconciled!=record:
                 api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(reconciled)})
             if reconciled.get("status") in {"completed","failed"} and reconciled.get("terminal_result_comment_id"):
-                close_reason=close_reason_for_result(reconciled.get("terminal_status"))
-                if close_reason is not None:
-                    try:
-                        api(token,"PATCH",f"/repos/{owner}/{name}/issues/{issue['number']}",{"state":"closed","state_reason":close_reason})
-                    except QueueAPIError as exc:
-                        summary.append(f"Issue #{issue['number']}: terminal result verified; Issue closure deferred ({exc.status}).")
-                        continue
+                try:
+                    close_terminal_issue(token,owner,name,issue["number"],reconciled.get("terminal_status"))
+                except QueueAPIError as exc:
+                    summary.append(f"Issue #{issue['number']}: terminal result verified; Issue closure deferred ({exc.status}).")
+                    continue
                 try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/gateway-request")
                 except QueueAPIError as exc:
                     if exc.status==404: mark_handled_http_error(exc,404)
