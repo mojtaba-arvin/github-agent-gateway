@@ -581,6 +581,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             "observed_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
             "observation_id": p["observation_id"],
             "target_repository_role_flags": target_role_flags,
+            "installation_permissions": installation_permissions,
             "complete": True,
             "pagination_exhausted": True,
             "pages": page_count,
