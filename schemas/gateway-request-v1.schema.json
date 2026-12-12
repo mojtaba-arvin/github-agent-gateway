@@ -132,7 +132,7 @@
                     "const": "preview"
                   },
                   "source_commit": {
-                    "const": "920bc03e92feb555c362bfd939f6cfa516058708"
+                    "const": "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
                   },
                   "profile": {
                     "const": "standard-agent"
@@ -159,7 +159,7 @@
                     "const": "apply"
                   },
                   "source_commit": {
-                    "const": "920bc03e92feb555c362bfd939f6cfa516058708"
+                    "const": "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
                   },
                   "profile": {
                     "const": "standard-agent"
@@ -196,7 +196,7 @@
                     "const": "template_update_preview"
                   },
                   "source_commit": {
-                    "const": "70fe8321b15999ddafae07677ed96e60736e9b53"
+                    "const": "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
                   },
                   "existing_pr": {
                     "type": "object",
@@ -249,7 +249,7 @@
                     "const": "template_update_apply"
                   },
                   "source_commit": {
-                    "const": "70fe8321b15999ddafae07677ed96e60736e9b53"
+                    "const": "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
                   },
                   "destination_base_sha": {
                     "type": "string",
@@ -381,7 +381,8 @@
                     "deployments",
                     "issues",
                     "organization_projects",
-                    "pull_requests"
+                    "pull_requests",
+                    "workflows"
                   ]
                 },
                 "additionalProperties": {
@@ -435,7 +436,7 @@
                     "const": "preview"
                   },
                   "source_commit": {
-                    "const": "70fe8321b15999ddafae07677ed96e60736e9b53"
+                    "const": "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
                   },
                   "candidate_commit": {
                     "type": "string",
@@ -463,14 +464,14 @@
                     "const": "apply"
                   },
                   "source_commit": {
-                    "const": "70fe8321b15999ddafae07677ed96e60736e9b53"
+                    "const": "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
                   },
                   "candidate_commit": {
                     "type": "string",
                     "pattern": "^[0-9a-f]{40}$"
                   },
                   "destination_base_sha": {
-                    "const": "70fe8321b15999ddafae07677ed96e60736e9b53"
+                    "const": "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
                   },
                   "plan_digest": {
                     "type": "string",

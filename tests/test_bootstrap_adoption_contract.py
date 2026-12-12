@@ -59,7 +59,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
                 "source_commit":"a"*40,"profile":"standard-agent"}))
 
     def test_exact_consumer_bootstrap_pin_is_accepted_and_main_pin_rejected(self):
-        self.assertEqual(SOURCE, "920bc03e92feb555c362bfd939f6cfa516058708")
+        self.assertEqual(SOURCE, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
         with self.assertRaises(TaskError):
             parse_request(make({"contract_version":1,"operation":"preview",
                 "source_commit":"cf77438ce8bf0e04de75a2867ab0aa1fe6f07a0b","profile":"standard-agent"}))
@@ -118,7 +118,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
 
 
     def test_self_adoption_preview_is_read_only_and_target_bound(self):
-        self.assertEqual(SELF_SOURCE, "70fe8321b15999ddafae07677ed96e60736e9b53")
+        self.assertEqual(SELF_SOURCE, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
         req=parse_request(make_self({"contract_version":1,"operation":"preview",
             "source_commit":SELF_SOURCE,"candidate_commit":"d"*40}))
         self.assertEqual(req.spec.capability_id,"GH-021")
