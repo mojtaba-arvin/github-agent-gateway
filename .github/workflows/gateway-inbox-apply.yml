@@ -282,7 +282,7 @@ jobs:
 
       - name: Generate short-lived App JWT for GH-023 installation permission audit
         id: app-installation-jwt
-        if: steps.installation-token.outcome == 'success' && inputs.operation == 'rest.installation.repositories.list'
+        if: steps.installation-token.outcome == 'success' && steps.validate-request.outputs.operation == 'rest.installation.repositories.list'
         env:
           GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}
           GATEWAY_APP_PRIVATE_KEY: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
@@ -369,7 +369,7 @@ jobs:
 
       - name: Execute only the registered GitHub API operation
         id: execute
-        if: success() && (steps.app-token.outcome == 'success' || steps.installation-token.outcome == 'success') && (steps.validate-request.outputs.operation != 'bootstrap.adoption' || steps.child-app-token.outcome == 'success') && (inputs.operation != 'rest.installation.repositories.list' || steps.app-installation-jwt.outcome == 'success')
+        if: success() && (steps.app-token.outcome == 'success' || steps.installation-token.outcome == 'success') && (steps.validate-request.outputs.operation != 'bootstrap.adoption' || steps.child-app-token.outcome == 'success') && (steps.validate-request.outputs.operation != 'rest.installation.repositories.list' || steps.app-installation-jwt.outcome == 'success')
         env:
           GH_APP_TOKEN: ${{ steps.installation-token.outputs.token || steps.app-token.outputs.token }}
           GATEWAY_CHILD_APP_TOKEN: ${{ steps.child-app-token.outputs.token }}
