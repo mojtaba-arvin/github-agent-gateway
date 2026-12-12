@@ -14,6 +14,20 @@ def bot_comment(body: str) -> dict:
     return {"body": body, "user": {"login": "github-actions[bot]"}}
 
 
+def result_comment(request_id: str, category: str, executor_outcome: str | None = None) -> dict:
+    lines = [
+        "gateway-result:v1",
+        "",
+        f"Request: {request_id}",
+        "Status: failed",
+        "Workflow run: https://github.com/owner/gateway/actions/runs/123",
+        f"Error category: {category}",
+    ]
+    if executor_outcome is not None:
+        lines.append(f"Executor outcome: {executor_outcome}")
+    return bot_comment("\\n".join(lines))
+
+
 def request(number: int, request_id: str) -> dict:
     return {
         "number": number,
@@ -59,6 +73,48 @@ class ApplyReplayGuardTests(unittest.TestCase):
         comments = Mock(return_value=[bot_comment("gateway-result:v1\n\nRequest: finished-request\nStatus: failed")])
         with self.assertRaisesRegex(RuntimeError, "BOOTSTRAP_APPLY_REPLAY_REJECTED"):
             check_replay(issues, 20, KEY, "owner/gateway", comments)
+
+    def test_verified_pre_executor_failure_releases_admitted_key(self):
+        comments = [
+            bot_comment("gateway-queue:v1\\n" + json.dumps({"request_id": "pre-executor"})),
+            result_comment("pre-executor", "PRE_EXECUTION_FAILURE", "skipped"),
+        ]
+        self.assertFalse(has_queue_admission(comments, "pre-executor"))
+
+    def test_legacy_pre_executor_failure_requires_exact_run_evidence(self):
+        comments = [result_comment("legacy-pre-executor", "PRE_EXECUTION_FAILURE")]
+        jobs = Mock(return_value=[{
+            "name": "apply (10, legacy-pre-executor, digest / execute)",
+            "steps": [{
+                "name": "Execute only the registered GitHub API operation",
+                "status": "completed",
+                "conclusion": "skipped",
+            }],
+        }])
+        self.assertFalse(has_queue_admission(
+            comments, "legacy-pre-executor", 10, "owner/gateway", jobs
+        ))
+        jobs.assert_called_once_with("owner/gateway", 123)
+
+    def test_legacy_pre_executor_failure_without_run_evidence_fails_closed(self):
+        comments = [result_comment("legacy-unknown", "PRE_EXECUTION_FAILURE")]
+        with self.assertRaisesRegex(RuntimeError, "does not prove the executor was skipped"):
+            has_queue_admission(comments, "legacy-unknown")
+
+    def test_executor_failure_keeps_key_consumed(self):
+        comments = [result_comment("executor-failed", "EXECUTOR_FAILURE_UNCLASSIFIED", "failure")]
+        self.assertTrue(has_queue_admission(comments, "executor-failed"))
+
+    def test_post_execution_publication_failure_keeps_key_consumed(self):
+        comments = [result_comment("post-execution", "POST_EXECUTION_FAILURE", "success")]
+        self.assertTrue(has_queue_admission(comments, "post-execution"))
+
+    def test_terminal_success_keeps_key_consumed(self):
+        body = (
+            "gateway-result:v1\\n\\nRequest: successful\\nStatus: ok\\n"
+            "Workflow run: https://github.com/owner/gateway/actions/runs/123"
+        )
+        self.assertTrue(has_queue_admission([bot_comment(body)], "successful"))
 
     def test_malformed_queue_marker_fails_closed(self):
         with self.assertRaisesRegex(RuntimeError, "malformed queue admission marker"):
