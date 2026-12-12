@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from typing import Any
 import urllib.error
 import urllib.request
+
+from .api_usage import record_api_request
 
 
 class GatewayGitHubApiClientError(RuntimeError):
@@ -76,12 +79,29 @@ class GatewayAppGitHubApiClient:
                 "User-Agent": "github-agent-gateway-bootstrap-adapter",
             },
         )
+        started = time.monotonic()
+        api_family = "graphql" if endpoint == "graphql" else "rest"
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 raw = response.read()
+                record_api_request(
+                    credential_kind="installation", api_family=api_family, method=method,
+                    endpoint=endpoint, status_code=getattr(response, "status", 200),
+                    elapsed_ms=int((time.monotonic() - started) * 1000), headers=response.headers,
+                )
         except urllib.error.HTTPError as exc:
+            record_api_request(
+                credential_kind="installation", api_family=api_family, method=method,
+                endpoint=endpoint, status_code=exc.code,
+                elapsed_ms=int((time.monotonic() - started) * 1000), headers=exc.headers,
+            )
             raise GatewayGitHubApiClientError(f"GitHub API returned HTTP {exc.code}") from None
         except (urllib.error.URLError, TimeoutError, OSError):
+            record_api_request(
+                credential_kind="installation", api_family=api_family, method=method,
+                endpoint=endpoint, status_code=None,
+                elapsed_ms=int((time.monotonic() - started) * 1000), headers={},
+            )
             raise GatewayGitHubApiClientError("GitHub API transport failed") from None
         if not raw:
             return {}
@@ -110,12 +130,28 @@ class GatewayAppGitHubApiClient:
                 "User-Agent": "github-agent-gateway-bootstrap-source-reader",
             },
         )
+        started = time.monotonic()
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 raw = response.read()
+                record_api_request(
+                    credential_kind="installation", api_family="rest", method="GET",
+                    endpoint=endpoint, status_code=getattr(response, "status", 200),
+                    elapsed_ms=int((time.monotonic() - started) * 1000), headers=response.headers,
+                )
         except urllib.error.HTTPError as exc:
+            record_api_request(
+                credential_kind="installation", api_family="rest", method="GET",
+                endpoint=endpoint, status_code=exc.code,
+                elapsed_ms=int((time.monotonic() - started) * 1000), headers=exc.headers,
+            )
             raise GatewayGitHubApiClientError(f"Public Bootstrap REST returned HTTP {exc.code}") from None
         except (urllib.error.URLError, TimeoutError, OSError):
+            record_api_request(
+                credential_kind="installation", api_family="rest", method="GET",
+                endpoint=endpoint, status_code=None,
+                elapsed_ms=int((time.monotonic() - started) * 1000), headers={},
+            )
             raise GatewayGitHubApiClientError("Public Bootstrap REST transport failed") from None
         try:
             result = json.loads(raw.decode("utf-8")) if raw else {}
