@@ -20,7 +20,7 @@ def envelope(request_id=REQUEST_ID, *, operation="bootstrap.adoption", apply=Fal
     })
 
 
-def response(request_nodes=None, idempotency_nodes=None, comments=None, *, request_count=None, idempotency_count=None, has_next=False):
+def response(request_nodes=None, idempotency_nodes=None, comments=None, *, request_count=None, idempotency_count=None, has_previous=False):
     request_nodes = request_nodes or []
     idempotency_nodes = idempotency_nodes or []
     comments = comments or []
@@ -38,7 +38,7 @@ def response(request_nodes=None, idempotency_nodes=None, comments=None, *, reque
                 "issue": {
                     "comments": {
                         "nodes": [{"body": body} for body in comments],
-                        "pageInfo": {"hasNextPage": has_next},
+                        "pageInfo": {"hasPreviousPage": has_previous},
                     }
                 }
             },
@@ -55,6 +55,9 @@ class DuplicateRequestValidationTests(unittest.TestCase):
         )
         self.assertEqual(result["graphql_searches"], 1)
         self.assertEqual(result["comments"], 0)
+        self.assertEqual(result["graphql_cost"], 42)
+        self.assertEqual(result["graphql_remaining"], 5000)
+        self.assertEqual(result["graphql_reset_at"], "2026-12-12T10:00:00Z")
 
     def test_rejects_duplicate_request_id_in_another_issue(self):
         data = response(request_nodes=[
@@ -104,13 +107,20 @@ class DuplicateRequestValidationTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, "DUPLICATE_REQUEST_ID")
 
     def test_fails_closed_when_search_result_exceeds_limit(self):
-        data = response(request_nodes=[], request_count=101)
+        data = response(request_nodes=[], request_count=51)
         with self.assertRaises(DuplicateValidationError) as caught:
             validate_duplicate_request(data, current_issue=10, request_id=REQUEST_ID)
         self.assertEqual(caught.exception.code, "DUPLICATE_VALIDATION_LIMIT_EXCEEDED")
 
+    def test_accepts_exactly_50_comments_when_the_connection_is_complete(self):
+        comments = ["human note " + str(index) for index in range(50)]
+        result = validate_duplicate_request(
+            response(comments=comments), current_issue=10, request_id=REQUEST_ID,
+        )
+        self.assertEqual(result["comments"], 50)
+
     def test_fails_closed_when_comment_inventory_is_incomplete(self):
-        data = response(has_next=True)
+        data = response(has_previous=True)
         with self.assertRaises(DuplicateValidationError) as caught:
             validate_duplicate_request(data, current_issue=10, request_id=REQUEST_ID)
         self.assertEqual(caught.exception.code, "DUPLICATE_VALIDATION_LIMIT_EXCEEDED")
