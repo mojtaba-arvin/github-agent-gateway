@@ -2216,4 +2216,82 @@ class BootstrapTemplateUpdateRoutingTests(unittest.TestCase):
                 )
                 self.assertEqual(adapter.call_args.kwargs["child_app_token"], "separate-read-only-child-token")
 
+class WorkflowDispatchPriorRunOutcomeTests(unittest.TestCase):
+    def prior_run(self, *, status, conclusion=None, run_id=123):
+        return {
+            "id": run_id,
+            "workflow_id": 77,
+            "path": ".github/workflows/ci.yml@refs/heads/main",
+            "repository": {"full_name": REPO},
+            "head_branch": "main",
+            "head_sha": SHA,
+            "display_title": "ci / gateway-20261207-acceptance",
+            "html_url": f"https://github.com/{REPO}/actions/runs/{run_id}",
+            "status": status,
+            "conclusion": conclusion,
+        }
+
+    def execute_with_prior_runs(self, runs):
+        class ExistingRuns(FakeClient):
+            def get(self, path):
+                if "/runs?event=workflow_dispatch&per_page=20" in path:
+                    self.get_calls.append(path)
+                    return {"workflow_runs": list(runs)}
+                return super().get(path)
+
+        client = ExistingRuns()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("workflow.dispatch", {
+                "workflow": "ci.yml", "ref": SHA, "inputs": {},
+                "request_id_input": "gateway_request_id",
+            }), "app-token")
+        dispatch_posts = [
+            call for call in client.calls
+            if call[0] == "POST" and call[1].endswith("/dispatches")
+        ]
+        return result, dispatch_posts
+
+    def test_active_prior_run_is_returned_with_exact_identity(self):
+        result, dispatch_posts = self.execute_with_prior_runs([
+            self.prior_run(status="in_progress")
+        ])
+        self.assertEqual(result["status"], "already_dispatched")
+        self.assertEqual(result["data"]["run_id"], 123)
+        self.assertEqual(result["data"]["status"], "in_progress")
+        self.assertFalse(dispatch_posts)
+
+    def test_successful_prior_run_is_returned_with_success_conclusion(self):
+        result, dispatch_posts = self.execute_with_prior_runs([
+            self.prior_run(status="completed", conclusion="success")
+        ])
+        self.assertEqual(result["status"], "already_dispatched")
+        self.assertEqual(result["data"]["conclusion"], "success")
+        self.assertFalse(dispatch_posts)
+
+    def test_cancelled_prior_run_is_not_reported_as_success(self):
+        result, dispatch_posts = self.execute_with_prior_runs([
+            self.prior_run(status="completed", conclusion="cancelled")
+        ])
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["data"]["run_id"], 123)
+        self.assertEqual(result["data"]["conclusion"], "cancelled")
+        self.assertIn("non-success terminal conclusion", result["warning"])
+        self.assertFalse(dispatch_posts)
+
+    def test_failed_prior_run_is_not_reported_as_success(self):
+        result, dispatch_posts = self.execute_with_prior_runs([
+            self.prior_run(status="completed", conclusion="failure")
+        ])
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["data"]["conclusion"], "failure")
+        self.assertFalse(dispatch_posts)
+
+    def test_multiple_prior_runs_are_ambiguous_and_never_redispatched(self):
+        result, dispatch_posts = self.execute_with_prior_runs([
+            self.prior_run(status="completed", conclusion="success", run_id=123),
+            self.prior_run(status="completed", conclusion="cancelled", run_id=124),
+        ])
+        self.assertEqual(result["status"], "dispatched_unmatched")
+        self.assertEqual(result["data"]["matching_run_count"], 2)
+        self.assertFalse(dispatch_posts)
 
