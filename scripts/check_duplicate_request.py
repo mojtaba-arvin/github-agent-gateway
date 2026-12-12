@@ -58,6 +58,21 @@ def validate_duplicate_request(
     idempotency_key: str = "",
     operation: str = "",
 ) -> dict[str, int]:
+    if isinstance(response, dict):
+        errors = response.get("errors")
+        if isinstance(errors, list) and errors:
+            error_types = sorted({
+                str(error.get("type") or (error.get("extensions") or {}).get("type") or "UNKNOWN")
+                for error in errors
+                if isinstance(error, dict)
+            })
+            if not error_types:
+                error_types = ["UNKNOWN"]
+            raise DuplicateValidationError(
+                "DUPLICATE_VALIDATION_INCOMPLETE",
+                "GitHub GraphQL returned errors: " + ", ".join(error_types[:5]),
+            )
+
     data = response.get("data") if isinstance(response, dict) else None
     if not isinstance(data, dict):
         raise DuplicateValidationError(
