@@ -11,6 +11,7 @@ from gateway.rate_limit import is_rate_limit_response
 from gateway.issue_lifecycle import close_reason_for_result
 API="https://api.github.com"
 MARKER="gateway-queue:v1"
+INBOX_MARKER="gateway-inbox:v1"
 TRUSTED_RESULT_AUTHORS={"github-actions[bot]","mojtaba-repository-automation[bot]"}
 MAX_ISSUES=1000
 MAX_BATCH=5
@@ -316,6 +317,77 @@ def matching_results(comments:list[dict[str,Any]],request_id:str)->list[tuple[di
         if parsed and parsed["request_id"]==request_id:
             matches.append((comment,parsed))
     return matches
+
+def correlated_preview_run(issue_number:int,runs:list[dict[str,Any]],repository:str)->dict[str,Any]|None:
+    """Find one exact preview run using the issue-number run-name contract."""
+    expected_path=".github/workflows/gateway-inbox-preview.yml"
+    matches=[]
+    for run in runs:
+        if not isinstance(run,dict) or run.get("event")!="issues":
+            continue
+        if str(((run.get("repository") or {}).get("full_name")) or "").casefold()!=repository.casefold():
+            continue
+        if str(run.get("path") or "").split("@",1)[0]!=expected_path:
+            continue
+        name=str(run.get("display_title") or run.get("name") or "")
+        if re.search(r"(?:^|[/\\s])issue-"+str(issue_number)+r"(?:$|[/\\s])",name,re.IGNORECASE):
+            matches.append(run)
+    return matches[0] if len(matches)==1 else None
+
+
+def orphan_inbox_diagnosis(issue:dict[str,Any],comments:list[dict[str,Any]],
+        runs:list[dict[str,Any]],repository:str,now_epoch:int,grace_minutes:int=10)->dict[str,Any]|None:
+    """Diagnose old, open requests with no admission evidence; never authorize replay."""
+    if issue.get("state")!="open" or not is_gateway_request_issue(issue):
+        return None
+    labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
+    if "gateway-request" not in labels:
+        return None
+    for comment in comments:
+        if (comment.get("user") or {}).get("login") not in TRUSTED_RESULT_AUTHORS:
+            continue
+        body=str(comment.get("body") or "")
+        if body.startswith((MARKER,"gateway-preview:v1","gateway-result:v1",INBOX_MARKER)):
+            return None
+    try:
+        age=now_epoch-epoch(str(issue.get("created_at") or ""))
+    except (ValueError,TypeError,OverflowError):
+        return None
+    if age < grace_minutes*60:
+        return None
+    run=correlated_preview_run(int(issue["number"]),runs,repository)
+    if run is None:
+        return {
+            "status":"INBOX_UNOBSERVED",
+            "reason":"No Preview, queue-admission, or terminal-result marker exists after the grace period, and no unique correlated Preview run was found. Historical run identity may be unavailable; automatic replay is withheld.",
+            "workflow_run":"",
+            "retry_authorized":False,
+        }
+    run_status=run.get("status")
+    if run_status in {"queued","in_progress","waiting","requested","pending"}:
+        return None
+    run_url=run.get("html_url") if isinstance(run.get("html_url"),str) else ""
+    return {
+        "status":"PREVIEW_RESULT_MISSING",
+        "reason":"The exact correlated Preview workflow run is terminal, but no Preview or queue-admission marker was published. Automatic replay is withheld.",
+        "workflow_run":run_url,
+        "retry_authorized":False,
+    }
+
+
+def render_inbox_diagnosis(issue_number:int,request_id:str,diagnosis:dict[str,Any],observed_at:str)->str:
+    record={
+        "schema_version":1,
+        "issue_number":issue_number,
+        "request_id":request_id,
+        "status":diagnosis["status"],
+        "reason":diagnosis["reason"],
+        "workflow_run":diagnosis.get("workflow_run",""),
+        "retry_authorized":False,
+        "observed_at":observed_at,
+    }
+    return INBOX_MARKER+"\n"+json.dumps(record,ensure_ascii=False,sort_keys=True,indent=2)
+
 
 def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str,Any]|None:
     """Return a terminal queue record only when this Issue has a matching result."""
