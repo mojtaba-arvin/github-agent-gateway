@@ -533,7 +533,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             not isinstance(target_role_flags_raw, dict)
             or any(type(target_role_flags_raw.get(field)) is not bool for field in permission_fields)
         ):
-            raise TaskError("target App installation permission evidence is missing or malformed")
+            raise TaskError("target repository role flags are missing or malformed")
         target_role_flags = {
             field: target_role_flags_raw[field] for field in permission_fields
         }
