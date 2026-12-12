@@ -42,10 +42,10 @@ def main() -> int:
             return 0
         os.environ["GATEWAY_RECONCILE_ISSUE_NUMBER"] = str(issue_number)
         os.environ.pop("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER", None)
-        os.environ.pop("GATEWAY_RECONCILE_ISSUE_NUMBER", None)
         scan_mode = "targeted_reconcile"
     elif event_name in {"schedule", "workflow_dispatch"}:
         os.environ.pop("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER", None)
+        os.environ.pop("GATEWAY_RECONCILE_ISSUE_NUMBER", None)
     else:
         print("Manual-review reconciliation ignored: unsupported event.")
         return 0
