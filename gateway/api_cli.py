@@ -233,7 +233,7 @@ def run_execute(args: argparse.Namespace) -> int:
             try:
                 with open(summary_path,"a",encoding="utf-8") as summary:
                     summary.write(usage.render_markdown())
-            except OSError:
+            except Exception:
                 # Observability must never change the outcome of an API operation.
                 pass
     encoded=json.dumps(result,ensure_ascii=False,indent=2,sort_keys=True)
