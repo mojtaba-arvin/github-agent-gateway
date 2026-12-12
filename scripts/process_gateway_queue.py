@@ -482,15 +482,15 @@ def main()->int:
             else:
                 summary.append(f"Issue #{issue['number']}: manual-review label has a non-manual queue state; Apply withheld.")
             continue
-        if scan_mode=="targeted_reconcile" and status=="queued":
-            summary.append(f"Issue #{issue['number']}: targeted result reconciliation is read/reconcile-only; Apply admission remains with the scheduled queue scan.")
-            continue
         if status=="queued" and issue.get("state")!="open":
             record["status"]="manual_review"
             record["reason"]="request Issue was closed before Apply admission; automatic dispatch was withheld"
             api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
             index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
             summary.append(f"Issue #{issue['number']}: closed before Apply admission; manual review required.")
+            continue
+        if scan_mode=="targeted_reconcile" and status=="queued":
+            summary.append(f"Issue #{issue['number']}: targeted result reconciliation is read/reconcile-only; Apply admission remains with the scheduled queue scan.")
             continue
         if status=="dispatching":
             try: expired=not isinstance(record.get("lease_until"),str) or epoch(record["lease_until"])<=now
@@ -602,7 +602,9 @@ def main()->int:
             f"- HTTP error responses: {METRICS['http_error_responses']}",f"- Handled expected HTTP errors: {METRICS['handled_http_errors']}",f"- Unhandled API errors: {max(0,METRICS['api_errors']-METRICS['handled_http_errors'])}",f"- Transport errors: {METRICS['transport_errors']}",f"- Rate-limit responses: {METRICS['rate_limit_responses']}",
             "", "## Manual review queue", "",
             *(["Manual-review records are reconciled by the dedicated event-driven and scheduled workflow."]
-              if scan_mode=="active_queue" else manual_review_report(manual_reviews))]
+              if scan_mode=="active_queue" else
+              ["Targeted result event only; no Apply admission is performed."]
+              if scan_mode=="targeted_reconcile" else manual_review_report(manual_reviews))]
         Path(target).write_text("\n".join(report)+"\n",encoding="utf-8")
     print(f"Queue scan metrics: mode={scan_mode} elapsed_ms={elapsed_ms} scanned={len(issues)} selected={len(ready)} batch_limit={MAX_BATCH} api_calls={METRICS['api_calls']} api_reads={METRICS['api_reads']} api_writes={METRICS['api_writes']} comments_pages={METRICS['comments_pages']} graphql_comment_batches={METRICS['graphql_comment_batches']} graphql_comment_cost={METRICS['graphql_comment_cost']} graphql_comment_fallback_issues={METRICS['graphql_comment_fallback_issues']} graphql_comment_marker_fallback_issues={METRICS['graphql_comment_marker_fallback_issues']} actions_run_lookups={METRICS['actions_run_lookups']} http_error_responses={METRICS['http_error_responses']} handled_http_errors={METRICS['handled_http_errors']} unhandled_api_errors={max(0,METRICS['api_errors']-METRICS['handled_http_errors'])} transport_errors={METRICS['transport_errors']} rate_limit_responses={METRICS['rate_limit_responses']} manual_review={len(manual_reviews)}")
     print(json.dumps({"scheduled":len(ready),"scanned":len(issues),"batch_limit":MAX_BATCH,
