@@ -210,11 +210,42 @@ jobs:
               --body-file "$RUNNER_TEMP/openstrategist-portfolio-pr-body.md")"
           fi
           echo "Destination PR: $PR_URL"
-          gh pr checks "$PR_URL" --watch --fail-fast
           git fetch origin "$BRANCH"
           LOCAL_SHA="$(git rev-parse HEAD)"
           REMOTE_SHA="$(git rev-parse FETCH_HEAD)"
           test "$LOCAL_SHA" = "$REMOTE_SHA"
+          PR_HEAD_SHA="$(gh pr view "$PR_URL" --repo "$DESTINATION_REPOSITORY" --json headRefOid --jq '.headRefOid')"
+          test "$PR_HEAD_SHA" = "$REMOTE_SHA"
+
+          # The destination policy workflow can be queued shortly after PR creation.
+          # Wait for its aggregate check on this exact commit before treating CI as complete.
+          echo "Waiting for the PR gate on exact head $REMOTE_SHA"
+          for attempt in $(seq 1 60); do
+            GATE_RESULT="$(gh api "repos/$DESTINATION_REPOSITORY/commits/$REMOTE_SHA/check-runs?per_page=100" \
+              --jq '[.check_runs[] | select(.name == "PR gate")] | max_by(.started_at // .created_at) // {} | [.status // "", .conclusion // ""] | @tsv')"
+            GATE_STATUS="$(cut -f1 <<< "$GATE_RESULT")"
+            GATE_CONCLUSION="$(cut -f2 <<< "$GATE_RESULT")"
+            if [[ "$GATE_STATUS" == "completed" ]]; then
+              if [[ "$GATE_CONCLUSION" != "success" ]]; then
+                echo "PR gate did not pass on exact head $REMOTE_SHA (conclusion: $GATE_CONCLUSION)" >&2
+                exit 1
+              fi
+              echo "PR gate passed on exact head $REMOTE_SHA"
+              break
+            fi
+            if [[ "$attempt" -eq 60 ]]; then
+              echo "Timed out waiting for the PR gate on exact head $REMOTE_SHA" >&2
+              exit 1
+            fi
+            sleep 10
+          done
+
+          # Re-read both the branch ref and PR head after CI; never accept a moved head.
+          git fetch origin "$BRANCH"
+          FINAL_REMOTE_SHA="$(git rev-parse FETCH_HEAD)"
+          PR_HEAD_SHA="$(gh pr view "$PR_URL" --repo "$DESTINATION_REPOSITORY" --json headRefOid --jq '.headRefOid')"
+          test "$FINAL_REMOTE_SHA" = "$REMOTE_SHA"
+          test "$PR_HEAD_SHA" = "$REMOTE_SHA"
           while IFS= read -r path; do
             [ -n "$path" ] || continue
             expected_blob="$(git hash-object "$path")"
