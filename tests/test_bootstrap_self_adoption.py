@@ -120,6 +120,22 @@ class BootstrapSelfAdoptionExecutorTests(unittest.TestCase):
         self.assertEqual(kwargs["expected_destination_base_sha"], BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT)
         self.assertEqual(kwargs["commit_identity"], identity)
 
+    def test_apply_accepts_pinned_bootstrap_pull_request_created_status(self):
+        def create_pull_request(*args, **kwargs):
+            self.update_calls.append((args, kwargs))
+            return {
+                "status": "PULL_REQUEST_CREATED",
+                "pull_request_number": 472,
+                "pull_request_url": "https://github.com/mojtaba-arvin/github-repository-bootstrap/pull/472",
+            }
+
+        self.template_update.create_update_pr = create_pull_request
+        identity = {"name": "Mojtaba Arvin", "email": "m.arvin@example.com", "login": "mojtaba-arvin"}
+        with patch("gateway.bootstrap_self_adoption._actor_commit_identity", return_value=identity), patch("gateway.bootstrap_self_adoption._git", side_effect=self.fake_git):
+            result = execute(self.request("apply"), target_app_token=TOKEN)
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"]["result"]["status"], "PULL_REQUEST_CREATED")
+
     def test_apply_fails_closed_without_trusted_actor_identity(self):
         with patch("gateway.bootstrap_self_adoption._actor_commit_identity", return_value=None), patch("gateway.bootstrap_self_adoption._git", side_effect=self.fake_git):
             with self.assertRaisesRegex(TaskError, "trusted actor commit identity"):
