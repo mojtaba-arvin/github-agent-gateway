@@ -105,7 +105,7 @@ class SafeTaskErrorTests(unittest.TestCase):
         self.assertIn("category=RATE_LIMITED", unsafe_rate_limit)
         self.assertIn("retryable=false", unsafe_rate_limit)
         self.assertIn("category=UPSTREAM_ERROR", server_error)
-        self.assertIn("retryable=true", server_error)
+        self.assertIn("retryable=false", server_error)
 
     def test_api_403_diagnostic_includes_stage_and_accepted_permissions_without_body(self):
         error = GitHubAPIError(403, "sensitive repository response body", {
