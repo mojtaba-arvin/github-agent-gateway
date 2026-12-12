@@ -201,7 +201,7 @@ jobs:
             IDEMPOTENCY_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:body \"${IDEMPOTENCY_KEY}\""
           fi
           gh api graphql \
-            -f query='query($requestQuery:String!,$idempotencyQuery:String!,$owner:String!,$name:String!,$issueNumber:Int!){requestMatches:search(query:$requestQuery,type:ISSUE,first:100){issueCount nodes{... on Issue{number body}}} idempotencyMatches:search(query:$idempotencyQuery,type:ISSUE,first:100){issueCount nodes{... on Issue{number body}}} repository(owner:$owner,name:$name){issue(number:$issueNumber){comments(first:100){nodes{body} pageInfo{hasNextPage}}}}}' \
+            -f query='query($requestQuery:String!,$idempotencyQuery:String!,$owner:String!,$name:String!,$issueNumber:Int!){requestMatches:search(query:$requestQuery,type:ISSUE,first:50){issueCount nodes{... on Issue{number body}}} idempotencyMatches:search(query:$idempotencyQuery,type:ISSUE,first:50){issueCount nodes{... on Issue{number body}}} repository(owner:$owner,name:$name){issue(number:$issueNumber){comments(last:50){nodes{body} pageInfo{hasPreviousPage}}}} rateLimit{cost remaining resetAt}}' \
             -F requestQuery="$REQUEST_QUERY" \
             -F idempotencyQuery="$IDEMPOTENCY_QUERY" \
             -F owner="$OWNER" \
