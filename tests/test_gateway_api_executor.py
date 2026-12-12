@@ -1585,6 +1585,8 @@ class InstallationInventoryExecutionTests(unittest.TestCase):
             def __init__(self, token):
                 pass
             def get(self, path):
+                if path == "/installation":
+                    return self_test._installation_info()
                 return {
                     "id": 1484734686, "full_name": "mojtaba-arvin/openstrategist",
                     "visibility": "public", "private": False,
@@ -1605,6 +1607,8 @@ class InstallationInventoryExecutionTests(unittest.TestCase):
             def __init__(self, token):
                 pass
             def get(self, path):
+                if path == "/installation":
+                    return self_test._installation_info()
                 return {
                     "id": 1484734686, "full_name": "mojtaba-arvin/openstrategist",
                     "visibility": "public", "private": False,
@@ -1625,6 +1629,8 @@ class InstallationInventoryExecutionTests(unittest.TestCase):
             def __init__(self, token):
                 pass
             def get(self, path):
+                if path == "/installation":
+                    return self_test._installation_info()
                 return {
                     "id": 1484734686, "full_name": "mojtaba-arvin/openstrategist",
                     "visibility": "public", "private": False,
