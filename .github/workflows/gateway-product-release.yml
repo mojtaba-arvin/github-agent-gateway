@@ -61,6 +61,18 @@ jobs:
           python3 scripts/check_capability_openapi.py
           ruby -e "require 'yaml'; ARGV.each { |path| YAML.parse_file(path) }" templates/target-agent-task.yml templates/python-pypi-release.yml .github/workflows/projects-v2-app.yml .github/workflows/control-plane-preview.yml .github/workflows/control-plane-apply.yml .github/workflows/gateway-inbox-preview.yml .github/workflows/gateway-inbox-apply.yml .github/workflows/gateway-inbox-queue.yml .github/workflows/gateway-private-run-cleanup.yml .github/workflows/gateway-privacy-scrub.yml .github/workflows/openstrategist-source-discovery.yml .github/workflows/openstrategist-evidence-ingestion.yml .github/workflows/openstrategist-owner-portfolio-discovery.yml .github/workflows/gateway-product-release.yml .github/workflows/policy.yml
 
+      - name: Reconfirm tag target before publication
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          git fetch --no-tags origin "refs/tags/$RELEASE_TAG"
+          current_tag_sha="$(git rev-parse 'FETCH_HEAD^{commit}')"
+          if [[ "$current_tag_sha" != "$RELEASE_SHA" ]]; then
+            echo "Release tag moved during validation; refusing publication." >&2
+            exit 1
+          fi
+
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
