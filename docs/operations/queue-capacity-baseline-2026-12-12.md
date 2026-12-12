@@ -26,7 +26,7 @@ Across these five samples:
 
 ## Quota boundary
 
-The queue scanner's environment uses `github.token` (`GITHUB_TOKEN`/workflow token) and its logged API calls are **not** a measurement of the Gateway GitHub App installation-token quota. Apply jobs mint/use installation-scoped App tokens for target operations; those calls must be instrumented and reported separately, including installation ID, request category, response status, and rate-limit headers where available. Never infer App quota consumption from the queue scanner's API-call counters.
+The queue scanner's environment uses `github.token` (`GITHUB_TOKEN`/workflow token) and its logged API calls are **not** a measurement of the Gateway GitHub App installation-token quota. Apply jobs mint/use installation-scoped App tokens for target operations; those calls are instrumented and reported separately in [the App API usage sample baseline](app-api-usage-samples-2026-12-12.md). That record includes request categories, response status, elapsed time, and allowlisted rate-limit snapshots, while explicitly excluding token-mint and queue-scanner traffic. Never infer App quota consumption from the queue scanner's API-call counters.
 
 ## Optimization guardrails
 
@@ -42,3 +42,24 @@ The queue scanner's environment uses `github.token` (`GITHUB_TOKEN`/workflow tok
 - [Run 48954397046](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/48954397046)
 - [Run 48954569162](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/48954569162)
 - [Run 48954795667](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/48954795667)
+
+
+## Post-change GraphQL batching smoke samples
+
+The comment-read optimization is now merged on main. It requests up to 50 comments for up to five exact Issues in one GraphQL query and uses the GraphQL window only when the trusted bot-authored `gateway-queue:v1` marker is recognized and `hasPreviousPage=false`. Missing markers, older history, malformed responses, and GraphQL failures use complete REST pagination.
+
+| Workflow run | Gateway revision | Issues scanned | GraphQL batches | GraphQL point cost | REST comment pages / fallbacks | API calls (reads + writes) | Elapsed | Selected |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| [48966036617](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/48966036617) | `8fa08826986be99572116c903a555bd93b0ba27c` | 4 | 1 | 1 | 4 / 4 | 8 (3 + 5) | 6.97 s | 2 |
+| [48966483939](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/48966483939) | `7d4f6bbce6372d605a40d675070d0d9957e4b1d8` | 1 | 1 | 1 | 0 / 0 | 3 (2 + 1) | 2.04 s | 1 |
+| [48967916945](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/48967916945) | `91efa34e2c80b13329832348b01958ee1ea7c57b` | 7 | 2 | 2 | 0 / 0 | 8 (3 + 5) | 6.70 s | 5 |
+
+The first run exposed a live identity mismatch: GraphQL reports the Actions bot as `author.login=github-actions`, while the REST comment adapter uses `github-actions[bot]`. PR #3595 normalized only that exact actor. The next two runs demonstrate that the GraphQL path then recognized trusted markers without REST fallback.
+
+These are smoke samples with different workloads, not a controlled same-workload before/after comparison. The seven-Issue run demonstrates batching (two GraphQL requests for seven comment windows) and the queue batch limit (five selected). Performance acceptance still requires at least five comparable post-change runs, p50/p95 elapsed and API-call comparisons, an observed older-history REST fallback, and unchanged terminal queue outcomes.
+
+## Evidence boundary
+
+- GraphQL comment reads use the queue workflow token, not the target GitHub App installation token.
+- The one-Issue and seven-Issue samples are too small to set a capacity or concurrency budget.
+- No Apply authorization, idempotency, duplicate, replay, or exact workflow-run correlation check was removed or weakened.
