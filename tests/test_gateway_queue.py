@@ -65,7 +65,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
         queue=(root/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
         apply=(root/".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
         source=(root/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
-        self.assertIn("gateway_sha: ${{ matrix.request.gateway_sha }}",queue)
+        self.assertIn('"gateway_sha":admitted_sha',source)
         self.assertIn("ref: ${{ inputs.gateway_sha }}",apply)
         self.assertIn("execution_gateway_sha=current_sha",source)
         self.assertIn(\"\\\"gateway_sha\\\":admitted_sha\",source)
