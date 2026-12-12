@@ -116,7 +116,7 @@ def validate_duplicate_request(
                 payload
                 and payload.get("operation") == operation
                 and isinstance(params, dict)
-                and params.get("operation") == "apply"
+                and params.get("operation") in {"apply", "template_update_apply"}
                 and params.get("idempotency_key") == idempotency_key
             ):
                 raise DuplicateValidationError(
