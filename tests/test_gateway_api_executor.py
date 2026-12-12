@@ -951,6 +951,45 @@ class P1RestCapabilityTests(unittest.TestCase):
                 execute(request("rest.refs.delete", delete_params(expected_sha="b" * 40)), "app-token")
         self.assertFalse(client.deleted_ref)
 
+    def test_ref_delete_queries_only_active_workflow_statuses_with_bounded_pages(self):
+        class ActiveWorkflowInventory(FakeClient):
+            def __init__(self):
+                super().__init__()
+                self.workflow_paths = []
+            def paginate(self, path):
+                if "/actions/runs?branch=" in path:
+                    self.workflow_paths.append(path)
+                    return []
+                return super().paginate(path)
+        client = ActiveWorkflowInventory()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.refs.delete", delete_params()), "app-token")
+        self.assertEqual(result["data"]["deleted_ref"], "heads/old-branch")
+        self.assertEqual(
+            client.workflow_paths,
+            ["/repos/example-org/example-repo/actions/runs?branch=old-branch&status=" + status + "&per_page=20"
+             for status in ("queued", "in_progress", "waiting", "pending", "requested")],
+        )
+
+    def test_ref_delete_refuses_a_server_filtered_active_workflow_run(self):
+        class ActiveWorkflowInventory(FakeClient):
+            def __init__(self):
+                super().__init__()
+                self.workflow_paths = []
+            def paginate(self, path):
+                if "/actions/runs?branch=" in path:
+                    self.workflow_paths.append(path)
+                    if "status=in_progress" in path:
+                        return [{"status": "in_progress"}]
+                    return []
+                return super().paginate(path)
+        client = ActiveWorkflowInventory()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "active or pending workflow run"):
+                execute(request("rest.refs.delete", delete_params()), "app-token")
+        self.assertFalse(client.deleted_ref)
+        self.assertEqual(len(client.workflow_paths), 2)
+
     def test_ref_delete_rejects_incomplete_comparison_window(self):
         class IncompleteCompare(FakeClient):
             def get(self, path):
