@@ -1014,9 +1014,9 @@ class GatewaySelfPinTests(unittest.TestCase):
         self.assertEqual(config["gateway_skill_version"], "0.1.0-dev.24")
         self.assertEqual(lock["source"]["ref"], config["gateway_ref"])
         self.assertEqual(lock["version"], config["gateway_skill_version"])
-        self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), "0.1.0-dev.33")
+        self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), "0.1.0-dev.34")
         target_lock = json.loads((root / "templates/target-agent-skill.json").read_text(encoding="utf-8"))
-        self.assertEqual(target_lock["version"], "0.1.0-dev.33")
+        self.assertEqual(target_lock["version"], "0.1.0-dev.34")
 
 
 class GitTagRefValidationTests(unittest.TestCase):
