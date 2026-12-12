@@ -76,7 +76,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         )
 
     def test_self_adoption_permission_modes_are_least_privilege(self):
-        source = "6e261c9d717a64349d7d1c0fc95abc30c60bd9c8"
+        source = "40481a644958c39b9935d717647999e2520e97c4"
         candidate = "c" * 40
         preview = parse_request(body("bootstrap.self_adoption", {
             "contract_version": 1,
@@ -1047,9 +1047,9 @@ class GatewaySelfPinTests(unittest.TestCase):
         self.assertEqual(config["gateway_skill_version"], "0.1.0-dev.24")
         self.assertEqual(lock["source"]["ref"], config["gateway_ref"])
         self.assertEqual(lock["version"], config["gateway_skill_version"])
-        self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), "0.1.0-dev.37")
+        self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), "0.1.0-dev.38")
         target_lock = json.loads((root / "templates/target-agent-skill.json").read_text(encoding="utf-8"))
-        self.assertEqual(target_lock["version"], "0.1.0-dev.37")
+        self.assertEqual(target_lock["version"], "0.1.0-dev.38")
 
 
 class GitTagRefValidationTests(unittest.TestCase):
