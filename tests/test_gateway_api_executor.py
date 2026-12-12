@@ -142,7 +142,7 @@ class FakeClient:
         if path.endswith("/branches/old-branch"):
             return {"name": "old-branch", "protected": False}
         if path.endswith("/compare/main...old-branch"):
-            return {"status": "identical", "ahead_by": 0, "behind_by": 0}
+            return {"status": "identical", "ahead_by": 0, "behind_by": 0, "commits": [], "files": []}
         if path.endswith("/labels/bugfix"):
             return {"name": "bugfix", "color": "ff0000"}
         if path.endswith("/labels/bug"):
@@ -823,9 +823,37 @@ class P1RestCapabilityTests(unittest.TestCase):
         class UniqueCommits(FakeClient):
             def get(self, path):
                 if path.endswith("/compare/main...old-branch"):
-                    return {"status": "ahead", "ahead_by": 3, "behind_by": 1}
+                    return {"status": "ahead", "ahead_by": 3, "behind_by": 1,
+                            "commits": [{}, {}, {}], "files": [{"filename": "unique-work.py"}]}
                 return super().get(path)
         client = UniqueCommits()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaises(TaskError):
+                execute(request("rest.refs.delete", delete_params()), "app-token")
+        self.assertFalse(any(call[0] == "DELETE" for call in client.calls))
+
+    def test_ref_delete_allows_history_only_when_complete_comparison_has_no_changed_files(self):
+        class IntegratedHistory(FakeClient):
+            def get(self, path):
+                if path.endswith("/compare/main...old-branch"):
+                    return {"status": "ahead", "ahead_by": 2, "behind_by": 1,
+                            "commits": [{}, {}], "files": []}
+                return super().get(path)
+        client = IntegratedHistory()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.refs.delete", delete_params()), "app-token")
+        self.assertEqual(result["data"]["deleted_ref"], "heads/old-branch")
+        self.assertTrue(result["data"]["history_only"])
+        self.assertEqual(result["data"]["changed_file_count"], 0)
+
+    def test_ref_delete_rejects_incomplete_comparison_window(self):
+        class IncompleteCompare(FakeClient):
+            def get(self, path):
+                if path.endswith("/compare/main...old-branch"):
+                    return {"status": "ahead", "ahead_by": 2, "behind_by": 0,
+                            "commits": [{}], "files": []}
+                return super().get(path)
+        client = IncompleteCompare()
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             with self.assertRaises(TaskError):
                 execute(request("rest.refs.delete", delete_params()), "app-token")
