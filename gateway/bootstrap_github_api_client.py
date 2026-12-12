@@ -54,6 +54,7 @@ class GatewayAppGitHubApiClient:
         self._source_token = source_token
         self.target_repository = target_repository.lower()
         self._target_repository_node_id: str | None = None
+        self._target_default_branch: str | None = None
         self.timeout = timeout
 
     def __repr__(self) -> str:
@@ -259,6 +260,13 @@ class GatewayAppGitHubApiClient:
                 if self._target_repository_node_id not in (None, node_id):
                     raise GatewayGitHubApiClientError("Target repository GraphQL identity changed during the operation")
                 self._target_repository_node_id = node_id
+                default_branch_ref = target_repository.get("defaultBranchRef")
+                if isinstance(default_branch_ref, dict):
+                    default_branch = default_branch_ref.get("name")
+                    if isinstance(default_branch, str) and default_branch:
+                        if self._target_default_branch not in (None, default_branch):
+                            raise GatewayGitHubApiClientError("Target repository default branch changed during the operation")
+                        self._target_default_branch = default_branch
         return data
 
     def rest(self, method: str, endpoint: str, payload: dict[str, Any] | None = None) -> Any:
@@ -283,13 +291,17 @@ class GatewayAppGitHubApiClient:
             owner, name, branch_ref = match.groups()
             self._assert_target(owner, name)
             segments = branch_ref.split("/")
+            if self._target_repository_node_id is None or self._target_default_branch is None:
+                raise ValueError("Target repository identity and default branch must be verified before ref updates")
+            if branch_ref == self._target_default_branch:
+                raise ValueError("Direct updates to the target default branch are not allowed")
             if (
                 branch_ref.startswith("/")
                 or branch_ref.endswith("/")
                 or "//" in branch_ref
                 or ".." in branch_ref
                 or "@{" in branch_ref
-                or any(segment.startswith(".") or segment.endswith(".lock") for segment in segments)
+                or any(segment.startswith(".") or segment.endswith(".") or segment.endswith(".lock") for segment in segments)
                 or payload.get("force") is not False
                 or not isinstance(payload.get("sha"), str)
                 or not re.fullmatch(r"[0-9a-f]{40}", payload["sha"])
