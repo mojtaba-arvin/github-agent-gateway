@@ -118,6 +118,22 @@ def pages(token:str,path:str,repository:str,repository_id:str)->list[dict[str,An
         next_path=next_page_path(headers.get("link",""),repository,repository_id)
         if not next_path: return result
     raise ValueError("queue pagination exceeded ten pages")
+def workflow_run_pages(token:str,path:str,repository:str,repository_id:str)->list[dict[str,Any]]:
+    """Read a bounded workflow-run window for exact orphan Preview correlation."""
+    result=[]; next_path=path
+    for _ in range(10):
+        page,headers=api(token,"GET",next_path)
+        runs=page.get("workflow_runs") if isinstance(page,dict) else None
+        if not isinstance(runs,list):
+            raise ValueError("workflow-run inventory response is malformed")
+        result.extend(item for item in runs if isinstance(item,dict))
+        if len(result)>MAX_ISSUES:
+            raise ValueError("workflow-run inventory exceeded its safety limit")
+        next_path=next_page_path(headers.get("link",""),repository,repository_id)
+        if not next_path: return result
+    raise ValueError("workflow-run inventory exceeded ten pages")
+
+
 def graphql_comment_batch(token:str,owner:str,name:str,issues:list[dict[str,Any]])->dict[int,tuple[list[dict[str,Any]],bool]]:
     """Read bounded recent comment windows for several exact Issues in one fixed GraphQL query."""
     if not issues or len(issues)>5 or any(type(item.get("number")) is not int or item["number"]<=0 for item in issues):
@@ -484,10 +500,10 @@ def main()->int:
     if not token or repository.count("/")!=1 or not repository_id.isdigit() or len(current_sha)!=40: raise SystemExit("queue runner context is incomplete")
     owner,name=repository.split("/",1)
     scan_mode=os.environ.get("QUEUE_SCAN_MODE","all")
-    if scan_mode not in {"all","active_queue","manual_review","targeted_reconcile","terminal_recovery","inventory_only","recovery_only"}:
+    if scan_mode not in {"all","active_queue","manual_review","targeted_reconcile","terminal_recovery","inventory_only","recovery_only","orphan_reconcile"}:
         raise ValueError("QUEUE_SCAN_MODE must be all, active_queue, manual_review, targeted_reconcile, terminal_recovery, inventory_only, or recovery_only")
-    queue_state="open" if scan_mode=="active_queue" else "closed" if scan_mode=="terminal_recovery" else "all"
-    queue_issues=pages(token,f"/repos/{owner}/{name}/issues?state={queue_state}&labels=gateway-request&per_page=100",repository,repository_id) if scan_mode in {"all","active_queue","terminal_recovery","inventory_only","recovery_only"} else []
+    queue_state="open" if scan_mode in {"active_queue","orphan_reconcile"} else "closed" if scan_mode=="terminal_recovery" else "all"
+    queue_issues=pages(token,f"/repos/{owner}/{name}/issues?state={queue_state}&labels=gateway-request&per_page=100",repository,repository_id) if scan_mode in {"all","active_queue","terminal_recovery","inventory_only","recovery_only","orphan_reconcile"} else []
     review_issues=[]
     if scan_mode in {"all","manual_review","inventory_only"}:
         issue_number=os.environ.get("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER","")
@@ -512,9 +528,10 @@ def main()->int:
     if len(issues)>MAX_ISSUES: raise ValueError("queue and manual-review indexes exceeded the combined scan limit")
     issues.sort(key=lambda item:(str(item.get("created_at","")),int(item.get("number",0))))
     comment_issues=[issue for issue in issues if isinstance(issue.get("number"),int) and is_gateway_request_issue(issue)
-        and (scan_mode!="active_queue" or "gateway-request" in {item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)})
+        and (scan_mode not in {"active_queue","orphan_reconcile"} or "gateway-request" in {item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)})
         and (scan_mode!="manual_review" or (issue.get("state")=="open" and MANUAL_REVIEW_LABEL in {item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)} and "gateway-request" not in {item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}))]
     comments_by_issue=load_issue_comments(token,owner,name,repository,repository_id,comment_issues)
+    preview_runs=workflow_run_pages(token,f"/repos/{owner}/{name}/actions/workflows/gateway-inbox-preview.yml/runs?event=issues&per_page=100",repository,repository_id) if scan_mode=="orphan_reconcile" else []
     ready=[]; ready_repositories:set[str]=set(); inventory_counts={"records":0,"queued":0,"dispatching":0,"manual_review":0,"completed":0,"failed":0,"other_status":0,"malformed_markers":0,"unmarked_gateway_issues":0,"open_issues":0,"closed_issues":0,"records_with_queue_run_id":0,"records_with_terminal_result":0,"result_comment_candidates":0,"source_identity_mismatches":0,"request_identity_mismatches":0,"invalid_request_contracts":0}; now=int(datetime.now(timezone.utc).timestamp()); summary=[]; selected_wait_seconds=[]; manual_reviews=[]
     for issue in issues:
         if not isinstance(issue.get("number"),int) or not is_gateway_request_issue(issue): continue
@@ -535,10 +552,26 @@ def main()->int:
         if not markers:
             if scan_mode=="inventory_only":
                 inventory_counts["malformed_markers" if queue_marker_seen else "unmarked_gateway_issues"]+=1
+            elif scan_mode=="orphan_reconcile" and not queue_marker_seen:
+                diagnosis=orphan_inbox_diagnosis(issue,comments,preview_runs,repository,now)
+                if diagnosis is not None:
+                    try:
+                        from gateway.api_contract import parse_request
+                        request_id=parse_request(str(issue.get("body") or "")).request_id
+                    except Exception:
+                        request_id=""
+                    observed_at=datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00","Z")
+                    api(token,"POST",f"/repos/{owner}/{name}/issues/{issue['number']}/comments",{
+                        "body":render_inbox_diagnosis(issue["number"],request_id,diagnosis,observed_at)})
+                    record={"request_id":request_id or f"issue-{issue['number']}","reason":diagnosis["reason"]}
+                    index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
+                    summary.append(f"Issue #{issue['number']}: {diagnosis['status']}; automatic replay withheld and manual review indexed.")
             elif queue_marker_seen:
                 summary.append(f"Issue #{issue['number']}: malformed queue marker; skipped.")
             continue
         comment,record=markers[-1]; status=record.get("status")
+        if scan_mode=="orphan_reconcile":
+            continue
         if scan_mode=="inventory_only":
             inventory_counts["records"]+=1
             status_key=status if status in {"queued","dispatching","manual_review","completed","failed"} else "other_status"
