@@ -1,0 +1,215 @@
+import hashlib
+import json
+import threading
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from scripts.acquire_gateway_claim import (
+    ClaimError,
+    GitHubAPIError,
+    acquire_claim,
+    claim_tag_name,
+    format_claim_message,
+    parse_claim_message,
+    should_claim_idempotency,
+)
+
+
+MAIN_SHA = "1" * 40
+TREE_SHA = "2" * 40
+REQUEST_ID = "gateway-request-concurrent-001"
+IDEMPOTENCY_KEY = "template-update-v1:" + "a" * 64
+
+
+def metadata(run_id="1001", issue_number="55"):
+    return {
+        "issue_number": issue_number,
+        "run_id": run_id,
+        "run_attempt": "1",
+        "request_id_sha256": hashlib.sha256(REQUEST_ID.encode()).hexdigest(),
+        "target_repository": "owner/target",
+    }
+
+
+class FakeGitHub:
+    def __init__(self):
+        self.refs = {}
+        self.commits = {}
+        self.lock = threading.Lock()
+        self.create_ref_calls = 0
+        self.fail_after_store = False
+        self.fail_before_store = False
+        self.fail_readback = False
+
+    def __call__(self, method, path, payload=None):
+        if method == "POST" and path == "/git/commits":
+            encoded = json.dumps(payload, sort_keys=True).encode()
+            sha = hashlib.sha1(encoded).hexdigest()
+            self.commits[sha] = {"message": payload["message"]}
+            return 201, {"sha": sha}
+
+        if method == "POST" and path == "/git/refs":
+            with self.lock:
+                self.create_ref_calls += 1
+                ref = payload["ref"]
+                if self.fail_after_store:
+                    self.refs[ref] = payload["sha"]
+                    self.fail_after_store = False
+                    raise GitHubAPIError(None)
+                if self.fail_before_store:
+                    self.fail_before_store = False
+                    raise GitHubAPIError(500)
+                if ref in self.refs:
+                    raise GitHubAPIError(422)
+                self.refs[ref] = payload["sha"]
+                return 201, {"ref": ref}
+
+        if method == "GET" and path.startswith("/git/ref/tags/"):
+            if self.fail_readback:
+                raise GitHubAPIError(503)
+            ref = "refs/" + path[len("/git/ref/"):]
+            if ref not in self.refs:
+                raise GitHubAPIError(404)
+            return 200, {"object": {"type": "commit", "sha": self.refs[ref]}}
+
+        if method == "GET" and path.startswith("/git/commits/"):
+            sha = path.rsplit("/", 1)[-1]
+            return 200, self.commits[sha]
+
+        raise AssertionError(f"unexpected fake API call: {method} {path}")
+
+
+class AtomicGatewayClaimTests(unittest.TestCase):
+    def test_claim_refs_are_deterministic_hashed_and_do_not_leak_keys(self):
+        ref = claim_tag_name("idempotency", IDEMPOTENCY_KEY)
+        self.assertEqual(ref, claim_tag_name("idempotency", IDEMPOTENCY_KEY))
+        self.assertTrue(ref.startswith("gateway-claims-idempotency-"))
+        self.assertNotIn(IDEMPOTENCY_KEY, ref)
+
+    def test_claim_commit_message_contains_only_key_hash(self):
+        message = format_claim_message("idempotency", IDEMPOTENCY_KEY, metadata())
+        self.assertTrue(message.startswith("gateway-claim:v1\n"))
+        self.assertNotIn(IDEMPOTENCY_KEY, message)
+        parsed = parse_claim_message(message)
+        self.assertEqual(parsed["kind"], "idempotency")
+        self.assertEqual(parsed["key_sha256"], hashlib.sha256(IDEMPOTENCY_KEY.encode()).hexdigest())
+
+    def test_two_concurrent_admissions_for_same_key_have_exactly_one_winner(self):
+        fake = FakeGitHub()
+
+        def attempt(run_id):
+            try:
+                result = acquire_claim(
+                    fake,
+                    kind="request",
+                    key=REQUEST_ID,
+                    metadata=metadata(run_id=run_id),
+                    main_sha=MAIN_SHA,
+                    tree_sha=TREE_SHA,
+                )
+                return ("acquired", result)
+            except ClaimError as error:
+                return ("rejected", str(error))
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(attempt, ["1001", "1002"]))
+
+        self.assertEqual([status for status, _ in outcomes].count("acquired"), 1)
+        self.assertEqual([status for status, _ in outcomes].count("rejected"), 1)
+        self.assertEqual(len(fake.refs), 1)
+        self.assertEqual(fake.create_ref_calls, 2)
+
+    def test_ambiguous_create_with_same_run_readback_is_recovered(self):
+        fake = FakeGitHub()
+        fake.fail_after_store = True
+        result = acquire_claim(
+            fake,
+            kind="request",
+            key=REQUEST_ID,
+            metadata=metadata(),
+            main_sha=MAIN_SHA,
+            tree_sha=TREE_SHA,
+        )
+        self.assertTrue(result["recovered_after_ambiguous_create"])
+        self.assertEqual(len(fake.refs), 1)
+        self.assertEqual(fake.create_ref_calls, 1)
+
+    def test_ambiguous_create_without_readback_fails_closed_without_retry(self):
+        fake = FakeGitHub()
+        fake.fail_before_store = True
+        with self.assertRaisesRegex(ClaimError, "CLAIM_READBACK_AMBIGUOUS"):
+            acquire_claim(
+                fake,
+                kind="request",
+                key=REQUEST_ID,
+                metadata=metadata(),
+                main_sha=MAIN_SHA,
+                tree_sha=TREE_SHA,
+            )
+        self.assertEqual(fake.create_ref_calls, 1)
+        self.assertEqual(fake.refs, {})
+
+    def test_partial_idempotency_claim_failure_keeps_request_tombstone(self):
+        fake = FakeGitHub()
+        other = metadata(run_id="2002", issue_number="77")
+        acquire_claim(
+            fake,
+            kind="idempotency",
+            key=IDEMPOTENCY_KEY,
+            metadata=other,
+            main_sha=MAIN_SHA,
+            tree_sha=TREE_SHA,
+        )
+        acquire_claim(
+            fake,
+            kind="request",
+            key=REQUEST_ID,
+            metadata=metadata(),
+            main_sha=MAIN_SHA,
+            tree_sha=TREE_SHA,
+        )
+        with self.assertRaisesRegex(ClaimError, "CLAIM_ALREADY_HELD"):
+            acquire_claim(
+                fake,
+                kind="idempotency",
+                key=IDEMPOTENCY_KEY,
+                metadata=metadata(),
+                main_sha=MAIN_SHA,
+                tree_sha=TREE_SHA,
+            )
+        self.assertIn(f"refs/tags/{claim_tag_name('request', REQUEST_ID)}", fake.refs)
+        self.assertIn(f"refs/tags/{claim_tag_name('idempotency', IDEMPOTENCY_KEY)}", fake.refs)
+
+    def test_preview_does_not_claim_bootstrap_idempotency_key(self):
+        preview = {
+            "operation": "bootstrap.adoption",
+            "params": {"operation": "preview"},
+        }
+        apply = {
+            "operation": "bootstrap.adoption",
+            "params": {"operation": "apply", "idempotency_key": IDEMPOTENCY_KEY},
+        }
+        template_apply = {
+            "operation": "bootstrap.adoption",
+            "params": {"operation": "template_update_apply", "idempotency_key": IDEMPOTENCY_KEY},
+        }
+        self.assertFalse(should_claim_idempotency(preview))
+        self.assertTrue(should_claim_idempotency(apply))
+        self.assertTrue(should_claim_idempotency(template_apply))
+
+    def test_apply_workflow_requires_claim_before_target_token_and_executor(self):
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
+        claim = workflow.index("Acquire atomic Gateway request and idempotency claims")
+        target_token = workflow.index("Mint a single-repository, minimum-permission GitHub App token")
+        executor = workflow.index("Execute only the registered GitHub API operation")
+        self.assertLess(claim, target_token)
+        self.assertLess(target_token, executor)
+        self.assertIn("permission-contents: write", workflow)
+        self.assertIn("steps.atomic-claim.outcome == 'success'", workflow)
+        self.assertIn("workflow_dispatch:", workflow)
+
+
+if __name__ == "__main__":
+    unittest.main()
