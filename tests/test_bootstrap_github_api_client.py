@@ -330,6 +330,44 @@ class GatewayAppGitHubApiClientTests(unittest.TestCase):
         self.assertEqual([request.get_method() for request in calls], ["POST", "GET"])
         self.assertTrue(all(request.get_header("Authorization") == f"Bearer {TOKEN}" for request in calls))
 
+    def test_rest_allows_exact_target_compare_reads_with_two_full_shas(self):
+        calls = []
+        base = "a" * 40
+        head = "b" * 40
+
+        def urlopen(request, timeout):
+            calls.append(request)
+            return FakeResponse({
+                "merge_base_commit": {"sha": "c" * 40},
+                "files": [{"filename": "README.md", "status": "modified"}],
+            })
+
+        endpoint = f"repos/{TARGET}/compare/{base}...{head}"
+        with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen", side_effect=urlopen):
+            result = self.client.rest("GET", endpoint)
+        self.assertEqual(result["merge_base_commit"]["sha"], "c" * 40)
+        self.assertEqual(result["files"][0]["filename"], "README.md")
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].get_method(), "GET")
+        self.assertEqual(calls[0].full_url, f"https://api.github.com/{endpoint}")
+        self.assertEqual(calls[0].get_header("Authorization"), f"Bearer {TOKEN}")
+
+    def test_rest_rejects_malformed_or_cross_repository_compare_reads(self):
+        base = "a" * 40
+        head = "b" * 40
+        invalid = (
+            f"repos/{TARGET}/compare/{base}...{head[:-1]}",
+            f"repos/{TARGET}/compare/{base.upper()}...{head}",
+            f"repos/someone/else/compare/{base}...{head}",
+            f"repos/{TARGET}/compare/main...{head}",
+        )
+        with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen") as mocked:
+            for endpoint in invalid:
+                with self.subTest(endpoint=endpoint):
+                    with self.assertRaisesRegex(ValueError, "not allowlisted|target-scoped"):
+                        self.client.rest("GET", endpoint)
+        mocked.assert_not_called()
+
     def test_rest_rejects_cross_repository_and_unregistered_routes(self):
         with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen") as mocked:
             with self.assertRaisesRegex(ValueError, "target-scoped"):
