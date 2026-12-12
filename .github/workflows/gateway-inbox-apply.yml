@@ -189,80 +189,32 @@ jobs:
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           REQUEST_ID: ${{ inputs.request_id }}
           IDEMPOTENCY_KEY: ${{ inputs.idempotency_key }}
+          OPERATION: ${{ inputs.operation }}
         run: |
           set -euo pipefail
           DUPLICATE_VALIDATION_STARTED_MS=$(date +%s%3N)
-          if ! gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments?per_page=100" > issue-comments.json; then
-            echo "Duplicate validation failed while reading source Issue comments; no replay is permitted."
-            exit 1
-          fi
-          python - <<'PY'
-          import json
-          from pathlib import Path
-          pages=json.loads(Path("issue-comments.json").read_text(encoding="utf-8"))
-          print(f"Duplicate validation comments: pages={len(pages)} items={sum(len(page) for page in pages)}")
-          PY
-          if ! gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100" > all-issues.json; then
-            echo "Duplicate validation failed while reading repository Issues; no replay is permitted."
-            exit 1
-          fi
-          DUPLICATE_VALIDATION_ELAPSED_MS=$(( $(date +%s%3N) - DUPLICATE_VALIDATION_STARTED_MS ))
-          export DUPLICATE_VALIDATION_ELAPSED_MS
-          python - <<'PY'
-          import json, os
-          from pathlib import Path
-          comment_pages=json.loads(Path("issue-comments.json").read_text(encoding="utf-8"))
-          issue_pages=json.loads(Path("all-issues.json").read_text(encoding="utf-8"))
-          issues=[item for page in issue_pages for item in page]
-          comments=[item for page in comment_pages for item in page]
-          print(f"Duplicate validation metrics: elapsed_ms={os.environ['DUPLICATE_VALIDATION_ELAPSED_MS']} comment_pages={len(comment_pages)} comments={len(comments)} issue_pages={len(issue_pages)} issues_scanned={len(issues)} base_api_reads=2")
-          PY
-          python - <<'PY'
-          import json, os, re
-          from pathlib import Path
-          pages=json.loads(Path("issue-comments.json").read_text(encoding="utf-8"))
-          comments=[item for page in pages for item in page]
-          rid=os.environ["REQUEST_ID"]
-          terminal_result_exists=any(
-              "gateway-result:v1" in str(item.get("body",""))
-              and re.search(r"(?m)^Request: " + re.escape(rid) + r"\s*$", str(item.get("body","")))
-              for item in comments
-          )
-          if terminal_result_exists:
-              raise SystemExit("GATEWAY_REPLAY_REJECTED: this request already has a terminal result")
-          PY
-          python - <<'PY'
-          import json, os
-          from pathlib import Path
-          current=int(os.environ["ISSUE_NUMBER"])
-          request_id=os.environ["REQUEST_ID"]
-          pages=json.loads(Path("all-issues.json").read_text(encoding="utf-8"))
-          issues=[item for page in pages for item in page]
-          def issue_request_id(body):
-              if not isinstance(body,str) or not body.startswith("gateway-request:v1"):
-                  return None
-              try:
-                  payload=json.loads(body.split("\n",1)[1])
-              except (IndexError, json.JSONDecodeError):
-                  return None
-              value=payload.get("request_id")
-              return value if isinstance(value,str) else None
-          matches=[
-              item.get("number") for item in issues
-              if item.get("number") != current
-              and "pull_request" not in item
-              and issue_request_id(item.get("body")) == request_id
-          ]
-          if matches:
-              raise SystemExit("request_id is already present in another Gateway Issue")
-          PY
+          OWNER="${GITHUB_REPOSITORY%%/*}"
+          NAME="${GITHUB_REPOSITORY#*/}"
+          REQUEST_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:body \"${REQUEST_ID}\""
+          IDEMPOTENCY_QUERY="$REQUEST_QUERY"
           if [[ -n "$IDEMPOTENCY_KEY" ]]; then
-            python scripts/check_apply_replay.py \
-              --issues-file all-issues.json \
-              --current-issue "$ISSUE_NUMBER" \
-              --idempotency-key "$IDEMPOTENCY_KEY" \
-              --repository "$GITHUB_REPOSITORY"
+            IDEMPOTENCY_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:body \"${IDEMPOTENCY_KEY}\""
           fi
+          gh api graphql \
+            -f query='query($requestQuery:String!,$idempotencyQuery:String!,$owner:String!,$name:String!,$issueNumber:Int!){requestMatches:search(query:$requestQuery,type:ISSUE,first:100){issueCount nodes{... on Issue{number body}}} idempotencyMatches:search(query:$idempotencyQuery,type:ISSUE,first:100){issueCount nodes{... on Issue{number body}}} repository(owner:$owner,name:$name){issue(number:$issueNumber){comments(first:100){nodes{body} pageInfo{hasNextPage}}}}}' \
+            -F requestQuery="$REQUEST_QUERY" \
+            -F idempotencyQuery="$IDEMPOTENCY_QUERY" \
+            -F owner="$OWNER" \
+            -F name="$NAME" \
+            -F issueNumber="$ISSUE_NUMBER" > duplicate-search.json
+          python scripts/check_duplicate_request.py \
+            --response-file duplicate-search.json \
+            --current-issue "$ISSUE_NUMBER" \
+            --request-id "$REQUEST_ID" \
+            --idempotency-key "$IDEMPOTENCY_KEY" \
+            --operation "$OPERATION"
+          DUPLICATE_VALIDATION_ELAPSED_MS=$(( $(date +%s%3N) - DUPLICATE_VALIDATION_STARTED_MS ))
+          echo "duplicate_validation_elapsed_ms=$DUPLICATE_VALIDATION_ELAPSED_MS"
 
       - name: Mint a Gateway-repository App token for Inbox control-plane operations
         id: gateway-app-token
