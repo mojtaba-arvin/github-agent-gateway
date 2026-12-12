@@ -1113,13 +1113,13 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             repo + "/git/ref/" + urllib.parse.quote(ref, safe="/"))
         expected_sha = p["expected_sha"].lower()
         if current.get("object", {}).get("sha") != expected_sha:
-            raise TaskError("branch SHA differs from expected_sha; refusing deletion")
+            raise TaskError("branch SHA differs from expected_sha; inspect the current ref and submit a fresh request with its exact SHA.", stage="branch_ref_precondition", field="params.expected_sha", code="STALE_BRANCH_SHA")
         default_ref = "heads/" + default_branch
         default_current = _call_with_stage(client, "default_branch_ref_lookup", client.get,
             repo + "/git/ref/" + urllib.parse.quote(default_ref, safe="/"))
         expected_default_sha = p["expected_default_branch_sha"]
         if default_current.get("object", {}).get("sha") != expected_default_sha:
-            raise TaskError("default branch SHA differs from the reviewed lifecycle evidence; refusing deletion")
+            raise TaskError("default branch SHA changed after lifecycle review; refresh the default-branch inventory and submit a fresh request with the current SHA.", stage="branch_ref_precondition", field="params.expected_default_branch_sha", code="STALE_DEFAULT_BRANCH_SHA")
         branch_metadata = _call_with_stage(client, "branch_protection_lookup", client.get,
             repo + "/branches/" + branch_q)
         if not isinstance(branch_metadata, dict) or type(branch_metadata.get("protected")) is not bool:
@@ -1239,9 +1239,9 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                     branch_commit_tree_cache, branch_tree_cache,
                 )
                 if default_entry is None and branch_entry is None:
-                    raise TaskError("changed path is missing from both commit trees; refusing deletion")
+                    raise TaskError("changed path could not be verified in either commit tree; preserve the branch and refresh the lifecycle evidence before a new request.", stage="branch_content_guard", field="params.lifecycle_evidence", code="BRANCH_CONTENT_UNVERIFIABLE")
                 if default_entry != branch_entry:
-                    raise TaskError("branch has unique tree content not present on the default branch; preserve or integrate it before deletion")
+                    raise TaskError("branch has unique tree content not preserved on the default branch; integrate the unique changes or preserve the exact branch head, then submit a new request with fresh SHAs.", stage="branch_content_guard", field="params.lifecycle_evidence", code="BRANCH_CONTENT_NOT_PRESERVED")
 
 
         ruleset_summaries = _call_with_stage(client, "active_ruleset_inventory", client.paginate,
