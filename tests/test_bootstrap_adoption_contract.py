@@ -174,10 +174,10 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
 
 
 
-    def test_template_update_source_pin_uses_verified_pr_readback_fix_without_moving_other_pins(self):
+    def test_template_update_source_pin_uses_read_only_preview_fix_without_moving_other_pins(self):
         self.assertEqual(
             BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
-            "40481a644958c39b9935d717647999e2520e97c4",
+            "191f776df1b5bede31b7545e9c68fc57355db9c6",
         )
         self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "920bc03e92feb555c362bfd939f6cfa516058708")
         self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "40481a644958c39b9935d717647999e2520e97c4")
