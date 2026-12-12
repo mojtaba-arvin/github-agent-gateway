@@ -80,6 +80,33 @@ gateway-request:v1
 
 Do not reuse a request ID. If execution becomes ambiguous after a remote write, inspect the target repository before submitting a new request.
 
+## Delete an obsolete branch (GH-005)
+
+Branch deletion requires a lifecycle review, not only an unchanged SHA. Before submitting the request, inspect the target branch, its default branch, open Issues and PRs, recent workflow runs, and the intended preservation path. The request must include:
+
+- `expected_sha`: exact 40-character branch commit SHA.
+- `expected_default_branch_sha`: exact full SHA of the target repository's default branch at review time.
+- `lifecycle_disposition: "DELETE"`: explicit operator disposition; `PRESERVE_ACTIVE`, `ARCHIVE_THEN_DELETE`, or `UNRESOLVED` are not deletion authorization.
+- `lifecycle_evidence`: bounded review note containing the exact branch name and expected SHA.
+- `confirm_no_linked_issue_work: true`: explicit confirmation that no linked Issue, release/evaluation checkpoint, or in-progress work depends on the branch.
+
+The Gateway independently verifies the complete branch inventory, exact branch and default-branch SHAs, branch protection and active rulesets, open PR inventory, comparison against the default branch, open-Issue references to the branch/SHA, and queued or running Actions workflows. Any unique commits ahead of the default branch, incomplete inventory, dependency, active workflow, or changed SHA blocks deletion. The default-branch SHA and branch SHA are re-read immediately before the delete. GitHub does not provide an atomic compare-and-delete, so a small external race window remains and is reported in the result.
+
+A branch with unique work must be preserved or integrated through a normal PR first. Do not treat age, branch naming, a matching SHA, or absence of open PRs as sufficient evidence.
+
+Example request parameters (replace every value with the exact inspected target state):
+
+```json
+{
+  "ref": "heads/obsolete-branch",
+  "expected_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "expected_default_branch_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "lifecycle_disposition": "DELETE",
+  "lifecycle_evidence": "Reviewed obsolete-branch at aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; no unique commits or active dependencies remain.",
+  "confirm_no_linked_issue_work": true
+}
+```
+
 ## Update a pull request branch (GH-020)
 
 Use `rest.pull_requests.update_branch` when an open pull request's head branch is behind its base branch. This is different from changing the PR's base branch (which only retargets the PR and does not update its head).
