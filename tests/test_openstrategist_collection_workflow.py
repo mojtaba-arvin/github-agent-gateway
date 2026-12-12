@@ -31,10 +31,12 @@ class OpenStrategistDiscoveryWorkflowTests(unittest.TestCase):
         self.assertNotIn("actions: write", workflow)
         self.assertNotIn("issues: write", workflow)
 
-    def test_ingestion_workflow_is_scheduled_and_has_no_manual_or_source_side_triggers(self):
+    def test_ingestion_workflow_is_scheduled_and_gateway_dispatchable(self):
         workflow = INGESTION_WORKFLOW.read_text(encoding="utf-8")
         self.assertIn('cron: "31 */6 * * *"', workflow)
-        self.assertNotIn("\n  workflow_dispatch:", workflow)
+        self.assertIn("\n  workflow_dispatch:", workflow)
+        self.assertIn("gateway_request_id:", workflow)
+        self.assertIn("inputs.gateway_request_id", workflow)
         self.assertNotIn("\n  push:", workflow)
         self.assertNotIn("\n  pull_request:", workflow)
         self.assertIn("permission-contents: write", workflow)
