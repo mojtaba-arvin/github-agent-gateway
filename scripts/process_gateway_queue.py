@@ -22,7 +22,7 @@ METRICS={"api_calls":0,"api_reads":0,"api_writes":0,"api_errors":0,"http_error_r
     "active_queue_issues_scanned":0,"manual_review_issues_scanned":0,"other_issues_scanned":0,
     "active_queue_comments_pages":0,"manual_review_comments_pages":0,"other_comments_pages":0,
     "active_queue_comments_elapsed_ms":0,"manual_review_comments_elapsed_ms":0,"other_comments_elapsed_ms":0,
-    "graphql_comment_batches":0,"graphql_comment_cost":0,"graphql_comment_remaining":-1,"graphql_comment_fallback_issues":0,"graphql_comment_errors":0}
+    "graphql_comment_batches":0,"graphql_comment_cost":0,"graphql_comment_remaining":-1,"graphql_comment_fallback_issues":0,"graphql_comment_marker_fallback_issues":0,"graphql_comment_errors":0}
 def add_manual_review(items:list[dict[str,Any]],issue:dict[str,Any],record:dict[str,Any])->None:
     number=issue.get("number")
     if type(number) is not int or any(item.get("issue_number")==number for item in items): return
@@ -200,8 +200,16 @@ def load_issue_comments(token:str,owner:str,name:str,repository:str,repository_i
             started=time.monotonic()
             window=windows.get(number)
             if window is not None and not window[1]:
-                result[number]=window[0]
-                continue
+                comments=window[0]
+                marker_present=any(
+                    (comment.get("user") or {}).get("login")=="github-actions[bot]"
+                    and str(comment.get("body") or "").startswith(MARKER)
+                    for comment in comments
+                )
+                if marker_present:
+                    result[number]=comments
+                    continue
+                METRICS["graphql_comment_marker_fallback_issues"]+=1
             METRICS["graphql_comment_fallback_issues"]+=1
             before=METRICS["comments_pages"]
             result[number]=pages(token,f"/repos/{owner}/{name}/issues/{number}/comments?per_page=100",repository,repository_id)
@@ -567,13 +575,14 @@ def main()->int:
             f"- GraphQL comment batches: {METRICS['graphql_comment_batches']}",
             f"- GraphQL comment point cost: {METRICS['graphql_comment_cost']}",
             f"- GraphQL comment fallback Issues: {METRICS['graphql_comment_fallback_issues']}",
+            f"- GraphQL windows missing a trusted queue marker: {METRICS['graphql_comment_marker_fallback_issues']}",
             f"- Actions run lookups: {METRICS['actions_run_lookups']}",
             f"- HTTP error responses: {METRICS['http_error_responses']}",f"- Handled expected HTTP errors: {METRICS['handled_http_errors']}",f"- Unhandled API errors: {max(0,METRICS['api_errors']-METRICS['handled_http_errors'])}",f"- Transport errors: {METRICS['transport_errors']}",f"- Rate-limit responses: {METRICS['rate_limit_responses']}",
             "", "## Manual review queue", "",
             *(["Manual-review records are reconciled by the dedicated event-driven and scheduled workflow."]
               if scan_mode=="active_queue" else manual_review_report(manual_reviews))]
         Path(target).write_text("\n".join(report)+"\n",encoding="utf-8")
-    print(f"Queue scan metrics: mode={scan_mode} elapsed_ms={elapsed_ms} scanned={len(issues)} selected={len(ready)} batch_limit={MAX_BATCH} api_calls={METRICS['api_calls']} api_reads={METRICS['api_reads']} api_writes={METRICS['api_writes']} comments_pages={METRICS['comments_pages']} graphql_comment_batches={METRICS['graphql_comment_batches']} graphql_comment_cost={METRICS['graphql_comment_cost']} graphql_comment_fallback_issues={METRICS['graphql_comment_fallback_issues']} actions_run_lookups={METRICS['actions_run_lookups']} http_error_responses={METRICS['http_error_responses']} handled_http_errors={METRICS['handled_http_errors']} unhandled_api_errors={max(0,METRICS['api_errors']-METRICS['handled_http_errors'])} transport_errors={METRICS['transport_errors']} rate_limit_responses={METRICS['rate_limit_responses']} manual_review={len(manual_reviews)}")
+    print(f"Queue scan metrics: mode={scan_mode} elapsed_ms={elapsed_ms} scanned={len(issues)} selected={len(ready)} batch_limit={MAX_BATCH} api_calls={METRICS['api_calls']} api_reads={METRICS['api_reads']} api_writes={METRICS['api_writes']} comments_pages={METRICS['comments_pages']} graphql_comment_batches={METRICS['graphql_comment_batches']} graphql_comment_cost={METRICS['graphql_comment_cost']} graphql_comment_fallback_issues={METRICS['graphql_comment_fallback_issues']} graphql_comment_marker_fallback_issues={METRICS['graphql_comment_marker_fallback_issues']} actions_run_lookups={METRICS['actions_run_lookups']} http_error_responses={METRICS['http_error_responses']} handled_http_errors={METRICS['handled_http_errors']} unhandled_api_errors={max(0,METRICS['api_errors']-METRICS['handled_http_errors'])} transport_errors={METRICS['transport_errors']} rate_limit_responses={METRICS['rate_limit_responses']} manual_review={len(manual_reviews)}")
     print(json.dumps({"scheduled":len(ready),"scanned":len(issues),"batch_limit":MAX_BATCH,
         "oldest_selected_wait_seconds":oldest_wait,"metrics":metrics,"manual_review":manual_reviews},sort_keys=True)); return 0
 if __name__=="__main__":

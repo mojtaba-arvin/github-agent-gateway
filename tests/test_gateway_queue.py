@@ -290,6 +290,41 @@ class GatewayQueueRecordTests(unittest.TestCase):
         finally:
             METRICS.update(previous)
 
+    def test_complete_graphql_window_without_trusted_queue_marker_falls_back_to_rest(self):
+        from unittest.mock import patch
+        issue={"number":43,"labels":[{"name":"gateway-request"}]}
+        comment={"id":123,"body":"gateway-queue:v1","user":{"login":"github-actions[bot]"}}
+        previous=dict(METRICS)
+        try:
+            for key in METRICS: METRICS[key]=0
+            with patch("scripts.process_gateway_queue.graphql_comment_batch",
+                       return_value={43:([{"id":1,"body":"human note","user":{"login":"maintainer"}}],False)}), \
+                 patch("scripts.process_gateway_queue.pages",return_value=[comment]) as rest:
+                result=load_issue_comments("token","owner","repo","owner/repo","1",[issue])
+            self.assertEqual(result[43],[comment])
+            self.assertIn("/issues/43/comments?per_page=100",rest.call_args.args[1])
+            self.assertEqual(METRICS["graphql_comment_marker_fallback_issues"],1)
+            self.assertEqual(METRICS["graphql_comment_fallback_issues"],1)
+        finally:
+            METRICS.update(previous)
+
+    def test_complete_graphql_window_with_trusted_queue_marker_avoids_rest_fallback(self):
+        from unittest.mock import patch
+        issue={"number":44,"labels":[{"name":"gateway-request"}]}
+        comment={"id":124,"body":"gateway-queue:v1\\n{}","user":{"login":"github-actions[bot]"}}
+        previous=dict(METRICS)
+        try:
+            for key in METRICS: METRICS[key]=0
+            with patch("scripts.process_gateway_queue.graphql_comment_batch",
+                       return_value={44:([comment],False)}), \
+                 patch("scripts.process_gateway_queue.pages",side_effect=AssertionError("REST fallback was unexpected")):
+                result=load_issue_comments("token","owner","repo","owner/repo","1",[issue])
+            self.assertEqual(result[44],[comment])
+            self.assertEqual(METRICS["graphql_comment_fallback_issues"],0)
+            self.assertEqual(METRICS["graphql_comment_marker_fallback_issues"],0)
+        finally:
+            METRICS.update(previous)
+
     def test_queue_marker_round_trip(self):
         record={"status":"queued","request_id":"gateway-test","retry_at":"2026-12-10T16:00:00Z"}
         self.assertEqual(parse_marker(render(record)),record)
