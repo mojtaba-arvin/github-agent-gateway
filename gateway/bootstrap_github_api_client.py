@@ -23,6 +23,9 @@ class GatewayAppGitHubApiClient:
     _POST_ROUTE = re.compile(
         r"^repos/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/(?:git/(?:blobs|trees|commits|refs)|pulls)$"
     )
+    _PATCH_REF_ROUTE = re.compile(
+        r"^repos/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/git/refs/heads/([A-Za-z0-9._/-]{1,200})$"
+    )
     _GET_ROUTE = re.compile(
         r"^repos/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/(?:releases|tags)(?:\?per_page=100)?$"
     )
@@ -273,6 +276,25 @@ class GatewayAppGitHubApiClient:
                 self._assert_target(*compare_match.groups()[:2])
             else:
                 self._assert_target(*match.groups())
+        elif method == "PATCH":
+            match = self._PATCH_REF_ROUTE.fullmatch(endpoint)
+            if match is None or not isinstance(payload, dict) or set(payload) != {"sha", "force"}:
+                raise ValueError("REST PATCH route is not allowlisted")
+            owner, name, branch_ref = match.groups()
+            self._assert_target(owner, name)
+            segments = branch_ref.split("/")
+            if (
+                branch_ref.startswith("/")
+                or branch_ref.endswith("/")
+                or "//" in branch_ref
+                or ".." in branch_ref
+                or "@{" in branch_ref
+                or any(segment.startswith(".") or segment.endswith(".lock") for segment in segments)
+                or payload.get("force") is not False
+                or not isinstance(payload.get("sha"), str)
+                or not re.fullmatch(r"[0-9a-f]{40}", payload["sha"])
+            ):
+                raise ValueError("Git ref update must be a guarded non-force fast-forward")
         else:
             raise ValueError("REST method is not allowlisted")
         response = self._request(method, endpoint, payload)
