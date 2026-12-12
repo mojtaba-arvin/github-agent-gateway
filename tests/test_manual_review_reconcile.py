@@ -1,4 +1,6 @@
+import json
 import os
+import tempfile
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -47,6 +49,29 @@ class ManualReviewReconciliationTests(unittest.TestCase):
             "issue": {"number": 2960},
         }
         self.assertEqual(trusted_result_issue_number(event), 2960)
+
+    def test_issue_comment_routes_to_exact_targeted_reconciliation(self):
+        event = {
+            "comment": {
+                "user": {"login": "github-actions[bot]"},
+                "body": "gateway-result:v1\\n{}",
+            },
+            "issue": {"number": 2960},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            event_path = Path(tmp) / "event.json"
+            event_path.write_text(json.dumps(event), encoding="utf-8")
+            with patch.dict(os.environ, {
+                "GITHUB_EVENT_NAME": "issue_comment",
+                "GITHUB_EVENT_PATH": str(event_path),
+            }, clear=True), patch(
+                "scripts.reconcile_gateway_manual_review.queue_main", return_value=0
+            ) as queue:
+                self.assertEqual(main(), 0)
+                self.assertEqual(os.environ["QUEUE_SCAN_MODE"], "targeted_reconcile")
+                self.assertEqual(os.environ["GATEWAY_RECONCILE_ISSUE_NUMBER"], "2960")
+                self.assertNotIn("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER", os.environ)
+                queue.assert_called_once_with()
 
     def test_untrusted_or_pull_request_comments_are_ignored(self):
         untrusted = {
