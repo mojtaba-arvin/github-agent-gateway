@@ -125,8 +125,9 @@ class GatewayQueueRecordTests(unittest.TestCase):
     def test_queue_workflow_exposes_non_apply_recovery_modes(self):
         root=Path(__file__).resolve().parents[1]
         workflow=(root/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
-        self.assertIn("- manual_review",workflow)
-        self.assertIn("- terminal_recovery",workflow)
+        self.assertNotIn("- manual_review",workflow)
+        self.assertNotIn("- terminal_recovery",workflow)
+        self.assertNotIn("- all",workflow)
         self.assertIn("needs.discover.outputs.queue",workflow)
         source=(root/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         self.assertIn('scan_mode=="manual_review"',source)
@@ -209,7 +210,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertIn("Apply withheld",source)
         workflow=(Path(__file__).resolve().parents[1]/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
         self.assertIn("QUEUE_SCAN_MODE: ${{ github.event.schedule ==",workflow)
-        self.assertIn("17 3 * * *",workflow)
+        self.assertNotIn("17 3 * * *",workflow)
         self.assertIn("active_queue",workflow)
         self.assertIn("scan_mode:",workflow)
         manual=(Path(__file__).resolve().parents[1]/".github/workflows/gateway-inbox-manual-review.yml").read_text(encoding="utf-8")
@@ -245,12 +246,14 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertLess(targeted,admission)
         self.assertIn("read/reconcile-only",source)
 
-    def test_queue_and_event_reconciliation_share_single_writer_group(self):
+    def test_queue_and_manual_review_use_disjoint_concurrency_groups(self):
         root=Path(__file__).resolve().parents[1]
         queue=(root/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
         event=(root/".github/workflows/gateway-inbox-manual-review.yml").read_text(encoding="utf-8")
-        self.assertIn("group: gateway-inbox-state-reconciliation",queue)
-        self.assertIn("group: gateway-inbox-state-reconciliation",event)
+        self.assertIn("gateway-inbox-state-reconciliation",queue)
+        self.assertIn("gateway-inbox-manual-review-state-reconciliation",queue)
+        self.assertIn("group: gateway-inbox-manual-review-state-reconciliation",event)
+        self.assertIn("inputs.scan_mode == 'orphan_reconcile'",queue)
         self.assertIn("cancel-in-progress: false",queue)
         self.assertIn("cancel-in-progress: false",event)
 
@@ -734,5 +737,5 @@ class OrphanReconciliationScheduleTests(unittest.TestCase):
         workflow = (root / ".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
         self.assertIn('    - cron: "13,43 * * * *"', workflow)
         self.assertIn("github.event.schedule == '13,43 * * * *' && 'orphan_reconcile'", workflow)
-        self.assertIn("github.event.schedule == '17 3 * * *' && 'all'", workflow)
+        self.assertNotIn("github.event.schedule == '17 3 * * *' && 'all'", workflow)
 
