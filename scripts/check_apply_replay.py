@@ -47,7 +47,100 @@ def matching_prior_requests(
     return matches
 
 
-def has_queue_admission(comments: list[dict[str, Any]], request_id: str) -> bool:
+def parse_terminal_result(body: str, request_id: str) -> dict[str, str]:
+    match = re.search(r"(?m)^Request: " + re.escape(request_id) + r"\s*$", body)
+    if not match:
+        raise RuntimeError("terminal result marker does not match its request; replay state is ambiguous")
+    fields: dict[str, str] = {}
+    for line in body.splitlines():
+        if ": " in line:
+            name, value = line.split(": ", 1)
+            fields[name] = value
+    if fields.get("Status") != "failed":
+        return fields
+    if not fields.get("Error category"):
+        raise RuntimeError("terminal failure result omitted its error category; replay state is ambiguous")
+    return fields
+
+
+def fetch_workflow_run_jobs(repository: str, run_id: int) -> list[dict[str, Any]]:
+    try:
+        completed = subprocess.run(
+            [
+                "gh", "api", "--paginate", "--slurp",
+                f"repos/{repository}/actions/runs/{run_id}/jobs?per_page=100",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        pages = json.loads(completed.stdout)
+    except (OSError, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
+        raise RuntimeError("could not verify the prior Apply workflow run; fail closed") from exc
+    if not isinstance(pages, list) or any(not isinstance(page, dict) for page in pages):
+        raise RuntimeError("invalid prior Apply workflow jobs response; fail closed")
+    jobs = []
+    for page in pages:
+        page_jobs = page.get("jobs")
+        if not isinstance(page_jobs, list):
+            raise RuntimeError("prior Apply workflow jobs response omitted jobs; fail closed")
+        jobs.extend(job for job in page_jobs if isinstance(job, dict))
+    return jobs
+
+
+def proves_executor_skipped(
+    fields: dict[str, str],
+    issue_number: int,
+    request_id: str,
+    repository: str,
+    jobs_fetcher=fetch_workflow_run_jobs,
+) -> bool:
+    run_url = fields.get("Workflow run", "")
+    expected_prefix = f"https://github.com/{repository}/actions/runs/"
+    if not run_url.startswith(expected_prefix):
+        raise RuntimeError("pre-execution result has no exact Gateway workflow run URL; fail closed")
+    run_id_text = run_url[len(expected_prefix):]
+    if not run_id_text.isdigit() or run_url != expected_prefix + run_id_text:
+        raise RuntimeError("pre-execution result workflow run URL is malformed; fail closed")
+    jobs = jobs_fetcher(repository, int(run_id_text))
+    expected_fragment = f"({issue_number}, {request_id},"
+    matches = [
+        job for job in jobs
+        if isinstance(job.get("name"), str)
+        and job["name"].startswith("apply (")
+        and expected_fragment in job["name"]
+        and job["name"].endswith("/ execute")
+    ]
+    if len(matches) != 1:
+        raise RuntimeError("could not uniquely correlate the prior Apply job; fail closed")
+    steps = matches[0].get("steps")
+    if not isinstance(steps, list):
+        raise RuntimeError("prior Apply job omitted step outcomes; fail closed")
+    executor_steps = [
+        step for step in steps
+        if isinstance(step, dict)
+        and step.get("name") == "Execute only the registered GitHub API operation"
+    ]
+    if (
+        matches[0].get("status") != "completed"
+        or matches[0].get("conclusion") != "failure"
+        or len(executor_steps) != 1
+        or executor_steps[0].get("status") != "completed"
+        or executor_steps[0].get("conclusion") != "skipped"
+    ):
+        raise RuntimeError("prior Apply job does not prove the executor was skipped; fail closed")
+    return True
+
+
+def has_queue_admission(
+    comments: list[dict[str, Any]],
+    request_id: str,
+    issue_number: int | None = None,
+    repository: str | None = None,
+    jobs_fetcher=fetch_workflow_run_jobs,
+) -> bool:
+    queue_admitted = False
+    terminal_results: list[dict[str, str]] = []
     for comment in comments:
         body = comment.get("body")
         if not isinstance(body, str) or not body.startswith((QUEUE_MARKER, RESULT_MARKER)):
@@ -64,13 +157,29 @@ def has_queue_admission(comments: list[dict[str, Any]], request_id: str) -> bool
                 raise RuntimeError("malformed queue admission marker; replay state is ambiguous") from exc
             if not isinstance(marker, dict) or marker.get("request_id") != request_id:
                 raise RuntimeError("queue admission marker does not match its request; replay state is ambiguous")
-            return True
-        if body.startswith(RESULT_MARKER):
-            match = re.search(r"(?m)^Request: " + re.escape(request_id) + r"\s*$", body)
-            if not match:
-                raise RuntimeError("terminal result marker does not match its request; replay state is ambiguous")
-            return True
-    return False
+            queue_admitted = True
+        else:
+            terminal_results.append(parse_terminal_result(body, request_id))
+    if terminal_results:
+        safe_pre_executor_failures = [
+            result for result in terminal_results
+            if result.get("Status") == "failed"
+            and result.get("Error category") == "PRE_EXECUTION_FAILURE"
+        ]
+        if len(safe_pre_executor_failures) == len(terminal_results):
+            for result in safe_pre_executor_failures:
+                outcome = result.get("Executor outcome")
+                if outcome == "skipped":
+                    continue
+                if outcome is None and issue_number is not None and repository is not None:
+                    proves_executor_skipped(
+                        result, issue_number, request_id, repository, jobs_fetcher
+                    )
+                    continue
+                raise RuntimeError("pre-execution failure does not prove the executor was skipped; fail closed")
+            return False
+        return True
+    return queue_admitted
 
 
 def fetch_issue_comments(repository: str, issue_number: int) -> list[dict[str, Any]]:
@@ -109,7 +218,7 @@ def check_replay(
         if not isinstance(number, int) or not isinstance(request_id, str) or not request_id:
             raise RuntimeError("prior matching request is malformed; replay state is ambiguous")
         comments = comments_fetcher(repository, number)
-        if has_queue_admission(comments, request_id):
+        if has_queue_admission(comments, request_id, number, repository):
             raise RuntimeError(
                 f"BOOTSTRAP_APPLY_REPLAY_REJECTED: idempotency_key was admitted on Issue #{number}"
             )
