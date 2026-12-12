@@ -25,6 +25,14 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
         self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
 
+    def test_gh012_homepage_acceptance_is_explicitly_pending(self):
+        root = Path(__file__).resolve().parents[1]
+        catalog = json.loads((root / "docs/reference/gateway/github-app-capabilities.json").read_text(encoding="utf-8"))
+        capability = next(item for item in catalog["capabilities"] if item["id"] == "GH-012")
+        evidence = capability["live_e2e_evidence"]
+        self.assertIn("rest.repository.metadata.update.homepage", evidence["pending_operations"])
+        self.assertNotIn("rest.repository.metadata.update.homepage", evidence["verified_operations"])
+
     def test_gateway_version_matches_target_skill_template_version(self):
         root = Path(__file__).resolve().parents[1]
         version = (root / "VERSION").read_text(encoding="utf-8").strip()
