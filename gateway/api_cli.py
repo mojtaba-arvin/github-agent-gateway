@@ -96,6 +96,7 @@ def _execution_error_details(exc: Exception) -> dict[str, str]:
         "rate_limit_reset": "", "rate_limit_resource": "", "retry_after": "", "retry_at": "", "retry_safe": "false",
         "operation": str(getattr(exc, "operation", "") or ""),
         "capability_id": str(getattr(exc, "capability_id", "") or ""),
+        "field": str(getattr(exc, "field", "") or ""),
     }
     if type(exc).__name__ == "BootstrapAdapterError":
         details.update(
@@ -109,7 +110,7 @@ def _execution_error_details(exc: Exception) -> dict[str, str]:
         if details["category"] == "RATE_LIMITED":
             details["retryable"] = details["retry_safe"]
     elif isinstance(exc, TaskError):
-        details.update(category="EXECUTOR_REJECTED", error_code=getattr(exc, "code", None) or "EXECUTOR_GUARDRAIL", stage=getattr(exc, "stage", None) or "executor", summary=_safe_task_error(exc))
+        details.update(category="EXECUTOR_REJECTED", error_code=getattr(exc, "code", None) or "EXECUTOR_GUARDRAIL", stage=getattr(exc, "stage", None) or "executor", field=getattr(exc, "field", None) or "", summary=_safe_task_error(exc))
     elif isinstance(exc, GitHubAPIError):
         status = exc.status
         details["http_status"] = str(status)
@@ -178,6 +179,8 @@ def _safe_execution_error(exc: Exception) -> str:
         parts.append(f"HTTP {details['http_status']}")
     if details["stage"]:
         parts.append(f"stage={details['stage']}")
+    if details.get("field"):
+        parts.append("field=" + details["field"])
     parts.append(f"retryable={details['retryable']}")
     if details["accepted_permissions"]:
         parts.append("accepted_permissions=" + details["accepted_permissions"])
