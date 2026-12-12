@@ -27,7 +27,7 @@ class GatewayAppGitHubApiClient:
         r"^repos/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/(?:releases|tags)(?:\?per_page=100)?$"
     )
     _COMPARE_ROUTE = re.compile(
-        r"^repos/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/compare/([0-9a-f]{40})\\.\\.\\.([0-9a-f]{40})$"
+        r"^repos/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/compare/([0-9a-f]{40})[.][.][.]([0-9a-f]{40})$"
     )
     _COMMIT_HISTORY_ROUTE = re.compile(
         r"^repos/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/commits\?per_page=100$"
