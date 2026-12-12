@@ -169,7 +169,8 @@ def reconcile_inventory(snapshot: dict[str, Any]) -> dict[str, Any]:
                 row["open_pr_numbers"].append(number)
         pr_head_rows.append({
             "pull_number": number,
-            "state": pr["state"],
+            "pull_request_state": pr["state"],
+            "state": state,
             "head_repository_full_name": head_repository,
             "head_ref": head_ref,
             "pr_head_sha": head_sha,
