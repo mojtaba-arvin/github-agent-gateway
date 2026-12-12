@@ -152,7 +152,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
 
     def test_gh023_uses_installation_wide_metadata_only_token_and_authenticated_owner(self):
         installation = self.apply.split("Mint installation-wide metadata-read token for GH-023 only",1)[1].split("Mint a single-repository",1)[0]
-        self.assertIn("inputs.operation == 'rest.installation.repositories.list'", installation)
+        self.assertIn("steps.validate-request.outputs.operation == 'rest.installation.repositories.list'", installation)
         self.assertIn("outputs.installation_owner", installation)
         self.assertIn("permission-metadata: read", installation)
         self.assertNotIn("repositories:", installation)
@@ -163,6 +163,19 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         execute = self.apply.split("Execute only the registered GitHub API operation",1)[1].split("Publish the sanitized result",1)[0]
         self.assertIn("steps.installation-token.outputs.token || steps.app-token.outputs.token", execute)
         self.assertIn("steps.child-app-token.outputs.installation-id || steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id", execute)
+
+    def test_gh023_generates_a_short_lived_app_jwt_only_for_the_validated_operation(self):
+        jwt_step = self.apply.split("Generate short-lived App JWT for GH-023 installation permission audit", 1)[1].split("Mint a single-repository", 1)[0]
+        self.assertIn("steps.validate-request.outputs.operation == 'rest.installation.repositories.list'", jwt_step)
+        self.assertIn("pip install --disable-pip-version-check -r requirements-collection.txt", jwt_step)
+        self.assertIn("jwt.encode(", jwt_step)
+        self.assertIn('"exp": now + 540', jwt_step)
+        self.assertIn('"iss": os.environ["GATEWAY_APP_ID"]', jwt_step)
+        self.assertIn("::add-mask::", jwt_step)
+        self.assertIn("GITHUB_OUTPUT", jwt_step)
+        execute = self.apply.split("Execute only the registered GitHub API operation", 1)[1].split("Publish the sanitized result", 1)[0]
+        self.assertIn("GATEWAY_APP_JWT: ${{ steps.app-installation-jwt.outputs.token }}", execute)
+        self.assertIn("steps.app-installation-jwt.outcome == 'success'", execute)
 
     def test_bootstrap_child_keeps_its_separate_target_scoped_read_token(self):
         child = self.apply.split("Mint a separate read-only target-scoped App token for Gateway Child",1)[1].split("Check out the exact public Bootstrap source commit",1)[0]

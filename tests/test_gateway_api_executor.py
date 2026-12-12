@@ -1451,13 +1451,17 @@ if __name__ == "__main__":
 
 
 class InstallationInventoryExecutionTests(unittest.TestCase):
+    def setUp(self):
+        self._app_jwt_patch = patch.dict(os.environ, {"GATEWAY_APP_JWT": "test-app-jwt"})
+        self._app_jwt_patch.start()
+        self.addCleanup(self._app_jwt_patch.stop)
+
     def _inventory(self):
         return [
             {"id": 1484734686, "full_name": "mojtaba-arvin/openstrategist",
              "owner": {"id": 6056661, "login": "mojtaba-arvin"},
              "visibility": "public", "private": False, "default_branch": "main",
-             "archived": False, "disabled": False,
-             "permissions": {"admin": False, "maintain": False, "push": True, "triage": False, "pull": True}},
+             "archived": False, "disabled": False},
             {"id": 101, "full_name": "mojtaba-arvin/public-service",
              "owner": {"id": 6056661, "login": "mojtaba-arvin"},
              "visibility": "public", "private": False, "default_branch": "main",
@@ -1476,6 +1480,19 @@ class InstallationInventoryExecutionTests(unittest.TestCase):
              "archived": False, "disabled": False},
         ]
 
+    def _installation_info(self):
+        return {
+            "id": 189590100,
+            "permissions": {
+                "metadata": "read",
+                "contents": "write",
+                "pull_requests": "write",
+                "issues": "write",
+                "actions": "write",
+                "administration": "read",
+            },
+        }
+
     def _request(self):
         return request("rest.installation.repositories.list", {
             "owner_id": 6056661,
@@ -1489,6 +1506,8 @@ class InstallationInventoryExecutionTests(unittest.TestCase):
                 self.expected_repository_id = None
             def get(self, path):
                 self.asserted_path = path
+                if path == "/app/installations/189590100":
+                    return self_test._installation_info()
                 return {
                     "id": 1484734686,
                     "full_name": "mojtaba-arvin/openstrategist",
@@ -1507,8 +1526,13 @@ class InstallationInventoryExecutionTests(unittest.TestCase):
         self.assertEqual(data["owner"], {"github_user_id": 6056661, "login": "mojtaba-arvin"})
         self.assertEqual(data["source"]["installation_id"], "189590100")
         self.assertEqual(data["pagination_exhausted"], True)
-        self.assertEqual(data["target_repository_permissions"], {
-            "admin": False, "maintain": False, "push": True, "triage": False, "pull": True,
+        self.assertEqual(data["installation_permissions"], {
+            "metadata": "read",
+            "contents": "write",
+            "pull_requests": "write",
+            "issues": "write",
+            "actions": "write",
+            "administration": "read",
         })
         self.assertEqual([item["id"] for item in data["repositories"]], [101, 1484734686])
         serialized = json.dumps(data)
@@ -1524,6 +1548,8 @@ class InstallationInventoryExecutionTests(unittest.TestCase):
             def __init__(self, token):
                 pass
             def get(self, path):
+                if path == "/app/installations/189590100":
+                    return self_test._installation_info()
                 return {
                     "id": 1484734686, "full_name": "mojtaba-arvin/openstrategist",
                     "visibility": "public", "private": False,
@@ -1541,6 +1567,8 @@ class InstallationInventoryExecutionTests(unittest.TestCase):
             def __init__(self, token):
                 pass
             def get(self, path):
+                if path == "/app/installations/189590100":
+                    return self_test._installation_info()
                 return {
                     "id": 1484734686, "full_name": "mojtaba-arvin/openstrategist",
                     "visibility": "private", "private": True,
@@ -1553,51 +1581,117 @@ class InstallationInventoryExecutionTests(unittest.TestCase):
                 execute(self._request(), "installation-token", actor_id=6056661,
                     actor_login="mojtaba-arvin", target_installation_id=189590100)
 
-    def test_gh023_rejects_missing_target_permission_evidence(self):
+    def test_gh023_requires_app_jwt_for_installation_permissions(self):
+        with patch.dict(os.environ, {"GATEWAY_APP_JWT": ""}):
+            with patch("gateway.api_executor.GitHubClient") as client_type:
+                client_type.return_value.get.return_value = {
+                    "id": 1484734686, "full_name": "mojtaba-arvin/openstrategist",
+                    "visibility": "public", "private": False,
+                    "owner": {"id": 6056661, "login": "mojtaba-arvin"},
+                }
+                with self.assertRaisesRegex(TaskError, "short-lived Gateway App JWT is required"):
+                    execute(self._request(), "installation-token", actor_id=6056661,
+                        actor_login="mojtaba-arvin", target_installation_id=189590100)
+
+    def test_gh023_rejects_mismatched_authenticated_installation_identity(self):
         class Client:
             def __init__(self, token):
                 pass
             def get(self, path):
+                if path == "/app/installations/189590100":
+                    info = self_test._installation_info()
+                    info["id"] = 999
+                    return info
                 return {
                     "id": 1484734686, "full_name": "mojtaba-arvin/openstrategist",
                     "visibility": "public", "private": False,
                     "owner": {"id": 6056661, "login": "mojtaba-arvin"},
                 }
             def paginate_installation_repositories(self):
-                inventory = self_test._inventory()
-                del inventory[0]["permissions"]
-                return inventory, 1
+                raise AssertionError("inventory must not be read for a mismatched installation")
         self_test = self
         with patch("gateway.api_executor.GitHubClient", Client):
-            with self.assertRaisesRegex(TaskError, "permission evidence is missing or malformed"):
+            with self.assertRaisesRegex(TaskError, "does not match the protected target installation"):
                 execute(self._request(), "installation-token", actor_id=6056661,
                     actor_login="mojtaba-arvin", target_installation_id=189590100)
 
-    def test_gh023_rejects_non_boolean_target_permission_evidence(self):
+    def test_gh023_rejects_missing_installation_permission_map(self):
         class Client:
             def __init__(self, token):
                 pass
             def get(self, path):
+                if path == "/app/installations/189590100":
+                    return {"id": 189590100}
                 return {
                     "id": 1484734686, "full_name": "mojtaba-arvin/openstrategist",
                     "visibility": "public", "private": False,
                     "owner": {"id": 6056661, "login": "mojtaba-arvin"},
                 }
             def paginate_installation_repositories(self):
-                inventory = self_test._inventory()
-                inventory[0]["permissions"]["push"] = "true"
-                return inventory, 1
-        self_test = self
+                raise AssertionError("inventory must not be read without permission evidence")
         with patch("gateway.api_executor.GitHubClient", Client):
-            with self.assertRaisesRegex(TaskError, "permission evidence is missing or malformed"):
+            with self.assertRaisesRegex(TaskError, "installation permission evidence is missing or malformed"):
                 execute(self._request(), "installation-token", actor_id=6056661,
                     actor_login="mojtaba-arvin", target_installation_id=189590100)
+
+    def test_gh023_rejects_malformed_installation_permission_value(self):
+        class Client:
+            def __init__(self, token):
+                pass
+            def get(self, path):
+                if path == "/app/installations/189590100":
+                    info = self_test._installation_info()
+                    info["permissions"]["contents"] = "admin"
+                    return info
+                return {
+                    "id": 1484734686, "full_name": "mojtaba-arvin/openstrategist",
+                    "visibility": "public", "private": False,
+                    "owner": {"id": 6056661, "login": "mojtaba-arvin"},
+                }
+            def paginate_installation_repositories(self):
+                raise AssertionError("inventory must not be read with malformed permission evidence")
+        self_test = self
+        with patch("gateway.api_executor.GitHubClient", Client):
+            with self.assertRaisesRegex(TaskError, "installation permission evidence is missing or malformed"):
+                execute(self._request(), "installation-token", actor_id=6056661,
+                    actor_login="mojtaba-arvin", target_installation_id=189590100)
+
+    def test_gh023_reports_ungranted_installation_scopes_as_none(self):
+        class Client:
+            def __init__(self, token):
+                pass
+            def get(self, path):
+                if path == "/app/installations/189590100":
+                    return {
+                        "id": 189590100,
+                        "permissions": {"metadata": "read", "contents": "read", "issues": "write"},
+                    }
+                return {
+                    "id": 1484734686, "full_name": "mojtaba-arvin/openstrategist",
+                    "visibility": "public", "private": False,
+                    "owner": {"id": 6056661, "login": "mojtaba-arvin"},
+                }
+            def paginate_installation_repositories(self):
+                return self_test._inventory(), 1
+        self_test = self
+        with patch("gateway.api_executor.GitHubClient", Client):
+            result = execute(self._request(), "installation-token", actor_id=6056661,
+                actor_login="mojtaba-arvin", target_installation_id=189590100)
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"]["installation_permissions"], {
+            "metadata": "read", "contents": "read", "pull_requests": "none",
+            "issues": "write", "actions": "none", "administration": "none",
+        })
+
+
 
     def test_gh023_rejects_missing_target_from_installation_inventory(self):
         class Client:
             def __init__(self, token):
                 pass
             def get(self, path):
+                if path == "/app/installations/189590100":
+                    return self_test._installation_info()
                 return {
                     "id": 1484734686, "full_name": "mojtaba-arvin/openstrategist",
                     "visibility": "public", "private": False,
