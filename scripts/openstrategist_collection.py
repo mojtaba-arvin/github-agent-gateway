@@ -69,21 +69,37 @@ def is_recently_active_public_repository(repository: dict[str, Any], *, now: dat
     return timedelta(0) <= age <= SOURCE_ACTIVITY_WINDOW
 
 
+def normalize_private_key(private_key: str) -> str:
+    """Accept PEM secrets stored with either real or escaped newline characters."""
+    value = private_key.strip().lstrip("\ufeff")
+    if "\n" not in value and "\\n" in value and "-----BEGIN " in value:
+        value = value.replace("\\n", "\n")
+    return value
+
+
 def create_app_jwt(app_id: str, private_key: str, *, now: int | None = None) -> str:
     if not app_id.isdigit() or not private_key.strip():
         raise CollectionError("Collector App identity is not configured")
+    normalized_key = normalize_private_key(private_key)
+    if "-----BEGIN " not in normalized_key or "PRIVATE KEY-----" not in normalized_key:
+        raise CollectionError(
+            "Collector App private key is not PEM-formatted; replace the secret with the App's complete PEM private key"
+        )
     issued_at = int(time.time()) if now is None else now
     payload = {"iat": issued_at - 60, "exp": issued_at + 540, "iss": app_id}
     if jwt is None:
         raise CollectionError("PyJWT is required by the scheduled collection workflow")
     try:
-        token = jwt.encode(payload, private_key, algorithm="RS256")
+        token = jwt.encode(payload, normalized_key, algorithm="RS256")
     except Exception as exc:
-        raise CollectionError("could not create Collector App authentication token") from exc
+        # Never include the exception message: crypto libraries may include key material.
+        raise CollectionError(
+            "Collector App private key could not be parsed or used for RS256 signing "
+            f"(crypto_error={type(exc).__name__}); verify the complete PEM secret and matching App ID"
+        ) from None
     if not isinstance(token, str) or not token:
         raise CollectionError("Collector App authentication token was empty")
     return token
-
 
 class GitHubAppClient:
     def __init__(self, token: str, *, timeout: int = 20):
