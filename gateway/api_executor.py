@@ -21,7 +21,6 @@ import urllib.request
 from typing import Any
 
 from .api_contract import GatewayRequest, TaskError
-from .api_usage import record_api_request
 from .rate_limit import is_rate_limit_response
 
 API = "https://api.github.com"
@@ -97,11 +96,10 @@ def _verify_ref_absent(client: "GitHubClient", path: str, resource_label: str, s
 
 
 class GitHubClient:
-    def __init__(self, token: str, *, credential_kind: str = "installation"):
+    def __init__(self, token: str):
         if not token or "\n" in token or "\r" in token:
             raise TaskError("missing or invalid GitHub App token")
         self.token = token
-        self.credential_kind = credential_kind
         self.expected_repository_id: int | None = None
         self.mutation_succeeded = False
 
@@ -128,30 +126,17 @@ class GitHubClient:
         retryable_request = (method.upper() in {"GET", "HEAD", "OPTIONS", "PUT", "DELETE"}) if retryable is None else retryable
         max_attempts = 3 if retryable_request else 1
         for attempt in range(max_attempts):
-            started = time.monotonic()
-            api_family = "upload" if host == UPLOAD_API else "graphql" if path.rstrip("/") == "/graphql" else "rest"
             try:
                 with urllib.request.build_opener(_GitHubRedirectHandler()).open(req, timeout=TIMEOUT) as response:
                     body = response.read(MAX_RESPONSE + 1)
-                    response_headers = {k.lower(): v for k, v in getattr(response, "headers", {}).items()}
-                    record_api_request(
-                        credential_kind=self.credential_kind, api_family=api_family, method=method,
-                        endpoint=path, status_code=getattr(response, "status", 200),
-                        elapsed_ms=int((time.monotonic() - started) * 1000), headers=response_headers,
-                    )
                     if len(body) > MAX_RESPONSE:
                         raise TaskError("GitHub API response exceeds the 1 MB limit")
                     decoded = json.loads(body.decode("utf-8")) if body else None
                     if method.upper() not in {"GET", "HEAD", "OPTIONS"}:
                         self.mutation_succeeded = True
-                    return decoded, response_headers
+                    return decoded, {k.lower(): v for k, v in response.headers.items()}
             except urllib.error.HTTPError as exc:
                 detail = exc.read(MAX_RESPONSE).decode("utf-8", "replace")
-                record_api_request(
-                    credential_kind=self.credential_kind, api_family=api_family, method=method,
-                    endpoint=path, status_code=exc.code,
-                    elapsed_ms=int((time.monotonic() - started) * 1000), headers=exc.headers,
-                )
                 if is_rate_limit_response(exc.code, exc.headers, detail):
                     raise GitHubAPIError(exc.code, detail, exc.headers, retry_safe=not self.mutation_succeeded) from exc
                 if retryable_request and exc.code in {502, 503, 504} and attempt + 1 < max_attempts:
@@ -160,11 +145,6 @@ class GitHubClient:
                     continue
                 raise GitHubAPIError(exc.code, detail, exc.headers, retry_safe=not self.mutation_succeeded) from exc
             except urllib.error.URLError as exc:
-                record_api_request(
-                    credential_kind=self.credential_kind, api_family=api_family, method=method,
-                    endpoint=path, status_code=None,
-                    elapsed_ms=int((time.monotonic() - started) * 1000), headers={},
-                )
                 if retryable_request and attempt + 1 < max_attempts:
                     time.sleep(attempt + 1)
                     continue
@@ -516,9 +496,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         app_jwt = os.environ.get("GATEWAY_APP_JWT", "")
         if not app_jwt:
             raise TaskError("short-lived Gateway App JWT is required to inspect installation permission scopes")
-        app_jwt_client = GitHubClient(app_jwt)
-        app_jwt_client.credential_kind = "app_jwt"
-        installation_info = app_jwt_client.get(
+        installation_info = GitHubClient(app_jwt).get(
             f"/app/installations/{target_installation_id}"
         )
         if (
