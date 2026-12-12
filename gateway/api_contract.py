@@ -910,6 +910,10 @@ def required_permissions_for_request(request: GatewayRequest) -> dict[str, str]:
         if mode == "apply":
             return dict(BOOTSTRAP_ADOPTION_APPLY_PERMISSIONS)
         return dict(BOOTSTRAP_ADOPTION_PREVIEW_PERMISSIONS)
+    if request.operation == "bootstrap.self_adoption":
+        if request.params.get("operation") == "apply":
+            return {"contents": "write", "pull_requests": "write"}
+        return {"contents": "read"}
 
     permissions = dict(request.permissions)
     if request.operation == "rest.tags.create" and request.params["tag"].startswith("v"):
