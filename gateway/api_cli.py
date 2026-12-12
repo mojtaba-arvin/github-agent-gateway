@@ -29,6 +29,8 @@ def _execution_error_details(exc: Exception) -> dict[str, str]:
         "summary": "Gateway execution failed unexpectedly. Inspect the correlated workflow run.",
         "rate_limit_limit": "", "rate_limit_remaining": "", "rate_limit_used": "",
         "rate_limit_reset": "", "rate_limit_resource": "", "retry_after": "", "retry_at": "", "retry_safe": "false",
+        "operation": str(getattr(exc, "operation", "") or ""),
+        "capability_id": str(getattr(exc, "capability_id", "") or ""),
     }
     if type(exc).__name__ == "BootstrapAdapterError":
         details.update(
@@ -95,6 +97,9 @@ def _execution_error_details(exc: Exception) -> dict[str, str]:
     elif isinstance(exc, RuntimeError):
         details.update(category="TRANSPORT_ERROR", error_code="GITHUB_TRANSPORT_ERROR", stage="github_api_transport",
             summary="Gateway could not complete the GitHub API transport. Verify target state before retrying any mutation.")
+    context = " ".join(part for part in (details.get("operation", ""), details.get("capability_id", "")) if part)
+    if context:
+        details["summary"] = "Operation/capability " + context + ": " + details["summary"]
     return details
 
 
