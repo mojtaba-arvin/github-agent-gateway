@@ -617,8 +617,6 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         self.assertTrue(_run_name_contains_request_input(workflow, "gateway_request_id"))
         self.assertFalse(_run_name_contains_request_input(workflow, "other_request_id"))
 
-    @patch("gateway.api_executor.time.sleep")
-    @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_workflow_dispatch_uses_bounded_run_lookup_without_pagination(self):
         client = FakeClient()
         with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep"):
@@ -631,6 +629,8 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         self.assertTrue(all("per_page=20" in path for path in run_reads))
         self.assertFalse(any("/runs?event=workflow_dispatch" in path for path in client.paginate_calls))
 
+    @patch("gateway.api_executor.time.sleep")
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_workflow_dispatch_correlates_exact_request_id_to_run(self, _sleep):
         result = execute(request("workflow.dispatch", {
             "workflow": "ci.yml", "ref": SHA, "inputs": {},
