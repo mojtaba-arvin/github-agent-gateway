@@ -925,6 +925,8 @@ class P1RestCapabilityTests(unittest.TestCase):
             result = execute(request("rest.refs.delete", params), "app-token")
         self.assertEqual(result["data"]["deleted_ref"], "heads/old-branch")
         self.assertTrue(result["data"]["archive_tag_verified"])
+        self.assertTrue(result["data"]["archive_tag_used"])
+        self.assertFalse(result["data"]["changed_paths_preserved"])
         self.assertEqual(result["data"]["archive_tag"], tag)
         self.assertEqual(result["data"]["archive_tag_object_sha"], tag_sha)
         self.assertEqual(result["data"]["archive_target_commit_sha"], branch_sha)
