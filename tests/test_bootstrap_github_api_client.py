@@ -33,6 +33,59 @@ class GatewayAppGitHubApiClientTests(unittest.TestCase):
     def setUp(self):
         self.client = GatewayAppGitHubApiClient(TOKEN, TARGET)
 
+    def test_patch_ref_allows_only_guarded_non_force_target_branch_updates(self):
+        target = GatewayAppGitHubApiClient(TOKEN, "mojtaba-arvin/video-service")
+        calls = []
+
+        def urlopen(request, timeout):
+            calls.append((request, timeout))
+            return FakeResponse({"object": {"sha": "a" * 40}})
+
+        endpoint = "repos/mojtaba-arvin/video-service/git/refs/heads/chore/issue-397-bootstrap-adoption"
+        payload = {"sha": "b" * 40, "force": False}
+        with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen", side_effect=urlopen):
+            result = target.rest("PATCH", endpoint, payload)
+
+        self.assertEqual(result["object"]["sha"], "a" * 40)
+        self.assertEqual(len(calls), 1)
+        request, timeout = calls[0]
+        self.assertEqual(request.get_method(), "PATCH")
+        self.assertEqual(request.full_url, "https://api.github.com/" + endpoint)
+        self.assertEqual(request.get_header("Authorization"), f"Bearer {TOKEN}")
+        self.assertEqual(json.loads(request.data.decode("utf-8")), payload)
+        self.assertEqual(timeout, 30)
+
+    def test_patch_ref_rejects_force_push_and_malformed_payload_before_network(self):
+        target = GatewayAppGitHubApiClient(TOKEN, "mojtaba-arvin/video-service")
+        endpoint = "repos/mojtaba-arvin/video-service/git/refs/heads/chore/issue-397-bootstrap-adoption"
+        invalid_payloads = [
+            {"sha": "b" * 40, "force": True},
+            {"sha": "b" * 40, "force": False, "extra": "no"},
+            {"sha": "not-a-sha", "force": False},
+            {"sha": "b" * 40},
+        ]
+        with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen") as mocked:
+            for payload in invalid_payloads:
+                with self.assertRaises(ValueError):
+                    target.rest("PATCH", endpoint, payload)
+        mocked.assert_not_called()
+
+    def test_patch_ref_rejects_unscoped_or_malformed_ref_paths_before_network(self):
+        target = GatewayAppGitHubApiClient(TOKEN, "mojtaba-arvin/video-service")
+        payload = {"sha": "b" * 40, "force": False}
+        invalid_endpoints = [
+            "repos/mojtaba-arvin/other-repo/git/refs/heads/main",
+            "repos/mojtaba-arvin/video-service/pulls/398",
+            "repos/mojtaba-arvin/video-service/git/refs/heads/../main",
+            "repos/mojtaba-arvin/video-service/git/refs/heads/chore//bad",
+            "repos/mojtaba-arvin/video-service/git/refs/tags/v1.0.0",
+        ]
+        with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen") as mocked:
+            for endpoint in invalid_endpoints:
+                with self.assertRaises(ValueError):
+                    target.rest("PATCH", endpoint, payload)
+        mocked.assert_not_called()
+
     def test_graphql_uses_target_app_token_and_exact_repository_variables(self):
         calls = []
 
