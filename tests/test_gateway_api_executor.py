@@ -839,7 +839,7 @@ class P1RestCapabilityTests(unittest.TestCase):
         client = UniqueCommits()
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             with self.assertRaises(TaskError):
-                execute(request("rest.refs.delete", delete_params()), "app-token")
+                execute(request("rest.refs.delete", delete_params(expected_sha="b" * 40)), "app-token")
         self.assertFalse(any(call[0] == "DELETE" for call in client.calls))
 
     def test_ref_delete_allows_history_only_when_complete_comparison_has_no_changed_files(self):
