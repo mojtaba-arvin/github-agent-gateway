@@ -311,6 +311,29 @@ class GatewayQueueRecordTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             graphql_comment_batch("token","owner","repo",[{"number":n} for n in range(1,7)])
 
+    def test_graphql_http_rate_limit_updates_shared_failure_metrics(self):
+        import io
+        import urllib.error
+        from unittest.mock import patch
+        previous=dict(METRICS)
+        try:
+            for key in METRICS: METRICS[key]=0
+            error=urllib.error.HTTPError(
+                "https://api.github.com/graphql",429,"rate limited",
+                {"X-RateLimit-Remaining":"0"},io.BytesIO(b"rate limit"),
+            )
+            with patch("scripts.process_gateway_queue.urllib.request.urlopen",side_effect=error):
+                with self.assertRaises(urllib.error.HTTPError):
+                    graphql_comment_batch("token","owner","repo",[{"number":42}])
+            self.assertEqual(METRICS["api_calls"],1)
+            self.assertEqual(METRICS["api_reads"],1)
+            self.assertEqual(METRICS["api_errors"],1)
+            self.assertEqual(METRICS["http_error_responses"],1)
+            self.assertEqual(METRICS["rate_limit_responses"],1)
+            self.assertEqual(METRICS["graphql_comment_errors"],1)
+        finally:
+            METRICS.update(previous)
+
     def test_old_comment_history_falls_back_to_complete_rest_pagination(self):
         from unittest.mock import patch
         from scripts import process_gateway_queue as queue
