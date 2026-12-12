@@ -3,7 +3,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 from pathlib import Path
-from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_queue_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis
+from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis
 
 class OrphanInboxReconciliationTests(unittest.TestCase):
     def issue(self, number=123, created_at="2026-12-12T17:00:00Z", state="open", labels=None):
@@ -683,7 +683,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
 if __name__=="__main__":
     unittest.main()
 
-class QueueSelfDispatchTests(unittest.TestCase):
+class SerializedInboxSelfDispatchTests(unittest.TestCase):
     def make_request(self, *, operation="workflow.dispatch", repository="mojtaba-arvin/github-agent-gateway",
                      workflow="gateway-inbox-queue.yml", ref="main", scan_mode="recovery_only"):
         return SimpleNamespace(
@@ -692,28 +692,32 @@ class QueueSelfDispatchTests(unittest.TestCase):
             params={"workflow": workflow, "ref": ref, "inputs": {"scan_mode": scan_mode}},
         )
 
-    def test_exact_queue_self_dispatch_is_detected_for_every_scan_mode(self):
-        self.assertTrue(is_queue_self_dispatch(
+    def test_exact_queue_and_manual_review_dispatches_are_detected(self):
+        self.assertTrue(is_serialized_inbox_self_dispatch(
             self.make_request(), "mojtaba-arvin/github-agent-gateway"
         ))
-        self.assertTrue(is_queue_self_dispatch(
+        self.assertTrue(is_serialized_inbox_self_dispatch(
             self.make_request(workflow=".github/workflows/gateway-inbox-queue.yml"),
             "mojtaba-arvin/github-agent-gateway",
         ))
-        self.assertTrue(is_queue_self_dispatch(self.make_request(scan_mode="active_queue"), "mojtaba-arvin/github-agent-gateway"))
-        self.assertTrue(is_queue_self_dispatch(self.make_request(scan_mode="all"), "mojtaba-arvin/github-agent-gateway"))
+        self.assertTrue(is_serialized_inbox_self_dispatch(
+            self.make_request(workflow="gateway-inbox-manual-review.yml"),
+            "mojtaba-arvin/github-agent-gateway",
+        ))
+        self.assertTrue(is_serialized_inbox_self_dispatch(self.make_request(scan_mode="active_queue"), "mojtaba-arvin/github-agent-gateway"))
+        self.assertTrue(is_serialized_inbox_self_dispatch(self.make_request(scan_mode="all"), "mojtaba-arvin/github-agent-gateway"))
 
     def test_unrelated_dispatches_do_not_suppress_queue_continuation(self):
         repository = "mojtaba-arvin/github-agent-gateway"
-        self.assertFalse(is_queue_self_dispatch(self.make_request(repository="other/repo"), repository))
-        self.assertFalse(is_queue_self_dispatch(self.make_request(workflow="other.yml"), repository))
-        self.assertFalse(is_queue_self_dispatch(self.make_request(ref="feature"), repository))
-        self.assertFalse(is_queue_self_dispatch(self.make_request(operation="rest.refs.delete"), repository))
+        self.assertFalse(is_serialized_inbox_self_dispatch(self.make_request(repository="other/repo"), repository))
+        self.assertFalse(is_serialized_inbox_self_dispatch(self.make_request(workflow="other.yml"), repository))
+        self.assertFalse(is_serialized_inbox_self_dispatch(self.make_request(ref="feature"), repository))
+        self.assertFalse(is_serialized_inbox_self_dispatch(self.make_request(operation="rest.refs.delete"), repository))
 
-    def test_queue_continuation_skips_only_when_queue_self_dispatch_is_admitted(self):
+    def test_queue_continuation_skips_for_any_same_group_inbox_dispatch(self):
         root = Path(__file__).resolve().parents[1]
         workflow = (root / ".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
-        self.assertIn("self_dispatches_queue", workflow)
+        self.assertIn("self_dispatches_inbox", workflow)
         self.assertIn("gateway_recovery_request_id:", workflow)
         self.assertIn("inputs.gateway_recovery_request_id", workflow)
         self.assertIn("orphan_reconcile", workflow)
@@ -721,7 +725,7 @@ class QueueSelfDispatchTests(unittest.TestCase):
         preview = (root / ".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
         self.assertIn("issue-${{ github.event.issue.number }}", preview)
         self.assertIn("steps.recovery.outputs.skip != 'true'", workflow)
-        self.assertIn("queue self-dispatch is pending", workflow)
+        self.assertIn("same-group inbox workflow dispatch is pending", workflow)
 
 
 class OrphanReconciliationScheduleTests(unittest.TestCase):
