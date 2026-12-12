@@ -28,6 +28,7 @@ API = "https://api.github.com"
 UPLOAD_API = "https://uploads.github.com"
 API_VERSION = "2022-11-28"
 MAX_RESPONSE = 1_000_000
+MAX_TREE_RESPONSE = 8_000_000
 TIMEOUT = 25
 MAX_PAGES = 10
 MAX_GRAPHQL_RESULT_BYTES = 4_000_000
@@ -135,15 +136,26 @@ class GitHubClient:
             api_family = "upload" if host == UPLOAD_API else "graphql" if path.rstrip("/") == "/graphql" else "rest"
             try:
                 with urllib.request.build_opener(_GitHubRedirectHandler()).open(req, timeout=TIMEOUT) as response:
-                    body = response.read(MAX_RESPONSE + 1)
+                    parsed_path = urllib.parse.urlsplit(path)
+                    nonrecursive_tree_read = (
+                        method.upper() == "GET"
+                        and not parsed_path.query
+                        and re.fullmatch(r"/repos/[^/]+/[^/]+/git/trees/[0-9a-f]{40}", parsed_path.path) is not None
+                    )
+                    response_limit = MAX_TREE_RESPONSE if nonrecursive_tree_read else MAX_RESPONSE
+                    body = response.read(response_limit + 1)
                     response_headers = {k.lower(): v for k, v in getattr(response, "headers", {}).items()}
                     record_api_request(
                         credential_kind=self.credential_kind, api_family=api_family, method=method,
                         endpoint=path, status_code=getattr(response, "status", 200),
                         elapsed_ms=int((time.monotonic() - started) * 1000), headers=response_headers,
                     )
-                    if len(body) > MAX_RESPONSE:
-                        raise TaskError("GitHub API response exceeds the 1 MB limit")
+                    if len(body) > response_limit:
+                        limit_label = "8 MB" if nonrecursive_tree_read else "1 MB"
+                        raise TaskError(
+                            f"GitHub API response for {method.upper()} {parsed_path.path} exceeds the {limit_label} limit "
+                            f"(at least {len(body)} bytes)"
+                        )
                     decoded = json.loads(body.decode("utf-8")) if body else None
                     if method.upper() not in {"GET", "HEAD", "OPTIONS"}:
                         self.mutation_succeeded = True
@@ -1203,10 +1215,15 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             if "pull_request" not in issue and issue.get("number") != source_issue_number
         ):
             raise TaskError("an open Issue other than this deletion request references the branch or SHA; lifecycle dependency must be resolved first")
-        workflow_runs = _call_with_stage(client, "active_workflow_inventory", client.paginate,
-            repo + "/actions/runs?branch=" + urllib.parse.quote(branch, safe="") + "&per_page=100")
-        if any(run.get("status") in {"queued", "in_progress", "waiting", "pending", "requested"} for run in workflow_runs):
-            raise TaskError("branch has an active or pending workflow run")
+        active_workflow_statuses = ("queued", "in_progress", "waiting", "pending", "requested")
+        branch_runs_query = repo + "/actions/runs?branch=" + urllib.parse.quote(branch, safe="")
+        for workflow_status in active_workflow_statuses:
+            workflow_runs = _call_with_stage(
+                client, "active_workflow_inventory_" + workflow_status, client.paginate,
+                branch_runs_query + "&status=" + workflow_status + "&per_page=20",
+            )
+            if any(run.get("status") in set(active_workflow_statuses) for run in workflow_runs):
+                raise TaskError("branch has an active or pending workflow run")
         if p.get("lifecycle_disposition") != "DELETE" or p.get("confirm_no_linked_issue_work") is not True:
             raise TaskError("explicit DELETE disposition and no-linked-work confirmation are required")
         # GitHub does not offer a conditional delete; revalidate both immutable preconditions immediately before mutation.

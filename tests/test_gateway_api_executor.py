@@ -951,6 +951,45 @@ class P1RestCapabilityTests(unittest.TestCase):
                 execute(request("rest.refs.delete", delete_params(expected_sha="b" * 40)), "app-token")
         self.assertFalse(client.deleted_ref)
 
+    def test_ref_delete_queries_only_active_workflow_statuses_with_bounded_pages(self):
+        class ActiveWorkflowInventory(FakeClient):
+            def __init__(self):
+                super().__init__()
+                self.workflow_paths = []
+            def paginate(self, path):
+                if "/actions/runs?branch=" in path:
+                    self.workflow_paths.append(path)
+                    return []
+                return super().paginate(path)
+        client = ActiveWorkflowInventory()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.refs.delete", delete_params()), "app-token")
+        self.assertEqual(result["data"]["deleted_ref"], "heads/old-branch")
+        self.assertEqual(
+            client.workflow_paths,
+            ["/repos/example-org/example-repo/actions/runs?branch=old-branch&status=" + status + "&per_page=20"
+             for status in ("queued", "in_progress", "waiting", "pending", "requested")],
+        )
+
+    def test_ref_delete_refuses_a_server_filtered_active_workflow_run(self):
+        class ActiveWorkflowInventory(FakeClient):
+            def __init__(self):
+                super().__init__()
+                self.workflow_paths = []
+            def paginate(self, path):
+                if "/actions/runs?branch=" in path:
+                    self.workflow_paths.append(path)
+                    if "status=in_progress" in path:
+                        return [{"status": "in_progress"}]
+                    return []
+                return super().paginate(path)
+        client = ActiveWorkflowInventory()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "active or pending workflow run"):
+                execute(request("rest.refs.delete", delete_params()), "app-token")
+        self.assertFalse(client.deleted_ref)
+        self.assertEqual(len(client.workflow_paths), 2)
+
     def test_ref_delete_rejects_incomplete_comparison_window(self):
         class IncompleteCompare(FakeClient):
             def get(self, path):
@@ -2017,6 +2056,64 @@ class InstallationPaginationTests(unittest.TestCase):
         })):
             with self.assertRaisesRegex(TaskError, "unexpected host or endpoint"):
                 client.paginate_installation_repositories()
+
+
+class GitHubClientResponseBudgetTests(unittest.TestCase):
+    class Response:
+        status = 200
+        headers = {}
+
+        def __init__(self, body: bytes):
+            self.body = body
+
+        def read(self, size: int = -1) -> bytes:
+            return self.body if size < 0 else self.body[:size]
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+    class Opener:
+        def __init__(self, body: bytes):
+            self.body = body
+
+        def open(self, _request, timeout=None):
+            return GitHubClientResponseBudgetTests.Response(self.body)
+
+    def _client_with_body(self, body: bytes):
+        client = GitHubClient("test-token")
+        return client, patch("gateway.api_executor.urllib.request.build_opener",
+                             return_value=self.Opener(body))
+
+    def test_nonrecursive_git_tree_metadata_has_an_eight_megabyte_budget(self):
+        body = b'{"truncated": false, "tree": []}' + (b" " * 1_100_000)
+        client, opener = self._client_with_body(body)
+        with opener, patch("gateway.api_executor.record_api_request"):
+            result = client.get("/repos/example-org/example-repo/git/trees/" + SHA)
+        self.assertEqual(result, {"truncated": False, "tree": []})
+
+    def test_recursive_tree_reads_keep_the_one_megabyte_budget(self):
+        body = b'{"truncated": false, "tree": []}' + (b" " * 1_100_000)
+        client, opener = self._client_with_body(body)
+        with opener, patch("gateway.api_executor.record_api_request"):
+            with self.assertRaisesRegex(TaskError, "1 MB limit"):
+                client.get("/repos/example-org/example-repo/git/trees/" + SHA + "?recursive=1")
+
+    def test_non_tree_routes_keep_the_one_megabyte_budget(self):
+        body = b'{"items": []}' + (b" " * 1_100_000)
+        client, opener = self._client_with_body(body)
+        with opener, patch("gateway.api_executor.record_api_request"):
+            with self.assertRaisesRegex(TaskError, "1 MB limit"):
+                client.get("/repos/example-org/example-repo/issues?per_page=100")
+
+    def test_nonrecursive_tree_responses_above_eight_megabytes_fail_with_route_diagnostics(self):
+        body = b'{"truncated": false, "tree": []}' + (b" " * 8_100_000)
+        client, opener = self._client_with_body(body)
+        with opener, patch("gateway.api_executor.record_api_request"):
+            with self.assertRaisesRegex(TaskError, "git/trees/" + SHA + " exceeds the 8 MB limit"):
+                client.get("/repos/example-org/example-repo/git/trees/" + SHA)
 
 
 class BootstrapAdoptionExecutorTests(unittest.TestCase):
