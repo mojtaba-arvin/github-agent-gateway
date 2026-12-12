@@ -71,6 +71,10 @@ class ApplyReplayGuardTests(unittest.TestCase):
                 "request-1",
             )
 
+    def test_missing_lifecycle_marker_author_fails_closed(self):
+        with self.assertRaisesRegex(RuntimeError, "author is missing"):
+            has_queue_admission([{"body": "gateway-queue:v1\\n{}"}], "request-1")
+
     def test_human_authored_lifecycle_lookalikes_do_not_consume_key(self):
         comments = [
             {"body": "gateway-queue:v1\\n" + json.dumps({"request_id": "request-1"}),
