@@ -87,5 +87,19 @@ class DuplicateValidationMetricsTests(unittest.TestCase):
             self.assertIn("first:50", step)
             self.assertIn("comments(last:50)", step)
 
+
+    def test_apply_and_preview_admission_are_serialized(self):
+        root=Path(__file__).resolve().parents[1]
+        for path in (".github/workflows/gateway-inbox-apply.yml", ".github/workflows/gateway-inbox-preview.yml"):
+            workflow=(root/path).read_text(encoding="utf-8")
+            self.assertIn("group: gateway-inbox-admission", workflow)
+            self.assertIn("cancel-in-progress: false", workflow)
+
+    def test_search_metrics_distinguish_one_request_from_conditional_search_fields(self):
+        root=Path(__file__).resolve().parents[1]
+        helper=(root/"scripts/check_duplicate_request.py").read_text(encoding="utf-8")
+        self.assertIn('"graphql_requests": 1', helper)
+        self.assertIn('"graphql_searches": 1 + int(requires_idempotency_search)', helper)
+        self.assertIn('"idempotency_searches": int(requires_idempotency_search)', helper)
 if __name__ == "__main__":
     unittest.main()
