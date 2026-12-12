@@ -1160,6 +1160,52 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             raise TaskError("branch comparison changed-path inventory exceeds the bounded path window; refusing deletion")
         if not history_only and changed_paths:
             raise TaskError("branch comparison reports changes without unique commits; refusing deletion")
+        archive_tag_proof = None
+        archive_tag = p.get("archive_tag")
+        archive_tag_sha = p.get("expected_archive_tag_sha")
+        if archive_tag is not None or archive_tag_sha is not None:
+            if not isinstance(archive_tag, str) or not isinstance(archive_tag_sha, str):
+                raise TaskError("archive tag proof requires both archive_tag and expected_archive_tag_sha",
+                    stage="archive_tag_guard", field="params.archive_tag", code="ARCHIVE_TAG_PROOF_INVALID")
+            tag_ref = _call_with_stage(client, "archive_tag_ref_lookup", client.get,
+                repo + "/git/ref/tags/" + urllib.parse.quote(archive_tag, safe="/"))
+            tag_ref_object = tag_ref.get("object") if isinstance(tag_ref, dict) else None
+            if (
+                not isinstance(tag_ref_object, dict)
+                or tag_ref_object.get("type") != "tag"
+                or tag_ref_object.get("sha") != archive_tag_sha
+            ):
+                raise TaskError("archive_tag must resolve to the expected annotated tag object SHA",
+                    stage="archive_tag_guard", field="params.expected_archive_tag_sha", code="ARCHIVE_TAG_PROOF_INVALID")
+            tag_object = _call_with_stage(client, "archive_tag_object_lookup", client.get,
+                repo + "/git/tags/" + archive_tag_sha)
+            tag_target = tag_object.get("object") if isinstance(tag_object, dict) else None
+            annotation = tag_object.get("message") if isinstance(tag_object, dict) else None
+            annotation_lines = {line.strip() for line in annotation.splitlines()} if isinstance(annotation, str) else set()
+            required_annotation = {
+                "Ref: refs/heads/" + branch,
+                "Commit: " + expected_sha,
+                "Disposition: archive",
+                "Release: false",
+            }
+            if (
+                not isinstance(tag_object, dict)
+                or tag_object.get("tag") != archive_tag
+                or not isinstance(tag_target, dict)
+                or tag_target.get("type") != "commit"
+                or tag_target.get("sha") != expected_sha
+                or not required_annotation.issubset(annotation_lines)
+                or "Disposition: release" in annotation_lines
+                or "Release: true" in annotation_lines
+            ):
+                raise TaskError("annotated archive tag must name the exact branch ref and expected commit SHA and explicitly declare archive, not release",
+                    stage="archive_tag_guard", field="params.archive_tag", code="ARCHIVE_TAG_PROOF_INVALID")
+            archive_tag_proof = {
+                "tag": archive_tag,
+                "tag_object_sha": archive_tag_sha,
+                "target_commit_sha": expected_sha,
+            }
+
         tree_lookup_count = 0
         if history_only and changed_paths:
             def path_entry(
@@ -1240,8 +1286,8 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                 )
                 if default_entry is None and branch_entry is None:
                     raise TaskError("changed path could not be verified in either commit tree; preserve the branch and refresh the lifecycle evidence before a new request.", stage="branch_content_guard", field="params.lifecycle_evidence", code="BRANCH_CONTENT_UNVERIFIABLE")
-                if default_entry != branch_entry:
-                    raise TaskError("branch has unique tree content not preserved on the default branch; integrate the unique changes or preserve the exact branch head, then submit a new request with fresh SHAs.", stage="branch_content_guard", field="params.lifecycle_evidence", code="BRANCH_CONTENT_NOT_PRESERVED")
+                if default_entry != branch_entry and archive_tag_proof is None:
+                    raise TaskError("branch has unique tree content not preserved on the default branch; integrate the unique changes or provide a verified annotated archive tag for the exact branch head.", stage="branch_content_guard", field="params.lifecycle_evidence", code="BRANCH_CONTENT_NOT_PRESERVED")
 
 
         ruleset_summaries = _call_with_stage(client, "active_ruleset_inventory", client.paginate,
