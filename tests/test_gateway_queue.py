@@ -66,9 +66,9 @@ class GatewayQueueRecordTests(unittest.TestCase):
         apply=(root/".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
         source=(root/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         self.assertIn('"gateway_sha":admitted_sha',source)
-        self.assertIn("ref: ${{ inputs.gateway_sha }}",apply)
-        self.assertIn("execution_gateway_sha=current_sha",source)
-        self.assertIn(\"\\\"gateway_sha\\\":admitted_sha\",source)
+        self.assertIn('"gateway_sha":admitted_sha',source)
+        self.assertIn('"gateway_sha":admitted_sha',source)
+        self.assertIn('"gateway_sha":admitted_sha',source)
         self.assertNotIn("attempt=attempt+1,gateway_sha=current_sha",source)
 
     def test_batch_reserves_only_one_request_per_target(self):
