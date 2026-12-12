@@ -34,7 +34,8 @@ This traffic uses the Gateway-local `GITHUB_TOKEN`, not the target GitHub App in
 ### 3. Retain a periodic durable fallback
 
 - A scheduled manual-review sweep runs every 30 minutes and reconciles the complete `gateway-manual-review` index.
-- This fallback recovers from missed, delayed, duplicated, or out-of-order comment events.
+- The protected workflow also exposes `workflow_dispatch` with a required Gateway-injected `gateway_request_id`; an authorized `workflow.dispatch` request can run the same full sweep immediately when an operator needs recovery before the next schedule.
+- Both the scheduled and operator-dispatched paths clear any issue-specific filter and reconcile the complete manual-review index.
 - The scheduled sweep remains read-only with respect to target repositories; it may update Gateway-local queue marker comments and labels only after the same exact validation as the event path.
 
 ### 4. Serialize reconciliation and preserve recovery semantics

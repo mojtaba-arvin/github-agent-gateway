@@ -1,6 +1,14 @@
 name: Gateway manual-review reconciliation
 
+run-name: Gateway manual review / ${{ inputs.gateway_request_id || github.run_id }}
+
 on:
+  workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Correlation ID injected by the protected Gateway
+        type: string
+        required: true
   issue_comment:
     types: [created]
   schedule:
@@ -17,6 +25,7 @@ jobs:
   reconcile:
     if: >-
       github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'issue_comment' &&
        github.event.comment.user.login == 'github-actions[bot]' &&
        startsWith(github.event.comment.body, 'gateway-result:v1'))
