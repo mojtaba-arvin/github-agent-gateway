@@ -226,7 +226,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
                 "example/project", BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, base, digest, context
             ),
         }))
-        self.assertEqual(apply.permissions, {"contents": "write", "issues": "read", "pull_requests": "read"})
+        self.assertEqual(apply.permissions, {"contents": "write", "workflows": "write", "issues": "read", "pull_requests": "read"})
 
 
 if __name__=="__main__":
