@@ -341,7 +341,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         guard=self.apply.split("Reject duplicate request IDs and completed replays",1)[1].split("Mint a Gateway-repository App token for Inbox control-plane operations",1)[0]
         helper=(ROOT/"scripts/check_duplicate_request.py").read_text(encoding="utf-8")
         self.assertIn("scripts/check_duplicate_request.py",guard)
-        self.assertIn('params.get("operation") == "apply"',helper)
+        self.assertIn('params.get("operation") in {"apply", "template_update_apply"}',helper)
         self.assertIn('params.get("idempotency_key") == idempotency_key',helper)
         self.assertIn("DUPLICATE_IDEMPOTENCY_KEY",helper)
         self.assertIn("gateway-target-apply-${{ inputs.repository }}",self.apply)
