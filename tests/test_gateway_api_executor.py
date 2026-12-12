@@ -1297,6 +1297,7 @@ class RepositoryMetadataExecutionTests(unittest.TestCase):
     class MetadataClient:
         def __init__(self, *, apply_template=True):
             self.calls = []
+            self.get_calls = []
             self.metadata = {"full_name": REPO, "default_branch": "main",
                 "description": "Original description", "is_template": False}
             self.topics = ["original-topic"]
@@ -1304,6 +1305,7 @@ class RepositoryMetadataExecutionTests(unittest.TestCase):
             self.apply_template = apply_template
 
         def get(self, path):
+            self.get_calls.append(path)
             if path == "/repos/" + REPO:
                 return dict(self.metadata)
             if path == "/repos/" + REPO + "/topics":
@@ -1322,6 +1324,14 @@ class RepositoryMetadataExecutionTests(unittest.TestCase):
                 self.topics = list(payload["names"])
                 return {"names": self.topics}, {}
             raise AssertionError("unexpected request " + method + " " + path)
+
+    def test_metadata_get_reuses_the_verified_target_identity_snapshot(self):
+        client = self.MetadataClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.repository.metadata.get", {}), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"], client.metadata)
+        self.assertEqual(client.get_calls, ["/repos/" + REPO])
 
     def test_template_flag_update_preserves_description_and_topics(self):
         client = self.MetadataClient()
