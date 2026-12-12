@@ -2019,6 +2019,64 @@ class InstallationPaginationTests(unittest.TestCase):
                 client.paginate_installation_repositories()
 
 
+class GitHubClientResponseBudgetTests(unittest.TestCase):
+    class Response:
+        status = 200
+        headers = {}
+
+        def __init__(self, body: bytes):
+            self.body = body
+
+        def read(self, size: int = -1) -> bytes:
+            return self.body if size < 0 else self.body[:size]
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+    class Opener:
+        def __init__(self, body: bytes):
+            self.body = body
+
+        def open(self, _request, timeout=None):
+            return GitHubClientResponseBudgetTests.Response(self.body)
+
+    def _client_with_body(self, body: bytes):
+        client = GitHubClient("test-token")
+        return client, patch("gateway.api_executor.urllib.request.build_opener",
+                             return_value=self.Opener(body))
+
+    def test_nonrecursive_git_tree_metadata_has_an_eight_megabyte_budget(self):
+        body = b'{"truncated": false, "tree": []}' + (b" " * 1_100_000)
+        client, opener = self._client_with_body(body)
+        with opener, patch("gateway.api_executor.record_api_request"):
+            result = client.get("/repos/example-org/example-repo/git/trees/" + SHA)
+        self.assertEqual(result, {"truncated": False, "tree": []})
+
+    def test_recursive_tree_reads_keep_the_one_megabyte_budget(self):
+        body = b'{"truncated": false, "tree": []}' + (b" " * 1_100_000)
+        client, opener = self._client_with_body(body)
+        with opener, patch("gateway.api_executor.record_api_request"):
+            with self.assertRaisesRegex(TaskError, "1 MB limit"):
+                client.get("/repos/example-org/example-repo/git/trees/" + SHA + "?recursive=1")
+
+    def test_non_tree_routes_keep_the_one_megabyte_budget(self):
+        body = b'{"items": []}' + (b" " * 1_100_000)
+        client, opener = self._client_with_body(body)
+        with opener, patch("gateway.api_executor.record_api_request"):
+            with self.assertRaisesRegex(TaskError, "1 MB limit"):
+                client.get("/repos/example-org/example-repo/issues?per_page=100")
+
+    def test_nonrecursive_tree_responses_above_eight_megabytes_fail_with_route_diagnostics(self):
+        body = b'{"truncated": false, "tree": []}' + (b" " * 8_100_000)
+        client, opener = self._client_with_body(body)
+        with opener, patch("gateway.api_executor.record_api_request"):
+            with self.assertRaisesRegex(TaskError, "git/trees/" + SHA + " exceeds the 8 MB limit"):
+                client.get("/repos/example-org/example-repo/git/trees/" + SHA)
+
+
 class BootstrapAdoptionExecutorTests(unittest.TestCase):
     @patch("gateway.bootstrap_adoption.execute")
     @patch("gateway.api_executor.GitHubClient")
