@@ -106,7 +106,9 @@ class DuplicateRequestValidationTests(unittest.TestCase):
             current_issue=10, request_id=REQUEST_ID,
             idempotency_key=IDEMPOTENCY_KEY, operation="bootstrap.adoption",
         )
-        self.assertEqual(result["graphql_searches"], 1)
+        self.assertEqual(result["idempotency_matches"], 0)
+        self.assertEqual(result["graphql_searches"], 2)
+        self.assertEqual(result["idempotency_searches"], 1)
 
     def test_rejects_terminal_result_replay(self):
         data = response(
