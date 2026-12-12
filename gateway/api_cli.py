@@ -41,10 +41,13 @@ def _execution_error_details(exc: Exception) -> dict[str, str]:
         )
         if details["category"] == "RATE_LIMITED":
             details["retryable"] = details["retry_safe"]
+    elif isinstance(exc, TaskError):
+        details.update(category="EXECUTOR_REJECTED", error_code=getattr(exc, "code", None) or "EXECUTOR_GUARDRAIL", stage=getattr(exc, "stage", None) or "executor", summary=_safe_task_error(exc))
     elif isinstance(exc, GitHubAPIError):
         status = exc.status
         details["http_status"] = str(status)
-        details["stage"] = exc.stage or ""
+        details["stage"] = exc.stage or "github_api_request"
+        details["error_code"] = {400: "GITHUB_BAD_REQUEST", 401: "GITHUB_UNAUTHENTICATED", 403: "GITHUB_FORBIDDEN", 404: "GITHUB_NOT_FOUND", 409: "GITHUB_CONFLICT", 422: "GITHUB_VALIDATION_FAILED"}.get(status, "GITHUB_UPSTREAM_ERROR" if status >= 500 else "GITHUB_API_ERROR")
         accepted = exc.headers.get("x-accepted-github-permissions", "")
         details["accepted_permissions"] = " ".join(accepted.split())[:160]
         rate_headers = safe_rate_limit_headers(exc.headers)
@@ -83,13 +86,14 @@ def _execution_error_details(exc: Exception) -> dict[str, str]:
             details.update(category="VALIDATION_FAILED",
                 summary="GitHub rejected the request as invalid. Review the operation parameters and target state.")
         elif status >= 500:
-            details.update(category="UPSTREAM_ERROR", retryable="true",
-                summary="GitHub returned a transient server error. Verify target state before retrying any mutation.")
+            retry_safe = bool(exc.retry_safe)
+            details.update(category="UPSTREAM_ERROR", retryable=str(retry_safe).lower(), retry_safe=str(retry_safe).lower(),
+                summary=("GitHub returned a transient server error on an explicitly retry-safe request." if retry_safe else "GitHub returned a server error during an operation whose outcome may be ambiguous. Read back target state; automatic replay is withheld."))
         else:
             details.update(category="GITHUB_API_ERROR",
                 summary="GitHub rejected the API operation. Inspect the HTTP status and stage before deciding on a correction.")
     elif isinstance(exc, RuntimeError):
-        details.update(category="TRANSPORT_ERROR", retryable="true",
+        details.update(category="TRANSPORT_ERROR", error_code="GITHUB_TRANSPORT_ERROR", stage="github_api_transport",
             summary="Gateway could not complete the GitHub API transport. Verify target state before retrying any mutation.")
     return details
 
@@ -234,13 +238,18 @@ def run_execute(args: argparse.Namespace) -> int:
     usage = ApiUsageCollector(request.operation, request.spec.capability_id)
     try:
         with capture_api_usage(usage):
-            result=build_protocol_result(request,execute(
-                request,token,source_issue_number=source_issue_number_int,
-                actor_id=actor_id_int,actor_login=actor_login,
-                gateway_token=os.environ.get("GATEWAY_DISCOVERY_TOKEN"),
-                target_app_id=target_app_id,
-                target_installation_id=target_installation_id,
-            ))
+            try:
+                result=build_protocol_result(request,execute(
+                    request,token,source_issue_number=source_issue_number_int,
+                    actor_id=actor_id_int,actor_login=actor_login,
+                    gateway_token=os.environ.get("GATEWAY_DISCOVERY_TOKEN"),
+                    target_app_id=target_app_id,
+                    target_installation_id=target_installation_id,
+                ))
+            except Exception as exc:
+                exc.operation = request.operation
+                exc.capability_id = request.spec.capability_id
+                raise
     finally:
         write_usage_artifact(usage)
         summary_path=os.environ.get("GITHUB_STEP_SUMMARY")
@@ -289,6 +298,11 @@ def main() -> int:
             "error_field": getattr(exc, "field", "") or "",
             "error_code": getattr(exc, "code", "") or ("INVALID_REQUEST" if stage == "request_validation" else "EXECUTION_FAILED"),
             "error_message": message,
+            "error_category": "EXECUTOR_REJECTED" if args.command == "execute" else "REQUEST_REJECTED",
+            "error_operation": getattr(exc, "operation", "") or "",
+            "error_capability_id": getattr(exc, "capability_id", "") or "",
+            "error_retryable": "false",
+            "error_summary": message,
         })
         prefix = "GATEWAY_REQUEST_REJECTED" if stage == "request_validation" else "GATEWAY_EXECUTION_FAILED"
         print(prefix + ": " + json.dumps({
@@ -322,6 +336,8 @@ def main() -> int:
                 "error_retry_at": details["retry_at"],
                 "error_retry_safe": details["retry_safe"],
                 "error_summary": details["summary"],
+                "error_operation": details.get("operation", ""),
+                "error_capability_id": details.get("capability_id", ""),
             })
         print(f"GATEWAY_EXECUTION_FAILED: {_safe_execution_error(exc)}",file=sys.stderr)
         return 1
