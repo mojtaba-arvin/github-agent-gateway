@@ -280,6 +280,31 @@ jobs:
           owner: ${{ steps.validate-request.outputs.installation_owner }}
           permission-metadata: read
 
+      - name: Generate short-lived App JWT for GH-023 installation permission audit
+        id: app-installation-jwt
+        if: steps.installation-token.outcome == 'success' && inputs.operation == 'rest.installation.repositories.list'
+        env:
+          GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}
+          GATEWAY_APP_PRIVATE_KEY: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check -r requirements-collection.txt
+          python - <<'PY'
+          import os
+          import time
+          import jwt
+
+          now = int(time.time())
+          token = jwt.encode(
+              {"iat": now - 60, "exp": now + 540, "iss": os.environ["GATEWAY_APP_ID"]},
+              os.environ["GATEWAY_APP_PRIVATE_KEY"],
+              algorithm="RS256",
+          )
+          print(f"::add-mask::{token}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"token={token}\\n")
+          PY
+
       - name: Mint a single-repository, minimum-permission GitHub App token
         id: app-token
         if: steps.validate-request.outcome == 'success' && steps.duplicate-validation.outcome == 'success' && inputs.operation != 'rest.installation.repositories.list'
@@ -344,12 +369,13 @@ jobs:
 
       - name: Execute only the registered GitHub API operation
         id: execute
-        if: success() && (steps.app-token.outcome == 'success' || steps.installation-token.outcome == 'success') && (steps.validate-request.outputs.operation != 'bootstrap.adoption' || steps.child-app-token.outcome == 'success')
+        if: success() && (steps.app-token.outcome == 'success' || steps.installation-token.outcome == 'success') && (steps.validate-request.outputs.operation != 'bootstrap.adoption' || steps.child-app-token.outcome == 'success') && (inputs.operation != 'rest.installation.repositories.list' || steps.app-installation-jwt.outcome == 'success')
         env:
           GH_APP_TOKEN: ${{ steps.installation-token.outputs.token || steps.app-token.outputs.token }}
           GATEWAY_CHILD_APP_TOKEN: ${{ steps.child-app-token.outputs.token }}
           GH_TOKEN: ${{ steps.installation-token.outputs.token || steps.app-token.outputs.token }}
           GATEWAY_DISCOVERY_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
+          GATEWAY_APP_JWT: ${{ steps.app-installation-jwt.outputs.token }}
           GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}
           GATEWAY_INSTALLATION_ID: ${{ steps.child-app-token.outputs.installation-id || steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id }}
           BOOTSTRAP_SOURCE_ROOT: bootstrap-source
