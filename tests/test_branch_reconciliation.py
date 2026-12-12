@@ -47,8 +47,8 @@ class BranchInventoryReconciliationTests(unittest.TestCase):
     def branch(self, sha=SHA_A, repository="owner/repo"):
         return {"repository_full_name": repository, "ref": "refs/heads/feature/example", "sha": sha, "protected": False}
 
-    def direct(self, status="resolved", sha=SHA_A, repository="owner/repo"):
-        return {"repository_full_name": repository, "ref": "feature/example", "status": status, "sha": sha}
+    def direct(self, status="resolved", sha=SHA_A, repository="owner/repo", error=None):
+        return {"repository_full_name": repository, "ref": "feature/example", "status": status, "sha": sha, "error": error}
 
     def test_matched_branch_and_direct_ref(self):
         result = reconcile_inventory(snapshot(branches=[self.branch()], observations=[self.direct()]))
@@ -67,11 +67,14 @@ class BranchInventoryReconciliationTests(unittest.TestCase):
         self.assertTrue(row["ref_absent"])
 
     def test_failed_direct_lookup_is_not_reported_as_absent(self):
-        result = reconcile_inventory(snapshot(observations=[self.direct(status="failed", sha=None)]))
+        result = reconcile_inventory(snapshot(observations=[self.direct(status="failed", sha=None, error="timeout")]))
         row = result["pr_head_rows"][0]
         self.assertEqual(row["state"], "UNRESOLVED")
         self.assertEqual(row["reason"], "DIRECT_REF_LOOKUP_FAILED")
         self.assertFalse(row["ref_absent"])
+        self.assertEqual(row["direct_ref_observations"][0]["error"], "timeout")
+        self.assertEqual(row["base_ref"], "main")
+        self.assertFalse(row["draft"])
 
     def test_disagreeing_sha_values_are_stale(self):
         result = reconcile_inventory(snapshot(branches=[self.branch(SHA_B)], observations=[self.direct()]))
