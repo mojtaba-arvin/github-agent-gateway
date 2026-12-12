@@ -27,6 +27,7 @@ Use GitHub Agent Gateway for that gap. The assistant creates a structured Issue 
 - [Cost and requirements](#cost-and-requirements)
 - [Get started](#get-started)
 - [Capability status and evidence](#capability-status-and-evidence)
+- [Versioning and releases](#versioning-and-releases)
 - [Development](#development)
 
 
@@ -167,6 +168,10 @@ Choose a next step:
 - **Contribute:** start with [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 The [documentation map](docs/README.md) lists the product, operator, agent, and reference documentation.
+
+## Versioning and releases
+
+Gateway product releases use deliberate GitHub Releases backed by immutable version tags, a canonical `VERSION`, and the user-facing [`CHANGELOG.md`](CHANGELOG.md). Not every development tag is a published product release. See the [versioning and release policy](docs/product/release-policy.md) for compatibility rules, upgrade guidance, and the explicit release procedure. This product release process is separate from GH-008 (creating Releases in target repositories) and the optional [Python/PyPI publication workflow](docs/maintainers/python-pypi-release.md).
 
 ## Capability status and evidence
 
