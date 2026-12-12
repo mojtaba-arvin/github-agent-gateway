@@ -1,6 +1,6 @@
 import unittest
 
-from gateway.api_cli import _execution_error_details, _request_validation_diagnostic
+from gateway.api_cli import _execution_error_details, _request_validation_diagnostic, _safe_execution_error
 from gateway.api_executor import GitHubAPIError
 from gateway.task import TaskError
 
@@ -55,6 +55,36 @@ class StructuredExecutorDiagnosticsTests(unittest.TestCase):
         )
         self.assertEqual(field, "params.ref")
         self.assertEqual(code, "BRANCH_NAME_INVALID")
+
+    def test_branch_content_precondition_has_typed_non_retryable_diagnostics(self):
+        error = TaskError(
+            "branch has unique tree content not preserved on the default branch; integrate unique changes first",
+            stage="branch_content_guard",
+            field="params.lifecycle_evidence",
+            code="BRANCH_CONTENT_NOT_PRESERVED",
+        )
+        details = _execution_error_details(error)
+        self.assertEqual(details["category"], "EXECUTOR_REJECTED")
+        self.assertEqual(details["error_code"], "BRANCH_CONTENT_NOT_PRESERVED")
+        self.assertEqual(details["stage"], "branch_content_guard")
+        self.assertEqual(details["field"], "params.lifecycle_evidence")
+        self.assertEqual(details["retryable"], "false")
+        rendered = _safe_execution_error(error)
+        self.assertIn("code=BRANCH_CONTENT_NOT_PRESERVED", rendered)
+        self.assertIn("stage=branch_content_guard", rendered)
+        self.assertIn("field=params.lifecycle_evidence", rendered)
+
+    def test_stale_default_branch_sha_is_distinct_from_content_conflict(self):
+        error = TaskError(
+            "default branch SHA changed after lifecycle review",
+            stage="branch_ref_precondition",
+            field="params.expected_default_branch_sha",
+            code="STALE_DEFAULT_BRANCH_SHA",
+        )
+        details = _execution_error_details(error)
+        self.assertEqual(details["error_code"], "STALE_DEFAULT_BRANCH_SHA")
+        self.assertEqual(details["stage"], "branch_ref_precondition")
+        self.assertEqual(details["field"], "params.expected_default_branch_sha")
 
     def test_github_http_errors_have_stable_codes_and_default_stage(self):
         error = GitHubAPIError(
