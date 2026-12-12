@@ -49,11 +49,13 @@ def matching_prior_requests(
 
 def has_queue_admission(comments: list[dict[str, Any]], request_id: str) -> bool:
     for comment in comments:
-        user = comment.get("user")
-        if not isinstance(user, dict) or user.get("login") != "github-actions[bot]":
-            continue
         body = comment.get("body")
-        if not isinstance(body, str):
+        if not isinstance(body, str) or not body.startswith((QUEUE_MARKER, RESULT_MARKER)):
+            continue
+        user = comment.get("user")
+        if not isinstance(user, dict) or not isinstance(user.get("login"), str):
+            raise RuntimeError("lifecycle marker author is missing; replay state is ambiguous")
+        if user.get("login") != "github-actions[bot]":
             continue
         if body.startswith(QUEUE_MARKER):
             try:
@@ -65,8 +67,9 @@ def has_queue_admission(comments: list[dict[str, Any]], request_id: str) -> bool
             return True
         if body.startswith(RESULT_MARKER):
             match = re.search(r"(?m)^Request: " + re.escape(request_id) + r"\s*$", body)
-            if match:
-                return True
+            if not match:
+                raise RuntimeError("terminal result marker does not match its request; replay state is ambiguous")
+            return True
     return False
 
 
