@@ -77,7 +77,10 @@ class DuplicateValidationMetricsTests(unittest.TestCase):
             end=workflow.index(end_marker,start)
             step=workflow[start:end]
             self.assertIn('if [[ -n "$IDEMPOTENCY_KEY"', step)
-            self.assertIn('if [[ -n "$IDEMPOTENCY_QUERY" ]]', step)
+            self.assertIn("INCLUDE_IDEMPOTENCY=false", step)
+            self.assertIn("INCLUDE_IDEMPOTENCY=true", step)
+            self.assertIn("@include(if:$includeIdempotency)", step)
+            self.assertIn('includeIdempotency="$INCLUDE_IDEMPOTENCY"', step)
             self.assertIn("idempotencyMatches:search", step)
             self.assertIn("DUPLICATE_VALIDATION_ELAPSED_MS", step)
             self.assertIn("GITHUB_STEP_SUMMARY", step)
