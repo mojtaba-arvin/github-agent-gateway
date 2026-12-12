@@ -693,7 +693,7 @@ def parse_request(body: str) -> GatewayRequest:
         if params["operation"] == "preview":
             spec = Operation("GH-021", {"contents":"read"}, frozenset({"contract_version","operation","source_commit","candidate_commit"}))
         else:
-            spec = Operation("GH-021", {"contents":"write","issues":"write","pull_requests":"write"},
+            spec = Operation("GH-021", {"contents":"write","pull_requests":"write"},
                              frozenset({"contract_version","operation","source_commit","candidate_commit","destination_base_sha","plan_digest","idempotency_key"}), high_risk=True)
     elif operation == "rest.request":
         spec = _resolve_generic_rest(params)
