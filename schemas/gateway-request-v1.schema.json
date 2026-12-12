@@ -533,6 +533,69 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "const": "rest.refs.delete"
+          }
+        },
+        "required": ["operation"]
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "ref",
+              "expected_sha",
+              "expected_default_branch_sha",
+              "lifecycle_disposition",
+              "lifecycle_evidence",
+              "confirm_no_linked_issue_work"
+            ],
+            "properties": {
+              "ref": {
+                "type": "string",
+                "pattern": "^heads/[A-Za-z0-9._/-]{1,240}$"
+              },
+              "expected_sha": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{40}$"
+              },
+              "expected_default_branch_sha": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{40}$"
+              },
+              "lifecycle_disposition": {
+                "const": "DELETE"
+              },
+              "lifecycle_evidence": {
+                "type": "string",
+                "minLength": 40,
+                "maxLength": 2000
+              },
+              "confirm_no_linked_issue_work": {
+                "const": true
+              },
+              "archive_tag": {
+                "type": "string",
+                "pattern": "^archive/[A-Za-z0-9._/-]{1,240}$"
+              },
+              "expected_archive_tag_sha": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{40}$"
+              }
+            },
+            "dependentRequired": {
+              "archive_tag": ["expected_archive_tag_sha"],
+              "expected_archive_tag_sha": ["archive_tag"]
+            }
+          }
+        }
+      }
     }
   ]
 }
