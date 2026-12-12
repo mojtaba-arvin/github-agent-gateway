@@ -54,7 +54,7 @@ jobs:
       - name: Validate PR head and linked Issue
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
+          REPO: ${{ github.repository }}
           GITHUB_HEAD_REF: ${{ github.head_ref }}
           GITHUB_PR_BODY: ${{ github.event.pull_request.body }}
         run: python scripts/check_branch_name.py --check-issue
@@ -120,7 +120,7 @@ jobs:
             cancelled) STATE=error; DESCRIPTION="PR gate was cancelled" ;;
             *) STATE=error; DESCRIPTION="PR gate did not complete" ;;
           esac
-          gh api --method POST "repos/${GITHUB_REPOSITORY}/statuses/${HEAD_SHA}" \
+          gh api --method POST "repos/${REPO}/statuses/${HEAD_SHA}" \
             -f state="$STATE" \
             -f context="PR gate" \
             -f description="$DESCRIPTION" \
