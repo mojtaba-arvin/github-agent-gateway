@@ -48,7 +48,7 @@ class ApiUsageCollectorTests(unittest.TestCase):
             "/repos/private-owner/private-repo/git/ref/heads/secret-branch?per_page=100",
             "rest",
         )
-        self.assertEqual(route, "repository.git.refs")
+        self.assertEqual(route, "repository.git.ref")
         self.assertNotIn("private-owner", route)
         self.assertNotIn("private-repo", route)
         self.assertNotIn("secret-branch", route)
