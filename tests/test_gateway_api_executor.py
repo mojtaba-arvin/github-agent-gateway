@@ -613,13 +613,13 @@ class GenericGraphQLMutationExecutionTests(unittest.TestCase):
 
 class P0WorkflowExecutionTests(unittest.TestCase):
     def test_run_name_correlation_accepts_input_with_fallback_expression(self):
-        workflow = "run-name: Ingestion / ${{ inputs.gateway_request_id || github.run_number }}\\non:\\n  workflow_dispatch:\\n    inputs:\\n      gateway_request_id:\\n"
+        workflow = "run-name: Ingestion / ${{ inputs.gateway_request_id || github.run_number }}\non:\n  workflow_dispatch:\n    inputs:\n      gateway_request_id:\n"
         self.assertTrue(_run_name_contains_request_input(workflow, "gateway_request_id"))
         self.assertFalse(_run_name_contains_request_input(workflow, "other_request_id"))
 
 
     def test_run_name_correlation_accepts_distinct_recovery_input(self):
-        workflow = "run-name: Gateway queue / ${{ inputs.gateway_request_id || inputs.gateway_recovery_request_id || github.run_id }}\\non:\\n  workflow_dispatch:\\n    inputs:\\n      gateway_request_id:\\n      gateway_recovery_request_id:\\n"
+        workflow = "run-name: Gateway queue / ${{ inputs.gateway_request_id || inputs.gateway_recovery_request_id || github.run_id }}\non:\n  workflow_dispatch:\n    inputs:\n      gateway_request_id:\n      gateway_recovery_request_id:\n"
         self.assertTrue(_run_name_contains_request_input(workflow, "gateway_request_id"))
         self.assertTrue(_run_name_contains_request_input(workflow, "gateway_recovery_request_id"))
         self.assertFalse(_run_name_contains_request_input(workflow, "other_request_id"))
@@ -715,7 +715,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         class MissingInputs(FakeClient):
             def get(self, path):
                 if "/contents/.github/workflows/ci.yml" in path:
-                    yaml = "run-name: ci / ${{ inputs.gateway_request_id }}\\non:\\n  workflow_dispatch:\\n    inputs:\\n      gateway_request_id:\\n"
+                    yaml = "run-name: ci / ${{ inputs.gateway_request_id }}\non:\n  workflow_dispatch:\n    inputs:\n      gateway_request_id:\n"
                     return {"content": base64.b64encode(yaml.encode()).decode()}
                 return super().get(path)
         client = MissingInputs()
