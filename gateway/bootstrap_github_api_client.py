@@ -61,7 +61,7 @@ class GatewayAppGitHubApiClient:
             raise ValueError("GitHub API request is outside the target-scoped installation")
 
     def _request(self, method: str, endpoint: str, payload: dict[str, Any] | None = None) -> Any:
-        if not isinstance(endpoint, str) or endpoint.startswith("/") or "://" in endpoint or ".." in endpoint:
+        if not isinstance(endpoint, str) or endpoint.startswith("/") or "://" in endpoint or any(part == ".." for part in endpoint.split("/")):
             raise ValueError("GitHub API endpoint must be a relative allowlisted path")
         body = None if payload is None else json.dumps(payload, separators=(",", ":")).encode("utf-8")
         request = urllib.request.Request(
