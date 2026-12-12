@@ -555,7 +555,7 @@ jobs:
           IDEMPOTENCY_KEY: ${{ inputs.idempotency_key }}
           OPERATION: ${{ inputs.operation }}
           QUEUE_ATTEMPT: ${{ inputs.queue_attempt }}
-          GATEWAY_SHA: ${{ github.sha }}
+          GATEWAY_SHA: ${{ inputs.gateway_sha }}
           RETRY_AT: ${{ steps.execute.outputs.error_retry_at }}
           RATE_LIMIT_LIMIT: ${{ steps.execute.outputs.error_rate_limit_limit }}
           RATE_LIMIT_REMAINING: ${{ steps.execute.outputs.error_rate_limit_remaining }}
