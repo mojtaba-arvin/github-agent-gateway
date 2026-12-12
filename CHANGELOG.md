@@ -30,6 +30,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ### Fixed
 - Add durable lifecycle reconciliation for trusted workflow results, bounded duplicate/idempotency validation, and GraphQL comment batching with complete REST-pagination fallback.
 - Improve queue telemetry to distinguish handled HTTP responses, unhandled API errors, transport errors, and rate-limit responses.
+- Filter GH-005 active workflow inventory server-side by active status with bounded 20-run pages, avoiding oversized full workflow-history responses.
 
 ## [0.1.0-dev.40] - 2026-12-12
 
