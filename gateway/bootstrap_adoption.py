@@ -147,14 +147,23 @@ def _adapter_error(exc: Exception, stage: str) -> BootstrapAdapterError:
     name = type(exc).__name__
     message = " ".join(str(exc).split()).lower()
     if name == "GitHubAPIError":
+        status = getattr(exc, "status_code", None)
+        status = status if type(status) is int and status in {401, 403, 404, 409, 422, 429} else None
+        status_suffix = f" (HTTP {status})" if status is not None else ""
+        detail = _safe_exception_detail(exc)
+        detail_suffix = f": {detail}" if detail else ""
+        status_code = f"GITHUB_HTTP_{status}" if status is not None else ""
         if any(token in message for token in ("permission", "forbidden", "401", "403", "not authorized")):
             return BootstrapAdapterError("ACCESS_DENIED", stage,
-                "GitHub denied access to the target or a required resource.")
+                f"GitHub denied access to the target or a required resource{status_suffix}{detail_suffix}",
+                error_code=status_code or "GITHUB_ACCESS_DENIED")
         if "graphql" in message:
             return BootstrapAdapterError("GRAPHQL_ERROR", stage,
-                "The Bootstrap GitHub GraphQL operation failed.")
+                f"The Bootstrap GitHub GraphQL operation failed{status_suffix}{detail_suffix}",
+                error_code=status_code or "GITHUB_GRAPHQL_ERROR")
         return BootstrapAdapterError("GITHUB_API_ERROR", stage,
-            "The Bootstrap GitHub API operation failed.")
+            f"The Bootstrap GitHub API operation failed{status_suffix}{detail_suffix}",
+            error_code=status_code or "GITHUB_API_ERROR")
     # Only explicit, allow-listed Bootstrap codes are classified as expected
     # source/destination failures. A bare ValueError is not evidence of a
     # destination validation problem; preserve it as an internal failure.
