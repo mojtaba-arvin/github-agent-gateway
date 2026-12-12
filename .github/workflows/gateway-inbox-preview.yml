@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: gateway-inbox-admission
+  group: gateway-inbox-admission-${{ github.event.issue.number }}
   cancel-in-progress: false
 
 jobs:
