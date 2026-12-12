@@ -22,7 +22,8 @@ def body(operation: str, params: dict, *, repository: str = REPOSITORY, request_
 
 class GatewayRequestContractTests(unittest.TestCase):
     def test_gh021_uses_bootstrap_revision_with_optional_process_label(self):
-        self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "920bc03e92feb555c362bfd939f6cfa516058708")
+        self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
+        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
 
     def test_gateway_version_matches_target_skill_template_version(self):
         root = Path(__file__).resolve().parents[1]
@@ -76,7 +77,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         )
 
     def test_self_adoption_permission_modes_are_least_privilege(self):
-        source = "70fe8321b15999ddafae07677ed96e60736e9b53"
+        source = "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
         candidate = "c" * 40
         preview = parse_request(body("bootstrap.self_adoption", {
             "contract_version": 1,
@@ -132,7 +133,7 @@ class GatewayRequestContractTests(unittest.TestCase):
             "gateway_app_id": 67890,
             "gateway_ref": SHA,
             "gateway_visibility": "public",
-            "gateway_skill_version": "0.1.0-dev.9",
+            "gateway_skill_version": "0.1.0-dev.40",
         }
         parsed = parse_request(body("gateway.instance.qualify", {
             "instance_config": config,
@@ -141,6 +142,13 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(parsed.spec.capability_id, "GH-022")
         self.assertEqual(parsed.permissions, {"metadata": "read", "contents": "read"})
         self.assertFalse(parsed.spec.high_risk)
+
+        workflow_write = parse_request(body("gateway.instance.qualify", {
+            "instance_config": config,
+            "required_permissions": {"contents": "write", "workflows": "write"},
+        }))
+        self.assertEqual(workflow_write.permissions, {"metadata": "read", "contents": "write", "workflows": "write"})
+        self.assertEqual(required_permissions_for_request(workflow_write), {"metadata": "read", "contents": "write", "workflows": "write"})
 
         invalid = [
             {"instance_config": {"schema_version": 1}, "required_permissions": {"contents": "read"}},
@@ -154,6 +162,17 @@ class GatewayRequestContractTests(unittest.TestCase):
         for params in invalid:
             with self.subTest(params=params), self.assertRaises(TaskError):
                 parse_request(body("gateway.instance.qualify", params))
+
+    def test_gh022_schema_allowlist_includes_workflows_permission(self):
+        root = Path(__file__).resolve().parents[1]
+        schema = json.loads((root / "schemas" / "gateway-request-v1.schema.json").read_text())
+        qualify = next(
+            item for item in schema["allOf"]
+            if item.get("if", {}).get("properties", {}).get("operation", {}).get("const")
+            == "gateway.instance.qualify"
+        )
+        allowed = qualify["then"]["properties"]["params"]["properties"]["required_permissions"]["propertyNames"]["enum"]
+        self.assertIn("workflows", allowed)
 
     def test_gh023_is_read_only_and_binds_personal_owner_to_target_locator(self):
         parsed = parse_request(body("rest.installation.repositories.list", {
@@ -1047,9 +1066,9 @@ class GatewaySelfPinTests(unittest.TestCase):
         self.assertEqual(config["gateway_skill_version"], "0.1.0-dev.24")
         self.assertEqual(lock["source"]["ref"], config["gateway_ref"])
         self.assertEqual(lock["version"], config["gateway_skill_version"])
-        self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), "0.1.0-dev.39")
+        self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), "0.1.0-dev.40")
         target_lock = json.loads((root / "templates/target-agent-skill.json").read_text(encoding="utf-8"))
-        self.assertEqual(target_lock["version"], "0.1.0-dev.39")
+        self.assertEqual(target_lock["version"], "0.1.0-dev.40")
 
 
 class GitTagRefValidationTests(unittest.TestCase):
