@@ -105,8 +105,9 @@ def validate_duplicate_request(
             "This request_id is already present in another Gateway Issue.",
         )
 
-    idempotency_nodes = _search_nodes(data, "idempotencyMatches")
+    idempotency_nodes: list[dict[str, Any]] = []
     if idempotency_key and operation in {"bootstrap.adoption", "bootstrap.self_adoption"}:
+        idempotency_nodes = _search_nodes(data, "idempotencyMatches")
         for item in idempotency_nodes:
             if item.get("number") == current_issue:
                 continue
