@@ -1100,7 +1100,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                             client, stage + "_tree", client.get, repo + "/git/trees/" + tree_sha
                         )
                         raw_entries = tree.get("tree") if isinstance(tree, dict) else None
-                        if tree.get("truncated") is not False or not isinstance(raw_entries, list):
+                        if not isinstance(tree, dict) or tree.get("truncated") is not False or not isinstance(raw_entries, list):
                             raise TaskError("nonrecursive path tree inventory is incomplete or truncated; refusing deletion")
                         tree_lookup_count += 1
                         if tree_lookup_count > 200:
