@@ -193,7 +193,7 @@ def write_usage_artifact(usage: ApiUsageCollector, path: str | Path | None = Non
     target = Path(path or os.environ.get("GATEWAY_API_USAGE_FILE", "gateway-api-usage.json"))
     try:
         target.write_text(
-            json.dumps(usage.snapshot(), ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\\n",
+            json.dumps(usage.snapshot(), ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n",
             encoding="utf-8",
         )
         return True
