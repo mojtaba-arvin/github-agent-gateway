@@ -883,6 +883,94 @@ class P1RestCapabilityTests(unittest.TestCase):
                 execute(request("rest.refs.delete", delete_params(expected_sha="b" * 40)), "app-token")
         self.assertFalse(any(call[0] == "DELETE" for call in client.calls))
 
+    def test_ref_delete_allows_unique_content_with_exact_annotated_archive_tag(self):
+        tag = "archive/issue-654-superseded-pr682-20261212"
+        tag_sha = "c" * 40
+        branch_sha = "b" * 40
+
+        class ArchivedUniqueCommits(FakeClient):
+            def get(self, path):
+                if path.endswith("/git/ref/heads/old-branch"):
+                    return {"object": {"sha": branch_sha}}
+                if path.endswith("/compare/main...old-branch"):
+                    return {"status": "ahead", "ahead_by": 3, "behind_by": 1,
+                            "commits": [{}, {}, {}], "files": [{"filename": "unique-work.py"}]}
+                if path.endswith("/git/trees/" + "d" * 40):
+                    return {"truncated": False, "tree": [{"path": "unique-work.py", "type": "blob", "mode": "100644", "sha": "f" * 40}]}
+                if path.endswith("/git/ref/tags/" + tag):
+                    return {"object": {"sha": tag_sha, "type": "tag"}}
+                if path.endswith("/git/tags/" + tag_sha):
+                    return {
+                        "tag": tag,
+                        "object": {"type": "commit", "sha": branch_sha},
+                        "message": "\\n".join([
+                            "Archive superseded branch head.",
+                            "Ref: refs/heads/old-branch",
+                            "Commit: " + branch_sha,
+                            "Disposition: archive",
+                            "Release: false",
+                        ]),
+                    }
+                return super().get(path)
+
+            def paginate(self, path):
+                if path.endswith("/branches?per_page=100"):
+                    return [{"name": "old-branch", "commit": {"sha": branch_sha}}]
+                return super().paginate(path)
+
+        params = delete_params(expected_sha=branch_sha)
+        params.update(archive_tag=tag, expected_archive_tag_sha=tag_sha)
+        client = ArchivedUniqueCommits()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.refs.delete", params), "app-token")
+        self.assertEqual(result["data"]["deleted_ref"], "heads/old-branch")
+        self.assertTrue(result["data"]["archive_tag_verified"])
+        self.assertEqual(result["data"]["archive_tag"], tag)
+        self.assertEqual(result["data"]["archive_tag_object_sha"], tag_sha)
+        self.assertEqual(result["data"]["archive_target_commit_sha"], branch_sha)
+
+    def test_ref_delete_rejects_lightweight_or_mismatched_archive_tags(self):
+        tag = "archive/issue-654"
+        tag_sha = "c" * 40
+        branch_sha = "b" * 40
+
+        class InvalidArchiveTag(FakeClient):
+            def __init__(self, mode):
+                super().__init__()
+                self.mode = mode
+
+            def get(self, path):
+                if path.endswith("/git/ref/heads/old-branch"):
+                    return {"object": {"sha": branch_sha}}
+                if path.endswith("/compare/main...old-branch"):
+                    return {"status": "ahead", "ahead_by": 3, "behind_by": 1,
+                            "commits": [{}, {}, {}], "files": [{"filename": "unique-work.py"}]}
+                if path.endswith("/git/trees/" + "d" * 40):
+                    return {"truncated": False, "tree": [{"path": "unique-work.py", "type": "blob", "mode": "100644", "sha": "f" * 40}]}
+                if path.endswith("/git/ref/tags/" + tag):
+                    return {"object": {"sha": tag_sha, "type": "commit" if self.mode == "lightweight" else "tag"}}
+                if path.endswith("/git/tags/" + tag_sha):
+                    return {
+                        "tag": tag,
+                        "object": {"type": "commit", "sha": "d" * 40 if self.mode == "wrong_target" else branch_sha},
+                        "message": "Ref: refs/heads/other-branch\\nCommit: " + branch_sha + "\\nDisposition: archive\\nRelease: false",
+                    }
+                return super().get(path)
+
+            def paginate(self, path):
+                if path.endswith("/branches?per_page=100"):
+                    return [{"name": "old-branch", "commit": {"sha": branch_sha}}]
+                return super().paginate(path)
+
+        for mode in ("lightweight", "wrong_target", "wrong_annotation"):
+            params = delete_params(expected_sha=branch_sha)
+            params.update(archive_tag=tag, expected_archive_tag_sha=tag_sha)
+            client = InvalidArchiveTag(mode)
+            with self.subTest(mode=mode), patch("gateway.api_executor.GitHubClient", return_value=client):
+                with self.assertRaisesRegex(TaskError, "archive tag"):
+                    execute(request("rest.refs.delete", params), "app-token")
+            self.assertFalse(any(call[0] == "DELETE" for call in client.calls))
+
     def test_ref_delete_allows_history_only_when_changed_path_entries_are_identical(self):
         class IntegratedHistory(FakeClient):
             def get(self, path):
