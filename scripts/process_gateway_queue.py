@@ -501,7 +501,7 @@ def main()->int:
     owner,name=repository.split("/",1)
     scan_mode=os.environ.get("QUEUE_SCAN_MODE","all")
     if scan_mode not in {"all","active_queue","manual_review","targeted_reconcile","terminal_recovery","inventory_only","recovery_only","orphan_reconcile"}:
-        raise ValueError("QUEUE_SCAN_MODE must be all, active_queue, manual_review, targeted_reconcile, terminal_recovery, inventory_only, or recovery_only")
+        raise ValueError("QUEUE_SCAN_MODE must be all, active_queue, manual_review, targeted_reconcile, terminal_recovery, inventory_only, recovery_only, or orphan_reconcile")
     queue_state="open" if scan_mode in {"active_queue","orphan_reconcile"} else "closed" if scan_mode=="terminal_recovery" else "all"
     queue_issues=pages(token,f"/repos/{owner}/{name}/issues?state={queue_state}&labels=gateway-request&per_page=100",repository,repository_id) if scan_mode in {"all","active_queue","terminal_recovery","inventory_only","recovery_only","orphan_reconcile"} else []
     review_issues=[]
