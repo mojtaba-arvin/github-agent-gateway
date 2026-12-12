@@ -676,9 +676,9 @@ def parse_request(body: str) -> GatewayRequest:
                 optional=frozenset({"existing_pr"}),
             )
         elif mode == "template_update_apply":
-            apply_permissions = {"contents": "write", "issues": "write", "pull_requests": "write"}
+            apply_permissions = {"contents": "write", "workflows": "write", "issues": "write", "pull_requests": "write"}
             if params.get("existing_pr") is not None:
-                apply_permissions = {"contents": "write", "issues": "read", "pull_requests": "read"}
+                apply_permissions = {"contents": "write", "workflows": "write", "issues": "read", "pull_requests": "read"}
             spec = Operation(
                 "GH-021", apply_permissions,
                 frozenset({"contract_version", "operation", "source_commit", "destination_base_sha", "plan_digest", "idempotency_key"}),
@@ -874,6 +874,7 @@ BOOTSTRAP_ADOPTION_APPLY_PERMISSIONS = {
 BOOTSTRAP_TEMPLATE_UPDATE_PREVIEW_PERMISSIONS = {"contents": "read"}
 BOOTSTRAP_TEMPLATE_UPDATE_APPLY_PERMISSIONS = {
     "contents": "write",
+    "workflows": "write",
     "issues": "write",
     "pull_requests": "write",
 }
@@ -884,6 +885,7 @@ BOOTSTRAP_EXISTING_PR_PREVIEW_PERMISSIONS = {
 }
 BOOTSTRAP_EXISTING_PR_APPLY_PERMISSIONS = {
     "contents": "write",
+    "workflows": "write",
     "issues": "read",
     "pull_requests": "read",
 }
