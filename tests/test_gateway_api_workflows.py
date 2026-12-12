@@ -382,6 +382,9 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
 
     def test_terminal_results_close_requests_only_after_result_publication(self):
         self.assertIn("id: publish-result", self.apply)
+        self.assertIn("GH_TOKEN: ${{ steps.gateway-app-token.outputs.token || github.token }}", self.apply)
+        self.assertIn("GATEWAY_APP_SLUG: ${{ steps.gateway-app-token.outputs.app-slug || steps.installation-token.outputs.app-slug || steps.app-token.outputs.app-slug }}", self.apply)
+        self.assertIn("GH_TOKEN: ${{ steps.gateway-app-token.outputs.token || github.token }}", self.apply)
         self.assertIn("steps.publish-result.outcome == 'success'", self.apply)
         self.assertIn("from gateway.issue_lifecycle import close_reason_for_result", self.apply)
         self.assertIn("reason=close_reason_for_result(result.get(\"status\"))", self.apply)
