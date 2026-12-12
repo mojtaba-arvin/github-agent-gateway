@@ -6,7 +6,6 @@ repository/ref identifiers.
 """
 from __future__ import annotations
 
-from collections import defaultdict
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from threading import Lock
@@ -24,7 +23,7 @@ _ROUTE_SEGMENTS = {
     "deployments", "environments", "issues", "labels", "milestones",
     "pulls", "releases", "rulesets", "tags", "topics",
 }
-_GIT_SEGMENTS = {"blobs", "commits", "refs", "trees"}
+_GIT_SEGMENTS = {"blobs", "commits", "ref", "refs", "trees"}
 
 
 def normalize_route_family(endpoint: str, api_family: str) -> str:
