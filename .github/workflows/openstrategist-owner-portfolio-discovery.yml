@@ -210,11 +210,57 @@ jobs:
               --body-file "$RUNNER_TEMP/openstrategist-portfolio-pr-body.md")"
           fi
           echo "Destination PR: $PR_URL"
-          gh pr checks "$PR_URL" --watch --fail-fast
           git fetch origin "$BRANCH"
           LOCAL_SHA="$(git rev-parse HEAD)"
           REMOTE_SHA="$(git rev-parse FETCH_HEAD)"
           test "$LOCAL_SHA" = "$REMOTE_SHA"
+          PR_HEAD_SHA="$(gh pr view "$PR_URL" --repo "$DESTINATION_REPOSITORY" --json headRefOid --jq '.headRefOid')"
+          test "$PR_HEAD_SHA" = "$REMOTE_SHA"
+
+          # The destination policy workflow can be queued shortly after PR creation.
+          # Wait for its aggregate check on this exact commit before treating CI as complete.
+          echo "Waiting for the PR gate on exact head $REMOTE_SHA"
+          for attempt in $(seq 1 60); do
+            GATE_RESULT="$(gh api "repos/$DESTINATION_REPOSITORY/commits/$REMOTE_SHA/check-runs?per_page=100" \
+              --jq '[.check_runs[] | select(.name == "PR gate")] | max_by(.started_at // .created_at) // {} | [.status // "", .conclusion // ""] | @tsv')"
+            IFS=
+            [ -n "$path" ] || continue
+            expected_blob="$(git hash-object "$path")"
+            actual_blob="$(git rev-parse "FETCH_HEAD:$path")"
+            test "$expected_blob" = "$actual_blob"
+          done < "$RUNNER_TEMP/openstrategist-portfolio-changed-paths.txt"
+          {
+            echo "## OpenStrategist public owner portfolio discovery"
+            echo ""
+            echo "- Status: complete"
+            echo "- Public repository inventory: sanitized and reconciled"
+            echo "- Destination PR: $PR_URL"
+            echo "- PR head SHA: $REMOTE_SHA"
+            echo "- Read-back: all changed manifest/observation blobs verified"
+            echo "- Merge: not attempted; OpenStrategist autonomy policy keeps merge disabled"
+          } >> "$GITHUB_STEP_SUMMARY"
+\t' read -r GATE_STATUS GATE_CONCLUSION <<< "$GATE_RESULT"
+            if [[ "$GATE_STATUS" == "completed" ]]; then
+              if [[ "$GATE_CONCLUSION" != "success" ]]; then
+                echo "PR gate did not pass on exact head $REMOTE_SHA (conclusion: $GATE_CONCLUSION)" >&2
+                exit 1
+              fi
+              echo "PR gate passed on exact head $REMOTE_SHA"
+              break
+            fi
+            if [[ "$attempt" -eq 60 ]]; then
+              echo "Timed out waiting for the PR gate on exact head $REMOTE_SHA" >&2
+              exit 1
+            fi
+            sleep 10
+          done
+
+          # Re-read both the branch ref and PR head after CI; never accept a moved head.
+          git fetch origin "$BRANCH"
+          FINAL_REMOTE_SHA="$(git rev-parse FETCH_HEAD)"
+          PR_HEAD_SHA="$(gh pr view "$PR_URL" --repo "$DESTINATION_REPOSITORY" --json headRefOid --jq '.headRefOid')"
+          test "$FINAL_REMOTE_SHA" = "$REMOTE_SHA"
+          test "$PR_HEAD_SHA" = "$REMOTE_SHA"
           while IFS= read -r path; do
             [ -n "$path" ] || continue
             expected_blob="$(git hash-object "$path")"
