@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import unittest
 from unittest.mock import Mock
 
@@ -14,7 +15,7 @@ def request(number: int, request_id: str) -> dict:
         "number": number,
         "body": (
             "gateway-request:v1\n"
-            + __import__("json").dumps({
+            + json.dumps({
                 "schema_version": 1,
                 "request_id": request_id,
                 "operation": "bootstrap.adoption",
@@ -29,6 +30,12 @@ class ApplyReplayGuardTests(unittest.TestCase):
     def test_preview_rejected_request_does_not_consume_idempotency_key(self):
         issues = [request(10, "rejected-preview"), request(20, "new-request")]
         comments = Mock(return_value=[{"body": "gateway-preview:v1\n\nStatus: REJECTED\ncode: DUPLICATE_REQUEST_ID"}])
+        check_replay(issues, 20, KEY, "owner/gateway", comments)
+        comments.assert_called_once_with("owner/gateway", 10)
+
+    def test_preview_ready_without_queue_admission_does_not_consume_key(self):
+        issues = [request(10, "preview-ready"), request(20, "new-request")]
+        comments = Mock(return_value=[{"body": "gateway-preview:v1\\n\\nStatus: READY\\nplan_digest: " + "c" * 64}])
         check_replay(issues, 20, KEY, "owner/gateway", comments)
         comments.assert_called_once_with("owner/gateway", 10)
 
