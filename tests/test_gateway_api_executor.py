@@ -887,6 +887,27 @@ class P1RestCapabilityTests(unittest.TestCase):
                 execute(request("rest.refs.delete", delete_params()), "app-token")
         self.assertFalse(any(call[0] == "DELETE" for call in client.calls))
 
+    def test_ref_delete_rejects_truncated_recursive_tree(self):
+        class TruncatedTree(FakeClient):
+            def get(self, path):
+                if path.endswith("/git/ref/heads/old-branch"):
+                    return {"object": {"sha": "b" * 40}}
+                if path.endswith("/compare/main...old-branch"):
+                    return {"status": "ahead", "ahead_by": 1, "behind_by": 0,
+                            "commits": [{}], "files": [{"filename": "README.md"}]}
+                if path.endswith("/git/trees/" + "d" * 40 + "?recursive=1"):
+                    return {"truncated": True, "tree": []}
+                return super().get(path)
+            def paginate(self, path):
+                if path.endswith("/branches?per_page=100"):
+                    return [{"name": "old-branch", "commit": {"sha": "b" * 40}}]
+                return super().paginate(path)
+        client = TruncatedTree()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaises(TaskError):
+                execute(request("rest.refs.delete", delete_params(expected_sha="b" * 40)), "app-token")
+        self.assertFalse(any(call[0] == "DELETE" for call in client.calls))
+
     def test_ref_delete_rejects_open_issue_dependency(self):
         class LinkedIssue(FakeClient):
             def paginate(self, path):
