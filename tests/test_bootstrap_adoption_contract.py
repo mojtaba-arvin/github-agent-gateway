@@ -181,6 +181,21 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "920bc03e92feb555c362bfd939f6cfa516058708")
         self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "2a02a846e872370336116fe1234aedba3dcf6504")
 
+    def test_previous_dev12_source_is_rejected_for_template_update_and_self_adoption(self):
+        old_source = "81f72f0ed35a626a66d4daff6e6b3c4bbeaddcd8"
+        with self.assertRaises(TaskError):
+            parse_request(make({
+                "contract_version": 1,
+                "operation": "template_update_preview",
+                "source_commit": old_source,
+            }))
+        with self.assertRaises(TaskError):
+            parse_request(make_self({
+                "contract_version": 1,
+                "operation": "preview",
+                "source_commit": old_source,
+                "candidate_commit": "d" * 40,
+            }))
 
     def test_existing_adoption_pr_template_update_schema_is_pinned_and_strict(self):
         schema_path = Path(__file__).resolve().parents[1] / "schemas" / "gateway-request-v1.schema.json"
