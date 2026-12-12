@@ -1,4 +1,5 @@
 name: Gateway Issue Inbox preview
+run-name: Gateway Issue Inbox preview / issue-${{ github.event.issue.number }}
 
 on:
   issues:
