@@ -1,8 +1,13 @@
 name: Gateway Queue Comment Benchmark
+run-name: Gateway Queue Comment Benchmark / ${{ inputs.gateway_request_id || github.run_number }}
 
 on:
   workflow_dispatch:
     inputs:
+      gateway_request_id:
+        description: Correlation ID injected by the protected Gateway
+        required: true
+        type: string
       cohort_size:
         description: Number of closed historical Gateway request Issues in the fixed cohort
         required: false
