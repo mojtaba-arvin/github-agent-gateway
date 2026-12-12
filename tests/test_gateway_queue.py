@@ -68,7 +68,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertIn("gateway_sha: ${{ matrix.request.gateway_sha }}",queue)
         self.assertIn("ref: ${{ inputs.gateway_sha }}",apply)
         self.assertIn("execution_gateway_sha=current_sha",source)
-        self.assertIn("gateway_sha=admitted_sha",source)
+        self.assertIn(\"\\\"gateway_sha\\\":admitted_sha\",source)
         self.assertNotIn("attempt=attempt+1,gateway_sha=current_sha",source)
 
     def test_batch_reserves_only_one_request_per_target(self):
