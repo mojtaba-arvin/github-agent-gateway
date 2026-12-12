@@ -137,7 +137,7 @@ def execute(
     if operation == "preview":
         protocol_status = "ok" if status == "READY" else "error"
     else:
-        protocol_status = "ok" if status in {"PR_CREATED", "EXISTING_PR"} else "error"
+        protocol_status = "ok" if status in {"PR_CREATED", "PULL_REQUEST_CREATED", "EXISTING_PR"} else "error"
     data = {
         "target_repository": request.repository,
         "source_commit": source_commit,
