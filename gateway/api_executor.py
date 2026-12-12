@@ -28,6 +28,7 @@ API = "https://api.github.com"
 UPLOAD_API = "https://uploads.github.com"
 API_VERSION = "2022-11-28"
 MAX_RESPONSE = 1_000_000
+MAX_TREE_RESPONSE = 8_000_000
 TIMEOUT = 25
 MAX_PAGES = 10
 MAX_GRAPHQL_RESULT_BYTES = 4_000_000
@@ -135,15 +136,26 @@ class GitHubClient:
             api_family = "upload" if host == UPLOAD_API else "graphql" if path.rstrip("/") == "/graphql" else "rest"
             try:
                 with urllib.request.build_opener(_GitHubRedirectHandler()).open(req, timeout=TIMEOUT) as response:
-                    body = response.read(MAX_RESPONSE + 1)
+                    parsed_path = urllib.parse.urlsplit(path)
+                    nonrecursive_tree_read = (
+                        method.upper() == "GET"
+                        and not parsed_path.query
+                        and re.fullmatch(r"/repos/[^/]+/[^/]+/git/trees/[0-9a-f]{40}", parsed_path.path) is not None
+                    )
+                    response_limit = MAX_TREE_RESPONSE if nonrecursive_tree_read else MAX_RESPONSE
+                    body = response.read(response_limit + 1)
                     response_headers = {k.lower(): v for k, v in getattr(response, "headers", {}).items()}
                     record_api_request(
                         credential_kind=self.credential_kind, api_family=api_family, method=method,
                         endpoint=path, status_code=getattr(response, "status", 200),
                         elapsed_ms=int((time.monotonic() - started) * 1000), headers=response_headers,
                     )
-                    if len(body) > MAX_RESPONSE:
-                        raise TaskError("GitHub API response exceeds the 1 MB limit")
+                    if len(body) > response_limit:
+                        limit_label = "8 MB" if nonrecursive_tree_read else "1 MB"
+                        raise TaskError(
+                            f"GitHub API response for {method.upper()} {parsed_path.path} exceeds the {limit_label} limit "
+                            f"(at least {len(body)} bytes)"
+                        )
                     decoded = json.loads(body.decode("utf-8")) if body else None
                     if method.upper() not in {"GET", "HEAD", "OPTIONS"}:
                         self.mutation_succeeded = True
