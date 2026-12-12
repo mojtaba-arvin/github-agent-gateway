@@ -52,6 +52,24 @@ def _validate_snapshot(snapshot: dict[str, Any]) -> None:
         _require(isinstance(inventory.get(rows_key), list), f"{key}.{rows_key} must be an array")
     _require(isinstance(snapshot.get("direct_ref_observations"), list),
              "direct_ref_observations must be an array")
+    for pr in snapshot["pull_request_inventory"]["pull_requests"]:
+        _require(isinstance(pr, dict), "pull request entries must be objects")
+        _require(type(pr.get("number")) is int and pr["number"] > 0,
+                 "pull request number must be a positive integer")
+        _require(pr.get("state") == "open", "pull request inventory must contain open PRs only")
+        for field in ("head_repository_full_name", "head_ref", "base_repository_full_name", "base_ref"):
+            _require(isinstance(pr.get(field), str) and pr[field],
+                     f"pull request {field} is required")
+        for field in ("head_sha", "base_sha"):
+            _require(isinstance(pr.get(field), str) and SHA_RE.fullmatch(pr[field]),
+                     f"pull request {field} must be a full 40-character SHA")
+        _require(type(pr.get("draft")) is bool, "pull request draft must be boolean")
+        _require(pr.get("review_state") is None or isinstance(pr.get("review_state"), str),
+                 "pull request review_state must be a string or null")
+        _require(pr.get("mergeable") is None or type(pr.get("mergeable")) is bool,
+                 "pull request mergeable must be boolean or null")
+        _require(pr.get("updated_at") is None or isinstance(pr.get("updated_at"), str),
+                 "pull request updated_at must be a string or null")
 
 
 def reconcile_inventory(snapshot: dict[str, Any]) -> dict[str, Any]:
@@ -151,13 +169,22 @@ def reconcile_inventory(snapshot: dict[str, Any]) -> dict[str, Any]:
                 row["open_pr_numbers"].append(number)
         pr_head_rows.append({
             "pull_number": number,
+            "state": pr["state"],
             "head_repository_full_name": head_repository,
             "head_ref": head_ref,
             "pr_head_sha": head_sha,
+            "base_repository_full_name": pr["base_repository_full_name"],
+            "base_ref": pr["base_ref"],
+            "base_sha": pr["base_sha"],
+            "draft": pr["draft"],
+            "review_state": pr["review_state"],
+            "mergeable": pr["mergeable"],
+            "updated_at": pr["updated_at"],
             "branch_inventory_shas": sorted({item.get("sha") for item in listed}),
+            "direct_ref_observations": [dict(item) for item in observed],
             "direct_ref_status": direct_status,
             "direct_ref_sha": direct_sha,
-            "state": state,
+            "reconciliation_state": state,
             "reason": reason,
             "ref_absent": reason == "REF_ABSENT",
         })
