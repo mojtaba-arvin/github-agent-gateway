@@ -255,15 +255,14 @@ def targeted_reconciliation_issue(token:str,owner:str,name:str,issue_number:str)
         return None
     return candidate
 
-def is_recovery_only_self_dispatch(request:Any,repository:str)->bool:
-    """Identify a recovery-only dispatch of this exact serialized queue workflow."""
+def is_queue_self_dispatch(request:Any,repository:str)->bool:
+    """Identify any dispatch of this exact serialized queue workflow."""
     if getattr(request,"operation",None)!="workflow.dispatch": return False
     if str(getattr(request,"repository","")).casefold()!=repository.casefold(): return False
     params=getattr(request,"params",{})
     if not isinstance(params,dict): return False
     workflow=str(params.get("workflow","")).rsplit("/",1)[-1]
-    inputs=params.get("inputs")
-    return workflow=="gateway-inbox-queue.yml" and params.get("ref")=="main" and isinstance(inputs,dict) and inputs.get("scan_mode")=="recovery_only"
+    return workflow=="gateway-inbox-queue.yml" and params.get("ref")=="main"
 
 def should_archive_closed_manual_review(issue:dict[str,Any],status:str,labels:set[str],scan_mode:str)->bool:
     """A closed, already-manual-review Issue is not active work; retain its marker but retire its index label."""
@@ -642,7 +641,7 @@ def main()->int:
             queue_run_id=queue_run_id,queue_run_url=queue_run_url,lease_minutes=lease_minutes,
             lease_until=(datetime.now(timezone.utc)+timedelta(minutes=lease_minutes)).replace(microsecond=0).isoformat().replace("+00:00","Z"))
         api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
-        ready.append({"issue_number":str(issue["number"]),"request_id":request.request_id,"request_digest":digest,"actor_id":str(actor["id"]),"repository":request.repository,"idempotency_key":str(request.params.get("idempotency_key","")),"operation":request.operation,"queue_attempt":str(record["attempt"]),"gateway_sha":admitted_sha,"self_dispatches_queue":is_recovery_only_self_dispatch(request,repository)})
+        ready.append({"issue_number":str(issue["number"]),"request_id":request.request_id,"request_digest":digest,"actor_id":str(actor["id"]),"repository":request.repository,"idempotency_key":str(request.params.get("idempotency_key","")),"operation":request.operation,"queue_attempt":str(record["attempt"]),"gateway_sha":admitted_sha,"self_dispatches_queue":is_queue_self_dispatch(request,repository)})
         try: selected_wait_seconds.append(max(0,now-epoch(str(issue.get("created_at","")))))
         except (ValueError,OverflowError): pass
         summary.append(f"Issue #{issue['number']}: scheduled Apply attempt {record['attempt']} with {lease_minutes}-minute lease.")

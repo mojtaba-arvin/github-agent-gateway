@@ -97,7 +97,7 @@ jobs:
     permissions:
       actions: write
     steps:
-      - name: Detect a recovery-only queue self-dispatch in the admitted batch
+      - name: Detect a queue self-dispatch in the admitted batch
         id: recovery
         env:
           QUEUE: ${{ needs.discover.outputs.queue }}
@@ -111,7 +111,7 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write("skip=" + str(skip).lower() + "\n")
           if skip:
-              print("A recovery-only self-dispatch is pending; suppressing the continuation scan to preserve its concurrency slot.")
+              print("A queue self-dispatch is pending; suppressing the continuation scan to preserve its concurrency slot.")
           PY
       - name: Dispatch the next serialized queue scan
         if: steps.recovery.outputs.skip != 'true'
