@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import unittest
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 from scripts.validate_gateway_release import (
@@ -32,6 +35,24 @@ class GatewayReleaseValidationTests(unittest.TestCase):
         self.assertEqual(validated, "0.1.0-rc.1")
         self.assertIn("### Added", notes)
         self.assertIn("### Security", notes)
+
+    def test_repository_candidate_cli_validates_temporary_release_fixture(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        version = (root / "VERSION").read_text(encoding="utf-8").strip()
+        changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Path(directory)
+            (fixture / "VERSION").write_text(version + "\n", encoding="utf-8")
+            (fixture / "CHANGELOG.md").write_text(changelog, encoding="utf-8")
+            notes = fixture / "release-notes.md"
+            result = subprocess.run(
+                [sys.executable, str(root / "scripts/validate_gateway_release.py"),
+                 "--tag", "v" + version, "--root", str(fixture), "--write-notes", str(notes)],
+                capture_output=True, text=True, timeout=10, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("validated Gateway release " + version, result.stderr)
+            self.assertIn("# GitHub Agent Gateway v" + version, notes.read_text(encoding="utf-8"))
 
     def test_accepts_matching_stable_release(self) -> None:
         version, notes = validate_release("1.2.0\n", "v1.2.0", self.changelog)
