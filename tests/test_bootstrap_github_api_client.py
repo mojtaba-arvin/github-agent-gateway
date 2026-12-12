@@ -36,24 +36,58 @@ class GatewayAppGitHubApiClientTests(unittest.TestCase):
     def test_patch_ref_allows_only_guarded_non_force_target_branch_updates(self):
         target = GatewayAppGitHubApiClient(TOKEN, "mojtaba-arvin/video-service")
         calls = []
+        responses = [
+            FakeResponse({"data": {"repository": {
+                "id": "R_target_node",
+                "nameWithOwner": "mojtaba-arvin/video-service",
+                "defaultBranchRef": {"name": "develop"},
+            }}}),
+            FakeResponse({"object": {"sha": "a" * 40}}),
+        ]
 
         def urlopen(request, timeout):
             calls.append((request, timeout))
-            return FakeResponse({"object": {"sha": "a" * 40}})
+            return responses[len(calls) - 1]
 
         endpoint = "repos/mojtaba-arvin/video-service/git/refs/heads/chore/issue-397-bootstrap-adoption"
         payload = {"sha": "b" * 40, "force": False}
+        query = "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){id nameWithOwner defaultBranchRef{name}}}"
         with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen", side_effect=urlopen):
+            target.graphql(query, {"owner": "mojtaba-arvin", "name": "video-service"})
             result = target.rest("PATCH", endpoint, payload)
 
         self.assertEqual(result["object"]["sha"], "a" * 40)
-        self.assertEqual(len(calls), 1)
-        request, timeout = calls[0]
+        self.assertEqual(len(calls), 2)
+        request, timeout = calls[1]
         self.assertEqual(request.get_method(), "PATCH")
         self.assertEqual(request.full_url, "https://api.github.com/" + endpoint)
         self.assertEqual(request.get_header("Authorization"), f"Bearer {TOKEN}")
         self.assertEqual(json.loads(request.data.decode("utf-8")), payload)
         self.assertEqual(timeout, 30)
+
+    def test_patch_ref_requires_verified_target_and_never_updates_default_branch(self):
+        target = GatewayAppGitHubApiClient(TOKEN, "mojtaba-arvin/video-service")
+        endpoint = "repos/mojtaba-arvin/video-service/git/refs/heads/develop"
+        payload = {"sha": "b" * 40, "force": False}
+        with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen") as mocked:
+            with self.assertRaisesRegex(ValueError, "default branch must be verified"):
+                target.rest("PATCH", endpoint, payload)
+        mocked.assert_not_called()
+
+        response = FakeResponse({"data": {"repository": {
+            "id": "R_target_node",
+            "nameWithOwner": "mojtaba-arvin/video-service",
+            "defaultBranchRef": {"name": "develop"},
+        }}})
+        with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen", return_value=response):
+            target.graphql(
+                "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){id nameWithOwner defaultBranchRef{name}}}",
+                {"owner": "mojtaba-arvin", "name": "video-service"},
+            )
+        with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen") as mocked:
+            with self.assertRaisesRegex(ValueError, "Direct updates to the target default branch are not allowed"):
+                target.rest("PATCH", endpoint, payload)
+        mocked.assert_not_called()
 
     def test_patch_ref_rejects_force_push_and_malformed_payload_before_network(self):
         target = GatewayAppGitHubApiClient(TOKEN, "mojtaba-arvin/video-service")
