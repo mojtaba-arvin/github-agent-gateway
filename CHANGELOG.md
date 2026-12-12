@@ -47,3 +47,6 @@ The format follows the categories in the [Gateway product release policy](docs/p
 - Add regression coverage for GH-022 workflow permission qualification and update Bootstrap source-pin contract tests.
 
 ## [Unreleased]
+
+### Fixed
+- Bound GH-005 branch-tree identity checks to changed paths and permit up to 8 MB only for nonrecursive Git-tree metadata responses; all other API responses and recursive tree reads retain the 1 MB cap.
