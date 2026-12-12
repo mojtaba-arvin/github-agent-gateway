@@ -56,6 +56,11 @@ jobs:
       - name: Run complete test suite on the tagged commit
         run: python3 -m unittest discover -s tests -v
 
+      - name: Validate capability catalog and workflow templates
+        run: |
+          python3 scripts/check_capability_openapi.py
+          ruby -e "require 'yaml'; ARGV.each { |path| YAML.parse_file(path) }" templates/target-agent-task.yml templates/python-pypi-release.yml .github/workflows/projects-v2-app.yml .github/workflows/control-plane-preview.yml .github/workflows/control-plane-apply.yml .github/workflows/gateway-inbox-preview.yml .github/workflows/gateway-inbox-apply.yml .github/workflows/gateway-inbox-queue.yml .github/workflows/gateway-private-run-cleanup.yml .github/workflows/gateway-privacy-scrub.yml .github/workflows/openstrategist-source-discovery.yml .github/workflows/openstrategist-evidence-ingestion.yml .github/workflows/openstrategist-owner-portfolio-discovery.yml .github/workflows/gateway-product-release.yml .github/workflows/policy.yml
+
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
