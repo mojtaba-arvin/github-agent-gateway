@@ -6,7 +6,6 @@ on:
   schedule:
     - cron: "*/5 * * * *"
     - cron: "13,43 * * * *"
-    - cron: "17 3 * * *"
   workflow_dispatch:
     inputs:
       gateway_request_id:
@@ -20,17 +19,14 @@ on:
         default: ''
         type: string
       scan_mode:
-        description: Use all only for an operator-requested full recovery and stale-label sweep
+        description: Select active queue, read-only recovery, or orphan diagnosis mode
         required: false
         default: active_queue
         type: choice
         options:
           - active_queue
-          - manual_review
-          - terminal_recovery
           - recovery_only
           - orphan_reconcile
-          - all
       orphan_grace_minutes:
         description: Minimum age in minutes before an unobserved request is indexed for manual review
         required: false
@@ -41,7 +37,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: gateway-inbox-state-reconciliation
+  group: ${{ (github.event.schedule == '13,43 * * * *' || inputs.scan_mode == 'orphan_reconcile') && 'gateway-inbox-manual-review-state-reconciliation' || 'gateway-inbox-state-reconciliation' }}
   cancel-in-progress: false
 
 jobs:
@@ -69,7 +65,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GATEWAY_REPOSITORY_ID: ${{ github.repository_id }}
-          QUEUE_SCAN_MODE: ${{ github.event.schedule == '17 3 * * *' && 'all' || github.event.schedule == '13,43 * * * *' && 'orphan_reconcile' || inputs.scan_mode || 'active_queue' }}
+          QUEUE_SCAN_MODE: ${{ github.event.schedule == '13,43 * * * *' && 'orphan_reconcile' || inputs.scan_mode || 'active_queue' }}
           GATEWAY_ORPHAN_GRACE_MINUTES: ${{ inputs.orphan_grace_minutes || 10 }}
         run: python scripts/process_gateway_queue.py
 
