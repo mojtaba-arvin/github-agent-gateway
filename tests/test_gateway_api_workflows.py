@@ -293,7 +293,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
     def test_only_sanitized_result_is_written_back(self):
         self.assertIn("gateway-result:v1",self.apply)
         self.assertIn("Sensitive request data",self.apply)
-        self.assertIn("GATEWAY_APP_SLUG: ${{ steps.installation-token.outputs.app-slug || steps.app-token.outputs.app-slug }}",self.apply)
+        self.assertIn("GATEWAY_APP_SLUG: ${{ steps.gateway-app-token.outputs.app-slug || steps.installation-token.outputs.app-slug || steps.app-token.outputs.app-slug }}",self.apply)
         result_step=self.apply.split("Publish the sanitized result",1)[1].split("Close a terminal result",1)[0]
         self.assertIn("Gateway App: {app_slug}[bot]",result_step)
         self.assertIn('re.fullmatch(r"[A-Za-z0-9-]+",app_slug)',result_step)
