@@ -284,7 +284,10 @@ class GatewayQueueRecordTests(unittest.TestCase):
                 return json.dumps({"data":{"repository":{"issue_0":{"comments":{
                     "nodes":[{"databaseId":123,"body":"gateway-result:v1","createdAt":"2026-12-12T10:00:00Z",
                               "url":"https://github.com/mojtaba-arvin/github-agent-gateway/issues/42#issuecomment-123",
-                              "author":{"login":"github-actions"}}],
+                              "author":{"login":"github-actions"}},
+                             {"databaseId":124,"body":"gateway-result:v1","createdAt":"2026-12-12T10:01:00Z",
+                              "url":"https://github.com/mojtaba-arvin/github-agent-gateway/issues/42#issuecomment-124",
+                              "author":{"login":"mojtaba-repository-automation"}}],
                     "pageInfo":{"hasPreviousPage":False}}}},"rateLimit":{"cost":7,"remaining":4900}}}).encode()
         previous=dict(METRICS)
         try:
@@ -298,6 +301,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
             self.assertEqual(result[42][1],False)
             self.assertEqual(result[42][0][0]["id"],123)
             self.assertEqual(result[42][0][0]["user"]["login"],"github-actions[bot]")
+            self.assertEqual(result[42][0][1]["user"]["login"],"mojtaba-repository-automation[bot]")
             self.assertEqual(METRICS["graphql_comment_batches"],1)
             self.assertEqual(METRICS["graphql_comment_cost"],7)
         finally:
