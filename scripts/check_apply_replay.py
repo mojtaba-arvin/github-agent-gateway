@@ -100,8 +100,9 @@ def check_replay(
     idempotency_key: str,
     repository: str,
     comments_fetcher=fetch_issue_comments,
-) -> None:
-    for issue in matching_prior_requests(issues, current_issue, idempotency_key):
+) -> int:
+    prior_requests = matching_prior_requests(issues, current_issue, idempotency_key)
+    for issue in prior_requests:
         number = issue.get("number")
         payload = parse_apply_request(issue.get("body"))
         request_id = payload.get("request_id") if payload else None
@@ -112,6 +113,7 @@ def check_replay(
             raise RuntimeError(
                 f"BOOTSTRAP_APPLY_REPLAY_REJECTED: idempotency_key was admitted on Issue #{number}"
             )
+    return len(prior_requests)
 
 
 def main() -> int:
@@ -126,9 +128,13 @@ def main() -> int:
         raise SystemExit("invalid repository Issues response; fail closed")
     issues = [issue for page in pages for issue in page if isinstance(issue, dict)]
     try:
-        check_replay(issues, args.current_issue, args.idempotency_key, args.repository)
+        comment_reads = check_replay(issues, args.current_issue, args.idempotency_key, args.repository)
     except RuntimeError as exc:
         raise SystemExit(str(exc)) from exc
+    print(
+        "Apply replay guard: "
+        f"prior_candidates_checked={comment_reads} prior_issue_comment_reads={comment_reads}"
+    )
     print("No prior Apply request with this idempotency key reached queue admission.")
     return 0
 
