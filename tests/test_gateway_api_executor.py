@@ -617,6 +617,12 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         self.assertTrue(_run_name_contains_request_input(workflow, "gateway_request_id"))
         self.assertFalse(_run_name_contains_request_input(workflow, "other_request_id"))
 
+
+    def test_run_name_correlation_accepts_distinct_recovery_input(self):
+        workflow = "run-name: Gateway queue / ${{ inputs.gateway_request_id || inputs.gateway_recovery_request_id || github.run_id }}\\non:\\n  workflow_dispatch:\\n    inputs:\\n      gateway_request_id:\\n      gateway_recovery_request_id:\\n"
+        self.assertTrue(_run_name_contains_request_input(workflow, "gateway_request_id"))
+        self.assertTrue(_run_name_contains_request_input(workflow, "gateway_recovery_request_id"))
+        self.assertFalse(_run_name_contains_request_input(workflow, "other_request_id"))
     def test_workflow_dispatch_uses_bounded_run_lookup_without_pagination(self):
         client = FakeClient()
         with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep"):
