@@ -188,6 +188,20 @@ def validate(args: argparse.Namespace) -> int:
         "permissions":request.permissions,"explicit_intent_required":request.spec.high_risk},sort_keys=True))
     return 0
 
+def write_usage_artifact(usage: ApiUsageCollector, path: str | Path | None = None) -> bool:
+    """Persist only the collector's sanitized aggregate for workflow artifact upload."""
+    target = Path(path or os.environ.get("GATEWAY_API_USAGE_FILE", "gateway-api-usage.json"))
+    try:
+        target.write_text(
+            json.dumps(usage.snapshot(), ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n",
+            encoding="utf-8",
+        )
+        return True
+    except OSError:
+        # Observability must never change the outcome of an API operation.
+        return False
+
+
 def run_execute(args: argparse.Namespace) -> int:
     body=Path(args.body_file).read_text(encoding="utf-8")
     try:
@@ -228,6 +242,7 @@ def run_execute(args: argparse.Namespace) -> int:
                 target_installation_id=target_installation_id,
             ))
     finally:
+        write_usage_artifact(usage)
         summary_path=os.environ.get("GITHUB_STEP_SUMMARY")
         if summary_path:
             try:
