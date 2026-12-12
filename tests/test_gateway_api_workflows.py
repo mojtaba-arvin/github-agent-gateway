@@ -27,6 +27,17 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn('gh api --method POST', publisher)
         self.assertNotIn('state="success"', publisher)
 
+    def test_preview_checks_out_the_exact_event_revision_it_records(self):
+        checkout=self.preview.split("Check out protected Gateway source",1)[1].split("Set up Python",1)[0]
+        self.assertIn("ref: ${{ github.sha }}",checkout)
+        self.assertNotIn("ref: main",checkout)
+        self.assertIn('"gateway_sha": os.environ["GATEWAY_SHA"]',self.preview)
+
+    def test_apply_preserves_admitted_gateway_sha_on_rate_limit_retry(self):
+        retry=self.apply.split("Queue an explicitly rate-limited request for scheduled retry",1)[1]
+        self.assertIn("GATEWAY_SHA: ${{ inputs.gateway_sha }}",retry)
+        self.assertNotIn("GATEWAY_SHA: ${{ github.sha }}",retry)
+
     def test_gateway_inbox_control_plane_and_target_tokens_are_separate(self):
         preview = self.preview
         queue = (ROOT/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
