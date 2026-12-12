@@ -33,6 +33,19 @@ def request(operation: str, params: dict, request_id: str = "gateway-20261207-ac
     return parse_request(MARKER + "\n" + json.dumps(payload))
 
 
+def delete_params(**overrides):
+    values = {
+        "ref": "heads/old-branch",
+        "expected_sha": SHA,
+        "expected_default_branch_sha": SHA,
+        "lifecycle_disposition": "DELETE",
+        "lifecycle_evidence": f"Reviewed old-branch at {SHA}; no unique changes, linked issue work, or active workflows remain.",
+        "confirm_no_linked_issue_work": True,
+    }
+    values.update(overrides)
+    return values
+
+
 class PaginationLinkSecurityTests(unittest.TestCase):
     def test_pagination_links_are_bound_to_exact_repository_and_endpoint(self):
         original = "/repos/owner/repo/deployments?per_page=5"
@@ -128,6 +141,8 @@ class FakeClient:
             return {"object": {"sha": SHA, "type": "commit"}}
         if path.endswith("/branches/old-branch"):
             return {"name": "old-branch", "protected": False}
+        if path.endswith("/compare/main...old-branch"):
+            return {"status": "identical", "ahead_by": 0, "behind_by": 0}
         if path.endswith("/labels/bugfix"):
             return {"name": "bugfix", "color": "ff0000"}
         if path.endswith("/labels/bug"):
@@ -174,6 +189,12 @@ class FakeClient:
         if path.endswith("/actions/runs/123/jobs"):
             return [{"name": "test", "status": "in_progress", "conclusion": None}]
         if path.endswith("/rulesets?includes_parents=true"):
+            return []
+        if path.endswith("/branches?per_page=100"):
+            return [{"name": "old-branch", "commit": {"sha": SHA}}]
+        if path.endswith("/issues?state=open&per_page=100"):
+            return []
+        if "/actions/runs?branch=" in path:
             return []
         if path.endswith("/pulls?state=open&per_page=100"):
             return []
@@ -738,7 +759,7 @@ class P1RestCapabilityTests(unittest.TestCase):
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             with self.assertRaises(GitHubAPIError) as raised:
                 execute(request("rest.refs.delete", {
-                    "ref": "heads/old-branch", "expected_sha": SHA
+                    **delete_params()
                 }), "app-token")
         self.assertEqual(raised.exception.status, 403)
         self.assertEqual(raised.exception.stage, "active_ruleset_inventory")
@@ -746,9 +767,15 @@ class P1RestCapabilityTests(unittest.TestCase):
 
     @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_safe_ref_delete_rejects_protection_and_verifies_absence(self):
-        result = execute(request("rest.refs.delete", {"ref": "heads/old-branch", "expected_sha": SHA}), "app-token")
+        result = execute(request("rest.refs.delete", delete_params()), "app-token")
         self.assertEqual(result["data"]["deleted_ref"], "heads/old-branch")
         self.assertFalse(result["data"]["atomic_sha_guard"])
+        self.assertTrue(result["data"]["expected_sha_guard"])
+        self.assertTrue(result["data"]["branch_inventory_complete"])
+        self.assertTrue(result["data"]["open_issue_inventory_complete"])
+        self.assertTrue(result["data"]["active_workflow_inventory_complete"])
+        self.assertEqual(result["data"]["ahead_by"], 0)
+        self.assertEqual(result["data"]["lifecycle_disposition"], "DELETE")
 
     def test_ref_delete_evaluates_full_ruleset_include_and_exclude_patterns(self):
         class MainOnly(FakeClient):
@@ -763,7 +790,7 @@ class P1RestCapabilityTests(unittest.TestCase):
                 return super().get(path)
         client = MainOnly()
         with patch("gateway.api_executor.GitHubClient", return_value=client):
-            result = execute(request("rest.refs.delete", {"ref": "heads/old-branch", "expected_sha": SHA}), "app-token")
+            result = execute(request("rest.refs.delete", delete_params()), "app-token")
         self.assertEqual(result["data"]["deleted_ref"], "heads/old-branch")
 
         class AllBranches(MainOnly):
@@ -774,7 +801,7 @@ class P1RestCapabilityTests(unittest.TestCase):
                 return super().get(path)
         with patch("gateway.api_executor.GitHubClient", return_value=AllBranches()):
             with self.assertRaises(Exception):
-                execute(request("rest.refs.delete", {"ref": "heads/old-branch", "expected_sha": SHA}), "app-token")
+                execute(request("rest.refs.delete", delete_params()), "app-token")
 
         class UnknownConditions(MainOnly):
             def get(self, path):
@@ -783,18 +810,80 @@ class P1RestCapabilityTests(unittest.TestCase):
                 return super().get(path)
         with patch("gateway.api_executor.GitHubClient", return_value=UnknownConditions()):
             with self.assertRaises(Exception):
-                execute(request("rest.refs.delete", {"ref": "heads/old-branch", "expected_sha": SHA}), "app-token")
+                execute(request("rest.refs.delete", delete_params()), "app-token")
 
     def test_ref_delete_rejects_sha_mismatch_before_mutation(self):
         client = FakeClient()
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             with self.assertRaises(TaskError):
-                execute(request("rest.refs.delete", {"ref": "heads/old-branch", "expected_sha": "b" * 40}), "app-token")
+                execute(request("rest.refs.delete", delete_params(expected_sha="b" * 40)), "app-token")
         self.assertFalse(any(call[0] == "DELETE" for call in client.calls))
+
+    def test_ref_delete_rejects_unique_commits_even_when_sha_matches(self):
+        class UniqueCommits(FakeClient):
+            def get(self, path):
+                if path.endswith("/compare/main...old-branch"):
+                    return {"status": "ahead", "ahead_by": 3, "behind_by": 1}
+                return super().get(path)
+        client = UniqueCommits()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaises(TaskError):
+                execute(request("rest.refs.delete", delete_params()), "app-token")
+        self.assertFalse(any(call[0] == "DELETE" for call in client.calls))
+
+    def test_ref_delete_rejects_open_issue_dependency(self):
+        class LinkedIssue(FakeClient):
+            def paginate(self, path):
+                if path.endswith("/issues?state=open&per_page=100"):
+                    return [{"number": 61, "title": "E-007 work", "body": "Preserve old-branch until issue is complete."}]
+                return super().paginate(path)
+        client = LinkedIssue()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaises(TaskError):
+                execute(request("rest.refs.delete", delete_params()), "app-token")
+        self.assertFalse(any(call[0] == "DELETE" for call in client.calls))
+
+    def test_ref_delete_rejects_active_workflow_and_incomplete_branch_inventory(self):
+        class ActiveWorkflow(FakeClient):
+            def paginate(self, path):
+                if "/actions/runs?branch=" in path:
+                    return [{"status": "in_progress"}]
+                return super().paginate(path)
+        client = ActiveWorkflow()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaises(TaskError):
+                execute(request("rest.refs.delete", delete_params()), "app-token")
+        self.assertFalse(any(call[0] == "DELETE" for call in client.calls))
+
+        class MissingBranch(FakeClient):
+            def paginate(self, path):
+                if path.endswith("/branches?per_page=100"):
+                    return []
+                return super().paginate(path)
+        client = MissingBranch()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaises(TaskError):
+                execute(request("rest.refs.delete", delete_params()), "app-token")
+        self.assertFalse(any(call[0] == "DELETE" for call in client.calls))
+
+    def test_ref_delete_revalidates_default_branch_sha_and_requires_lifecycle_evidence(self):
+        class MovedDefault(FakeClient):
+            def get(self, path):
+                if path.endswith("/git/ref/heads/main") and self.default_branch_reads >= 1:
+                    return {"object": {"sha": "c" * 40}}
+                return super().get(path)
+        client = MovedDefault()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaises(TaskError):
+                execute(request("rest.refs.delete", delete_params()), "app-token")
+        self.assertFalse(any(call[0] == "DELETE" for call in client.calls))
+
+        with self.assertRaises(TaskError):
+            request("rest.refs.delete", delete_params(lifecycle_evidence="not enough"))
 
     def test_ref_delete_rejects_protected_branch_and_open_pr(self):
         from gateway.api_executor import TaskError
-        request_to_delete=request("rest.refs.delete", {"ref": "heads/old-branch", "expected_sha": SHA})
+        request_to_delete=request("rest.refs.delete", delete_params())
         class Protected(FakeClient):
             def get(self,path):
                 if path.endswith("/branches/old-branch"):

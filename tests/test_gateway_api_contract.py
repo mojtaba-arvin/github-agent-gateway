@@ -534,30 +534,52 @@ class GatewayRequestContractTests(unittest.TestCase):
             with self.subTest(params=params), self.assertRaises(TaskError):
                 parse_request(body("rest.request", params))
 
-    def test_ref_delete_requires_a_valid_expected_sha(self):
-        with self.assertRaises(TaskError):
-            parse_request(body("rest.refs.delete", {"ref": "heads/release-candidate"}))
-        with self.assertRaises(TaskError):
-            parse_request(body("rest.refs.delete", {"ref": "heads/release-candidate", "expected_sha": "not-a-sha"}))
+    def branch_delete_params(self, **overrides):
+        params = {
+            "ref": "heads/fix/old",
+            "expected_sha": SHA,
+            "expected_default_branch_sha": SHA,
+            "lifecycle_disposition": "DELETE",
+            "lifecycle_evidence": f"Reviewed fix/old at {SHA}; unique commits preserved and no active dependencies remain.",
+            "confirm_no_linked_issue_work": True,
+        }
+        params.update(overrides)
+        return params
 
-    def test_ref_delete_requests_permissions_for_all_preflight_reads(self):
-        parsed = parse_request(body("rest.refs.delete", {"ref": "heads/release-candidate", "expected_sha": SHA}))
+    def test_ref_delete_requires_sha_default_sha_and_explicit_lifecycle_disposition(self):
+        for params in (
+            {"ref": "heads/release-candidate"},
+            self.branch_delete_params(expected_sha="not-a-sha"),
+            self.branch_delete_params(expected_default_branch_sha="not-a-sha"),
+            self.branch_delete_params(lifecycle_disposition="UNRESOLVED"),
+            self.branch_delete_params(confirm_no_linked_issue_work=False),
+            self.branch_delete_params(lifecycle_evidence="short"),
+        ):
+            with self.subTest(params=params), self.assertRaises(TaskError):
+                parse_request(body("rest.refs.delete", params))
+
+    def test_ref_delete_requests_permissions_for_complete_lifecycle_preflight(self):
+        parsed = parse_request(body("rest.refs.delete", self.branch_delete_params()))
         self.assertEqual(parsed.permissions, {
             "contents": "write",
             "administration": "read",
             "pull_requests": "read",
+            "issues": "read",
+            "actions": "read",
         })
 
     def test_ref_delete_requires_only_a_safe_branch_ref(self):
         with self.assertRaises(TaskError):
-            parse_request(body("rest.refs.delete", {"ref": "tags/v1.0"}))
-        parsed_main = parse_request(body("rest.refs.delete", {"ref": "heads/main", "expected_sha": SHA}))
+            parse_request(body("rest.refs.delete", self.branch_delete_params(ref="tags/v1.0")))
+        parsed_main = parse_request(body("rest.refs.delete", self.branch_delete_params(ref="heads/main")))
         self.assertEqual(parsed_main.permissions["contents"], "write")
-        parsed = parse_request(body("rest.refs.delete", {"ref": "heads/fix/old", "expected_sha": SHA}))
+        parsed = parse_request(body("rest.refs.delete", self.branch_delete_params()))
         self.assertEqual(parsed.permissions, {
             "contents": "write",
             "administration": "read",
             "pull_requests": "read",
+            "issues": "read",
+            "actions": "read",
         })
         self.assertTrue(parsed.spec.high_risk)
 
