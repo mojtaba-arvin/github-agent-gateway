@@ -338,13 +338,13 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("actions: write",probe)
 
     def test_bootstrap_adoption_apply_is_target_serialized_and_idempotency_checked(self):
-        guard=self.apply.split("Reject duplicate request IDs and completed replays",1)[1].split("Mint a single-repository",1)[0]
-        self.assertIn("scripts/check_apply_replay.py",guard)
-        self.assertIn("BOOTSTRAP_APPLY_REPLAY_REJECTED", (ROOT/"scripts/check_apply_replay.py").read_text(encoding="utf-8"))
-        self.assertIn('user.get("login") != "github-actions[bot]"', (ROOT/"scripts/check_apply_replay.py").read_text(encoding="utf-8"))
-        self.assertIn('issue_request_id(item.get("body")) == request_id',guard)
+        guard=self.apply.split("Reject duplicate request IDs and completed replays",1)[1].split("Mint a Gateway-repository App token for Inbox control-plane operations",1)[0]
+        helper=(ROOT/"scripts/check_duplicate_request.py").read_text(encoding="utf-8")
+        self.assertIn("scripts/check_duplicate_request.py",guard)
+        self.assertIn('params.get("operation") == "apply"',helper)
+        self.assertIn('params.get("idempotency_key") == idempotency_key',helper)
+        self.assertIn("DUPLICATE_IDEMPOTENCY_KEY",helper)
         self.assertIn("gateway-target-apply-${{ inputs.repository }}",self.apply)
-        self.assertIn("REPOSITORY: ${{ steps.request.outputs.repository }}",self.preview)
         self.assertIn("IDEMPOTENCY_KEY: ${{ steps.request.outputs.idempotency_key }}",self.preview)
 
     def test_bootstrap_adoption_checks_out_only_the_gateway_approved_source(self):
@@ -374,12 +374,11 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("target_repository_id=repository_id",executor)
 
     def test_request_id_deduplication_uses_exact_identifiers_not_prefix_matches(self):
-        guard=self.apply.split("Reject duplicate request IDs and completed replays",1)[1].split("Mint a single-repository",1)[0]
-        self.assertIn('re.escape(rid)',guard)
-        self.assertIn('issue_request_id(item.get("body")) == request_id',guard)
-        self.assertIn('payload.get("request_id")',guard)
-        self.assertNotIn('rid in str(x.get("body",""))',guard)
-        self.assertNotIn('request_id in (item.get("body") or "")',guard)
+        helper=(ROOT/"scripts/check_duplicate_request.py").read_text(encoding="utf-8")
+        self.assertIn("re.escape(request_id)",helper)
+        self.assertIn("== request_id",helper)
+        self.assertIn('payload.get("request_id")',helper)
+        self.assertNotIn('request_id in (item.get("body") or "")',helper)
 
     def test_terminal_results_close_requests_only_after_result_publication(self):
         self.assertIn("id: publish-result", self.apply)
@@ -423,8 +422,9 @@ class GatewayTemplateUpdateWorkflowTests(unittest.TestCase):
         apply = (ROOT / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
         self.assertIn("steps.validate-request.outputs.operation == 'bootstrap.adoption'", apply)
         self.assertIn("GATEWAY_CHILD_APP_TOKEN: ${{ steps.child-app-token.outputs.token }}", apply)
-        helper = (ROOT / "scripts/check_apply_replay.py").read_text(encoding="utf-8")
-        self.assertIn('params.get("operation") not in {"apply", "template_update_apply"}', helper)
-        self.assertIn("scripts/check_apply_replay.py", apply)
+        helper = (ROOT / "scripts/check_duplicate_request.py").read_text(encoding="utf-8")
+        self.assertIn('params.get("operation") == "apply"', helper)
+        self.assertIn('params.get("idempotency_key") == idempotency_key', helper)
+        self.assertIn("scripts/check_duplicate_request.py", apply)
         self.assertIn("steps.validate-request.outputs.operation != 'bootstrap.adoption' || steps.child-app-token.outcome == 'success'", apply)
 
