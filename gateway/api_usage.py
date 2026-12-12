@@ -167,14 +167,9 @@ class ApiUsageCollector:
                           "|---|---|---:|---:|---:|---:|"])
             for item in data["rate_limits"]:
                 lines.append(
-                    "| {credential_kind} | {resource} | {limit} | {remaining} | {reset} | {retry-after} |".format(
-                        credential_kind=item["credential_kind"],
-                        resource=item["resource"],
-                        limit=item.get("limit", "—"),
-                        remaining=item.get("remaining", "—"),
-                        reset=item.get("reset", "—"),
-                        **{"retry-after": item.get("retry-after", "—")},
-                    )
+                    f"| {item['credential_kind']} | {item['resource']} | "
+                    f"{item.get('limit', '—')} | {item.get('remaining', '—')} | "
+                    f"{item.get('reset', '—')} | {item.get('retry-after', '—')} |"
                 )
         return "\n".join(lines) + "\n"
 
