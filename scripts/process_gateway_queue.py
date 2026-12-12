@@ -17,7 +17,7 @@ MANUAL_REVIEW_LABEL_READY=False
 APPLY_TIMEOUT_MINUTES=20
 LEASE_SLOT_MINUTES=APPLY_TIMEOUT_MINUTES+5
 LEASE_SAFETY_MINUTES=15
-METRICS={"api_calls":0,"api_reads":0,"api_writes":0,"api_errors":0,
+METRICS={"api_calls":0,"api_reads":0,"api_writes":0,"api_errors":0,"http_error_responses":0,"handled_http_errors":0,"transport_errors":0,
     "rate_limit_responses":0,"issues_pages":0,"comments_pages":0,"actions_run_lookups":0,
     "active_queue_issues_scanned":0,"manual_review_issues_scanned":0,"other_issues_scanned":0,
     "active_queue_comments_pages":0,"manual_review_comments_pages":0,"other_comments_pages":0,
@@ -45,6 +45,7 @@ def index_manual_review(token:str,owner:str,name:str,repository:str,repository_i
                 "description":"Gateway request requires operator review; automatic replay is disabled"})
         except QueueAPIError as exc:
             if exc.status!=422: raise
+            mark_handled_http_error(exc,422)
         MANUAL_REVIEW_LABEL_READY=True
     labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
     if MANUAL_REVIEW_LABEL not in labels:
@@ -53,6 +54,7 @@ def index_manual_review(token:str,owner:str,name:str,repository:str,repository_i
         try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/gateway-request")
         except QueueAPIError as exc:
             if exc.status!=404: raise
+            mark_handled_http_error(exc,404)
     add_manual_review(items,issue,record)
 class QueueAPIError(RuntimeError):
     def __init__(self,status:int,headers:Any,message:str=""):
@@ -60,6 +62,11 @@ class QueueAPIError(RuntimeError):
         self.headers={str(k).lower():str(v) for k,v in (headers or {}).items()}
         self.message=message[:2000]
         super().__init__(f"GitHub queue API returned HTTP {status}")
+
+def mark_handled_http_error(exc:QueueAPIError,expected_status:int)->None:
+    """Count a narrowly expected HTTP response only where the caller handles it."""
+    if exc.status==expected_status:
+        METRICS["handled_http_errors"]+=1
 def api(token:str,method:str,path:str,payload:Any=None)->tuple[Any,dict[str,str]]:
     METRICS["api_calls"]+=1
     if method.upper()=="GET": METRICS["api_reads"]+=1
@@ -77,10 +84,12 @@ def api(token:str,method:str,path:str,payload:Any=None)->tuple[Any,dict[str,str]
     except urllib.error.HTTPError as exc:
         detail=exc.read(2048).decode("utf-8","replace")
         METRICS["api_errors"]+=1
+        METRICS["http_error_responses"]+=1
         if is_rate_limit_response(exc.code,exc.headers,detail): METRICS["rate_limit_responses"]+=1
         raise QueueAPIError(exc.code,exc.headers,detail) from exc
     except urllib.error.URLError:
         METRICS["api_errors"]+=1
+        METRICS["transport_errors"]+=1
         raise
 def next_page_path(link_header:str,repository:str,repository_id:str)->str|None:
     import re
@@ -291,7 +300,8 @@ def main()->int:
             for label in ("gateway-request",MANUAL_REVIEW_LABEL):
                 try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/{label}")
                 except QueueAPIError as exc:
-                    if exc.status!=404: summary.append(f"Issue #{issue['number']}: terminal queue label cleanup deferred.")
+                    if exc.status==404: mark_handled_http_error(exc,404)
+                    else: summary.append(f"Issue #{issue['number']}: terminal queue label cleanup deferred.")
             continue
         actor=issue.get("user") or {}
         body=issue.get("body") or ""
@@ -320,13 +330,15 @@ def main()->int:
             if reconciled.get("status") in {"completed","failed"} and reconciled.get("terminal_result_comment_id"):
                 try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/gateway-request")
                 except QueueAPIError as exc:
-                    if exc.status!=404: summary.append(f"Issue #{issue['number']}: terminal result recorded; queue label cleanup deferred.")
+                    if exc.status==404: mark_handled_http_error(exc,404)
+                    else: summary.append(f"Issue #{issue['number']}: terminal result recorded; queue label cleanup deferred.")
             if reconciled.get("status")=="manual_review":
                 index_manual_review(token,owner,name,repository,repository_id,issue,reconciled,manual_reviews)
             elif reconciled.get("status") in {"completed","failed"}:
                 try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/{MANUAL_REVIEW_LABEL}")
                 except QueueAPIError as exc:
-                    if exc.status!=404: summary.append(f"Issue #{issue['number']}: manual-review label cleanup deferred.")
+                    if exc.status==404: mark_handled_http_error(exc,404)
+                    else: summary.append(f"Issue #{issue['number']}: manual-review label cleanup deferred.")
             summary.append(f"Issue #{issue['number']}: reconciled terminal Apply result ({reconciled.get('terminal_status','conflict')}).")
             continue
         if scan_mode=="manual_review":
@@ -438,12 +450,12 @@ def main()->int:
             f"- API calls: {METRICS['api_calls']} (reads {METRICS['api_reads']}, writes {METRICS['api_writes']})",
             f"- Issue pages: {METRICS['issues_pages']}",f"- Comment pages: {METRICS['comments_pages']}",
             f"- Actions run lookups: {METRICS['actions_run_lookups']}",
-            f"- API errors: {METRICS['api_errors']}",f"- Rate-limit responses: {METRICS['rate_limit_responses']}",
+            f"- HTTP error responses: {METRICS['http_error_responses']}",f"- Handled expected HTTP errors: {METRICS['handled_http_errors']}",f"- Unhandled API errors: {max(0,METRICS['api_errors']-METRICS['handled_http_errors'])}",f"- Transport errors: {METRICS['transport_errors']}",f"- Rate-limit responses: {METRICS['rate_limit_responses']}",
             "", "## Manual review queue", "",
             *(["Manual-review records are reconciled by the dedicated event-driven and scheduled workflow."]
               if scan_mode=="active_queue" else manual_review_report(manual_reviews))]
         Path(target).write_text("\n".join(report)+"\n",encoding="utf-8")
-    print(f"Queue scan metrics: mode={scan_mode} elapsed_ms={elapsed_ms} scanned={len(issues)} selected={len(ready)} batch_limit={MAX_BATCH} api_calls={METRICS['api_calls']} api_reads={METRICS['api_reads']} api_writes={METRICS['api_writes']} comments_pages={METRICS['comments_pages']} actions_run_lookups={METRICS['actions_run_lookups']} rate_limit_responses={METRICS['rate_limit_responses']} manual_review={len(manual_reviews)}")
+    print(f"Queue scan metrics: mode={scan_mode} elapsed_ms={elapsed_ms} scanned={len(issues)} selected={len(ready)} batch_limit={MAX_BATCH} api_calls={METRICS['api_calls']} api_reads={METRICS['api_reads']} api_writes={METRICS['api_writes']} comments_pages={METRICS['comments_pages']} actions_run_lookups={METRICS['actions_run_lookups']} http_error_responses={METRICS['http_error_responses']} handled_http_errors={METRICS['handled_http_errors']} unhandled_api_errors={max(0,METRICS['api_errors']-METRICS['handled_http_errors'])} transport_errors={METRICS['transport_errors']} rate_limit_responses={METRICS['rate_limit_responses']} manual_review={len(manual_reviews)}")
     print(json.dumps({"scheduled":len(ready),"scanned":len(issues),"batch_limit":MAX_BATCH,
         "oldest_selected_wait_seconds":oldest_wait,"metrics":metrics,"manual_review":manual_reviews},sort_keys=True)); return 0
 if __name__=="__main__":

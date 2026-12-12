@@ -205,6 +205,36 @@ class GatewayQueueRecordTests(unittest.TestCase):
         finally:
             METRICS.update(previous)
 
+    def test_queue_api_error_metrics_separate_http_transport_and_handled(self):
+        import io
+        from unittest.mock import patch
+        import urllib.error
+        from scripts import process_gateway_queue as queue
+        previous=dict(METRICS)
+        try:
+            for key in METRICS: METRICS[key]=0
+            cases=(404,422,403,429,500)
+            for status in cases:
+                error=urllib.error.HTTPError("https://api.github.com/test",status,"test",{},io.BytesIO(b"{}"))
+                with patch("scripts.process_gateway_queue.urllib.request.urlopen",side_effect=error):
+                    with self.assertRaises(queue.QueueAPIError):
+                        api("test-token","GET","/repos/mojtaba-arvin/github-agent-gateway")
+            self.assertEqual(METRICS["http_error_responses"],5)
+            self.assertEqual(METRICS["api_errors"],5)
+            self.assertEqual(METRICS["rate_limit_responses"],1)
+            queue.mark_handled_http_error(queue.QueueAPIError(404,{}),404)
+            queue.mark_handled_http_error(queue.QueueAPIError(422,{}),422)
+            queue.mark_handled_http_error(queue.QueueAPIError(403,{}),404)
+            self.assertEqual(METRICS["handled_http_errors"],2)
+            self.assertEqual(METRICS["api_errors"]-METRICS["handled_http_errors"],3)
+            with patch("scripts.process_gateway_queue.urllib.request.urlopen",side_effect=urllib.error.URLError("offline")):
+                with self.assertRaises(urllib.error.URLError):
+                    api("test-token","GET","/repos/mojtaba-arvin/github-agent-gateway")
+            self.assertEqual(METRICS["transport_errors"],1)
+            self.assertEqual(METRICS["http_error_responses"],5)
+        finally:
+            METRICS.update(previous)
+
     def test_queue_marker_round_trip(self):
         record={"status":"queued","request_id":"gateway-test","retry_at":"2026-12-10T16:00:00Z"}
         self.assertEqual(parse_marker(render(record)),record)
