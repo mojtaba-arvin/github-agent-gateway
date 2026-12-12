@@ -26,6 +26,7 @@ def response(request_nodes=None, idempotency_nodes=None, comments=None, *, reque
     comments = comments or []
     return {
         "data": {
+            "rateLimit": {"cost": 42, "remaining": 5000, "resetAt": "2026-12-12T10:00:00Z"},
             "requestMatches": {
                 "issueCount": len(request_nodes) if request_count is None else request_count,
                 "nodes": request_nodes,
