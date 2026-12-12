@@ -1,6 +1,6 @@
 import unittest
 
-from gateway.api_cli import _execution_error_details
+from gateway.api_cli import _execution_error_details, _request_validation_diagnostic
 from gateway.api_executor import GitHubAPIError
 from gateway.task import TaskError
 
@@ -22,6 +22,39 @@ class StructuredExecutorDiagnosticsTests(unittest.TestCase):
         self.assertEqual(details["stage"], "branch_lifecycle_preflight")
         self.assertIn("rest.refs.delete", details["summary"])
         self.assertIn("GH-005", details["summary"])
+
+    def test_validation_diagnostics_identify_expected_branch_sha_field(self):
+        field, code = _request_validation_diagnostic(
+            TaskError("branch deletion requires the inspected default branch's full lowercase SHA")
+        )
+        self.assertEqual(field, "params.expected_default_branch_sha")
+        self.assertEqual(code, "INVALID_FIELD_VALUE")
+
+    def test_validation_diagnostics_distinguish_unsupported_capability(self):
+        field, code = _request_validation_diagnostic(TaskError("unsupported operation"))
+        self.assertEqual(field, "operation")
+        self.assertEqual(code, "UNSUPPORTED_CAPABILITY")
+
+    def test_validation_diagnostics_distinguish_permission_requirements(self):
+        field, code = _request_validation_diagnostic(
+            TaskError("required_permissions contains an unsupported permission or access level")
+        )
+        self.assertEqual(field, "params.required_permissions")
+        self.assertEqual(code, "PERMISSION_REQUIREMENT_INVALID")
+
+    def test_validation_diagnostics_distinguish_target_eligibility(self):
+        field, code = _request_validation_diagnostic(
+            TaskError("target.repository does not match the authenticated workflow input")
+        )
+        self.assertEqual(field, "target.repository")
+        self.assertEqual(code, "TARGET_NOT_ELIGIBLE")
+
+    def test_validation_diagnostics_keep_explicit_field_and_code(self):
+        field, code = _request_validation_diagnostic(
+            TaskError("invalid branch", field="params.ref", code="BRANCH_NAME_INVALID")
+        )
+        self.assertEqual(field, "params.ref")
+        self.assertEqual(code, "BRANCH_NAME_INVALID")
 
     def test_github_http_errors_have_stable_codes_and_default_stage(self):
         error = GitHubAPIError(
