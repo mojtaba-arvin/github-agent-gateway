@@ -346,7 +346,7 @@ def correlated_preview_run(issue_number:int,runs:list[dict[str,Any]],repository:
         if str(run.get("path") or "").split("@",1)[0]!=expected_path:
             continue
         name=str(run.get("display_title") or run.get("name") or "")
-        if re.search(r"(?:^|[/\\s])issue-"+str(issue_number)+r"(?:$|[/\\s])",name,re.IGNORECASE):
+        if re.search(r"(?:^|[\s/])issue-"+str(issue_number)+r"(?:$|[\s/])",name,re.IGNORECASE):
             matches.append(run)
     return matches[0] if len(matches)==1 else None
 
