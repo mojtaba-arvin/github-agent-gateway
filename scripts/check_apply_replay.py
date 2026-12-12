@@ -49,6 +49,9 @@ def matching_prior_requests(
 
 def has_queue_admission(comments: list[dict[str, Any]], request_id: str) -> bool:
     for comment in comments:
+        user = comment.get("user")
+        if not isinstance(user, dict) or user.get("login") != "github-actions[bot]":
+            continue
         body = comment.get("body")
         if not isinstance(body, str):
             continue
