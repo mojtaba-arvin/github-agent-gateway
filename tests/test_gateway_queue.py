@@ -133,7 +133,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertIn('scan_mode=="terminal_recovery"',source)
         self.assertIn("- recovery_only",workflow)
         self.assertIn('scan_mode=="recovery_only"',source)
-        self.assertIn('"recovery_only"}',source)
+        self.assertIn('"orphan_reconcile"',source)
         recovery_guard=source.index('if scan_mode=="recovery_only":')
         queued_admission=source.index('if status!="queued":',recovery_guard)
         self.assertLess(recovery_guard,queued_admission)
