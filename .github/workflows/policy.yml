@@ -96,3 +96,32 @@ jobs:
             test "$BRANCH_RESULT" = success
             test "$COMMITS_RESULT" = success
           fi
+
+  publish-pr-gate-status:
+    name: Publish PR gate commit status
+    if: always() && github.event_name == 'pull_request'
+    needs: [pr-gate]
+    runs-on: ubuntu-latest
+    permissions:
+      statuses: write
+    steps:
+      - name: Publish status derived from the PR gate result
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GATE_RESULT: ${{ needs.pr-gate.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          case "$GATE_RESULT" in
+            success) STATE=success; DESCRIPTION="PR gate passed" ;;
+            failure) STATE=failure; DESCRIPTION="PR gate failed" ;;
+            cancelled) STATE=error; DESCRIPTION="PR gate was cancelled" ;;
+            *) STATE=error; DESCRIPTION="PR gate did not complete" ;;
+          esac
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/statuses/${HEAD_SHA}" \
+            -f state="$STATE" \
+            -f context="PR gate" \
+            -f description="$DESCRIPTION" \
+            -f target_url="$RUN_URL"
