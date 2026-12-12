@@ -237,11 +237,11 @@ def main() -> int:
     def throttled_api(*call_args, **call_kwargs):
         if str(call_args[1]).upper() != "GET":
             raise RuntimeError("benchmark is read-only and refuses non-GET REST calls")
-        time.sleep(0.1)
+        time.sleep(0.33)
         return original_api(*call_args, **call_kwargs)
 
     def throttled_graphql(*call_args, **call_kwargs):
-        time.sleep(0.1)
+        time.sleep(0.33)
         return original_graphql(*call_args, **call_kwargs)
 
     queue.api = throttled_api
