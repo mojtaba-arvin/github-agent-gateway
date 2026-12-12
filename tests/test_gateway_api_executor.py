@@ -1456,7 +1456,8 @@ class InstallationInventoryExecutionTests(unittest.TestCase):
             {"id": 1484734686, "full_name": "mojtaba-arvin/openstrategist",
              "owner": {"id": 6056661, "login": "mojtaba-arvin"},
              "visibility": "public", "private": False, "default_branch": "main",
-             "archived": False, "disabled": False},
+             "archived": False, "disabled": False,
+             "permissions": {"admin": False, "maintain": False, "push": True, "triage": False, "pull": True}},
             {"id": 101, "full_name": "mojtaba-arvin/public-service",
              "owner": {"id": 6056661, "login": "mojtaba-arvin"},
              "visibility": "public", "private": False, "default_branch": "main",
@@ -1506,6 +1507,9 @@ class InstallationInventoryExecutionTests(unittest.TestCase):
         self.assertEqual(data["owner"], {"github_user_id": 6056661, "login": "mojtaba-arvin"})
         self.assertEqual(data["source"]["installation_id"], "189590100")
         self.assertEqual(data["pagination_exhausted"], True)
+        self.assertEqual(data["target_repository_permissions"], {
+            "admin": False, "maintain": False, "push": True, "triage": False, "pull": True,
+        })
         self.assertEqual([item["id"] for item in data["repositories"]], [101, 1484734686])
         serialized = json.dumps(data)
         self.assertNotIn("private-sentinel", serialized)
@@ -1546,6 +1550,46 @@ class InstallationInventoryExecutionTests(unittest.TestCase):
                 raise AssertionError("private target must be rejected before enumeration")
         with patch("gateway.api_executor.GitHubClient", Client):
             with self.assertRaisesRegex(TaskError, "verified public repository"):
+                execute(self._request(), "installation-token", actor_id=6056661,
+                    actor_login="mojtaba-arvin", target_installation_id=189590100)
+
+    def test_gh023_rejects_missing_target_permission_evidence(self):
+        class Client:
+            def __init__(self, token):
+                pass
+            def get(self, path):
+                return {
+                    "id": 1484734686, "full_name": "mojtaba-arvin/openstrategist",
+                    "visibility": "public", "private": False,
+                    "owner": {"id": 6056661, "login": "mojtaba-arvin"},
+                }
+            def paginate_installation_repositories(self):
+                inventory = self_test._inventory()
+                del inventory[0]["permissions"]
+                return inventory, 1
+        self_test = self
+        with patch("gateway.api_executor.GitHubClient", Client):
+            with self.assertRaisesRegex(TaskError, "permission evidence is missing or malformed"):
+                execute(self._request(), "installation-token", actor_id=6056661,
+                    actor_login="mojtaba-arvin", target_installation_id=189590100)
+
+    def test_gh023_rejects_non_boolean_target_permission_evidence(self):
+        class Client:
+            def __init__(self, token):
+                pass
+            def get(self, path):
+                return {
+                    "id": 1484734686, "full_name": "mojtaba-arvin/openstrategist",
+                    "visibility": "public", "private": False,
+                    "owner": {"id": 6056661, "login": "mojtaba-arvin"},
+                }
+            def paginate_installation_repositories(self):
+                inventory = self_test._inventory()
+                inventory[0]["permissions"]["push"] = "true"
+                return inventory, 1
+        self_test = self
+        with patch("gateway.api_executor.GitHubClient", Client):
+            with self.assertRaisesRegex(TaskError, "permission evidence is missing or malformed"):
                 execute(self._request(), "installation-token", actor_id=6056661,
                     actor_login="mojtaba-arvin", target_installation_id=189590100)
 
