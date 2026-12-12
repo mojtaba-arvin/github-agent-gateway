@@ -257,10 +257,6 @@ class DuplicateRequestValidationTests(unittest.TestCase):
         self.assertIn("INTERNAL", str(caught.exception))
         self.assertIn("RATE_LIMITED", str(caught.exception))
         self.assertNotIn("sensitive request detail", str(caught.exception))
-if __name__ == "__main__":
-    unittest.main()
-
-
 class DuplicateValidationCliOutputTests(unittest.TestCase):
     def run_cli(self, payload):
         with tempfile.TemporaryDirectory() as directory:
@@ -301,3 +297,7 @@ class DuplicateValidationCliOutputTests(unittest.TestCase):
         self.assertIn("error_stage=request_validation\n", output)
         self.assertIn("error_code=DUPLICATE_REQUEST_ID\n", output)
         self.assertNotIn("\\n", output)
+
+
+if __name__ == "__main__":
+    unittest.main()
