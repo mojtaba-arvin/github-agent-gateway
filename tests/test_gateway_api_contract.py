@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import unittest
 
-from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, CAPABILITY_TRANSPORTS, MARKER, OPERATIONS, PERMISSION_INPUTS, parse_request, permission_outputs, required_permissions_for_request, template_update_idempotency_key
+from gateway.api_contract import BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, CAPABILITY_TRANSPORTS, MARKER, OPERATIONS, PERMISSION_INPUTS, parse_request, permission_outputs, required_permissions_for_request, template_update_idempotency_key
 from gateway.api_executor import GitHubClient, TaskError, _run_name_contains_request_input
 
 REPOSITORY = "example-org/example-repo"
@@ -106,6 +106,37 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(
             {key: value for key, value in permission_outputs(apply).items() if value},
             {"metadata": "read", "contents": "write", "pull_requests": "write"},
+        )
+
+    def test_bootstrap_self_adoption_preview_and_apply_use_exact_minimum_permissions(self):
+        preview = parse_request(body("bootstrap.self_adoption", {
+            "contract_version": 1,
+            "operation": "preview",
+            "source_commit": BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT,
+            "candidate_commit": "f" * 40,
+        }, repository="mojtaba-arvin/github-repository-bootstrap"))
+        apply = parse_request(body("bootstrap.self_adoption", {
+            "contract_version": 1,
+            "operation": "apply",
+            "source_commit": BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT,
+            "candidate_commit": "f" * 40,
+            "destination_base_sha": BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT,
+            "plan_digest": "b" * 64,
+            "idempotency_key": "self-adoption-apply-20261212-01",
+        }, repository="mojtaba-arvin/github-repository-bootstrap"))
+        preview_permissions = {"contents": "read"}
+        apply_permissions = {"contents": "write", "pull_requests": "write"}
+        self.assertEqual(preview.permissions, preview_permissions)
+        self.assertEqual(required_permissions_for_request(preview), preview_permissions)
+        self.assertEqual(apply.permissions, apply_permissions)
+        self.assertEqual(required_permissions_for_request(apply), apply_permissions)
+        self.assertEqual(
+            {key: value for key, value in permission_outputs(preview).items() if value},
+            {"metadata": "read", **preview_permissions},
+        )
+        self.assertEqual(
+            {key: value for key, value in permission_outputs(apply).items() if value},
+            {"metadata": "read", **apply_permissions},
         )
 
     def test_bootstrap_adoption_apply_schema_accepts_the_actual_destination_base_sha(self):
