@@ -89,14 +89,15 @@ class DuplicateRequestValidationTests(unittest.TestCase):
             )
         self.assertEqual(caught.exception.code, "DUPLICATE_IDEMPOTENCY_KEY")
 
-    def test_ignores_preview_with_same_key_and_nonmatching_operation(self):
+    def test_bootstrap_preview_without_key_skips_idempotency_search(self):
         preview = {"number": 9, "body": envelope("another-request", apply=False)}
         result = validate_duplicate_request(
             response(request_nodes=[{"number": 10, "body": envelope()}], idempotency_nodes=[preview]),
             current_issue=10, request_id=REQUEST_ID,
-            idempotency_key=IDEMPOTENCY_KEY, operation="bootstrap.adoption",
+            idempotency_key="", operation="bootstrap.adoption",
         )
         self.assertEqual(result["graphql_searches"], 1)
+        self.assertEqual(result["idempotency_searches"], 0)
 
     def test_rejects_terminal_result_replay(self):
         data = response(
@@ -193,8 +194,8 @@ class DuplicateRequestValidationTests(unittest.TestCase):
 
     def test_conflicting_terminal_results_still_block_replay(self):
         data = response(comments=[
-            "gateway-result:v1\\n\\nRequest: " + REQUEST_ID + "\\nStatus: ok",
-            "gateway-result:v1\\n\\nRequest: " + REQUEST_ID + "\\nStatus: failed",
+            "\\n".join(["gateway-result:v1", "", "Request: " + REQUEST_ID, "Status: ok"]),
+            "\\n".join(["gateway-result:v1", "", "Request: " + REQUEST_ID, "Status: failed"]),
         ])
         with self.assertRaises(DuplicateValidationError) as caught:
             validate_duplicate_request(data, current_issue=10, request_id=REQUEST_ID)
