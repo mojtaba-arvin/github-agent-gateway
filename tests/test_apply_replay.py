@@ -85,6 +85,8 @@ class ApplyReplayGuardTests(unittest.TestCase):
         comments = [result_comment("legacy-pre-executor", "PRE_EXECUTION_FAILURE")]
         jobs = Mock(return_value=[{
             "name": "apply (10, legacy-pre-executor, digest / execute)",
+            "status": "completed",
+            "conclusion": "failure",
             "steps": [{
                 "name": "Execute only the registered GitHub API operation",
                 "status": "completed",
