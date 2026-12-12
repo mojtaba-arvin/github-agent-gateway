@@ -1580,6 +1580,96 @@ class InstallationInventoryExecutionTests(unittest.TestCase):
                 execute(self._request(), "installation-token", actor_id=6056661,
                     actor_login="mojtaba-arvin", target_installation_id=189590100)
 
+    def test_gh023_rejects_mismatched_authenticated_installation_identity(self):
+        class Client:
+            def __init__(self, token):
+                pass
+            def get(self, path):
+                if path == "/installation":
+                    info = self_test._installation_info()
+                    info["id"] = 999
+                    return info
+                return {
+                    "id": 1484734686, "full_name": "mojtaba-arvin/openstrategist",
+                    "visibility": "public", "private": False,
+                    "owner": {"id": 6056661, "login": "mojtaba-arvin"},
+                }
+            def paginate_installation_repositories(self):
+                raise AssertionError("inventory must not be read for a mismatched installation")
+        self_test = self
+        with patch("gateway.api_executor.GitHubClient", Client):
+            with self.assertRaisesRegex(TaskError, "does not match the protected target installation"):
+                execute(self._request(), "installation-token", actor_id=6056661,
+                    actor_login="mojtaba-arvin", target_installation_id=189590100)
+
+    def test_gh023_rejects_missing_installation_permission_map(self):
+        class Client:
+            def __init__(self, token):
+                pass
+            def get(self, path):
+                if path == "/installation":
+                    return {"id": 189590100}
+                return {
+                    "id": 1484734686, "full_name": "mojtaba-arvin/openstrategist",
+                    "visibility": "public", "private": False,
+                    "owner": {"id": 6056661, "login": "mojtaba-arvin"},
+                }
+            def paginate_installation_repositories(self):
+                raise AssertionError("inventory must not be read without permission evidence")
+        with patch("gateway.api_executor.GitHubClient", Client):
+            with self.assertRaisesRegex(TaskError, "installation permission evidence is missing or malformed"):
+                execute(self._request(), "installation-token", actor_id=6056661,
+                    actor_login="mojtaba-arvin", target_installation_id=189590100)
+
+    def test_gh023_rejects_malformed_installation_permission_value(self):
+        class Client:
+            def __init__(self, token):
+                pass
+            def get(self, path):
+                if path == "/installation":
+                    info = self_test._installation_info()
+                    info["permissions"]["contents"] = "admin"
+                    return info
+                return {
+                    "id": 1484734686, "full_name": "mojtaba-arvin/openstrategist",
+                    "visibility": "public", "private": False,
+                    "owner": {"id": 6056661, "login": "mojtaba-arvin"},
+                }
+            def paginate_installation_repositories(self):
+                raise AssertionError("inventory must not be read with malformed permission evidence")
+        self_test = self
+        with patch("gateway.api_executor.GitHubClient", Client):
+            with self.assertRaisesRegex(TaskError, "installation permission evidence is missing or malformed"):
+                execute(self._request(), "installation-token", actor_id=6056661,
+                    actor_login="mojtaba-arvin", target_installation_id=189590100)
+
+    def test_gh023_reports_ungranted_installation_scopes_as_none(self):
+        class Client:
+            def __init__(self, token):
+                pass
+            def get(self, path):
+                if path == "/installation":
+                    return {
+                        "id": 189590100,
+                        "permissions": {"metadata": "read", "contents": "read", "issues": "write"},
+                    }
+                return {
+                    "id": 1484734686, "full_name": "mojtaba-arvin/openstrategist",
+                    "visibility": "public", "private": False,
+                    "owner": {"id": 6056661, "login": "mojtaba-arvin"},
+                }
+            def paginate_installation_repositories(self):
+                return self_test._inventory(), 1
+        self_test = self
+        with patch("gateway.api_executor.GitHubClient", Client):
+            result = execute(self._request(), "installation-token", actor_id=6056661,
+                actor_login="mojtaba-arvin", target_installation_id=189590100)
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"]["installation_permissions"], {
+            "metadata": "read", "contents": "read", "pull_requests": "none",
+            "issues": "write", "actions": "none", "administration": "none",
+        })
+
     def test_gh023_rejects_missing_target_permission_evidence(self):
         class Client:
             def __init__(self, token):
