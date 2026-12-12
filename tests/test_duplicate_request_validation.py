@@ -127,5 +127,30 @@ class DuplicateRequestValidationTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, "DUPLICATE_VALIDATION_LIMIT_EXCEEDED")
 
 
+    def test_non_bootstrap_validation_does_not_require_idempotency_search(self):
+        data = response()
+        del data["data"]["idempotencyMatches"]
+        result = validate_duplicate_request(
+            data,
+            current_issue=10,
+            request_id=REQUEST_ID,
+            idempotency_key=IDEMPOTENCY_KEY,
+            operation="workflow.dispatch",
+        )
+        self.assertEqual(result["idempotency_matches"], 0)
+
+    def test_bootstrap_apply_fails_closed_when_idempotency_search_is_missing(self):
+        data = response()
+        del data["data"]["idempotencyMatches"]
+        with self.assertRaises(DuplicateValidationError) as caught:
+            validate_duplicate_request(
+                data,
+                current_issue=10,
+                request_id=REQUEST_ID,
+                idempotency_key=IDEMPOTENCY_KEY,
+                operation="bootstrap.adoption",
+            )
+        self.assertEqual(caught.exception.code, "DUPLICATE_VALIDATION_INCOMPLETE")
+
 if __name__ == "__main__":
     unittest.main()
