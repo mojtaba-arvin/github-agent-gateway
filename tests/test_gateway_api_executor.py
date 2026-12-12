@@ -2295,3 +2295,44 @@ class WorkflowDispatchPriorRunOutcomeTests(unittest.TestCase):
         self.assertEqual(result["data"]["matching_run_count"], 2)
         self.assertFalse(dispatch_posts)
 
+class WorkflowDispatchCurrentRunExclusionTests(unittest.TestCase):
+    def test_current_queue_run_with_same_request_id_does_not_block_target_dispatch(self):
+        current = {
+            "id": 123, "workflow_id": 77,
+            "path": ".github/workflows/ci.yml@refs/heads/main",
+            "repository": {"full_name": REPO}, "head_branch": "main", "head_sha": SHA,
+            "display_title": "queue / gateway-20261207-acceptance",
+            "html_url": f"https://github.com/{REPO}/actions/runs/123",
+            "status": "in_progress", "conclusion": None,
+        }
+        target = {
+            "id": 124, "workflow_id": 77,
+            "path": ".github/workflows/ci.yml@refs/heads/main",
+            "repository": {"full_name": REPO}, "head_branch": "main", "head_sha": SHA,
+            "display_title": "ci / gateway-20261207-acceptance",
+            "html_url": f"https://github.com/{REPO}/actions/runs/124",
+            "status": "queued", "conclusion": None,
+        }
+
+        class CurrentAndTargetRuns(FakeClient):
+            def get(self, path):
+                if "/runs?event=workflow_dispatch&per_page=20" in path:
+                    self.get_calls.append(path)
+                    self.workflow_runs_calls += 1
+                    return {"workflow_runs": [current] if self.workflow_runs_calls == 1 else [current, target]}
+                return super().get(path)
+
+        client = CurrentAndTargetRuns()
+        with patch("gateway.api_executor.GitHubClient", return_value=client), \
+             patch("gateway.api_executor.time.sleep"), \
+             patch.dict(os.environ, {"GITHUB_RUN_ID": "123"}):
+            result = execute(request("workflow.dispatch", {
+                "workflow": "ci.yml", "ref": SHA, "inputs": {},
+                "request_id_input": "gateway_request_id",
+            }), "app-token")
+
+        self.assertEqual(result["status"], "dispatched")
+        self.assertEqual(result["data"]["run_id"], 124)
+        self.assertTrue(any(method == "POST" and path.endswith("/dispatches")
+                            for method, path, _, _ in client.calls))
+
