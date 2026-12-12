@@ -5,6 +5,7 @@ run-name: Gateway Issue Inbox Apply queue / ${{ inputs.gateway_request_id }}
 on:
   schedule:
     - cron: "*/5 * * * *"
+    - cron: "17 3 * * *"
   workflow_dispatch:
     inputs:
       gateway_request_id:
@@ -12,6 +13,14 @@ on:
         required: false
         default: manual
         type: string
+      scan_mode:
+        description: Use all only for an operator-requested full recovery and stale-label sweep
+        required: false
+        default: active_queue
+        type: choice
+        options:
+          - active_queue
+          - all
 
 permissions:
   contents: read
@@ -45,7 +54,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GATEWAY_REPOSITORY_ID: ${{ github.repository_id }}
-          QUEUE_SCAN_MODE: active_queue
+          QUEUE_SCAN_MODE: ${{ github.event.schedule == '17 3 * * *' && 'all' || inputs.scan_mode || 'active_queue' }}
         run: python scripts/process_gateway_queue.py
 
   apply:
