@@ -205,6 +205,13 @@ def lease_minutes_for_parallel_batch()->int:
     """Cover one target-scoped Apply slot plus scheduling and recovery margins."""
     return LEASE_SLOT_MINUTES+LEASE_SAFETY_MINUTES
 
+def admitted_gateway_revision(record:dict[str,Any])->str:
+    """Return the immutable Gateway revision captured when this request was admitted."""
+    value=record.get("gateway_sha")
+    if not isinstance(value,str) or not re.fullmatch(r"[0-9a-f]{40}",value):
+        raise ValueError("queue record has no valid admitted Gateway SHA")
+    return value
+
 def reserve_target_repository(selected:set[str],repository:str)->bool:
     """Admit at most one request per target repository in a parallel batch."""
     if not isinstance(repository,str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",repository):
@@ -355,14 +362,23 @@ def main()->int:
         if not reserve_target_repository(ready_repositories,request.repository):
             summary.append(f"Issue #{issue['number']}: another request for this target is already in the batch; deferred to the next drain.")
             continue
+        try:
+            admitted_sha=admitted_gateway_revision(record)
+        except ValueError:
+            record["status"]="manual_review"
+            record["reason"]="queue record lacks the immutable Gateway SHA captured at admission; execution was withheld"
+            api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
+            index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
+            summary.append(f"Issue #{issue['number']}: admitted Gateway revision is missing or invalid; manual review required.")
+            continue
         queue_run_id=os.environ.get("GITHUB_RUN_ID","")
         queue_run_url=(os.environ.get("GITHUB_SERVER_URL","https://github.com")+"/"+repository+"/actions/runs/"+queue_run_id) if queue_run_id.isdigit() else ""
         lease_minutes=lease_minutes_for_parallel_batch()
-        record.update(status="dispatching",dispatch_authorized=False,attempt=attempt+1,gateway_sha=current_sha,
+        record.update(status="dispatching",dispatch_authorized=False,attempt=attempt+1,execution_gateway_sha=current_sha,
             queue_run_id=queue_run_id,queue_run_url=queue_run_url,lease_minutes=lease_minutes,
             lease_until=(datetime.now(timezone.utc)+timedelta(minutes=lease_minutes)).replace(microsecond=0).isoformat().replace("+00:00","Z"))
         api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
-        ready.append({"issue_number":str(issue["number"]),"request_id":request.request_id,"request_digest":digest,"actor_id":str(actor["id"]),"repository":request.repository,"idempotency_key":str(request.params.get("idempotency_key","")),"operation":request.operation,"queue_attempt":str(record["attempt"])})
+        ready.append({"issue_number":str(issue["number"]),"request_id":request.request_id,"request_digest":digest,"actor_id":str(actor["id"]),"repository":request.repository,"idempotency_key":str(request.params.get("idempotency_key","")),"operation":request.operation,"queue_attempt":str(record["attempt"]),"gateway_sha":admitted_sha})
         try: selected_wait_seconds.append(max(0,now-epoch(str(issue.get("created_at","")))))
         except (ValueError,OverflowError): pass
         summary.append(f"Issue #{issue['number']}: scheduled Apply attempt {record['attempt']} with {lease_minutes}-minute lease.")

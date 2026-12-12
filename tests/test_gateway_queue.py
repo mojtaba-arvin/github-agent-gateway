@@ -1,7 +1,7 @@
 from __future__ import annotations
 import unittest
 from pathlib import Path
-from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, reserve_target_repository, manual_review_report, METRICS, api, index_manual_review
+from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, manual_review_report, METRICS, api, index_manual_review
 
 class GatewayQueueRecordTests(unittest.TestCase):
     def test_script_adds_repository_root_before_gateway_module_import(self):
@@ -55,6 +55,21 @@ class GatewayQueueRecordTests(unittest.TestCase):
 
     def test_batch_leases_cover_one_parallel_target_slot_and_recovery_margin(self):
         self.assertEqual(lease_minutes_for_parallel_batch(),40)
+
+    def test_queue_execution_uses_validated_admission_sha_and_fails_closed(self):
+        admitted="a"*40
+        self.assertEqual(admitted_gateway_revision({"gateway_sha":admitted}),admitted)
+        for value in (None,"main","a"*39,"A"*40):
+            with self.assertRaises(ValueError): admitted_gateway_revision({"gateway_sha":value})
+        root=Path(__file__).resolve().parents[1]
+        queue=(root/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
+        apply=(root/".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
+        source=(root/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        self.assertIn("gateway_sha: ${{ matrix.request.gateway_sha }}",queue)
+        self.assertIn("ref: ${{ inputs.gateway_sha }}",apply)
+        self.assertIn("execution_gateway_sha=current_sha",source)
+        self.assertIn('"gateway_sha":admitted_sha',source)
+        self.assertNotIn("attempt=attempt+1,gateway_sha=current_sha",source)
 
     def test_batch_reserves_only_one_request_per_target(self):
         selected=set()
