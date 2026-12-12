@@ -87,7 +87,7 @@ class GatewayAppGitHubApiClient:
                 record_api_request(
                     credential_kind="installation", api_family=api_family, method=method,
                     endpoint=endpoint, status_code=getattr(response, "status", 200),
-                    elapsed_ms=int((time.monotonic() - started) * 1000), headers=response.headers,
+                    elapsed_ms=int((time.monotonic() - started) * 1000), headers=getattr(response, "headers", {}),
                 )
         except urllib.error.HTTPError as exc:
             record_api_request(
@@ -137,7 +137,7 @@ class GatewayAppGitHubApiClient:
                 record_api_request(
                     credential_kind="installation", api_family="rest", method="GET",
                     endpoint=endpoint, status_code=getattr(response, "status", 200),
-                    elapsed_ms=int((time.monotonic() - started) * 1000), headers=response.headers,
+                    elapsed_ms=int((time.monotonic() - started) * 1000), headers=getattr(response, "headers", {}),
                 )
         except urllib.error.HTTPError as exc:
             record_api_request(
