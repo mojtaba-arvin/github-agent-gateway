@@ -85,7 +85,7 @@ class ApplyReplayGuardTests(unittest.TestCase):
         comments = [result_comment("legacy-pre-executor", "PRE_EXECUTION_FAILURE")]
         jobs = Mock(return_value=[
             {
-                "name": "apply (10, legacy-pre-executor, digest / execute)",
+                "name": "apply (10, legacy-pre-executor, digest / execute",
                 "status": "completed",
                 "conclusion": "failure",
                 "steps": [{
@@ -109,7 +109,7 @@ class ApplyReplayGuardTests(unittest.TestCase):
     def test_legacy_pre_executor_failure_with_executor_not_skipped_fails_closed(self):
         comments = [result_comment("executor-ran", "PRE_EXECUTION_FAILURE")]
         jobs = Mock(return_value=[{
-            "name": "apply (10, executor-ran, digest / execute)",
+            "name": "apply (10, executor-ran, digest / execute",
             "status": "completed",
             "conclusion": "failure",
             "steps": [{
