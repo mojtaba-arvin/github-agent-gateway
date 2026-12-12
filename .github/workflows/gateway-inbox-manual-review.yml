@@ -46,6 +46,16 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Recover closed terminal queue records
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GATEWAY_REPOSITORY_ID: ${{ github.repository_id }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          QUEUE_SCAN_MODE: terminal_recovery
+        run: python scripts/process_gateway_queue.py
       - name: Reconcile exact manual-review records
         env:
           GH_TOKEN: ${{ github.token }}

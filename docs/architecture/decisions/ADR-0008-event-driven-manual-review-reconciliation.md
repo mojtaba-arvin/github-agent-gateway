@@ -14,11 +14,13 @@ The durable queue scan inspects active `gateway-request` records every five minu
 
 A terminal result comment identifies the exact source Issue. However, comments created with the repository's `GITHUB_TOKEN` do not trigger another workflow run. Listening to `issue_comment.created` while continuing to publish results with `GITHUB_TOKEN` therefore does not provide an event-driven path. The Gateway Apply workflow already mints a Gateway-repository GitHub App token with the minimum control-plane permissions needed to publish trusted result comments.
 
+A second lifecycle gap was found during live acceptance: closing a source Issue in the Apply workflow before the result marker had been reconciled could leave a closed Issue indexed by `gateway-request` but excluded from the five-minute open-queue scan. Event runs can also be replaced while pending because GitHub Actions concurrency retains only the newest pending run in a group.
+
 ## Decision
 
 ### 1. Separate active admission from reconciliation
 
-- The frequent durable Apply queue scanner reads only Issues indexed by `gateway-request`.
+- The frequent durable Apply queue scanner reads only Issues indexed by `gateway-request` that are open.
 - Manual-review Issues remain excluded from Apply admission.
 - Result-event reconciliation fetches one exact source Issue and never enumerates the queue.
 - Existing queue comments remain the durable authoritative state. Labels are discovery indexes only.
@@ -34,36 +36,47 @@ A terminal result comment identifies the exact source Issue. However, comments c
 - The queue processor reads comments for that one Issue, then applies the same trusted queue-marker, requester identity, request envelope and digest, request ID, terminal-result, and exact workflow-run correlation checks used by scheduled reconciliation.
 - A targeted event may reconcile a verified terminal result, extend a verifiably active lease, or move an ambiguous dispatch to manual review. It cannot admit or dispatch Apply.
 - The event is a wake-up signal only, not proof of a terminal result or authorization for Apply.
-- No public Webhook receiver, external server, PAT, MCP, or consumer-repository secret is introduced.
 
-### 3. Retain periodic durable recovery
+### 3. Close only after verified reconciliation
+
+- The Apply workflow publishes the terminal result but does not close the source Issue or remove its `gateway-request` label.
+- The exact result reconciler updates the durable queue marker first. Only after a verified `ok`/cancellable terminal result does it apply the shared `close_reason_for_result` lifecycle policy and close the Issue.
+- Technical failures remain open for follow-up; `partial`, ambiguous, or uncorrelated outcomes remain indexed for manual review.
+- The five-minute open-queue scan can therefore recover a missed or cancelled result event: the source Issue remains open and indexed until reconciliation completes.
+- A separate `terminal_recovery` scan reads only closed Issues still carrying `gateway-request`. It reconciles terminal results or moves ambiguous records to manual review, and it never admits or dispatches Apply. This recovers legacy records closed by earlier Apply workflow versions.
+- The `terminal_recovery` scan runs every 30 minutes alongside the existing manual-review sweep.
+
+### 4. Retain periodic durable recovery
 
 - The active queue scan continues every five minutes. It recovers missed result events and remains the only scheduled path that admits queued requests for Apply.
-- A scheduled manual-review sweep runs every 30 minutes and reconciles the complete `gateway-manual-review` index.
-- The protected workflow also exposes `workflow_dispatch` with a required Gateway-injected `gateway_request_id`; an authorized `workflow.dispatch` request can run the full manual-review sweep immediately.
+- A scheduled terminal-recovery scan runs every 30 minutes over closed `gateway-request` records; it is read-only with respect to target repositories and cannot dispatch Apply.
+- A separate scheduled manual-review sweep runs every 30 minutes and reconciles the complete `gateway-manual-review` index.
+- The protected workflow also exposes `workflow_dispatch` with a required Gateway-injected `gateway_request_id`; an authorized `workflow.dispatch` request can run terminal recovery and the full manual-review sweep immediately.
 - Scheduled and operator-dispatched manual-review paths clear issue-specific filters. The event path alone uses the exact Issue number.
-- Scheduled reconciliation is read-only with respect to target repositories; it may update Gateway-local queue marker comments and labels only after the same exact validation as the event path.
+- No public Webhook receiver, external server, PAT, MCP, or consumer-repository secret is introduced.
 
-### 4. Serialize queue-state writers
+### 5. Serialize queue-state writers
 
 - Queue discovery and event-driven result reconciliation share the same non-cancelling GitHub Actions concurrency group.
 - This prevents the queue scan and result-event workflow from concurrently overwriting the same queue marker or label state.
-- If a newer event replaces a pending event in GitHub Actions concurrency, the five-minute active scan and 30-minute manual-review sweep remain the recovery paths.
+- GitHub Actions may replace an older pending run when a newer run enters the same concurrency group. The open-queue scan, terminal-recovery scan, and manual-review sweep are the durable recovery paths.
 - The active queue retains its FIFO ordering, batch limit, one-request-per-target-per-batch rule, and per-target Apply serialization.
 - Conflicting terminal results, missing workflow-run correlation, malformed markers, changed request bodies, or incomplete pagination fail closed.
 - Ambiguous writes are never automatically replayed.
 
-### 5. Keep telemetry failure domains separate
+### 6. Keep telemetry failure domains separate
 
 - Active queue scan metrics report active admission reads.
 - Targeted event metrics report one exact Issue, its comment pages, Actions lookups, elapsed time, API errors, and rate-limit responses.
-- Manual-review sweep metrics remain separate.
+- Terminal-recovery and manual-review sweep metrics remain separate.
 - Do not combine Gateway-local `GITHUB_TOKEN` metrics with target App installation metrics from ADR-0007.
 
 ## Consequences
 
 - A Gateway App-authored result comment can wake reconciliation for one exact Issue; a `GITHUB_TOKEN` comment cannot be relied on to trigger another workflow.
-- Targeted reconciliation cannot dispatch Apply; the scheduled active queue remains the recovery and admission path.
-- Shared concurrency prevents simultaneous queue-marker writes across the scheduled and event workflows.
-- A 30-minute sweep preserves recovery for manual-review records if an event is missed.
+- The source Issue remains open and indexed until the result marker is reconciled, allowing the five-minute scan to recover a missed event.
+- The 30-minute terminal-recovery scan cleans up legacy closed request records without opening Apply admission.
+- Targeted reconciliation cannot dispatch Apply; the scheduled active queue remains the only admission path.
+- Shared concurrency prevents simultaneous queue-marker writes across the scheduled and event workflows; newer pending events may replace older pending events, so the scheduled scans remain authoritative recovery.
+- A 30-minute manual-review sweep preserves recovery for ambiguous records.
 - The expected reduction is proportional to the number of terminal records removed from the active index before the next five-minute scan; the live baseline suggests removing approximately 50 comment-page reads and 15 seconds from each frequent scan when the 50-record manual-review population is excluded, subject to post-change measurement.
