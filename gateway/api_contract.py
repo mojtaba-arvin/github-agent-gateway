@@ -109,7 +109,7 @@ OPERATIONS: dict[str, Operation] = {
     "rest.labels.create": Operation("GH-006", {"issues":"write"}, frozenset({"name","color"}), frozenset({"description"})),
     "rest.labels.update": Operation("GH-006", {"issues":"write"}, frozenset({"name"}), frozenset({"new_name","color","description"})),
     "rest.labels.delete": Operation("GH-006", {"issues":"write"}, frozenset({"name"}), high_risk=True),
-    "rest.refs.delete": Operation("GH-005", {"contents":"write","administration":"read","pull_requests":"read","issues":"read","actions":"read"}, frozenset({"ref","expected_sha","expected_default_branch_sha","lifecycle_disposition","lifecycle_evidence","confirm_no_linked_issue_work"}), high_risk=True),
+    "rest.refs.delete": Operation("GH-005", {"contents":"write","administration":"read","pull_requests":"read","issues":"read","actions":"read"}, frozenset({"ref","expected_sha","expected_default_branch_sha","lifecycle_disposition","lifecycle_evidence","confirm_no_linked_issue_work"}), frozenset({"archive_tag","expected_archive_tag_sha"}), high_risk=True),
     "rest.tags.list": Operation("GH-007", {"contents":"read"}, frozenset()),
     "rest.tags.create": Operation("GH-007", {"contents":"write"}, frozenset({"tag","target_sha","message"}), frozenset({"tagger_name","tagger_email"}), high_risk=True),
     "rest.tags.delete": Operation("GH-007", {"contents":"write"}, frozenset({"tag","expected_sha"}), high_risk=True),
@@ -661,6 +661,19 @@ def parse_request(body: str) -> GatewayRequest:
             params["ref"][len("heads/"):] not in evidence or expected_sha.lower() not in evidence
         ):
             raise TaskError("lifecycle evidence must identify the exact branch name and expected SHA")
+        archive_tag = params.get("archive_tag")
+        archive_sha = params.get("expected_archive_tag_sha")
+        if (archive_tag is None) != (archive_sha is None):
+            raise TaskError("archive_tag and expected_archive_tag_sha must be supplied together")
+        if archive_tag is not None:
+            if (
+                not isinstance(archive_tag, str)
+                or not re.fullmatch(r"archive/[A-Za-z0-9._/-]{1,240}", archive_tag)
+                or any(part in {"", ".", ".."} for part in archive_tag.split("/")[1:])
+            ):
+                raise TaskError("archive_tag must be a safe tag name under archive/")
+            if not isinstance(archive_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", archive_sha):
+                raise TaskError("expected_archive_tag_sha must be a full lowercase 40-character tag-object SHA")
     if operation == "rest.pull_requests.update_branch":
         if type(params.get("pull_number")) is not int or params["pull_number"] <= 0:
             raise TaskError("pull_number must be a positive integer")
