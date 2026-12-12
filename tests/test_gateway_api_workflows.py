@@ -15,7 +15,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         publisher = policy.split("  publish-pr-gate-status:", 1)[1]
         self.assertIn("if: always() && github.event_name == 'pull_request'", publisher)
         self.assertIn("needs: [pr-gate]", publisher)
-        permissions = publisher.split("    permissions:\\n", 1)[1].split("    steps:", 1)[0]
+        permissions = publisher.split("    permissions:\n", 1)[1].split("    steps:", 1)[0]
         self.assertEqual(permissions.strip(), "statuses: write")
         self.assertIn("GATE_RESULT: ${{ needs.pr-gate.result }}", publisher)
         self.assertIn("HEAD_SHA: ${{ github.event.pull_request.head.sha }}", publisher)
