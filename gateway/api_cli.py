@@ -23,6 +23,7 @@ def _request_validation_diagnostic(exc: TaskError) -> tuple[str, str]:
     if not field:
         hints = [
             ("expected_default_branch_sha", "params.expected_default_branch_sha"),
+            ("default branch's full lowercase sha", "params.expected_default_branch_sha"),
             ("destination_base_sha", "params.destination_base_sha"),
             ("source_commit", "params.source_commit"),
             ("candidate_commit", "params.candidate_commit"),
