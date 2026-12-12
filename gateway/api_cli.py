@@ -9,6 +9,7 @@ import sys
 
 from .api_contract import MARKER, PERMISSION_INPUTS, parse_request, permission_outputs, request_digest
 from .api_executor import GitHubAPIError, execute
+from .api_usage import ApiUsageCollector, capture_api_usage
 from .rate_limit import retry_at_iso, safe_rate_limit_headers
 from .protocol import build_protocol_result
 from .task import TaskError
@@ -216,13 +217,25 @@ def run_execute(args: argparse.Namespace) -> int:
             raise TaskError("Gateway App identity or installation ID output is unavailable") from exc
         if target_app_id <= 0 or target_installation_id <= 0:
             raise TaskError("Gateway App identity or installation ID output is invalid")
-    result=build_protocol_result(request,execute(
-        request,token,source_issue_number=source_issue_number_int,
-        actor_id=actor_id_int,actor_login=actor_login,
-        gateway_token=os.environ.get("GATEWAY_DISCOVERY_TOKEN"),
-        target_app_id=target_app_id,
-        target_installation_id=target_installation_id,
-    ))
+    usage = ApiUsageCollector(request.operation, request.spec.capability_id)
+    try:
+        with capture_api_usage(usage):
+            result=build_protocol_result(request,execute(
+                request,token,source_issue_number=source_issue_number_int,
+                actor_id=actor_id_int,actor_login=actor_login,
+                gateway_token=os.environ.get("GATEWAY_DISCOVERY_TOKEN"),
+                target_app_id=target_app_id,
+                target_installation_id=target_installation_id,
+            ))
+    finally:
+        summary_path=os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary_path:
+            try:
+                with open(summary_path,"a",encoding="utf-8") as summary:
+                    summary.write(usage.render_markdown())
+            except Exception:
+                # Observability must never change the outcome of an API operation.
+                pass
     encoded=json.dumps(result,ensure_ascii=False,indent=2,sort_keys=True)
     Path(args.output_file).write_text(encoded+"\n",encoding="utf-8")
     print(json.dumps({"request_id":request.request_id,"operation":request.operation,
