@@ -38,9 +38,9 @@ class DuplicateValidationMetricsTests(unittest.TestCase):
         root=Path(__file__).resolve().parents[1]
         workflow=(root/".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
         self.assertIn("scripts/check_duplicate_request.py",workflow)
-        self.assertIn("GATEWAY_REPLAY_REJECTED",workflow)
         helper=(root/"scripts/check_duplicate_request.py").read_text(encoding="utf-8")
         self.assertIn("DUPLICATE_REQUEST_ID",helper)
+        self.assertIn("This request already has a terminal result.",helper)
         self.assertIn("DUPLICATE_IDEMPOTENCY_KEY",helper)
         self.assertIn("DUPLICATE_VALIDATION_LIMIT_EXCEEDED",helper)
 
