@@ -580,7 +580,7 @@ class GatewayRequestContractTests(unittest.TestCase):
             self.branch_delete_params(archive_tag="archive/issue-654"),
             self.branch_delete_params(expected_archive_tag_sha="c" * 40),
             self.branch_delete_params(archive_tag="release/v1.0", expected_archive_tag_sha="c" * 40),
-            self.branch_delete_params(archive/issue="x", expected_archive_tag_sha="c" * 40),
+            self.branch_delete_params(archive_tag="archive/issue", expected_archive_tag_sha="c" * 40),
             self.branch_delete_params(archive_tag="archive/../release", expected_archive_tag_sha="c" * 40),
             self.branch_delete_params(archive_tag="archive/issue-654", expected_archive_tag_sha="not-a-sha"),
         ):
