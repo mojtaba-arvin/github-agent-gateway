@@ -118,7 +118,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
 
 
     def test_self_adoption_preview_is_read_only_and_target_bound(self):
-        self.assertEqual(SELF_SOURCE, "6e261c9d717a64349d7d1c0fc95abc30c60bd9c8")
+        self.assertEqual(SELF_SOURCE, "40481a644958c39b9935d717647999e2520e97c4")
         req=parse_request(make_self({"contract_version":1,"operation":"preview",
             "source_commit":SELF_SOURCE,"candidate_commit":"d"*40}))
         self.assertEqual(req.spec.capability_id,"GH-021")
@@ -177,10 +177,10 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
     def test_template_update_source_pin_uses_verified_pr_readback_fix_without_moving_other_pins(self):
         self.assertEqual(
             BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
-            "6e261c9d717a64349d7d1c0fc95abc30c60bd9c8",
+            "40481a644958c39b9935d717647999e2520e97c4",
         )
         self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "920bc03e92feb555c362bfd939f6cfa516058708")
-        self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "6e261c9d717a64349d7d1c0fc95abc30c60bd9c8")
+        self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "40481a644958c39b9935d717647999e2520e97c4")
 
     def test_previous_dev15_source_is_rejected_for_template_update_and_self_adoption(self):
         old_source = "757a1aac4a350d3125272675c0ca0b05ad462411"
