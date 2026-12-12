@@ -563,14 +563,17 @@ def main()->int:
             f"- Scanned Issues: {len(issues)}",f"- Selected requests: {len(ready)} / {MAX_BATCH}",
             f"- Oldest selected wait (seconds): {oldest_wait}",f"- Scan elapsed (ms): {elapsed_ms}",
             f"- API calls: {METRICS['api_calls']} (reads {METRICS['api_reads']}, writes {METRICS['api_writes']})",
-            f"- Issue pages: {METRICS['issues_pages']}",f"- Comment pages: {METRICS['comments_pages']}",
+            f"- Issue pages: {METRICS['issues_pages']}",f"- REST comment pages: {METRICS['comments_pages']}",
+            f"- GraphQL comment batches: {METRICS['graphql_comment_batches']}",
+            f"- GraphQL comment point cost: {METRICS['graphql_comment_cost']}",
+            f"- GraphQL comment fallback Issues: {METRICS['graphql_comment_fallback_issues']}",
             f"- Actions run lookups: {METRICS['actions_run_lookups']}",
             f"- HTTP error responses: {METRICS['http_error_responses']}",f"- Handled expected HTTP errors: {METRICS['handled_http_errors']}",f"- Unhandled API errors: {max(0,METRICS['api_errors']-METRICS['handled_http_errors'])}",f"- Transport errors: {METRICS['transport_errors']}",f"- Rate-limit responses: {METRICS['rate_limit_responses']}",
             "", "## Manual review queue", "",
             *(["Manual-review records are reconciled by the dedicated event-driven and scheduled workflow."]
               if scan_mode=="active_queue" else manual_review_report(manual_reviews))]
         Path(target).write_text("\n".join(report)+"\n",encoding="utf-8")
-    print(f"Queue scan metrics: mode={scan_mode} elapsed_ms={elapsed_ms} scanned={len(issues)} selected={len(ready)} batch_limit={MAX_BATCH} api_calls={METRICS['api_calls']} api_reads={METRICS['api_reads']} api_writes={METRICS['api_writes']} comments_pages={METRICS['comments_pages']} actions_run_lookups={METRICS['actions_run_lookups']} http_error_responses={METRICS['http_error_responses']} handled_http_errors={METRICS['handled_http_errors']} unhandled_api_errors={max(0,METRICS['api_errors']-METRICS['handled_http_errors'])} transport_errors={METRICS['transport_errors']} rate_limit_responses={METRICS['rate_limit_responses']} manual_review={len(manual_reviews)}")
+    print(f"Queue scan metrics: mode={scan_mode} elapsed_ms={elapsed_ms} scanned={len(issues)} selected={len(ready)} batch_limit={MAX_BATCH} api_calls={METRICS['api_calls']} api_reads={METRICS['api_reads']} api_writes={METRICS['api_writes']} comments_pages={METRICS['comments_pages']} graphql_comment_batches={METRICS['graphql_comment_batches']} graphql_comment_cost={METRICS['graphql_comment_cost']} graphql_comment_fallback_issues={METRICS['graphql_comment_fallback_issues']} actions_run_lookups={METRICS['actions_run_lookups']} http_error_responses={METRICS['http_error_responses']} handled_http_errors={METRICS['handled_http_errors']} unhandled_api_errors={max(0,METRICS['api_errors']-METRICS['handled_http_errors'])} transport_errors={METRICS['transport_errors']} rate_limit_responses={METRICS['rate_limit_responses']} manual_review={len(manual_reviews)}")
     print(json.dumps({"scheduled":len(ready),"scanned":len(issues),"batch_limit":MAX_BATCH,
         "oldest_selected_wait_seconds":oldest_wait,"metrics":metrics,"manual_review":manual_reviews},sort_keys=True)); return 0
 if __name__=="__main__":
