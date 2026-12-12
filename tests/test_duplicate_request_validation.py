@@ -193,9 +193,10 @@ class DuplicateRequestValidationTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, "DUPLICATE_IDEMPOTENCY_KEY")
 
     def test_conflicting_terminal_results_still_block_replay(self):
+        newline = chr(10)
         data = response(comments=[
-            "\\n".join(["gateway-result:v1", "", "Request: " + REQUEST_ID, "Status: ok"]),
-            "\\n".join(["gateway-result:v1", "", "Request: " + REQUEST_ID, "Status: failed"]),
+            newline.join(["gateway-result:v1", "", "Request: " + REQUEST_ID, "Status: ok"]),
+            newline.join(["gateway-result:v1", "", "Request: " + REQUEST_ID, "Status: failed"]),
         ])
         with self.assertRaises(DuplicateValidationError) as caught:
             validate_duplicate_request(data, current_issue=10, request_id=REQUEST_ID)
