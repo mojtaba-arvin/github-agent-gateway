@@ -60,6 +60,32 @@ class DuplicateRequestValidationTests(unittest.TestCase):
         self.assertEqual(result["graphql_remaining"], 5000)
         self.assertEqual(result["graphql_reset_at"], "2026-12-12T10:00:00Z")
 
+    def test_both_concurrent_request_id_candidates_are_rejected(self):
+        data = response(request_nodes=[
+            {"number": 10, "body": envelope()},
+            {"number": 11, "body": envelope()},
+        ])
+        for current_issue in (10, 11):
+            with self.subTest(current_issue=current_issue):
+                with self.assertRaises(DuplicateValidationError) as caught:
+                    validate_duplicate_request(data, current_issue=current_issue, request_id=REQUEST_ID)
+                self.assertEqual(caught.exception.code, "DUPLICATE_REQUEST_ID")
+
+    def test_both_concurrent_bootstrap_apply_candidates_with_same_key_are_rejected(self):
+        candidates = [
+            {"number": 10, "body": envelope("request-a", apply=True)},
+            {"number": 11, "body": envelope("request-b", apply=True)},
+        ]
+        data = response(request_nodes=candidates, idempotency_nodes=candidates)
+        for current_issue, request_id in ((10, "request-a"), (11, "request-b")):
+            with self.subTest(current_issue=current_issue):
+                with self.assertRaises(DuplicateValidationError) as caught:
+                    validate_duplicate_request(
+                        data, current_issue=current_issue, request_id=request_id,
+                        idempotency_key=IDEMPOTENCY_KEY, operation="bootstrap.adoption",
+                    )
+                self.assertEqual(caught.exception.code, "DUPLICATE_IDEMPOTENCY_KEY")
+
     def test_rejects_duplicate_request_id_in_another_issue(self):
         data = response(request_nodes=[
             {"number": 10, "body": envelope()},
