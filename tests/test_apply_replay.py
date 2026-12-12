@@ -83,20 +83,43 @@ class ApplyReplayGuardTests(unittest.TestCase):
 
     def test_legacy_pre_executor_failure_requires_exact_run_evidence(self):
         comments = [result_comment("legacy-pre-executor", "PRE_EXECUTION_FAILURE")]
+        jobs = Mock(return_value=[
+            {
+                "name": "apply (10, legacy-pre-executor, digest / execute)",
+                "status": "completed",
+                "conclusion": "failure",
+                "steps": [{
+                    "name": "Execute only the registered GitHub API operation",
+                    "status": "completed",
+                    "conclusion": "skipped",
+                }],
+            },
+            {
+                "name": "apply (10, legacy-pre-executor, digest / privacy-cleanup)",
+                "status": "completed",
+                "conclusion": "skipped",
+                "steps": [],
+            },
+        ])
+        self.assertFalse(has_queue_admission(
+            comments, "legacy-pre-executor", 10, "owner/gateway", jobs
+        ))
+        jobs.assert_called_once_with("owner/gateway", 123)
+
+    def test_legacy_pre_executor_failure_with_executor_not_skipped_fails_closed(self):
+        comments = [result_comment("executor-ran", "PRE_EXECUTION_FAILURE")]
         jobs = Mock(return_value=[{
-            "name": "apply (10, legacy-pre-executor, digest / execute)",
+            "name": "apply (10, executor-ran, digest / execute)",
             "status": "completed",
             "conclusion": "failure",
             "steps": [{
                 "name": "Execute only the registered GitHub API operation",
                 "status": "completed",
-                "conclusion": "skipped",
+                "conclusion": "failure",
             }],
         }])
-        self.assertFalse(has_queue_admission(
-            comments, "legacy-pre-executor", 10, "owner/gateway", jobs
-        ))
-        jobs.assert_called_once_with("owner/gateway", 123)
+        with self.assertRaisesRegex(RuntimeError, "does not prove the executor was skipped"):
+            has_queue_admission(comments, "executor-ran", 10, "owner/gateway", jobs)
 
     def test_legacy_pre_executor_failure_without_run_evidence_fails_closed(self):
         comments = [result_comment("legacy-unknown", "PRE_EXECUTION_FAILURE")]
