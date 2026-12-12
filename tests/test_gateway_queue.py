@@ -28,7 +28,7 @@ class OrphanInboxReconciliationTests(unittest.TestCase):
 
     def test_old_unmarked_request_without_correlated_run_is_manual_review_only(self):
         result = orphan_inbox_diagnosis(
-            self.issue(), [], [], "mojtaba-arvin/github-agent-gateway", 1765560000, 10
+            self.issue(), [], [], "mojtaba-arvin/github-agent-gateway", 1797100800, 10
         )
         self.assertEqual(result["status"], "INBOX_UNOBSERVED")
         self.assertFalse(result["retry_authorized"])
@@ -37,14 +37,14 @@ class OrphanInboxReconciliationTests(unittest.TestCase):
     def test_exact_active_preview_run_defers_orphan_diagnosis(self):
         result = orphan_inbox_diagnosis(
             self.issue(), [], [self.preview_run(status="in_progress")],
-            "mojtaba-arvin/github-agent-gateway", 1765560000, 10
+            "mojtaba-arvin/github-agent-gateway", 1797100800, 10
         )
         self.assertIsNone(result)
 
     def test_exact_terminal_preview_run_reports_missing_preview_result(self):
         result = orphan_inbox_diagnosis(
             self.issue(), [], [self.preview_run()],
-            "mojtaba-arvin/github-agent-gateway", 1765560000, 10
+            "mojtaba-arvin/github-agent-gateway", 1797100800, 10
         )
         self.assertEqual(result["status"], "PREVIEW_RESULT_MISSING")
         self.assertFalse(result["retry_authorized"])
@@ -57,15 +57,15 @@ class OrphanInboxReconciliationTests(unittest.TestCase):
 
     def test_recent_request_is_not_classified_before_grace_period(self):
         result = orphan_inbox_diagnosis(
-            self.issue(created_at="2026-12-12T18:58:00Z"), [], [],
-            "mojtaba-arvin/github-agent-gateway", 1765560000, 10
+            self.issue(created_at="2026-12-12T18:35:00Z"), [], [],
+            "mojtaba-arvin/github-agent-gateway", 1797100800, 10
         )
         self.assertIsNone(result)
 
     def test_existing_preview_or_inbox_marker_prevents_duplicate_diagnosis(self):
         comments = [{"user": {"login": "github-actions[bot]"}, "body": "gateway-preview:v1\nStatus: REJECTED"}]
         result = orphan_inbox_diagnosis(
-            self.issue(), comments, [], "mojtaba-arvin/github-agent-gateway", 1765560000, 10
+            self.issue(), comments, [], "mojtaba-arvin/github-agent-gateway", 1797100800, 10
         )
         self.assertIsNone(result)
 
