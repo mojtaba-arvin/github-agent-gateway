@@ -43,6 +43,8 @@ def delete_params(**overrides):
         "confirm_no_linked_issue_work": True,
     }
     values.update(overrides)
+    if "expected_sha" in overrides and "lifecycle_evidence" not in overrides:
+        values["lifecycle_evidence"] = f"Reviewed old-branch at {values['expected_sha']}; no unique changes, linked issue work, or active workflows remain."
     return values
 
 
@@ -114,6 +116,11 @@ class FakeClient:
             return {"encoding":"base64","content":base64.b64encode(content.encode()).decode()}
         if "/actions/workflows/ci.yml" in path:
             return {"id": 77, "state": "active", "path": ".github/workflows/ci.yml"}
+        if "/git/commits/" in path:
+            commit_sha = path.rsplit("/", 1)[-1]
+            return {"sha": commit_sha, "tree": {"sha": "c" * 40 if commit_sha == SHA else "d" * 40}}
+        if path.endswith("/git/trees/" + "c" * 40 + "?recursive=1") or path.endswith("/git/trees/" + "d" * 40 + "?recursive=1"):
+            return {"truncated": False, "tree": [{"path": "README.md", "type": "blob", "mode": "100644", "sha": "e" * 40}]}
         if "/commits/" in path:
             return {"sha": SHA}
         if "/contents/.github/workflows/ci.yml" in path:
@@ -822,9 +829,12 @@ class P1RestCapabilityTests(unittest.TestCase):
     def test_ref_delete_rejects_unique_commits_even_when_sha_matches(self):
         class UniqueCommits(FakeClient):
             def get(self, path):
+                if path.endswith("/git/ref/heads/old-branch"):
+                    return {"object": {"sha": "b" * 40}}
                 if path.endswith("/compare/main...old-branch"):
-                    return {"status": "ahead", "ahead_by": 3, "behind_by": 1,
-                            "commits": [{}, {}, {}], "files": [{"filename": "unique-work.py"}]}
+                    return {"status": "ahead", "ahead_by": 3, "behind_by": 1, "commits": [{}, {}, {}]}
+                if path.endswith("/git/trees/" + "d" * 40 + "?recursive=1"):
+                    return {"truncated": False, "tree": [{"path": "unique-work.py", "type": "blob", "mode": "100644", "sha": "f" * 40}]}
                 return super().get(path)
         client = UniqueCommits()
         with patch("gateway.api_executor.GitHubClient", return_value=client):
@@ -835,16 +845,17 @@ class P1RestCapabilityTests(unittest.TestCase):
     def test_ref_delete_allows_history_only_when_complete_comparison_has_no_changed_files(self):
         class IntegratedHistory(FakeClient):
             def get(self, path):
+                if path.endswith("/git/ref/heads/old-branch"):
+                    return {"object": {"sha": "b" * 40}}
                 if path.endswith("/compare/main...old-branch"):
-                    return {"status": "ahead", "ahead_by": 2, "behind_by": 1,
-                            "commits": [{}, {}], "files": []}
+                    return {"status": "ahead", "ahead_by": 2, "behind_by": 1, "commits": [{}, {}]}
                 return super().get(path)
         client = IntegratedHistory()
         with patch("gateway.api_executor.GitHubClient", return_value=client):
-            result = execute(request("rest.refs.delete", delete_params()), "app-token")
+            result = execute(request("rest.refs.delete", delete_params(expected_sha="b" * 40)), "app-token")
         self.assertEqual(result["data"]["deleted_ref"], "heads/old-branch")
         self.assertTrue(result["data"]["history_only"])
-        self.assertEqual(result["data"]["changed_file_count"], 0)
+        self.assertTrue(result["data"]["tree_identical"])
 
     def test_ref_delete_rejects_incomplete_comparison_window(self):
         class IncompleteCompare(FakeClient):
