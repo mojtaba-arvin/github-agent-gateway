@@ -85,7 +85,7 @@ def validate_duplicate_request(
         body = comment.get("body", "") if isinstance(comment, dict) else ""
         if (
             "gateway-result:v1" in str(body)
-            and re.search(r"(?m)^Request: " + re.escape(request_id) + r"\\s*$", str(body))
+            and re.search(r"(?m)^Request: " + re.escape(request_id) + r"\s*$", str(body))
         ):
             raise DuplicateValidationError(
                 "DUPLICATE_REQUEST_ID",
