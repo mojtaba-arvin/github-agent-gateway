@@ -10,6 +10,23 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.preview=(ROOT/".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
         self.apply=(ROOT/".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
 
+    def test_pr_gate_commit_status_is_derived_from_real_gate_and_least_privilege(self):
+        policy = (ROOT / ".github/workflows/policy.yml").read_text(encoding="utf-8")
+        publisher = policy.split("  publish-pr-gate-status:", 1)[1]
+        self.assertIn("if: always() && github.event_name == 'pull_request'", publisher)
+        self.assertIn("needs: [pr-gate]", publisher)
+        permissions = publisher.split("    permissions:\n", 1)[1].split("    steps:", 1)[0]
+        self.assertEqual(permissions.strip(), "statuses: write")
+        self.assertIn("GATE_RESULT: ${{ needs.pr-gate.result }}", publisher)
+        self.assertIn("HEAD_SHA: ${{ github.event.pull_request.head.sha }}", publisher)
+        self.assertIn('success) STATE=success', publisher)
+        self.assertIn('failure) STATE=failure', publisher)
+        self.assertIn('cancelled) STATE=error', publisher)
+        self.assertIn('context="PR gate"', publisher)
+        self.assertIn('target_url="$RUN_URL"', publisher)
+        self.assertIn('gh api --method POST', publisher)
+        self.assertNotIn('state="success"', publisher)
+
     def test_gateway_inbox_control_plane_and_target_tokens_are_separate(self):
         preview = self.preview
         queue = (ROOT/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
