@@ -644,6 +644,9 @@ def parse_request(body: str) -> GatewayRequest:
         if not isinstance(expected_sha, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", expected_sha):
             raise TaskError("deletion requires an explicit 40-character expected_sha")
     if operation == "rest.refs.delete":
+        ref = params.get("ref")
+        if not isinstance(ref, str) or not re.fullmatch(r"heads/(?!/)[A-Za-z0-9._/-]{1,240}", ref) or ref.endswith("/") or ".." in ref.split("/"):
+            raise TaskError("branch deletion requires one safe named heads/ ref")
         default_sha = params.get("expected_default_branch_sha")
         if not isinstance(default_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", default_sha):
             raise TaskError("branch deletion requires the inspected default branch's full lowercase SHA")
@@ -654,7 +657,7 @@ def parse_request(body: str) -> GatewayRequest:
         evidence = params.get("lifecycle_evidence")
         if not isinstance(evidence, str) or len(evidence.strip()) < 40 or len(evidence) > 2000:
             raise TaskError("branch deletion requires bounded lifecycle evidence describing the exact preservation/disposition review")
-        if params["ref"].startswith("heads/") and (
+        if (
             params["ref"][len("heads/"):] not in evidence or expected_sha.lower() not in evidence
         ):
             raise TaskError("lifecycle evidence must identify the exact branch name and expected SHA")
