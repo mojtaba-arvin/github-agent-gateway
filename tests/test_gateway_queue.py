@@ -1,7 +1,7 @@
 from __future__ import annotations
 import unittest
 from pathlib import Path
-from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, manual_review_report, METRICS, api, index_manual_review, comment_scan_group
+from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, graphql_comment_batch, load_issue_comments
 
 class GatewayQueueRecordTests(unittest.TestCase):
     def test_script_adds_repository_root_before_gateway_module_import(self):
@@ -235,6 +235,58 @@ class GatewayQueueRecordTests(unittest.TestCase):
                     api("test-token","GET","/repos/mojtaba-arvin/github-agent-gateway")
             self.assertEqual(METRICS["transport_errors"],1)
             self.assertEqual(METRICS["http_error_responses"],5)
+        finally:
+            METRICS.update(previous)
+
+    def test_graphql_comment_batch_uses_bounded_variables_and_preserves_rest_comment_shape(self):
+        import json
+        from unittest.mock import patch
+        class Response:
+            headers={}
+            def __enter__(self): return self
+            def __exit__(self,*args): return False
+            def read(self,n):
+                return json.dumps({"data":{"repository":{"issue_0":{"comments":{
+                    "nodes":[{"databaseId":123,"body":"gateway-result:v1","createdAt":"2026-12-12T10:00:00Z",
+                              "url":"https://github.com/mojtaba-arvin/github-agent-gateway/issues/42#issuecomment-123",
+                              "author":{"login":"github-actions[bot]"}}],
+                    "pageInfo":{"hasPreviousPage":False}}}},"rateLimit":{"cost":7,"remaining":4900}}}).encode()
+        previous=dict(METRICS)
+        try:
+            for key in METRICS: METRICS[key]=0
+            with patch("scripts.process_gateway_queue.urllib.request.urlopen",return_value=Response()) as opened:
+                result=graphql_comment_batch("token","mojtaba-arvin","github-agent-gateway",[{"number":42}])
+            request=opened.call_args.args[0]
+            payload=json.loads(request.data)
+            self.assertEqual(payload["variables"]["n0"],42)
+            self.assertIn("comments(last: 50)",payload["query"])
+            self.assertEqual(result[42][1],False)
+            self.assertEqual(result[42][0][0]["id"],123)
+            self.assertEqual(result[42][0][0]["user"]["login"],"github-actions[bot]")
+            self.assertEqual(METRICS["graphql_comment_batches"],1)
+            self.assertEqual(METRICS["graphql_comment_cost"],7)
+        finally:
+            METRICS.update(previous)
+
+    def test_graphql_comment_batch_rejects_more_than_five_issues(self):
+        with self.assertRaises(ValueError):
+            graphql_comment_batch("token","owner","repo",[{"number":n} for n in range(1,7)])
+
+    def test_old_comment_history_falls_back_to_complete_rest_pagination(self):
+        from unittest.mock import patch
+        from scripts import process_gateway_queue as queue
+        issue={"number":42,"labels":[{"name":"gateway-request"}]}
+        comment={"id":123,"body":"gateway-queue:v1"}
+        previous=dict(METRICS)
+        try:
+            for key in METRICS: METRICS[key]=0
+            with patch("scripts.process_gateway_queue.graphql_comment_batch",
+                       return_value={42:([{"id":1,"body":"recent"}],True)}), \
+                 patch("scripts.process_gateway_queue.pages",return_value=[comment]) as rest:
+                result=load_issue_comments("token","owner","repo","owner/repo","1",[issue])
+            self.assertEqual(result[42],[comment])
+            self.assertIn("/issues/42/comments?per_page=100",rest.call_args.args[1])
+            self.assertEqual(METRICS["graphql_comment_fallback_issues"],1)
         finally:
             METRICS.update(previous)
 
