@@ -8,6 +8,8 @@ For people deciding whether the Gateway solves their problem, and reviewers who 
 
 - [Product capabilities](product/capabilities.md) — supported operations, permission requirements, and evidence status.
 - [Architecture](product/architecture.md) — trust boundaries, request lifecycle, and execution model.
+- [Gateway product release policy](product/release-policy.md) — versioning, compatibility, changelog, and product release procedure.
+- [Gateway changelog](../CHANGELOG.md) — user-facing history of product changes.
 - [Gateway API execution](product/gateway-api-execution.md) — API-backed execution details and constraints.
 - [Execution and CI capacity decision](product/execution-capacity-decision.md) — no standalone Runtime; current agent/CI workflow and constraints for any no-cost capacity experiment.
 
@@ -43,6 +45,7 @@ For implementers who need exact capability and permission inventories:
 - [ADR-0003: Bounded sequential queue batches](architecture/decisions/ADR-0003-bounded-sequential-queue-batches.md) — five-request FIFO batches, staggered leases, and sanitized queue telemetry.
 - [ADR-0004: Target workflow lifecycle](architecture/decisions/ADR-0004-target-workflow-lifecycle.md) — independent target-run state, exact correlation, target-scoped observation, and no-blind-replay.
 - [ADR-0005: Queue observability and manual review](architecture/decisions/ADR-0005-queue-observability-and-manual-review.md) — scan-cost metrics, a durable manual-review index, and evidence-first optimization.
+- [ADR-0006: Product release lifecycle](architecture/decisions/ADR-0006-gateway-product-release-lifecycle.md) — SemVer, user-facing changelog, deliberate GitHub Releases, and separation from software completion.
 
 ## Contributing and maintaining
 
