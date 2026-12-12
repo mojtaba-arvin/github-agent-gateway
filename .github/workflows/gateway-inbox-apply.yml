@@ -342,9 +342,19 @@ jobs:
           GATEWAY_ACTOR_ID: ${{ inputs.actor_id }}
           GATEWAY_ACTOR_LOGIN: ${{ steps.request.outputs.actor_login }}
           GATEWAY_QUEUE_ATTEMPT: ${{ inputs.queue_attempt }}
+          GATEWAY_API_USAGE_FILE: gateway-api-usage.json
         run: |
           set -euo pipefail
           python -m gateway.api_cli execute --body-file gateway-request.txt --output-file gateway-result.json
+
+      - name: Upload sanitized GitHub App API usage evidence
+        if: always() && hashFiles('gateway-api-usage.json') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gateway-api-usage-${{ inputs.issue_number }}-${{ github.run_id }}
+          path: gateway-api-usage.json
+          if-no-files-found: ignore
+          retention-days: 30
 
       - name: Publish a separate trusted target workflow lifecycle marker
         if: success() && steps.execute.outcome == 'success'
