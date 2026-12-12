@@ -349,6 +349,13 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("id: publish-failure", self.apply)
         self.assertNotIn("Close the Issue after a published terminal failure", self.apply)
 
+    def test_failure_result_distinguishes_pre_and_post_executor_outcomes(self):
+        failure = self.apply.split("Publish a sanitized failure result", 1)[1].split("  privacy-cleanup:", 1)[0]
+        self.assertIn("steps.execute.outcome == 'skipped' && 'PRE_EXECUTION_FAILURE'", failure)
+        self.assertIn("steps.execute.outcome == 'success' && 'POST_EXECUTION_FAILURE'", failure)
+        self.assertIn("EXECUTOR_OUTCOME: ${{ steps.execute.outcome || 'unknown' }}", failure)
+        self.assertIn('("Executor outcome", os.environ.get("EXECUTOR_OUTCOME", "unknown"))', failure)
+
     def test_requester_ack_is_author_authenticated_and_preserves_audit_issue(self):
         ack=(ROOT/".github/workflows/gateway-inbox-ack.yml").read_text(encoding="utf-8")
         self.assertIn("issue_comment:", ack)
