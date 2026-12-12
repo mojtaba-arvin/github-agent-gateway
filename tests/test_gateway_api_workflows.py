@@ -349,6 +349,12 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("id: publish-failure", self.apply)
         self.assertNotIn("Close the Issue after a published terminal failure", self.apply)
 
+    def test_legacy_pre_executor_verification_has_only_gateway_actions_read(self):
+        execute = self.apply.split("  execute:\\n", 1)[1].split("  privacy-cleanup:", 1)[0]
+        permissions = execute.split("    permissions:\\n", 1)[1].split("    steps:", 1)[0]
+        self.assertIn("actions: read", permissions)
+        self.assertNotIn("actions: write", permissions)
+
     def test_failure_result_distinguishes_pre_and_post_executor_outcomes(self):
         failure = self.apply.split("Publish a sanitized failure result", 1)[1].split("  privacy-cleanup:", 1)[0]
         self.assertIn("steps.execute.outcome == 'skipped' && 'PRE_EXECUTION_FAILURE'", failure)
