@@ -1,0 +1,65 @@
+name: Gateway Queue Comment Benchmark
+run-name: Gateway Queue Comment Benchmark / ${{ inputs.gateway_request_id || github.run_number }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Correlation ID injected by the protected Gateway
+        required: true
+        type: string
+      cohort_size:
+        description: Number of closed historical Gateway request Issues in the fixed cohort
+        required: false
+        default: "56"
+        type: string
+      iterations:
+        description: Repeated REST-only and optimized runs (minimum five)
+        required: false
+        default: "5"
+        type: string
+
+permissions:
+  contents: read
+  issues: read
+
+concurrency:
+  group: gateway-queue-comment-benchmark
+  cancel-in-progress: false
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - name: Check out protected Gateway source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Compare REST pagination with batched GraphQL
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY_ID: ${{ github.repository_id }}
+        run: >-
+          python scripts/benchmark_queue_comment_reads.py
+          --cohort-size "${{ inputs.cohort_size || '56' }}"
+          --iterations "${{ inputs.iterations || '5' }}"
+          --output queue-comment-benchmark.json
+
+      - name: Upload aggregate benchmark evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: gateway-queue-comment-benchmark-${{ github.run_id }}
+          path: queue-comment-benchmark.json
+          retention-days: 30
+          if-no-files-found: error
