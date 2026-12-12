@@ -42,7 +42,7 @@ class GatewayReleaseValidationTests(unittest.TestCase):
         changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
         with tempfile.TemporaryDirectory() as directory:
             fixture = Path(directory)
-            (fixture / "VERSION").write_text(version + "\n, encoding="utf-8")
+            (fixture / "VERSION").write_text(version + "\n", encoding="utf-8")
             (fixture / "CHANGELOG.md").write_text(changelog, encoding="utf-8")
             notes = fixture / "release-notes.md"
             result = subprocess.run(
