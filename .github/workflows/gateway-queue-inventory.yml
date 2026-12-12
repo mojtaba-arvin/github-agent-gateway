@@ -1,0 +1,57 @@
+name: Gateway Queue Read-only Inventory
+run-name: Gateway Queue Inventory / ${{ inputs.gateway_request_id || github.run_number }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Correlation ID injected by the protected Gateway
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  issues: read
+
+concurrency:
+  group: gateway-inbox-readonly-inventory
+  cancel-in-progress: false
+
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - name: Check out protected Gateway source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Inventory queue state without leasing or dispatching
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GATEWAY_REPOSITORY_ID: ${{ github.repository_id }}
+          QUEUE_SCAN_MODE: inventory_only
+          QUEUE_INVENTORY_OUTPUT: gateway-queue-inventory.json
+        run: |
+          set -euo pipefail
+          python scripts/process_gateway_queue.py | tee gateway-queue-inventory.log
+
+      - name: Upload aggregate read-only inventory
+        uses: actions/upload-artifact@v4
+        with:
+          name: gateway-queue-inventory-${{ github.run_id }}
+          path: |
+            gateway-queue-inventory.json
+            gateway-queue-inventory.log
+          retention-days: 30
+          if-no-files-found: error
