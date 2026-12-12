@@ -502,8 +502,9 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertEqual(matching_results(comments,"gateway-test"),[])
 
     def test_result_comment_accepts_gateway_app_author(self):
+        newline=chr(10)
         comments=[{"id":21,"user":{"login":"mojtaba-repository-automation[bot]"},
-            "body":"\\n".join(["gateway-result:v1","","Request: gateway-test","Status: ok",
+            "body":newline.join(["gateway-result:v1","","Request: gateway-test","Status: ok",
                 "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/42"])}]
         matches=matching_results(comments,"gateway-test")
         self.assertEqual(len(matches),1)
