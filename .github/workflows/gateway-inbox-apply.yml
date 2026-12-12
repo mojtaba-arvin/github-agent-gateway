@@ -234,7 +234,7 @@ jobs:
               if not isinstance(body,str) or not body.startswith("gateway-request:v1"):
                   return None
               try:
-                  payload=json.loads(body.split("\\n",1)[1])
+                  payload=json.loads(body.split("\n",1)[1])
               except (IndexError, json.JSONDecodeError):
                   return None
               value=payload.get("request_id")
