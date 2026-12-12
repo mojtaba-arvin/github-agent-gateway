@@ -1344,7 +1344,8 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         raise TaskError("environment still exists after deletion verification")
 
     if op == "rest.repository.metadata.get":
-        return _result(op,"ok",client.get(repo))
+        # The target identity preflight already fetched this exact metadata snapshot.
+        return _result(op,"ok",target_info)
     if op == "rest.repository.metadata.update":
         if not set(p).intersection({"description","topics","is_template","homepage"}):
             raise TaskError("metadata update must include description, homepage, topics, and/or is_template")
