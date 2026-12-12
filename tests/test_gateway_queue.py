@@ -616,21 +616,22 @@ class QueueSelfDispatchTests(unittest.TestCase):
         )
 
     def test_exact_queue_self_dispatch_is_detected_for_every_scan_mode(self):
-        self.assertTrue(is_recovery_only_self_dispatch(
+        self.assertTrue(is_queue_self_dispatch(
             self.make_request(), "mojtaba-arvin/github-agent-gateway"
         ))
-        self.assertTrue(is_recovery_only_self_dispatch(
+        self.assertTrue(is_queue_self_dispatch(
             self.make_request(workflow=".github/workflows/gateway-inbox-queue.yml"),
             "mojtaba-arvin/github-agent-gateway",
         ))
+        self.assertTrue(is_queue_self_dispatch(self.make_request(scan_mode="active_queue"), "mojtaba-arvin/github-agent-gateway"))
+        self.assertTrue(is_queue_self_dispatch(self.make_request(scan_mode="all"), "mojtaba-arvin/github-agent-gateway"))
 
     def test_unrelated_dispatches_do_not_suppress_queue_continuation(self):
         repository = "mojtaba-arvin/github-agent-gateway"
-        self.assertFalse(is_recovery_only_self_dispatch(self.make_request(repository="other/repo"), repository))
-        self.assertFalse(is_recovery_only_self_dispatch(self.make_request(workflow="other.yml"), repository))
-        self.assertFalse(is_recovery_only_self_dispatch(self.make_request(ref="feature"), repository))
-        self.assertFalse(is_recovery_only_self_dispatch(self.make_request(scan_mode="active_queue"), repository))
-        self.assertFalse(is_recovery_only_self_dispatch(self.make_request(operation="rest.refs.delete"), repository))
+        self.assertFalse(is_queue_self_dispatch(self.make_request(repository="other/repo"), repository))
+        self.assertFalse(is_queue_self_dispatch(self.make_request(workflow="other.yml"), repository))
+        self.assertFalse(is_queue_self_dispatch(self.make_request(ref="feature"), repository))
+        self.assertFalse(is_queue_self_dispatch(self.make_request(operation="rest.refs.delete"), repository))
 
     def test_queue_continuation_skips_only_when_queue_self_dispatch_is_admitted(self):
         root = Path(__file__).resolve().parents[1]
