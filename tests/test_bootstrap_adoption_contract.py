@@ -130,7 +130,8 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
             "source_commit":SELF_SOURCE,"candidate_commit":"d"*40,
             "destination_base_sha":SELF_SOURCE,"plan_digest":DIGEST,
             "idempotency_key":"self-adoption-0001"}))
-        self.assertEqual(req.permissions,{"contents":"write","issues":"write","pull_requests":"write"})
+        self.assertEqual(req.permissions,{"contents":"write","pull_requests":"write"})
+        self.assertNotIn("issues", req.permissions)
         self.assertTrue(req.spec.high_risk)
         self.assertNotIn("workflows",req.permissions)
 
