@@ -8,6 +8,7 @@ ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from typing import Any
 from gateway.rate_limit import is_rate_limit_response
+from gateway.issue_lifecycle import close_reason_for_result
 API="https://api.github.com"
 MARKER="gateway-queue:v1"
 TRUSTED_RESULT_AUTHORS={"github-actions[bot]","mojtaba-repository-automation[bot]"}
@@ -380,10 +381,10 @@ def main()->int:
     if not token or repository.count("/")!=1 or not repository_id.isdigit() or len(current_sha)!=40: raise SystemExit("queue runner context is incomplete")
     owner,name=repository.split("/",1)
     scan_mode=os.environ.get("QUEUE_SCAN_MODE","all")
-    if scan_mode not in {"all","active_queue","manual_review","targeted_reconcile"}:
-        raise ValueError("QUEUE_SCAN_MODE must be all, active_queue, manual_review, or targeted_reconcile")
-    queue_state="open" if scan_mode=="active_queue" else "all"
-    queue_issues=pages(token,f"/repos/{owner}/{name}/issues?state={queue_state}&labels=gateway-request&per_page=100",repository,repository_id) if scan_mode in {"all","active_queue"} else []
+    if scan_mode not in {"all","active_queue","manual_review","targeted_reconcile","terminal_recovery"}:
+        raise ValueError("QUEUE_SCAN_MODE must be all, active_queue, manual_review, targeted_reconcile, or terminal_recovery")
+    queue_state="open" if scan_mode=="active_queue" else "closed" if scan_mode=="terminal_recovery" else "all"
+    queue_issues=pages(token,f"/repos/{owner}/{name}/issues?state={queue_state}&labels=gateway-request&per_page=100",repository,repository_id) if scan_mode in {"all","active_queue","terminal_recovery"} else []
     review_issues=[]
     if scan_mode in {"all","manual_review"}:
         issue_number=os.environ.get("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER","")
@@ -464,6 +465,13 @@ def main()->int:
             if reconciled!=record:
                 api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(reconciled)})
             if reconciled.get("status") in {"completed","failed"} and reconciled.get("terminal_result_comment_id"):
+                close_reason=close_reason_for_result(reconciled.get("terminal_status"))
+                if close_reason is not None:
+                    try:
+                        api(token,"PATCH",f"/repos/{owner}/{name}/issues/{issue['number']}",{"state":"closed","state_reason":close_reason})
+                    except QueueAPIError as exc:
+                        summary.append(f"Issue #{issue['number']}: terminal result verified; Issue closure deferred ({exc.status}).")
+                        continue
                 try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/gateway-request")
                 except QueueAPIError as exc:
                     if exc.status==404: mark_handled_http_error(exc,404)
@@ -606,7 +614,9 @@ def main()->int:
             *(["Manual-review records are reconciled by the dedicated event-driven and scheduled workflow."]
               if scan_mode=="active_queue" else
               ["Targeted result event only; no Apply admission is performed."]
-              if scan_mode=="targeted_reconcile" else manual_review_report(manual_reviews))]
+              if scan_mode=="targeted_reconcile" else
+              ["Closed terminal-result recovery only; no Apply admission is performed."]
+              if scan_mode=="terminal_recovery" else manual_review_report(manual_reviews))]
         Path(target).write_text("\n".join(report)+"\n",encoding="utf-8")
     print(f"Queue scan metrics: mode={scan_mode} elapsed_ms={elapsed_ms} scanned={len(issues)} selected={len(ready)} batch_limit={MAX_BATCH} api_calls={METRICS['api_calls']} api_reads={METRICS['api_reads']} api_writes={METRICS['api_writes']} comments_pages={METRICS['comments_pages']} graphql_comment_batches={METRICS['graphql_comment_batches']} graphql_comment_cost={METRICS['graphql_comment_cost']} graphql_comment_fallback_issues={METRICS['graphql_comment_fallback_issues']} graphql_comment_marker_fallback_issues={METRICS['graphql_comment_marker_fallback_issues']} actions_run_lookups={METRICS['actions_run_lookups']} http_error_responses={METRICS['http_error_responses']} handled_http_errors={METRICS['handled_http_errors']} unhandled_api_errors={max(0,METRICS['api_errors']-METRICS['handled_http_errors'])} transport_errors={METRICS['transport_errors']} rate_limit_responses={METRICS['rate_limit_responses']} manual_review={len(manual_reviews)}")
     print(json.dumps({"scheduled":len(ready),"scanned":len(issues),"batch_limit":MAX_BATCH,
