@@ -723,3 +723,12 @@ class QueueSelfDispatchTests(unittest.TestCase):
         self.assertIn("steps.recovery.outputs.skip != 'true'", workflow)
         self.assertIn("queue self-dispatch is pending", workflow)
 
+
+class OrphanReconciliationScheduleTests(unittest.TestCase):
+    def test_orphan_reconciliation_runs_on_a_separate_periodic_schedule(self):
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
+        self.assertIn('    - cron: "13,43 * * * *"', workflow)
+        self.assertIn("github.event.schedule == '13,43 * * * *' && 'orphan_reconcile'", workflow)
+        self.assertIn("github.event.schedule == '17 3 * * *' && 'all'", workflow)
+
