@@ -242,8 +242,22 @@ def main()->int:
     token=os.environ.get("GH_TOKEN",""); repository=os.environ.get("GITHUB_REPOSITORY",""); repository_id=os.environ.get("GATEWAY_REPOSITORY_ID",""); current_sha=os.environ.get("GITHUB_SHA","")
     if not token or repository.count("/")!=1 or not repository_id.isdigit() or len(current_sha)!=40: raise SystemExit("queue runner context is incomplete")
     owner,name=repository.split("/",1)
-    queue_issues=pages(token,f"/repos/{owner}/{name}/issues?state=all&labels=gateway-request&per_page=100",repository,repository_id)
-    review_issues=pages(token,f"/repos/{owner}/{name}/issues?state=all&labels={MANUAL_REVIEW_LABEL}&per_page=100",repository,repository_id)
+    scan_mode=os.environ.get("QUEUE_SCAN_MODE","all")
+    if scan_mode not in {"all","active_queue","manual_review"}:
+        raise ValueError("QUEUE_SCAN_MODE must be all, active_queue, or manual_review")
+    queue_issues=pages(token,f"/repos/{owner}/{name}/issues?state=all&labels=gateway-request&per_page=100",repository,repository_id) if scan_mode in {"all","active_queue"} else []
+    review_issues=[]
+    if scan_mode in {"all","manual_review"}:
+        issue_number=os.environ.get("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER","")
+        if issue_number:
+            if not issue_number.isdigit() or int(issue_number)<=0:
+                raise ValueError("manual-review issue number is invalid")
+            candidate=api(token,"GET",f"/repos/{owner}/{name}/issues/{int(issue_number)}")
+            labels={item.get("name") for item in (candidate.get("labels") or []) if isinstance(item,dict)}
+            if MANUAL_REVIEW_LABEL in labels and "gateway-request" not in labels:
+                review_issues=[candidate]
+        else:
+            review_issues=pages(token,f"/repos/{owner}/{name}/issues?state=all&labels={MANUAL_REVIEW_LABEL}&per_page=100",repository,repository_id)
     by_number={item.get("number"):item for item in queue_issues+review_issues if isinstance(item.get("number"),int)}
     issues=list(by_number.values())
     if len(issues)>MAX_ISSUES: raise ValueError("queue and manual-review indexes exceeded the combined scan limit")
@@ -251,6 +265,9 @@ def main()->int:
     ready=[]; ready_repositories:set[str]=set(); now=int(datetime.now(timezone.utc).timestamp()); summary=[]; selected_wait_seconds=[]; manual_reviews=[]
     for issue in issues:
         if not isinstance(issue.get("number"),int) or not is_gateway_request_issue(issue): continue
+        issue_labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
+        if scan_mode=="active_queue" and "gateway-request" not in issue_labels: continue
+        if scan_mode=="manual_review" and (MANUAL_REVIEW_LABEL not in issue_labels or "gateway-request" in issue_labels): continue
         comment_group=comment_scan_group(issue)
         METRICS[f"{comment_group}_issues_scanned"]+=1
         comments_started=time.monotonic()
@@ -311,6 +328,13 @@ def main()->int:
                 except QueueAPIError as exc:
                     if exc.status!=404: summary.append(f"Issue #{issue['number']}: manual-review label cleanup deferred.")
             summary.append(f"Issue #{issue['number']}: reconciled terminal Apply result ({reconciled.get('terminal_status','conflict')}).")
+            continue
+        if scan_mode=="manual_review":
+            if status=="manual_review":
+                index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
+                summary.append(f"Issue #{issue['number']}: manual-review record remains unresolved; Apply withheld.")
+            else:
+                summary.append(f"Issue #{issue['number']}: manual-review label has a non-manual queue state; Apply withheld.")
             continue
         if status=="queued" and issue.get("state")!="open":
             record["status"]="manual_review"
@@ -403,7 +427,7 @@ def main()->int:
         print(line)
     oldest_wait=max(selected_wait_seconds,default=0)
     elapsed_ms=int((time.monotonic()-scan_started)*1000)
-    metrics={**METRICS,"scan_elapsed_ms":elapsed_ms,"issues_scanned":len(issues),
+    metrics={**METRICS,"scan_mode":scan_mode,"scan_elapsed_ms":elapsed_ms,"issues_scanned":len(issues),
         "requests_selected":len(ready),"batch_limit":MAX_BATCH,
         "oldest_selected_wait_seconds":oldest_wait,"manual_review_count":len(manual_reviews)}
     target=os.environ.get("GITHUB_STEP_SUMMARY")
@@ -415,9 +439,11 @@ def main()->int:
             f"- Issue pages: {METRICS['issues_pages']}",f"- Comment pages: {METRICS['comments_pages']}",
             f"- Actions run lookups: {METRICS['actions_run_lookups']}",
             f"- API errors: {METRICS['api_errors']}",f"- Rate-limit responses: {METRICS['rate_limit_responses']}",
-            "", "## Manual review queue", "", *manual_review_report(manual_reviews)]
+            "", "## Manual review queue", "",
+            *(["Manual-review records are reconciled by the dedicated event-driven and scheduled workflow."]
+              if scan_mode=="active_queue" else manual_review_report(manual_reviews))]
         Path(target).write_text("\n".join(report)+"\n",encoding="utf-8")
-    print(f"Queue scan metrics: elapsed_ms={elapsed_ms} scanned={len(issues)} selected={len(ready)} batch_limit={MAX_BATCH} api_calls={METRICS['api_calls']} api_reads={METRICS['api_reads']} api_writes={METRICS['api_writes']} comments_pages={METRICS['comments_pages']} actions_run_lookups={METRICS['actions_run_lookups']} rate_limit_responses={METRICS['rate_limit_responses']} manual_review={len(manual_reviews)}")
+    print(f"Queue scan metrics: mode={scan_mode} elapsed_ms={elapsed_ms} scanned={len(issues)} selected={len(ready)} batch_limit={MAX_BATCH} api_calls={METRICS['api_calls']} api_reads={METRICS['api_reads']} api_writes={METRICS['api_writes']} comments_pages={METRICS['comments_pages']} actions_run_lookups={METRICS['actions_run_lookups']} rate_limit_responses={METRICS['rate_limit_responses']} manual_review={len(manual_reviews)}")
     print(json.dumps({"scheduled":len(ready),"scanned":len(issues),"batch_limit":MAX_BATCH,
         "oldest_selected_wait_seconds":oldest_wait,"metrics":metrics,"manual_review":manual_reviews},sort_keys=True)); return 0
 if __name__=="__main__":

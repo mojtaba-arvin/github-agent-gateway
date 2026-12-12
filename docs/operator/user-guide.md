@@ -199,7 +199,7 @@ Request Issues are never automatically deleted. The Issue body, result, workflow
 
 ## Recover a manual-review request
 
-The `gateway-manual-review` label is an operator index, not permission to retry. A manual-review record is deliberately excluded from automatic Apply selection.
+The `gateway-manual-review` label is an operator index, not permission to retry. A manual-review record is deliberately excluded from automatic Apply selection. The dedicated manual-review workflow wakes on a GitHub Actions bot `gateway-result:v1` comment and also performs a 30-minute recovery sweep. The event is only a wake-up signal: the workflow re-reads the exact Issue, queue marker, request digest, result comment, and correlated run before changing any marker or label. Missed events are recovered by the scheduled sweep; neither path redispatches an operation.
 
 1. Open the Issue and verify the exact `gateway-queue:v1` marker, request ID, body digest, actor ID, attempt, queue run ID, and lease history.
 2. Read every Gateway-authored `gateway-result:v1` comment for that request. Conflicting statuses are an ambiguity, not a basis for choosing the newest comment.

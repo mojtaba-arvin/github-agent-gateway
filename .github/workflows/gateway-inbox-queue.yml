@@ -45,6 +45,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GATEWAY_REPOSITORY_ID: ${{ github.repository_id }}
+          QUEUE_SCAN_MODE: active_queue
         run: python scripts/process_gateway_queue.py
 
   apply:
