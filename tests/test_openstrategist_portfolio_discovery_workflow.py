@@ -39,6 +39,17 @@ class OpenStrategistPortfolioWorkflowTests(unittest.TestCase):
         self.assertIn("permission-checks: read", destination)
         self.assertIn("GATEWAY_INSTALLATION_ID", self.workflow)
 
+    def test_discovery_receives_short_lived_app_jwt_for_installation_permission_audit(self):
+        jwt_step = self.workflow.split("Mint short-lived Gateway App JWT for installation permission audit",1)[1].split("Discover, sanitize, reconcile, and validate the public owner inventory",1)[0]
+        self.assertIn("GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}", jwt_step)
+        self.assertIn("GATEWAY_APP_PRIVATE_KEY: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}", jwt_step)
+        self.assertIn('crypto.sign("RSA-SHA256"', jwt_step)
+        self.assertIn("exp: now + 540", jwt_step)
+        self.assertIn("iat: now - 60", jwt_step)
+        self.assertIn("::add-mask::", jwt_step)
+        discovery = self.workflow.split("Discover, sanitize, reconcile, and validate the public owner inventory",1)[1].split("Create or update the normal destination pull request",1)[0]
+        self.assertIn("GATEWAY_APP_JWT: ${{ steps.app-jwt.outputs.jwt }}", discovery)
+
     def test_processor_runs_only_sanitized_snapshot_and_never_uploads_it(self):
         self.assertIn("sys.path.insert(0, str(ROOT))", self.script)
         self.assertIn("rest.installation.repositories.list", self.script)

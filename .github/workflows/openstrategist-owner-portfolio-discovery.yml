@@ -140,10 +140,35 @@ jobs:
             git -C "$DESTINATION_DIR" checkout -b "$BRANCH" origin/main
           fi
 
+      - name: Mint short-lived Gateway App JWT for installation permission audit
+        id: app-jwt
+        env:
+          GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}
+          GATEWAY_APP_PRIVATE_KEY: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const crypto = require("node:crypto");
+          const fs = require("node:fs");
+          const appId = process.env.GATEWAY_APP_ID;
+          const privateKey = process.env.GATEWAY_APP_PRIVATE_KEY;
+          if (!/^[0-9]+$/.test(appId || "") || !privateKey) {
+            throw new Error("Gateway App JWT inputs are unavailable");
+          }
+          const base64url = (value) => Buffer.from(value).toString("base64url");
+          const now = Math.floor(Date.now() / 1000);
+          const unsigned = `${base64url(JSON.stringify({ alg: "RS256", typ: "JWT" }))}.${base64url(JSON.stringify({ iat: now - 60, exp: now + 540, iss: appId }))}`;
+          const signature = crypto.sign("RSA-SHA256", Buffer.from(unsigned), privateKey).toString("base64url");
+          const token = `${unsigned}.${signature}`;
+          process.stdout.write("::add-mask::" + token + String.fromCharCode(10));
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, "jwt=" + token + String.fromCharCode(10));
+          NODE
+
       - name: Discover, sanitize, reconcile, and validate the public owner inventory
         id: discovery
         env:
           GH_APP_TOKEN: ${{ steps.inventory-token.outputs.token }}
+          GATEWAY_APP_JWT: ${{ steps.app-jwt.outputs.jwt }}
           GATEWAY_INSTALLATION_ID: ${{ steps.inventory-token.outputs.installation-id }}
           GITHUB_RUN_ID: ${{ github.run_id }}
           GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
