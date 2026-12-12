@@ -137,7 +137,7 @@ class DuplicateRequestValidationTests(unittest.TestCase):
             idempotency_key=IDEMPOTENCY_KEY,
             operation="workflow.dispatch",
         )
-        self.assertEqual(result["idempotency_matches"], 0)
+        self.assertEqual(result["idempotency_matches"], 0)\n        self.assertEqual(result["graphql_requests"], 1)\n        self.assertEqual(result["graphql_searches"], 1)\n        self.assertEqual(result["idempotency_searches"], 0)
 
     def test_bootstrap_apply_fails_closed_when_idempotency_search_is_missing(self):
         data = response()
@@ -152,5 +152,58 @@ class DuplicateRequestValidationTests(unittest.TestCase):
             )
         self.assertEqual(caught.exception.code, "DUPLICATE_VALIDATION_INCOMPLETE")
 
+
+    def test_bootstrap_operation_executes_second_search_only_when_key_is_present(self):
+        result = validate_duplicate_request(
+            response(request_nodes=[{"number": 10, "body": envelope()}]),
+            current_issue=10,
+            request_id=REQUEST_ID,
+            idempotency_key=IDEMPOTENCY_KEY,
+            operation="bootstrap.adoption",
+        )
+        self.assertEqual(result["graphql_requests"], 1)
+        self.assertEqual(result["graphql_searches"], 2)
+        self.assertEqual(result["idempotency_searches"], 1)
+
+    def test_duplicate_request_id_in_closed_issue_is_rejected(self):
+        other = {"number": 9, "state": "closed", "body": envelope("closed-request")}
+        data = response(request_nodes=[{"number": 10, "body": envelope()}, other])
+        with self.assertRaises(DuplicateValidationError) as caught:
+            validate_duplicate_request(data, current_issue=10, request_id="closed-request")
+        self.assertEqual(caught.exception.code, "DUPLICATE_REQUEST_ID")
+
+    def test_duplicate_bootstrap_key_in_closed_issue_is_rejected(self):
+        other = {"number": 9, "state": "closed", "body": envelope("closed-apply", apply=True)}
+        data = response(
+            request_nodes=[{"number": 10, "body": envelope()}],
+            idempotency_nodes=[other],
+        )
+        with self.assertRaises(DuplicateValidationError) as caught:
+            validate_duplicate_request(
+                data,
+                current_issue=10,
+                request_id=REQUEST_ID,
+                idempotency_key=IDEMPOTENCY_KEY,
+                operation="bootstrap.adoption",
+            )
+        self.assertEqual(caught.exception.code, "DUPLICATE_IDEMPOTENCY_KEY")
+
+    def test_conflicting_terminal_results_still_block_replay(self):
+        data = response(comments=[
+            "gateway-result:v1\\n\\nRequest: " + REQUEST_ID + "\\nStatus: ok",
+            "gateway-result:v1\\n\\nRequest: " + REQUEST_ID + "\\nStatus: failed",
+        ])
+        with self.assertRaises(DuplicateValidationError) as caught:
+            validate_duplicate_request(data, current_issue=10, request_id=REQUEST_ID)
+        self.assertEqual(caught.exception.code, "DUPLICATE_REQUEST_ID")
+
+    def test_graphql_error_or_rate_limit_without_data_fails_closed(self):
+        with self.assertRaises(DuplicateValidationError) as caught:
+            validate_duplicate_request(
+                {"errors": [{"type": "RATE_LIMITED", "message": "rate limit"}]},
+                current_issue=10,
+                request_id=REQUEST_ID,
+            )
+        self.assertEqual(caught.exception.code, "DUPLICATE_VALIDATION_INCOMPLETE")
 if __name__ == "__main__":
     unittest.main()
