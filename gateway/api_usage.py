@@ -184,7 +184,13 @@ def capture_api_usage(collector: ApiUsageCollector) -> Iterator[ApiUsageCollecto
 
 
 def record_api_request(**values: Any) -> None:
-    """Record one HTTP attempt when a logical-operation collector is active."""
+    """Record one HTTP attempt when a logical-operation collector is active.
+
+    Telemetry is deliberately best-effort and must never alter API execution.
+    """
     collector = _ACTIVE_COLLECTOR.get()
     if collector is not None:
-        collector.record(**values)
+        try:
+            collector.record(**values)
+        except Exception:
+            pass
