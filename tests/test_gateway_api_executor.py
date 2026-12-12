@@ -921,6 +921,36 @@ class P1RestCapabilityTests(unittest.TestCase):
         self.assertEqual(result["data"]["tree_lookup_count"], 6)
         self.assertFalse(any("?recursive=1" in path for path in client.get_calls))
 
+    def test_ref_delete_checks_previous_filename_for_renames(self):
+        class RenamePath(FakeClient):
+            def get(self, path):
+                if path.endswith("/git/ref/heads/old-branch"):
+                    if self.deleted_ref:
+                        raise GitHubAPIError(404, "not found")
+                    return {"object": {"sha": "b" * 40}}
+                if path.endswith("/compare/main...old-branch"):
+                    return {"status": "ahead", "ahead_by": 1, "behind_by": 1,
+                            "commits": [{}], "files": [{"filename": "new.txt", "previous_filename": "old.txt", "status": "renamed"}]}
+                if path.endswith("/git/trees/" + "c" * 40):
+                    return {"truncated": False, "tree": [
+                        {"path": "old.txt", "type": "blob", "mode": "100644", "sha": "e" * 40},
+                        {"path": "new.txt", "type": "blob", "mode": "100644", "sha": "f" * 40},
+                    ]}
+                if path.endswith("/git/trees/" + "d" * 40):
+                    return {"truncated": False, "tree": [
+                        {"path": "new.txt", "type": "blob", "mode": "100644", "sha": "f" * 40},
+                    ]}
+                return super().get(path)
+            def paginate(self, path):
+                if path.endswith("/branches?per_page=100"):
+                    return [{"name": "old-branch", "commit": {"sha": "b" * 40}}]
+                return super().paginate(path)
+        client = RenamePath()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaises(TaskError):
+                execute(request("rest.refs.delete", delete_params(expected_sha="b" * 40)), "app-token")
+        self.assertFalse(client.deleted_ref)
+
     def test_ref_delete_rejects_incomplete_comparison_window(self):
         class IncompleteCompare(FakeClient):
             def get(self, path):
