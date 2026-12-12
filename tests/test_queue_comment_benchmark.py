@@ -50,6 +50,9 @@ class QueueCommentBenchmarkTests(unittest.TestCase):
         self.assertNotIn("issues: write", workflow)
         self.assertIn("retention-days: 30", workflow)
         self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn("run-name: Gateway Queue Comment Benchmark / ${{ inputs.gateway_request_id || github.run_number }}", workflow)
+        self.assertIn("gateway_request_id:", workflow)
+        self.assertIn("Correlation ID injected by the protected Gateway", workflow)
 
 
 if __name__ == "__main__":
