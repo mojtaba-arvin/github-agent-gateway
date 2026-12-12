@@ -177,7 +177,7 @@ class ApiClientInstrumentationTests(unittest.TestCase):
         self.assertEqual(snapshot["request_count"], 2)
         self.assertEqual({item["credential_kind"] for item in snapshot["groups"]}, {"installation"})
         self.assertEqual({item["route_family"] for item in snapshot["groups"]},
-                         {"repository.releases", "repository.other"})
+                         {"repository.releases", "repository"})
 
     def test_instance_discovery_records_installation_token_read(self):
         collector = ApiUsageCollector("gateway.instance.qualify", "GH-022")
