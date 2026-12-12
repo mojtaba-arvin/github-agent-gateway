@@ -15,6 +15,7 @@ Use GitHub Git tag refs in the Gateway repository as durable atomic uniqueness c
 - Bootstrap Apply and template-update Apply additionally claim `refs/tags/gateway-claims-idempotency-<sha256(idempotency_key)>`.
 - Bootstrap previews do not claim idempotency keys.
 - The claim token is scoped to the Gateway repository and requests only metadata:read and contents:write.
+- The claim controller is checked out from the current protected default branch into an isolated workspace path; the registered operation executor remains pinned to the Gateway SHA captured at admission. This keeps the security guard current without changing the reproducibility of the operation implementation.
 - The workflow creates a small metadata commit and then creates the deterministic tag ref. GitHub's create-ref operation is the atomic uniqueness boundary: only one concurrent creator can establish a given ref.
 - A 409/422 or ambiguous create response triggers read-back only. If the tag belongs to the same workflow run and attempt, the result is recovered as success. If it belongs to another run, the request is rejected. If read-back is unavailable, the workflow fails closed and requires manual review; it never retries the ref creation automatically.
 - Request and idempotency claims are acquired before minting any target-repository token or invoking the operation executor.

@@ -248,9 +248,18 @@ jobs:
           permission-metadata: read
           permission-contents: write
 
+      - name: Check out the current protected Gateway claim controller
+        id: claim-controller
+        if: steps.gateway-claim-token.outcome == 'success'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          path: .gateway-claim-controller
+          persist-credentials: false
+
       - name: Acquire atomic Gateway request and idempotency claims
         id: atomic-claim
-        if: steps.gateway-claim-token.outcome == 'success'
+        if: steps.gateway-claim-token.outcome == 'success' && steps.claim-controller.outcome == 'success'
         env:
           GATEWAY_APP_TOKEN: ${{ steps.gateway-claim-token.outputs.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
@@ -260,7 +269,7 @@ jobs:
           TARGET_REPOSITORY: ${{ inputs.repository }}
         run: |
           set -euo pipefail
-          python scripts/acquire_gateway_claim.py --body-file gateway-request.txt
+          python .gateway-claim-controller/scripts/acquire_gateway_claim.py --body-file gateway-request.txt
 
       - name: Mint installation-wide metadata-read token for GH-023 only
         id: installation-token

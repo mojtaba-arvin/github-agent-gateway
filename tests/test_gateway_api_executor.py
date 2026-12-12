@@ -69,6 +69,7 @@ class FakeClient:
     def __init__(self, token=None):
         self.calls = []
         self.get_calls = []
+        self.paginate_calls = []
         self.deleted_ref = False
         self.deleted_label = False
         self.deleted_release = False
@@ -114,6 +115,14 @@ class FakeClient:
             if self.environment_referenced:
                 content+="jobs:\n  apply:\n    environment:\n      name: old-env\n"
             return {"encoding":"base64","content":base64.b64encode(content.encode()).decode()}
+        if "/actions/workflows/" in path and "/runs?event=workflow_dispatch&per_page=20" in path:
+            self.workflow_runs_calls += 1
+            if self.workflow_runs_calls == 1:
+                return {"workflow_runs": []}
+            return {"workflow_runs": [{"id": 123, "workflow_id": 77, "path": ".github/workflows/ci.yml@refs/heads/main",
+                "repository": {"full_name": REPO}, "head_branch": "main", "head_sha": SHA,
+                "display_title": "ci / gateway-20261207-acceptance",
+                "html_url": "https://github.com/example-org/example-repo/actions/runs/123"}]}
         if "/actions/workflows/ci.yml" in path:
             return {"id": 77, "state": "active", "path": ".github/workflows/ci.yml"}
         if "/git/commits/" in path:
@@ -185,6 +194,7 @@ class FakeClient:
         raise AssertionError("unexpected GET " + path)
 
     def paginate(self, path):
+        self.paginate_calls.append(path)
         if path.endswith("/environments"):
             return [{"name":"old-env","created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-08T08:00:00Z","protection_rules":[{"id":7,"type":"required_reviewers"}],"deployment_branch_policy":{"protected_branches":False,"custom_branch_policies":True},"can_admins_bypass":False}]
         if "/actions/workflows/" in path and path.endswith("/runs?event=workflow_dispatch"):
@@ -607,6 +617,18 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         self.assertTrue(_run_name_contains_request_input(workflow, "gateway_request_id"))
         self.assertFalse(_run_name_contains_request_input(workflow, "other_request_id"))
 
+    def test_workflow_dispatch_uses_bounded_run_lookup_without_pagination(self):
+        client = FakeClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep"):
+            result = execute(request("workflow.dispatch", {
+                "workflow": "ci.yml", "ref": SHA, "inputs": {},
+                "request_id_input": "gateway_request_id"}), "app-token")
+        self.assertEqual(result["status"], "dispatched")
+        run_reads = [path for path in client.get_calls if "/runs?event=workflow_dispatch" in path]
+        self.assertTrue(run_reads)
+        self.assertTrue(all("per_page=20" in path for path in run_reads))
+        self.assertFalse(any("/runs?event=workflow_dispatch" in path for path in client.paginate_calls))
+
     @patch("gateway.api_executor.time.sleep")
     @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_workflow_dispatch_correlates_exact_request_id_to_run(self, _sleep):
@@ -624,11 +646,11 @@ class P0WorkflowExecutionTests(unittest.TestCase):
 
     def test_workflow_dispatch_does_not_correlate_a_foreign_repository_run(self):
         class ForeignRepository(FakeClient):
-            def paginate(self, path):
-                runs=super().paginate(path)
-                if "/actions/workflows/" in path and runs:
-                    runs[0]["repository"]={"full_name":"other-org/other-repo"}
-                return runs
+            def get(self, path):
+                response=super().get(path)
+                if "/runs?event=workflow_dispatch&per_page=20" in path and response.get("workflow_runs"):
+                    response["workflow_runs"][0]["repository"]={"full_name":"other-org/other-repo"}
+                return response
         with patch("gateway.api_executor.GitHubClient", ForeignRepository), patch("gateway.api_executor.time.sleep"):
             result=execute(request("workflow.dispatch", {"workflow":"ci.yml","ref":SHA,"inputs":{},
                 "request_id_input":"gateway_request_id"}),"app-token")
@@ -637,11 +659,11 @@ class P0WorkflowExecutionTests(unittest.TestCase):
 
     def test_workflow_dispatch_does_not_correlate_a_different_workflow_path(self):
         class WrongWorkflow(FakeClient):
-            def paginate(self, path):
-                runs=super().paginate(path)
-                if "/actions/workflows/" in path and runs:
-                    runs[0]["path"]=".github/workflows/other.yml@refs/heads/main"
-                return runs
+            def get(self, path):
+                response=super().get(path)
+                if "/runs?event=workflow_dispatch&per_page=20" in path and response.get("workflow_runs"):
+                    response["workflow_runs"][0]["path"]=".github/workflows/other.yml@refs/heads/main"
+                return response
         with patch("gateway.api_executor.GitHubClient", WrongWorkflow), patch("gateway.api_executor.time.sleep"):
             result=execute(request("workflow.dispatch", {"workflow":"ci.yml","ref":SHA,"inputs":{},
                 "request_id_input":"gateway_request_id"}),"app-token")
@@ -649,12 +671,13 @@ class P0WorkflowExecutionTests(unittest.TestCase):
 
     def test_workflow_dispatch_does_not_choose_between_duplicate_matching_runs(self):
         class DuplicateRuns(FakeClient):
-            def paginate(self, path):
-                runs=super().paginate(path)
-                if "/actions/workflows/" in path and runs:
-                    return runs + [dict(runs[0], id=124,
-                        html_url="https://github.com/example-org/example-repo/actions/runs/124")]
-                return runs
+            def get(self, path):
+                response=super().get(path)
+                if "/runs?event=workflow_dispatch&per_page=20" in path and response.get("workflow_runs"):
+                    first=response["workflow_runs"][0]
+                    response["workflow_runs"].append(dict(first, id=124,
+                        html_url="https://github.com/example-org/example-repo/actions/runs/124"))
+                return response
         with patch("gateway.api_executor.GitHubClient", DuplicateRuns), patch("gateway.api_executor.time.sleep"):
             result=execute(request("workflow.dispatch", {"workflow":"ci.yml","ref":SHA,"inputs":{},
                 "request_id_input":"gateway_request_id"}),"app-token")
@@ -718,16 +741,16 @@ class P0WorkflowExecutionTests(unittest.TestCase):
 
     def test_workflow_dispatch_waits_for_delayed_run_visibility(self):
         class Delayed(FakeClient):
-            def paginate(self, path):
-                if path.endswith("/actions/workflows/ci.yml/runs?event=workflow_dispatch"):
+            def get(self, path):
+                if path.endswith("/actions/workflows/ci.yml/runs?event=workflow_dispatch&per_page=20"):
                     self.workflow_runs_calls += 1
                     if self.workflow_runs_calls <= 4:
-                        return []
-                    return [{"id": 123, "workflow_id": 77, "path": ".github/workflows/ci.yml@refs/heads/main",
+                        return {"workflow_runs": []}
+                    return {"workflow_runs": [{"id": 123, "workflow_id": 77, "path": ".github/workflows/ci.yml@refs/heads/main",
                              "repository": {"full_name": REPO}, "head_branch": "main", "head_sha": SHA,
                              "display_title": "ci / gateway-20261207-acceptance",
-                             "html_url": "https://github.com/example-org/example-repo/actions/runs/123"}]
-                return super().paginate(path)
+                             "html_url": "https://github.com/example-org/example-repo/actions/runs/123"}]}
+                return super().get(path)
         client=Delayed()
         with patch("gateway.api_executor.GitHubClient",return_value=client), patch("gateway.api_executor.time.sleep") as sleep:
             result=execute(request("workflow.dispatch",{

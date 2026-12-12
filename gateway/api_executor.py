@@ -332,6 +332,14 @@ def _run_name_contains_request_input(yaml_text: str, input_name: str) -> bool:
     pattern = r"\$\{\{[^}]*\binputs\." + re.escape(input_name) + r"\b[^}]*\}\}"
     return "workflow_dispatch:" in yaml_text and bool(re.search(pattern, run_name))
 
+def _workflow_runs_page(client: "GitHubClient", path: str) -> list[dict[str, Any]]:
+    """Read only the newest bounded workflow-run page; never paginate the full history."""
+    response = client.get(path)
+    if not isinstance(response, dict) or not isinstance(response.get("workflow_runs"), list):
+        raise TaskError("workflow run lookup response is invalid")
+    return response["workflow_runs"]
+
+
 def _workflow_declares_dispatch_input(yaml_text: str, input_name: str) -> bool:
     in_dispatch = False
     dispatch_indent = -1
@@ -805,8 +813,9 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             missing_inputs = [name for name in reserved_inputs if not _workflow_declares_dispatch_input(yaml_text, name)]
             if missing_inputs:
                 raise TaskError(f"workflow does not declare Gateway-injected dispatch inputs: {missing_inputs}")
-        runs_path = f"{repo}/actions/workflows/{workflow}/runs?event=workflow_dispatch"
-        previous_runs = client.paginate(runs_path)
+        # Atomic request claims cover old request IDs; only the newest bounded page is needed for correlation.
+        runs_path = f"{repo}/actions/workflows/{workflow}/runs?event=workflow_dispatch&per_page=20"
+        previous_runs = _workflow_runs_page(client, runs_path)
         if any(request.request_id in str(run.get("display_title") or run.get("name") or "") for run in previous_runs):
             return _result(op,"already_dispatched",{"request_id":request.request_id})
         inputs = dict(p["inputs"])
@@ -826,7 +835,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         # run identity; ambiguity remains non-success and is never redispatched.
         for _ in range(15):
             time.sleep(2)
-            runs = client.paginate(runs_path)
+            runs = _workflow_runs_page(client, runs_path)
             candidates = [r for r in runs if r.get("head_sha") == resolved.get("sha") and
                           r.get("workflow_id") == workflow_id and
                           str(((r.get("repository") or {}).get("full_name")) or "").casefold() == request.repository.casefold() and
