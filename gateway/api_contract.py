@@ -109,7 +109,7 @@ OPERATIONS: dict[str, Operation] = {
     "rest.labels.create": Operation("GH-006", {"issues":"write"}, frozenset({"name","color"}), frozenset({"description"})),
     "rest.labels.update": Operation("GH-006", {"issues":"write"}, frozenset({"name"}), frozenset({"new_name","color","description"})),
     "rest.labels.delete": Operation("GH-006", {"issues":"write"}, frozenset({"name"}), high_risk=True),
-    "rest.refs.delete": Operation("GH-005", {"contents":"write","administration":"read","pull_requests":"read"}, frozenset({"ref","expected_sha"}), high_risk=True),
+    "rest.refs.delete": Operation("GH-005", {"contents":"write","administration":"read","pull_requests":"read","issues":"read","actions":"read"}, frozenset({"ref","expected_sha","expected_default_branch_sha","lifecycle_disposition","lifecycle_evidence","confirm_no_linked_issue_work"}), high_risk=True),
     "rest.tags.list": Operation("GH-007", {"contents":"read"}, frozenset()),
     "rest.tags.create": Operation("GH-007", {"contents":"write"}, frozenset({"tag","target_sha","message"}), frozenset({"tagger_name","tagger_email"}), high_risk=True),
     "rest.tags.delete": Operation("GH-007", {"contents":"write"}, frozenset({"tag","expected_sha"}), high_risk=True),
@@ -643,6 +643,21 @@ def parse_request(body: str) -> GatewayRequest:
         expected_sha = params.get("expected_sha")
         if not isinstance(expected_sha, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", expected_sha):
             raise TaskError("deletion requires an explicit 40-character expected_sha")
+    if operation == "rest.refs.delete":
+        default_sha = params.get("expected_default_branch_sha")
+        if not isinstance(default_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", default_sha):
+            raise TaskError("branch deletion requires the inspected default branch's full lowercase SHA")
+        if params.get("lifecycle_disposition") != "DELETE":
+            raise TaskError("branch deletion requires an explicit DELETE lifecycle disposition")
+        if params.get("confirm_no_linked_issue_work") is not True:
+            raise TaskError("branch deletion requires explicit confirmation that no linked Issue or in-progress work depends on it")
+        evidence = params.get("lifecycle_evidence")
+        if not isinstance(evidence, str) or len(evidence.strip()) < 40 or len(evidence) > 2000:
+            raise TaskError("branch deletion requires bounded lifecycle evidence describing the exact preservation/disposition review")
+        if params["ref"].startswith("heads/") and (
+            params["ref"][len("heads/"):] not in evidence or expected_sha.lower() not in evidence
+        ):
+            raise TaskError("lifecycle evidence must identify the exact branch name and expected SHA")
     if operation == "rest.pull_requests.update_branch":
         if type(params.get("pull_number")) is not int or params["pull_number"] <= 0:
             raise TaskError("pull_number must be a positive integer")
