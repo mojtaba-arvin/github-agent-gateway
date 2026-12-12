@@ -770,6 +770,12 @@ class P1RestCapabilityTests(unittest.TestCase):
         result = execute(request("rest.refs.delete", delete_params()), "app-token")
         self.assertEqual(result["data"]["deleted_ref"], "heads/old-branch")
         self.assertFalse(result["data"]["atomic_sha_guard"])
+        self.assertTrue(result["data"]["expected_sha_guard"])
+        self.assertTrue(result["data"]["branch_inventory_complete"])
+        self.assertTrue(result["data"]["open_issue_inventory_complete"])
+        self.assertTrue(result["data"]["active_workflow_inventory_complete"])
+        self.assertEqual(result["data"]["ahead_by"], 0)
+        self.assertEqual(result["data"]["lifecycle_disposition"], "DELETE")
 
     def test_ref_delete_evaluates_full_ruleset_include_and_exclude_patterns(self):
         class MainOnly(FakeClient):
