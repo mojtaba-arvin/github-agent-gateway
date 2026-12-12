@@ -46,7 +46,7 @@ class ApplyReplayGuardTests(unittest.TestCase):
             "request_id": "queued-request",
             "idempotency_key": KEY,
         }
-        comments = Mock(return_value=[{"body": "gateway-queue:v1\n" + __import__("json").dumps(marker)}])
+        comments = Mock(return_value=[{"body": "gateway-queue:v1\n" + json.dumps(marker)}])
         with self.assertRaisesRegex(RuntimeError, "BOOTSTRAP_APPLY_REPLAY_REJECTED"):
             check_replay(issues, 20, KEY, "owner/gateway", comments)
 
@@ -63,7 +63,7 @@ class ApplyReplayGuardTests(unittest.TestCase):
     def test_queue_marker_for_different_request_fails_closed(self):
         with self.assertRaisesRegex(RuntimeError, "does not match"):
             has_queue_admission(
-                [{"body": "gateway-queue:v1\n" + __import__("json").dumps({"request_id": "other"})}],
+                [{"body": "gateway-queue:v1\n" + json.dumps({"request_id": "other"})}],
                 "request-1",
             )
 
