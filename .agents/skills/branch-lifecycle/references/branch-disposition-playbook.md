@@ -28,7 +28,8 @@ Every non-default branch receives exactly one primary disposition and may have s
 | REPAIR_THEN_REVIEW | The PR has correct intent but has conflicts, failing checks, missing evidence, or incomplete implementation. | Keep the PR/branch; identify concrete repair steps and evidence. Make changes only through an authorized branch/PR workflow; do not merge or delete while unresolved. |
 | CLOSE_OBSOLETE | The PR/work is explicitly superseded, abandoned, duplicated, invalidated, or no longer desired. | Close dependent/stacked child PRs before their parent where needed; explain why and link the replacement/superseding work. Then assess branch retention separately. |
 | PRESERVE_ACTIVE | A current Issue, open PR, non-terminal workflow, release, checkpoint, or owner-confirmed task depends on it. | Leave the ref intact; report the exact evidence and next milestone. |
-| ARCHIVE_THEN_DELETE | Work is terminal and deletion is authorized, but the branch contains unique audit, evaluation, release, or provenance evidence that must remain recoverable. | Create an immutable annotated tag pointing to the exact branch commit (or preserve it through an accepted PR); verify tag target and required evidence files before guarded ref deletion. |
+| DISCARD | Work is terminal and unique tree content has been reviewed and explicitly determined unwanted. | Use GH-005 with lifecycle_disposition=DISCARD and confirm_unique_content_discard=true; the result must enumerate the discarded paths. | 
+| ARCHIVE_THEN_DELETE | The user explicitly requires recoverability and the material cannot reasonably be integrated or recorded elsewhere. | Use only the separately authorized archive path; it is not the default cleanup step. |
 | DELETE | The branch is terminal, no unique information needs preservation, deletion is authorized, and no open PR/workflow/checkpoint depends on it. | Delete only the exact ref at the exact observed SHA; verify it is absent afterward. |
 | UNRESOLVED | Evidence is incomplete, contradictory, inaccessible, or the branch's owner/purpose cannot safely be determined. | Do not merge, close, rewrite, archive, or delete. Name the missing lookup or conflict and continue read-only investigation. |
 
@@ -87,7 +88,8 @@ Treat evidence as a first-class deliverable. Inspect manifest, report, test inve
 - complete_against_suite_summaries: false, missing suite entries, truncated logs, incomplete pagination, or run_conclusion: incomplete means the evidence is incomplete even when all observed tests passed.
 - A successful workflow run is not proof that its evidence is on the default branch. Verify the manifest/report/inventory files and index entry at the exact default-branch SHA.
 - Never put an incomplete or failed run into a success-only evidence index or describe it as a successful evaluation.
-- When a terminal evidence-only branch must be removed, create an annotated tag with a clear archive-... name pointing to the exact branch commit. Include a message that states why it is archived and whether it is incomplete. Verify the tag object resolves to the intended commit and that the preserved commit remains fetchable before deleting the branch.
+- If unique content is unwanted, the owner may explicitly choose DISCARD and confirm that loss through GH-005; the result records the exact discarded paths. Do not archive merely to satisfy the content guard.
+- If the user requires unique evidence to remain recoverable, prefer integration into a PR/Issue/manifest/report/evidence index; use an annotated archive tag only when ordinary records are insufficient and the user explicitly authorizes it.
 - If the repository's policy disallows tags or requires evidence to be merged, use an accepted PR or retain the branch. Do not invent an archive mechanism.
 - Keep successful replacement evidence distinct from the old incomplete run; a newer success does not retroactively change the old run's status.
 
@@ -111,7 +113,7 @@ Treat evidence as a first-class deliverable. Inspect manifest, report, test inve
 
 ### Exact-SHA deletion
 
-1. Confirm the branch is not default/protected and its disposition is DELETE or ARCHIVE_THEN_DELETE.
+1. Confirm the branch is not default/protected and its disposition is DELETE or DISCARD.
 2. If archiving, create and verify the annotated tag first.
 3. Re-read the branch ref. If its SHA differs from the planned SHA, stop and re-evaluate.
 4. Delete with an exact expected-SHA guard (expected_sha_guard=true where Gateway GH-005 is used).
