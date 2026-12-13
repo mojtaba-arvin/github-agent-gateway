@@ -213,6 +213,12 @@ This code is not generally production-enabled until a real Organization installa
 
 The `workflow.dispatch` operation requires `workflow`, `ref`, `inputs`, and `request_id_input`. The target workflow must declare the matching `workflow_dispatch` input and include it in its `run-name`, so Gateway can correlate the exact run. A dispatch accepted by GitHub is not a successful run. Read the correlated target run and verify its terminal conclusion.
 
+Every dispatch acquires a durable atomic idempotency claim before a target token is minted or the workflow is dispatched. When `params.idempotency_key` is omitted, Gateway derives the claim from the exact target repository, workflow path, ref, and canonical workflow inputs. This prevents identical requests with different `request_id` values from dispatching twice, including concurrent submissions. The claim is a durable tombstone and is not automatically released after success or failure.
+
+For an intentional repeat of the same workflow/ref/inputs, provide a new, unique `idempotency_key` for that intended execution. Reusing the same explicit key is rejected. Explicit keys are scoped to the target repository. Do not generate a new key merely to retry an ambiguous request: first inspect the existing target run and its terminal state.
+
+The lifecycle observer is also awakened when the Gateway Issue Inbox Apply workflow completes, in addition to its periodic schedule. This allows it to reconcile target-run markers promptly after dispatch admission without dispatching the observer from itself.
+
 ## Preview and result comments
 
 - `gateway-preview:v1` with `submitted_to_gateway_apply`: validation passed and the Apply workflow was dispatched. No target operation success is implied.
