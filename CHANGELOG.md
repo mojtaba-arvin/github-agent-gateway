@@ -54,3 +54,4 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ### Fixed
 - Bound GH-005 branch-tree identity checks to changed paths and permit up to 8 MB only for nonrecursive Git-tree metadata responses; all other API responses and recursive tree reads retain the 1 MB cap.
+- Record App-backed live GH-005 explicit-DISCARD branch-retirement evidence on Gateway main; preserve the non-atomic delete limitation and independent-consumer acceptance boundary.
