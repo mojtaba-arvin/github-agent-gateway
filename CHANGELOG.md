@@ -4,6 +4,11 @@ All notable user-facing changes to GitHub Agent Gateway are documented here. Ent
 
 The format follows the categories in the [Gateway product release policy](docs/product/release-policy.md).
 
+## [0.1.0-rc.3] - 2026-12-13
+
+### Fixed
+- Treat an Environment without custom deployment branch policies as an empty policy inventory in GH-019 reads and guarded updates; retain fail-closed behavior when custom policy inventory is enabled but unavailable.
+
 ## [0.1.0-rc.2] - 2026-12-13
 
 ### Added
