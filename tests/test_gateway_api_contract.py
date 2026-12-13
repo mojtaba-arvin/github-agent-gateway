@@ -1405,12 +1405,29 @@ class BootstrapTemplateUpdateContractTests(unittest.TestCase):
 
 
 class WorkflowDispatchInputAndIdempotencyContractTests(unittest.TestCase):
-    def test_non_string_workflow_input_reports_exact_nested_field(self):
-        with self.assertRaises(TaskError) as raised:
-            parse_request(body("workflow.dispatch", {"workflow": "ci.yml", "ref": "main",
-                "inputs": {"process_repository_corpus": True}, "request_id_input": "gateway_request_id"}))
-        self.assertEqual(raised.exception.field, "params.inputs.process_repository_corpus")
-        self.assertEqual(raised.exception.code, "INVALID_FIELD_VALUE")
+    def test_typed_workflow_inputs_preserve_boolean_and_number_values(self):
+        parsed = parse_request(body("workflow.dispatch", {"workflow": "ci.yml", "ref": "main",
+            "inputs": {"enabled": True, "retries": 3, "threshold": 0.75, "profile": "stress"},
+            "request_id_input": "gateway_request_id"}))
+        self.assertIs(parsed.params["inputs"]["enabled"], True)
+        self.assertEqual(parsed.params["inputs"]["retries"], 3)
+        self.assertEqual(parsed.params["inputs"]["threshold"], 0.75)
+        self.assertEqual(parsed.params["inputs"]["profile"], "stress")
+
+    def test_complex_or_null_workflow_input_reports_exact_nested_field(self):
+        for value in (None, [], {"nested": "value"}):
+            with self.subTest(value=value), self.assertRaises(TaskError) as raised:
+                parse_request(body("workflow.dispatch", {"workflow": "ci.yml", "ref": "main",
+                    "inputs": {"invalid": value}, "request_id_input": "gateway_request_id"}))
+            self.assertEqual(raised.exception.field, "params.inputs.invalid")
+            self.assertEqual(raised.exception.code, "INVALID_FIELD_VALUE")
+
+    def test_workflow_inputs_respect_github_payload_limits(self):
+        base = {"workflow": "ci.yml", "ref": "main", "request_id_input": "gateway_request_id"}
+        with self.assertRaises(TaskError):
+            parse_request(body("workflow.dispatch", {**base, "inputs": {f"input_{i}": "x" for i in range(26)}}))
+        with self.assertRaises(TaskError):
+            parse_request(body("workflow.dispatch", {**base, "inputs": {"payload": "x" * 65_536}}))
 
     def test_dispatch_idempotency_key_is_optional_and_validated(self):
         base = {"workflow": "ci.yml", "ref": "main", "inputs": {}, "request_id_input": "gateway_request_id"}
