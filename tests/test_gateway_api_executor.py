@@ -1836,7 +1836,7 @@ class RepositoryAutoMergeExecutionTests(unittest.TestCase):
             "verified": True,
         })
         self.assertEqual(client.writes, [("PATCH", "/repos/" + REPO, {"allow_auto_merge": True})])
-        self.assertEqual(client.get_calls, ["/repos/" + REPO, "/repos/" + REPO])
+        self.assertEqual(client.get_calls, ["/repos/" + REPO, "/repos/" + REPO, "/repos/" + REPO])
 
     def test_auto_merge_update_is_idempotent_when_already_enabled(self):
         client = self.Client()
@@ -1846,13 +1846,13 @@ class RepositoryAutoMergeExecutionTests(unittest.TestCase):
         self.assertEqual(result["status"], "ok")
         self.assertFalse(result["data"]["changed"])
         self.assertEqual(client.writes, [])
+        self.assertEqual(client.get_calls, ["/repos/" + REPO, "/repos/" + REPO, "/repos/" + REPO])
 
     def test_auto_merge_update_fails_when_readback_does_not_match(self):
         client = self.Client(apply=False)
         with patch("gateway.api_executor.GitHubClient", return_value=client):
-            result = execute(request("rest.repository.auto_merge.update", {"allow_auto_merge": True}), "app-token")
-        self.assertEqual(result["status"], "error")
-        self.assertIn("did not match", result["data"]["errors"][0]["message"])
+            with self.assertRaisesRegex(TaskError, "did not match"):
+                execute(request("rest.repository.auto_merge.update", {"allow_auto_merge": True}), "app-token")
 
 
 class RepositoryMetadataExecutionTests(unittest.TestCase):
