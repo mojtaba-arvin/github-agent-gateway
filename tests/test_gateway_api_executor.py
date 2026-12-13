@@ -922,6 +922,59 @@ class P1RestCapabilityTests(unittest.TestCase):
         self.assertFalse(result["data"]["changed_paths_preserved"])
         self.assertFalse(result["data"]["archive_tag_used"])
 
+    def test_ref_delete_allows_changed_path_absent_from_both_complete_trees(self):
+        branch_sha = "b" * 40
+        default_sha = "c" * 40
+        default_tree_sha = "d" * 40
+        branch_tree_sha = "e" * 40
+
+        class DeletedOnBothSides(FakeClient):
+            def get(self, path):
+                if path.endswith("/git/ref/heads/main"):
+                    return {"object": {"sha": default_sha}}
+                if path.endswith("/git/ref/heads/old-branch"):
+                    if self.deleted_ref:
+                        raise GitHubAPIError(404, "not found")
+                    return {"object": {"sha": branch_sha}}
+                if path.endswith("/compare/main...old-branch"):
+                    return {
+                        "status": "diverged",
+                        "ahead_by": 1,
+                        "behind_by": 1,
+                        "commits": [{}],
+                        "files": [{"filename": "schemas/removed.schema.json"}],
+                    }
+                if path.endswith("/git/commits/" + default_sha):
+                    return {"tree": {"sha": default_tree_sha}}
+                if path.endswith("/git/commits/" + branch_sha):
+                    return {"tree": {"sha": branch_tree_sha}}
+                if path.endswith("/git/trees/" + default_tree_sha):
+                    return {"truncated": False, "tree": []}
+                if path.endswith("/git/trees/" + branch_tree_sha):
+                    return {"truncated": False, "tree": []}
+                return super().get(path)
+
+            def paginate(self, path):
+                if path.endswith("/branches?per_page=100"):
+                    return [{"name": "old-branch", "commit": {"sha": branch_sha}}]
+                return super().paginate(path)
+
+        params = delete_params(
+            expected_sha=branch_sha,
+            expected_default_branch_sha=default_sha,
+            lifecycle_evidence=(
+                "Reviewed old-branch at " + branch_sha + " and main at " + default_sha
+                + "; schemas/removed.schema.json is absent from both complete commit trees."
+            ),
+        )
+        client = DeletedOnBothSides()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.refs.delete", params), "app-token")
+        self.assertEqual(result["data"]["deleted_ref"], "heads/old-branch")
+        self.assertTrue(result["data"]["changed_paths_preserved"])
+        self.assertFalse(result["data"]["unique_content_discarded"])
+        self.assertEqual(result["data"]["lifecycle_disposition"], "DELETE")
+
     def test_ref_delete_rejects_discard_when_no_unique_content_exists(self):
         params = delete_params()
         params.update(
