@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
+import math
 import json
 import re
 from typing import Any
@@ -754,6 +755,14 @@ def parse_request(body: str) -> GatewayRequest:
         inputs = params.get("inputs")
         if not isinstance(inputs, dict) or any(not isinstance(key, str) for key in inputs):
             raise TaskError("workflow.dispatch inputs must be an object with string keys")
+        if len(inputs) > 25:
+            raise TaskError("workflow.dispatch supports at most 25 top-level inputs", field="params.inputs", code="INVALID_FIELD_VALUE")
+        try:
+            encoded_inputs = json.dumps(inputs, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
+        except (TypeError, ValueError):
+            raise TaskError("workflow.dispatch inputs must contain JSON scalar values", field="params.inputs", code="INVALID_FIELD_VALUE")
+        if len(encoded_inputs) > 65_535:
+            raise TaskError("workflow.dispatch inputs exceed GitHub's 65,535-byte payload limit", field="params.inputs", code="INVALID_FIELD_VALUE")
         selectors = ("source_issue_number_input", "actor_id_input", "actor_login_input")
         selected = [name for name in selectors if name in params]
         if selected and len(selected) != len(selectors):
@@ -771,8 +780,10 @@ def parse_request(body: str) -> GatewayRequest:
         for input_name, input_value in inputs.items():
             if not isinstance(input_name, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,63}", input_name):
                 raise TaskError("workflow.dispatch input name is invalid", field="params.inputs", code="INVALID_FIELD_VALUE")
-            if not isinstance(input_value, str):
-                raise TaskError(f"workflow.dispatch input {input_name} must be a string", field=f"params.inputs.{input_name}", code="INVALID_FIELD_VALUE")
+            if input_value is None or isinstance(input_value, (dict, list)) or not isinstance(input_value, (str, bool, int, float)):
+                raise TaskError(f"workflow.dispatch input {input_name} must be a string, boolean, or number", field=f"params.inputs.{input_name}", code="INVALID_FIELD_VALUE")
+            if isinstance(input_value, float) and not math.isfinite(input_value):
+                raise TaskError(f"workflow.dispatch input {input_name} must be a finite number", field=f"params.inputs.{input_name}", code="INVALID_FIELD_VALUE")
         if "idempotency_key" in params and (not isinstance(params["idempotency_key"], str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,127}", params["idempotency_key"])):
             raise TaskError("idempotency_key must be 8-128 safe characters", field="params.idempotency_key", code="INVALID_IDENTIFIER_FORMAT")
     if operation == "rest.repository.metadata.update":
@@ -858,8 +869,19 @@ def parse_request(body: str) -> GatewayRequest:
             raise TaskError("workflow inputs must be a JSON object")
         if "inputs" in params and any(re.search(r"(secret|token|password|private.?key|credential)",key,re.I) for key in params["inputs"]):
             raise TaskError("workflow inputs must not carry credentials or secrets")
-        if "inputs" in params and (len(params["inputs"]) > 50 or any(not isinstance(k,str) or not isinstance(v,str) or len(v)>1024 for k,v in params["inputs"].items())):
-            raise TaskError("workflow inputs must be a bounded string map")
+        if "inputs" in params and (
+            len(params["inputs"]) > 25
+            or any(
+                not isinstance(key, str)
+                or value is None
+                or isinstance(value, (dict, list))
+                or not isinstance(value, (str, bool, int, float))
+                or (isinstance(value, str) and len(value) > 1024)
+                or (isinstance(value, float) and not math.isfinite(value))
+                for key, value in params["inputs"].items()
+            )
+        ):
+            raise TaskError("workflow inputs must be a bounded map of string, boolean, or number values")
         if "run_id" in params and (type(params["run_id"]) is not int or params["run_id"] <= 0):
             raise TaskError("run_id must be a positive integer")
     if "sha" in params and (not isinstance(params["sha"],str) or not HEX40_RE.fullmatch(params["sha"])):
