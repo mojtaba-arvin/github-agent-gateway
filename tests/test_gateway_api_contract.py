@@ -33,6 +33,17 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertIn("rest.repository.metadata.update.homepage", evidence["pending_operations"])
         self.assertNotIn("rest.repository.metadata.update.homepage", evidence["verified_operations"])
 
+    def test_gh024_is_registered_but_live_acceptance_remains_pending(self):
+        root = Path(__file__).resolve().parents[1]
+        catalog = json.loads((root / "docs/reference/gateway/github-app-capabilities.json").read_text(encoding="utf-8"))
+        capability = next(item for item in catalog["capabilities"] if item["id"] == "GH-024")
+        self.assertEqual(capability["status"], "code_implemented_pending_acceptance")
+        self.assertIn("rest.repository.auto_merge.update", capability["live_e2e_evidence"]["pending_operations"])
+        self.assertNotIn("rest.repository.auto_merge.update", capability["live_e2e_evidence"]["verified_operations"])
+        for schema_path in ("schemas/gateway-request-v1.schema.json", "schemas/gateway-protocol-v1.schema.json"):
+            schema = json.loads((root / schema_path).read_text(encoding="utf-8"))
+            self.assertIn("rest.repository.auto_merge.update", schema["properties"]["operation"]["enum"])
+
     def test_gateway_version_matches_target_skill_template_version(self):
         root = Path(__file__).resolve().parents[1]
         version = (root / "VERSION").read_text(encoding="utf-8").strip()
