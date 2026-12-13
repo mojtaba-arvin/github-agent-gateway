@@ -689,6 +689,22 @@ class P0WorkflowExecutionTests(unittest.TestCase):
                 "request_id_input":"gateway_request_id"}),"app-token")
         self.assertEqual(result["status"], "dispatched_unmatched")
 
+    def test_workflow_dispatch_encodes_boolean_and_number_inputs_as_rest_strings(self):
+        client = FakeClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep"):
+            result = execute(request("workflow.dispatch", {
+                "workflow": "ci.yml",
+                "ref": SHA,
+                "inputs": {"enabled": True, "disabled": False, "attempts": 2, "ratio": 0.5, "mode": "complete"},
+                "request_id_input": "gateway_request_id",
+            }), "app-token")
+        self.assertEqual(result["status"], "dispatched")
+        dispatch = next(call for call in client.calls if call[1].endswith("/actions/workflows/ci.yml/dispatches"))
+        self.assertEqual(dispatch[2]["inputs"], {
+            "enabled": "true", "disabled": "false", "attempts": "2", "ratio": "0.5",
+            "mode": "complete", "gateway_request_id": "gateway-20261207-acceptance",
+        })
+
     def test_workflow_dispatch_injects_authenticated_source_issue_and_actor_context(self):
         client = FakeClient()
         with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep"):
