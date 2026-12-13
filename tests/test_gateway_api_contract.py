@@ -1169,6 +1169,51 @@ class GitTagRefValidationTests(unittest.TestCase):
 
 
 
+class GH005PermissionDocumentationContractTests(unittest.TestCase):
+    def test_gh005_permission_contract_matches_catalog_skill_and_operator_docs(self):
+        params = {
+            "ref": "heads/fix/old",
+            "expected_sha": SHA,
+            "expected_default_branch_sha": SHA,
+            "lifecycle_disposition": "DELETE",
+            "lifecycle_evidence": f"Reviewed fix/old at {SHA}; unique commits preserved and no active dependencies remain.",
+            "confirm_no_linked_issue_work": True,
+        }
+        request = parse_request(body("rest.refs.delete", params))
+        expected = {
+            "contents": "write",
+            "administration": "read",
+            "pull_requests": "read",
+            "issues": "read",
+            "actions": "read",
+        }
+        self.assertEqual(required_permissions_for_request(request), expected)
+
+        root = Path(__file__).resolve().parents[1]
+        catalog = json.loads((root / "docs/reference/gateway/github-app-capabilities.json").read_text(encoding="utf-8"))
+        capability = next(item for item in catalog["capabilities"] if item["id"] == "GH-005")
+        self.assertEqual(
+            capability["required_permissions"],
+            ["contents:write", "administration:read", "pull_requests:read", "issues:read", "actions:read"],
+        )
+        skill = (root / "skills/github-agent-gateway/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn(
+            "requires Contents:write, Administration:read, Pull requests:read, Issues:read, and Actions:read",
+            skill,
+        )
+        permissions_doc = (root / "docs/reference/gateway/github-app-permissions.md").read_text(encoding="utf-8")
+        self.assertIn(
+            "GH-005 requires `contents:write`, `administration:read`, `pull_requests:read`, `issues:read`, and `actions:read`",
+            permissions_doc,
+        )
+        self.assertIn(
+            "| GH-005 Branch deletion | Contents: write; Administration: read; Pull requests: read; Issues: read; Actions: read |",
+            permissions_doc,
+        )
+        product_doc = (root / "docs/product/capabilities.md").read_text(encoding="utf-8")
+        self.assertIn("Requires Contents:write, Administration:read, Pull requests:read, Issues:read, and Actions:read", product_doc)
+
+
 class BootstrapExistingAdoptionPrContractTests(unittest.TestCase):
     def setUp(self):
         self.context = {
@@ -1247,6 +1292,7 @@ class BootstrapExistingAdoptionPrContractTests(unittest.TestCase):
                     "source_commit": BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
                     "existing_pr": context,
                 }))
+
 
 
 
