@@ -151,8 +151,11 @@ def _execution_error_details(exc: Exception) -> dict[str, str]:
             details.update(category="CONFLICT",
                 summary="The target changed or conflicts with the requested operation. Re-read the target and its preconditions before retrying.")
         elif status == 422:
-            details.update(category="VALIDATION_FAILED",
-                summary="GitHub rejected the request as invalid. Review the operation parameters and target state.")
+            diagnostic = str(getattr(exc, "safe_message", "") or "").strip()
+            summary = "GitHub rejected the request as invalid. Review the operation parameters and target state."
+            if diagnostic:
+                summary += " Safe validation detail: " + diagnostic
+            details.update(category="VALIDATION_FAILED", summary=summary)
         elif status >= 500:
             retry_safe = bool(exc.retry_safe)
             details.update(category="UPSTREAM_ERROR", retryable=str(retry_safe).lower(), retry_safe=str(retry_safe).lower(),
