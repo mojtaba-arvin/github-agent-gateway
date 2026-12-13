@@ -514,14 +514,16 @@ def _environment_matches_request(environment: dict[str, Any], params: dict[str, 
 
 def _reconcile_environment_branch_policies(
     client: "GitHubClient", repo: str, name: str, desired_names: list[dict[str, str]]
-) -> list[dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
     base=repo+"/environments/"+urllib.parse.quote(name,safe="")+"/deployment-branch-policies"
+    submitted: list[dict[str, str]] = []
     current=_environment_branch_policies(client,repo,name)
     current_names={item["name"] for item in current}
     desired={item["name"] for item in desired_names}
     # Add before deleting so a failed addition never leaves the Environment with a wider policy.
     for pattern in sorted((item for item in desired_names if item["name"] not in current_names),key=lambda item:item["name"]):
         client.request("POST",base,{"name":pattern["name"],"type":pattern["type"]})
+        submitted.append({"name":pattern["name"],"type":pattern["type"]})
     current=_environment_branch_policies(client,repo,name)
     current_names={item["name"] for item in current}
     if not desired.issubset(current_names):
@@ -532,7 +534,7 @@ def _reconcile_environment_branch_policies(
     verified=_environment_branch_policies(client,repo,name)
     if {item["name"] for item in verified} != desired:
         raise TaskError("deployment branch policies differ from the requested exact set after reconciliation")
-    return verified
+    return verified, submitted
 
 
 def _assert_environment_unreferenced(client: "GitHubClient", repo: str, default_branch: str, environment_name: str) -> str:
@@ -1745,12 +1747,12 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         environment=client.get(path)
         if not isinstance(environment,dict) or not _environment_matches_request(environment,p):
             raise TaskError("Environment configuration did not match the requested values after write")
-        policies=_reconcile_environment_branch_policies(client,repo,name,desired_policies)
+        policies,submitted_policy_types=_reconcile_environment_branch_policies(client,repo,name,desired_policies)
         final_environment=client.get(path)
         if not isinstance(final_environment,dict) or not _environment_matches_request(final_environment,p):
             raise TaskError("Environment configuration changed during branch-policy reconciliation")
         return _result(op,"ok",{"environment":final_environment,"branch_policies":policies,
-            "branch_policy_types_submitted":desired_policies,"branch_policy_types_read_back":False,
+            "branch_policy_types_submitted":submitted_policy_types,"branch_policy_types_read_back":False,
             "config_sha256":_environment_config_sha256(final_environment),"verified":True})
 
     if op == "rest.environments.list":
