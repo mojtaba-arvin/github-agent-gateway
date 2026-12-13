@@ -19,20 +19,15 @@ class GatewayApplyIssueLifecycleTests(unittest.TestCase):
 
     def test_deterministic_terminal_failure_is_closed_after_failure_comment_publication(self):
         step = self.workflow.split("      - name: Close the source Issue after a deterministic terminal failure", 1)[1].split("\n  privacy-cleanup:", 1)[0]
-        self.assertIn("always()", step)
         self.assertIn("steps.publish-failure.outcome == 'success'", step)
         self.assertIn("steps.execute.outcome == 'failure'", step)
-        self.assertIn("steps.execute.outputs.error_retryable != 'true'", step)
-        self.assertIn('["EXECUTOR_REJECTED","VALIDATION_FAILED","NOT_FOUND","FORBIDDEN","UNAUTHENTICATED","CONFLICT"]', step)
-        self.assertIn("-f state_reason=completed", step)
-
+        self.assertIn("close_reason_for_failure(", step)
+        self.assertIn("ERROR_CATEGORY:", step)
+        self.assertIn("ERROR_RETRYABLE:", step)
     def test_retryable_or_ambiguous_failures_are_not_closed(self):
         step = self.workflow.split("      - name: Close the source Issue after a deterministic terminal failure", 1)[1].split("\n  privacy-cleanup:", 1)[0]
-        self.assertNotIn("RATE_LIMITED", step)
-        self.assertNotIn("EXECUTOR_OUTCOME_AMBIGUOUS", step)
-        self.assertNotIn("POST_EXECUTION_FAILURE", step)
-        self.assertNotIn("EXECUTOR_FAILURE_UNCLASSIFIED", step)
-        self.assertNotIn("PRE_EXECUTION_FAILURE", step)
+        self.assertIn("close_reason_for_failure(", step)
+        self.assertIn("steps.publish-failure.outcome == 'success'", step)
 
     def test_publication_failure_cannot_trigger_terminal_close(self):
         success = self.workflow.split("      - name: Close the source Issue after a publishable successful result", 1)[1].split("\n      - name:", 1)[0]

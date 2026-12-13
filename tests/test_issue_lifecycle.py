@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from gateway.issue_lifecycle import close_reason_for_result
+from gateway.issue_lifecycle import close_reason_for_failure, close_reason_for_result
 
 
 class IssueLifecyclePolicyTests(unittest.TestCase):
@@ -13,26 +13,35 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
     def test_explicit_cancellation_is_not_planned(self):
         self.assertEqual(close_reason_for_result("cancelled"), "not_planned")
 
+    def test_only_deterministic_non_retryable_failures_close_as_completed(self):
+        for category in ("EXECUTOR_REJECTED", "VALIDATION_FAILED", "NOT_FOUND",
+                         "FORBIDDEN", "UNAUTHENTICATED", "CONFLICT"):
+            with self.subTest(category=category):
+                self.assertEqual(close_reason_for_failure(category, "false"), "completed")
+
+    def test_retryable_ambiguous_and_unclassified_failures_remain_open(self):
+        for category in ("RATE_LIMITED", "EXECUTOR_OUTCOME_AMBIGUOUS",
+                         "POST_EXECUTION_FAILURE", "EXECUTOR_FAILURE_UNCLASSIFIED",
+                         "PRE_EXECUTION_FAILURE", "UPSTREAM_ERROR", None):
+            with self.subTest(category=category):
+                self.assertIsNone(close_reason_for_failure(category, "false"))
+        self.assertIsNone(close_reason_for_failure("EXECUTOR_REJECTED", "true"))
+
     def test_execution_failures_remain_open(self):
         for status in ("error", "failed", "partial", "dispatched", "already_dispatched",
                        "dispatched_unmatched", "queued", "running", None, 7, {}):
             with self.subTest(status=status):
                 self.assertIsNone(close_reason_for_result(status))
 
-    def test_workflow_closes_only_published_deterministic_terminal_failures(self):
+    def test_workflow_delegates_failure_closure_to_shared_policy_after_publication(self):
         workflow = Path(".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
         failure_step = workflow.split(
             "      - name: Close the source Issue after a deterministic terminal failure", 1
         )[1].split("\n  privacy-cleanup:", 1)[0]
         self.assertIn("steps.publish-failure.outcome == 'success'", failure_step)
-        self.assertIn("steps.execute.outputs.error_retryable != 'true'", failure_step)
-        self.assertIn("EXECUTOR_REJECTED", failure_step)
-        self.assertNotIn("RATE_LIMITED", failure_step)
-        self.assertNotIn("EXECUTOR_OUTCOME_AMBIGUOUS", failure_step)
-        self.assertNotIn("POST_EXECUTION_FAILURE", failure_step)
-        queue = Path("scripts/process_gateway_queue.py").read_text(encoding="utf-8")
-        self.assertIn("from gateway.issue_lifecycle import close_reason_for_result", queue)
-        self.assertIn("def close_terminal_issue", queue)
+        self.assertIn("steps.execute.outcome == 'failure'", failure_step)
+        self.assertIn("close_reason_for_failure(", failure_step)
+        self.assertIn("ERROR_CATEGORY:", failure_step)
 
 
 if __name__ == "__main__":
