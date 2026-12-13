@@ -645,8 +645,17 @@ jobs:
           PY
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-failure-comment.txt)"
 
-      - name: Close the source Issue after a deterministic terminal failure
+      - name: Check out the current protected lifecycle policy
+        id: lifecycle-policy
         if: always() && steps.publish-failure.outcome == 'success' && steps.execute.outcome == 'failure'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          path: .gateway-lifecycle-policy
+          persist-credentials: false
+
+      - name: Close the source Issue after a deterministic terminal failure
+        if: always() && steps.publish-failure.outcome == 'success' && steps.execute.outcome == 'failure' && steps.lifecycle-policy.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
@@ -655,7 +664,8 @@ jobs:
         run: |
           set -euo pipefail
           python - <<'PY'
-          import os, subprocess
+          import os, subprocess, sys
+          sys.path.insert(0, '.gateway-lifecycle-policy')
           from gateway.issue_lifecycle import close_reason_for_failure
           reason=close_reason_for_failure(
               os.environ.get("ERROR_CATEGORY"),
