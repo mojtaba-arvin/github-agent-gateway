@@ -32,7 +32,7 @@ class GatewayReleaseValidationTests(unittest.TestCase):
         version = (root / "VERSION").read_text(encoding="utf-8").strip()
         changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
         validated, notes = validate_release(version, "v" + version, changelog)
-        self.assertEqual(validated, "0.1.0-rc.2")
+        self.assertEqual(validated, "0.1.0-rc.3")
         self.assertIn("### Added", notes)
         self.assertIn("### Security", notes)
 
