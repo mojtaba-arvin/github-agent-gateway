@@ -309,6 +309,8 @@ class GatewayResultTerminalPublicationTests(unittest.TestCase):
         observer.update_gateway_result_target_outcome("gateway-token", GATEWAY, 7, record, "target_succeeded", "success")
         updated = json.loads(request.call_args.args[3]["body"].split("JSON result:\n", 1)[1])
         self.assertEqual(updated["status"], "dispatched")
+        self.assertEqual(updated["data"]["status"], "target_succeeded")
+        self.assertEqual(updated["data"]["conclusion"], "success")
         self.assertEqual(updated["data"]["target_workflow"]["status"], "target_succeeded")
         self.assertEqual(updated["data"]["target_workflow"]["conclusion"], "success")
 
