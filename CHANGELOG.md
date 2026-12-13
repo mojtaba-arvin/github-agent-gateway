@@ -51,8 +51,6 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ### Fixed
 - Align GH-005 live-evidence documentation and contract assertions with the eight verified Gateway App-backed DISCARD retirements; retain the independent-consumer acceptance boundary.
-
-### Fixed
 - Align GH-005's published permission contract with the executable five-scope lifecycle preflight: Contents: write, Administration: read, Pull requests: read, Issues: read, and Actions: read.
 
 ### Fixed
