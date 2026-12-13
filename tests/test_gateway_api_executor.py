@@ -94,6 +94,8 @@ class FakeClient:
         self.get_calls.append(path)
         if path == "/repos/example-org/example-repo":
             return {"full_name": REPO, "default_branch": "main", "node_id": "MDEwOlJlcG9zaXRvcnkx"}
+        if path.endswith("/environments/old-env/deployment-branch-policies?per_page=100"):
+            return []
         if path.endswith("/environments/old-env/deployment-branch-policies"):
             return {"branch_policies": []}
         if path.endswith("/environments/old-env"):
@@ -197,6 +199,8 @@ class FakeClient:
 
     def paginate(self, path):
         self.paginate_calls.append(path)
+        if path.endswith("/environments/pypi/deployment-branch-policies?per_page=100"):
+            return json.loads(json.dumps(self.branch_policies))
         if path.endswith("/environments"):
             return [{"name":"old-env","created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-08T08:00:00Z","protection_rules":[{"id":7,"type":"required_reviewers"}],"deployment_branch_policy":{"protected_branches":False,"custom_branch_policies":True},"can_admins_bypass":False}]
         if "/actions/workflows/" in path and path.endswith("/runs?event=workflow_dispatch"):
