@@ -734,7 +734,7 @@ class SerializedInboxSelfDispatchTests(unittest.TestCase):
     def test_active_queue_runs_recovery_inside_the_serialized_workflow(self):
         root = Path(__file__).resolve().parents[1]
         workflow = (root / ".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
-        recovery = workflow.split("  recover:\\n", 1)[1].split("\\n  continue:", 1)[0]
+        recovery = workflow.split("  recover:\n", 1)[1].split("\n  continue:", 1)[0]
         self.assertIn("needs: [discover, apply]", recovery)
         self.assertIn("QUEUE_SCAN_MODE: recovery_only", recovery)
         self.assertIn("github.event.schedule == '*/5 * * * *'", recovery)
