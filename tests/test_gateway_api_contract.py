@@ -1423,10 +1423,10 @@ class WorkflowDispatchInputAndIdempotencyContractTests(unittest.TestCase):
 
 class GH005DiscardDocumentationContractTests(unittest.TestCase):
     def test_explicit_discard_is_documented_in_product_summary_and_canonical_skill(self):
+        root = Path(__file__).resolve().parents[1]
         guide = (root / "docs/operator/user-guide.md").read_text(encoding="utf-8")
         self.assertIn("confirm_no_linked_issue_work: true", guide)
         self.assertIn("lifecycle_evidence", guide)
-        root = Path(__file__).resolve().parents[1]
         product = (root / "docs/product/capabilities.md").read_text(encoding="utf-8")
         skill = (root / "skills/github-agent-gateway/SKILL.md").read_text(encoding="utf-8")
         for document in (product, skill):
