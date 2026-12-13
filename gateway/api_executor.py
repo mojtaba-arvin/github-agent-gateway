@@ -906,7 +906,12 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                     warning="The exact prior target workflow run reached a non-success terminal conclusion. Read back target state and create a fresh request only when retry safety is established.")
             return _result(op, "dispatched_unmatched", previous_data,
                 warning="The exact prior target workflow run has an unknown or incomplete state. Do not redispatch until the outcome is verified.")
-        inputs = dict(p["inputs"])
+        # GitHub's REST workflow-dispatch endpoint requires string-valued inputs.
+        # Keep the request's typed JSON values for idempotency; convert only at this API boundary.
+        inputs = {
+            key: ("true" if value is True else "false" if value is False else str(value) if type(value) in {int, float} else value)
+            for key, value in p["inputs"].items()
+        }
         if request_input in inputs:
             raise TaskError("request ID input is reserved and cannot be supplied by the caller")
         inputs[request_input] = request.request_id
