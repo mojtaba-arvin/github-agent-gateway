@@ -869,8 +869,19 @@ def parse_request(body: str) -> GatewayRequest:
             raise TaskError("workflow inputs must be a JSON object")
         if "inputs" in params and any(re.search(r"(secret|token|password|private.?key|credential)",key,re.I) for key in params["inputs"]):
             raise TaskError("workflow inputs must not carry credentials or secrets")
-        if "inputs" in params and (len(params["inputs"]) > 50 or any(not isinstance(k,str) or not isinstance(v,str) or len(v)>1024 for k,v in params["inputs"].items())):
-            raise TaskError("workflow inputs must be a bounded string map")
+        if "inputs" in params and (
+            len(params["inputs"]) > 25
+            or any(
+                not isinstance(key, str)
+                or value is None
+                or isinstance(value, (dict, list))
+                or not isinstance(value, (str, bool, int, float))
+                or (isinstance(value, str) and len(value) > 1024)
+                or (isinstance(value, float) and not math.isfinite(value))
+                for key, value in params["inputs"].items()
+            )
+        ):
+            raise TaskError("workflow inputs must be a bounded map of string, boolean, or number values")
         if "run_id" in params and (type(params["run_id"]) is not int or params["run_id"] <= 0):
             raise TaskError("run_id must be a positive integer")
     if "sha" in params and (not isinstance(params["sha"],str) or not HEX40_RE.fullmatch(params["sha"])):
