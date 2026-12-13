@@ -1803,6 +1803,58 @@ class ActionsWorkflowPermissionExecutionTests(unittest.TestCase):
         self.assertEqual([call[0] for call in client.calls], ["GET", "GET", "PUT"])
 
 
+class RepositoryAutoMergeExecutionTests(unittest.TestCase):
+    class Client:
+        def __init__(self, *, apply=True):
+            self.metadata = {"full_name": REPO, "allow_auto_merge": False}
+            self.apply = apply
+            self.get_calls = []
+            self.writes = []
+
+        def get(self, path):
+            self.get_calls.append(path)
+            if path != "/repos/" + REPO:
+                raise AssertionError("unexpected GET " + path)
+            return dict(self.metadata)
+
+        def request(self, method, path, payload=None, **kwargs):
+            self.writes.append((method, path, payload))
+            if method == "PATCH" and path == "/repos/" + REPO and self.apply:
+                self.metadata.update(payload or {})
+                return dict(self.metadata), {}
+            raise AssertionError("unexpected request " + method + " " + path)
+
+    def test_auto_merge_update_changes_only_requested_setting_and_reads_it_back(self):
+        client = self.Client()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.repository.auto_merge.update", {"allow_auto_merge": True}), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"], {
+            "allow_auto_merge": True,
+            "previous_allow_auto_merge": False,
+            "changed": True,
+            "verified": True,
+        })
+        self.assertEqual(client.writes, [("PATCH", "/repos/" + REPO, {"allow_auto_merge": True})])
+        self.assertEqual(client.get_calls, ["/repos/" + REPO, "/repos/" + REPO])
+
+    def test_auto_merge_update_is_idempotent_when_already_enabled(self):
+        client = self.Client()
+        client.metadata["allow_auto_merge"] = True
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.repository.auto_merge.update", {"allow_auto_merge": True}), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertFalse(result["data"]["changed"])
+        self.assertEqual(client.writes, [])
+
+    def test_auto_merge_update_fails_when_readback_does_not_match(self):
+        client = self.Client(apply=False)
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.repository.auto_merge.update", {"allow_auto_merge": True}), "app-token")
+        self.assertEqual(result["status"], "error")
+        self.assertIn("did not match", result["data"]["errors"][0]["message"])
+
+
 class RepositoryMetadataExecutionTests(unittest.TestCase):
     class MetadataClient:
         def __init__(self, *, apply_template=True):
