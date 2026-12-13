@@ -35,7 +35,7 @@ class GatewayAppTokenCoverageTests(unittest.TestCase):
         self.assertIn("issues: write", apply)
         self.assertIn('GH_TOKEN: ${{ github.token }}', apply)
         self.assertIn('GATEWAY_DISCOVERY_TOKEN: ${{ steps.gateway-app-token.outputs.token }}', apply)
-        self.assertIn('GH_APP_TOKEN: ${{ steps.installation-token.outputs.token || steps.app-token.outputs.token }}', apply)
+        self.assertIn('GH_APP_TOKEN: ${{ steps.release-app-token.outputs.token || steps.installation-token.outputs.token || steps.app-token.outputs.token }}', apply)
 
     def test_other_privileged_gateway_workflows_keep_their_app_tokens(self):
         paths = [

@@ -308,9 +308,57 @@ jobs:
               output.write(f"token={token}\n")
           PY
 
+      - name: Validate dedicated release App profile configuration
+        id: release-app-profile
+        if: >-
+          steps.validate-request.outcome == 'success' &&
+          steps.duplicate-validation.outcome == 'success' &&
+          steps.atomic-claim.outcome == 'success' &&
+          vars.GATEWAY_RELEASE_TARGET_REPOSITORY == steps.validate-request.outputs.repository &&
+          (
+            steps.validate-request.outputs.operation == 'workflow.dispatch' ||
+            steps.validate-request.outputs.operation == 'rest.environments.create' ||
+            steps.validate-request.outputs.operation == 'rest.environments.update' ||
+            steps.validate-request.outputs.operation == 'rest.rulesets.create' ||
+            steps.validate-request.outputs.operation == 'rest.rulesets.update'
+          )
+        env:
+          RELEASE_APP_ID: ${{ vars.GATEWAY_RELEASE_APP_ID }}
+          RELEASE_APP_PRIVATE_KEY: ${{ secrets.GATEWAY_RELEASE_APP_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_APP_ID" =~ ^[0-9]+$ ]] || { echo "::error::GATEWAY_RELEASE_APP_ID must be configured as a numeric App ID"; exit 1; }
+          test -n "$RELEASE_APP_PRIVATE_KEY" || { echo "::error::GATEWAY_RELEASE_APP_PRIVATE_KEY is missing"; exit 1; }
+          echo "Dedicated release App profile is configured for the exact target and allowlisted operation."
+
+      - name: Mint a single-repository, least-privilege Release App token
+        id: release-app-token
+        if: steps.release-app-profile.outcome == 'success'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_RELEASE_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ steps.validate-request.outputs.repository_owner }}
+          repositories: ${{ steps.validate-request.outputs.repository_name }}
+          permission-metadata: read
+          permission-actions: ${{ steps.validate-request.outputs.permission_actions }}
+          permission-administration: ${{ steps.validate-request.outputs.permission_administration }}
+          permission-checks: ${{ steps.validate-request.outputs.permission_checks }}
+          permission-contents: ${{ steps.validate-request.outputs.permission_contents }}
+          permission-workflows: ${{ steps.validate-request.outputs.permission_workflows }}
+          permission-deployments: ${{ steps.validate-request.outputs.permission_deployments }}
+          permission-issues: ${{ steps.validate-request.outputs.permission_issues }}
+          permission-organization-projects: ${{ steps.validate-request.outputs.permission_organization_projects }}
+          permission-pages: ${{ steps.validate-request.outputs.permission_pages }}
+          permission-pull-requests: ${{ steps.validate-request.outputs.permission_pull_requests }}
       - name: Mint a single-repository, minimum-permission GitHub App token
         id: app-token
-        if: steps.validate-request.outcome == 'success' && steps.duplicate-validation.outcome == 'success' && steps.atomic-claim.outcome == 'success' && steps.validate-request.outputs.operation != 'rest.installation.repositories.list'
+        if: >-
+          steps.validate-request.outcome == 'success' &&
+          steps.duplicate-validation.outcome == 'success' &&
+          steps.atomic-claim.outcome == 'success' &&
+          steps.validate-request.outputs.operation != 'rest.installation.repositories.list' &&
+          steps.release-app-profile.outcome == 'skipped'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
           client-id: ${{ vars.GATEWAY_APP_ID }}
@@ -372,15 +420,15 @@ jobs:
 
       - name: Execute only the registered GitHub API operation
         id: execute
-        if: success() && (steps.app-token.outcome == 'success' || steps.installation-token.outcome == 'success') && (steps.validate-request.outputs.operation != 'bootstrap.adoption' || steps.child-app-token.outcome == 'success') && (steps.validate-request.outputs.operation != 'rest.installation.repositories.list' || steps.app-installation-jwt.outcome == 'success')
+        if: success() && (steps.release-app-token.outcome == 'success' || steps.app-token.outcome == 'success' || steps.installation-token.outcome == 'success') && (steps.validate-request.outputs.operation != 'bootstrap.adoption' || steps.child-app-token.outcome == 'success') && (steps.validate-request.outputs.operation != 'rest.installation.repositories.list' || steps.app-installation-jwt.outcome == 'success')
         env:
-          GH_APP_TOKEN: ${{ steps.installation-token.outputs.token || steps.app-token.outputs.token }}
+          GH_APP_TOKEN: ${{ steps.release-app-token.outputs.token || steps.installation-token.outputs.token || steps.app-token.outputs.token }}
           GATEWAY_CHILD_APP_TOKEN: ${{ steps.child-app-token.outputs.token }}
-          GH_TOKEN: ${{ steps.installation-token.outputs.token || steps.app-token.outputs.token }}
+          GH_TOKEN: ${{ steps.release-app-token.outputs.token || steps.installation-token.outputs.token || steps.app-token.outputs.token }}
           GATEWAY_DISCOVERY_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
           GATEWAY_APP_JWT: ${{ steps.app-installation-jwt.outputs.token }}
-          GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}
-          GATEWAY_INSTALLATION_ID: ${{ steps.child-app-token.outputs.installation-id || steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id }}
+          GATEWAY_APP_ID: ${{ steps.release-app-token.outcome == 'success' && vars.GATEWAY_RELEASE_APP_ID || vars.GATEWAY_APP_ID }}
+          GATEWAY_INSTALLATION_ID: ${{ steps.release-app-token.outputs.installation-id || steps.child-app-token.outputs.installation-id || steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id }}
           BOOTSTRAP_SOURCE_ROOT: bootstrap-source
           GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.issue_number }}
           GATEWAY_ACTOR_ID: ${{ inputs.actor_id }}
@@ -487,7 +535,7 @@ jobs:
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           REQUEST_ID: ${{ inputs.request_id }}
           ACTOR_ID: ${{ inputs.actor_id }}
-          GATEWAY_APP_SLUG: ${{ steps.gateway-app-token.outputs.app-slug || steps.installation-token.outputs.app-slug || steps.app-token.outputs.app-slug }}
+          GATEWAY_APP_SLUG: ${{ steps.gateway-app-token.outputs.app-slug || steps.release-app-token.outputs.app-slug || steps.installation-token.outputs.app-slug || steps.app-token.outputs.app-slug }}
           RESULT_FILE: gateway-result.json
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
