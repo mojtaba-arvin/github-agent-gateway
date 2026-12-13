@@ -473,6 +473,68 @@ def _environment_config_sha256(environment: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(visible,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
+def _environment_branch_policies(client: "GitHubClient", repo: str, name: str) -> list[dict[str, Any]]:
+    path=repo+"/environments/"+urllib.parse.quote(name,safe="")+"/deployment-branch-policies"
+    response=client.get(path)
+    policies=response.get("branch_policies") if isinstance(response,dict) else None
+    if not isinstance(policies,list):
+        raise TaskError("deployment branch policy read-back did not return a branch_policies list")
+    normalized=[]
+    for item in policies:
+        if not isinstance(item,dict) or type(item.get("id")) is not int or item["id"]<=0 or not isinstance(item.get("name"),str):
+            raise TaskError("deployment branch policy read-back contains an invalid record")
+        normalized.append({"id":item["id"],"name":item["name"]})
+    return normalized
+
+
+def _environment_matches_request(environment: dict[str, Any], params: dict[str, Any]) -> bool:
+    if environment.get("name") != params["environment_name"]:
+        return False
+    if environment.get("deployment_branch_policy") != params["deployment_branch_policy"]:
+        return False
+    if environment.get("can_admins_bypass") is not params["can_admins_bypass"]:
+        return False
+    rules=environment.get("protection_rules") or []
+    wait_timer=next((rule.get("wait_timer",0) for rule in rules if rule.get("type")=="wait_timer"),0)
+    reviewer_rule=next((rule for rule in rules if rule.get("type")=="required_reviewers"),None)
+    actual_reviewers=[]
+    if reviewer_rule:
+        for item in reviewer_rule.get("reviewers") or []:
+            reviewer=item.get("reviewer") or {}
+            actual_reviewers.append({"type":item.get("type"),"id":reviewer.get("id")})
+    expected_reviewers=sorted(params["reviewers"],key=lambda item:(item["type"],item["id"]))
+    actual_reviewers=sorted(actual_reviewers,key=lambda item:(item.get("type") or "",item.get("id") or 0))
+    actual_prevent_self_review=bool(reviewer_rule and reviewer_rule.get("prevent_self_review",False))
+    return (
+        wait_timer == params["wait_timer"]
+        and actual_prevent_self_review is params["prevent_self_review"]
+        and actual_reviewers == expected_reviewers
+    )
+
+
+def _reconcile_environment_branch_policies(
+    client: "GitHubClient", repo: str, name: str, desired_names: list[str]
+) -> list[dict[str, Any]]:
+    base=repo+"/environments/"+urllib.parse.quote(name,safe="")+"/deployment-branch-policies"
+    current=_environment_branch_policies(client,repo,name)
+    current_names={item["name"] for item in current}
+    desired=set(desired_names)
+    # Add before deleting so a failed addition never leaves the Environment with a wider policy.
+    for pattern in sorted(desired-current_names):
+        client.request("POST",base,{"name":pattern})
+    current=_environment_branch_policies(client,repo,name)
+    current_names={item["name"] for item in current}
+    if not desired.issubset(current_names):
+        raise TaskError("deployment branch policy additions were not confirmed by read-back")
+    for item in current:
+        if item["name"] not in desired:
+            client.request("DELETE",base+"/"+str(item["id"]))
+    verified=_environment_branch_policies(client,repo,name)
+    if {item["name"] for item in verified} != desired:
+        raise TaskError("deployment branch policies differ from the requested exact set after reconciliation")
+    return verified
+
+
 def _assert_environment_unreferenced(client: "GitHubClient", repo: str, default_branch: str, environment_name: str) -> str:
     if not isinstance(default_branch,str) or not default_branch:
         raise TaskError("target repository default branch is unavailable; refusing environment deletion")
@@ -1647,6 +1709,48 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             raise
         raise TaskError("deployment still exists after deletion")
 
+    if op in {"rest.environments.create","rest.environments.update"}:
+        name=p["environment_name"]
+        path=repo+"/environments/"+urllib.parse.quote(name,safe="")
+        body={key:p[key] for key in ("wait_timer","prevent_self_review","reviewers","deployment_branch_policy","can_admins_bypass")}
+        desired_policies=p["branch_policies"]
+        if op == "rest.environments.create":
+            try:
+                existing=client.get(path)
+            except GitHubAPIError as exc:
+                if exc.status != 404:
+                    raise
+                existing=None
+            if existing is not None:
+                existing_policies=_environment_branch_policies(client,repo,name)
+                if _environment_matches_request(existing,p) and {item["name"] for item in existing_policies} == set(desired_policies):
+                    return _result(op,"already_exists_verified",{"environment":existing,
+                        "branch_policies":existing_policies,"config_sha256":_environment_config_sha256(existing),"verified":True})
+                raise TaskError("Environment already exists with a different configuration; inspect it and use guarded update")
+            client.request("PUT",path,body)
+        else:
+            current=client.get(path)
+            if not isinstance(current,dict) or current.get("name")!=name:
+                raise TaskError("environment lookup did not return the exact requested name")
+            if current.get("updated_at") != p["expected_updated_at"]:
+                raise TaskError("environment updated_at changed since inspection; refusing update")
+            if _environment_config_sha256(current) != p["expected_config_sha256"]:
+                raise TaskError("environment protection configuration changed since inspection; refusing update")
+            current_policies=_environment_branch_policies(client,repo,name)
+            if sorted(item["name"] for item in current_policies) != sorted(p["expected_branch_policies"]):
+                raise TaskError("deployment branch policies changed since inspection; refusing update")
+            client.request("PUT",path,body)
+        # Reconcile even after a potentially ambiguous PUT; never assume a write succeeded.
+        environment=client.get(path)
+        if not isinstance(environment,dict) or not _environment_matches_request(environment,p):
+            raise TaskError("Environment configuration did not match the requested values after write")
+        policies=_reconcile_environment_branch_policies(client,repo,name,desired_policies)
+        final_environment=client.get(path)
+        if not isinstance(final_environment,dict) or not _environment_matches_request(final_environment,p):
+            raise TaskError("Environment configuration changed during branch-policy reconciliation")
+        return _result(op,"ok",{"environment":final_environment,"branch_policies":policies,
+            "config_sha256":_environment_config_sha256(final_environment),"verified":True})
+
     if op == "rest.environments.list":
         environments=client.paginate(repo+"/environments")
         return _result(op,"ok",[{"name":item.get("name"),"updated_at":item.get("updated_at"),
@@ -1660,7 +1764,9 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         environment=client.get(path)
         if not isinstance(environment,dict) or environment.get("name")!=p["environment_name"]:
             raise TaskError("environment lookup did not return the exact requested name")
-        return _result(op,"ok",{"environment":environment,"config_sha256":_environment_config_sha256(environment)})
+        policies=_environment_branch_policies(client,repo,p["environment_name"])
+        return _result(op,"ok",{"environment":environment,"branch_policies":policies,
+            "config_sha256":_environment_config_sha256(environment)})
 
     if op == "rest.environments.delete":
         name=p["environment_name"]
