@@ -454,9 +454,9 @@ def update_gateway_result_target_outcome(token: str, gateway_repository: str, is
         author, body = comment.get("user") or {}, comment.get("body")
         if author.get("login") != BOT_LOGIN or author.get("id") != BOT_ID or not isinstance(body, str) or not body.startswith("gateway-result:v1"):
             continue
-        if not re.search(r"(?m)^Request: " + re.escape(str(record["request_id"])) + r"\\s*$", body):
+        if not re.search(r"(?m)^Request: " + re.escape(str(record["request_id"])) + r"\s*$", body):
             continue
-        prefix, separator, raw = body.partition("JSON result:\\n")
+        prefix, separator, raw = body.partition("JSON result:\n")
         if not separator:
             continue
         try:
