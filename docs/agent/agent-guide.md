@@ -96,6 +96,10 @@ For generic REST, `method` and `path` are parameters of the registered `rest.req
 
 To enable or disable GitHub's template-repository flag, use the registered `rest.repository.metadata.update` operation with only `{"is_template": true}` or `{"is_template": false}` in `params`. This is a repository-scoped GH-012 Administration:write operation; it preserves Description and Topics and reports success only after read-back. Do not use a generic REST request or target-local privileged workflow for this field.
 
+### Repository-level Auto-merge setting
+
+To enable or disable the repository-level Auto-merge capability, use the registered `rest.repository.auto_merge.update` operation with exactly `{"allow_auto_merge": true}` or `{"allow_auto_merge": false}` in `params`. This GH-024 operation requires Administration:write on the exact target repository and verifies the boolean by read-back. It preserves all unrelated repository settings. It does **not** enable Auto-merge on any individual pull request; each eligible PR requires its own separate Auto-merge action, and GitHub's required checks, reviews, merge method, and branch protections remain authoritative.
+
 ## Result handling
 
 - Do not report success from Issue creation, Preview, or workflow dispatch alone.
