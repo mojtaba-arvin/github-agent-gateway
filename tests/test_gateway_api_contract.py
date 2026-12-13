@@ -595,6 +595,20 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertIn("expected_archive_tag_sha", serialized)
         self.assertIn('"dependentRequired"', serialized)
 
+    def test_ref_delete_accepts_explicit_discard_and_rejects_missing_or_conflicting_confirmation(self):
+        params = self.branch_delete_params()
+        params["lifecycle_disposition"] = "DISCARD"
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.refs.delete", params))
+        params["confirm_unique_content_discard"] = True
+        parsed = parse_request(body("rest.refs.delete", params))
+        self.assertEqual(parsed.params["lifecycle_disposition"], "DISCARD")
+        self.assertTrue(parsed.params["confirm_unique_content_discard"])
+        params["archive_tag"] = "archive/old-branch"
+        params["expected_archive_tag_sha"] = "c" * 40
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.refs.delete", params))
+
     def test_ref_delete_requests_permissions_for_complete_lifecycle_preflight(self):
         parsed = parse_request(body("rest.refs.delete", self.branch_delete_params()))
         self.assertEqual(parsed.permissions, {
