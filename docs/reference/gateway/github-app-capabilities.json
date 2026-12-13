@@ -2115,7 +2115,7 @@
       "id": "GH-024",
       "name": "Repository Auto-merge setting",
       "priority": "P1",
-      "status": "code_implemented_pending_acceptance",
+      "status": "live_e2e_verified",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -2125,13 +2125,30 @@
       "required_behavior": "Set only the repository-level allow_auto_merge boolean through the dedicated rest.repository.auto_merge.update operation; read the current value, write only when it differs, then verify the exact requested value by read-back.",
       "safety_constraints": "Exact target-repository installation token; strict boolean parameter and no other fields; Administration:write only; preserve unrelated repository settings; fail closed if identity or boolean read-back is missing or mismatched; never change per-PR Auto-merge state.",
       "acceptance_criteria": "Accept true and false only; reject missing, non-boolean, or additional parameters; require Administration:write; test idempotent no-op; verify PATCH payload contains only allow_auto_merge and GET read-back matches the request.",
-      "implementation_notes": "Typed repository setting operation kept separate from GH-012 metadata and generic REST. Per-PR Auto-merge remains a separate pull-request operation and is not enabled by this repository-level setting.",
+      "implementation_notes": "Typed repository setting operation kept separate from GH-012 metadata and generic REST. Live App-backed acceptance on the public Bootstrap target changed allow_auto_merge from false to true and verified the exact read-back. Per-PR Auto-merge remains a separate action.",
       "live_e2e_evidence": {
-        "verified_operations": [],
-        "pending_operations": [
+        "verified_operations": [
           "rest.repository.auto_merge.update"
         ],
-        "evidence": []
+        "pending_operations": [],
+        "evidence": [
+          {
+            "target_repository": "mojtaba-arvin/github-repository-bootstrap",
+            "source_issue": 4846,
+            "apply_workflow_run": 49099119042,
+            "operation": "rest.repository.auto_merge.update",
+            "request_id": "bootstrap-enable-auto-merge-20261213-01",
+            "result": "success_readback_verified",
+            "previous_allow_auto_merge": false,
+            "allow_auto_merge": true,
+            "changed": true,
+            "verified": true,
+            "qualification_issue": 4845,
+            "app_id": 6081322,
+            "installation_id": 189590100,
+            "permission": "administration:write"
+          }
+        ]
       }
     }
   ],
