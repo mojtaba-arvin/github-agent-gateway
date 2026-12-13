@@ -4,6 +4,14 @@ All notable user-facing changes to GitHub Agent Gateway are documented here. Ent
 
 The format follows the categories in the [Gateway product release policy](docs/product/release-policy.md).
 
+## [Unreleased]
+
+## [0.1.0-rc.4] - 2026-12-13
+
+### Changed
+- Pin existing-adopter Bootstrap Template Update to immutable Bootstrap v0.1.0-dev.22 release commit `537eb3b35929b50f100d617149b301c7ba2368df`; retain the separate dev19 pins for legacy initial adoption and self-adoption.
+- Align the schema-v2 consumer Skill with the explicit `template_update_preview` / `template_update_apply` contract and exact Preview base, digest, and idempotency binding.
+
 ## [0.1.0-rc.3] - 2026-12-13
 
 ### Fixed
