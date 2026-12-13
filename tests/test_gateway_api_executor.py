@@ -580,12 +580,7 @@ class GenericRestRefAndContentsExecutionTests(unittest.TestCase):
                 "body": {"message": "gateway acceptance", "content": "Z2F0ZXdheQ==",
                          "branch": "gateway-acceptance"},
             }), "app-token")
-        self.assertEqual(existing["status"],"already_exists_type_unverified")
-        self.assertFalse(existing["data"]["verified"])
-        self.assertFalse(created["data"]["verified"])
-        self.assertTrue(created["data"]["environment_verified"])
-        self.assertTrue(created["data"]["branch_policy_names_verified"])
-        self.assertFalse(created["data"]["branch_policy_types_verified"])
+        self.assertTrue(created["data"]["verified"])
         self.assertEqual(created["data"]["readback"]["object"]["sha"], SHA)
         self.assertTrue(written["data"]["verified"])
         self.assertEqual(written["data"]["readback"]["sha"], "file-blob-sha")
@@ -1525,7 +1520,12 @@ class P1RestCapabilityTests(unittest.TestCase):
                 "expected_branch_policies":[item["name"] for item in inspected["data"]["branch_policies"]],
             }),"app-token")
         self.assertEqual(created["data"]["branch_policy_types_submitted"],[{"name":"main","type":"branch"},{"name":"v*","type":"tag"}])
-        self.assertTrue(created["data"]["verified"])
+        self.assertEqual(existing["status"],"already_exists_type_unverified")
+        self.assertFalse(existing["data"]["verified"])
+        self.assertFalse(created["data"]["verified"])
+        self.assertTrue(created["data"]["environment_verified"])
+        self.assertTrue(created["data"]["branch_policy_names_verified"])
+        self.assertFalse(created["data"]["branch_policy_types_verified"])
         self.assertEqual({item["name"] for item in created["data"]["branch_policies"]},{"main","v*"})
         self.assertEqual(inspected["data"]["branch_policies"],client.branch_policies)
         self.assertFalse(updated["data"]["verified"])
