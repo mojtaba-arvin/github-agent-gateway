@@ -1387,3 +1387,4 @@ class GH005DiscardDocumentationContractTests(unittest.TestCase):
             self.assertIn("lifecycle_disposition=DISCARD", document)
             self.assertIn("confirm_unique_content_discard=true", document)
             self.assertIn("discarded paths", document.lower())
+        self.assertIn("live consumer acceptance remains pending", product)
