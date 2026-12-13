@@ -101,6 +101,35 @@ class DuplicateRequestValidationTests(unittest.TestCase):
             validate_duplicate_request(data, current_issue=10, request_id=REQUEST_ID)
         self.assertEqual(caught.exception.code, "DUPLICATE_REQUEST_ID")
 
+    def test_dispatch_idempotency_key_is_scoped_to_the_same_target_repository(self):
+        other_payload = json.loads(envelope("another-request", operation="workflow.dispatch", apply=True).split("\\n", 1)[1])
+        other_payload["target"]["repository"] = "owner/other"
+        other = {"number": 9, "body": "gateway-request:v1\\n" + json.dumps(other_payload)}
+        data = response(
+            request_nodes=[{"number": 10, "body": envelope("current", operation="workflow.dispatch")}],
+            idempotency_nodes=[other],
+        )
+        result = validate_duplicate_request(
+            data, current_issue=10, request_id="current",
+            idempotency_key=IDEMPOTENCY_KEY, operation="workflow.dispatch",
+            target_repository="owner/repo",
+        )
+        self.assertEqual(result["idempotency_matches"], 1)
+
+    def test_dispatch_idempotency_key_rejects_same_target_replay(self):
+        other = {"number": 9, "body": envelope("another-request", operation="workflow.dispatch", apply=True)}
+        data = response(
+            request_nodes=[{"number": 10, "body": envelope("current", operation="workflow.dispatch")}],
+            idempotency_nodes=[other],
+        )
+        with self.assertRaises(DuplicateValidationError) as caught:
+            validate_duplicate_request(
+                data, current_issue=10, request_id="current",
+                idempotency_key=IDEMPOTENCY_KEY, operation="workflow.dispatch",
+                target_repository="owner/repo",
+            )
+        self.assertEqual(caught.exception.code, "DUPLICATE_IDEMPOTENCY_KEY")
+
     def test_rejects_duplicate_apply_idempotency_key(self):
         other = {"number": 9, "body": envelope("another-request", apply=True)}
         data = response(request_nodes=[{"number": 10, "body": envelope()}], idempotency_nodes=[other])
