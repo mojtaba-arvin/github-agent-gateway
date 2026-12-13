@@ -113,6 +113,10 @@ The exact operation names, permission requirements, limitations, and evidence st
 
 Gateway does not bypass repository permissions, branch protection, rulesets, environment approvals, or other target-owned policy. It is not a CI replacement, a general-purpose policy engine, or a native ChatGPT tool/MCP endpoint.
 
+### Private target repositories
+
+The public Gateway Issue Inbox is **not eligible for private target repositories**. Do not submit a private repository name, ref, Issue/PR number, SHA, metadata, or operation payload to a public Gateway Issue or comment; a later privacy scrub is not an acceptable boundary. Stop with `PRIVATE_GATEWAY_REQUIRED` unless an explicitly configured private Gateway deployment and private request inbox are available. The private deployment must use its own protected Actions secrets and App installation. Never copy the App private key, JWT, or installation token into a target repository or instruction library.
+
 ## Who it is for
 
 **AI-powered Repository Operators & Tool Builders**
