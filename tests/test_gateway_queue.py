@@ -756,3 +756,12 @@ class OrphanReconciliationScheduleTests(unittest.TestCase):
         self.assertIn("github.event.schedule == '13,43 * * * *' && 'orphan_reconcile'", workflow)
         self.assertNotIn("github.event.schedule == '17 3 * * *' && 'all'", workflow)
 
+
+
+    def test_orphan_reconciliation_bounds_preview_run_inventory(self):
+        root = Path(__file__).resolve().parents[1]
+        source = (root / "scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        self.assertIn("ORPHAN_PREVIEW_RUN_PAGE_SIZE=20", source)
+        self.assertIn("MAX_WORKFLOW_RUN_PAGES=10", source)
+        self.assertIn("per_page={ORPHAN_PREVIEW_RUN_PAGE_SIZE}", source)
+        self.assertIn("range(MAX_WORKFLOW_RUN_PAGES)", source)
