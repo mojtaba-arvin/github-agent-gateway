@@ -902,6 +902,8 @@ class P1RestCapabilityTests(unittest.TestCase):
             def paginate(self, path):
                 if path.endswith("/branches?per_page=100"):
                     return [{"name": "old-branch", "commit": {"sha": branch_sha}}]
+                if path.endswith("/git/matching-refs/tags/archive/?per_page=100"):
+                    return [{"ref": "refs/tags/" + tag, "object": {"sha": tag_sha, "type": "tag"}}]
                 return super().paginate(path)
 
         params = delete_params(expected_sha=branch_sha)
@@ -949,8 +951,6 @@ class P1RestCapabilityTests(unittest.TestCase):
                             "commits": [{}, {}, {}], "files": [{"filename": "unique-work.py"}]}
                 if path.endswith("/git/trees/" + "d" * 40):
                     return {"truncated": False, "tree": [{"path": "unique-work.py", "type": "blob", "mode": "100644", "sha": "f" * 40}]}
-                if path.endswith("/git/ref/tags/" + tag):
-                    return {"object": {"sha": tag_sha, "type": "tag"}}
                 if path.endswith("/git/tags/" + tag_sha):
                     return {
                         "tag": tag,
@@ -968,6 +968,8 @@ class P1RestCapabilityTests(unittest.TestCase):
             def paginate(self, path):
                 if path.endswith("/branches?per_page=100"):
                     return [{"name": "old-branch", "commit": {"sha": branch_sha}}]
+                if path.endswith("/git/matching-refs/tags/archive/?per_page=100"):
+                    return [{"ref": "refs/tags/" + tag, "object": {"sha": tag_sha, "type": "commit" if self.mode == "lightweight" else "tag"}}]
                 return super().paginate(path)
 
         params = delete_params(expected_sha=branch_sha)
@@ -1001,8 +1003,6 @@ class P1RestCapabilityTests(unittest.TestCase):
                             "commits": [{}, {}, {}], "files": [{"filename": "unique-work.py"}]}
                 if path.endswith("/git/trees/" + "d" * 40):
                     return {"truncated": False, "tree": [{"path": "unique-work.py", "type": "blob", "mode": "100644", "sha": "f" * 40}]}
-                if path.endswith("/git/ref/tags/" + tag):
-                    return {"object": {"sha": tag_sha, "type": "commit" if self.mode == "lightweight" else "tag"}}
                 if path.endswith("/git/tags/" + tag_sha):
                     return {
                         "tag": tag,
