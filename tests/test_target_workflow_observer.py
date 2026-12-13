@@ -37,6 +37,17 @@ def fixture():
     return issue, comment, marker
 
 
+class ObserverWorkflowTriggerTests(unittest.TestCase):
+    def test_apply_completion_wakes_observer_without_self_dispatch_loop(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github/workflows/gateway-target-workflow-observer.yml").read_text(encoding="utf-8")
+        self.assertIn("      - Gateway Issue Inbox App execution", workflow)
+        self.assertIn("  schedule:", workflow)
+        self.assertIn("  workflow_dispatch:", workflow)
+        self.assertNotIn("      - Gateway target workflow lifecycle observer", workflow)
+
+
 class TargetMarkerValidationTests(unittest.TestCase):
     def test_accepts_exact_gateway_authored_marker_and_body_digest(self):
         issue, comment, marker = fixture()
