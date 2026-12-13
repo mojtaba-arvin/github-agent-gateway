@@ -539,6 +539,8 @@ def parse_request(body: str) -> GatewayRequest:
     if not isinstance(params, dict):
         raise TaskError("params must be a JSON object")
     _check_json_depth(params)
+    if operation == "rest.repository.auto_merge.update" and type(params.get("allow_auto_merge")) is not bool:
+        raise TaskError("allow_auto_merge must be a boolean")
     if operation == "gateway.instance.qualify":
         if set(params) != {"instance_config", "required_permissions"}:
             raise TaskError("Gateway instance qualification accepts only instance_config and required_permissions")
