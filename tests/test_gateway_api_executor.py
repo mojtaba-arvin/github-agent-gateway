@@ -2738,7 +2738,7 @@ class UnrelatedHistoryRefDeleteTests(unittest.TestCase):
     BRANCH_TREE_SHA = "d" * 40
     NESTED_TREE_SHA = "e" * 40
     SHARED_BLOB_SHA = "f" * 40
-    UNIQUE_BLOB_SHA = "g" * 40
+    UNIQUE_BLOB_SHA = "9" * 40
 
     class UnrelatedHistoryClient(FakeClient):
         def __init__(self, *, truncated=False, same_tree=False, compare_status=404):
@@ -2851,7 +2851,8 @@ class UnrelatedHistoryRefDeleteTests(unittest.TestCase):
 
     def test_ref_delete_rejects_delete_disposition_for_unrelated_unique_paths(self):
         client = self.UnrelatedHistoryClient()
-        params = self._params(lifecycle_disposition="DELETE", confirm_unique_content_discard=False)
+        params = self._params(lifecycle_disposition="DELETE")
+        params.pop("confirm_unique_content_discard")
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             with self.assertRaisesRegex(TaskError, "branch has unique tree content not preserved"):
                 execute(request("rest.refs.delete", params), "app-token")
@@ -2860,9 +2861,9 @@ class UnrelatedHistoryRefDeleteTests(unittest.TestCase):
     def test_ref_delete_fails_closed_for_malformed_unrelated_history_tree_path(self):
         class MalformedTree(self.UnrelatedHistoryClient):
             def get(self, path):
-                if path.endswith("/git/trees/" + self.BRANCH_TREE_SHA + "?recursive=1"):
+                if path.endswith("/git/trees/" + UnrelatedHistoryRefDeleteTests.BRANCH_TREE_SHA + "?recursive=1"):
                     return {"truncated": False, "tree": [
-                        {"path": "../escape", "type": "blob", "mode": "100644", "sha": self.UNIQUE_BLOB_SHA},
+                        {"path": "../escape", "type": "blob", "mode": "100644", "sha": UnrelatedHistoryRefDeleteTests.UNIQUE_BLOB_SHA},
                     ]}
                 return super().get(path)
 
@@ -2875,10 +2876,10 @@ class UnrelatedHistoryRefDeleteTests(unittest.TestCase):
     def test_ref_delete_fails_closed_for_oversized_unrelated_history_tree(self):
         class OversizedTree(self.UnrelatedHistoryClient):
             def get(self, path):
-                if path.endswith("/git/trees/" + self.BRANCH_TREE_SHA + "?recursive=1"):
+                if path.endswith("/git/trees/" + UnrelatedHistoryRefDeleteTests.BRANCH_TREE_SHA + "?recursive=1"):
                     return {"truncated": False, "tree": [
                         {"path": f"file-{index}.json", "type": "blob", "mode": "100644",
-                         "sha": self.UNIQUE_BLOB_SHA}
+                         "sha": UnrelatedHistoryRefDeleteTests.UNIQUE_BLOB_SHA}
                         for index in range(601)
                     ]}
                 return super().get(path)
