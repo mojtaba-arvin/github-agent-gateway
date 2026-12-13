@@ -120,7 +120,19 @@ jobs:
           fi
           branch="feat/issue-36-evidence-ingestion-run-${GITHUB_RUN_ID}"
           mkdir -p "$DESTINATION_DIR/data/ingestion/github" "$DESTINATION_DIR/data/source-candidates/github"
-          cp -Rn "$OUTPUT_DIR/bundles/." "$DESTINATION_DIR/data/ingestion/github/"
+          while IFS= read -r -d '' bundle_path; do
+            repository_id="$(basename "$(dirname "$bundle_path")")"
+            bundle_id="$(jq -r '.bundle_id' "$bundle_path")"
+            if [ -z "$bundle_id" ] || [ "$bundle_id" = "null" ] || [[ "$bundle_id" == */* ]]; then
+              echo "Evidence Bundle has an invalid logical bundle ID."
+              exit 1
+            fi
+            safe_bundle_id="$(printf '%s' "$bundle_id" | tr ':' '-')"
+            destination_bundle_dir="$DESTINATION_DIR/data/ingestion/github/$repository_id"
+            mkdir -p "$destination_bundle_dir"
+            rm -f "$destination_bundle_dir/$bundle_id.json"
+            cp "$bundle_path" "$destination_bundle_dir/$safe_bundle_id.json"
+          done < <(find "$OUTPUT_DIR/bundles" -type f -name '*.json' -print0)
           cp -R "$OUTPUT_DIR/candidates/." "$DESTINATION_DIR/data/source-candidates/github/"
           mkdir -p "$DESTINATION_DIR/data/ingestion/github/checkpoints"
           cp -R "$OUTPUT_DIR/checkpoints/." "$DESTINATION_DIR/data/ingestion/github/checkpoints/"
@@ -129,7 +141,9 @@ jobs:
           git -C "$DESTINATION_DIR" checkout -b "$branch"
           git -C "$DESTINATION_DIR" add data/ingestion/github data/source-candidates/github
           changed_paths="$RUNNER_TEMP/openstrategist-changed-paths.txt"
-          git -C "$DESTINATION_DIR" diff --cached --name-only > "$changed_paths"
+          deleted_paths="$RUNNER_TEMP/openstrategist-deleted-paths.txt"
+          git -C "$DESTINATION_DIR" diff --cached --diff-filter=ACM --name-only > "$changed_paths"
+          git -C "$DESTINATION_DIR" diff --cached --diff-filter=D --name-only > "$deleted_paths"
           if git -C "$DESTINATION_DIR" diff --cached --quiet; then
             echo "No new evidence changes to persist."
             exit 0
@@ -144,8 +158,37 @@ jobs:
             --title "feat(ingestion): ingest public github evidence batch" \
             --body-file "$SUMMARY_MARKDOWN")"
           echo "Created destination PR: $pr_url"
-          gh pr checks "$pr_url" --watch --fail-fast
-          gh pr merge "$pr_url" --squash --delete-branch
+          pr_head_sha="$(gh pr view "$pr_url" --repo mojtaba-arvin/openstrategist --json headRefOid --jq .headRefOid)"
+          if [[ ! "$pr_head_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Destination PR did not expose a valid exact head SHA."
+            exit 1
+          fi
+          echo "Waiting for required policy-gate on exact PR head $pr_head_sha."
+          deadline=$((SECONDS + 1200))
+          while true; do
+            checks_json="$(gh api "repos/mojtaba-arvin/openstrategist/commits/$pr_head_sha/check-runs?per_page=100")"
+            policy_state="$(jq -r '[.check_runs[] | select(.name == "policy-gate")] | if length == 0 then "missing" else max_by(.id) | "\(.status):\(.conclusion // '')" end' <<< "$checks_json")"
+            if [ "$policy_state" = "completed:success" ]; then
+              echo "Required policy-gate succeeded for exact PR head $pr_head_sha."
+              break
+            fi
+            if [[ "$policy_state" == completed:* ]]; then
+              echo "Required policy-gate completed unsuccessfully for exact PR head: $policy_state"
+              exit 1
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "Timed out waiting for policy-gate on exact PR head $pr_head_sha."
+              exit 1
+            fi
+            echo "policy-gate state: $policy_state; retrying in 10 seconds."
+            sleep 10
+          done
+          current_head_sha="$(gh pr view "$pr_url" --repo mojtaba-arvin/openstrategist --json headRefOid --jq .headRefOid)"
+          if [ "$current_head_sha" != "$pr_head_sha" ]; then
+            echo "Destination PR head changed while waiting for policy-gate; refusing to merge stale evidence."
+            exit 1
+          fi
+          gh pr merge "$pr_url" --repo mojtaba-arvin/openstrategist --squash --delete-branch
           git -C "$DESTINATION_DIR" fetch origin main
           while IFS= read -r path; do
             [ -n "$path" ] || continue
@@ -156,7 +199,14 @@ jobs:
               exit 1
             fi
           done < "$changed_paths"
-          echo "Verified every changed evidence, candidate, and checkpoint blob on destination main."
+          while IFS= read -r path; do
+            [ -n "$path" ] || continue
+            if git -C "$DESTINATION_DIR" rev-parse --verify "origin/main:$path" >/dev/null 2>&1; then
+              echo "Destination read-back found a legacy bundle path that should have been removed."
+              exit 1
+            fi
+          done < "$deleted_paths"
+          echo "Verified added/updated blobs and confirmed legacy bundle paths are absent on destination main."
 
       - name: Publish sanitized summary to the Gateway Issue Inbox
         if: always()
