@@ -291,7 +291,7 @@ class GatewayResultTerminalPublicationTests(unittest.TestCase):
         result = {"operation": "workflow.dispatch", "protocol_version": 1, "repository": TARGET,
                   "request_id": REQUEST_ID, "status": "dispatched",
                   "data": {"run_id": 123, "run_url": f"https://github.com/{TARGET}/actions/runs/123"}}
-        comment = {"id": 555, "user": {"id": observer.BOT_ID, "login": observer.BOT_LOGIN},
+        comment = {"id": 555, "user": {"id": observer.RESULT_BOT_ID, "login": observer.RESULT_BOT_LOGIN},
                    "body": "gateway-result:v1\n\nRequest: " + REQUEST_ID + "\nStatus: dispatched\nJSON result:\n" + json.dumps(result)}
         paginate.return_value = [comment]
         record = {"request_id": REQUEST_ID, "run_id": 123, "run_url": result["data"]["run_url"]}
@@ -300,6 +300,16 @@ class GatewayResultTerminalPublicationTests(unittest.TestCase):
         self.assertEqual(updated["status"], "dispatched")
         self.assertEqual(updated["data"]["target_workflow"]["status"], "target_succeeded")
         self.assertEqual(updated["data"]["target_workflow"]["conclusion"], "success")
+
+    @patch("scripts.observe_target_workflows.paginate")
+    def test_actions_bot_lookalike_is_not_accepted_as_gateway_result(self, paginate):
+        comment = {"id": 555, "user": {"id": observer.BOT_ID, "login": observer.BOT_LOGIN},
+                   "body": "gateway-result:v1\\n\\nRequest: " + REQUEST_ID}
+        paginate.return_value = [comment]
+        with self.assertRaisesRegex(ValueError, "missing or ambiguous"):
+            observer.update_gateway_result_target_outcome("gateway-token", GATEWAY, 7,
+                {"request_id": REQUEST_ID, "run_id": 123, "run_url": "https://github.com/x/y/actions/runs/123"},
+                "target_failed", "failure")
 
     @patch("scripts.observe_target_workflows.paginate", return_value=[])
     def test_missing_result_comment_fails_closed(self, paginate):

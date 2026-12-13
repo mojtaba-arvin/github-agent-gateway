@@ -17,6 +17,8 @@ from typing import Any
 API = "https://api.github.com"
 BOT_LOGIN = "github-actions[bot]"
 BOT_ID = 41898282
+RESULT_BOT_LOGIN = "mojtaba-repository-automation[bot]"
+RESULT_BOT_ID = 365439602
 MARKER = "gateway-target-run:v1"
 REQUEST_MARKER = "gateway-request:v1"
 MAX_PAGES = 10
@@ -452,7 +454,7 @@ def update_gateway_result_target_outcome(token: str, gateway_repository: str, is
     matches = []
     for comment in comments:
         author, body = comment.get("user") or {}, comment.get("body")
-        if author.get("login") != BOT_LOGIN or author.get("id") != BOT_ID or not isinstance(body, str) or not body.startswith("gateway-result:v1"):
+        if author.get("login") != RESULT_BOT_LOGIN or author.get("id") != RESULT_BOT_ID or not isinstance(body, str) or not body.startswith("gateway-result:v1"):
             continue
         if not re.search(r"(?m)^Request: " + re.escape(str(record["request_id"])) + r"\s*$", body):
             continue
