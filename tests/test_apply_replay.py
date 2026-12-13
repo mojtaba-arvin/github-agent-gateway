@@ -154,13 +154,13 @@ class ApplyReplayGuardTests(unittest.TestCase):
 
     def test_missing_lifecycle_marker_author_fails_closed(self):
         with self.assertRaisesRegex(RuntimeError, "author is missing"):
-            has_queue_admission([{"body": "gateway-queue:v1\\n{}"}], "request-1")
+            has_queue_admission([{"body": "gateway-queue:v1\n{}"}], "request-1")
 
     def test_human_authored_lifecycle_lookalikes_do_not_consume_key(self):
         comments = [
-            {"body": "gateway-queue:v1\\n" + json.dumps({"request_id": "request-1"}),
+            {"body": "gateway-queue:v1\n" + json.dumps({"request_id": "request-1"}),
              "user": {"login": "untrusted-user"}},
-            {"body": "gateway-result:v1\\n\\nRequest: request-1\\nStatus: ok",
+            {"body": "gateway-result:v1\n\nRequest: request-1\nStatus: ok",
              "user": {"login": "untrusted-user"}},
         ]
         self.assertFalse(has_queue_admission(comments, "request-1"))
@@ -189,7 +189,7 @@ class WorkflowDispatchIdempotencyDuplicateTests(unittest.TestCase):
             "repository": {"issue": {"comments": {"nodes": [], "pageInfo": {"hasPreviousPage": False}}}},
             "requestMatches": {"issueCount": 0, "nodes": []},
             "idempotencyMatches": {"issueCount": 1, "nodes": [{
-                "number": 99, "body": "gateway-request:v1\\n" + json.dumps({
+                "number": 99, "body": "gateway-request:v1\n" + json.dumps({
                     "schema_version": 1, "request_id": "older-request", "operation": "workflow.dispatch",
                     "target": {"repository": "owner/target"},
                     "params": {"workflow": "ci.yml", "ref": "main", "inputs": {},
