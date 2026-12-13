@@ -95,10 +95,43 @@ jobs:
       gateway_sha: ${{ matrix.request.gateway_sha }}
     secrets: inherit
 
-  continue:
+  recover:
     needs: [discover, apply]
     if: >-
       always() &&
+      needs.discover.result == 'success' &&
+      (
+        (github.event_name == 'schedule' && github.event.schedule == '*/5 * * * *') ||
+        (github.event_name == 'workflow_dispatch' && inputs.scan_mode == 'active_queue')
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+    steps:
+      - name: Check out protected Gateway source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Reconcile dispatching records inside the serialized queue run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GATEWAY_REPOSITORY_ID: ${{ github.repository_id }}
+          QUEUE_SCAN_MODE: recovery_only
+        run: python scripts/process_gateway_queue.py
+
+  continue:
+    needs: [discover, apply, recover]
+    if: >-
+      always() &&
+      (needs.recover.result == 'success' || needs.recover.result == 'skipped') &&
       needs.discover.outputs.queue != '[]' &&
       needs.discover.outputs.queue != ''
     runs-on: ubuntu-latest

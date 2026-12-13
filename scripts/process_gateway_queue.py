@@ -664,6 +664,9 @@ def main()->int:
             summary.append(f"Issue #{issue['number']}: targeted result reconciliation is read/reconcile-only; Apply admission remains with the scheduled queue scan.")
             continue
         if status=="dispatching":
+            if scan_mode not in {"recovery_only","targeted_reconcile","all"}:
+                summary.append("Dispatching state is owned by the recovery-only scanner; active queue admission skipped it.")
+                continue
             try: expired=not isinstance(record.get("lease_until"),str) or epoch(record["lease_until"])<=now
             except (ValueError,OverflowError): expired=True
             if expired:
