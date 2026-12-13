@@ -312,7 +312,8 @@ class DuplicateValidationCliOutputTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("graphql_requests=1\n", output)
-        self.assertNotIn("\n", output)
+        self.assertTrue(output.endswith("\n"))
+        self.assertTrue(all("=" in line for line in output.splitlines()))
         self.assertIn("### Duplicate validation metrics\n", summary)
         self.assertIn("| graphql_requests | 1 |\n", summary)
 
@@ -324,7 +325,8 @@ class DuplicateValidationCliOutputTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("error_stage=request_validation\n", output)
         self.assertIn("error_code=DUPLICATE_REQUEST_ID\n", output)
-        self.assertNotIn("\n", output)
+        self.assertTrue(output.endswith("\n"))
+        self.assertTrue(all("=" in line for line in output.splitlines()))
 
 
 if __name__ == "__main__":
