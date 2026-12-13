@@ -246,6 +246,16 @@ The `gateway-manual-review` label is an operator index, not permission to retry.
 
 The current Gateway intentionally has no manual override that can convert an ambiguous record directly to success. This is a fail-closed control: the queue marker and operator label remain the audit trail until a verifiable result or a separately reviewed recovery procedure resolves the ambiguity.
 
+## Workflow dispatch idempotency
+
+`workflow.dispatch` may include an optional `params.idempotency_key` (8–128 safe characters). Reuse the same key only when two requests represent the same logical dispatch and must not run twice. Gateway checks the Issue inbox for an existing key and acquires a durable atomic claim before minting the target token or dispatching. Reuse is rejected even if two requests pass the initial search concurrently. Omitting the key retains intentional rerun behavior. Claims are durable and are not automatically released after failure or cancellation.
+
+The Gateway result remains `dispatched` to distinguish dispatch acceptance from target execution. After the target observer verifies a terminal run, it adds `data.target_workflow` with the exact run ID, URL, terminal status, conclusion, and observation time to the original result comment. Successful target runs close the tracker; failures and cancellations remain open as follow-up work.
+
+## Guarded branch deletion request contract
+
+For `rest.refs.delete`, use the exact confirmation key `confirm_no_linked_issue_work: true` (not `confirm_no_linked_work`). Include `expected_default_branch_sha`, `lifecycle_disposition`, and substantive `lifecycle_evidence` describing the reviewed branch, linked Issues/open PRs, active workflows, and whether unique content is preserved or intentionally discarded. For `DISCARD`, also set `confirm_unique_content_discard: true`. Gateway independently performs lifecycle preflight; caller evidence is not a substitute for those checks.
+
 ## Optional CLI adapter
 
 The repository includes a protocol CLI adapter. It requires Python 3.12+ and an already-installed, authenticated GitHub CLI; it does not install packages or require a local clone. See [Gateway Protocol v1](../agent/protocol/gateway-protocol-v1.md) for the exact command and adapter contract.
