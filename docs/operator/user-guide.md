@@ -217,7 +217,7 @@ Every dispatch acquires a durable atomic idempotency claim before a target token
 
 For an intentional repeat of the same workflow/ref/inputs, provide a new, unique `idempotency_key` for that intended execution. Reusing the same explicit key is rejected. Explicit keys are scoped to the target repository. Do not generate a new key merely to retry an ambiguous request: first inspect the existing target run and its terminal state.
 
-The lifecycle observer is also awakened when the Gateway Issue Inbox Apply workflow completes, in addition to its periodic schedule. This allows it to reconcile target-run markers promptly after dispatch admission without dispatching the observer from itself.
+After each durable queue scan, the queue workflow explicitly dispatches the lifecycle observer without creating a Gateway request tracker for the observer. This gives the observer a prompt reconciliation pass after admission; the periodic schedule remains a fallback for target runs that outlive the queue cycle.
 
 ## Preview and result comments
 
