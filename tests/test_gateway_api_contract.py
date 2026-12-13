@@ -23,7 +23,7 @@ def body(operation: str, params: dict, *, repository: str = REPOSITORY, request_
 class GatewayRequestContractTests(unittest.TestCase):
     def test_gh021_uses_bootstrap_revision_with_optional_process_label(self):
         self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
-        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
+        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "537eb3b35929b50f100d617149b301c7ba2368df")
 
     def test_gh012_homepage_acceptance_is_explicitly_pending(self):
         root = Path(__file__).resolve().parents[1]
@@ -1225,9 +1225,9 @@ class GatewaySelfPinTests(unittest.TestCase):
         self.assertEqual(config["gateway_skill_version"], "0.1.0-dev.24")
         self.assertEqual(lock["source"]["ref"], config["gateway_ref"])
         self.assertEqual(lock["version"], config["gateway_skill_version"])
-        self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), "0.1.0-rc.3")
+        self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), "0.1.0-rc.4")
         target_lock = json.loads((root / "templates/target-agent-skill.json").read_text(encoding="utf-8"))
-        self.assertEqual(target_lock["version"], "0.1.0-rc.3")
+        self.assertEqual(target_lock["version"], "0.1.0-rc.4")
 
 
 class GitTagRefValidationTests(unittest.TestCase):

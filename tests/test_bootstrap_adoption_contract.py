@@ -174,10 +174,32 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
 
 
 
-    def test_gh021_engines_use_immutable_dev19_source_pin(self):
-        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
+    def test_gh021_engines_use_separate_immutable_source_pins(self):
+        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "537eb3b35929b50f100d617149b301c7ba2368df")
         self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
         self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
+
+    def test_previous_dev19_template_update_pin_is_rejected_but_legacy_and_self_pins_remain_valid(self):
+        with self.assertRaises(TaskError):
+            parse_request(make({
+                "contract_version": 1,
+                "operation": "template_update_preview",
+                "source_commit": "5a970416f0ad503f5f91aca231ab87ec5e30e6cb",
+            }))
+        legacy = parse_request(make({
+            "contract_version": 1,
+            "operation": "preview",
+            "source_commit": BOOTSTRAP_SOURCE_COMMIT,
+            "profile": "standard-agent",
+        }))
+        self.assertEqual(legacy.spec.capability_id, "GH-021")
+        self_adoption = parse_request(make_self({
+            "contract_version": 1,
+            "operation": "preview",
+            "source_commit": BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT,
+            "candidate_commit": "d" * 40,
+        }))
+        self.assertEqual(self_adoption.spec.capability_id, "GH-021")
 
     def test_previous_dev17_and_fix_only_pins_are_rejected_for_both_gh021_engines(self):
         for old_source in (
