@@ -290,11 +290,11 @@ class GatewayResultTerminalPublicationTests(unittest.TestCase):
                   "request_id": REQUEST_ID, "status": "dispatched",
                   "data": {"run_id": 123, "run_url": f"https://github.com/{TARGET}/actions/runs/123"}}
         comment = {"id": 555, "user": {"id": observer.BOT_ID, "login": observer.BOT_LOGIN},
-                   "body": "gateway-result:v1\\n\\nRequest: " + REQUEST_ID + "\\nStatus: dispatched\\nJSON result:\n" + json.dumps(result)}
+                   "body": "gateway-result:v1\n\nRequest: " + REQUEST_ID + "\nStatus: dispatched\nJSON result:\n" + json.dumps(result)}
         paginate.return_value = [comment]
         record = {"request_id": REQUEST_ID, "run_id": 123, "run_url": result["data"]["run_url"]}
         observer.update_gateway_result_target_outcome("gateway-token", GATEWAY, 7, record, "target_succeeded", "success")
-        updated = json.loads(request.call_args.args[3]["body"].split("JSON result:\\n", 1)[1])
+        updated = json.loads(request.call_args.args[3]["body"].split("JSON result:\n", 1)[1])
         self.assertEqual(updated["status"], "dispatched")
         self.assertEqual(updated["data"]["target_workflow"]["status"], "target_succeeded")
         self.assertEqual(updated["data"]["target_workflow"]["conclusion"], "success")
