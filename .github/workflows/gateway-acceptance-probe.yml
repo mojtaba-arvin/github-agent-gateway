@@ -18,12 +18,12 @@ on:
       enabled:
         description: Boolean acceptance input
         required: false
-        default: false
+        default: true
         type: boolean
       attempts:
         description: Numeric acceptance input
         required: false
-        default: 1
+        default: 2
         type: number
 
 concurrency:
