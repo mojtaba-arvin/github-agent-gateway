@@ -178,7 +178,6 @@ class DuplicateRequestValidationTests(unittest.TestCase):
             data,
             current_issue=10,
             request_id=REQUEST_ID,
-            idempotency_key=IDEMPOTENCY_KEY,
             operation="workflow.dispatch",
         )
         self.assertEqual(result["idempotency_matches"], 0)
