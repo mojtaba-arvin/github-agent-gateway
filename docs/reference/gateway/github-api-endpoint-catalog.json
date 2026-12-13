@@ -342,7 +342,7 @@
       "scope": "repository",
       "status": "live_verified",
       "official_docs": "https://docs.github.com/en/rest/git/refs#delete-a-reference",
-      "notes": "Branch deletion has a non-atomic expected-SHA precondition.",
+      "notes": "Branch deletion has a non-atomic expected-SHA precondition. Unique tree content requires explicit lifecycle_disposition=DISCARD plus confirm_unique_content_discard=true, or a separately verified annotated archive proof; discarded paths are returned in the result.",
       "live_evidence": [
         {
           "source_issue": 337,

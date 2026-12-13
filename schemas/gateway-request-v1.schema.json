@@ -570,7 +570,7 @@
                 "pattern": "^[0-9a-f]{40}$"
               },
               "lifecycle_disposition": {
-                "const": "DELETE"
+                "enum": ["DELETE", "DISCARD"]
               },
               "lifecycle_evidence": {
                 "type": "string",
@@ -578,6 +578,9 @@
                 "maxLength": 2000
               },
               "confirm_no_linked_issue_work": {
+                "const": true
+              },
+              "confirm_unique_content_discard": {
                 "const": true
               },
               "archive_tag": {
@@ -592,7 +595,26 @@
             "dependentRequired": {
               "archive_tag": ["expected_archive_tag_sha"],
               "expected_archive_tag_sha": ["archive_tag"]
-            }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {"lifecycle_disposition": {"const": "DISCARD"}},
+                  "required": ["lifecycle_disposition"]
+                },
+                "then": {
+                  "required": ["confirm_unique_content_discard"],
+                  "not": {"anyOf": [{"required": ["archive_tag"]}, {"required": ["expected_archive_tag_sha"]}]}
+                }
+              },
+              {
+                "if": {
+                  "properties": {"lifecycle_disposition": {"const": "DELETE"}},
+                  "required": ["lifecycle_disposition"]
+                },
+                "then": {"not": {"required": ["confirm_unique_content_discard"]}}
+              }
+            ]
           }
         }
       }

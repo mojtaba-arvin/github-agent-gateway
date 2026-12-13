@@ -83,7 +83,8 @@ For each non-default branch, choose exactly one primary disposition:
 | REPAIR_THEN_REVIEW | Wanted work has conflicts, failing checks, missing evidence, or incomplete implementation; preserve it and specify repairs. |
 | CLOSE_OBSOLETE | Work is superseded, abandoned, duplicated, invalidated, or no longer desired; close PR with reason, then decide branch retention separately. |
 | PRESERVE_ACTIVE | A current Issue, PR, workflow, release, checkpoint, or owner-confirmed task depends on it. |
-| ARCHIVE_THEN_DELETE | Terminal branch contains unique audit/evaluation/provenance evidence; preserve the exact commit via verified annotated tag or accepted PR before deletion. |
+| DISCARD | Terminal branch contains unique tree content that has been reviewed and explicitly determined unwanted; delete only with exact-SHA Gateway GH-005 and confirm_unique_content_discard=true. | 
+| ARCHIVE_THEN_DELETE | Use only when the user explicitly requires preservation and ordinary PR/Issue/evidence records cannot retain the material. |
 | DELETE | Terminal branch has no unique material to preserve, no active dependency, and deletion is authorized. |
 | UNRESOLVED | Evidence is incomplete, contradictory, inaccessible, or purpose/ownership is unclear; no destructive action. |
 
@@ -116,7 +117,7 @@ Decide whether it is active work needing a PR, reusable work needing a new PR, s
 - complete_against_suite_summaries=false, missing suite entries, truncated logs, incomplete pagination, or run_conclusion=incomplete means evidence is incomplete even when all observed tests passed.
 - Never put an incomplete or failed run into a success-only evidence index or describe it as a successful evaluation.
 - A newer successful run does not retroactively change the status of an older incomplete run.
-- If a terminal evidence-only branch must be deleted, create an annotated archive tag pointing to the exact branch commit. State in the tag message why it is archived and whether it is incomplete. Verify the tag object resolves to the intended commit and the preserved commit remains fetchable before deleting the branch.
+- If unique tree content is unwanted, use the explicit DISCARD disposition and confirmation; do not create an archive tag merely to satisfy the content guard. If the user requires preservation, integrate the evidence or use the separately authorized archive path.
 - If repository policy disallows tags or requires evidence to be merged, use an accepted PR or retain the branch. Never invent an archive mechanism.
 
 ## Safe execution and deletion
@@ -134,7 +135,7 @@ Decide whether it is active work needing a PR, reusable work needing a new PR, s
 - Close or merge PRs only under explicit user intent and the target's merge procedure.
 - Close obsolete stacked child PRs before their parent; merge parent dependencies before reevaluating child PRs.
 - Delete a branch only when cleanup is explicitly authorized, the exact ref and expected SHA are verified, it is not the default/protected branch, no open PR or active workflow/checkpoint depends on it, and target policy permits deletion.
-- If evidence is unique, archive and verify it before deleting the branch.
+- If unique content is useful, integrate it or record it in an appropriate durable location. If it is unwanted, explicitly choose DISCARD. Archive only when the user requires preservation and ordinary records are insufficient.
 - Re-read the ref immediately before deletion. If the SHA changed, stop and re-evaluate.
 - Use an exact expected-SHA guard (expected_sha_guard=true where Gateway GH-005 is used). An expected-SHA guard may not be atomic in every execution surface; report its actual semantics.
 - Re-read the exact ref after deletion and verify authoritative absence. A dispatch or preview is not proof of success.

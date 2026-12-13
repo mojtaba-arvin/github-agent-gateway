@@ -595,6 +595,20 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertIn("expected_archive_tag_sha", serialized)
         self.assertIn('"dependentRequired"', serialized)
 
+    def test_ref_delete_accepts_explicit_discard_and_rejects_missing_or_conflicting_confirmation(self):
+        params = self.branch_delete_params()
+        params["lifecycle_disposition"] = "DISCARD"
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.refs.delete", params))
+        params["confirm_unique_content_discard"] = True
+        parsed = parse_request(body("rest.refs.delete", params))
+        self.assertEqual(parsed.params["lifecycle_disposition"], "DISCARD")
+        self.assertTrue(parsed.params["confirm_unique_content_discard"])
+        params["archive_tag"] = "archive/old-branch"
+        params["expected_archive_tag_sha"] = "c" * 40
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.refs.delete", params))
+
     def test_ref_delete_requests_permissions_for_complete_lifecycle_preflight(self):
         parsed = parse_request(body("rest.refs.delete", self.branch_delete_params()))
         self.assertEqual(parsed.permissions, {
@@ -1362,3 +1376,14 @@ class BootstrapTemplateUpdateContractTests(unittest.TestCase):
         with self.assertRaises(TaskError):
             parse_request(body("bootstrap.adoption", params))
 
+
+
+class GH005DiscardDocumentationContractTests(unittest.TestCase):
+    def test_explicit_discard_is_documented_in_product_summary_and_canonical_skill(self):
+        root = Path(__file__).resolve().parents[1]
+        product = (root / "docs/product/capabilities.md").read_text(encoding="utf-8")
+        skill = (root / "skills/github-agent-gateway/SKILL.md").read_text(encoding="utf-8")
+        for document in (product, skill):
+            self.assertIn("lifecycle_disposition=DISCARD", document)
+            self.assertIn("confirm_unique_content_discard=true", document)
+            self.assertIn("discarded paths", document.lower())
