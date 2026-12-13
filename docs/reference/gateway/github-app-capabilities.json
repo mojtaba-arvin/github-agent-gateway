@@ -1594,26 +1594,29 @@
       "id": "GH-019",
       "name": "Repository Environment lifecycle management",
       "priority": "P1",
-      "status": "live_e2e_verified",
+      "status": "code_implemented_pending_acceptance",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
-        "actions:read for Environment list/get",
-        "administration:write for Environment deletion",
-        "contents:read and deployments:read for deletion safety preflight"
+        "actions:read for Environment list/get and deployment-branch-policy read-back",
+        "administration:write for Environment create/update/delete and deployment-branch-policy mutation",
+        "contents:read and deployments:read for guarded Environment deletion safety preflight"
       ],
-      "api_surface": "GET /repos/{owner}/{repo}/environments; GET /repos/{owner}/{repo}/environments/{environment_name}; DELETE /repos/{owner}/{repo}/environments/{environment_name}",
-      "required_behavior": "List and inspect Environment metadata and visible protection configuration. Delete an Environment only when updated_at and the SHA-256 digest of visible protection configuration still match, no deployment records remain, and no workflow or template file references the Environment.",
-      "safety_constraints": "Deletion requires explicit confirmation that all Environment protection rules and Environment secrets/variables will be removed. The executor scans the protected default-branch workflow/template tree, refuses incomplete scans, refuses any matching reference or deployment record, and verifies HTTP 404 after deletion. It never reads or returns secret/variable plaintext and does not edit protection rules or approvals.",
-      "acceptance_criteria": "List/get Environment metadata; reject stale updated_at/config digest and missing confirmations; reject any deployment records or workflow/template references; delete an unused Environment and verify absence.",
-      "implementation_notes": "GitHub documents GET Environment list/get under Actions:read and DELETE Environment under Administration:write. The deletion preflight additionally requests Contents:read and Deployments:read. Environment secret/variable management remains unexposed.",
+      "api_surface": "GET /repos/{owner}/{repo}/environments; GET /repos/{owner}/{repo}/environments/{environment_name}; PUT /repos/{owner}/{repo}/environments/{environment_name}; GET/POST /repos/{owner}/{repo}/environments/{environment_name}/deployment-branch-policies; DELETE /repos/{owner}/{repo}/environments/{environment_name}/deployment-branch-policies/{branch_policy_id}; DELETE /repos/{owner}/{repo}/environments/{environment_name}",
+      "required_behavior": "List and inspect Environment metadata and branch policies. Create only when absent or already exactly equivalent; update only with matching updated_at, visible-configuration SHA-256, and expected branch-policy set. Verify Environment protection and exact branch/tag policy names by read-back. Delete only when deletion preconditions remain true and no deployment records or workflow/template references exist.",
+      "safety_constraints": "Create/update require an exact typed configuration and Administration:write; no generic HTTP method, URL, or Environment secret/variable operation is exposed. Create refuses an existing non-equivalent Environment. Update fails closed on stale timestamps, configuration digests, or branch-policy inventories. Branch-policy additions precede removals to avoid widening deployment access during replacement. Deletion retains its existing explicit confirmation and reference/deployment preflight.",
+      "acceptance_criteria": "List/get; create absent Environment with bounded reviewer, wait timer, self-review, bypass and deployment branch policy fields; reconcile exact branch/tag patterns; update only after exact stale-state preconditions; verify all visible configuration by read-back; reject invalid inputs and stale state; preserve guarded delete behavior.",
+      "implementation_notes": "GitHub Environment create/update requires Administration:write. Deployment branch policy list/create/delete use the deployment-branch-policies endpoints. The operation uses repository-scoped tokens and never reads or returns Environment secrets/variables. New mutations are code implemented; independent disposable-target App-backed E2E acceptance remains pending.",
       "live_e2e_evidence": {
         "verified_operations": [
           "rest.environments.list",
           "rest.environments.get",
           "rest.environments.delete"
         ],
-        "pending_acceptance": [],
+        "pending_acceptance": [
+          "rest.environments.create",
+          "rest.environments.update"
+        ],
         "evidence": [
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
