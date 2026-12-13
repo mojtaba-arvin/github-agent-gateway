@@ -1457,6 +1457,71 @@ class P1RestCapabilityTests(unittest.TestCase):
         self.assertEqual(result["data"]["sha"], SHA)
         self.assertEqual(result["data"]["check_runs"][0]["annotations"][0]["path"], "main.py")
 
+    def test_environment_create_and_update_reconcile_exact_policies_and_read_back(self):
+        class EnvironmentMutationClient(FakeClient):
+            def __init__(self):
+                super().__init__()
+                self.environment=None
+                self.branch_policies=[]
+                self.next_policy_id=1
+                self.put_count=0
+
+            def get(self,path):
+                if path.endswith("/environments/pypi"):
+                    if self.environment is None:
+                        raise GitHubAPIError(404,"not found")
+                    return json.loads(json.dumps(self.environment))
+                if path.endswith("/environments/pypi/deployment-branch-policies"):
+                    return {"branch_policies":json.loads(json.dumps(self.branch_policies))}
+                return super().get(path)
+
+            def request(self,method,path,payload=None,**kwargs):
+                if path.endswith("/environments/pypi") and method=="PUT":
+                    self.calls.append((method,path,payload,kwargs))
+                    self.put_count+=1
+                    rules=[]
+                    if payload["wait_timer"]:
+                        rules.append({"type":"wait_timer","wait_timer":payload["wait_timer"]})
+                    if payload["reviewers"]:
+                        rules.append({"type":"required_reviewers","prevent_self_review":payload["prevent_self_review"],
+                            "reviewers":[{"type":item["type"],"reviewer":{"id":item["id"]}} for item in payload["reviewers"]]})
+                    self.environment={"name":"pypi","updated_at":f"2026-12-13T00:00:0{self.put_count}Z",
+                        "protection_rules":rules,"deployment_branch_policy":payload["deployment_branch_policy"],
+                        "can_admins_bypass":payload["can_admins_bypass"]}
+                    return dict(self.environment),{}
+                if path.endswith("/environments/pypi/deployment-branch-policies") and method=="POST":
+                    self.calls.append((method,path,payload,kwargs))
+                    item={"id":self.next_policy_id,"name":payload["name"]}
+                    self.next_policy_id+=1
+                    self.branch_policies.append(item)
+                    return dict(item),{}
+                if "/environments/pypi/deployment-branch-policies/" in path and method=="DELETE":
+                    self.calls.append((method,path,payload,kwargs))
+                    policy_id=int(path.rsplit("/",1)[-1])
+                    self.branch_policies=[item for item in self.branch_policies if item["id"]!=policy_id]
+                    return None,{}
+                return super().request(method,path,payload,**kwargs)
+
+        client=EnvironmentMutationClient()
+        base={"environment_name":"pypi","wait_timer":0,"prevent_self_review":False,"reviewers":[],
+            "deployment_branch_policy":{"protected_branches":False,"custom_branch_policies":True},
+            "branch_policies":["main","v*"],"can_admins_bypass":False}
+        with patch("gateway.api_executor.GitHubClient",return_value=client):
+            created=execute(request("rest.environments.create",base),"app-token")
+            inspected=execute(request("rest.environments.get",{"environment_name":"pypi"}),"app-token")
+            updated=execute(request("rest.environments.update",{
+                **base,"wait_timer":15,"expected_updated_at":inspected["data"]["environment"]["updated_at"],
+                "expected_config_sha256":inspected["data"]["config_sha256"],
+                "expected_branch_policies":[item["name"] for item in inspected["data"]["branch_policies"]],
+            }),"app-token")
+        self.assertTrue(created["data"]["verified"])
+        self.assertEqual({item["name"] for item in created["data"]["branch_policies"]},{"main","v*"})
+        self.assertEqual(inspected["data"]["branch_policies"],client.branch_policies)
+        self.assertTrue(updated["data"]["verified"])
+        self.assertEqual(updated["data"]["environment"]["protection_rules"][0]["wait_timer"],15)
+        self.assertEqual({item["name"] for item in updated["data"]["branch_policies"]},{"main","v*"})
+        self.assertEqual(len([call for call in client.calls if call[0]=="POST" and call[1].endswith("deployment-branch-policies")]),2)
+
     @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_deployment_create_requires_explicit_safe_defaults_and_verifies_readback(self):
         client=FakeClient()
