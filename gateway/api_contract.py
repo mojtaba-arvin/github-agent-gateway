@@ -109,7 +109,7 @@ OPERATIONS: dict[str, Operation] = {
     "rest.labels.create": Operation("GH-006", {"issues":"write"}, frozenset({"name","color"}), frozenset({"description"})),
     "rest.labels.update": Operation("GH-006", {"issues":"write"}, frozenset({"name"}), frozenset({"new_name","color","description"})),
     "rest.labels.delete": Operation("GH-006", {"issues":"write"}, frozenset({"name"}), high_risk=True),
-    "rest.refs.delete": Operation("GH-005", {"contents":"write","administration":"read","pull_requests":"read","issues":"read","actions":"read"}, frozenset({"ref","expected_sha","expected_default_branch_sha","lifecycle_disposition","lifecycle_evidence","confirm_no_linked_issue_work"}), frozenset({"archive_tag","expected_archive_tag_sha"}), high_risk=True),
+    "rest.refs.delete": Operation("GH-005", {"contents":"write","administration":"read","pull_requests":"read","issues":"read","actions":"read"}, frozenset({"ref","expected_sha","expected_default_branch_sha","lifecycle_disposition","lifecycle_evidence","confirm_no_linked_issue_work"}), frozenset({"archive_tag","expected_archive_tag_sha","confirm_unique_content_discard"}), high_risk=True),
     "rest.tags.list": Operation("GH-007", {"contents":"read"}, frozenset()),
     "rest.tags.create": Operation("GH-007", {"contents":"write"}, frozenset({"tag","target_sha","message"}), frozenset({"tagger_name","tagger_email"}), high_risk=True),
     "rest.tags.delete": Operation("GH-007", {"contents":"write"}, frozenset({"tag","expected_sha"}), high_risk=True),
@@ -650,8 +650,9 @@ def parse_request(body: str) -> GatewayRequest:
         default_sha = params.get("expected_default_branch_sha")
         if not isinstance(default_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", default_sha):
             raise TaskError("branch deletion requires the inspected default branch's full lowercase SHA")
-        if params.get("lifecycle_disposition") != "DELETE":
-            raise TaskError("branch deletion requires an explicit DELETE lifecycle disposition")
+        disposition = params.get("lifecycle_disposition")
+        if disposition not in {"DELETE", "DISCARD"}:
+            raise TaskError("branch deletion requires an explicit DELETE or DISCARD lifecycle disposition")
         if params.get("confirm_no_linked_issue_work") is not True:
             raise TaskError("branch deletion requires explicit confirmation that no linked Issue or in-progress work depends on it")
         evidence = params.get("lifecycle_evidence")
@@ -674,6 +675,13 @@ def parse_request(body: str) -> GatewayRequest:
                 raise TaskError("archive_tag must be a safe tag name under archive/")
             if not isinstance(archive_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", archive_sha):
                 raise TaskError("expected_archive_tag_sha must be a full lowercase 40-character tag-object SHA")
+        if disposition == "DISCARD":
+            if params.get("confirm_unique_content_discard") is not True:
+                raise TaskError("DISCARD disposition requires confirm_unique_content_discard=true")
+            if archive_tag is not None:
+                raise TaskError("DISCARD disposition cannot be combined with archive-tag preservation")
+        elif "confirm_unique_content_discard" in params:
+            raise TaskError("confirm_unique_content_discard is valid only with lifecycle_disposition=DISCARD")
     if operation == "rest.pull_requests.update_branch":
         if type(params.get("pull_number")) is not int or params["pull_number"] <= 0:
             raise TaskError("pull_number must be a positive integer")
