@@ -1295,9 +1295,8 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                         unique_paths_discarded.append(path)
                     else:
                         raise TaskError("branch has unique tree content not preserved on the default branch; integrate wanted changes or explicitly choose DISCARD with confirm_unique_content_discard=true.", stage="branch_content_guard", field="params.lifecycle_evidence", code="BRANCH_CONTENT_NOT_PRESERVED")
-            if p.get("lifecycle_disposition") == "DISCARD" and not unique_paths_discarded:
-                raise TaskError("DISCARD disposition was supplied but no unique tree content was found; use DELETE instead.", stage="branch_content_guard", field="params.lifecycle_disposition", code="DISCARD_WITHOUT_UNIQUE_CONTENT")
-
+        if p.get("lifecycle_disposition") == "DISCARD" and not unique_paths_discarded:
+            raise TaskError("DISCARD disposition was supplied but no unique tree content was found; use DELETE instead.", stage="branch_content_guard", field="params.lifecycle_disposition", code="DISCARD_WITHOUT_UNIQUE_CONTENT")
 
         ruleset_summaries = _call_with_stage(client, "active_ruleset_inventory", client.paginate,
             repo + "/rulesets?includes_parents=true")
