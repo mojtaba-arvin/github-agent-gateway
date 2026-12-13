@@ -513,14 +513,14 @@ def _environment_matches_request(environment: dict[str, Any], params: dict[str, 
 
 
 def _reconcile_environment_branch_policies(
-    client: "GitHubClient", repo: str, name: str, desired_names: list[str]
+    client: "GitHubClient", repo: str, name: str, desired_names: list[dict[str, str]]
 ) -> list[dict[str, Any]]:
     base=repo+"/environments/"+urllib.parse.quote(name,safe="")+"/deployment-branch-policies"
     current=_environment_branch_policies(client,repo,name)
     current_names={item["name"] for item in current}
     desired={item["name"] for item in desired_names}
     # Add before deleting so a failed addition never leaves the Environment with a wider policy.
-    for pattern in sorted(desired-current_names):
+    for pattern in sorted((item for item in desired_names if item["name"] not in current_names),key=lambda item:item["name"]):
         client.request("POST",base,{"name":pattern["name"],"type":pattern["type"]})
     current=_environment_branch_policies(client,repo,name)
     current_names={item["name"] for item in current}
@@ -1724,9 +1724,9 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             if existing is not None:
                 existing_policies=_environment_branch_policies(client,repo,name)
                 if _environment_matches_request(existing,p) and {item["name"] for item in existing_policies} == set(desired_policies):
-                    return _result(op,"already_exists_verified",{"environment":existing,
+                    return _result(op,"already_exists_type_unverified",{"environment":existing,
                         "branch_policies":existing_policies,"branch_policy_types_read_back":False,
-                        "config_sha256":_environment_config_sha256(existing),"verified":True})
+                        "config_sha256":_environment_config_sha256(existing),"verified":False})
                 raise TaskError("Environment already exists with a different configuration; inspect it and use guarded update")
             client.request("PUT",path,body)
         else:
