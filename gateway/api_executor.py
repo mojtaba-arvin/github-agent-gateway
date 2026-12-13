@@ -816,7 +816,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         # Atomic request claims cover old request IDs; only the newest bounded page is needed for correlation.
         runs_path = f"{repo}/actions/workflows/{workflow}/runs?event=workflow_dispatch&per_page=20"
         previous_runs = _workflow_runs_page(client, runs_path)
-        current_run_id = str(os.environ.get("GITHUB_RUN_ID", "") or "")
+        current_run_id = str(os.environ.get("GATEWAY_CURRENT_RUN_ID") or os.environ.get("GITHUB_RUN_ID", "") or "")
         previous_matches = [
             run for run in previous_runs
             if str(run.get("id", "")) != current_run_id

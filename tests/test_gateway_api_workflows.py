@@ -55,6 +55,8 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn('GATEWAY_DISCOVERY_TOKEN: ${{ steps.gateway-app-token.outputs.token }}', apply)
         self.assertIn('GH_APP_TOKEN: ${{ steps.installation-token.outputs.token || steps.app-token.outputs.token }}', apply)
         self.assertIn('GH_TOKEN: ${{ steps.installation-token.outputs.token || steps.app-token.outputs.token }}', apply)
+        execute = apply.split("Execute only the registered GitHub API operation", 1)[1].split("Upload sanitized GitHub App API usage evidence", 1)[0]
+        self.assertIn('GATEWAY_CURRENT_RUN_ID: ${{ github.run_id }}', execute)
 
     def test_visibility_preflight_uses_gateway_repo_scoped_actions_token(self):
         helper=(ROOT/"scripts/check_target_visibility.py").read_text(encoding="utf-8")
