@@ -66,12 +66,12 @@ def _safe_github_validation_message(status: int, raw_message: str) -> str:
     diagnostic = " | ".join(parts)
     diagnostic = re.sub(r"-----BEGIN [^-]+ PRIVATE KEY-----.*?-----END [^-]+ PRIVATE KEY-----",
                         "[REDACTED PRIVATE KEY]", diagnostic, flags=re.DOTALL | re.IGNORECASE)
-    diagnostic = re.sub(r"(?i)\\bBearer\\s+\\S+", "Bearer [REDACTED]", diagnostic)
-    diagnostic = re.sub(r"(?i)\\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\\b",
+    diagnostic = re.sub(r"(?i)\bBearer\s+\S+", "Bearer [REDACTED]", diagnostic)
+    diagnostic = re.sub(r"(?i)\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b",
                         "[REDACTED TOKEN]", diagnostic)
-    diagnostic = re.sub(r"[\\r\\n\\t]+", " ", diagnostic)
+    diagnostic = re.sub(r"[\r\n\t]+", " ", diagnostic)
     diagnostic = re.sub(r"[^A-Za-z0-9_.:/()' -]", " ", diagnostic)
-    diagnostic = re.sub(r"\\s+", " ", diagnostic).strip()
+    diagnostic = re.sub(r"\s+", " ", diagnostic).strip()
     return diagnostic[:200]
 
 
