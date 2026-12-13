@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts import openstrategist_collection as collection
-from scripts.openstrategist_ingest import audit_bundle_file, checkpoint_for, collector_environment, mark_access_failures_unavailable, mark_candidate_unavailable, markdown_summary, safe_failure_code, merge_candidate_state, reconcile_unseen_candidates, select_batch
+from scripts.openstrategist_ingest import audit_bundle_file, checkpoint_for, collector_environment, mark_access_failures_unavailable, mark_candidate_unavailable, markdown_summary, safe_failure_code, merge_candidate_state, reconcile_unseen_candidates, safe_bundle_filename, select_batch
 
 
 class ExactRepositoryTokenTests(unittest.TestCase):
@@ -212,6 +212,18 @@ class CandidateAndCheckpointTests(unittest.TestCase):
         self.assertEqual(changed["last_changed_run_id"], "new-run")
         self.assertEqual(changed["bundle_id"], "bundle-b")
 
+
+class SafeBundleFilenameTests(unittest.TestCase):
+    def test_filename_is_portable_without_changing_logical_bundle_id(self):
+        bundle_id = "github-bundle:sha256:" + "a" * 64
+        filename = safe_bundle_filename(bundle_id)
+        self.assertEqual(filename, "github-bundle-sha256-" + "a" * 64 + ".json")
+        self.assertNotIn(":", filename)
+        self.assertEqual(bundle_id, "github-bundle:sha256:" + "a" * 64)
+
+    def test_filename_rejects_path_separators(self):
+        with self.assertRaises(collection.CollectionError):
+            safe_bundle_filename("../bundle")
 
 class SafeFailureCodeTests(unittest.TestCase):
     def test_privacy_audit_is_run_before_destination_persistence(self):
