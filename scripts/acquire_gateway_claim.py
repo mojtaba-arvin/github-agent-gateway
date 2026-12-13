@@ -315,11 +315,11 @@ def main() -> int:
         output_path = os.environ.get("GITHUB_OUTPUT")
         if output_path:
             with open(output_path, "a", encoding="utf-8") as output:
-                output.write(f"error_code={error_code}\\n")
-                output.write(f"error_category={error_category}\\n")
-                output.write("error_stage=atomic_claim\\n")
-                output.write("error_retryable=false\\n")
-                output.write(f"error_summary={error_summary}\\n")
+                output.write(f"error_code={error_code}\n")
+                output.write(f"error_category={error_category}\n")
+                output.write("error_stage=atomic_claim\n")
+                output.write("error_retryable=false\n")
+                output.write(f"error_summary={error_summary}\n")
         print(error_code, file=sys.stderr)
         return 1
 
