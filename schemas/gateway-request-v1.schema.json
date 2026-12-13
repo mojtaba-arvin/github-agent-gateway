@@ -24,7 +24,7 @@
     },
     "operation": {
       "type": "string",
-      "description": "GH-021 bootstrap.adoption uses the legacy approved Bootstrap source pin; bootstrap.self_adoption uses the exact immutable self-adoption Release SHA. Both are Preview-first and PR-only; Apply requires exact destination_base_sha, plan_digest, and idempotency_key. GH-023 rest.installation.repositories.list is a metadata-read-only installation-wide exception that filters to the authenticated personal actor's explicitly public repositories before returning any result. bootstrap.adoption additionally supports template_update_preview and template_update_apply modes pinned to the separate immutable Template Update source commit; optional existing_pr binds the exact open PR, tracking Issue, head branch, and head SHA.",
+      "description": "GH-021 bootstrap.adoption uses the legacy approved Bootstrap source pin; bootstrap.self_adoption uses the exact immutable self-adoption Release SHA. Both are Preview-first and PR-only; Apply requires exact destination_base_sha, plan_digest, and idempotency_key. GH-023 rest.installation.repositories.list is a metadata-read-only installation-wide exception that filters to the authenticated personal actor's explicitly public repositories before returning any result. bootstrap.adoption additionally supports template_update_preview and template_update_apply modes pinned to the separate immutable Template Update source commit; optional existing_pr binds the exact open PR, tracking Issue, head branch, and head SHA. GH-024 rest.repository.auto_merge.update changes only the boolean repository allow_auto_merge setting with Administration:write and exact read-back.",
       "enum": [
         "workflow.dispatch",
         "workflow.run.get",
@@ -78,7 +78,8 @@
         "bootstrap.adoption",
         "gateway.instance.qualify",
         "bootstrap.self_adoption",
-        "rest.installation.repositories.list"
+        "rest.installation.repositories.list",
+        "rest.repository.auto_merge.update"
       ]
     },
     "target": {
@@ -541,7 +542,9 @@
             "const": "rest.refs.delete"
           }
         },
-        "required": ["operation"]
+        "required": [
+          "operation"
+        ]
       },
       "then": {
         "properties": {
@@ -570,7 +573,10 @@
                 "pattern": "^[0-9a-f]{40}$"
               },
               "lifecycle_disposition": {
-                "enum": ["DELETE", "DISCARD"]
+                "enum": [
+                  "DELETE",
+                  "DISCARD"
+                ]
               },
               "lifecycle_evidence": {
                 "type": "string",
@@ -593,26 +599,63 @@
               }
             },
             "dependentRequired": {
-              "archive_tag": ["expected_archive_tag_sha"],
-              "expected_archive_tag_sha": ["archive_tag"]
+              "archive_tag": [
+                "expected_archive_tag_sha"
+              ],
+              "expected_archive_tag_sha": [
+                "archive_tag"
+              ]
             },
             "allOf": [
               {
                 "if": {
-                  "properties": {"lifecycle_disposition": {"const": "DISCARD"}},
-                  "required": ["lifecycle_disposition"]
+                  "properties": {
+                    "lifecycle_disposition": {
+                      "const": "DISCARD"
+                    }
+                  },
+                  "required": [
+                    "lifecycle_disposition"
+                  ]
                 },
                 "then": {
-                  "required": ["confirm_unique_content_discard"],
-                  "not": {"anyOf": [{"required": ["archive_tag"]}, {"required": ["expected_archive_tag_sha"]}]}
+                  "required": [
+                    "confirm_unique_content_discard"
+                  ],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "archive_tag"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "expected_archive_tag_sha"
+                        ]
+                      }
+                    ]
+                  }
                 }
               },
               {
                 "if": {
-                  "properties": {"lifecycle_disposition": {"const": "DELETE"}},
-                  "required": ["lifecycle_disposition"]
+                  "properties": {
+                    "lifecycle_disposition": {
+                      "const": "DELETE"
+                    }
+                  },
+                  "required": [
+                    "lifecycle_disposition"
+                  ]
                 },
-                "then": {"not": {"required": ["confirm_unique_content_discard"]}}
+                "then": {
+                  "not": {
+                    "required": [
+                      "confirm_unique_content_discard"
+                    ]
+                  }
+                }
               }
             ]
           }

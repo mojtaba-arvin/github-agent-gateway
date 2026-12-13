@@ -1738,6 +1738,30 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         return _result(op,"ok",{"repository":repository_readback,"topics":topics_readback,
             "verified_fields":[key for key in ("description","homepage","topics","is_template") if key in p]})
 
+    if op == "rest.repository.auto_merge.update":
+        desired = p["allow_auto_merge"]
+        if type(desired) is not bool:
+            raise TaskError("allow_auto_merge must be a boolean")
+        before = client.get(repo)
+        if not isinstance(before, dict) or before.get("full_name", "").casefold() != request.repository.casefold():
+            raise TaskError("repository auto-merge preflight did not return the exact target repository")
+        current = before.get("allow_auto_merge")
+        if type(current) is not bool:
+            raise TaskError("repository auto-merge setting is missing or not boolean")
+        if current is not desired:
+            client.request("PATCH", repo, {"allow_auto_merge": desired})
+        readback = client.get(repo)
+        if not isinstance(readback, dict) or readback.get("full_name", "").casefold() != request.repository.casefold():
+            raise TaskError("repository auto-merge read-back did not return the exact target repository")
+        if type(readback.get("allow_auto_merge")) is not bool or readback["allow_auto_merge"] is not desired:
+            raise TaskError("repository allow_auto_merge did not match the requested value after update")
+        return _result(op, "ok", {
+            "allow_auto_merge": desired,
+            "previous_allow_auto_merge": current,
+            "changed": current is not desired,
+            "verified": True,
+        })
+
     if op.startswith("rest.rulesets.") or op == "rest.branch_protection.get":
         if op.endswith(".list"):
             return _result(op,"ok",client.paginate(repo+"/rulesets?includes_parents=true"))

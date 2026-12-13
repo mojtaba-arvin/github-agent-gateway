@@ -47,6 +47,7 @@ The machine-readable catalog is [docs/gateway/github-app-capabilities.json](../r
 | GH-009 | `rest.check_runs.list` |
 | GH-010 | `rest.deployments.list`, `rest.deployment_statuses.list` |
 | GH-012 | `rest.repository.metadata.get`, `rest.repository.metadata.update` (Description, Topics, and boolean `is_template`) |
+| GH-024 | `rest.repository.auto_merge.update` (repository-level Auto-merge capability only; strict boolean and read-back) |
 | GH-013 | `rest.rulesets.list`, `rest.rulesets.get`, `rest.branch_protection.get` |
 | GH-014 | `rest.rulesets.create/update/delete` (repository-scoped; live E2E verified) |
 | GH-016 | `rest.pull_request.review_comment.create` |
@@ -56,7 +57,7 @@ The machine-readable catalog is [docs/gateway/github-app-capabilities.json](../r
 
 A group name does not imply that every conceivable endpoint in that GitHub resource family is supported. GH-014 currently exposes repository ruleset create/update/delete only; it does not expose arbitrary repository settings, organization rulesets, or enterprise governance. GH-017 exposes the registered milestone lifecycle. GH-018 is organization-scoped and is not available for personal Projects. Consult the exact operation registry and capability evidence.
 
-GH-012 metadata updates accept only explicitly supplied `description`, `topics`, and boolean `is_template` fields. The executor preserves omitted fields and reads back every requested value before returning `ok`; it is not a general repository-settings endpoint.
+GH-012 metadata updates accept only explicitly supplied `description`, `topics`, and boolean `is_template` fields. The executor preserves omitted fields and reads back every requested value before returning `ok`; it is not a general repository-settings endpoint. GH-024 separately exposes only the repository-level `allow_auto_merge` boolean through `rest.repository.auto_merge.update`; it reads the current value, writes only that field when needed, and verifies the exact value. This does not enable Auto-merge on individual pull requests.
 
 GH-019 supports Environment listing and inspection plus guarded deletion only; it does not expose Environment create/update. Listing and inspection require Actions: read. Deletion additionally requires Administration: write, Deployments: read, and Contents: read, exact `updated_at` and `config_sha256` preconditions, explicit confirmation that protection rules and Environment secrets/variables will be removed, a complete default-branch workflow/template reference scan, zero remaining Deployment records, and post-delete 404 read-back. Secret plaintext is never read or returned.
 

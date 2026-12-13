@@ -33,6 +33,17 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertIn("rest.repository.metadata.update.homepage", evidence["pending_operations"])
         self.assertNotIn("rest.repository.metadata.update.homepage", evidence["verified_operations"])
 
+    def test_gh024_is_registered_but_live_acceptance_remains_pending(self):
+        root = Path(__file__).resolve().parents[1]
+        catalog = json.loads((root / "docs/reference/gateway/github-app-capabilities.json").read_text(encoding="utf-8"))
+        capability = next(item for item in catalog["capabilities"] if item["id"] == "GH-024")
+        self.assertEqual(capability["status"], "code_implemented_pending_acceptance")
+        self.assertIn("rest.repository.auto_merge.update", capability["live_e2e_evidence"]["pending_operations"])
+        self.assertNotIn("rest.repository.auto_merge.update", capability["live_e2e_evidence"]["verified_operations"])
+        for schema_path in ("schemas/gateway-request-v1.schema.json", "schemas/gateway-protocol-v1.schema.json"):
+            schema = json.loads((root / schema_path).read_text(encoding="utf-8"))
+            self.assertIn("rest.repository.auto_merge.update", schema["properties"]["operation"]["enum"])
+
     def test_gateway_version_matches_target_skill_template_version(self):
         root = Path(__file__).resolve().parents[1]
         version = (root / "VERSION").read_text(encoding="utf-8").strip()
@@ -40,7 +51,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(template["version"], version)
 
     def test_enabled_capabilities_have_registered_operations_and_sensitive_admin_is_excluded(self):
-        self.assertEqual(set(CAPABILITY_TRANSPORTS), ({f"GH-{i:03d}" for i in range(1, 19)} - {"GH-011", "GH-015"}) | {"GH-019", "GH-020", "GH-021", "GH-022", "GH-023"})
+        self.assertEqual(set(CAPABILITY_TRANSPORTS), ({f"GH-{i:03d}" for i in range(1, 19)} - {"GH-011", "GH-015"}) | {"GH-019", "GH-020", "GH-021", "GH-022", "GH-023", "GH-024"})
         for capability_id, operations in CAPABILITY_TRANSPORTS.items():
             self.assertTrue(operations, capability_id)
             self.assertTrue(all(operation in OPERATIONS for operation in operations), capability_id)
@@ -888,6 +899,17 @@ class ArtifactBackedReleaseUploadTests(unittest.TestCase):
         for params in ({}, {"private": True}, {"has_issues": False}):
             with self.subTest(params=params), self.assertRaises(TaskError):
                 parse_request(body("rest.repository.metadata.update", params))
+
+    def test_repository_auto_merge_update_requires_exact_boolean_and_admin_permission(self):
+        for value in (True, False):
+            parsed = parse_request(body("rest.repository.auto_merge.update", {"allow_auto_merge": value}))
+            self.assertEqual(parsed.permissions, {"administration": "write"})
+            self.assertEqual(parsed.spec.required, frozenset({"allow_auto_merge"}))
+            self.assertTrue(parsed.spec.high_risk)
+        for params in ({}, {"allow_auto_merge": None}, {"allow_auto_merge": "true"},
+                       {"allow_auto_merge": 1}, {"allow_auto_merge": False, "description": "unexpected"}):
+            with self.subTest(params=params), self.assertRaises(TaskError):
+                parse_request(body("rest.repository.auto_merge.update", params))
 
     def test_repository_metadata_update_accepts_homepage_field(self):
         parsed = parse_request(body("rest.repository.metadata.update", {

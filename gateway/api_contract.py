@@ -129,6 +129,7 @@ OPERATIONS: dict[str, Operation] = {
     "rest.deployments.cleanup": Operation("GH-010", {"deployments":"write"}, frozenset({"deployments"}), high_risk=True),
     "rest.repository.metadata.get": Operation("GH-012", {"metadata":"read"}, frozenset()),
     "rest.repository.metadata.update": Operation("GH-012", {"administration":"write"}, frozenset(), frozenset({"description","topics","is_template","homepage"}), high_risk=True),
+    "rest.repository.auto_merge.update": Operation("GH-024", {"administration":"write"}, frozenset({"allow_auto_merge"}), high_risk=True),
     "rest.environments.list": Operation("GH-019", {"actions":"read"}, frozenset()),
     "rest.environments.get": Operation("GH-019", {"actions":"read"}, frozenset({"environment_name"})),
     "rest.environments.delete": Operation("GH-019", {"actions":"read","administration":"write","deployments":"read","contents":"read"}, frozenset({"environment_name","expected_updated_at","expected_config_sha256","confirm_delete_protection_rules","confirm_delete_environment_secrets"}), high_risk=True),
@@ -441,6 +442,7 @@ CAPABILITY_TRANSPORTS = {
     "GH-021": ("bootstrap.adoption", "bootstrap.self_adoption"),
     "GH-022": ("gateway.instance.qualify",),
     "GH-023": ("rest.installation.repositories.list",),
+    "GH-024": ("rest.repository.auto_merge.update",),
 }
 
 @dataclass(frozen=True)
@@ -537,6 +539,8 @@ def parse_request(body: str) -> GatewayRequest:
     if not isinstance(params, dict):
         raise TaskError("params must be a JSON object")
     _check_json_depth(params)
+    if operation == "rest.repository.auto_merge.update" and type(params.get("allow_auto_merge")) is not bool:
+        raise TaskError("allow_auto_merge must be a boolean")
     if operation == "gateway.instance.qualify":
         if set(params) != {"instance_config", "required_permissions"}:
             raise TaskError("Gateway instance qualification accepts only instance_config and required_permissions")

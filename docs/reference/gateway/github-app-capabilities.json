@@ -2110,6 +2110,29 @@
           }
         ]
       }
+    },
+    {
+      "id": "GH-024",
+      "name": "Repository Auto-merge setting",
+      "priority": "P1",
+      "status": "code_implemented_pending_acceptance",
+      "owner_surface": "github_agent_gateway",
+      "authentication": "github_app_installation_access_token",
+      "required_permissions": [
+        "administration:write"
+      ],
+      "api_surface": "GET/PATCH /repos/{owner}/{repo}",
+      "required_behavior": "Set only the repository-level allow_auto_merge boolean through the dedicated rest.repository.auto_merge.update operation; read the current value, write only when it differs, then verify the exact requested value by read-back.",
+      "safety_constraints": "Exact target-repository installation token; strict boolean parameter and no other fields; Administration:write only; preserve unrelated repository settings; fail closed if identity or boolean read-back is missing or mismatched; never change per-PR Auto-merge state.",
+      "acceptance_criteria": "Accept true and false only; reject missing, non-boolean, or additional parameters; require Administration:write; test idempotent no-op; verify PATCH payload contains only allow_auto_merge and GET read-back matches the request.",
+      "implementation_notes": "Typed repository setting operation kept separate from GH-012 metadata and generic REST. Per-PR Auto-merge remains a separate pull-request operation and is not enabled by this repository-level setting.",
+      "live_e2e_evidence": {
+        "verified_operations": [],
+        "pending_operations": [
+          "rest.repository.auto_merge.update"
+        ],
+        "evidence": []
+      }
     }
   ],
   "implementation_phases": [
