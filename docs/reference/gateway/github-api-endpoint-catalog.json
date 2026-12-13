@@ -665,7 +665,7 @@
       "scope": "repository",
       "status": "registered_not_live_verified",
       "official_docs": "https://docs.github.com/en/rest/deployments/branch-policies#list-deployment-branch-policies-for-an-environment",
-      "notes": "Read-back inventory of exact branch/tag policy patterns."
+      "notes": "Read-back inventory returns exact policy IDs and names; GitHub's list schema does not expose branch/tag type."
     },
     {
       "capability_id": "GH-019",
@@ -676,7 +676,7 @@
       "scope": "repository",
       "status": "registered_not_live_verified",
       "official_docs": "https://docs.github.com/en/rest/deployments/branch-policies#create-a-deployment-branch-policy",
-      "notes": "Adds one exact branch/tag policy pattern; executor reads back before removing stale patterns."
+      "notes": "Submits both name and explicit type=branch|tag. List read-back exposes only id/name, so type-level verification is unavailable."
     },
     {
       "capability_id": "GH-019",
