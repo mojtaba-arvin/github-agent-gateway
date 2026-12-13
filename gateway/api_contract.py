@@ -826,8 +826,18 @@ def parse_request(body: str) -> GatewayRequest:
             raise TaskError("branch_policies must be a list of at most 100 unique branch/tag patterns")
         if bool(branch_policies) != policy["custom_branch_policies"]:
             raise TaskError("branch_policies must be non-empty exactly when custom_branch_policies is true")
-        if any(not isinstance(name,str) or not re.fullmatch(r"[A-Za-z0-9._/*-]{1,255}",name) or name.startswith("/") for name in branch_policies) or len(set(branch_policies))!=len(branch_policies):
-            raise TaskError("branch_policies must contain unique safe branch/tag patterns")
+        seen_patterns=set()
+        for policy_item in branch_policies:
+            if not isinstance(policy_item,dict) or set(policy_item)!={"name","type"}:
+                raise TaskError("each branch policy must contain exactly name and type")
+            pattern=policy_item.get("name")
+            if not isinstance(pattern,str) or not re.fullmatch(r"[A-Za-z0-9._/*-]{1,255}",pattern) or pattern.startswith("/"):
+                raise TaskError("branch policy name must be a safe branch/tag pattern")
+            if policy_item.get("type") not in {"branch","tag"}:
+                raise TaskError("branch policy type must be branch or tag")
+            if pattern in seen_patterns:
+                raise TaskError("branch policy names must be unique")
+            seen_patterns.add(pattern)
         if operation == "rest.environments.update":
             updated=params.get("expected_updated_at")
             digest=params.get("expected_config_sha256")
