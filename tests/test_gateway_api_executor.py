@@ -94,7 +94,7 @@ class FakeClient:
         self.get_calls.append(path)
         if path == "/repos/example-org/example-repo":
             return {"full_name": REPO, "default_branch": "main", "node_id": "MDEwOlJlcG9zaXRvcnkx"}
-        if path.endswith("/environments/old-env/deployment-branch-policies?per_page=100"):
+        if path.endswith("/environments/old-env/deployment-branch-policies"):
             return []
         if path.endswith("/environments/old-env/deployment-branch-policies"):
             return {"branch_policies": []}
@@ -199,9 +199,9 @@ class FakeClient:
 
     def paginate(self, path):
         self.paginate_calls.append(path)
-        if path.endswith("/environments/old-env/deployment-branch-policies?per_page=100"):
+        if path.endswith("/environments/old-env/deployment-branch-policies"):
             return []
-        if path.endswith("/environments/pypi/deployment-branch-policies?per_page=100"):
+        if path.endswith("/environments/pypi/deployment-branch-policies"):
             return json.loads(json.dumps(self.branch_policies))
         if path.endswith("/environments"):
             return [{"name":"old-env","created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-08T08:00:00Z","protection_rules":[{"id":7,"type":"required_reviewers"}],"deployment_branch_policy":{"protected_branches":False,"custom_branch_policies":True},"can_admins_bypass":False}]
@@ -585,7 +585,6 @@ class GenericRestRefAndContentsExecutionTests(unittest.TestCase):
                          "branch": "gateway-acceptance"},
             }), "app-token")
         self.assertTrue(created["data"]["verified"])
-        self.assertEqual(created["data"]["branch_policy_types_submitted"],[{"name":"main","type":"branch"},{"name":"v*","type":"tag"}])
         self.assertEqual(created["data"]["readback"]["object"]["sha"], SHA)
         self.assertTrue(written["data"]["verified"])
         self.assertEqual(written["data"]["readback"]["sha"], "file-blob-sha")
@@ -1517,6 +1516,7 @@ class P1RestCapabilityTests(unittest.TestCase):
             "branch_policies":[{"name":"main","type":"branch"},{"name":"v*","type":"tag"}],"can_admins_bypass":False}
         with patch("gateway.api_executor.GitHubClient",return_value=client):
             created=execute(request("rest.environments.create",base),"app-token")
+        self.assertEqual(created["data"]["branch_policy_types_submitted"],[{"name":"main","type":"branch"},{"name":"v*","type":"tag"}])
             inspected=execute(request("rest.environments.get",{"environment_name":"pypi"}),"app-token")
             updated=execute(request("rest.environments.update",{
                 **base,"wait_timer":15,"expected_updated_at":inspected["data"]["environment"]["updated_at"],
