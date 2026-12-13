@@ -675,6 +675,43 @@ class GatewayRequestContractTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(TaskError):
                 parse_request(body("rest.environments.delete",bad))
 
+    def test_environment_create_update_require_exact_protection_and_branch_policy_contract(self):
+        common={
+            "environment_name":"pypi","wait_timer":0,"prevent_self_review":False,
+            "reviewers":[],"deployment_branch_policy":{"protected_branches":False,"custom_branch_policies":True},
+            "branch_policies":["main","v*"],"can_admins_bypass":False,
+        }
+        created=parse_request(body("rest.environments.create",common))
+        self.assertEqual(created.permissions,{"administration":"write"})
+        self.assertTrue(created.spec.high_risk)
+        updated=parse_request(body("rest.environments.update",{
+            **common,"expected_updated_at":"2026-12-13T00:00:00Z",
+            "expected_config_sha256":"a"*64,"expected_branch_policies":["main","v*"],
+        }))
+        self.assertEqual(updated.permissions,{"administration":"write"})
+        self.assertTrue(updated.spec.high_risk)
+        invalid=[
+            {**common,"wait_timer":-1},
+            {**common,"wait_timer":True},
+            {**common,"prevent_self_review":"true"},
+            {**common,"reviewers":[{"type":"User","id":0}]},
+            {**common,"reviewers":[{"type":"Organization","id":3}]},
+            {**common,"reviewers":[{"type":"User","id":3},{"type":"User","id":3}]},
+            {**common,"deployment_branch_policy":{"protected_branches":True,"custom_branch_policies":True}},
+            {**common,"branch_policies":["main","main"]},
+            {**common,"branch_policies":[]},
+            {**common,"can_admins_bypass":1},
+        ]
+        for params in invalid:
+            with self.subTest(params=params),self.assertRaises(TaskError):
+                parse_request(body("rest.environments.create",params))
+        for bad in (
+            {"expected_updated_at":"2026-12-13T00:00:00Z","expected_config_sha256":"bad","expected_branch_policies":[]},
+            {"expected_updated_at":"2026-12-13T00:00:00Z","expected_config_sha256":"a"*64,"expected_branch_policies":["main","main"]},
+        ):
+            with self.subTest(bad=bad),self.assertRaises(TaskError):
+                parse_request(body("rest.environments.update",{**common,**bad}))
+
     def test_release_asset_artifact_contract_is_bounded_and_minimum_permission(self):
         params = {
             "release_id": 7, "name": "release.tar.gz", "content_type": "application/gzip",
