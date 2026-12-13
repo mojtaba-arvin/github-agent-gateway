@@ -15,6 +15,9 @@ INBOX_MARKER="gateway-inbox:v1"
 TRUSTED_RESULT_AUTHORS={"github-actions[bot]","mojtaba-repository-automation[bot]"}
 MAX_ISSUES=1000
 MAX_BATCH=5
+# Keep each Actions run-list response below the Gateway API's 1 MiB response limit.
+ORPHAN_PREVIEW_RUN_PAGE_SIZE=20
+MAX_WORKFLOW_RUN_PAGES=10
 MANUAL_REVIEW_LABEL="gateway-manual-review"
 MANUAL_REVIEW_LABEL_READY=False
 APPLY_TIMEOUT_MINUTES=20
@@ -121,7 +124,7 @@ def pages(token:str,path:str,repository:str,repository_id:str)->list[dict[str,An
 def workflow_run_pages(token:str,path:str,repository:str,repository_id:str)->list[dict[str,Any]]:
     """Read a bounded workflow-run window for exact orphan Preview correlation."""
     result=[]; next_path=path
-    for _ in range(10):
+    for _ in range(MAX_WORKFLOW_RUN_PAGES):
         page,headers=api(token,"GET",next_path)
         runs=page.get("workflow_runs") if isinstance(page,dict) else None
         if not isinstance(runs,list):
@@ -531,7 +534,7 @@ def main()->int:
         and (scan_mode not in {"active_queue","orphan_reconcile"} or "gateway-request" in {item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)})
         and (scan_mode!="manual_review" or (issue.get("state")=="open" and MANUAL_REVIEW_LABEL in {item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)} and "gateway-request" not in {item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}))]
     comments_by_issue=load_issue_comments(token,owner,name,repository,repository_id,comment_issues)
-    preview_runs=workflow_run_pages(token,f"/repos/{owner}/{name}/actions/workflows/gateway-inbox-preview.yml/runs?event=issues&per_page=100",repository,repository_id) if scan_mode=="orphan_reconcile" else []
+    preview_runs=workflow_run_pages(token,f"/repos/{owner}/{name}/actions/workflows/gateway-inbox-preview.yml/runs?event=issues&per_page={ORPHAN_PREVIEW_RUN_PAGE_SIZE}",repository,repository_id) if scan_mode=="orphan_reconcile" else []
     try: orphan_grace_minutes=max(5,min(1440,int(os.environ.get("GATEWAY_ORPHAN_GRACE_MINUTES","10"))))
     except ValueError: orphan_grace_minutes=10
     ready=[]; ready_repositories:set[str]=set(); inventory_counts={"records":0,"queued":0,"dispatching":0,"manual_review":0,"completed":0,"failed":0,"other_status":0,"malformed_markers":0,"unmarked_gateway_issues":0,"open_issues":0,"closed_issues":0,"records_with_queue_run_id":0,"records_with_terminal_result":0,"result_comment_candidates":0,"source_identity_mismatches":0,"request_identity_mismatches":0,"invalid_request_contracts":0}; now=int(datetime.now(timezone.utc).timestamp()); summary=[]; selected_wait_seconds=[]; manual_reviews=[]
