@@ -203,7 +203,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("ACTOR_LOGIN: ${{ steps.request.outputs.actor_login }}", validate)
         execute = self.apply.split("Execute only the registered GitHub API operation",1)[1].split("Publish the sanitized result",1)[0]
         self.assertIn("steps.installation-token.outputs.token || steps.app-token.outputs.token", execute)
-        self.assertIn("steps.release-app-token.outputs.installation-id || steps.child-app-token.outputs.installation-id || steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id", execute)
+        self.assertIn("steps.release-app-token.outputs.installation-id || steps.release-app-token.outputs.installation-id || steps.child-app-token.outputs.installation-id || steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id", execute)
 
     def test_gh023_generates_a_short_lived_app_jwt_only_for_the_validated_operation(self):
         jwt_step = self.apply.split("Generate short-lived App JWT for GH-023 installation permission audit", 1)[1].split("Mint a single-repository", 1)[0]
