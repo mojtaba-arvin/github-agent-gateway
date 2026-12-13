@@ -4,7 +4,7 @@ run-name: OpenStrategist evidence ingestion / ${{ inputs.gateway_request_id || g
 
 on:
   schedule:
-    - cron: "31 */6 * * *"
+    - cron: "*/5 * * * *"
   workflow_dispatch:
     inputs:
       gateway_request_id:
