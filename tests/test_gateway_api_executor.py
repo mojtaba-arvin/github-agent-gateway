@@ -1819,8 +1819,9 @@ class RepositoryAutoMergeExecutionTests(unittest.TestCase):
 
         def request(self, method, path, payload=None, **kwargs):
             self.writes.append((method, path, payload))
-            if method == "PATCH" and path == "/repos/" + REPO and self.apply:
-                self.metadata.update(payload or {})
+            if method == "PATCH" and path == "/repos/" + REPO:
+                if self.apply:
+                    self.metadata.update(payload or {})
                 return dict(self.metadata), {}
             raise AssertionError("unexpected request " + method + " " + path)
 
