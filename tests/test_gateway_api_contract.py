@@ -33,13 +33,17 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertIn("rest.repository.metadata.update.homepage", evidence["pending_operations"])
         self.assertNotIn("rest.repository.metadata.update.homepage", evidence["verified_operations"])
 
-    def test_gh024_is_registered_but_live_acceptance_remains_pending(self):
+    def test_gh024_live_acceptance_is_recorded_with_exact_target_evidence(self):
         root = Path(__file__).resolve().parents[1]
         catalog = json.loads((root / "docs/reference/gateway/github-app-capabilities.json").read_text(encoding="utf-8"))
         capability = next(item for item in catalog["capabilities"] if item["id"] == "GH-024")
-        self.assertEqual(capability["status"], "code_implemented_pending_acceptance")
-        self.assertIn("rest.repository.auto_merge.update", capability["live_e2e_evidence"]["pending_operations"])
-        self.assertNotIn("rest.repository.auto_merge.update", capability["live_e2e_evidence"]["verified_operations"])
+        evidence = capability["live_e2e_evidence"]
+        self.assertEqual(capability["status"], "live_e2e_verified")
+        self.assertIn("rest.repository.auto_merge.update", evidence["verified_operations"])
+        self.assertEqual(evidence["pending_operations"], [])
+        self.assertEqual(evidence["evidence"][0]["source_issue"], 4846)
+        self.assertEqual(evidence["evidence"][0]["apply_workflow_run"], 49099119042)
+        self.assertTrue(evidence["evidence"][0]["verified"])
         for schema_path in ("schemas/gateway-request-v1.schema.json", "schemas/gateway-protocol-v1.schema.json"):
             schema = json.loads((root / schema_path).read_text(encoding="utf-8"))
             self.assertIn("rest.repository.auto_merge.update", schema["properties"]["operation"]["enum"])
