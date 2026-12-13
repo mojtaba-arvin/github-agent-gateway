@@ -838,6 +838,7 @@ class P1RestCapabilityTests(unittest.TestCase):
         self.assertTrue(result["data"]["open_issue_inventory_complete"])
         self.assertTrue(result["data"]["active_workflow_inventory_complete"])
         self.assertEqual(result["data"]["ahead_by"], 0)
+        self.assertEqual(result["data"]["comparison_mode"], "merge_base")
         self.assertEqual(result["data"]["lifecycle_disposition"], "DELETE")
 
     def test_ref_delete_evaluates_full_ruleset_include_and_exclude_patterns(self):
@@ -2729,3 +2730,161 @@ class WorkflowDispatchCurrentRunExclusionTests(unittest.TestCase):
         self.assertTrue(any(method == "POST" and path.endswith("/dispatches")
                             for method, path, _, _ in client.calls))
 
+
+
+class UnrelatedHistoryRefDeleteTests(unittest.TestCase):
+    BRANCH_SHA = "b" * 40
+    DEFAULT_TREE_SHA = "c" * 40
+    BRANCH_TREE_SHA = "d" * 40
+    NESTED_TREE_SHA = "e" * 40
+    SHARED_BLOB_SHA = "f" * 40
+    UNIQUE_BLOB_SHA = "g" * 40
+
+    class UnrelatedHistoryClient(FakeClient):
+        def __init__(self, *, truncated=False, same_tree=False, compare_status=404):
+            super().__init__()
+            self.truncated = truncated
+            self.same_tree = same_tree
+            self.compare_status = compare_status
+
+        def get(self, path):
+            if path.endswith("/git/ref/heads/old-branch"):
+                if self.deleted_ref:
+                    raise GitHubAPIError(404, "not found")
+                return {"object": {"sha": UnrelatedHistoryRefDeleteTests.BRANCH_SHA}}
+            if path.endswith("/compare/main...old-branch"):
+                raise GitHubAPIError(self.compare_status, "comparison unavailable")
+            if path.endswith("/git/commits/" + UnrelatedHistoryRefDeleteTests.BRANCH_SHA):
+                return {"sha": UnrelatedHistoryRefDeleteTests.BRANCH_SHA,
+                        "tree": {"sha": UnrelatedHistoryRefDeleteTests.BRANCH_TREE_SHA}, "parents": []}
+            if path.endswith("/git/commits/" + SHA):
+                return {"sha": SHA, "tree": {"sha": UnrelatedHistoryRefDeleteTests.DEFAULT_TREE_SHA}, "parents": []}
+            if path.endswith("/git/trees/" + UnrelatedHistoryRefDeleteTests.BRANCH_TREE_SHA + "?recursive=1"):
+                entries = [
+                    {"path": "README.md", "type": "blob", "mode": "100644",
+                     "sha": UnrelatedHistoryRefDeleteTests.SHARED_BLOB_SHA},
+                ]
+                if not self.same_tree:
+                    entries.extend([
+                        {"path": "T16", "type": "tree", "mode": "040000",
+                         "sha": UnrelatedHistoryRefDeleteTests.NESTED_TREE_SHA},
+                        {"path": "T16/report.md", "type": "blob", "mode": "100644",
+                         "sha": UnrelatedHistoryRefDeleteTests.UNIQUE_BLOB_SHA},
+                    ])
+                return {"truncated": self.truncated, "tree": entries}
+            if path.endswith("/git/trees/" + UnrelatedHistoryRefDeleteTests.DEFAULT_TREE_SHA):
+                return {"truncated": False, "tree": [
+                    {"path": "README.md", "type": "blob", "mode": "100644",
+                     "sha": UnrelatedHistoryRefDeleteTests.SHARED_BLOB_SHA},
+                ]}
+            if path.endswith("/git/trees/" + UnrelatedHistoryRefDeleteTests.BRANCH_TREE_SHA):
+                entries = [
+                    {"path": "README.md", "type": "blob", "mode": "100644",
+                     "sha": UnrelatedHistoryRefDeleteTests.SHARED_BLOB_SHA},
+                ]
+                if not self.same_tree:
+                    entries.append({"path": "T16", "type": "tree", "mode": "040000",
+                                    "sha": UnrelatedHistoryRefDeleteTests.NESTED_TREE_SHA})
+                return {"truncated": False, "tree": entries}
+            if path.endswith("/git/trees/" + UnrelatedHistoryRefDeleteTests.NESTED_TREE_SHA):
+                return {"truncated": False, "tree": [
+                    {"path": "report.md", "type": "blob", "mode": "100644",
+                     "sha": UnrelatedHistoryRefDeleteTests.UNIQUE_BLOB_SHA},
+                ]}
+            return super().get(path)
+
+        def paginate(self, path):
+            if path.endswith("/branches?per_page=100"):
+                return [{"name": "old-branch",
+                         "commit": {"sha": UnrelatedHistoryRefDeleteTests.BRANCH_SHA}}]
+            return super().paginate(path)
+
+    def _params(self, **overrides):
+        values = delete_params(
+            expected_sha=self.BRANCH_SHA,
+            expected_default_branch_sha=SHA,
+            lifecycle_disposition="DISCARD",
+            confirm_unique_content_discard=True,
+            lifecycle_evidence="Owner reviewed orphan branch at " + self.BRANCH_SHA
+            + "; only explicitly discarded paths differ from the default tree.",
+        )
+        values.update(overrides)
+        return values
+
+    def test_ref_delete_uses_bounded_tree_comparison_for_unrelated_history(self):
+        client = self.UnrelatedHistoryClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.refs.delete", self._params()), "app-token")
+        data = result["data"]
+        self.assertEqual(data["comparison_mode"], "tree_only")
+        self.assertIsNone(data["ahead_by"])
+        self.assertIsNone(data["behind_by"])
+        self.assertIsNone(data["history_only"])
+        self.assertEqual(data["discarded_unique_paths"], ["T16/report.md"])
+        self.assertEqual(data["changed_path_count"], 2)
+        self.assertEqual(data["tree_inspection"], "bounded_tree_only_and_path_scoped_nonrecursive")
+        self.assertTrue(data["unique_content_discarded"])
+        self.assertTrue(client.deleted_ref)
+
+    def test_ref_delete_fails_closed_for_truncated_unrelated_history_tree(self):
+        client = self.UnrelatedHistoryClient(truncated=True)
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "incomplete, truncated, or oversized"):
+                execute(request("rest.refs.delete", self._params()), "app-token")
+        self.assertFalse(any(call[0] == "DELETE" for call in client.calls))
+
+    def test_ref_delete_does_not_fallback_for_non_404_compare_errors(self):
+        client = self.UnrelatedHistoryClient(compare_status=403)
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaises(GitHubAPIError) as raised:
+                execute(request("rest.refs.delete", self._params()), "app-token")
+        self.assertEqual(raised.exception.status, 403)
+        self.assertEqual(raised.exception.stage, "branch_unique_commit_comparison")
+        self.assertFalse(any(call[0] == "DELETE" for call in client.calls))
+
+    def test_ref_delete_rejects_discard_when_unrelated_history_has_no_unique_paths(self):
+        client = self.UnrelatedHistoryClient(same_tree=True)
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "DISCARD disposition was supplied but no unique tree content"):
+                execute(request("rest.refs.delete", self._params()), "app-token")
+        self.assertFalse(any(call[0] == "DELETE" for call in client.calls))
+
+    def test_ref_delete_rejects_delete_disposition_for_unrelated_unique_paths(self):
+        client = self.UnrelatedHistoryClient()
+        params = self._params(lifecycle_disposition="DELETE", confirm_unique_content_discard=False)
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "branch has unique tree content not preserved"):
+                execute(request("rest.refs.delete", params), "app-token")
+        self.assertFalse(any(call[0] == "DELETE" for call in client.calls))
+
+    def test_ref_delete_fails_closed_for_malformed_unrelated_history_tree_path(self):
+        class MalformedTree(self.UnrelatedHistoryClient):
+            def get(self, path):
+                if path.endswith("/git/trees/" + self.BRANCH_TREE_SHA + "?recursive=1"):
+                    return {"truncated": False, "tree": [
+                        {"path": "../escape", "type": "blob", "mode": "100644", "sha": self.UNIQUE_BLOB_SHA},
+                    ]}
+                return super().get(path)
+
+        client = MalformedTree()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "invalid or duplicate entry"):
+                execute(request("rest.refs.delete", self._params()), "app-token")
+        self.assertFalse(any(call[0] == "DELETE" for call in client.calls))
+
+    def test_ref_delete_fails_closed_for_oversized_unrelated_history_tree(self):
+        class OversizedTree(self.UnrelatedHistoryClient):
+            def get(self, path):
+                if path.endswith("/git/trees/" + self.BRANCH_TREE_SHA + "?recursive=1"):
+                    return {"truncated": False, "tree": [
+                        {"path": f"file-{index}.json", "type": "blob", "mode": "100644",
+                         "sha": self.UNIQUE_BLOB_SHA}
+                        for index in range(601)
+                    ]}
+                return super().get(path)
+
+        client = OversizedTree()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "incomplete, truncated, or oversized"):
+                execute(request("rest.refs.delete", self._params()), "app-token")
+        self.assertFalse(any(call[0] == "DELETE" for call in client.calls))
