@@ -103,6 +103,11 @@ def audit_bundle_file(bundle_path: Path, collector_root: Path) -> None:
         raise CollectionError("Evidence Bundle privacy audit failed") from None
 
 
+def safe_bundle_filename(bundle_id: str) -> str:
+    if not bundle_id or "/" in bundle_id:
+        raise CollectionError("Evidence Bundle ID cannot be represented as a safe filename")
+    return f"{bundle_id.replace(':', '-')}.json"
+
 def sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -418,7 +423,7 @@ def main() -> int:
 
             destination_bundle_dir = args.output_dir / "bundles" / str(repository_id)
             destination_bundle_dir.mkdir(parents=True, exist_ok=True)
-            destination_bundle = destination_bundle_dir / f"{bundle['bundle_id']}.json"
+            destination_bundle = destination_bundle_dir / safe_bundle_filename(bundle["bundle_id"])
             destination_bundle.write_bytes(bundle_paths[0].read_bytes())
             destination_candidate = args.output_dir / "candidates" / f"{repository_id}.json"
             destination_candidate.write_bytes(candidate_path.read_bytes())
