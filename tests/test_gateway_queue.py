@@ -3,7 +3,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 from pathlib import Path
-from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis
+from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages
 
 class OrphanInboxReconciliationTests(unittest.TestCase):
     def issue(self, number=123, created_at="2026-12-12T17:00:00Z", state="open", labels=None):
@@ -765,3 +765,59 @@ class OrphanReconciliationScheduleTests(unittest.TestCase):
         self.assertIn("MAX_WORKFLOW_RUN_PAGES=10", source)
         self.assertIn("per_page={ORPHAN_PREVIEW_RUN_PAGE_SIZE}", source)
         self.assertIn("range(MAX_WORKFLOW_RUN_PAGES)", source)
+        self.assertIn("returnresult,False", source.replace(" ", ""))
+        self.assertIn("PREVIEW_RUN_INVENTORY_INCOMPLETE", source)
+
+
+class BoundedPreviewWorkflowRunInventoryTests(unittest.TestCase):
+    def preview_run(self, number):
+        repository="mojtaba-arvin/github-agent-gateway"
+        return {
+            "event":"issues",
+            "repository":{"full_name":repository},
+            "path":".github/workflows/gateway-inbox-preview.yml@refs/heads/main",
+            "display_title":f"Gateway Issue Inbox preview / issue-{number}",
+            "status":"completed",
+            "conclusion":"success",
+            "html_url":f"https://github.com/{repository}/actions/runs/{number+1000}",
+        }
+
+    def test_inventory_stops_when_all_candidate_issues_are_correlated(self):
+        repository="mojtaba-arvin/github-agent-gateway"
+        page={"workflow_runs":[self.preview_run(123)]}
+        link={"link":'<https://api.github.com/repos/mojtaba-arvin/github-agent-gateway/actions/workflows/gateway-inbox-preview.yml/runs?page=2>; rel="next"'}
+        with patch("scripts.process_gateway_queue.api",return_value=(page,link)) as api_mock:
+            runs,complete=workflow_run_pages(
+                "token","/repos/mojtaba-arvin/github-agent-gateway/actions/workflows/gateway-inbox-preview.yml/runs",
+                repository,"1485549376",{123}
+            )
+        self.assertTrue(complete)
+        self.assertEqual(len(runs),1)
+        api_mock.assert_called_once()
+
+    def test_page_cap_returns_incomplete_inventory_without_raising(self):
+        repository="mojtaba-arvin/github-agent-gateway"
+        page={"workflow_runs":[self.preview_run(999)]}
+        def response(_token,_method,path):
+            page_number=int(path.rsplit("page=",1)[1]) if "page=" in path else 1
+            next_page=page_number+1
+            return page,{"link":f'<https://api.github.com/repos/mojtaba-arvin/github-agent-gateway/actions/workflows/gateway-inbox-preview.yml/runs?page={next_page}>; rel="next"'}
+        with patch("scripts.process_gateway_queue.api",side_effect=response) as api_mock:
+            runs,complete=workflow_run_pages(
+                "token","/repos/mojtaba-arvin/github-agent-gateway/actions/workflows/gateway-inbox-preview.yml/runs",
+                repository,"1485549376",{123}
+            )
+        self.assertFalse(complete)
+        self.assertEqual(api_mock.call_count,10)
+
+    def test_incomplete_inventory_is_manual_review_only(self):
+        issue={
+            "number":123,"state":"open","created_at":"2026-12-12T17:00:00Z",
+            "body":"gateway-request:v1\\n{}","labels":[{"name":"gateway-request"}],
+        }
+        result=orphan_inbox_diagnosis(
+            issue,[],[],"mojtaba-arvin/github-agent-gateway",1797150000,10,False
+        )
+        self.assertEqual(result["status"],"PREVIEW_RUN_INVENTORY_INCOMPLETE")
+        self.assertFalse(result["retry_authorized"])
+        self.assertEqual(result["workflow_run"],"")

@@ -121,8 +121,11 @@ def pages(token:str,path:str,repository:str,repository_id:str)->list[dict[str,An
         next_path=next_page_path(headers.get("link",""),repository,repository_id)
         if not next_path: return result
     raise ValueError("queue pagination exceeded ten pages")
-def workflow_run_pages(token:str,path:str,repository:str,repository_id:str)->list[dict[str,Any]]:
-    """Read a bounded workflow-run window for exact orphan Preview correlation."""
+def workflow_run_pages(token:str,path:str,repository:str,repository_id:str,
+        expected_issue_numbers:set[int]|None=None)->tuple[list[dict[str,Any]],bool]:
+    """Read a bounded Preview-run window; report incomplete history without failing the scan."""
+    if expected_issue_numbers is not None and not expected_issue_numbers:
+        return [],True
     result=[]; next_path=path
     for _ in range(MAX_WORKFLOW_RUN_PAGES):
         page,headers=api(token,"GET",next_path)
@@ -132,9 +135,14 @@ def workflow_run_pages(token:str,path:str,repository:str,repository_id:str)->lis
         result.extend(item for item in runs if isinstance(item,dict))
         if len(result)>MAX_ISSUES:
             raise ValueError("workflow-run inventory exceeded its safety limit")
+        if expected_issue_numbers is not None and all(
+            correlated_preview_run(number,result,repository) is not None
+            for number in expected_issue_numbers
+        ):
+            return result,True
         next_path=next_page_path(headers.get("link",""),repository,repository_id)
-        if not next_path: return result
-    raise ValueError("workflow-run inventory exceeded ten pages")
+        if not next_path: return result,True
+    return result,False
 
 
 def graphql_comment_batch(token:str,owner:str,name:str,issues:list[dict[str,Any]])->dict[int,tuple[list[dict[str,Any]],bool]]:
@@ -355,7 +363,8 @@ def correlated_preview_run(issue_number:int,runs:list[dict[str,Any]],repository:
 
 
 def orphan_inbox_diagnosis(issue:dict[str,Any],comments:list[dict[str,Any]],
-        runs:list[dict[str,Any]],repository:str,now_epoch:int,grace_minutes:int=10)->dict[str,Any]|None:
+        runs:list[dict[str,Any]],repository:str,now_epoch:int,grace_minutes:int=10,
+        inventory_complete:bool=True)->dict[str,Any]|None:
     """Diagnose old, open requests with no admission evidence; never authorize replay."""
     if issue.get("state")!="open" or not is_gateway_request_issue(issue):
         return None
@@ -376,6 +385,13 @@ def orphan_inbox_diagnosis(issue:dict[str,Any],comments:list[dict[str,Any]],
         return None
     run=correlated_preview_run(int(issue["number"]),runs,repository)
     if run is None:
+        if not inventory_complete:
+            return {
+                "status":"PREVIEW_RUN_INVENTORY_INCOMPLETE",
+                "reason":"The bounded Preview workflow-run inventory ended before this Issue could be uniquely correlated. Historical run identity remains unknown; manual review is required and automatic replay is withheld.",
+                "workflow_run":"",
+                "retry_authorized":False,
+            }
         return {
             "status":"INBOX_UNOBSERVED",
             "reason":"No Preview, queue-admission, or terminal-result marker exists after the grace period, and no unique correlated Preview run was found. Historical run identity may be unavailable; automatic replay is withheld.",
@@ -534,10 +550,24 @@ def main()->int:
         and (scan_mode not in {"active_queue","orphan_reconcile"} or "gateway-request" in {item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)})
         and (scan_mode!="manual_review" or (issue.get("state")=="open" and MANUAL_REVIEW_LABEL in {item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)} and "gateway-request" not in {item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}))]
     comments_by_issue=load_issue_comments(token,owner,name,repository,repository_id,comment_issues)
-    preview_runs=workflow_run_pages(token,f"/repos/{owner}/{name}/actions/workflows/gateway-inbox-preview.yml/runs?event=issues&per_page={ORPHAN_PREVIEW_RUN_PAGE_SIZE}",repository,repository_id) if scan_mode=="orphan_reconcile" else []
     try: orphan_grace_minutes=max(5,min(1440,int(os.environ.get("GATEWAY_ORPHAN_GRACE_MINUTES","10"))))
     except ValueError: orphan_grace_minutes=10
-    ready=[]; ready_repositories:set[str]=set(); inventory_counts={"records":0,"queued":0,"dispatching":0,"manual_review":0,"completed":0,"failed":0,"other_status":0,"malformed_markers":0,"unmarked_gateway_issues":0,"open_issues":0,"closed_issues":0,"records_with_queue_run_id":0,"records_with_terminal_result":0,"result_comment_candidates":0,"source_identity_mismatches":0,"request_identity_mismatches":0,"invalid_request_contracts":0}; now=int(datetime.now(timezone.utc).timestamp()); summary=[]; selected_wait_seconds=[]; manual_reviews=[]
+    now=int(datetime.now(timezone.utc).timestamp())
+    orphan_candidates={
+        int(issue["number"]) for issue in comment_issues
+        if orphan_inbox_diagnosis(
+            issue,comments_by_issue.get(int(issue["number"]),[]),[],
+            repository,now,orphan_grace_minutes
+        ) is not None
+    } if scan_mode=="orphan_reconcile" else set()
+    if scan_mode=="orphan_reconcile":
+        preview_runs,preview_inventory_complete=workflow_run_pages(
+            token,f"/repos/{owner}/{name}/actions/workflows/gateway-inbox-preview.yml/runs?event=issues&per_page={ORPHAN_PREVIEW_RUN_PAGE_SIZE}",
+            repository,repository_id,orphan_candidates
+        )
+    else:
+        preview_runs,preview_inventory_complete=[],True
+    ready=[]; ready_repositories:set[str]=set(); inventory_counts={"records":0,"queued":0,"dispatching":0,"manual_review":0,"completed":0,"failed":0,"other_status":0,"malformed_markers":0,"unmarked_gateway_issues":0,"open_issues":0,"closed_issues":0,"records_with_queue_run_id":0,"records_with_terminal_result":0,"result_comment_candidates":0,"source_identity_mismatches":0,"request_identity_mismatches":0,"invalid_request_contracts":0}; summary=[]; selected_wait_seconds=[]; manual_reviews=[]
     for issue in issues:
         if not isinstance(issue.get("number"),int) or not is_gateway_request_issue(issue): continue
         issue_labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
@@ -558,7 +588,7 @@ def main()->int:
             if scan_mode=="inventory_only":
                 inventory_counts["malformed_markers" if queue_marker_seen else "unmarked_gateway_issues"]+=1
             elif scan_mode=="orphan_reconcile" and not queue_marker_seen:
-                diagnosis=orphan_inbox_diagnosis(issue,comments,preview_runs,repository,now,orphan_grace_minutes)
+                diagnosis=orphan_inbox_diagnosis(issue,comments,preview_runs,repository,now,orphan_grace_minutes,preview_inventory_complete)
                 if diagnosis is not None:
                     try:
                         from gateway.api_contract import parse_request
