@@ -5,6 +5,7 @@ run-name: OpenStrategist evidence ingestion / ${{ inputs.gateway_request_id || g
 on:
   schedule:
     - cron: "31 */6 * * *"
+    # Temporary acceptance window; remove after issue #2117 schedule evidence.
     - cron: "*/5 * * * *"
   workflow_dispatch:
     inputs:
