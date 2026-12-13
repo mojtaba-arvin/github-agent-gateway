@@ -513,7 +513,21 @@ def _environment_config_sha256(environment: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(visible,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
-def _environment_branch_policies(client: "GitHubClient", repo: str, name: str) -> list[dict[str, Any]]:
+def _environment_branch_policies(
+    client: "GitHubClient", repo: str, name: str, environment: dict[str, Any] | None = None
+) -> list[dict[str, Any]]:
+    # GitHub exposes the deployment-branch-policies endpoint only when custom
+    # branch policies are enabled. An Environment with no deployment policy
+    # (or protected_branches=true) has a valid empty custom-policy inventory;
+    # do not turn that state into a misleading 404.
+    if environment is not None:
+        policy=environment.get("deployment_branch_policy")
+        if policy is None:
+            return []
+        if not isinstance(policy,dict) or type(policy.get("custom_branch_policies")) is not bool:
+            raise TaskError("Environment deployment branch policy is malformed; refusing to infer an empty policy set")
+        if policy["custom_branch_policies"] is False:
+            return []
     path=repo+"/environments/"+urllib.parse.quote(name,safe="")+"/deployment-branch-policies"
     policies=client.paginate(path)
     if not isinstance(policies,list):
@@ -1829,7 +1843,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                     raise
                 existing=None
             if existing is not None:
-                existing_policies=_environment_branch_policies(client,repo,name)
+                existing_policies=_environment_branch_policies(client,repo,name,existing)
                 if _environment_matches_request(existing,p) and {item["name"] for item in existing_policies} == {item["name"] for item in desired_policies}:
                     return _result(op,"already_exists_type_unverified",{"environment":existing,
                         "branch_policies":existing_policies,"branch_policy_types_read_back":False,
@@ -1845,7 +1859,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                 raise TaskError("environment updated_at changed since inspection; refusing update")
             if _environment_config_sha256(current) != p["expected_config_sha256"]:
                 raise TaskError("environment protection configuration changed since inspection; refusing update")
-            current_policies=_environment_branch_policies(client,repo,name)
+            current_policies=_environment_branch_policies(client,repo,name,current)
             if sorted(item["name"] for item in current_policies) != sorted(p["expected_branch_policies"]):
                 raise TaskError("deployment branch policies changed since inspection; refusing update")
             client.request("PUT",path,body)
@@ -1875,7 +1889,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         environment=client.get(path)
         if not isinstance(environment,dict) or environment.get("name")!=p["environment_name"]:
             raise TaskError("environment lookup did not return the exact requested name")
-        policies=_environment_branch_policies(client,repo,p["environment_name"])
+        policies=_environment_branch_policies(client,repo,p["environment_name"],environment)
         return _result(op,"ok",{"environment":environment,"branch_policies":policies,
             "branch_policy_types_read_back":False,"environment_verified":True,"branch_policy_names_verified":True,
             "branch_policy_types_verified":False,"config_sha256":_environment_config_sha256(environment)})
