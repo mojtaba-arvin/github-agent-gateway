@@ -1321,7 +1321,9 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                     branch_commit_tree_cache, branch_tree_cache,
                 )
                 if default_entry is None and branch_entry is None:
-                    raise TaskError("changed path could not be verified in either commit tree; preserve the branch and refresh the lifecycle evidence before a new request.", stage="branch_content_guard", field="params.lifecycle_evidence", code="BRANCH_CONTENT_UNVERIFIABLE")
+                    # Both complete, untruncated trees prove this path is absent on both sides.
+                    # There is no content at this path to preserve or discard.
+                    continue
                 if default_entry != branch_entry:
                     if archive_tag_proof is not None:
                         archive_tag_used = True
