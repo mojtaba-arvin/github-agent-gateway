@@ -78,7 +78,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install pinned App and schema validation dependencies
-        run: python -m pip install --disable-pip-version-check PyJWT==2.10.1 jsonschema==4.23.0
+        run: python -m pip install --disable-pip-version-check PyJWT==2.10.1 cryptography==51.0.1 jsonschema==4.23.0
 
       - name: Discover, collect, and validate bounded public evidence
         id: collect
