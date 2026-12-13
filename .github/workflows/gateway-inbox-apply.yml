@@ -190,6 +190,7 @@ jobs:
           REQUEST_ID: ${{ inputs.request_id }}
           IDEMPOTENCY_KEY: ${{ inputs.idempotency_key }}
           OPERATION: ${{ inputs.operation }}
+          EXPECTED_REPOSITORY: ${{ inputs.repository }}
         run: |
           set -euo pipefail
           DUPLICATE_VALIDATION_STARTED_MS=$(date +%s%3N)
