@@ -6,9 +6,9 @@
     "spec_url": "https://raw.githubusercontent.com/github/rest-api-description/main/descriptions/api.github.com/api.github.com.json",
     "api_version": "2022-11-28",
     "checked_at": "2026-12-10",
-    "validation": "Catalog contains 51 registered REST endpoint records. scripts/check_capability_openapi.py validates each canonical path/method against the latest published description.",
+    "validation": "Catalog contains 55 registered REST endpoint records. scripts/check_capability_openapi.py validates each canonical path/method against the latest published description.",
     "verified_openapi_version": "1.1.4",
-    "verified_endpoint_count": 51,
+    "verified_endpoint_count": 55,
     "verified_missing_endpoint_count": 0
   },
   "endpoints": [
@@ -644,6 +644,50 @@
         "base_sha": "9a0cc7885ca06470607a68bff4f11bce405565fb",
         "result": "success_readback_verified_behind_by_zero"
       }
+    },
+    {
+      "capability_id": "GH-019",
+      "api_kind": "rest",
+      "method": "PUT",
+      "path": "/repos/{owner}/{repo}/environments/{environment_name}",
+      "permission": "administration:write",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/deployments/environments#create-or-update-an-environment",
+      "notes": "Typed create/update. Create refuses non-equivalent existing state; update requires exact updated_at/config digest and branch-policy preconditions; verifies read-back."
+    },
+    {
+      "capability_id": "GH-019",
+      "api_kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/environments/{environment_name}/deployment-branch-policies",
+      "permission": "actions:read",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/deployments/branch-policies#list-deployment-branch-policies-for-an-environment",
+      "notes": "Read-back inventory returns exact policy IDs and names; GitHub's list schema does not expose branch/tag type."
+    },
+    {
+      "capability_id": "GH-019",
+      "api_kind": "rest",
+      "method": "POST",
+      "path": "/repos/{owner}/{repo}/environments/{environment_name}/deployment-branch-policies",
+      "permission": "administration:write",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/deployments/branch-policies#create-a-deployment-branch-policy",
+      "notes": "Submits both name and explicit type=branch|tag. List read-back exposes only id/name, so type-level verification is unavailable."
+    },
+    {
+      "capability_id": "GH-019",
+      "api_kind": "rest",
+      "method": "DELETE",
+      "path": "/repos/{owner}/{repo}/environments/{environment_name}/deployment-branch-policies/{branch_policy_id}",
+      "permission": "administration:write",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/deployments/branch-policies#delete-a-deployment-branch-policy",
+      "notes": "Removes only a previously inventoried policy ID; final exact policy-set read-back is required."
     }
   ],
   "non_exposed_families": [

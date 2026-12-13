@@ -133,6 +133,8 @@ OPERATIONS: dict[str, Operation] = {
     "rest.repository.auto_merge.update": Operation("GH-024", {"administration":"write"}, frozenset({"allow_auto_merge"}), high_risk=True),
     "rest.environments.list": Operation("GH-019", {"actions":"read"}, frozenset()),
     "rest.environments.get": Operation("GH-019", {"actions":"read"}, frozenset({"environment_name"})),
+    "rest.environments.create": Operation("GH-019", {"actions":"read","administration":"write"}, frozenset({"environment_name","wait_timer","prevent_self_review","reviewers","deployment_branch_policy","branch_policies","can_admins_bypass"}), high_risk=True),
+    "rest.environments.update": Operation("GH-019", {"actions":"read","administration":"write"}, frozenset({"environment_name","expected_updated_at","expected_config_sha256","expected_branch_policies","wait_timer","prevent_self_review","reviewers","deployment_branch_policy","branch_policies","can_admins_bypass"}), high_risk=True),
     "rest.environments.delete": Operation("GH-019", {"actions":"read","administration":"write","deployments":"read","contents":"read"}, frozenset({"environment_name","expected_updated_at","expected_config_sha256","confirm_delete_protection_rules","confirm_delete_environment_secrets"}), high_risk=True),
     "rest.rulesets.list": Operation("GH-013", {"administration":"read"}, frozenset()),
     "rest.rulesets.get": Operation("GH-013", {"administration":"read"}, frozenset({"ruleset_id"})),
@@ -433,7 +435,7 @@ CAPABILITY_TRANSPORTS = {
     "GH-009": ("rest.check_runs.list",),
     "GH-010": ("rest.deployments.list", "rest.deployments.create", "rest.deployment_statuses.list", "rest.deployment_statuses.create", "rest.deployments.delete", "rest.deployments.cleanup"),
     "GH-012": ("rest.repository.metadata.get", "rest.repository.metadata.update"),
-    "GH-019": ("rest.environments.list", "rest.environments.get", "rest.environments.delete"),
+    "GH-019": ("rest.environments.list", "rest.environments.get", "rest.environments.create", "rest.environments.update", "rest.environments.delete"),
     "GH-013": ("rest.rulesets.list", "rest.rulesets.get", "rest.branch_protection.get"),
     "GH-014": ("rest.rulesets.create", "rest.rulesets.update", "rest.rulesets.delete"),
     "GH-016": ("rest.pull_request.review_comment.create",),
@@ -791,10 +793,61 @@ def parse_request(body: str) -> GatewayRequest:
             raise TaskError("metadata update must include description, topics, and/or is_template")
         if "is_template" in params and type(params["is_template"]) is not bool:
             raise TaskError("is_template must be a boolean")
-    if operation in {"rest.environments.get","rest.environments.delete"}:
+    if operation in {"rest.environments.get","rest.environments.delete","rest.environments.create","rest.environments.update"}:
         name=params.get("environment_name")
         if not isinstance(name,str) or not name or name in {".",".."} or len(name)>255 or any(ord(c)<32 or ord(c)==127 for c in name):
             raise TaskError("environment_name must be non-empty text of at most 255 characters")
+    if operation in {"rest.environments.create","rest.environments.update"}:
+        if type(params.get("wait_timer")) is not int or not 0 <= params["wait_timer"] <= 43200:
+            raise TaskError("wait_timer must be an integer from 0 to 43200 minutes")
+        for field in ("prevent_self_review","can_admins_bypass"):
+            if type(params.get(field)) is not bool:
+                raise TaskError(f"{field} must be a boolean")
+        reviewers=params.get("reviewers")
+        if not isinstance(reviewers,list) or len(reviewers)>6:
+            raise TaskError("reviewers must be a list of at most six user/team reviewers")
+        seen_reviewers=set()
+        for reviewer in reviewers:
+            if not isinstance(reviewer,dict) or set(reviewer)!={"type","id"} or reviewer.get("type") not in {"User","Team"} or type(reviewer.get("id")) is not int or reviewer["id"]<=0:
+                raise TaskError("each reviewer must contain exactly type (User or Team) and a positive numeric id")
+            identity=(reviewer["type"],reviewer["id"])
+            if identity in seen_reviewers:
+                raise TaskError("reviewers must be unique")
+            seen_reviewers.add(identity)
+        if params["prevent_self_review"] and not reviewers:
+            raise TaskError("prevent_self_review requires at least one reviewer")
+        policy=params.get("deployment_branch_policy")
+        if not isinstance(policy,dict) or set(policy)!={"protected_branches","custom_branch_policies"}:
+            raise TaskError("deployment_branch_policy must contain exactly protected_branches and custom_branch_policies")
+        if type(policy["protected_branches"]) is not bool or type(policy["custom_branch_policies"]) is not bool or policy["protected_branches"] == policy["custom_branch_policies"]:
+            raise TaskError("deployment branch policy must enable exactly one of protected_branches or custom_branch_policies")
+        branch_policies=params.get("branch_policies")
+        if not isinstance(branch_policies,list) or len(branch_policies)>100:
+            raise TaskError("branch_policies must be a list of at most 100 unique branch/tag patterns")
+        if bool(branch_policies) != policy["custom_branch_policies"]:
+            raise TaskError("branch_policies must be non-empty exactly when custom_branch_policies is true")
+        seen_patterns=set()
+        for policy_item in branch_policies:
+            if not isinstance(policy_item,dict) or set(policy_item)!={"name","type"}:
+                raise TaskError("each branch policy must contain exactly name and type")
+            pattern=policy_item.get("name")
+            if not isinstance(pattern,str) or not re.fullmatch(r"[A-Za-z0-9._/*-]{1,255}",pattern) or pattern.startswith("/"):
+                raise TaskError("branch policy name must be a safe branch/tag pattern")
+            if policy_item.get("type") not in {"branch","tag"}:
+                raise TaskError("branch policy type must be branch or tag")
+            if pattern in seen_patterns:
+                raise TaskError("branch policy names must be unique")
+            seen_patterns.add(pattern)
+        if operation == "rest.environments.update":
+            updated=params.get("expected_updated_at")
+            digest=params.get("expected_config_sha256")
+            expected=params.get("expected_branch_policies")
+            if not isinstance(updated,str) or not updated or len(updated)>64:
+                raise TaskError("expected_updated_at must match the inspected environment")
+            if not isinstance(digest,str) or not re.fullmatch(r"[0-9a-f]{64}",digest):
+                raise TaskError("expected_config_sha256 must be a full lowercase SHA-256 digest")
+            if not isinstance(expected,list) or len(expected)>100 or any(not isinstance(name,str) or not re.fullmatch(r"[A-Za-z0-9._/*-]{1,255}",name) for name in expected) or len(set(expected))!=len(expected):
+                raise TaskError("expected_branch_policies must be a unique list of inspected branch/tag patterns")
     if operation == "rest.environments.delete":
         updated=params.get("expected_updated_at")
         digest=params.get("expected_config_sha256")
