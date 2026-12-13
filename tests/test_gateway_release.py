@@ -33,8 +33,7 @@ class GatewayReleaseValidationTests(unittest.TestCase):
         changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
         validated, notes = validate_release(version, "v" + version, changelog)
         self.assertEqual(validated, "0.1.0-rc.3")
-        self.assertIn("### Added", notes)
-        self.assertIn("### Security", notes)
+        self.assertIn("### Fixed", notes)
 
     def test_repository_candidate_cli_validates_temporary_release_fixture(self) -> None:
         root = Path(__file__).resolve().parents[1]
