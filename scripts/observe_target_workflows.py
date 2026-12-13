@@ -463,7 +463,9 @@ def update_gateway_result_target_outcome(token: str, gateway_repository: str, is
             result = json.loads(raw)
         except json.JSONDecodeError:
             continue
-        data = result.get("data") if isinstance(result, dict) else None
+        if not isinstance(result, dict):
+            continue
+        data = result.get("data")
         if result.get("request_id") == record["request_id"] and isinstance(data, dict) and data.get("run_id") == record["run_id"] and data.get("run_url") == record["run_url"]:
             matches.append((comment, result, prefix))
     if len(matches) != 1:
@@ -473,6 +475,8 @@ def update_gateway_result_target_outcome(token: str, gateway_repository: str, is
         "status": status, "conclusion": conclusion, "run_id": record["run_id"], "run_url": record["run_url"],
         "observed_at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
     }
+    prefix = re.sub(r"(?m)^Target workflow:.*\n?", "", prefix).rstrip()
+    prefix += f"\nTarget workflow: {status} ({conclusion or 'unknown'})\n"
     updated_body = prefix + "JSON result:\n" + json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2)
     request(token, "PATCH", f"/repos/{owner}/{name}/issues/comments/{comment['id']}", {"body": updated_body})
 
