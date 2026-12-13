@@ -249,7 +249,7 @@ def main() -> int:
         if should_claim_idempotency(request):
             claim_key = idempotency_key
             if operation == "workflow.dispatch":
-                claim_key = f"{operation}:{target_repository}:{idempotency_key}"
+                claim_key = f"{operation}:{idempotency_key}"
             result["idempotency_claim"] = acquire_claim(
                 api, kind="idempotency", key=claim_key, metadata=metadata, main_sha=main_sha, tree_sha=tree_sha
             )
