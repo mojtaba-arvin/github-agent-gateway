@@ -226,6 +226,8 @@ class AtomicGatewayClaimTests(unittest.TestCase):
         self.assertIn("ref: main", workflow)
         self.assertIn("python .gateway-claim-controller/scripts/acquire_gateway_claim.py", workflow)
         self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn('--target-repository "$EXPECTED_REPOSITORY"', workflow)
+        self.assertIn('EXPECTED_REPOSITORY: ${{ inputs.repository }}', workflow)
 
 
 class WorkflowDispatchIdempotencyClaimTests(unittest.TestCase):
@@ -265,7 +267,6 @@ class WorkflowDispatchIdempotencyClaimTests(unittest.TestCase):
         fake = FakeGitHub()
         request_a = {"operation": "workflow.dispatch", "target": {"repository": "owner/target"},
                      "params": {"workflow": "build.yml", "ref": "main", "inputs": {"profile": "stress"}}}
-        request_b = {**request_a, "request_id": "different-request-id"}
         key = workflow_dispatch_idempotency_key(request_a)
 
         def attempt(run_id):
