@@ -473,7 +473,7 @@ def update_gateway_result_target_outcome(token: str, gateway_repository: str, is
         "status": status, "conclusion": conclusion, "run_id": record["run_id"], "run_url": record["run_url"],
         "observed_at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
     }
-    updated_body = prefix + "JSON result:\\n" + json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2)
+    updated_body = prefix + "JSON result:\n" + json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2)
     request(token, "PATCH", f"/repos/{owner}/{name}/issues/comments/{comment['id']}", {"body": updated_body})
 
 
