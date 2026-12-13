@@ -1169,8 +1169,13 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             if not isinstance(archive_tag, str) or not isinstance(archive_tag_sha, str):
                 raise TaskError("archive tag proof requires both archive_tag and expected_archive_tag_sha",
                     stage="archive_tag_guard", field="params.archive_tag", code="ARCHIVE_TAG_PROOF_INVALID")
-            tag_ref = _call_with_stage(client, "archive_tag_ref_lookup", client.get,
-                repo + "/git/ref/tags/" + urllib.parse.quote(archive_tag, safe="/"))
+            archive_tag_refs = _call_with_stage(client, "archive_tag_ref_lookup", client.paginate,
+                repo + "/git/matching-refs/tags/archive/")
+            tag_ref = next(
+                (item for item in archive_tag_refs
+                 if item.get("ref") == "refs/tags/" + archive_tag),
+                None,
+            )
             tag_ref_object = tag_ref.get("object") if isinstance(tag_ref, dict) else None
             if (
                 not isinstance(tag_ref_object, dict)
