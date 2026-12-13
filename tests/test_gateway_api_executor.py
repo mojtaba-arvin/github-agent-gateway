@@ -920,6 +920,19 @@ class P1RestCapabilityTests(unittest.TestCase):
         self.assertFalse(result["data"]["changed_paths_preserved"])
         self.assertFalse(result["data"]["archive_tag_used"])
 
+    def test_ref_delete_rejects_discard_when_no_unique_content_exists(self):
+        params = delete_params()
+        params.update(
+            lifecycle_disposition="DISCARD",
+            confirm_unique_content_discard=True,
+            lifecycle_evidence="Owner explicitly discards old-branch at " + SHA + "; no unique paths remain.",
+        )
+        client = FakeClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "no unique tree content"):
+                execute(request("rest.refs.delete", params), "app-token")
+        self.assertFalse(any(call[0] == "DELETE" for call in client.calls))
+
     def test_ref_delete_allows_unique_content_with_exact_annotated_archive_tag(self):
         tag = "archive/issue-654-superseded-pr682-20261212"
         tag_sha = "c" * 40
