@@ -1630,6 +1630,7 @@ class P1RestCapabilityTests(unittest.TestCase):
 
 
     def test_update_branch_returns_sanitized_github_422_diagnostics(self):
+        """Keep structured validation metadata without echoing arbitrary upstream text."""
         class RejectedUpdate(FakeClient):
             def get(self, path):
                 if path == "/repos/" + REPO:
