@@ -2805,7 +2805,7 @@ class UnrelatedHistoryRefDeleteTests(unittest.TestCase):
             expected_default_branch_sha=SHA,
             lifecycle_disposition="DISCARD",
             confirm_unique_content_discard=True,
-            lifecycle_evidence="Owner reviewed orphan branch at " + self.BRANCH_SHA
+            lifecycle_evidence="Owner reviewed heads/old-branch at " + self.BRANCH_SHA
             + "; only explicitly discarded paths differ from the default tree.",
         )
         values.update(overrides)
