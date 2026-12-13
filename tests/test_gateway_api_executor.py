@@ -1629,6 +1629,48 @@ class P1RestCapabilityTests(unittest.TestCase):
         self.assertIn("projectsV2", result["data"]["data"]["organization"])
 
 
+    def test_update_branch_returns_sanitized_github_422_diagnostics(self):
+        """Keep structured validation metadata without echoing arbitrary upstream text."""
+        class RejectedUpdate(FakeClient):
+            def get(self, path):
+                if path == "/repos/" + REPO:
+                    return {"full_name": REPO, "id": 123}
+                if path.endswith("/pulls/12"):
+                    return {
+                        "number": 12, "state": "open", "merged": False,
+                        "head": {"repo": {"full_name": REPO}, "sha": "b" * 40},
+                        "base": {"ref": "main"},
+                    }
+                if path.endswith("/git/ref/heads/main"):
+                    return {"object": {"sha": "c" * 40}}
+                if path.endswith("/compare/" + "c" * 40 + "..." + "b" * 40):
+                    return {"behind_by": 1}
+                return super().get(path)
+
+            def request(self, method, path, payload=None, **kwargs):
+                raise GitHubAPIError(422, json.dumps({
+                    "message": "Validation Failed",
+                    "errors": [{
+                        "resource": "PullRequest", "field": "head", "code": "custom",
+                        "message": "sensitive upstream detail must not be copied",
+                    }],
+                }))
+
+        client = RejectedUpdate()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.pull_requests.update_branch", {
+                "pull_number": 12, "expected_head_sha": "b" * 40,
+            }), "app-token")
+
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["data"]["http_status"], 422)
+        self.assertEqual(result["data"]["github_message"], "Validation Failed")
+        self.assertEqual(result["data"]["github_errors"], [{
+            "resource": "PullRequest", "field": "head", "code": "custom",
+        }])
+        self.assertNotIn("sensitive upstream detail", json.dumps(result))
+
+
 class ActionsWorkflowPermissionExecutionTests(unittest.TestCase):
     class WorkflowPermissionClient:
         def __init__(self, *, apply=True, initial=None, deny=False, denial_status=403):
