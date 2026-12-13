@@ -1162,6 +1162,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             raise TaskError("branch comparison reports changes without unique commits; refusing deletion")
         archive_tag_proof = None
         archive_tag_used = False
+        unique_paths_discarded = []
         archive_tag = p.get("archive_tag")
         archive_tag_sha = p.get("expected_archive_tag_sha")
         if archive_tag is not None or archive_tag_sha is not None:
@@ -1288,9 +1289,14 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                 if default_entry is None and branch_entry is None:
                     raise TaskError("changed path could not be verified in either commit tree; preserve the branch and refresh the lifecycle evidence before a new request.", stage="branch_content_guard", field="params.lifecycle_evidence", code="BRANCH_CONTENT_UNVERIFIABLE")
                 if default_entry != branch_entry:
-                    if archive_tag_proof is None:
-                        raise TaskError("branch has unique tree content not preserved on the default branch; integrate the unique changes or provide a verified annotated archive tag for the exact branch head.", stage="branch_content_guard", field="params.lifecycle_evidence", code="BRANCH_CONTENT_NOT_PRESERVED")
-                    archive_tag_used = True
+                    if archive_tag_proof is not None:
+                        archive_tag_used = True
+                    elif p.get("lifecycle_disposition") == "DISCARD" and p.get("confirm_unique_content_discard") is True:
+                        unique_paths_discarded.append(path)
+                    else:
+                        raise TaskError("branch has unique tree content not preserved on the default branch; integrate wanted changes or explicitly choose DISCARD with confirm_unique_content_discard=true.", stage="branch_content_guard", field="params.lifecycle_evidence", code="BRANCH_CONTENT_NOT_PRESERVED")
+            if p.get("lifecycle_disposition") == "DISCARD" and not unique_paths_discarded:
+                raise TaskError("DISCARD disposition was supplied but no unique tree content was found; use DELETE instead.", stage="branch_content_guard", field="params.lifecycle_disposition", code="DISCARD_WITHOUT_UNIQUE_CONTENT")
 
 
         ruleset_summaries = _call_with_stage(client, "active_ruleset_inventory", client.paginate,
@@ -1342,8 +1348,10 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             )
             if any(run.get("status") in set(active_workflow_statuses) for run in workflow_runs):
                 raise TaskError("branch has an active or pending workflow run")
-        if p.get("lifecycle_disposition") != "DELETE" or p.get("confirm_no_linked_issue_work") is not True:
-            raise TaskError("explicit DELETE disposition and no-linked-work confirmation are required")
+        if p.get("lifecycle_disposition") not in {"DELETE", "DISCARD"} or p.get("confirm_no_linked_issue_work") is not True:
+            raise TaskError("explicit DELETE/DISCARD disposition and no-linked-work confirmation are required")
+        if p.get("lifecycle_disposition") == "DISCARD" and p.get("confirm_unique_content_discard") is not True:
+            raise TaskError("explicit unique-content discard confirmation is required")
         # GitHub does not offer a conditional delete; revalidate both immutable preconditions immediately before mutation.
         latest_default = _call_with_stage(client, "pre_delete_default_branch_revalidation", client.get,
             repo + "/git/ref/" + urllib.parse.quote(default_ref, safe="/"))
@@ -1360,13 +1368,16 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             "deleted_ref": ref, "previous_sha": latest.get("object", {}).get("sha"),
             "expected_default_branch_sha": expected_default_sha, "default_branch": default_branch,
             "ahead_by": ahead_by, "behind_by": behind_by, "history_only": history_only,
-            "changed_paths_preserved": not archive_tag_used, "changed_path_count": len(changed_paths),
+            "changed_paths_preserved": not archive_tag_used and not unique_paths_discarded,
+            "unique_content_discarded": bool(unique_paths_discarded),
+            "discarded_unique_paths": unique_paths_discarded,
+            "changed_path_count": len(changed_paths),
             "tree_inspection": "bounded_path_scoped_nonrecursive", "tree_lookup_count": tree_lookup_count,
             "archive_tag_verified": archive_tag_proof is not None, "archive_tag_used": archive_tag_used,
             "archive_tag": archive_tag_proof["tag"] if archive_tag_proof else "",
             "archive_tag_object_sha": archive_tag_proof["tag_object_sha"] if archive_tag_proof else "",
             "archive_target_commit_sha": archive_tag_proof["target_commit_sha"] if archive_tag_proof else "",
-            "lifecycle_disposition": "DELETE",
+            "lifecycle_disposition": p.get("lifecycle_disposition"),
             "branch_inventory_complete": True, "open_issue_inventory_complete": True,
             "active_workflow_inventory_complete": True,
             "atomic_sha_guard": False, "expected_sha_guard": True,
