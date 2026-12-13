@@ -141,7 +141,7 @@ class GatewayRequestContractTests(unittest.TestCase):
             "gateway_app_id": 67890,
             "gateway_ref": SHA,
             "gateway_visibility": "public",
-            "gateway_skill_version": "0.1.0-dev.40",
+            "gateway_skill_version": "0.1.0-rc.2",
         }
         parsed = parse_request(body("gateway.instance.qualify", {
             "instance_config": config,
@@ -1139,9 +1139,9 @@ class GatewaySelfPinTests(unittest.TestCase):
         self.assertEqual(config["gateway_skill_version"], "0.1.0-dev.24")
         self.assertEqual(lock["source"]["ref"], config["gateway_ref"])
         self.assertEqual(lock["version"], config["gateway_skill_version"])
-        self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), "0.1.0-rc.1")
+        self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), "0.1.0-rc.2")
         target_lock = json.loads((root / "templates/target-agent-skill.json").read_text(encoding="utf-8"))
-        self.assertEqual(target_lock["version"], "0.1.0-rc.1")
+        self.assertEqual(target_lock["version"], "0.1.0-rc.2")
 
 
 class GitTagRefValidationTests(unittest.TestCase):
