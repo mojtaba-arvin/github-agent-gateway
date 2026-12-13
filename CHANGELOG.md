@@ -15,6 +15,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 - Serialize queue admission, dispatch, recovery, and manual-review reconciliation more strictly; bound duplicate checks, comment reads, active-workflow inventory, and branch-tree inspection to reduce API cost and fail closed on incomplete evidence.
 - Align GH-005 lifecycle permissions and capability documentation with the executable preflight contract; preserve explicit pending status for the new unique-content discard path until live acceptance is complete.
 - Add queue-capacity, comment-read benchmark, and sanitized GitHub App API-usage evidence.
+- Keep Gateway at prerelease status; GH-005 unique-content discard remains code/contract tested but not live-accepted, and no stable support window is implied.
 
 ### Fixed
 - Make dispatch recovery and terminal-result reconciliation durable across interrupted runs; prevent same-group continuation races and distinguish cancellation, transport failure, and handled API errors.
