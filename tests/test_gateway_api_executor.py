@@ -579,6 +579,7 @@ class GenericRestRefAndContentsExecutionTests(unittest.TestCase):
                          "branch": "gateway-acceptance"},
             }), "app-token")
         self.assertTrue(created["data"]["verified"])
+        self.assertEqual(created["data"]["branch_policy_types_submitted"],[{"name":"main","type":"branch"},{"name":"v*","type":"tag"}])
         self.assertEqual(created["data"]["readback"]["object"]["sha"], SHA)
         self.assertTrue(written["data"]["verified"])
         self.assertEqual(written["data"]["readback"]["sha"], "file-blob-sha")
