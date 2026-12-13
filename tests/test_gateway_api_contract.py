@@ -679,7 +679,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         common={
             "environment_name":"pypi","wait_timer":0,"prevent_self_review":False,
             "reviewers":[],"deployment_branch_policy":{"protected_branches":False,"custom_branch_policies":True},
-            "branch_policies":["main","v*"],"can_admins_bypass":False,
+            "branch_policies":[{"name":"main","type":"branch"},{"name":"v*","type":"tag"}],"can_admins_bypass":False,
         }
         created=parse_request(body("rest.environments.create",common))
         self.assertEqual(created.permissions,{"actions":"read","administration":"write"})
@@ -698,7 +698,7 @@ class GatewayRequestContractTests(unittest.TestCase):
             {**common,"reviewers":[{"type":"Organization","id":3}]},
             {**common,"reviewers":[{"type":"User","id":3},{"type":"User","id":3}]},
             {**common,"deployment_branch_policy":{"protected_branches":True,"custom_branch_policies":True}},
-            {**common,"branch_policies":["main","main"]},
+            {**common,"branch_policies":[{"name":"main","type":"branch"},{"name":"main","type":"tag"}]},
             {**common,"branch_policies":[]},
             {**common,"can_admins_bypass":1},
         ]
