@@ -50,4 +50,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ## [Unreleased]
 
 ### Fixed
+- Align GH-005's published permission contract with the executable five-scope lifecycle preflight: Contents: write, Administration: read, Pull requests: read, Issues: read, and Actions: read.
+
+### Fixed
 - Bound GH-005 branch-tree identity checks to changed paths and permit up to 8 MB only for nonrecursive Git-tree metadata responses; all other API responses and recursive tree reads retain the 1 MB cap.
