@@ -1212,6 +1212,9 @@ class GH005PermissionDocumentationContractTests(unittest.TestCase):
         )
         product_doc = (root / "docs/product/capabilities.md").read_text(encoding="utf-8")
         self.assertIn("Requires Contents:write, Administration:read, Pull requests:read, Issues:read, and Actions:read", product_doc)
+        template_doc = (root / "templates/agent-capabilities.md").read_text(encoding="utf-8")
+        template_line = next(line for line in template_doc.splitlines() if line.startswith("- GH-005 guarded branch deletion:"))
+        self.assertIn("requires Contents:write, Administration:read, Pull requests:read, Issues:read, and Actions:read", template_line)
 
 
 class BootstrapExistingAdoptionPrContractTests(unittest.TestCase):

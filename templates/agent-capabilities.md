@@ -69,7 +69,7 @@ Do not add prose, Markdown fences, shell commands, URLs, actor IDs, or extra fie
 ## Current central capability examples
 
 - GH-001 workflow dispatch: exact allowlisted workflow path, typed inputs, Actions:write on the exact target installation, and exact run read-back.
-- GH-005 guarded branch deletion: exact ref and expected SHA; rejects default/protected branches, active ruleset matches, and open PR references; verifies ref absence.
+- GH-005 guarded branch deletion: exact ref and expected SHA; requires Contents:write, Administration:read, Pull requests:read, Issues:read, and Actions:read; rejects default/protected branches, active ruleset matches, and open PR references; verifies linked Issue work and active workflow inventory before ref absence read-back. GitHub's delete-ref endpoint is non-atomic.
 - GH-006 repository label definitions: list/create/update/delete through the Gateway with Issues:read/write; distinct from applying/removing an existing Issue/PR label.
 - GH-012 repository metadata: `rest.repository.metadata.get/update` for Description, complete Topics list, and boolean `is_template`; template flag is live E2E verified.
 - GH-014 governance: repository rulesets only; Administration:write; no arbitrary repository settings or Organization/Enterprise governance.
