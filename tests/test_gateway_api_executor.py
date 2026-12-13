@@ -373,6 +373,94 @@ class EnvironmentLifecycleTests(unittest.TestCase):
         self.assertEqual(len(inspected["data"]["config_sha256"]),64)
 
     @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_environment_without_custom_branch_policy_can_be_read_and_updated(self):
+        class NoCustomPolicyClient(FakeClient):
+            def __init__(self):
+                super().__init__()
+                self.environment = {
+                    "name":"m3-evaluator",
+                    "updated_at":"2026-12-13T16:00:00Z",
+                    "protection_rules":[],
+                    "deployment_branch_policy":None,
+                    "can_admins_bypass":True,
+                }
+                self.branch_policies=[]
+                self.next_policy_id=1
+
+            def get(self,path):
+                if path.endswith("/environments/m3-evaluator"):
+                    return json.loads(json.dumps(self.environment))
+                return super().get(path)
+
+            def paginate(self,path):
+                if path.endswith("/environments/m3-evaluator/deployment-branch-policies"):
+                    policy=self.environment.get("deployment_branch_policy")
+                    if not isinstance(policy,dict) or policy.get("custom_branch_policies") is not True:
+                        raise GitHubAPIError(404,"deployment branch policy endpoint is disabled")
+                    return json.loads(json.dumps(self.branch_policies))
+                return super().paginate(path)
+
+            def request(self,method,path,payload=None,**kwargs):
+                if path.endswith("/environments/m3-evaluator") and method=="PUT":
+                    self.environment.update(payload)
+                    self.environment["updated_at"]="2026-12-13T17:00:00Z"
+                    rules=[]
+                    if payload["wait_timer"]:
+                        rules.append({"type":"wait_timer","wait_timer":payload["wait_timer"]})
+                    if payload["reviewers"]:
+                        rules.append({"type":"required_reviewers","reviewers":payload["reviewers"]})
+                    self.environment["protection_rules"]=rules
+                    return dict(self.environment),{}
+                if path.endswith("/environments/m3-evaluator/deployment-branch-policies") and method=="POST":
+                    item={"id":self.next_policy_id,"name":payload["name"]}
+                    self.next_policy_id+=1
+                    self.branch_policies.append(item)
+                    return dict(item),{}
+                return super().request(method,path,payload,**kwargs)
+
+        client=NoCustomPolicyClient()
+        with patch("gateway.api_executor.GitHubClient",return_value=client):
+            inspected=execute(request("rest.environments.get",{"environment_name":"m3-evaluator"}),"app-token")
+            self.assertEqual(inspected["data"]["branch_policies"],[])
+            updated=execute(request("rest.environments.update",{
+                "environment_name":"m3-evaluator",
+                "expected_updated_at":inspected["data"]["environment"]["updated_at"],
+                "expected_config_sha256":inspected["data"]["config_sha256"],
+                "expected_branch_policies":[],
+                "wait_timer":0,
+                "prevent_self_review":False,
+                "reviewers":[],
+                "deployment_branch_policy":{"protected_branches":False,"custom_branch_policies":True},
+                "branch_policies":[{"name":"research/reboot-core","type":"branch"}],
+                "can_admins_bypass":False,
+            }),"app-token")
+        self.assertEqual(updated["data"]["branch_policies"],[{"id":1,"name":"research/reboot-core"}])
+        self.assertEqual(updated["data"]["branch_policy_types_submitted"],[{"name":"research/reboot-core","type":"branch"}])
+        self.assertFalse(updated["data"]["branch_policy_types_verified"])
+        self.assertFalse(updated["data"]["environment"]["can_admins_bypass"])
+
+    def test_environment_with_enabled_custom_policy_fails_closed_on_404(self):
+        class MissingCustomPolicyClient(FakeClient):
+            def get(self,path):
+                if path.endswith("/environments/enabled-policy"):
+                    return {
+                        "name":"enabled-policy",
+                        "updated_at":"2026-12-13T16:00:00Z",
+                        "protection_rules":[],
+                        "deployment_branch_policy":{"protected_branches":False,"custom_branch_policies":True},
+                        "can_admins_bypass":False,
+                    }
+                return super().get(path)
+
+            def paginate(self,path):
+                if path.endswith("/environments/enabled-policy/deployment-branch-policies"):
+                    raise GitHubAPIError(404,"missing enabled policy inventory")
+                return super().paginate(path)
+
+        with patch("gateway.api_executor.GitHubClient",return_value=MissingCustomPolicyClient()):
+            with self.assertRaises(GitHubAPIError):
+                execute(request("rest.environments.get",{"environment_name":"enabled-policy"}),"app-token")
+
     def test_environment_delete_requires_no_deployments_or_workflow_references(self):
         client=FakeClient()
         with patch("gateway.api_executor.GitHubClient",return_value=client):
