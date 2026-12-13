@@ -136,7 +136,7 @@ def validate_duplicate_request(
                              and params.get("idempotency_key") == idempotency_key))):
                 raise DuplicateValidationError(
                     "DUPLICATE_IDEMPOTENCY_KEY",
-                    "This idempotency_key is already present on another Apply request.",
+                    "This idempotency_key is already present on another Gateway request.",
                 )
 
     rate_limit = data.get("rateLimit") or {}
