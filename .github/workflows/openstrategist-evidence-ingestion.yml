@@ -142,8 +142,8 @@ jobs:
           git -C "$DESTINATION_DIR" add data/ingestion/github data/source-candidates/github
           changed_paths="$RUNNER_TEMP/openstrategist-changed-paths.txt"
           deleted_paths="$RUNNER_TEMP/openstrategist-deleted-paths.txt"
-          git -C "$DESTINATION_DIR" diff --cached --diff-filter=ACM --name-only > "$changed_paths"
-          git -C "$DESTINATION_DIR" diff --cached --diff-filter=D --name-only > "$deleted_paths"
+          git -C "$DESTINATION_DIR" diff --cached --no-renames --diff-filter=ACM --name-only > "$changed_paths"
+          git -C "$DESTINATION_DIR" diff --cached --no-renames --diff-filter=D --name-only > "$deleted_paths"
           if git -C "$DESTINATION_DIR" diff --cached --quiet; then
             echo "No new evidence changes to persist."
             exit 0
@@ -167,7 +167,7 @@ jobs:
           deadline=$((SECONDS + 1200))
           while true; do
             checks_json="$(gh api "repos/mojtaba-arvin/openstrategist/commits/$pr_head_sha/check-runs?per_page=100")"
-            policy_state="$(jq -r '[.check_runs[] | select(.name == "policy-gate")] | if length == 0 then "missing" else max_by(.id) | "\(.status):\(.conclusion // '')" end' <<< "$checks_json")"
+            policy_state="$(jq -r '[.check_runs[] | select(.name == "policy-gate")] | if length == 0 then "missing" else max_by(.id) | "\(.status):\(.conclusion // "pending")" end' <<< "$checks_json")"
             if [ "$policy_state" = "completed:success" ]; then
               echo "Required policy-gate succeeded for exact PR head $pr_head_sha."
               break
