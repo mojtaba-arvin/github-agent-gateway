@@ -639,6 +639,32 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         self.assertTrue(all("per_page=20" in path for path in run_reads))
         self.assertFalse(any("/runs?event=workflow_dispatch" in path for path in client.paginate_calls))
 
+    def test_tag_dispatch_validates_default_branch_workflow_and_correlates_tag_ref(self):
+        class TagDispatch(FakeClient):
+            def get(self, path):
+                response = super().get(path)
+                if "/runs?event=workflow_dispatch&per_page=20" in path and response.get("workflow_runs"):
+                    response["workflow_runs"][0]["head_branch"] = "v0.1.0"
+                return response
+
+        client = TagDispatch()
+        with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep"):
+            result = execute(request("workflow.dispatch", {
+                "workflow": "ci.yml", "ref": "v0.1.0", "inputs": {},
+                "request_id_input": "gateway_request_id"}), "app-token")
+
+        self.assertEqual(result["status"], "dispatched")
+        self.assertEqual(result["data"]["target_ref"], "v0.1.0")
+        self.assertEqual(result["data"]["head_sha"], SHA)
+        self.assertTrue(any(
+            path.endswith("/contents/.github/workflows/ci.yml?ref=main")
+            for path in client.get_calls
+        ))
+        self.assertFalse(any(
+            path.endswith("/contents/.github/workflows/ci.yml?ref=v0.1.0")
+            for path in client.get_calls
+        ))
+
     @patch("gateway.api_executor.time.sleep")
     @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_workflow_dispatch_correlates_exact_request_id_to_run(self, _sleep):

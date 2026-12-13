@@ -891,9 +891,16 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         resolved = client.get(repo + "/commits/" + _segment(ref, "workflow ref"))
         if not isinstance(resolved,dict) or not re.fullmatch(r"[0-9a-f]{40}",str(resolved.get("sha",""))):
             raise TaskError("workflow ref did not resolve to a commit")
-        workflow_file = client.get(repo + "/contents/" + urllib.parse.quote(workflow_path,safe="/") + "?ref=" + urllib.parse.quote(ref,safe=""))
+        # GitHub requires workflow_dispatch definitions to exist on the default branch.
+        # The requested ref selects the execution context (GITHUB_REF/GITHUB_SHA), not
+        # the workflow definition used to validate the dispatch contract.
+        repository_metadata = client.get(repo)
+        default_branch = repository_metadata.get("default_branch") if isinstance(repository_metadata, dict) else None
+        if not isinstance(default_branch, str) or not default_branch:
+            raise TaskError("repository default branch is unavailable; refusing workflow dispatch")
+        workflow_file = client.get(repo + "/contents/" + urllib.parse.quote(workflow_path,safe="/") + "?ref=" + urllib.parse.quote(default_branch,safe=""))
         if not isinstance(workflow_file,dict) or not isinstance(workflow_file.get("content"),str):
-            raise TaskError("workflow definition could not be read")
+            raise TaskError("default-branch workflow definition could not be read")
         yaml_text = base64.b64decode(workflow_file["content"]).decode("utf-8")
         if not _run_name_contains_request_input(yaml_text, request_input):
             raise TaskError("workflow must include the injected request ID in run-name for exact run correlation")
