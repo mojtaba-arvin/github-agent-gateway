@@ -731,6 +731,23 @@ class SerializedInboxSelfDispatchTests(unittest.TestCase):
         self.assertIn("same-group inbox workflow dispatch is pending", workflow)
 
 
+    def test_active_queue_runs_recovery_inside_the_serialized_workflow(self):
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
+        recovery = workflow.split("  recover:\\n", 1)[1].split("\\n  continue:", 1)[0]
+        self.assertIn("needs: [discover, apply]", recovery)
+        self.assertIn("QUEUE_SCAN_MODE: recovery_only", recovery)
+        self.assertIn("github.event.schedule == '*/5 * * * *'", recovery)
+        self.assertIn("inputs.scan_mode == 'active_queue'", recovery)
+        self.assertIn("      actions: read", recovery)
+        self.assertIn("needs: [discover, apply, recover]", workflow)
+        self.assertIn("needs.recover.result == 'success' || needs.recover.result == 'skipped'", workflow)
+
+    def test_active_queue_leaves_dispatching_lease_recovery_to_recovery_scan(self):
+        root = Path(__file__).resolve().parents[1]
+        source = (root / "scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        self.assertIn('if scan_mode not in {"recovery_only","targeted_reconcile","all"}:', source)
+
 class OrphanReconciliationScheduleTests(unittest.TestCase):
     def test_orphan_reconciliation_runs_on_a_separate_periodic_schedule(self):
         root = Path(__file__).resolve().parents[1]
