@@ -15,6 +15,7 @@ on:
   workflow_run:
     workflows:
       - Gateway target lifecycle smoke
+      - Gateway Issue Inbox App execution
     types:
       - completed
 
