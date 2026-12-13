@@ -76,6 +76,15 @@ class CanonicalContractTests(unittest.TestCase):
         self.assertIn('inputs.gateway_requester_id', workflow)
         self.assertIn('github.event_name == \'workflow_dispatch\'', workflow)
 
+    def test_durable_queue_wakes_lifecycle_observer_after_reconciliation(self):
+        workflow = (ROOT / ".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
+        wake = workflow.split("  wake-observer:", 1)[1]
+        self.assertIn("needs: [discover, apply, recover, continue]", wake)
+        self.assertIn("if: always() && needs.discover.result == 'success'", wake)
+        self.assertIn("    permissions:\n      actions: write", wake)
+        self.assertIn("actions/workflows/gateway-target-workflow-observer.yml/dispatches", wake)
+        self.assertIn("inputs[gateway_request_id]=queue-completion-$QUEUE_RUN_ID", wake)
+
 
 if __name__ == "__main__":
     unittest.main()
