@@ -838,6 +838,7 @@ class P1RestCapabilityTests(unittest.TestCase):
         self.assertTrue(result["data"]["open_issue_inventory_complete"])
         self.assertTrue(result["data"]["active_workflow_inventory_complete"])
         self.assertEqual(result["data"]["ahead_by"], 0)
+        self.assertEqual(result["data"]["comparison_mode"], "merge_base")
         self.assertEqual(result["data"]["lifecycle_disposition"], "DELETE")
 
     def test_ref_delete_evaluates_full_ruleset_include_and_exclude_patterns(self):
@@ -2854,4 +2855,36 @@ class UnrelatedHistoryRefDeleteTests(unittest.TestCase):
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             with self.assertRaisesRegex(TaskError, "branch has unique tree content not preserved"):
                 execute(request("rest.refs.delete", params), "app-token")
+        self.assertFalse(any(call[0] == "DELETE" for call in client.calls))
+
+    def test_ref_delete_fails_closed_for_malformed_unrelated_history_tree_path(self):
+        class MalformedTree(self.UnrelatedHistoryClient):
+            def get(self, path):
+                if path.endswith("/git/trees/" + self.BRANCH_TREE_SHA + "?recursive=1"):
+                    return {"truncated": False, "tree": [
+                        {"path": "../escape", "type": "blob", "mode": "100644", "sha": self.UNIQUE_BLOB_SHA},
+                    ]}
+                return super().get(path)
+
+        client = MalformedTree()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "invalid or duplicate entry"):
+                execute(request("rest.refs.delete", self._params()), "app-token")
+        self.assertFalse(any(call[0] == "DELETE" for call in client.calls))
+
+    def test_ref_delete_fails_closed_for_oversized_unrelated_history_tree(self):
+        class OversizedTree(self.UnrelatedHistoryClient):
+            def get(self, path):
+                if path.endswith("/git/trees/" + self.BRANCH_TREE_SHA + "?recursive=1"):
+                    return {"truncated": False, "tree": [
+                        {"path": f"file-{index}.json", "type": "blob", "mode": "100644",
+                         "sha": self.UNIQUE_BLOB_SHA}
+                        for index in range(601)
+                    ]}
+                return super().get(path)
+
+        client = OversizedTree()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "incomplete, truncated, or oversized"):
+                execute(request("rest.refs.delete", self._params()), "app-token")
         self.assertFalse(any(call[0] == "DELETE" for call in client.calls))
