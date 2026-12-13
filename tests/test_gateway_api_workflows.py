@@ -203,7 +203,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("ACTOR_LOGIN: ${{ steps.request.outputs.actor_login }}", validate)
         execute = self.apply.split("Execute only the registered GitHub API operation",1)[1].split("Publish the sanitized result",1)[0]
         self.assertIn("steps.release-app-token.outputs.token || steps.installation-token.outputs.token || steps.app-token.outputs.token", execute)
-        self.assertIn("steps.release-app-token.outputs.installation-id || steps.release-app-token.outputs.installation-id || steps.release-app-token.outputs.installation-id || steps.child-app-token.outputs.installation-id || steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id", execute)
+        self.assertIn("steps.release-app-token.outputs.installation-id || steps.child-app-token.outputs.installation-id || steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id", execute)
 
     def test_gh023_generates_a_short_lived_app_jwt_only_for_the_validated_operation(self):
         jwt_step = self.apply.split("Generate short-lived App JWT for GH-023 installation permission audit", 1)[1].split("Mint a single-repository", 1)[0]
@@ -323,7 +323,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
     def test_only_sanitized_result_is_written_back(self):
         self.assertIn("gateway-result:v1",self.apply)
         self.assertIn("Sensitive request data",self.apply)
-        self.assertIn("GATEWAY_APP_SLUG: ${{ steps.gateway-app-token.outputs.app-slug || steps.installation-token.outputs.app-slug || steps.app-token.outputs.app-slug }}",self.apply)
+        self.assertIn("GATEWAY_APP_SLUG: ${{ steps.gateway-app-token.outputs.app-slug || steps.release-app-token.outputs.app-slug || steps.installation-token.outputs.app-slug || steps.app-token.outputs.app-slug }}",self.apply)
         result_step=self.apply.split("Publish the sanitized result",1)[1].split("Close a terminal result",1)[0]
         self.assertIn("Gateway App: {app_slug}[bot]",result_step)
         self.assertIn('re.fullmatch(r"[A-Za-z0-9-]+",app_slug)',result_step)
@@ -417,7 +417,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         expected_token = "GH_TOKEN: ${{ steps.gateway-app-token.outputs.token || github.token }}"
         self.assertIn(expected_token, success)
         self.assertIn(expected_token, failure)
-        self.assertIn("GATEWAY_APP_SLUG: ${{ steps.gateway-app-token.outputs.app-slug || steps.installation-token.outputs.app-slug || steps.app-token.outputs.app-slug }}", success)
+        self.assertIn("GATEWAY_APP_SLUG: ${{ steps.gateway-app-token.outputs.app-slug || steps.release-app-token.outputs.app-slug || steps.installation-token.outputs.app-slug || steps.app-token.outputs.app-slug }}", success)
         self.assertIn("id: publish-failure", self.apply)
         self.assertNotIn("Close a terminal result", self.apply)
         queue_script = (ROOT / "scripts/process_gateway_queue.py").read_text(encoding="utf-8")
