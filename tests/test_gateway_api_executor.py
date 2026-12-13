@@ -2473,7 +2473,7 @@ class WorkflowDispatchCurrentRunExclusionTests(unittest.TestCase):
         client = CurrentAndTargetRuns()
         with patch("gateway.api_executor.GitHubClient", return_value=client), \
              patch("gateway.api_executor.time.sleep"), \
-             patch.dict(os.environ, {"GITHUB_RUN_ID": "123"}):
+             patch.dict(os.environ, {"GATEWAY_CURRENT_RUN_ID": "123"}):
             result = execute(request("workflow.dispatch", {
                 "workflow": "ci.yml", "ref": SHA, "inputs": {},
                 "request_id_input": "gateway_request_id",
