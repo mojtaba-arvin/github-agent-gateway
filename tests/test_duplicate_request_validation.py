@@ -102,9 +102,9 @@ class DuplicateRequestValidationTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, "DUPLICATE_REQUEST_ID")
 
     def test_dispatch_idempotency_key_is_scoped_to_the_same_target_repository(self):
-        other_payload = json.loads(envelope("another-request", operation="workflow.dispatch", apply=True).split("\\n", 1)[1])
+        other_payload = json.loads(envelope("another-request", operation="workflow.dispatch", apply=True).split("\n", 1)[1])
         other_payload["target"]["repository"] = "owner/other"
-        other = {"number": 9, "body": "gateway-request:v1\\n" + json.dumps(other_payload)}
+        other = {"number": 9, "body": "gateway-request:v1\n" + json.dumps(other_payload)}
         data = response(
             request_nodes=[{"number": 10, "body": envelope("current", operation="workflow.dispatch")}],
             idempotency_nodes=[other],
@@ -312,7 +312,7 @@ class DuplicateValidationCliOutputTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("graphql_requests=1\n", output)
-        self.assertNotIn("\\n", output)
+        self.assertNotIn("\n", output)
         self.assertIn("### Duplicate validation metrics\n", summary)
         self.assertIn("| graphql_requests | 1 |\n", summary)
 
@@ -324,7 +324,7 @@ class DuplicateValidationCliOutputTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("error_stage=request_validation\n", output)
         self.assertIn("error_code=DUPLICATE_REQUEST_ID\n", output)
-        self.assertNotIn("\\n", output)
+        self.assertNotIn("\n", output)
 
 
 if __name__ == "__main__":
