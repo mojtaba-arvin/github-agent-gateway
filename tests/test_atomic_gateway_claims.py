@@ -222,6 +222,8 @@ class AtomicGatewayClaimTests(unittest.TestCase):
         self.assertLess(target_token, executor)
         self.assertIn("permission-contents: write", workflow)
         self.assertIn("steps.atomic-claim.outcome == 'success'", workflow)
+        self.assertIn("steps.atomic-claim.outputs.error_category", workflow)
+        self.assertIn("DUPLICATE_IDEMPOTENCY_KEY", workflow)
         self.assertIn("path: .gateway-claim-controller", workflow)
         self.assertIn("ref: main", workflow)
         self.assertIn("python .gateway-claim-controller/scripts/acquire_gateway_claim.py", workflow)
