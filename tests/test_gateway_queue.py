@@ -765,7 +765,7 @@ class OrphanReconciliationScheduleTests(unittest.TestCase):
         self.assertIn("MAX_WORKFLOW_RUN_PAGES=10", source)
         self.assertIn("per_page={ORPHAN_PREVIEW_RUN_PAGE_SIZE}", source)
         self.assertIn("range(MAX_WORKFLOW_RUN_PAGES)", source)
-        self.assertIn("return result,False", source.replace(" ", ""))
+        self.assertIn("returnresult,False", source.replace(" ", ""))
         self.assertIn("PREVIEW_RUN_INVENTORY_INCOMPLETE", source)
 
 
