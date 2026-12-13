@@ -188,10 +188,11 @@ class TerminalTrackerRediscoveryTests(unittest.TestCase):
 
     @patch.dict(os.environ, {"GH_TOKEN": "gateway-token", "GATEWAY_REPOSITORY": GATEWAY, "GITHUB_STEP_SUMMARY": ""}, clear=False)
     @patch("scripts.observe_target_workflows.apply_terminal_issue_policy", return_value="closed_completed")
+    @patch("scripts.observe_target_workflows.update_gateway_result_target_outcome")
     @patch("scripts.observe_target_workflows.target_state")
     @patch("scripts.observe_target_workflows.load_record")
     def test_terminal_cleanup_retries_without_reading_target_or_minting_target_token(
-        self, load_record, target_state, apply_policy
+        self, load_record, target_state, update_result, apply_policy
     ):
         issue, comment, marker = fixture()
         marker["status"] = "target_succeeded"
@@ -201,6 +202,7 @@ class TerminalTrackerRediscoveryTests(unittest.TestCase):
         load_record.return_value = (issue, comment, validated)
         observer.observe_command({"issue_number": 7, "comment_id": 99}, GATEWAY)
         target_state.assert_not_called()
+        update_result.assert_called_once()
         apply_policy.assert_called_once()
 
 
