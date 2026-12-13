@@ -87,7 +87,7 @@ Gateway exposes an explicit capability catalog rather than an unrestricted GitHu
 | Capability area | Examples |
 |---|---|
 | **Actions and workflows** | Dispatch workflows; inspect and cancel workflow runs; correlate dispatches with target runs |
-| **Repository metadata** | Read and update repository description, Topics, and template status |
+| **Repository metadata** | Read and update description, Topics, template status, and the repository-level Auto-merge setting |
 | **Labels and milestones** | List, create, update, and delete repository label definitions and Issue milestones |
 | **Tags and Releases** | Manage Git tags and Releases; upload supported release assets from verified workflow artifacts |
 | **Deployments and Environments** | Inspect deployment records and statuses; create, retire, and clean up eligible deployment records; inspect or guarded-delete unused Environments |
