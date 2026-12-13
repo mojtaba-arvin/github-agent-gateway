@@ -196,7 +196,7 @@ class GitHubClient:
         for _ in range(MAX_PAGES):
             page, headers = self.request("GET", next_path)
             if isinstance(page, dict):
-                collection = next((page[k] for k in ("jobs","workflow_runs","check_runs","environments","secrets","variables","milestones","releases","deployments","labels","tags","annotations","assets","artifacts","rulesets","comments") if isinstance(page.get(k),list)), None)
+                collection = next((page[k] for k in ("jobs","workflow_runs","check_runs","environments","branch_policies","secrets","variables","milestones","releases","deployments","labels","tags","annotations","assets","artifacts","rulesets","comments") if isinstance(page.get(k),list)), None)
                 if collection is None:
                     raise TaskError("expected a paginated GitHub API collection")
                 page = collection
@@ -475,10 +475,9 @@ def _environment_config_sha256(environment: dict[str, Any]) -> str:
 
 def _environment_branch_policies(client: "GitHubClient", repo: str, name: str) -> list[dict[str, Any]]:
     path=repo+"/environments/"+urllib.parse.quote(name,safe="")+"/deployment-branch-policies"
-    response=client.get(path)
-    policies=response.get("branch_policies") if isinstance(response,dict) else None
+    policies=client.paginate(path)
     if not isinstance(policies,list):
-        raise TaskError("deployment branch policy read-back did not return a branch_policies list")
+        raise TaskError("deployment branch policy read-back did not return a complete policy list")
     normalized=[]
     for item in policies:
         if not isinstance(item,dict) or type(item.get("id")) is not int or item["id"]<=0 or not isinstance(item.get("name"),str):
