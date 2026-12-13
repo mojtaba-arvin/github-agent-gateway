@@ -1512,13 +1512,13 @@ class P1RestCapabilityTests(unittest.TestCase):
             "branch_policies":[{"name":"main","type":"branch"},{"name":"v*","type":"tag"}],"can_admins_bypass":False}
         with patch("gateway.api_executor.GitHubClient",return_value=client):
             created=execute(request("rest.environments.create",base),"app-token")
-        self.assertEqual(created["data"]["branch_policy_types_submitted"],[{"name":"main","type":"branch"},{"name":"v*","type":"tag"}])
             inspected=execute(request("rest.environments.get",{"environment_name":"pypi"}),"app-token")
             updated=execute(request("rest.environments.update",{
                 **base,"wait_timer":15,"expected_updated_at":inspected["data"]["environment"]["updated_at"],
                 "expected_config_sha256":inspected["data"]["config_sha256"],
                 "expected_branch_policies":[item["name"] for item in inspected["data"]["branch_policies"]],
             }),"app-token")
+        self.assertEqual(created["data"]["branch_policy_types_submitted"],[{"name":"main","type":"branch"},{"name":"v*","type":"tag"}])
         self.assertTrue(created["data"]["verified"])
         self.assertEqual({item["name"] for item in created["data"]["branch_policies"]},{"main","v*"})
         self.assertEqual(inspected["data"]["branch_policies"],client.branch_policies)
