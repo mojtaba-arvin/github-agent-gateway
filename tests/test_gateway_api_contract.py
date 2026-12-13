@@ -682,13 +682,13 @@ class GatewayRequestContractTests(unittest.TestCase):
             "branch_policies":["main","v*"],"can_admins_bypass":False,
         }
         created=parse_request(body("rest.environments.create",common))
-        self.assertEqual(created.permissions,{"administration":"write"})
+        self.assertEqual(created.permissions,{"actions":"read","administration":"write"})
         self.assertTrue(created.spec.high_risk)
         updated=parse_request(body("rest.environments.update",{
             **common,"expected_updated_at":"2026-12-13T00:00:00Z",
             "expected_config_sha256":"a"*64,"expected_branch_policies":["main","v*"],
         }))
-        self.assertEqual(updated.permissions,{"administration":"write"})
+        self.assertEqual(updated.permissions,{"actions":"read","administration":"write"})
         self.assertTrue(updated.spec.high_risk)
         invalid=[
             {**common,"wait_timer":-1},
