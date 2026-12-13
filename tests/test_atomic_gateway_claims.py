@@ -231,6 +231,34 @@ class AtomicGatewayClaimTests(unittest.TestCase):
 
 
 class WorkflowDispatchIdempotencyClaimTests(unittest.TestCase):
+    def test_concurrent_semantically_identical_dispatches_have_one_winner(self):
+        fake = FakeGitHub()
+        first = {"operation": "workflow.dispatch", "request_id": "dispatch-a",
+                 "target": {"repository": "owner/target"},
+                 "params": {"workflow": "build.yml", "ref": "main", "inputs": {"profile": "stress"}}}
+        second = {**first, "request_id": "dispatch-b"}
+        key = workflow_dispatch_idempotency_key(first)
+
+        def attempt(issue_number, run_id):
+            try:
+                return acquire_claim(fake, kind="idempotency", key=key,
+                    metadata=metadata(run_id=run_id, issue_number=issue_number),
+                    main_sha=MAIN_SHA, tree_sha=TREE_SHA)
+            except ClaimError as error:
+                return str(error)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(lambda item: attempt(*item), [("55", "1001"), ("56", "1002")]))
+        self.assertEqual(sum(isinstance(item, dict) for item in outcomes), 1)
+        self.assertEqual(outcomes.count("CLAIM_ALREADY_HELD"), 1)
+        self.assertEqual(len(fake.refs), 1)
+
+    def test_claim_failures_have_specific_safe_categories(self):
+        from scripts.acquire_gateway_claim import claim_failure_outputs
+        self.assertEqual(claim_failure_outputs("DUPLICATE_IDEMPOTENCY_KEY")["error_category"], "DUPLICATE_IDEMPOTENCY_KEY")
+        self.assertEqual(claim_failure_outputs("CLAIM_ALREADY_HELD")["error_category"], "DUPLICATE_REQUEST_ID")
+        self.assertEqual(claim_failure_outputs("CLAIM_REF_CREATE_DENIED")["error_category"], "CLAIM_ADMISSION_FAILURE")
+
     def test_every_dispatch_is_claimed_even_without_an_explicit_key(self):
         self.assertTrue(should_claim_idempotency({"operation": "workflow.dispatch", "params": {}}))
         self.assertTrue(should_claim_idempotency({"operation": "workflow.dispatch",
