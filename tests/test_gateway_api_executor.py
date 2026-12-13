@@ -1505,7 +1505,7 @@ class P1RestCapabilityTests(unittest.TestCase):
         client=EnvironmentMutationClient()
         base={"environment_name":"pypi","wait_timer":0,"prevent_self_review":False,"reviewers":[],
             "deployment_branch_policy":{"protected_branches":False,"custom_branch_policies":True},
-            "branch_policies":["main","v*"],"can_admins_bypass":False}
+            "branch_policies":[{"name":"main","type":"branch"},{"name":"v*","type":"tag"}],"can_admins_bypass":False}
         with patch("gateway.api_executor.GitHubClient",return_value=client):
             created=execute(request("rest.environments.create",base),"app-token")
             inspected=execute(request("rest.environments.get",{"environment_name":"pypi"}),"app-token")
