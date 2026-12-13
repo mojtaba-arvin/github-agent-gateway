@@ -69,3 +69,6 @@ The format follows the categories in the [Gateway product release policy](docs/p
 - Add regression coverage for GH-022 workflow permission qualification and update Bootstrap source-pin contract tests.
 
 ## [Unreleased]
+
+### Fixed
+- Align GH-005 live-evidence documentation and contract assertions with the eight verified Gateway App-backed DISCARD retirements; retain the independent-consumer acceptance boundary.
