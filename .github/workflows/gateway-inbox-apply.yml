@@ -190,6 +190,7 @@ jobs:
           REQUEST_ID: ${{ inputs.request_id }}
           IDEMPOTENCY_KEY: ${{ inputs.idempotency_key }}
           OPERATION: ${{ inputs.operation }}
+          EXPECTED_REPOSITORY: ${{ inputs.repository }}
         run: |
           set -euo pipefail
           DUPLICATE_VALIDATION_STARTED_MS=$(date +%s%3N)
@@ -215,7 +216,8 @@ jobs:
             --current-issue "$ISSUE_NUMBER" \
             --request-id "$REQUEST_ID" \
             --idempotency-key "$IDEMPOTENCY_KEY" \
-            --operation "$OPERATION"
+            --operation "$OPERATION" \
+            --target-repository "$EXPECTED_REPOSITORY"
           DUPLICATE_VALIDATION_ELAPSED_MS=$(( $(date +%s%3N) - DUPLICATE_VALIDATION_STARTED_MS ))
           echo "duplicate_validation_elapsed_ms=$DUPLICATE_VALIDATION_ELAPSED_MS"
           {

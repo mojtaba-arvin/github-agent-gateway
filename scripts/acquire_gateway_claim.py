@@ -141,12 +141,42 @@ def acquire_claim(api, *, kind: str, key: str, metadata: dict[str, str], main_sh
         raise ClaimError("CLAIM_REF_CREATE_DENIED") from error
 
 
+def workflow_dispatch_idempotency_key(request: dict) -> str:
+    """Return a stable semantic claim key; an explicit key permits an intentional replay."""
+    params = request.get("params") or {}
+    target = request.get("target") or {}
+    repository = target.get("repository")
+    explicit = params.get("idempotency_key")
+    if isinstance(explicit, str) and explicit:
+        return f"workflow.dispatch:explicit:{repository}:{explicit}"
+
+    inputs = params.get("inputs")
+    if not isinstance(inputs, dict):
+        raise ClaimError("CLAIM_DISPATCH_INPUTS_INVALID")
+    semantic_request = {
+        "target_repository": repository,
+        "workflow": params.get("workflow"),
+        "ref": params.get("ref"),
+        "inputs": inputs,
+    }
+    canonical = json.dumps(
+        semantic_request, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
+    return "workflow.dispatch:derived:" + sha256_text(canonical)
+
+
 def should_claim_idempotency(request: dict) -> bool:
     operation = request.get("operation")
     params = request.get("params") or {}
-    bootstrap_apply = operation in {"bootstrap.adoption", "bootstrap.self_adoption"} and params.get("operation") in {"apply", "template_update_apply"}
-    dispatch = operation == "workflow.dispatch"
-    return (bootstrap_apply or dispatch) and isinstance(params.get("idempotency_key"), str) and bool(params.get("idempotency_key"))
+    bootstrap_apply = (
+        operation in {"bootstrap.adoption", "bootstrap.self_adoption"}
+        and params.get("operation") in {"apply", "template_update_apply"}
+        and isinstance(params.get("idempotency_key"), str)
+        and bool(params.get("idempotency_key"))
+    )
+    # Every workflow.dispatch receives an atomic claim. Without an explicit key,
+    # the claim is derived from target repository + workflow + ref + inputs.
+    return bootstrap_apply or operation == "workflow.dispatch"
 
 
 def parse_request_body(body: str) -> dict:
@@ -249,7 +279,7 @@ def main() -> int:
         if should_claim_idempotency(request):
             claim_key = idempotency_key
             if operation == "workflow.dispatch":
-                claim_key = f"{operation}:{idempotency_key}"
+                claim_key = workflow_dispatch_idempotency_key(request)
             result["idempotency_claim"] = acquire_claim(
                 api, kind="idempotency", key=claim_key, metadata=metadata, main_sha=main_sha, tree_sha=tree_sha
             )

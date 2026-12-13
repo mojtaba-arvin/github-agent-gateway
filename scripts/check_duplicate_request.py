@@ -57,6 +57,7 @@ def validate_duplicate_request(
     request_id: str,
     idempotency_key: str = "",
     operation: str = "",
+    target_repository: str = "",
 ) -> dict[str, int]:
     if isinstance(response, dict):
         errors = response.get("errors")
@@ -129,7 +130,15 @@ def validate_duplicate_request(
                 continue
             payload = _request_payload(item.get("body"))
             params = payload.get("params") if payload else None
+            payload_target = payload.get("target") if payload else None
+            same_target = (
+                operation != "workflow.dispatch"
+                or not target_repository
+                or (isinstance(payload_target, dict)
+                    and payload_target.get("repository") == target_repository)
+            )
             if (payload and payload.get("operation") == operation and isinstance(params, dict)
+                    and same_target
                     and ((operation == "workflow.dispatch" and params.get("idempotency_key") == idempotency_key)
                          or (operation in {"bootstrap.adoption", "bootstrap.self_adoption"}
                              and params.get("operation") in {"apply", "template_update_apply"}
@@ -163,6 +172,7 @@ def main() -> int:
     parser.add_argument("--request-id", required=True)
     parser.add_argument("--idempotency-key", default="")
     parser.add_argument("--operation", default="")
+    parser.add_argument("--target-repository", default="")
     args = parser.parse_args()
     response = json.loads(Path(args.response_file).read_text(encoding="utf-8"))
     try:
@@ -172,6 +182,7 @@ def main() -> int:
             request_id=args.request_id,
             idempotency_key=args.idempotency_key,
             operation=args.operation,
+            target_repository=args.target_repository,
         )
     except DuplicateValidationError as exc:
         output_path = os.environ.get("GITHUB_OUTPUT")

@@ -13,6 +13,7 @@ from scripts.acquire_gateway_claim import (
     format_claim_message,
     parse_claim_message,
     should_claim_idempotency,
+    workflow_dispatch_idempotency_key,
 )
 
 
@@ -225,13 +226,60 @@ class AtomicGatewayClaimTests(unittest.TestCase):
         self.assertIn("ref: main", workflow)
         self.assertIn("python .gateway-claim-controller/scripts/acquire_gateway_claim.py", workflow)
         self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn('--target-repository "$EXPECTED_REPOSITORY"', workflow)
+        self.assertIn('EXPECTED_REPOSITORY: ${{ inputs.repository }}', workflow)
 
 
 class WorkflowDispatchIdempotencyClaimTests(unittest.TestCase):
-    def test_dispatch_claim_is_opt_in(self):
+    def test_every_dispatch_is_claimed_even_without_an_explicit_key(self):
+        self.assertTrue(should_claim_idempotency({"operation": "workflow.dispatch", "params": {}}))
         self.assertTrue(should_claim_idempotency({"operation": "workflow.dispatch",
             "params": {"idempotency_key": "openstrategist-replay-20261213-01"}}))
-        self.assertFalse(should_claim_idempotency({"operation": "workflow.dispatch", "params": {}}))
+
+    def test_derived_key_is_stable_across_request_ids_and_scoped_to_target(self):
+        first = {"operation": "workflow.dispatch", "request_id": "request-a",
+                 "target": {"repository": "owner/target"},
+                 "params": {"workflow": "build.yml", "ref": "main", "inputs": {"profile": "stress"}}}
+        second = {**first, "request_id": "request-b"}
+        self.assertEqual(workflow_dispatch_idempotency_key(first), workflow_dispatch_idempotency_key(second))
+        second["target"] = {"repository": "owner/other"}
+        self.assertNotEqual(workflow_dispatch_idempotency_key(first), workflow_dispatch_idempotency_key(second))
+
+    def test_derived_key_changes_when_workflow_ref_or_inputs_change(self):
+        request = {"operation": "workflow.dispatch", "target": {"repository": "owner/target"},
+                   "params": {"workflow": "build.yml", "ref": "main", "inputs": {"profile": "stress"}}}
+        baseline = workflow_dispatch_idempotency_key(request)
+        changed = json.loads(json.dumps(request))
+        changed["params"]["inputs"]["profile"] = "faults"
+        self.assertNotEqual(baseline, workflow_dispatch_idempotency_key(changed))
+
+    def test_explicit_key_is_a_scoped_intentional_replay_identity(self):
+        request = {"operation": "workflow.dispatch", "target": {"repository": "owner/target"},
+                   "params": {"workflow": "build.yml", "ref": "main", "inputs": {},
+                              "idempotency_key": "replay-20261213-02"}}
+        key = workflow_dispatch_idempotency_key(request)
+        self.assertIn("owner/target", key)
+        self.assertIn("replay-20261213-02", key)
+        request["params"]["idempotency_key"] = "replay-20261213-03"
+        self.assertNotEqual(key, workflow_dispatch_idempotency_key(request))
+
+    def test_concurrent_semantically_identical_dispatch_claims_have_one_winner(self):
+        fake = FakeGitHub()
+        request_a = {"operation": "workflow.dispatch", "target": {"repository": "owner/target"},
+                     "params": {"workflow": "build.yml", "ref": "main", "inputs": {"profile": "stress"}}}
+        key = workflow_dispatch_idempotency_key(request_a)
+
+        def attempt(run_id):
+            try:
+                return acquire_claim(fake, kind="idempotency", key=key,
+                    metadata=metadata(run_id=run_id), main_sha=MAIN_SHA, tree_sha=TREE_SHA)
+            except ClaimError as error:
+                return error
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(attempt, ["3001", "3002"]))
+        self.assertEqual(sum(not isinstance(value, ClaimError) for value in outcomes), 1)
+        self.assertEqual(sum(isinstance(value, ClaimError) for value in outcomes), 1)
 
 
 if __name__ == "__main__":
