@@ -199,6 +199,8 @@ class FakeClient:
 
     def paginate(self, path):
         self.paginate_calls.append(path)
+        if path.endswith("/environments/old-env/deployment-branch-policies?per_page=100"):
+            return []
         if path.endswith("/environments/pypi/deployment-branch-policies?per_page=100"):
             return json.loads(json.dumps(self.branch_policies))
         if path.endswith("/environments"):
