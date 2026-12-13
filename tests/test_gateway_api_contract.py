@@ -1169,6 +1169,30 @@ class PullRequestBranchUpdateExecutorTests(unittest.TestCase):
             with self.subTest(params=params), self.assertRaises(TaskError):
                 parse_request(body("rest.request", params))
 
+
+    def test_gh019_environment_create_update_are_registered_in_both_protocol_schemas(self):
+        root = Path(__file__).resolve().parents[1]
+        for schema_path in ("schemas/gateway-request-v1.schema.json", "schemas/gateway-protocol-v1.schema.json"):
+            schema = json.loads((root / schema_path).read_text(encoding="utf-8"))
+            for operation, extra_required in (
+                ("rest.environments.create", set()),
+                ("rest.environments.update", {"expected_updated_at", "expected_config_sha256", "expected_branch_policies"}),
+            ):
+                self.assertIn(operation, schema["properties"]["operation"]["enum"])
+                contract = next(
+                    item for item in schema["allOf"]
+                    if item.get("if", {}).get("properties", {}).get("operation", {}).get("const") == operation
+                )
+                params = contract["then"]["properties"]["params"]
+                self.assertFalse(params["additionalProperties"])
+                required = set(params["required"])
+                self.assertTrue({"environment_name", "wait_timer", "prevent_self_review", "reviewers",
+                                 "deployment_branch_policy", "branch_policies", "can_admins_bypass"}.issubset(required))
+                self.assertEqual(required - {"environment_name", "wait_timer", "prevent_self_review", "reviewers",
+                                             "deployment_branch_policy", "branch_policies", "can_admins_bypass"},
+                                 extra_required)
+                self.assertEqual(params["properties"]["deployment_branch_policy"]["oneOf"][0]["properties"]["protected_branches"]["const"], True)
+
 if __name__ == "__main__":
     unittest.main()
 
