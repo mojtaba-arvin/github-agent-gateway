@@ -211,7 +211,7 @@ This code is not generally production-enabled until a real Organization installa
 
 ## Dispatch a target workflow
 
-The `workflow.dispatch` operation requires `workflow`, `ref`, `inputs`, and `request_id_input`. The target workflow must declare the matching `workflow_dispatch` input and include it in its `run-name`, so Gateway can correlate the exact run. A dispatch accepted by GitHub is not a successful run. Read the correlated target run and verify its terminal conclusion.
+The `workflow.dispatch` operation requires `workflow`, `ref`, `inputs`, and `request_id_input`. The target workflow must declare the matching `workflow_dispatch` input and include it in its `run-name`, so Gateway can correlate the exact run. Caller inputs may use GitHub's scalar types: string, boolean, or number. Null, arrays, and objects are rejected; the payload is limited to 25 top-level inputs and 65,535 UTF-8 bytes. Boolean and numeric values are preserved in the dispatch JSON. A dispatch accepted by GitHub is not a successful run. Read the correlated target run and verify its terminal conclusion.
 
 Every dispatch acquires a durable atomic idempotency claim before a target token is minted or the workflow is dispatched. When `params.idempotency_key` is omitted, Gateway derives the claim from the exact target repository, workflow path, ref, and canonical workflow inputs. This prevents identical requests with different `request_id` values from dispatching twice, including concurrent submissions. The claim is a durable tombstone and is not automatically released after success or failure.
 
@@ -254,7 +254,7 @@ The current Gateway intentionally has no manual override that can convert an amb
 
 ## Workflow dispatch idempotency
 
-`workflow.dispatch` may include an optional `params.idempotency_key` (8–128 safe characters). Reuse the same key only when two requests represent the same logical dispatch and must not run twice. Gateway checks the Issue inbox for an existing key and acquires a durable atomic claim before minting the target token or dispatching. Reuse is rejected even if two requests pass the initial search concurrently. Omitting the key retains intentional rerun behavior. Claims are durable and are not automatically released after failure or cancellation.
+`workflow.dispatch` may include an optional `params.idempotency_key` (8–128 safe characters). Without an explicit key, Gateway derives a semantic key from the exact target repository, workflow, ref, and canonical inputs. Identical requests with different `request_id` values are rejected, including concurrent submissions. Supply a new unique explicit key only for an intentional repeat of the same workflow/ref/inputs. Reusing an explicit key is rejected. Gateway acquires the durable atomic claim before minting the target token or dispatching. Claims are durable and are not automatically released after success, failure, or cancellation.
 
 The Gateway result remains `dispatched` to distinguish dispatch acceptance from target execution. After the target observer verifies a terminal run, it adds `data.target_workflow` with the exact run ID, URL, terminal status, conclusion, and observation time to the original result comment. Successful target runs close the tracker; failures and cancellations remain open as follow-up work.
 

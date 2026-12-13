@@ -15,6 +15,16 @@ on:
         options:
           - complete
           - hold
+      enabled:
+        description: Boolean acceptance input
+        required: false
+        default: true
+        type: boolean
+      attempts:
+        description: Numeric acceptance input
+        required: false
+        default: 2
+        type: number
 
 concurrency:
   group: gateway-acceptance-probe-${{ github.ref }}
@@ -33,6 +43,17 @@ jobs:
       - name: Hold until cancelled
         if: inputs.mode == 'hold'
         run: sleep 180
+      - name: Verify typed workflow inputs
+        if: inputs.enabled == true && inputs.attempts == 2
+        run: |
+          set -euo pipefail
+          echo "GitHub preserved the boolean input as true and the numeric input as 2."
+      - name: Reject incorrectly typed acceptance values
+        if: inputs.enabled != true || inputs.attempts != 2
+        run: |
+          set -euo pipefail
+          echo "Typed workflow input values were not preserved as expected."
+          exit 1
       - name: Complete probe
         if: inputs.mode == 'complete'
         run: |
