@@ -902,7 +902,7 @@ class P1RestCapabilityTests(unittest.TestCase):
             def paginate(self, path):
                 if path.endswith("/branches?per_page=100"):
                     return [{"name": "old-branch", "commit": {"sha": branch_sha}}]
-                if path.endswith("/git/matching-refs/tags/archive/?per_page=100"):
+                if path.endswith("/git/matching-refs/tags/archive/"):
                     return [{"ref": "refs/tags/" + tag, "object": {"sha": tag_sha, "type": "tag"}}]
                 return super().paginate(path)
 
@@ -968,7 +968,7 @@ class P1RestCapabilityTests(unittest.TestCase):
             def paginate(self, path):
                 if path.endswith("/branches?per_page=100"):
                     return [{"name": "old-branch", "commit": {"sha": branch_sha}}]
-                if path.endswith("/git/matching-refs/tags/archive/?per_page=100"):
+                if path.endswith("/git/matching-refs/tags/archive/"):
                     return [{"ref": "refs/tags/" + tag, "object": {"sha": tag_sha, "type": "commit" if self.mode == "lightweight" else "tag"}}]
                 return super().paginate(path)
 
