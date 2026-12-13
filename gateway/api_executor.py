@@ -1322,7 +1322,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                 )
                 if default_entry is None and branch_entry is None:
                     # Both complete, untruncated trees prove this path is absent on both sides.
-                    # There is no content at this path to preserve or discard.
+                    # Verified absence is preserved absence; there is no content to discard.
                     continue
                 if default_entry != branch_entry:
                     if archive_tag_proof is not None:
