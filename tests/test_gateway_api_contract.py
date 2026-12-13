@@ -1404,8 +1404,28 @@ class BootstrapTemplateUpdateContractTests(unittest.TestCase):
 
 
 
+class WorkflowDispatchInputAndIdempotencyContractTests(unittest.TestCase):
+    def test_non_string_workflow_input_reports_exact_nested_field(self):
+        with self.assertRaises(TaskError) as raised:
+            parse_request(body("workflow.dispatch", {"workflow": "ci.yml", "ref": "main",
+                "inputs": {"process_repository_corpus": True}, "request_id_input": "gateway_request_id"}))
+        self.assertEqual(raised.exception.field, "params.inputs.process_repository_corpus")
+        self.assertEqual(raised.exception.code, "INVALID_FIELD_VALUE")
+
+    def test_dispatch_idempotency_key_is_optional_and_validated(self):
+        base = {"workflow": "ci.yml", "ref": "main", "inputs": {}, "request_id_input": "gateway_request_id"}
+        self.assertEqual(parse_request(body("workflow.dispatch", base)).params["workflow"], "ci.yml")
+        with_key = {**base, "idempotency_key": "openstrategist-replay-20261213-01"}
+        self.assertEqual(parse_request(body("workflow.dispatch", with_key)).params["idempotency_key"], "openstrategist-replay-20261213-01")
+        with self.assertRaises(TaskError):
+            parse_request(body("workflow.dispatch", {**base, "idempotency_key": "bad key"}))
+
+
 class GH005DiscardDocumentationContractTests(unittest.TestCase):
     def test_explicit_discard_is_documented_in_product_summary_and_canonical_skill(self):
+        guide = (root / "docs/operator/user-guide.md").read_text(encoding="utf-8")
+        self.assertIn("confirm_no_linked_issue_work: true", guide)
+        self.assertIn("lifecycle_evidence", guide)
         root = Path(__file__).resolve().parents[1]
         product = (root / "docs/product/capabilities.md").read_text(encoding="utf-8")
         skill = (root / "skills/github-agent-gateway/SKILL.md").read_text(encoding="utf-8")
