@@ -883,6 +883,43 @@ class P1RestCapabilityTests(unittest.TestCase):
                 execute(request("rest.refs.delete", delete_params(expected_sha="b" * 40)), "app-token")
         self.assertFalse(any(call[0] == "DELETE" for call in client.calls))
 
+    def test_ref_delete_allows_explicit_discard_of_unique_content_without_archive(self):
+        branch_sha = "b" * 40
+
+        class DiscardedUniqueCommits(FakeClient):
+            def get(self, path):
+                if path.endswith("/git/ref/heads/old-branch"):
+                    if self.deleted_ref:
+                        raise GitHubAPIError(404, "not found")
+                    return {"object": {"sha": branch_sha}}
+                if path.endswith("/compare/main...old-branch"):
+                    return {"status": "ahead", "ahead_by": 3, "behind_by": 1,
+                            "commits": [{}, {}, {}], "files": [{"filename": "unique-work.py"}]}
+                if path.endswith("/git/trees/" + "d" * 40):
+                    return {"truncated": False, "tree": [{"path": "unique-work.py", "type": "blob", "mode": "100644", "sha": "f" * 40}]}
+                return super().get(path)
+
+            def paginate(self, path):
+                if path.endswith("/branches?per_page=100"):
+                    return [{"name": "old-branch", "commit": {"sha": branch_sha}}]
+                return super().paginate(path)
+
+        params = delete_params(expected_sha=branch_sha)
+        params.update(
+            lifecycle_disposition="DISCARD",
+            confirm_unique_content_discard=True,
+            lifecycle_evidence="Owner explicitly discards unique-work.py on old-branch at " + branch_sha + "; no active linked work remains.",
+        )
+        client = DiscardedUniqueCommits()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.refs.delete", params), "app-token")
+        self.assertEqual(result["data"]["deleted_ref"], "heads/old-branch")
+        self.assertEqual(result["data"]["lifecycle_disposition"], "DISCARD")
+        self.assertTrue(result["data"]["unique_content_discarded"])
+        self.assertEqual(result["data"]["discarded_unique_paths"], ["unique-work.py"])
+        self.assertFalse(result["data"]["changed_paths_preserved"])
+        self.assertFalse(result["data"]["archive_tag_used"])
+
     def test_ref_delete_allows_unique_content_with_exact_annotated_archive_tag(self):
         tag = "archive/issue-654-superseded-pr682-20261212"
         tag_sha = "c" * 40
