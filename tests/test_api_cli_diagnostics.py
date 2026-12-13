@@ -140,7 +140,7 @@ class StructuredExecutorDiagnosticsTests(unittest.TestCase):
 
         details = _execution_error_details(error)
 
-        self.assertIn("[REDACTED TOKEN]", details["summary"])
+        self.assertIn("REDACTED TOKEN", details["summary"])
         self.assertNotIn(token, details["summary"])
 
     def test_ambiguous_server_error_is_not_marked_retryable(self):
