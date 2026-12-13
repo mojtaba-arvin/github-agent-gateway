@@ -87,6 +87,31 @@ gh secret list --repo "$GATEWAY_REPO"
 
 The final two commands verify names and scope only; GitHub does not reveal saved secret values. Never put the PEM, JWT, or installation token in a target repository, Issue, workflow input, artifact, agent prompt, or log.
 
+### Optional dedicated release App profile
+
+Use this profile only when one target needs privileged release operations that should not be granted to the central all-repository Gateway App. The current protected workflow selects it only when the exact target matches `GATEWAY_RELEASE_TARGET_REPOSITORY` and the operation is one of `workflow.dispatch`, `rest.environments.create`, `rest.environments.update`, `rest.rulesets.create`, or `rest.rulesets.update`. No request field can select an App.
+
+Create a second GitHub App under the account that owns the Gateway. Disable webhooks and subscribe to no events. Install it on the single target repository only. For the PrefetchGuard release setup, the intended target is `mojtaba-arvin/prefetchguard`.
+
+Grant only these repository permissions:
+
+| Permission | Access | Reason |
+|---|---|---|
+| Metadata | Read-only | Required repository identity |
+| Actions | Read and write | Environment policy read-back and workflow dispatch |
+| Administration | Read and write | Environment create/update and repository ruleset mutation |
+| Contents | Read-only | Workflow/repository preflight for dispatch |
+
+Do not grant Contents: write, Secrets, Variables, Deployments, Pull requests, Issues, or Organization permissions for this profile. The workflow mints a one-repository installation token and requests only the operation-specific subset from the contract.
+
+Configure these values in the **Gateway repository** (not the target repository):
+
+- Actions variable `GATEWAY_RELEASE_APP_ID`: the new App's numeric App ID.
+- Actions secret `GATEWAY_RELEASE_APP_PRIVATE_KEY`: the PEM private key for that App.
+- Actions variable `GATEWAY_RELEASE_TARGET_REPOSITORY`: exact owner/repository, for example `mojtaba-arvin/prefetchguard`.
+
+The profile is fail-closed: when the exact target/operation selects this profile but the App ID or private key is missing, the workflow fails and does not fall back to the central App. If the target does not match or the operation is not in the allowlist, the central App path remains unchanged. The App private key stays only in the Gateway repository; never add it to PrefetchGuard or any other consumer repository.
+
 No target repository needs a Gateway PAT, private key, installation token, Actions secret, or Environment secret.
 
 ## 4. Check Actions settings
