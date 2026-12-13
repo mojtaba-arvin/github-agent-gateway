@@ -358,7 +358,7 @@ jobs:
           steps.duplicate-validation.outcome == 'success' &&
           steps.atomic-claim.outcome == 'success' &&
           steps.validate-request.outputs.operation != 'rest.installation.repositories.list' &&
-          steps.release-app-profile.outcome != 'success'
+          steps.release-app-profile.outcome == 'skipped'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
           client-id: ${{ vars.GATEWAY_APP_ID }}
