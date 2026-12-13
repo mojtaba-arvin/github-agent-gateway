@@ -94,10 +94,6 @@ class FakeClient:
         self.get_calls.append(path)
         if path == "/repos/example-org/example-repo":
             return {"full_name": REPO, "default_branch": "main", "node_id": "MDEwOlJlcG9zaXRvcnkx"}
-        if path.endswith("/environments/old-env/deployment-branch-policies"):
-            return []
-        if path.endswith("/environments/old-env/deployment-branch-policies"):
-            return {"branch_policies": []}
         if path.endswith("/environments/old-env"):
             if self.deleted_environment:
                 raise GitHubAPIError(404,"not found")
