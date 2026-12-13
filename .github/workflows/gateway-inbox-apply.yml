@@ -512,6 +512,26 @@ jobs:
           PY
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-comment.txt)"
 
+      - name: Close the source Issue after a publishable successful result
+        if: always() && steps.publish-result.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+          from gateway.issue_lifecycle import close_reason_for_result
+          result=json.loads(Path("gateway-result.json").read_text(encoding="utf-8"))
+          reason=close_reason_for_result(result.get("status"))
+          if reason:
+              subprocess.run(["gh","api","--method","PATCH",
+                  f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{os.environ['ISSUE_NUMBER']}",
+                  "-f","state=closed","-f",f"state_reason={reason}"],check=True,
+                  stdout=subprocess.DEVNULL)
+          PY
+
       - name: Publish structured request-validation rejection
         if: failure() && (steps.contract.outcome == 'failure' || steps.validate-request.outcome == 'failure') && steps.target-visibility.outputs.private_target != 'true'
         env:
@@ -624,6 +644,21 @@ jobs:
           Path("gateway-failure-comment.txt").write_text(body, encoding="utf-8")
           PY
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-failure-comment.txt)"
+
+      - name: Close the source Issue after a deterministic terminal failure
+        if: >-
+          always() &&
+          steps.publish-failure.outcome == 'success' &&
+          steps.execute.outcome == 'failure' &&
+          steps.execute.outputs.error_retryable != 'true' &&
+          contains(fromJSON('["EXECUTOR_REJECTED","VALIDATION_FAILED","NOT_FOUND","FORBIDDEN","UNAUTHENTICATED","CONFLICT"]'), steps.execute.outputs.error_category)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+        run: |
+          set -euo pipefail
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" \
+            -f state=closed -f state_reason=completed >/dev/null
 
   privacy-cleanup:
     needs: [execute]
