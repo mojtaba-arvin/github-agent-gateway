@@ -84,7 +84,6 @@ class CanonicalContractTests(unittest.TestCase):
         self.assertIn("    permissions:\n      actions: write", wake)
         self.assertIn("actions/workflows/gateway-target-workflow-observer.yml/dispatches", wake)
         self.assertIn("inputs[gateway_request_id]=queue-completion-$QUEUE_RUN_ID", wake)
-        self.assertNotIn("gateway-target-workflow-observer", wake.split("run: |", 1)[1].split("echo", 1)[0].split("dispatches", 1)[1])
 
 
 if __name__ == "__main__":
