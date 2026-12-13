@@ -154,13 +154,13 @@ class ApplyReplayGuardTests(unittest.TestCase):
 
     def test_missing_lifecycle_marker_author_fails_closed(self):
         with self.assertRaisesRegex(RuntimeError, "author is missing"):
-            has_queue_admission([{"body": "gateway-queue:v1\\n{}"}], "request-1")
+            has_queue_admission([{"body": "gateway-queue:v1\n{}"}], "request-1")
 
     def test_human_authored_lifecycle_lookalikes_do_not_consume_key(self):
         comments = [
-            {"body": "gateway-queue:v1\\n" + json.dumps({"request_id": "request-1"}),
+            {"body": "gateway-queue:v1\n" + json.dumps({"request_id": "request-1"}),
              "user": {"login": "untrusted-user"}},
-            {"body": "gateway-result:v1\\n\\nRequest: request-1\\nStatus: ok",
+            {"body": "gateway-result:v1\n\nRequest: request-1\nStatus: ok",
              "user": {"login": "untrusted-user"}},
         ]
         self.assertFalse(has_queue_admission(comments, "request-1"))
@@ -180,6 +180,26 @@ class ApplyReplayGuardTests(unittest.TestCase):
         comments = Mock(return_value=[])
         check_replay([unrelated, pull_request, request(20, "new-request")], 20, KEY, "owner/gateway", comments)
         comments.assert_not_called()
+
+
+class WorkflowDispatchIdempotencyDuplicateTests(unittest.TestCase):
+    def test_same_dispatch_idempotency_key_is_rejected(self):
+        from scripts.check_duplicate_request import validate_duplicate_request, DuplicateValidationError
+        response = {"data": {
+            "repository": {"issue": {"comments": {"nodes": [], "pageInfo": {"hasPreviousPage": False}}}},
+            "requestMatches": {"issueCount": 0, "nodes": []},
+            "idempotencyMatches": {"issueCount": 1, "nodes": [{
+                "number": 99, "body": "gateway-request:v1\n" + json.dumps({
+                    "schema_version": 1, "request_id": "older-request", "operation": "workflow.dispatch",
+                    "target": {"repository": "owner/target"},
+                    "params": {"workflow": "ci.yml", "ref": "main", "inputs": {},
+                               "request_id_input": "gateway_request_id", "idempotency_key": "same-dispatch-key-001"},
+                }),
+            }]}, "rateLimit": {"cost": 1, "remaining": 4999}}}
+        with self.assertRaises(DuplicateValidationError) as raised:
+            validate_duplicate_request(response, current_issue=100, request_id="new-request",
+                idempotency_key="same-dispatch-key-001", operation="workflow.dispatch")
+        self.assertEqual(raised.exception.code, "DUPLICATE_IDEMPOTENCY_KEY")
 
 
 if __name__ == "__main__":

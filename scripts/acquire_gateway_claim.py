@@ -144,12 +144,9 @@ def acquire_claim(api, *, kind: str, key: str, metadata: dict[str, str], main_sh
 def should_claim_idempotency(request: dict) -> bool:
     operation = request.get("operation")
     params = request.get("params") or {}
-    return (
-        operation in {"bootstrap.adoption", "bootstrap.self_adoption"}
-        and params.get("operation") in {"apply", "template_update_apply"}
-        and isinstance(params.get("idempotency_key"), str)
-        and bool(params.get("idempotency_key"))
-    )
+    bootstrap_apply = operation in {"bootstrap.adoption", "bootstrap.self_adoption"} and params.get("operation") in {"apply", "template_update_apply"}
+    dispatch = operation == "workflow.dispatch"
+    return (bootstrap_apply or dispatch) and isinstance(params.get("idempotency_key"), str) and bool(params.get("idempotency_key"))
 
 
 def parse_request_body(body: str) -> dict:
@@ -250,8 +247,11 @@ def main() -> int:
             )
         }
         if should_claim_idempotency(request):
+            claim_key = idempotency_key
+            if operation == "workflow.dispatch":
+                claim_key = f"{operation}:{idempotency_key}"
             result["idempotency_claim"] = acquire_claim(
-                api, kind="idempotency", key=idempotency_key, metadata=metadata, main_sha=main_sha, tree_sha=tree_sha
+                api, kind="idempotency", key=claim_key, metadata=metadata, main_sha=main_sha, tree_sha=tree_sha
             )
         result.update({
             "status": "acquired",

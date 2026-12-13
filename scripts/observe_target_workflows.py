@@ -444,6 +444,43 @@ def apply_unavailable_manual_review(token: str, gateway_repository: str, issue: 
     return "manual_review"
 
 
+def update_gateway_result_target_outcome(token: str, gateway_repository: str, issue_number: int, record: dict[str, Any], status: str, conclusion: str | None) -> None:
+    """Persist the independently observed target conclusion in the original result comment."""
+    owner, name = gateway_repository.split("/", 1)
+    comments = paginate(token, f"/repos/{owner}/{name}/issues/{issue_number}/comments?per_page=100",
+                        f"/repos/{owner}/{name}/issues/{issue_number}/comments")
+    matches = []
+    for comment in comments:
+        author, body = comment.get("user") or {}, comment.get("body")
+        if author.get("login") != BOT_LOGIN or author.get("id") != BOT_ID or not isinstance(body, str) or not body.startswith("gateway-result:v1"):
+            continue
+        if not re.search(r"(?m)^Request: " + re.escape(str(record["request_id"])) + r"\s*$", body):
+            continue
+        prefix, separator, raw = body.partition("JSON result:\n")
+        if not separator:
+            continue
+        try:
+            result = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(result, dict):
+            continue
+        data = result.get("data")
+        if result.get("request_id") == record["request_id"] and isinstance(data, dict) and data.get("run_id") == record["run_id"] and data.get("run_url") == record["run_url"]:
+            matches.append((comment, result, prefix))
+    if len(matches) != 1:
+        raise ValueError("the exact Gateway result comment is missing or ambiguous; terminal tracker remains open")
+    comment, result, prefix = matches[0]
+    result.setdefault("data", {})["target_workflow"] = {
+        "status": status, "conclusion": conclusion, "run_id": record["run_id"], "run_url": record["run_url"],
+        "observed_at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+    }
+    prefix = re.sub(r"(?m)^Target workflow:.*\n?", "", prefix).rstrip()
+    prefix += f"\nTarget workflow: {status} ({conclusion or 'unknown'})\n"
+    updated_body = prefix + "JSON result:\n" + json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2)
+    request(token, "PATCH", f"/repos/{owner}/{name}/issues/comments/{comment['id']}", {"body": updated_body})
+
+
 def observe_command(record: dict[str, Any], gateway_repository: str) -> None:
     gateway_token = os.environ["GH_TOKEN"]
     if record.get("untrusted") is True:
@@ -462,6 +499,8 @@ def observe_command(record: dict[str, Any], gateway_repository: str) -> None:
         return
     issue, comment, validated = load_record(gateway_token, gateway_repository, record)
     if validated["status"] in {"target_succeeded", "target_failed", "target_cancelled"}:
+        marker = parse_json_marker(comment.get("body"), MARKER) or {}
+        update_gateway_result_target_outcome(gateway_token, gateway_repository, validated["issue_number"], validated, validated["status"], marker.get("observed_conclusion"))
         disposition = apply_terminal_issue_policy(gateway_token, gateway_repository, issue, validated["status"])
         summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
         if summary_path:
@@ -484,6 +523,7 @@ def observe_command(record: dict[str, Any], gateway_repository: str) -> None:
     owner, name = gateway_repository.split("/", 1)
     request(gateway_token, "PATCH", f"/repos/{owner}/{name}/issues/comments/{validated['comment_id']}", {"body": body})
     if status in {"target_succeeded", "target_failed", "target_cancelled"}:
+        update_gateway_result_target_outcome(gateway_token, gateway_repository, validated["issue_number"], validated, status, conclusion)
         disposition = apply_terminal_issue_policy(gateway_token, gateway_repository, issue, status)
     elif status == "target_unavailable" and target_unavailable_requires_review(comment):
         disposition = apply_unavailable_manual_review(gateway_token, gateway_repository, issue)

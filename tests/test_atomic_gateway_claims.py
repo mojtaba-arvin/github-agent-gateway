@@ -227,5 +227,12 @@ class AtomicGatewayClaimTests(unittest.TestCase):
         self.assertIn("workflow_dispatch:", workflow)
 
 
+class WorkflowDispatchIdempotencyClaimTests(unittest.TestCase):
+    def test_dispatch_claim_is_opt_in(self):
+        self.assertTrue(should_claim_idempotency({"operation": "workflow.dispatch",
+            "params": {"idempotency_key": "openstrategist-replay-20261213-01"}}))
+        self.assertFalse(should_claim_idempotency({"operation": "workflow.dispatch", "params": {}}))
+
+
 if __name__ == "__main__":
     unittest.main()

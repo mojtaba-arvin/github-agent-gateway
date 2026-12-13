@@ -188,10 +188,11 @@ class TerminalTrackerRediscoveryTests(unittest.TestCase):
 
     @patch.dict(os.environ, {"GH_TOKEN": "gateway-token", "GATEWAY_REPOSITORY": GATEWAY, "GITHUB_STEP_SUMMARY": ""}, clear=False)
     @patch("scripts.observe_target_workflows.apply_terminal_issue_policy", return_value="closed_completed")
+    @patch("scripts.observe_target_workflows.update_gateway_result_target_outcome")
     @patch("scripts.observe_target_workflows.target_state")
     @patch("scripts.observe_target_workflows.load_record")
     def test_terminal_cleanup_retries_without_reading_target_or_minting_target_token(
-        self, load_record, target_state, apply_policy
+        self, load_record, target_state, update_result, apply_policy
     ):
         issue, comment, marker = fixture()
         marker["status"] = "target_succeeded"
@@ -201,6 +202,7 @@ class TerminalTrackerRediscoveryTests(unittest.TestCase):
         load_record.return_value = (issue, comment, validated)
         observer.observe_command({"issue_number": 7, "comment_id": 99}, GATEWAY)
         target_state.assert_not_called()
+        update_result.assert_called_once()
         apply_policy.assert_called_once()
 
 
@@ -280,6 +282,31 @@ class StaleTargetRunIndexTests(unittest.TestCase):
         remove_label.assert_called_once_with("gateway-token", "mojtaba-arvin", "github-agent-gateway", 7, "gateway-target-run")
         manual_review.assert_not_called()
 
+
+
+class GatewayResultTerminalPublicationTests(unittest.TestCase):
+    @patch("scripts.observe_target_workflows.request")
+    @patch("scripts.observe_target_workflows.paginate")
+    def test_terminal_target_conclusion_is_written_to_exact_gateway_result(self, paginate, request):
+        result = {"operation": "workflow.dispatch", "protocol_version": 1, "repository": TARGET,
+                  "request_id": REQUEST_ID, "status": "dispatched",
+                  "data": {"run_id": 123, "run_url": f"https://github.com/{TARGET}/actions/runs/123"}}
+        comment = {"id": 555, "user": {"id": observer.BOT_ID, "login": observer.BOT_LOGIN},
+                   "body": "gateway-result:v1\n\nRequest: " + REQUEST_ID + "\nStatus: dispatched\nJSON result:\n" + json.dumps(result)}
+        paginate.return_value = [comment]
+        record = {"request_id": REQUEST_ID, "run_id": 123, "run_url": result["data"]["run_url"]}
+        observer.update_gateway_result_target_outcome("gateway-token", GATEWAY, 7, record, "target_succeeded", "success")
+        updated = json.loads(request.call_args.args[3]["body"].split("JSON result:\n", 1)[1])
+        self.assertEqual(updated["status"], "dispatched")
+        self.assertEqual(updated["data"]["target_workflow"]["status"], "target_succeeded")
+        self.assertEqual(updated["data"]["target_workflow"]["conclusion"], "success")
+
+    @patch("scripts.observe_target_workflows.paginate", return_value=[])
+    def test_missing_result_comment_fails_closed(self, paginate):
+        with self.assertRaisesRegex(ValueError, "missing or ambiguous"):
+            observer.update_gateway_result_target_outcome("gateway-token", GATEWAY, 7,
+                {"request_id": REQUEST_ID, "run_id": 123, "run_url": "https://github.com/x/y/actions/runs/123"},
+                "target_failed", "failure")
 
 
 if __name__ == "__main__":

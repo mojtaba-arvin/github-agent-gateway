@@ -257,6 +257,8 @@ def validate(args: argparse.Namespace) -> int:
         values["source_commit"] = request.params["source_commit"]
         values["candidate_commit"] = request.params.get("candidate_commit", "")
         values["idempotency_key"] = request.params.get("idempotency_key", "")
+    elif request.operation == "workflow.dispatch":
+        values["idempotency_key"] = request.params.get("idempotency_key", "")
     for permission,value in permission_outputs(request).items():
         values["permission_"+PERMISSION_INPUTS[permission].replace("-","_")]=value
     _write_outputs(values)

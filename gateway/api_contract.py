@@ -100,7 +100,7 @@ OPERATIONS: dict[str, Operation] = {
     "bootstrap.self_adoption": Operation("GH-021", {"contents":"read"}, frozenset({"contract_version","operation","source_commit","candidate_commit"}), frozenset({"destination_base_sha","plan_digest","idempotency_key"})),
     "gateway.instance.qualify": Operation("GH-022", {"metadata":"read"}, frozenset({"instance_config","required_permissions"})),
     "rest.installation.repositories.list": Operation("GH-023", {"metadata":"read"}, frozenset({"owner_id","owner_login","observation_id"})),
-    "workflow.dispatch": Operation("GH-001", {"actions":"write","contents":"read"}, frozenset({"workflow","ref","inputs","request_id_input"}), frozenset({"source_issue_number_input","actor_id_input","actor_login_input"})),
+    "workflow.dispatch": Operation("GH-001", {"actions":"write","contents":"read"}, frozenset({"workflow","ref","inputs","request_id_input"}), frozenset({"source_issue_number_input","actor_id_input","actor_login_input","idempotency_key"})),
     "workflow.run.get": Operation("GH-002", {"actions":"read"}, frozenset({"run_id"})),
     "workflow.run.cancel": Operation("GH-002", {"actions":"write"}, frozenset({"run_id"}), high_risk=True),
     "rest.labels.list": Operation("GH-003", {"issues":"read"}, frozenset()),
@@ -768,6 +768,13 @@ def parse_request(body: str) -> GatewayRequest:
             raise TaskError("workflow.dispatch reserved input selectors must be unique")
         if any(name in inputs for name in names):
             raise TaskError("Gateway-injected workflow inputs are reserved and cannot be supplied by the caller")
+        for input_name, input_value in inputs.items():
+            if not isinstance(input_name, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,63}", input_name):
+                raise TaskError("workflow.dispatch input name is invalid", field="params.inputs", code="INVALID_FIELD_VALUE")
+            if not isinstance(input_value, str):
+                raise TaskError(f"workflow.dispatch input {input_name} must be a string", field=f"params.inputs.{input_name}", code="INVALID_FIELD_VALUE")
+        if "idempotency_key" in params and (not isinstance(params["idempotency_key"], str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,127}", params["idempotency_key"])):
+            raise TaskError("idempotency_key must be 8-128 safe characters", field="params.idempotency_key", code="INVALID_IDENTIFIER_FORMAT")
     if operation == "rest.repository.metadata.update":
         if not keys:
             raise TaskError("metadata update must include description, topics, and/or is_template")
