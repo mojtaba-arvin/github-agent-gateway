@@ -730,9 +730,38 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                                          {"expected_head_sha": expected_head_sha}, retryable=False)
         except GitHubAPIError as exc:
             if exc.status == 422:
+                # Preserve only GitHub's structured validation metadata. The
+                # upstream body can contain arbitrary values, so never echo it
+                # wholesale into the public Gateway result.
+                diagnostics: dict[str, Any] = {"http_status": exc.status}
+                raw_detail = str(exc).partition(": ")[2]
+                try:
+                    upstream = json.loads(raw_detail)
+                except (TypeError, ValueError):
+                    upstream = {}
+                if isinstance(upstream, dict):
+                    upstream_message = upstream.get("message")
+                    if isinstance(upstream_message, str):
+                        diagnostics["github_message"] = " ".join(upstream_message.split())[:200]
+                    upstream_errors = upstream.get("errors")
+                    if isinstance(upstream_errors, list):
+                        safe_errors = []
+                        for item in upstream_errors[:5]:
+                            if not isinstance(item, dict):
+                                continue
+                            safe_item = {
+                                key: " ".join(value.split())[:100]
+                                for key in ("resource", "field", "code")
+                                if isinstance((value := item.get(key)), str)
+                            }
+                            if safe_item:
+                                safe_errors.append(safe_item)
+                        if safe_errors:
+                            diagnostics["github_errors"] = safe_errors
                 return _result(op, "error", {
                     "pull_number": pull_number, "expected_head_sha": expected_head_sha,
-                    "errors": [{"code": "UPDATE_REJECTED", "message": "GitHub rejected the update (stale head, merge conflict, or validation limit); inspect the PR and rerun preflight."}],
+                    **diagnostics,
+                    "errors": [{"code": "UPDATE_REJECTED", "message": "GitHub rejected the update. Inspect github_message/github_errors, then rerun preflight; no automatic replay is performed."}],
                 })
             if exc.status == 403:
                 return _result(op, "error", {
