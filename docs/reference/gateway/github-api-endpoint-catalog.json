@@ -342,7 +342,7 @@
       "scope": "repository",
       "status": "live_verified",
       "official_docs": "https://docs.github.com/en/rest/git/refs#delete-a-reference",
-      "notes": "Branch deletion has a non-atomic expected-SHA precondition. Unique tree content requires explicit lifecycle_disposition=DISCARD plus confirm_unique_content_discard=true, or a separately verified annotated archive proof; discarded paths are returned in the result. If the compare endpoint returns 404 for unrelated histories, a bounded complete recursive branch tree is compared leaf-by-leaf against the exact default tree; incomplete or oversized trees fail closed.",
+      "notes": "Branch deletion has a non-atomic expected-SHA precondition. Unique tree content requires explicit lifecycle_disposition=DISCARD plus confirm_unique_content_discard=true, or a separately verified annotated archive proof; discarded paths are returned in the result. If the compare endpoint returns 404 for unrelated histories, a bounded complete recursive branch tree is compared leaf-by-leaf against the exact default tree; incomplete or oversized trees fail closed. Tree-only fallback is unit-tested; App-backed live acceptance for unrelated-history mode remains pending.",
       "live_evidence": [
         {
           "source_issue": 337,
