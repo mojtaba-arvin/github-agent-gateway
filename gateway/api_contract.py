@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
+import math
 import json
 import re
 from typing import Any
@@ -781,7 +782,7 @@ def parse_request(body: str) -> GatewayRequest:
                 raise TaskError("workflow.dispatch input name is invalid", field="params.inputs", code="INVALID_FIELD_VALUE")
             if input_value is None or isinstance(input_value, (dict, list)) or not isinstance(input_value, (str, bool, int, float)):
                 raise TaskError(f"workflow.dispatch input {input_name} must be a string, boolean, or number", field=f"params.inputs.{input_name}", code="INVALID_FIELD_VALUE")
-            if isinstance(input_value, float) and not __import__("math").isfinite(input_value):
+            if isinstance(input_value, float) and not math.isfinite(input_value):
                 raise TaskError(f"workflow.dispatch input {input_name} must be a finite number", field=f"params.inputs.{input_name}", code="INVALID_FIELD_VALUE")
         if "idempotency_key" in params and (not isinstance(params["idempotency_key"], str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,127}", params["idempotency_key"])):
             raise TaskError("idempotency_key must be 8-128 safe characters", field="params.idempotency_key", code="INVALID_IDENTIFIER_FORMAT")
