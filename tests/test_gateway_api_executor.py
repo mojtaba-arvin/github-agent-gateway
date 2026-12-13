@@ -580,6 +580,8 @@ class GenericRestRefAndContentsExecutionTests(unittest.TestCase):
                 "body": {"message": "gateway acceptance", "content": "Z2F0ZXdheQ==",
                          "branch": "gateway-acceptance"},
             }), "app-token")
+        self.assertEqual(existing["status"],"already_exists_type_unverified")
+        self.assertFalse(existing["data"]["verified"])
         self.assertFalse(created["data"]["verified"])
         self.assertTrue(created["data"]["environment_verified"])
         self.assertTrue(created["data"]["branch_policy_names_verified"])
@@ -1515,6 +1517,7 @@ class P1RestCapabilityTests(unittest.TestCase):
             "branch_policies":[{"name":"main","type":"branch"},{"name":"v*","type":"tag"}],"can_admins_bypass":False}
         with patch("gateway.api_executor.GitHubClient",return_value=client):
             created=execute(request("rest.environments.create",base),"app-token")
+            existing=execute(request("rest.environments.create",base),"app-token")
             inspected=execute(request("rest.environments.get",{"environment_name":"pypi"}),"app-token")
             updated=execute(request("rest.environments.update",{
                 **base,"wait_timer":15,"expected_updated_at":inspected["data"]["environment"]["updated_at"],
