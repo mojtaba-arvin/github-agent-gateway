@@ -518,10 +518,10 @@ def _reconcile_environment_branch_policies(
     base=repo+"/environments/"+urllib.parse.quote(name,safe="")+"/deployment-branch-policies"
     current=_environment_branch_policies(client,repo,name)
     current_names={item["name"] for item in current}
-    desired=set(desired_names)
+    desired={item["name"] for item in desired_names}
     # Add before deleting so a failed addition never leaves the Environment with a wider policy.
     for pattern in sorted(desired-current_names):
-        client.request("POST",base,{"name":pattern})
+        client.request("POST",base,{"name":pattern["name"],"type":pattern["type"]})
     current=_environment_branch_policies(client,repo,name)
     current_names={item["name"] for item in current}
     if not desired.issubset(current_names):
@@ -1725,7 +1725,8 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                 existing_policies=_environment_branch_policies(client,repo,name)
                 if _environment_matches_request(existing,p) and {item["name"] for item in existing_policies} == set(desired_policies):
                     return _result(op,"already_exists_verified",{"environment":existing,
-                        "branch_policies":existing_policies,"config_sha256":_environment_config_sha256(existing),"verified":True})
+                        "branch_policies":existing_policies,"branch_policy_types_read_back":False,
+                        "config_sha256":_environment_config_sha256(existing),"verified":True})
                 raise TaskError("Environment already exists with a different configuration; inspect it and use guarded update")
             client.request("PUT",path,body)
         else:
@@ -1749,6 +1750,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         if not isinstance(final_environment,dict) or not _environment_matches_request(final_environment,p):
             raise TaskError("Environment configuration changed during branch-policy reconciliation")
         return _result(op,"ok",{"environment":final_environment,"branch_policies":policies,
+            "branch_policy_types_submitted":desired_policies,"branch_policy_types_read_back":False,
             "config_sha256":_environment_config_sha256(final_environment),"verified":True})
 
     if op == "rest.environments.list":
@@ -1766,7 +1768,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             raise TaskError("environment lookup did not return the exact requested name")
         policies=_environment_branch_policies(client,repo,p["environment_name"])
         return _result(op,"ok",{"environment":environment,"branch_policies":policies,
-            "config_sha256":_environment_config_sha256(environment)})
+            "branch_policy_types_read_back":False,"config_sha256":_environment_config_sha256(environment)})
 
     if op == "rest.environments.delete":
         name=p["environment_name"]
