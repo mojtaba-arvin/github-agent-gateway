@@ -43,6 +43,21 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
         self.assertIn("close_reason_for_failure(", failure_step)
         self.assertIn("ERROR_CATEGORY:", failure_step)
 
+    def test_workflow_loads_failure_policy_from_current_protected_main(self):
+        workflow = Path(".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
+        checkout = workflow.split(
+            "      - name: Check out the current protected lifecycle policy", 1
+        )[1].split(
+            "      - name: Close the source Issue after a deterministic terminal failure", 1
+        )[0]
+        failure_step = workflow.split(
+            "      - name: Close the source Issue after a deterministic terminal failure", 1
+        )[1].split("\\n  privacy-cleanup:", 1)[0]
+        self.assertIn("ref: main", checkout)
+        self.assertIn("path: .gateway-lifecycle-policy", checkout)
+        self.assertIn("steps.lifecycle-policy.outcome == 'success'", failure_step)
+        self.assertIn("sys.path.insert(0, '.gateway-lifecycle-policy')", failure_step)
+
 
 if __name__ == "__main__":
     unittest.main()
