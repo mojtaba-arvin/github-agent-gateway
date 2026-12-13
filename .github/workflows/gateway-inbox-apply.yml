@@ -646,19 +646,27 @@ jobs:
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-failure-comment.txt)"
 
       - name: Close the source Issue after a deterministic terminal failure
-        if: >-
-          always() &&
-          steps.publish-failure.outcome == 'success' &&
-          steps.execute.outcome == 'failure' &&
-          steps.execute.outputs.error_retryable != 'true' &&
-          contains(fromJSON('["EXECUTOR_REJECTED","VALIDATION_FAILED","NOT_FOUND","FORBIDDEN","UNAUTHENTICATED","CONFLICT"]'), steps.execute.outputs.error_category)
+        if: always() && steps.publish-failure.outcome == 'success' && steps.execute.outcome == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
+          ERROR_CATEGORY: ${{ steps.execute.outputs.error_category }}
+          ERROR_RETRYABLE: ${{ steps.execute.outputs.error_retryable || 'false' }}
         run: |
           set -euo pipefail
-          gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" \
-            -f state=closed -f state_reason=completed >/dev/null
+          python - <<'PY'
+          import os, subprocess
+          from gateway.issue_lifecycle import close_reason_for_failure
+          reason=close_reason_for_failure(
+              os.environ.get("ERROR_CATEGORY"),
+              os.environ.get("ERROR_RETRYABLE","false"),
+          )
+          if reason:
+              subprocess.run(["gh","api","--method","PATCH",
+                  f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{os.environ['ISSUE_NUMBER']}",
+                  "-f","state=closed","-f",f"state_reason={reason}"],check=True,
+                  stdout=subprocess.DEVNULL)
+          PY
 
   privacy-cleanup:
     needs: [execute]
