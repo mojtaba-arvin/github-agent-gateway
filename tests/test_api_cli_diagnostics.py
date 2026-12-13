@@ -1,3 +1,4 @@
+import json
 import unittest
 
 from gateway.api_cli import _execution_error_details, _request_validation_diagnostic, _safe_execution_error
@@ -100,6 +101,47 @@ class StructuredExecutorDiagnosticsTests(unittest.TestCase):
         self.assertEqual(details["stage"], "github_api_request")
         self.assertEqual(details["accepted_permissions"], "contents=read")
         self.assertNotIn("sensitive response content", details["summary"])
+
+    def test_github_422_exposes_only_sanitized_validation_message(self):
+        error = GitHubAPIError(
+            422,
+            json.dumps({
+                "message": "Validation Failed",
+                "errors": [{
+                    "resource": "Workflow",
+                    "field": "inputs",
+                    "code": "custom",
+                    "message": "Unexpected input(s) provided: gateway_request_id",
+                }],
+                "documentation_url": "https://docs.github.com/",
+            }),
+        )
+
+        details = _execution_error_details(error)
+
+        self.assertEqual(details["category"], "VALIDATION_FAILED")
+        self.assertIn("Safe validation detail:", details["summary"])
+        self.assertIn("gateway_request_id", details["summary"])
+        self.assertNotIn("documentation_url", details["summary"])
+
+    def test_github_422_validation_message_redacts_credentials(self):
+        token = "ghp_abcdefghijklmnopqrstuvwxyz1234567890"
+        error = GitHubAPIError(
+            422,
+            json.dumps({
+                "message": "Validation Failed",
+                "errors": [{
+                    "field": "inputs",
+                    "code": "custom",
+                    "message": f"Rejected value {token}",
+                }],
+            }),
+        )
+
+        details = _execution_error_details(error)
+
+        self.assertIn("REDACTED TOKEN", details["summary"])
+        self.assertNotIn(token, details["summary"])
 
     def test_ambiguous_server_error_is_not_marked_retryable(self):
         details = _execution_error_details(GitHubAPIError(500, "upstream failure", retry_safe=False))

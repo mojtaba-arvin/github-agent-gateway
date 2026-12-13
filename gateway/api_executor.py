@@ -36,6 +36,45 @@ MAX_BRANCH_DELETE_CHANGED_PATHS = 300
 MAX_BRANCH_DELETE_TREE_LOOKUPS = 200
 MAX_BRANCH_DELETE_PATH_DEPTH = 32
 
+
+def _safe_github_validation_message(status: int, raw_message: str) -> str:
+    """Extract only bounded, non-secret validation diagnostics from GitHub's JSON error."""
+    if status != 422 or not isinstance(raw_message, str):
+        return ""
+    try:
+        payload = json.loads(raw_message)
+    except (TypeError, ValueError):
+        return ""
+    if not isinstance(payload, dict):
+        return ""
+    parts: list[str] = []
+    top_message = payload.get("message")
+    if isinstance(top_message, str) and top_message.strip():
+        parts.append(top_message.strip())
+    errors = payload.get("errors")
+    if isinstance(errors, list):
+        for item in errors[:3]:
+            if not isinstance(item, dict):
+                continue
+            field = item.get("field")
+            code = item.get("code")
+            message = item.get("message")
+            detail = ":".join(str(value).strip() for value in (field, code, message)
+                              if isinstance(value, (str, int)) and str(value).strip())
+            if detail:
+                parts.append(detail)
+    diagnostic = " | ".join(parts)
+    diagnostic = re.sub(r"-----BEGIN [^-]+ PRIVATE KEY-----.*?-----END [^-]+ PRIVATE KEY-----",
+                        "[REDACTED PRIVATE KEY]", diagnostic, flags=re.DOTALL | re.IGNORECASE)
+    diagnostic = re.sub(r"(?i)\bBearer\s+\S+", "Bearer [REDACTED]", diagnostic)
+    diagnostic = re.sub(r"(?i)\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b",
+                        "[REDACTED TOKEN]", diagnostic)
+    diagnostic = re.sub(r"[\r\n\t]+", " ", diagnostic)
+    diagnostic = re.sub(r"[^A-Za-z0-9_.:/()' -]", " ", diagnostic)
+    diagnostic = re.sub(r"\s+", " ", diagnostic).strip()
+    return diagnostic[:200]
+
+
 class _GitHubRedirectHandler(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         parsed = urllib.parse.urlparse(newurl)
@@ -54,6 +93,7 @@ class GitHubAPIError(RuntimeError):
         self.stage: str | None = None
         self.retry_safe = bool(retry_safe)
         self.rate_limited = is_rate_limit_response(status, self.headers, message)
+        self.safe_message = _safe_github_validation_message(status, message)
 
 
 def _call_with_stage(client: Any, stage: str, callback: Any, *args: Any, **kwargs: Any) -> Any:
