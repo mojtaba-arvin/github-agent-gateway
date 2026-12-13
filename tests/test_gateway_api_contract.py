@@ -658,7 +658,7 @@ class GatewayRequestContractTests(unittest.TestCase):
     def test_environment_lifecycle_is_registered_without_secret_or_variable_access(self):
         self.assertFalse(any("secrets" in name or "variables" in name for name in OPERATIONS))
         self.assertEqual(CAPABILITY_TRANSPORTS["GH-019"],(
-            "rest.environments.list","rest.environments.get","rest.environments.delete"))
+            "rest.environments.list","rest.environments.get","rest.environments.create","rest.environments.update","rest.environments.delete"))
         self.assertEqual(parse_request(body("rest.environments.list",{})).permissions,{"actions":"read"})
         self.assertEqual(parse_request(body("rest.environments.get",{"environment_name":"staging"})).permissions,{"actions":"read"})
         deletion=parse_request(body("rest.environments.delete",{
