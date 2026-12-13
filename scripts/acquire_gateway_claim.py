@@ -191,6 +191,23 @@ def parse_request_body(body: str) -> dict:
     return request
 
 
+def claim_failure_outputs(error_code: str) -> dict[str, str]:
+    if error_code == "DUPLICATE_IDEMPOTENCY_KEY":
+        return {
+            "error_category": "DUPLICATE_IDEMPOTENCY_KEY",
+            "error_summary": "An identical workflow.dispatch semantic claim already exists; no second target dispatch was attempted.",
+        }
+    if error_code == "CLAIM_ALREADY_HELD":
+        return {
+            "error_category": "DUPLICATE_REQUEST_ID",
+            "error_summary": "This Gateway request identity is already claimed; no target operation was attempted.",
+        }
+    return {
+        "error_category": "CLAIM_ADMISSION_FAILURE",
+        "error_summary": "Atomic claim admission failed; no target operation was attempted. Inspect the claim controller diagnostics before retrying.",
+    }
+
+
 def write_outputs(result: dict) -> None:
     output_path = os.environ.get("GITHUB_OUTPUT")
     if output_path:
@@ -280,9 +297,14 @@ def main() -> int:
             claim_key = idempotency_key
             if operation == "workflow.dispatch":
                 claim_key = workflow_dispatch_idempotency_key(request)
-            result["idempotency_claim"] = acquire_claim(
-                api, kind="idempotency", key=claim_key, metadata=metadata, main_sha=main_sha, tree_sha=tree_sha
-            )
+            try:
+                result["idempotency_claim"] = acquire_claim(
+                    api, kind="idempotency", key=claim_key, metadata=metadata, main_sha=main_sha, tree_sha=tree_sha
+                )
+            except ClaimError as error:
+                if operation == "workflow.dispatch" and str(error) == "CLAIM_ALREADY_HELD":
+                    raise ClaimError("DUPLICATE_IDEMPOTENCY_KEY") from error
+                raise
         result.update({
             "status": "acquired",
             "request_id_sha256": metadata["request_id_sha256"],
@@ -297,7 +319,19 @@ def main() -> int:
         return 0
     except (ClaimError, GitHubAPIError, KeyError, ValueError):
         code = sys.exc_info()[1]
-        print(str(code) if isinstance(code, ClaimError) else "CLAIM_API_OR_ENVIRONMENT_FAILURE", file=sys.stderr)
+        error_code = str(code) if isinstance(code, ClaimError) else "CLAIM_API_OR_ENVIRONMENT_FAILURE"
+        details = claim_failure_outputs(error_code)
+        error_category = details["error_category"]
+        error_summary = details["error_summary"]
+        output_path = os.environ.get("GITHUB_OUTPUT")
+        if output_path:
+            with open(output_path, "a", encoding="utf-8") as output:
+                output.write(f"error_code={error_code}\n")
+                output.write(f"error_category={error_category}\n")
+                output.write("error_stage=atomic_claim\n")
+                output.write("error_retryable=false\n")
+                output.write(f"error_summary={error_summary}\n")
+        print(error_code, file=sys.stderr)
         return 1
 
 

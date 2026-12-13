@@ -473,7 +473,10 @@ def update_gateway_result_target_outcome(token: str, gateway_repository: str, is
     if len(matches) != 1:
         raise ValueError("the exact Gateway result comment is missing or ambiguous; terminal tracker remains open")
     comment, result, prefix = matches[0]
-    result.setdefault("data", {})["target_workflow"] = {
+    data = result.setdefault("data", {})
+    data["status"] = status
+    data["conclusion"] = conclusion
+    data["target_workflow"] = {
         "status": status, "conclusion": conclusion, "run_id": record["run_id"], "run_url": record["run_url"],
         "observed_at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
     }
