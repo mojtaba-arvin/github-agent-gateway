@@ -889,6 +889,17 @@ class ArtifactBackedReleaseUploadTests(unittest.TestCase):
             with self.subTest(params=params), self.assertRaises(TaskError):
                 parse_request(body("rest.repository.metadata.update", params))
 
+    def test_repository_auto_merge_update_requires_exact_boolean_and_admin_permission(self):
+        for value in (True, False):
+            parsed = parse_request(body("rest.repository.auto_merge.update", {"allow_auto_merge": value}))
+            self.assertEqual(parsed.permissions, {"administration": "write"})
+            self.assertEqual(parsed.spec.required, frozenset({"allow_auto_merge"}))
+            self.assertTrue(parsed.spec.high_risk)
+        for params in ({}, {"allow_auto_merge": None}, {"allow_auto_merge": "true"},
+                       {"allow_auto_merge": 1}, {"allow_auto_merge": False, "description": "unexpected"}):
+            with self.subTest(params=params), self.assertRaises(TaskError):
+                parse_request(body("rest.repository.auto_merge.update", params))
+
     def test_repository_metadata_update_accepts_homepage_field(self):
         parsed = parse_request(body("rest.repository.metadata.update", {
             "homepage": "https://example.com/project/",
