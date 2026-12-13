@@ -1228,35 +1228,93 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         matching_branches = [item for item in branch_inventory if item.get("name") == branch]
         if len(matching_branches) != 1 or (matching_branches[0].get("commit") or {}).get("sha") != expected_sha:
             raise TaskError("complete branch inventory does not contain exactly one matching branch at expected_sha")
-        compare = _call_with_stage(client, "branch_unique_commit_comparison", client.get,
-            repo + "/compare/" + urllib.parse.quote(default_branch, safe="/") + "..." + urllib.parse.quote(branch, safe="/"))
-        ahead_by = compare.get("ahead_by")
-        behind_by = compare.get("behind_by")
-        compared_commits = compare.get("commits")
-        changed_files = compare.get("files")
-        if (
-            type(ahead_by) is not int or type(behind_by) is not int
-            or not isinstance(compared_commits, list) or not isinstance(changed_files, list)
-            or ahead_by > 250 or len(compared_commits) != ahead_by or len(changed_files) >= 300
-        ):
-            raise TaskError("branch comparison is incomplete or exceeds GitHub's bounded comparison window; refusing deletion")
-        history_only = ahead_by > 0
+        comparison_mode = "merge_base"
+        tree_lookup_count = 0
         changed_paths = []
-        for item in changed_files:
-            if not isinstance(item, dict):
-                raise TaskError("branch comparison contains a malformed changed-file record; refusing deletion")
-            candidate_paths = [item.get("filename")]
-            previous_filename = item.get("previous_filename")
-            if previous_filename is not None:
-                candidate_paths.append(previous_filename)
-            for path in candidate_paths:
-                if not isinstance(path, str) or not path or path in changed_paths:
-                    raise TaskError("branch comparison contains an invalid or duplicate changed path; refusing deletion")
-                changed_paths.append(path)
-        if len(changed_paths) >= MAX_BRANCH_DELETE_CHANGED_PATHS:
-            raise TaskError("branch comparison changed-path inventory exceeds the bounded path window; refusing deletion")
-        if not history_only and changed_paths:
-            raise TaskError("branch comparison reports changes without unique commits; refusing deletion")
+        try:
+            compare = _call_with_stage(client, "branch_unique_commit_comparison", client.get,
+                repo + "/compare/" + urllib.parse.quote(default_branch, safe="/") + "..." + urllib.parse.quote(branch, safe="/"))
+        except GitHubAPIError as exc:
+            if exc.status != 404:
+                raise
+            # A 404 can mean the branch has no common ancestor with the default branch.
+            # Do not infer uniqueness from that response: enumerate the complete branch
+            # tree, then compare every leaf against the exact default tree below.
+            comparison_mode = "tree_only"
+            ahead_by = None
+            behind_by = None
+            history_only = None
+            branch_commit = _call_with_stage(
+                client, "branch_tree_only_commit_lookup", client.get, repo + "/git/commits/" + expected_sha
+            )
+            branch_tree_sha = (branch_commit.get("tree") or {}).get("sha") if isinstance(branch_commit, dict) else None
+            if (
+                not isinstance(branch_commit, dict) or branch_commit.get("sha") != expected_sha
+                or not isinstance(branch_tree_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", branch_tree_sha)
+            ):
+                raise TaskError("unrelated-history branch commit/tree identity is incomplete; refusing deletion")
+            branch_tree = _call_with_stage(
+                client, "branch_tree_only_inventory", client.get,
+                repo + "/git/trees/" + branch_tree_sha + "?recursive=1",
+            )
+            tree_lookup_count += 1
+            raw_branch_entries = branch_tree.get("tree") if isinstance(branch_tree, dict) else None
+            if (
+                not isinstance(branch_tree, dict) or branch_tree.get("truncated") is not False
+                or not isinstance(raw_branch_entries, list)
+                or len(raw_branch_entries) > MAX_BRANCH_DELETE_CHANGED_PATHS * 2
+            ):
+                raise TaskError("unrelated-history branch tree inventory is incomplete, truncated, or oversized; refusing deletion")
+            seen_branch_paths = set()
+            for entry in raw_branch_entries:
+                if not isinstance(entry, dict):
+                    raise TaskError("unrelated-history branch tree contains a malformed entry; refusing deletion")
+                path = entry.get("path")
+                kind = entry.get("type")
+                mode = entry.get("mode")
+                object_sha = entry.get("sha")
+                if (
+                    not isinstance(path, str) or not path or path.startswith("/") or "\\" in path
+                    or len(path.split("/")) > MAX_BRANCH_DELETE_PATH_DEPTH
+                    or any(part in {"", ".", ".."} for part in path.split("/"))
+                    or path in seen_branch_paths
+                    or kind not in {"blob", "tree", "commit"}
+                    or not isinstance(mode, str) or mode not in {"100644", "100755", "120000", "040000", "160000"}
+                    or not isinstance(object_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", object_sha)
+                ):
+                    raise TaskError("unrelated-history branch tree contains an invalid or duplicate entry; refusing deletion")
+                seen_branch_paths.add(path)
+                if kind != "tree":
+                    changed_paths.append(path)
+            if len(changed_paths) >= MAX_BRANCH_DELETE_CHANGED_PATHS:
+                raise TaskError("unrelated-history branch tree exceeds the bounded path window; refusing deletion")
+        else:
+            ahead_by = compare.get("ahead_by")
+            behind_by = compare.get("behind_by")
+            compared_commits = compare.get("commits")
+            changed_files = compare.get("files")
+            if (
+                type(ahead_by) is not int or type(behind_by) is not int
+                or not isinstance(compared_commits, list) or not isinstance(changed_files, list)
+                or ahead_by > 250 or len(compared_commits) != ahead_by or len(changed_files) >= 300
+            ):
+                raise TaskError("branch comparison is incomplete or exceeds GitHub's bounded comparison window; refusing deletion")
+            history_only = ahead_by > 0
+            for item in changed_files:
+                if not isinstance(item, dict):
+                    raise TaskError("branch comparison contains a malformed changed-file record; refusing deletion")
+                candidate_paths = [item.get("filename")]
+                previous_filename = item.get("previous_filename")
+                if previous_filename is not None:
+                    candidate_paths.append(previous_filename)
+                for path in candidate_paths:
+                    if not isinstance(path, str) or not path or path in changed_paths:
+                        raise TaskError("branch comparison contains an invalid or duplicate changed path; refusing deletion")
+                    changed_paths.append(path)
+            if len(changed_paths) >= MAX_BRANCH_DELETE_CHANGED_PATHS:
+                raise TaskError("branch comparison changed-path inventory exceeds the bounded path window; refusing deletion")
+            if not history_only and changed_paths:
+                raise TaskError("branch comparison reports changes without unique commits; refusing deletion")
         archive_tag_proof = None
         archive_tag_used = False
         unique_paths_discarded = []
@@ -1310,8 +1368,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                 "target_commit_sha": expected_sha,
             }
 
-        tree_lookup_count = 0
-        if history_only and changed_paths:
+        if changed_paths and (history_only or comparison_mode == "tree_only"):
             def path_entry(
                 commit_sha: str,
                 path: str,
@@ -1471,11 +1528,13 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             "deleted_ref": ref, "previous_sha": latest.get("object", {}).get("sha"),
             "expected_default_branch_sha": expected_default_sha, "default_branch": default_branch,
             "ahead_by": ahead_by, "behind_by": behind_by, "history_only": history_only,
+            "comparison_mode": comparison_mode,
             "changed_paths_preserved": not archive_tag_used and not unique_paths_discarded,
             "unique_content_discarded": bool(unique_paths_discarded),
             "discarded_unique_paths": unique_paths_discarded,
             "changed_path_count": len(changed_paths),
-            "tree_inspection": "bounded_path_scoped_nonrecursive", "tree_lookup_count": tree_lookup_count,
+            "tree_inspection": "bounded_tree_only_and_path_scoped_nonrecursive" if comparison_mode == "tree_only" else "bounded_path_scoped_nonrecursive",
+            "tree_lookup_count": tree_lookup_count,
             "archive_tag_verified": archive_tag_proof is not None, "archive_tag_used": archive_tag_used,
             "archive_tag": archive_tag_proof["tag"] if archive_tag_proof else "",
             "archive_tag_object_sha": archive_tag_proof["tag_object_sha"] if archive_tag_proof else "",
