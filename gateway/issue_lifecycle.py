@@ -20,3 +20,26 @@ def close_reason_for_result(status: object) -> str | None:
     if not isinstance(status, str):
         return None
     return _CLOSE_REASONS.get(status)
+
+
+_FAILURE_CLOSE_CATEGORIES: Final[frozenset[str]] = frozenset({
+    "EXECUTOR_REJECTED",
+    "VALIDATION_FAILED",
+    "NOT_FOUND",
+    "FORBIDDEN",
+    "UNAUTHENTICATED",
+    "CONFLICT",
+})
+
+
+def close_reason_for_failure(category: object, retryable: object) -> str | None:
+    """Close only a published, deterministic, non-retryable executor failure.
+
+    Ambiguous post-write outcomes, transport failures, rate limits, and
+    unclassified/pre-execution failures remain open for reconciliation.
+    """
+    if retryable is not False and retryable != "false":
+        return None
+    if not isinstance(category, str) or category not in _FAILURE_CLOSE_CATEGORIES:
+        return None
+    return "completed"
