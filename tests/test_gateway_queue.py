@@ -858,6 +858,7 @@ class BatchAuthorizationTests(unittest.TestCase):
             "batch_authorization_sha256": hashlib.sha256(
                 self.authorization_issue()["body"].encode("utf-8")
             ).hexdigest(),
+            "batch_authorization_default_branch": "main",
             "ref": "heads/fix/one",
             "expected_sha": "b" * 40,
             "expected_default_branch_sha": "a" * 40,
@@ -895,6 +896,7 @@ class BatchAuthorizationTests(unittest.TestCase):
         cases = [
             (self.record(target_repository="owner/other"), self.request(), "target repository"),
             (self.record(expected_default_branch_sha="e" * 40), self.request(), "default-branch SHA"),
+            (self.record(default_branch="trunk"), self.request(), "default-branch name"),
             (self.record(), self.request(ref="heads/not-in-batch"), "not present"),
             (self.record(), self.request(expected_sha="f" * 40), "branch SHA"),
             (self.record(), self.request(lifecycle_disposition="DISCARD"), "disposition"),
