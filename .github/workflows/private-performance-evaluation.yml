@@ -1,8 +1,25 @@
 name: Private performance evaluation
+run-name: Private performance evaluation / ${{ inputs.request_id }}
 
 on:
   workflow_dispatch:
     inputs:
+      request_id:
+        description: Gateway request correlation ID
+        required: true
+        type: string
+      gateway_source_issue_number:
+        description: Authenticated Gateway source Issue number
+        required: true
+        type: string
+      gateway_requester_id:
+        description: Authenticated Gateway requester numeric actor ID
+        required: true
+        type: string
+      gateway_requester_login:
+        description: Authenticated Gateway requester login
+        required: true
+        type: string
       solution_commit:
         description: Full 40-character commit SHA to evaluate
         required: true
@@ -10,6 +27,7 @@ on:
 
 permissions:
   contents: read
+  issues: read
 
 concurrency:
   group: private-performance-evaluation-${{ github.workflow }}-${{ github.ref }}
@@ -21,20 +39,67 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: Enforce owner dispatch from the protected Gateway default branch
+      - name: Verify authenticated Gateway dispatch and exact source Issue
         shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          SOURCE_ISSUE_NUMBER: ${{ inputs.gateway_source_issue_number }}
+          REQUESTER_ID: ${{ inputs.gateway_requester_id }}
+          REQUESTER_LOGIN: ${{ inputs.gateway_requester_login }}
           REQUESTED_SHA: ${{ inputs.solution_commit }}
         run: |
           set -euo pipefail
-          if [ "$GITHUB_ACTOR" != "mojtaba-arvin" ] || [ "$GITHUB_REF" != "refs/heads/main" ]; then
-            echo "::error::This workflow may only be dispatched by the repository owner from main."
+          if [ "$GITHUB_REF" != "refs/heads/main" ] || [ "$GITHUB_ACTOR" != "mojtaba-repository-automation[bot]" ]; then
+            echo "::error::This workflow accepts only Gateway App dispatches from main."
             exit 1
           fi
           if ! [[ "$REQUESTED_SHA" =~ ^[0-9a-f]{40}$ ]]; then
             echo "::error::solution_commit must be a full 40-character lowercase commit SHA."
             exit 1
           fi
+          if ! [[ "$SOURCE_ISSUE_NUMBER" =~ ^[1-9][0-9]*$ ]] || ! [[ "$REQUESTER_ID" =~ ^[1-9][0-9]*$ ]] || ! [[ "$REQUESTER_LOGIN" =~ ^[A-Za-z0-9-]+$ ]]; then
+            echo "::error::Gateway source Issue or requester identity is invalid."
+            exit 1
+          fi
+          python - <<'PY'
+          import json, os, urllib.request
+          number = os.environ["SOURCE_ISSUE_NUMBER"]
+          request = urllib.request.Request(
+              f"https://api.github.com/repos/mojtaba-arvin/github-agent-gateway/issues/{number}",
+              headers={
+                  "Accept": "application/vnd.github+json",
+                  "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                  "X-GitHub-Api-Version": "2022-11-28",
+                  "User-Agent": "gateway-private-performance-runner",
+              },
+          )
+          with urllib.request.urlopen(request, timeout=15) as response:
+              issue = json.load(response)
+          if issue.get("pull_request"):
+              raise SystemExit("Gateway source must be an Issue, not a pull request")
+          author = issue.get("user") or {}
+          if str(author.get("id")) != os.environ["REQUESTER_ID"] or author.get("login") != os.environ["REQUESTER_LOGIN"]:
+              raise SystemExit("Gateway requester identity does not match the source Issue author")
+          lines = (issue.get("body") or "").splitlines()
+          if not lines or lines[0].strip() != "gateway-request:v1":
+              raise SystemExit("Gateway source Issue is not a gateway-request:v1 request")
+          payload = json.loads("\n".join(lines[1:]))
+          params = payload.get("params") or {}
+          if payload.get("request_id") != os.environ["REQUEST_ID"] or payload.get("operation") != "workflow.dispatch":
+              raise SystemExit("Gateway source Issue request ID or operation mismatch")
+          if (payload.get("target") or {}).get("repository") != os.environ["GITHUB_REPOSITORY"]:
+              raise SystemExit("Gateway target repository mismatch")
+          if params.get("workflow") != "private-performance-evaluation.yml" or params.get("ref") != "main":
+              raise SystemExit("Gateway workflow path or ref mismatch")
+          if params.get("request_id_input") != "request_id":
+              raise SystemExit("Gateway request correlation input selector mismatch")
+          if params.get("source_issue_number_input") != "gateway_source_issue_number" or params.get("actor_id_input") != "gateway_requester_id" or params.get("actor_login_input") != "gateway_requester_login":
+              raise SystemExit("Gateway authenticated context selectors mismatch")
+          if (params.get("inputs") or {}).get("solution_commit") != os.environ["REQUESTED_SHA"]:
+              raise SystemExit("Dispatched solution SHA does not match the Gateway source Issue")
+          print("Verified Gateway Issue, authenticated requester, workflow, ref, request ID, and solution SHA.")
+          PY
 
       - name: Set up Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
