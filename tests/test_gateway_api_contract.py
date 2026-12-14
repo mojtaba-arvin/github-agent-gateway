@@ -612,6 +612,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         serialized = json.dumps(schema)
         self.assertIn("batch_authorization_issue_number", serialized)
         self.assertIn("batch_authorization_sha256", serialized)
+        self.assertIn("batch_authorization_default_branch", serialized)
         self.assertIn('"dependentRequired"', serialized)
 
     def test_ref_delete_accepts_archive_proof_only_as_a_complete_pair(self):
