@@ -1816,13 +1816,60 @@
       "acceptance_criteria": "Contract tests prove strict Preview/Apply schemas and dynamic minimum permissions. Conformance tests prove canonical plan digest parity, read-only Preview, stale-base/digest rejection, replay rejection, partial-failure reconciliation, and exact read-back. Live acceptance separately proves trusted actor, privacy preflight, exact App installation/permissions, no-write Preview, PR-only Apply, and target read-back. Existing-adoption PR acceptance proves exact PR/Issue/branch/head binding, live default-base and merge-base binding, per-path three-way merge evidence, AGENTS.md full-file move preservation, no default-branch writes, same-PR fast-forward update with exact two-parent order, no new Issue/branch/PR, least App permissions, and idempotent Apply replay.",
       "implementation_notes": "Gateway control-plane VERSION is 0.1.0-rc.4; legacy initial-adoption mode of bootstrap.adoption remains pinned to Bootstrap source 5a970416f0ad503f5f91aca231ab87ec5e30e6cb (VERSION 0.1.0-dev.19); existing schema-v2 Template Update uses the separate immutable Release source 537eb3b35929b50f100d617149b301c7ba2368df (VERSION 0.1.0-dev.22). Existing schema-v2 manifests route through the ownership-aware composite Template Update Preview/Apply contract; destinations without a manifest retain initial-adoption behavior. Preview returns Bootstrap's independent SHA-256 audit status, per-file before/after hashes, and a per-path ownership map with the exact destination base SHA and composite digest. Apply revalidates the same digest/base and creates one issue-linked PR with exact read-back. bootstrap.self_adoption is pinned to the immutable Bootstrap v0.1.0-dev.19 Release SHA 5a970416f0ad503f5f91aca231ab87ec5e30e6cb; GitHub reports immutable:true. The self-adoption executor verifies the exact source checkout, immutable Release tag, later candidate ancestry and timestamp, then injects the Gateway target-scoped App HTTP client into the pinned Bootstrap engine. Apply forwards commit author/committer metadata only from the trusted actor map and fails closed if identity is unavailable. Preview is read-only; Apply writes only bootstrap-manifest.json through a PR. GITHUB_TOKEN remains limited to target-local workflows, read-only policy checks, and Gateway-source reads; Gateway-owned privileged control-plane operations use the scoped App installation token. Existing schema-v2 Template Update adapter is pinned to immutable Bootstrap v0.1.0-dev.22 Release SHA 537eb3b35929b50f100d617149b301c7ba2368df and invokes template_update_contract.py through the Gateway-owned API adapter. The existing-adoption PR extension uses the same contract with an exact existing_pr binding; its minimum permissions are contents:write, workflows:write, issues:read, and pull_requests:read. The managed target-local workflow remains a read-only deprecation shim.",
       "live_e2e_evidence": {
-        "verified_operations": [],
+        "verified_operations": [
+          "bootstrap.adoption.template_update_apply"
+        ],
         "pending_acceptance": [
-          "App-backed Preview with no target write side effects",
-          "App-backed Apply with exact PR/tree/blob read-back",
-          "target privacy and installation permission gates",
-          "Existing-adopter Template Update Preview and PR-only Apply with exact Manifest read-back",
-          "Existing-adoption PR Preview and in-place Apply with exact PR/Issue/head/base/merge-base binding and idempotent replay"
+          "App-backed Preview with no target write side effects across the supported initial-adoption and self-adoption modes",
+          "Legacy initial-adoption Apply and separate self-adoption Apply with exact PR/tree/blob read-back",
+          "Target privacy and installation permission gates across supported adoption modes",
+          "Existing-adopter Template Update Preview and existing-PR in-place Apply with exact PR/Issue/head/base/merge-base binding and idempotent replay"
+        ],
+        "evidence": [
+          {
+            "target_repository": "mojtaba-arvin/resilient-delivery",
+            "source_issue": 5478,
+            "apply_workflow_run": 49217258589,
+            "operation": "bootstrap.adoption",
+            "template_update_mode": "apply",
+            "source_commit": "537eb3b35929b50f100d617149b301c7ba2368df",
+            "destination_base_sha": "3fc9e7f7a99ee2ff55ab0a3459a82255196a540d",
+            "plan_digest": "1e835098a9acf760faec02a3f8d34ff372b9097e4ff19ed7c2ca623f13927aaa",
+            "pull_request_number": 187,
+            "head_sha": "983dbea8eeb5bbd0da03dd47ceff16825ff50e64",
+            "read_back_verified": true,
+            "result": "PULL_REQUEST_CREATED"
+          },
+          {
+            "target_repository": "mojtaba-arvin/open-ielts-strategy",
+            "source_issue": 5479,
+            "apply_workflow_run": 49217258589,
+            "operation": "bootstrap.adoption",
+            "template_update_mode": "apply",
+            "source_commit": "537eb3b35929b50f100d617149b301c7ba2368df",
+            "destination_base_sha": "03710d56c3a4061b7f164f774cb939fce0926e46",
+            "plan_digest": "eafcb6e0883dd6ec0fa455191fe9f973354e636292939cb44759b806b8aa27eb",
+            "pull_request_number": 484,
+            "head_sha": "c3c4f2aec01fc2a9bc135e28c405839d88400b49",
+            "read_back_verified": true,
+            "result": "PULL_REQUEST_CREATED"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 5467,
+            "preview_workflow_run": 49216701946,
+            "operation": "bootstrap.adoption",
+            "template_update_mode": "template_update_preview",
+            "source_commit": "537eb3b35929b50f100d617149b301c7ba2368df",
+            "destination_base_sha": "46eb8cfe2a7a13e090b4099b9676486bfa63569a",
+            "no_writes": true,
+            "result": "BLOCKED_MANAGED_PATH_DRIFT",
+            "conflicting_paths": [
+              ".agents/skills/branch-lifecycle/SKILL.md",
+              ".agents/skills/branch-lifecycle/references/branch-disposition-playbook.md",
+              "docs/architecture/template-maintenance.md"
+            ]
+          }
         ]
       },
       "parameters": {
