@@ -141,3 +141,13 @@ The Gateway Issue Inbox is not a native ChatGPT tool or MCP endpoint. ChatGPT us
 
 
 **Existing-adoption PR binding:** optional `existing_pr` must contain exactly `pull_request_number`, `tracking_issue_number`, `head_branch`, and `head_sha`. Apply requires the same object as Preview. The canonical plan digest binds the PR delta, merge base, current default-branch SHA, and per-path merge evidence. Conflicts fail closed; an exact Apply replay is recognized by its commit marker and parent order and performs no additional writes.
+
+
+## Repository process-pause flag (GH-025)
+
+- **Operations:** `repository.process_pause.get` and `repository.process_pause.set` through the Gateway Issue Inbox.
+- **Fixed scope:** only the non-secret `NEW_WORK_PAUSED` repository variable; the caller cannot supply a variable name or arbitrary value.
+- **Parameters:** get uses an empty object; set accepts `{"value": true|false}` only.
+- **Permissions:** Actions:read for get; Actions:write for set. Set is high-risk and requires explicit owner intent and Gateway manual review.
+- **Result:** minimized boolean state, existence, and read-back verification; no unrelated variable values are returned.
+- **Boundary:** generic GH-003 variable listing/mutation and all Actions Secrets operations remain unavailable.
