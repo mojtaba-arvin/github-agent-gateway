@@ -1737,7 +1737,7 @@ class P1RestCapabilityTests(unittest.TestCase):
         client = FakeClient()
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             result = execute(request("rest.tags.create", {
-                "tag": "v1.0", "target_sha": SHA, "message": "test release"}), "app-token")
+                "tag": "gateway-acceptance-20261214", "target_sha": SHA, "message": "test release", "idempotency_key": "tag-create-20261214-04"}), "app-token")
         self.assertEqual(result["data"]["tag"], "v1.0")
         self.assertTrue(result["data"]["verified"])
         tag_payload=next(payload for method,path,payload,_ in client.calls if method=="POST" and path.endswith("/git/tags"))
@@ -1746,6 +1746,106 @@ class P1RestCapabilityTests(unittest.TestCase):
         self.assertNotIsInstance(tag_payload["object"],dict)
         self.assertTrue(any(path.endswith("/git/refs") and method == "POST"
                             for method, path, _, _ in client.calls))
+
+
+    def test_version_tag_rejects_version_marker_mismatch_before_any_write(self):
+        class VersionMarkerClient(FakeClient):
+            def get(self, path):
+                if path.endswith("/git/ref/tags/v1.2.3"):
+                    raise GitHubAPIError(404, "not found")
+                if path.endswith("/commits/" + SHA):
+                    return {"sha": SHA}
+                if path.endswith("/contents/VERSION?ref=" + SHA):
+                    return {"encoding": "base64", "content": base64.b64encode(b"1.2.4\\n").decode()}
+                return super().get(path)
+
+        client = VersionMarkerClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaises(TaskError):
+                execute(request("rest.tags.create", {
+                    "tag": "v1.2.3", "target_sha": SHA, "message": "release",
+                    "idempotency_key": "tag-create-20261214-05",
+                }), "app-token")
+        self.assertFalse(any(method == "POST" for method, _, _, _ in client.calls))
+
+    def test_release_create_verifies_tag_target_version_prerelease_and_changelog(self):
+        tag_object_sha = "b" * 40
+        class ReleaseValidationClient(FakeClient):
+            def __init__(self):
+                super().__init__()
+                self.release = None
+
+            def get(self, path):
+                if path.endswith("/git/ref/tags/v1.2.3"):
+                    return {"object": {"type": "tag", "sha": tag_object_sha}}
+                if path.endswith("/git/tags/" + tag_object_sha):
+                    return {"object": {"type": "commit", "sha": SHA}}
+                if path.endswith("/commits/" + SHA):
+                    return {"sha": SHA}
+                if path.endswith("/contents/VERSION?ref=" + SHA):
+                    return {"encoding": "base64", "content": base64.b64encode(b"1.2.3\\n").decode()}
+                if path.endswith("/contents/CHANGELOG.md?ref=" + SHA):
+                    return {"encoding": "base64", "content": base64.b64encode(
+                        b"# Changelog\\n\\n## [1.2.3] - 2026-12-14\\n\\n### Fixed\\n- Release metadata.\\n"
+                    ).decode()}
+                if path.endswith("/releases/77"):
+                    return dict(self.release)
+                return super().get(path)
+
+            def paginate(self, path):
+                if path.endswith("/releases"):
+                    return []
+                return super().paginate(path)
+
+            def request(self, method, path, payload=None, **kwargs):
+                if method == "POST" and path.endswith("/releases"):
+                    self.calls.append((method, path, payload, kwargs))
+                    self.release = {"id": 77, **payload}
+                    return dict(self.release), {}
+                return super().request(method, path, payload, **kwargs)
+
+        client = ReleaseValidationClient()
+        params = {
+            "tag_name": "v1.2.3", "name": "v1.2.3",
+            "body": "## [1.2.3] - 2026-12-14\\n\\n### Fixed\\n- Release metadata.",
+            "prerelease": False, "idempotency_key": "release-create-20261214-02",
+        }
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.releases.create", params), "app-token")
+        self.assertTrue(result["data"]["verified"])
+        self.assertEqual(result["data"]["target_sha"], SHA)
+        self.assertEqual(result["data"]["name"], "v1.2.3")
+        self.assertEqual(result["data"]["prerelease"], False)
+        posted = next(payload for method, path, payload, _ in client.calls if method == "POST" and path.endswith("/releases"))
+        self.assertEqual(posted["target_commitish"] if "target_commitish" in posted else SHA, SHA)
+
+    def test_release_create_rejects_prerelease_mismatch_before_post(self):
+        tag_object_sha = "b" * 40
+        class ReleaseValidationClient(FakeClient):
+            def get(self, path):
+                if path.endswith("/git/ref/tags/v1.2.3"):
+                    return {"object": {"type": "tag", "sha": tag_object_sha}}
+                if path.endswith("/git/tags/" + tag_object_sha):
+                    return {"object": {"type": "commit", "sha": SHA}}
+                if path.endswith("/commits/" + SHA):
+                    return {"sha": SHA}
+                if path.endswith("/contents/VERSION?ref=" + SHA):
+                    return {"encoding": "base64", "content": base64.b64encode(b"1.2.3-dev.1\\n").decode()}
+                return super().get(path)
+            def paginate(self, path):
+                if path.endswith("/releases"):
+                    return []
+                return super().paginate(path)
+
+        client = ReleaseValidationClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaises(TaskError):
+                execute(request("rest.releases.create", {
+                    "tag_name": "v1.2.3", "name": "v1.2.3",
+                    "body": "## [1.2.3-dev.1] - 2026-12-14", "prerelease": False,
+                    "idempotency_key": "release-create-20261214-03",
+                }), "app-token")
+        self.assertFalse(any(method == "POST" and path.endswith("/releases") for method, path, _, _ in client.calls))
 
     def test_release_delete_verifies_absence(self):
         client = FakeClient()
