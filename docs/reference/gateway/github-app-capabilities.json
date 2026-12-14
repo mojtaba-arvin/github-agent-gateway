@@ -825,6 +825,20 @@
             "target_repository_id": 1486049318,
             "result": "success_verified",
             "note": "The target's pre-existing release-tag ruleset already lists the Gateway App as its configured bypass actor; the operation did not modify the ruleset or add any bypass actor. The subsequent GitHub Release publication was read-back verified with immutable:true."
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-repository-bootstrap",
+            "source_issue": 5839,
+            "apply_workflow_run": 49274687673,
+            "operation": "rest.tags.create",
+            "resource": "v0.1.0-dev.27",
+            "tag_ref": "refs/tags/v0.1.0-dev.27",
+            "target_sha": "f1ad259cac4a74cfc39487ad71dbdf4ba26925b6",
+            "tag_object_sha": "068fb5fa37c0d8cc501524e154778964ebb86789",
+            "gateway_sha": "473855aaabff255334aef5948cb5e7716aeb710f",
+            "target_repository_id": 1486049318,
+            "result": "success_verified",
+            "note": "Gateway validated VERSION at the exact target commit and read back the annotated tag object and peeled commit. Existing tag ruleset was not modified."
           }
         ],
         "cleanup_verified": true,
@@ -1025,6 +1039,33 @@
             "prerelease": true,
             "immutable": true,
             "published_at": "2026-12-12T07:21:50Z",
+            "result": "success_readback_verified"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-repository-bootstrap",
+            "source_issue": 5843,
+            "apply_workflow_run": 49275027033,
+            "operation": "rest.releases.create",
+            "release_id": 481531293,
+            "tag_name": "v0.1.0-dev.27",
+            "target_sha": "f1ad259cac4a74cfc39487ad71dbdf4ba26925b6",
+            "draft": true,
+            "prerelease": true,
+            "result": "success_verified",
+            "note": "Exact tag/name, VERSION prerelease marker, peeled tag target, and matching CHANGELOG heading were validated before draft creation."
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-repository-bootstrap",
+            "source_issue": 5847,
+            "apply_workflow_run": 49275554752,
+            "operation": "rest.releases.publish",
+            "release_id": 481531293,
+            "tag_name": "v0.1.0-dev.27",
+            "target_sha": "f1ad259cac4a74cfc39487ad71dbdf4ba26925b6",
+            "draft": false,
+            "prerelease": true,
+            "immutable": true,
+            "published_at": "2026-12-14T11:27:44Z",
             "result": "success_readback_verified"
           }
         ],
