@@ -144,26 +144,40 @@ class TargetTrackerIssueLifecycleTests(unittest.TestCase):
                        {"state": "closed", "state_reason": "completed"}), calls)
 
     @patch("scripts.observe_target_workflows.request")
-    def test_failure_remains_open_and_moves_out_of_active_index(self, request):
+    def test_failure_closes_tracker_after_preserving_outcome_label(self, request):
         disposition = observer.apply_terminal_issue_policy(
             "gateway-token", GATEWAY, {"number": 42, "state": "open"}, "target_failed"
         )
-        self.assertEqual(disposition, "open_follow_up")
+        self.assertEqual(disposition, "closed_failed")
         calls = [(call.args[1], call.args[2], call.args[3] if len(call.args) > 3 else None) for call in request.call_args_list]
-        self.assertIn(("DELETE", "/repos/mojtaba-arvin/github-agent-gateway/issues/42/labels/gateway-target-run", None), calls)
-        self.assertIn(("POST", "/repos/mojtaba-arvin/github-agent-gateway/issues/42/labels",
-                       {"labels": ["gateway-target-failed"]}), calls)
-        self.assertFalse(any(method == "PATCH" and path.endswith("/issues/42") for method, path, _ in calls))
+        label_call = ("POST", "/repos/mojtaba-arvin/github-agent-gateway/issues/42/labels",
+                      {"labels": ["gateway-target-failed"]})
+        close_call = ("PATCH", "/repos/mojtaba-arvin/github-agent-gateway/issues/42",
+                      {"state": "closed", "state_reason": "completed"})
+        remove_call = ("DELETE", "/repos/mojtaba-arvin/github-agent-gateway/issues/42/labels/gateway-target-run", None)
+        self.assertIn(label_call, calls)
+        self.assertIn(close_call, calls)
+        self.assertIn(remove_call, calls)
+        self.assertLess(calls.index(label_call), calls.index(close_call))
+        self.assertLess(calls.index(close_call), calls.index(remove_call))
 
     @patch("scripts.observe_target_workflows.request")
-    def test_cancelled_run_is_open_and_explicitly_classified(self, request):
+    def test_cancelled_run_closes_tracker_after_preserving_outcome_label(self, request):
         disposition = observer.apply_terminal_issue_policy(
             "gateway-token", GATEWAY, {"number": 43, "state": "open"}, "target_cancelled"
         )
-        self.assertEqual(disposition, "open_follow_up")
-        self.assertTrue(any(call.args[2].endswith("/issues/43/labels") and
-                            call.args[3] == {"labels": ["gateway-target-cancelled"]}
-                            for call in request.call_args_list))
+        self.assertEqual(disposition, "closed_cancelled")
+        calls = [(call.args[1], call.args[2], call.args[3] if len(call.args) > 3 else None) for call in request.call_args_list]
+        label_call = ("POST", "/repos/mojtaba-arvin/github-agent-gateway/issues/43/labels",
+                      {"labels": ["gateway-target-cancelled"]})
+        close_call = ("PATCH", "/repos/mojtaba-arvin/github-agent-gateway/issues/43",
+                      {"state": "closed", "state_reason": "completed"})
+        remove_call = ("DELETE", "/repos/mojtaba-arvin/github-agent-gateway/issues/43/labels/gateway-target-run", None)
+        self.assertIn(label_call, calls)
+        self.assertIn(close_call, calls)
+        self.assertIn(remove_call, calls)
+        self.assertLess(calls.index(label_call), calls.index(close_call))
+        self.assertLess(calls.index(close_call), calls.index(remove_call))
 
     def test_unavailable_target_requires_review_after_one_hour(self):
         from datetime import datetime, timezone
