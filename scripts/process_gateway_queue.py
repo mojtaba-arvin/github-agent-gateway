@@ -591,7 +591,7 @@ def validate_batch_authorization(token:str,owner:str,name:str,request:Any,actor:
         raise ValueError("batch authorization Issue number is missing or invalid")
     if not isinstance(body_digest,str) or not re.fullmatch(r"[0-9a-f]{64}",body_digest):
         raise ValueError("batch authorization body digest is missing or invalid")
-    authorization=api(token,"GET",f"/repos/{owner}/{name}/issues/{issue_number}")
+    authorization,_=api(token,"GET",f"/repos/{owner}/{name}/issues/{issue_number}")
     if not isinstance(authorization,dict) or authorization.get("number")!=issue_number or "pull_request" in authorization:
         raise ValueError("batch authorization record is not a Gateway Issue")
     if authorization.get("state")!="closed":
