@@ -1,8 +1,14 @@
 name: Gateway Product Release
 
+run-name: Gateway Product Release / ${{ inputs.gateway_request_id || inputs.tag }}
+
 on:
   workflow_dispatch:
     inputs:
+      gateway_request_id:
+        description: Gateway request ID injected by the protected dispatcher
+        required: false
+        type: string
       tag:
         description: Exact existing v-prefixed Gateway product tag to publish
         required: true
