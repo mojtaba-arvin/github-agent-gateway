@@ -6,6 +6,8 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+## [0.1.0-rc.5] - 2026-12-14
+
 ### Added
 - Add durable queue reconciliation for rejected, duplicate, and orphaned requests, with atomic request/idempotency claims and explicit manual-review quarantine when claim admission is ambiguous.
 - Add batch-scoped GH-005 authorization so multi-branch cleanup remains bound to one reviewed target, default-branch SHA, and exact ref/SHA/disposition set.
@@ -18,6 +20,10 @@ The format follows the categories in the [Gateway product release policy](docs/p
 - Classify duplicate atomic claims as deterministic not-planned outcomes, close their source Issues only after publishing the failure result, and remove the gateway-request label.
 - Quarantine ambiguous atomic-claim failures with exact request identity and digest evidence; disable automatic replay until manual review.
 - Read GraphQL error and rate-limit counters from the metrics source when determining queue-comment benchmark status.
+
+### Changed
+- Record bounded GH-021 App-backed Template Update Apply acceptance: PR creation and exact read-back succeeded for seven adopters using Bootstrap dev22: resilient-delivery #187, open-ielts-strategy #484, openstrategist #159, voxpipe #446, data-to-decision-copilot #389, health-monitoring-helmet #639, and ghif #285. The Gateway self-target Preview remains fail-closed on three managed-path drift conflicts and performed no writes; GH-021 is not declared generally accepted.
+
 
 ## [0.1.0-rc.4] - 2026-12-13
 
