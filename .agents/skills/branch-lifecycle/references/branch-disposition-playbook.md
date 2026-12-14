@@ -123,6 +123,12 @@ Treat evidence as a first-class deliverable. Inspect manifest, report, test inve
 
 An expected-SHA guard may not be atomic in every execution surface. Report the guard's actual semantics; do not claim atomicity unless the tool confirms it.
 
+
+### Batch authorization for multiple refs
+
+For a multi-branch cleanup, create one closed Gateway authorization record using the [GH-005 Batch Authorization contract](../../../docs/security/gh005-batch-authorization.md). Pin its exact body digest in each child request. The batch record is not a bulk mutation: submit one GH-005 child per ref, and require independent preflight, read-after-delete verification, and terminal disposition for every child. Do not request repeated user confirmation for each ref when the closed record already covers the exact tuple. A mismatch in repository, default branch/SHA, ref, branch SHA, or disposition must stop that child before Apply.
+
+
 ## 8. Stop conditions
 
 Stop destructive actions and mark the branch UNRESOLVED if any of the following applies:
