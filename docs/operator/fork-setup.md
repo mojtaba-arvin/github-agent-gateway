@@ -48,6 +48,7 @@ The full endpoint-level map and official GitHub references are in [GitHub App pe
 |---|---|
 | All repository operations | Metadata: read |
 | Workflow dispatch | Actions: write; Contents: read |
+| GH-025: fixed NEW_WORK_PAUSED process flag | Actions: read for get; Actions: write for high-risk set |
 | Workflow run lookup / cancellation | Actions: read / write |
 | Labels, Issues, milestones | Issues: read / write |
 | Tags, Releases, approved Contents and ref operations | Contents: read / write |
@@ -60,7 +61,7 @@ The full endpoint-level map and official GitHub references are in [GitHub App pe
 | Inline PR review comments | Pull requests: write |
 | GH-018: Organization-owned Projects v2 | Organization-level Projects: read / write, plus the required repository read permission; install/authorize the App for the Organization |
 
-A feature may need more than one permission. GH-005 branch deletion, for example, needs Contents: write, Administration: read, and Pull requests: read. GH-018 uses an organization-level Projects permission and is limited to organization-owned Projects; it is not the personal Projects workflow. Configure and approve that organization permission only if you intend to use GH-018. GH-018 is not available for personal user-owned Projects. The separate maintainer-only Personal Projects provisioner uses a different user-authorized PAT flow and is not part of a normal Gateway fork.
+A feature may need more than one permission. GH-005 branch deletion, for example, needs Contents: write, Administration: read, and Pull requests: read. GH-025 is limited to the fixed non-secret NEW_WORK_PAUSED boolean; it does not expose general Actions variable or secret management. GH-018 uses an organization-level Projects permission and is limited to organization-owned Projects; it is not the personal Projects workflow. Configure and approve that organization permission only if you intend to use GH-018. GH-018 is not available for personal user-owned Projects. The separate maintainer-only Personal Projects provisioner uses a different user-authorized PAT flow and is not part of a normal Gateway fork.
 
 After changing App permissions, approve the updated permissions on the App installation. The installation grant is the actual ceiling; Gateway cannot elevate it. The Gateway Inbox fails closed if the Gateway-repository installation or any required control-plane permission is missing; it does not fall back to the Actions `GITHUB_TOKEN`.
 
