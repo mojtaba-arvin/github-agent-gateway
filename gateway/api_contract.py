@@ -131,6 +131,8 @@ OPERATIONS: dict[str, Operation] = {
     "rest.repository.metadata.get": Operation("GH-012", {"metadata":"read"}, frozenset()),
     "rest.repository.metadata.update": Operation("GH-012", {"administration":"write"}, frozenset(), frozenset({"description","topics","is_template","homepage"}), high_risk=True),
     "rest.repository.auto_merge.update": Operation("GH-024", {"administration":"write"}, frozenset({"allow_auto_merge"}), high_risk=True),
+    "repository.process_pause.get": Operation("GH-025", {"actions":"read"}, frozenset()),
+    "repository.process_pause.set": Operation("GH-025", {"actions":"write"}, frozenset({"value"}), high_risk=True),
     "rest.environments.list": Operation("GH-019", {"actions":"read"}, frozenset()),
     "rest.environments.get": Operation("GH-019", {"actions":"read"}, frozenset({"environment_name"})),
     "rest.environments.create": Operation("GH-019", {"actions":"read","administration":"write"}, frozenset({"environment_name","wait_timer","prevent_self_review","reviewers","deployment_branch_policy","branch_policies","can_admins_bypass"}), high_risk=True),
@@ -447,6 +449,7 @@ CAPABILITY_TRANSPORTS = {
     "GH-022": ("gateway.instance.qualify",),
     "GH-023": ("rest.installation.repositories.list",),
     "GH-024": ("rest.repository.auto_merge.update",),
+    "GH-025": ("repository.process_pause.get", "repository.process_pause.set"),
 }
 
 @dataclass(frozen=True)
@@ -545,6 +548,8 @@ def parse_request(body: str) -> GatewayRequest:
     _check_json_depth(params)
     if operation == "rest.repository.auto_merge.update" and type(params.get("allow_auto_merge")) is not bool:
         raise TaskError("allow_auto_merge must be a boolean")
+    if operation == "repository.process_pause.set" and type(params.get("value")) is not bool:
+        raise TaskError("process pause value must be a boolean")
     if operation == "gateway.instance.qualify":
         if set(params) != {"instance_config", "required_permissions"}:
             raise TaskError("Gateway instance qualification accepts only instance_config and required_permissions")
