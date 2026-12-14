@@ -915,7 +915,7 @@
   "applied_state": {
     "status": "APPLIED",
     "source_repository": "mojtaba-arvin/github-repository-bootstrap",
-    "source_commit": "1fd0184fea630e0c200059ae5ae0910b53b26dae",
+    "source_commit": "af853df92a24a02dd7c35bbd2dfd3707964f8f71",
     "destination_base_sha": "2bcf2c27217bc2791fcf00fd08c9f11fa289abcb",
     "operations": [
       {
