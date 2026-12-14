@@ -346,8 +346,9 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertLess(self.preview.index("labels[]="), self.preview.index(queue_comment))
         self.assertIn("GATEWAY_REPOSITORY_ID: ${{ github.repository_id }}",queue)
         self.assertIn('issues.sort(key=lambda item:(str(item.get("created_at","")),int(item.get("number",0))))',worker)
-        self.assertIn('record.get("dispatch_authorized") is True',worker)
-        self.assertIn('record.get("retry_safe") is not True',worker)
+        self.assertIn("def dispatch_is_authorized(record",worker)
+        self.assertIn('record.get("status") in {"manual_review","MANUAL_REVIEW_REQUIRED"}',worker)
+        self.assertIn('record.get("retry_safe") is True',worker)
         self.assertIn('dispatch_authorized=False',worker)
     def test_preview_never_bypasses_the_durable_queue(self):
         preview=(ROOT/".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
