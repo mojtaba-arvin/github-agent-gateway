@@ -1178,6 +1178,101 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                     warning="The workflow run completed without a cancelled conclusion.")
         return _result(op, "ok", data)
 
+    if op in {"repository.process_pause.get", "repository.process_pause.set"}:
+        variable_name = "NEW_WORK_PAUSED"
+        variable_path = repo + "/actions/variables/" + variable_name
+
+        if op == "repository.process_pause.get":
+            try:
+                variable = client.get(variable_path)
+            except GitHubAPIError as exc:
+                if exc.status != 404:
+                    raise
+                return _result(op, "ok", {
+                    "variable_name": variable_name,
+                    "exists": False,
+                    "paused": False,
+                    "verified": True,
+                })
+            if (
+                not isinstance(variable, dict)
+                or variable.get("name") != variable_name
+                or variable.get("value") not in {"true", "false"}
+            ):
+                raise TaskError("NEW_WORK_PAUSED is not a canonical boolean repository variable")
+            return _result(op, "ok", {
+                "variable_name": variable_name,
+                "exists": True,
+                "paused": variable["value"] == "true",
+                "verified": True,
+            })
+
+        desired = p["value"]
+        if type(desired) is not bool:
+            raise TaskError("process pause value must be a boolean")
+        desired_value = "true" if desired else "false"
+        created = False
+        changed = False
+        try:
+            current = client.get(variable_path)
+        except GitHubAPIError as exc:
+            if exc.status != 404:
+                raise
+            try:
+                client.request("POST", repo + "/actions/variables", {
+                    "name": variable_name,
+                    "value": desired_value,
+                })
+                created = True
+                changed = True
+            except GitHubAPIError as create_exc:
+                if create_exc.status not in {409, 422}:
+                    raise
+                # A concurrent create may win after the initial 404. Re-read
+                # the fixed variable before deciding whether a PATCH is needed.
+                current = client.get(variable_path)
+                if (
+                    not isinstance(current, dict)
+                    or current.get("name") != variable_name
+                    or current.get("value") not in {"true", "false"}
+                ):
+                    raise TaskError("NEW_WORK_PAUSED create conflict could not be reconciled safely")
+                if current["value"] != desired_value:
+                    client.request("PATCH", variable_path, {
+                        "name": variable_name,
+                        "value": desired_value,
+                    })
+                    changed = True
+        else:
+            if (
+                not isinstance(current, dict)
+                or current.get("name") != variable_name
+                or current.get("value") not in {"true", "false"}
+            ):
+                raise TaskError("NEW_WORK_PAUSED is not a canonical boolean repository variable")
+            if current["value"] != desired_value:
+                client.request("PATCH", variable_path, {
+                    "name": variable_name,
+                    "value": desired_value,
+                })
+                changed = True
+
+        readback = client.get(variable_path)
+        if (
+            not isinstance(readback, dict)
+            or readback.get("name") != variable_name
+            or readback.get("value") != desired_value
+        ):
+            raise TaskError("NEW_WORK_PAUSED did not match the requested value after read-back")
+        return _result(op, "ok", {
+            "variable_name": variable_name,
+            "exists": True,
+            "paused": desired,
+            "created": created,
+            "changed": changed,
+            "verified": True,
+        })
+
     if op == "rest.request":
         method = p["method"]
         resource_path = repo + p["path"]
