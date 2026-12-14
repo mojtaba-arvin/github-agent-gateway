@@ -22,7 +22,7 @@ It mints a short-lived installation token scoped to the one private repository w
 3. Check out the exact private commit and verify its full SHA.
 4. Overlay only the private solution module.
 5. Run correctness, then the official full scoring suite.
-6. Publish only pass/fail status and simulator cycles. Do not publish source, raw test output, patches, traces, or artifacts.
+6. Successful runs publish only pass/fail status and simulator cycles. On failure, a separate Issues: write token posts raw test logs only to the private experiment PR conversation; the public Gateway run shows a generic error. No source, patches, traces, or artifacts are published.
 7. Remove the private checkout and temporary files; the hosted runner is ephemeral.
 
 ## Security
