@@ -750,7 +750,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
-          ERROR_CATEGORY: ${{ steps.atomic-claim.outputs.error_category || 'CLAIM_ADMISSION_FAILURE' }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          ACTOR_ID: ${{ inputs.actor_id }}
+          REQUEST_DIGEST: ${{ inputs.request_digest }}
+          TARGET_REPOSITORY: ${{ inputs.repository }}
           ERROR_CODE: ${{ steps.atomic-claim.outputs.error_code || 'CLAIM_ADMISSION_FAILURE' }}
           ERROR_SUMMARY: ${{ steps.atomic-claim.outputs.error_summary || 'Atomic claim admission could not be verified; automatic replay is disabled.' }}
         run: |
@@ -773,6 +776,10 @@ jobs:
           record={
               "schema_version":1,
               "issue_number":int(os.environ["ISSUE_NUMBER"]),
+              "request_id":os.environ["REQUEST_ID"],
+              "actor_id":int(os.environ["ACTOR_ID"]),
+              "request_digest":os.environ["REQUEST_DIGEST"],
+              "repository":os.environ["TARGET_REPOSITORY"],
               "status":"MANUAL_REVIEW_REQUIRED",
               "failure_code":os.environ.get("ERROR_CODE","CLAIM_ADMISSION_FAILURE"),
               "reason":" ".join(os.environ.get("ERROR_SUMMARY","Atomic claim admission could not be verified.").split())[:500],
