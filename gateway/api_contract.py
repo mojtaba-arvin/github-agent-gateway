@@ -668,7 +668,7 @@ def parse_request(body: str) -> GatewayRequest:
                 raise TaskError("batch_authorization_issue_number must be a positive integer")
             if not isinstance(authorization_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", authorization_digest):
                 raise TaskError("batch_authorization_sha256 must be a full lowercase SHA-256 digest")
-            if not isinstance(authorization_default_branch, str) or not re.fullmatch(r"(?!/)(?!.*//)(?!.*\\.\\.)(?!.*(?:^|/)\\.)(?!.*(?:^|/)[^/]*\\.lock(?:/|$))(?!.*@\\{)[A-Za-z0-9][A-Za-z0-9._/-]{0,99}(?<![/.])", authorization_default_branch):
+            if not isinstance(authorization_default_branch, str) or not re.fullmatch(r"(?!/)(?!.*//)(?!.*\.\.)(?!.*(?:^|/)\.)(?!.*(?:^|/)[^/]*\.lock(?:/|$))(?!.*@\{)[A-Za-z0-9][A-Za-z0-9._/-]{0,99}(?<![/.])", authorization_default_branch):
                 raise TaskError("batch_authorization_default_branch must be a safe reviewed branch name")
         ref = params.get("ref")
         if not isinstance(ref, str) or not re.fullmatch(r"heads/[A-Za-z0-9._/-]{1,240}", ref) or any(part in {"", ".", ".."} for part in ref.split("/")[1:]):
