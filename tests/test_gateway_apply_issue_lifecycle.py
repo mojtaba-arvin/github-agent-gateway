@@ -14,8 +14,11 @@ class GatewayApplyIssueLifecycleTests(unittest.TestCase):
     def test_successful_result_is_closed_only_after_comment_publication(self):
         step = self.workflow.split("      - name: Close the source Issue after a publishable successful result", 1)[1].split("\n      - name:", 1)[0]
         self.assertIn("always() && steps.publish-result.outcome == 'success'", step)
-        self.assertIn("close_reason_for_result(result.get(\"status\"))", step)
+        self.assertIn("close_reason_for_result(result.get(\"status\"), result)", step)
         self.assertIn('"state=closed"', step)
+        self.assertIn('gateway-request', step)
+        self.assertIn('labels?per_page=100', step)
+        self.assertIn('state_reason={reason}', step)
 
     def test_deterministic_terminal_failure_is_closed_after_failure_comment_publication(self):
         step = self.workflow.split("      - name: Close the source Issue after a deterministic terminal failure", 1)[1].split("\n  privacy-cleanup:", 1)[0]
