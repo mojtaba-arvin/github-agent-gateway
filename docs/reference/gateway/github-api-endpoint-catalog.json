@@ -688,6 +688,39 @@
       "status": "registered_not_live_verified",
       "official_docs": "https://docs.github.com/en/rest/deployments/branch-policies#delete-a-deployment-branch-policy",
       "notes": "Removes only a previously inventoried policy ID; final exact policy-set read-back is required."
+    },
+    {
+      "capability_id": "GH-025",
+      "api_kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/actions/variables/NEW_WORK_PAUSED",
+      "permission": "actions:read",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/actions/variables#get-a-repository-variable",
+      "notes": "Dedicated GH-025 only. Reads the fixed non-secret NEW_WORK_PAUSED boolean; output is minimized to exists/paused and never returns unrelated variables."
+    },
+    {
+      "capability_id": "GH-025",
+      "api_kind": "rest",
+      "method": "POST",
+      "path": "/repos/{owner}/{repo}/actions/variables",
+      "permission": "actions:write",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/actions/variables#create-a-repository-variable",
+      "notes": "Dedicated GH-025 only. The operation fixes name=NEW_WORK_PAUSED and value=true|false; no caller-supplied variable names or arbitrary values."
+    },
+    {
+      "capability_id": "GH-025",
+      "api_kind": "rest",
+      "method": "PATCH",
+      "path": "/repos/{owner}/{repo}/actions/variables/NEW_WORK_PAUSED",
+      "permission": "actions:write",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/actions/variables#update-a-repository-variable",
+      "notes": "Dedicated GH-025 only. Updates the fixed boolean variable and verifies exact read-back; generic GH-003 cannot call this endpoint."
     }
   ],
   "non_exposed_families": [
@@ -712,7 +745,7 @@
     {
       "family": "Actions Secrets and Variables",
       "status": "not_exposed",
-      "reason": "Secret plaintext and credential lifecycle are excluded from the Issue Inbox transport.",
+      "reason": "General Actions Secrets and Variables management remains not exposed. GH-025 is a narrowly scoped exception for the fixed non-secret NEW_WORK_PAUSED boolean process flag only; arbitrary variables and all secrets remain excluded from the Issue Inbox transport.",
       "official_docs": "https://docs.github.com/en/rest/actions/secrets"
     },
     {
@@ -764,6 +797,12 @@
       "operation": "rest.request GET /admin/permissions",
       "result": "rejected_before_apply",
       "reason": "endpoint and method absent from reviewed permission catalog"
+    },
+    {
+      "source_issue": 6118,
+      "operation": "rest.request GET /actions/variables",
+      "result": "rejected_before_apply",
+      "reason": "General variable listing remains outside the GH-003 permission catalog; only the fixed GH-025 process-pause operation is registered."
     }
   ]
 }
