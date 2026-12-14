@@ -21,9 +21,26 @@ class GatewayApplyIssueLifecycleTests(unittest.TestCase):
         step = self.workflow.split("      - name: Close the source Issue after a deterministic terminal failure", 1)[1].split("\n  privacy-cleanup:", 1)[0]
         self.assertIn("steps.publish-failure.outcome == 'success'", step)
         self.assertIn("steps.execute.outcome == 'failure'", step)
+        self.assertIn("steps.atomic-claim.outcome == 'failure'", step)
         self.assertIn("close_reason_for_failure(", step)
+        self.assertIn("gateway-request", step)
         self.assertIn("ERROR_CATEGORY:", step)
         self.assertIn("ERROR_RETRYABLE:", step)
+    def test_atomic_claim_duplicates_close_as_not_planned(self):
+        step = self.workflow.split("      - name: Close the source Issue after a deterministic terminal failure", 1)[1].split("\\n      - name:", 1)[0]
+        self.assertIn("steps.atomic-claim.outputs.error_category", step)
+        self.assertIn("state_reason={reason}", step)
+
+    def test_ambiguous_atomic_claim_failures_are_quarantined_without_replay(self):
+        step = self.workflow.split("      - name: Quarantine ambiguous atomic-claim failures", 1)[1].split("\\n  privacy-cleanup:", 1)[0]
+        self.assertIn("steps.atomic-claim.outcome == 'failure'", step)
+        self.assertIn("gateway-manual-review", step)
+        self.assertIn("gateway-request", step)
+        self.assertIn("MANUAL_REVIEW_REQUIRED", step)
+        self.assertIn('"retry_authorized":False', step)
+        self.assertIn("DUPLICATE_IDEMPOTENCY_KEY", step)
+        self.assertIn("DUPLICATE_REQUEST_ID", step)
+
     def test_retryable_or_ambiguous_failures_are_not_closed(self):
         step = self.workflow.split("      - name: Close the source Issue after a deterministic terminal failure", 1)[1].split("\n  privacy-cleanup:", 1)[0]
         self.assertIn("close_reason_for_failure(", step)
