@@ -181,3 +181,8 @@ Never report "all branches resolved" if any branch is UNRESOLVED or inventory is
 ## Consumer customization
 
 Check agent-customizations/skills/branch-lifecycle.md; if present, load it under the [Consumer Skill Customization Contract](../../../docs/architecture/skill-customization.md). It may add repository-specific inventory sources, branch naming context, and cleanup safeguards, but it may not impose a shared numeric branch limit or weaken explicit authorization and exact-SHA checks.
+
+
+### Machine-maintained pending-work indexes
+
+Do not close or edit a repository's machine-maintained pending-work index merely to unblock branch deletion. GH-005 excludes only bot-authored Issues carrying the exact `bootstrap:state` or `gateway:state` label from the linked-Issue blocker; it records the excluded count. Human-authored Issues and bot Issues without those exact labels remain blockers and must be resolved normally.
