@@ -1037,10 +1037,13 @@ class TerminalInboxLifecycleTests(unittest.TestCase):
 class PreviewAdmissionLifecycleTests(unittest.TestCase):
     def test_preview_coalesces_queue_wakeups_when_a_scan_is_queued_or_running(self):
         workflow=(Path(__file__).resolve().parents[1]/".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
-        self.assertIn("runs?status=queued&per_page=1",workflow)
-        self.assertIn("runs?status=in_progress&per_page=1",workflow)
-        self.assertIn("An active or pending queue scan already exists",workflow)
-        self.assertIn("Could not verify queue state; skipped duplicate wake-up dispatch",workflow)
+        self.assertIn("group: gateway-inbox-queue-wakeup",workflow)
+        self.assertIn("count_runs queued",workflow)
+        self.assertIn("count_runs in_progress",workflow)
+        self.assertIn("A durable Apply queue run is already queued or in progress",workflow)
+        self.assertIn("Unable to inspect queued Apply runs; skipping wake-up",workflow)
+        self.assertIn("Unable to inspect in-progress Apply runs; skipping wake-up",workflow)
+        self.assertIn("if: steps.queue-state.outputs.dispatch_required == 'true'",workflow)
         self.assertIn("scheduled scanner remains the recovery path",workflow)
 
     def test_preview_closes_deterministic_rejections_and_indexes_uncertain_results(self):
