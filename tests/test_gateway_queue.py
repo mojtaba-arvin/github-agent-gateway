@@ -905,6 +905,9 @@ class BatchAuthorizationTests(unittest.TestCase):
             (self.record(), self.request(lifecycle_disposition="DISCARD"), "disposition"),
         ]
         for record, request, message in cases:
+            request.params["batch_authorization_sha256"] = hashlib.sha256(
+                self.authorization_issue(record)["body"].encode("utf-8")
+            ).hexdigest()
             with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
                 self.verify(record=record, request=request)
 
