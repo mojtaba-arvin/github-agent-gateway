@@ -13,6 +13,7 @@ from .bootstrap_adoption import (
     _adapter_error,
     _actor_commit_identity,
     _bootstrap_client_context,
+    _compact_preview,
     _build_child_result,
     _git,
     _preview_target_context,
@@ -26,11 +27,11 @@ DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
 def _compact_plan(preview: dict[str, Any]) -> dict[str, Any]:
     plan = preview.get("plan") if isinstance(preview.get("plan"), dict) else {}
     keys = (
-        "status", "plan_id", "plan_mode", "default_branch", "destination_base_sha",
-        "summary", "conflicts", "ownership", "changed_paths", "manifest_update",
-        "gateway_child_validation", "existing_pr",
+        "default_branch", "destination_base_sha", "summary", "conflicts",
+        "ownership", "manifest_update", "gateway_child_validation", "existing_pr",
     )
     compact = {key: plan[key] for key in keys if key in plan}
+    compact.update(_compact_preview(plan))
     compact["changed_paths"] = sorted(set(preview.get("changed_paths", [])))
     return compact
 
