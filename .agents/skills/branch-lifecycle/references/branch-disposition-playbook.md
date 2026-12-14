@@ -161,3 +161,8 @@ Provide a compact but complete reconciliation:
 - Confirmation that no protected default branch was rewritten and no required checks were bypassed.
 
 Never report "all branches resolved" if any branch is UNRESOLVED or inventory is incomplete. Separate completed actions from proposed next actions.
+
+
+### Machine-maintained state indexes
+
+A pending-work index is not itself linked user work. GH-005 ignores it only when authored by `github-actions[bot]` and labelled exactly `bootstrap:state` or `gateway:state`; the excluded count is retained as preflight evidence. Never ask an operator to close or edit that index to permit deletion. Human-authored Issues and bot Issues without the exact state label continue to block deletion.
