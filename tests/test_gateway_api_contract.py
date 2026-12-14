@@ -23,7 +23,7 @@ def body(operation: str, params: dict, *, repository: str = REPOSITORY, request_
 class GatewayRequestContractTests(unittest.TestCase):
     def test_gh021_uses_bootstrap_revision_with_optional_process_label(self):
         self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
-        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "f1ad259cac4a74cfc39487ad71dbdf4ba26925b6")
+        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "74bfa73d2d1a448f4dd3a734d1f3d8ab9527e18e")
 
     def test_gateway_failure_cleanup_imports_json_before_label_cleanup(self):
         root = Path(__file__).resolve().parents[1]

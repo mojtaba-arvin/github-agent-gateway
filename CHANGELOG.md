@@ -6,6 +6,11 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+## [0.1.0-rc.5] - 2026-12-14
+
+### Changed
+- Advance GH-021 existing-adopter Template Update to the immutable Bootstrap `v0.1.0-dev.28` release commit after the current-pin reconciliation fix passed exact-head validation.
+
 ### Fixed
 - Revalidate a draft Release's tag target, VERSION prerelease status, title, and matching changelog section before publication; verify the published metadata and tag target afterward.
 - Normalize only CR/LF transport line breaks in GitHub Contents Base64 before strict decoding; keep malformed Base64 and invalid UTF-8 release metadata fail-closed.
