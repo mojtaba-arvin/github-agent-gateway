@@ -1773,11 +1773,11 @@ class P1RestCapabilityTests(unittest.TestCase):
         self.assertFalse(any(method == "POST" for method, _, _, _ in client.calls))
 
     def test_version_tag_accepts_base64_transport_line_breaks(self):
-        encoded = base64.b64encode(b"1.2.3\\n").decode()
+        encoded = base64.b64encode(b"1.2.3\n").decode()
         variants = {
-            "trailing_lf": encoded + "\\n",
-            "trailing_crlf": encoded + "\\r\\n",
-            "wrapped_crlf": encoded[:8] + "\\r\\n" + encoded[8:] + "\\n",
+            "trailing_lf": encoded + "\n",
+            "trailing_crlf": encoded + "\r\n",
+            "wrapped_crlf": encoded[:8] + "\r\n" + encoded[8:] + "\n",
         }
         tag_object_sha = "b" * 40
 
@@ -1821,13 +1821,13 @@ class P1RestCapabilityTests(unittest.TestCase):
 
     def test_release_create_accepts_wrapped_version_and_changelog_base64(self):
         tag_object_sha = "b" * 40
-        version_b64 = base64.b64encode(b"1.2.3\\n").decode()
-        changelog = b"# Changelog\\n\\n## [1.2.3] - 2026-12-14\\n\\n### Fixed\\n- Release metadata.\\n"
+        version_b64 = base64.b64encode(b"1.2.3\n").decode()
+        changelog = b"# Changelog\n\n## [1.2.3] - 2026-12-14\n\n### Fixed\n- Release metadata.\n"
         changelog_b64 = base64.b64encode(changelog).decode()
-        wrapped_version = version_b64[:8] + "\\r\\n" + version_b64[8:] + "\\n"
-        wrapped_changelog = "\\r\\n".join(
+        wrapped_version = version_b64[:8] + "\r\n" + version_b64[8:] + "\n"
+        wrapped_changelog = "\r\n".join(
             changelog_b64[index:index + 24] for index in range(0, len(changelog_b64), 24)
-        ) + "\\r\\n"
+        ) + "\r\n"
 
         class ReleaseValidationClient(FakeClient):
             def __init__(self):
@@ -1864,7 +1864,7 @@ class P1RestCapabilityTests(unittest.TestCase):
         client = ReleaseValidationClient()
         params = {
             "tag_name": "v1.2.3", "name": "v1.2.3",
-            "body": "## [1.2.3] - 2026-12-14\\n\\n### Fixed\\n- Release metadata.",
+            "body": "## [1.2.3] - 2026-12-14\n\n### Fixed\n- Release metadata.",
             "draft": True, "prerelease": False, "target_commitish": SHA,
             "idempotency_key": "release-create-20261214-04",
         }
@@ -1876,9 +1876,9 @@ class P1RestCapabilityTests(unittest.TestCase):
 
     def test_version_tag_rejects_invalid_base64_and_invalid_utf8_before_any_write(self):
         invalid_contents = {
-            "malformed_base64": base64.b64encode(b"1.2.3\\n").decode() + "!",
-            "invalid_utf8": base64.b64encode(b"\\xff\\xfe").decode(),
-            "space_is_not_transport_whitespace": base64.b64encode(b"1.2.3\\n").decode() + " ",
+            "malformed_base64": base64.b64encode(b"1.2.3\n").decode() + "!",
+            "invalid_utf8": base64.b64encode(b"\xff\xfe").decode(),
+            "space_is_not_transport_whitespace": base64.b64encode(b"1.2.3\n").decode() + " ",
         }
 
         class VersionMarkerClient(FakeClient):
