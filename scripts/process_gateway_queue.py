@@ -572,6 +572,15 @@ def dispatch_is_authorized(record:dict[str,Any])->bool:
     return (record.get("dispatch_authorized") is True and record.get("queue_reason")=="initial_admission") or record.get("retry_safe") is True
 
 
+def queue_attempt_state(record:dict[str,Any])->tuple[bool,int]:
+    """Return whether this is a first admission and its safe attempt number."""
+    initial_dispatch=record.get("queue_reason")=="initial_admission" and record.get("retry_safe") is not True
+    default_attempt=0 if initial_dispatch else 1
+    attempt=record.get("attempt",default_attempt)
+    if type(attempt) is not int or attempt<0: attempt=default_attempt
+    return initial_dispatch,attempt
+
+
 def idempotency_scope_for_request(request:Any)->tuple[str,str,str]|None:
     """Return the exact target-scoped idempotency identity for operations that require it."""
     operation=getattr(request,"operation",None)
@@ -988,8 +997,7 @@ def main()->int:
                 detail=" ".join(visibility.stderr.split())[:160]
                 summary.append(f"Issue #{issue['number']}: target visibility check failed; skipped. {detail}")
                 continue
-        attempt=record.get("attempt",0 if initial_dispatch else 1)
-        if type(attempt) is not int or attempt<0: attempt=0 if initial_dispatch else 1
+        initial_dispatch,attempt=queue_attempt_state(record)
         if not initial_dispatch and attempt>=6:
             record["status"]="manual_review"
             record["reason"]="maximum automatic rate-limit retry count reached"
