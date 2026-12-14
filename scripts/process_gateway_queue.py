@@ -565,6 +565,19 @@ def reserve_target_repository(selected:set[str],repository:str)->bool:
     selected.add(key)
     return True
 
+def idempotency_scope_for_request(request:Any)->tuple[str,str,str]|None:
+    """Return the exact target-scoped idempotency identity for operations that require it."""
+    operation=getattr(request,"operation",None)
+    repository=getattr(request,"repository",None)
+    params=getattr(request,"params",None)
+    key=params.get("idempotency_key") if isinstance(params,dict) else None
+    if operation not in {"workflow.dispatch","bootstrap.adoption","bootstrap.self_adoption"}:
+        return None
+    if not isinstance(repository,str) or not isinstance(key,str) or not key:
+        return None
+    return operation,repository.casefold(),key
+
+
 def validation_environment(token:str,base:dict[str,str]|None=None)->dict[str,str]:
     """Pass the Gateway-repository token to Gateway-local validation and visibility checks."""
     env=(os.environ if base is None else base).copy()
@@ -724,8 +737,8 @@ def main()->int:
             continue
         duplicate=seen_request_ids.get(request.request_id)
         idempotency_key=str(request.params.get("idempotency_key",""))
-        idempotency_scope=(request.operation,request.repository,idempotency_key)
-        if not duplicate and idempotency_key and request.operation in {"workflow.dispatch","bootstrap.adoption","bootstrap.self_adoption"}:
+        idempotency_scope=idempotency_scope_for_request(request)
+        if not duplicate and idempotency_scope is not None:
             duplicate=seen_idempotency.get(idempotency_scope)
         if duplicate and duplicate.get("issue_number")!=issue["number"]:
             if status=="queued":
@@ -738,7 +751,7 @@ def main()->int:
             continue
         active_identity={"issue_number":issue["number"],"status":status}
         seen_request_ids.setdefault(request.request_id,active_identity)
-        if idempotency_key and request.operation in {"workflow.dispatch","bootstrap.adoption","bootstrap.self_adoption"}:
+        if idempotency_scope is not None:
             seen_idempotency.setdefault(idempotency_scope,active_identity)
         verified_result_comments=[]
         checked_run_ids=set()
