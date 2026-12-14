@@ -35,6 +35,23 @@ MAX_GRAPHQL_RESULT_BYTES = 4_000_000
 MAX_BRANCH_DELETE_CHANGED_PATHS = 300
 MAX_BRANCH_DELETE_TREE_LOOKUPS = 200
 MAX_BRANCH_DELETE_PATH_DEPTH = 32
+MACHINE_STATE_INDEX_LABELS = frozenset({"bootstrap:state", "gateway:state"})
+
+
+def _is_machine_state_index_issue(issue: dict[str, Any]) -> bool:
+    """Ignore only known bot-authored pending-work indexes, never ordinary bot Issues."""
+    if not isinstance(issue, dict):
+        return False
+    author = issue.get("user") or {}
+    if not isinstance(author, dict) or author.get("login") != "github-actions[bot]":
+        return False
+    labels = {
+        str(label.get("name") or "").casefold()
+        for label in (issue.get("labels") or [])
+        if isinstance(label, dict)
+    }
+    return bool(labels & MACHINE_STATE_INDEX_LABELS)
+
 
 
 def _safe_github_validation_message(status: int, raw_message: str) -> str:
@@ -1556,11 +1573,14 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             raise TaskError("source Issue identity is invalid; refusing branch deletion") from exc
         if source_issue_number is not None and source_issue_number <= 0:
             raise TaskError("source Issue identity is invalid; refusing branch deletion")
+        ignored_state_index_issue_count = sum(1 for issue in open_issues if _is_machine_state_index_issue(issue))
         if any(
             branch in str(issue.get("title") or "") or branch in str(issue.get("body") or "")
             or expected_sha in str(issue.get("title") or "") or expected_sha in str(issue.get("body") or "")
             for issue in open_issues
-            if "pull_request" not in issue and issue.get("number") != source_issue_number
+            if "pull_request" not in issue
+            and issue.get("number") != source_issue_number
+            and not _is_machine_state_index_issue(issue)
         ):
             raise TaskError("an open Issue other than this deletion request references the branch or SHA; lifecycle dependency must be resolved first")
         active_workflow_statuses = ("queued", "in_progress", "waiting", "pending", "requested")
@@ -1591,6 +1611,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         return _result(op, "ok", {
             "deleted_ref": ref, "previous_sha": latest.get("object", {}).get("sha"),
             "expected_default_branch_sha": expected_default_sha, "default_branch": default_branch,
+            "ignored_machine_state_index_issue_count": ignored_state_index_issue_count,
             "ahead_by": ahead_by, "behind_by": behind_by, "history_only": history_only,
             "comparison_mode": comparison_mode,
             "changed_paths_preserved": not archive_tag_used and not unique_paths_discarded,
