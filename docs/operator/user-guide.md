@@ -102,6 +102,8 @@ The Gateway independently verifies the complete branch inventory, exact branch a
 
 A branch with unique work must be preserved or integrated through a normal PR first. Do not treat age, branch naming, a matching SHA, or absence of open PRs as sufficient evidence.
 
+**Batch authorization:** one explicit user approval may cover a complete reviewed cleanup batch in the same target repository. The approval must identify the repository, every exact `heads/...` ref and expected branch SHA, and acknowledge once that GitHub does not provide atomic compare-and-delete and a small race window remains. Carry the same batch authorization reference and scope in each request's `lifecycle_evidence`; do not ask for a separate repeat acknowledgement per branch. This does not weaken GH-005: every branch remains a separate guarded operation with its own exact branch SHA and default-branch SHA, complete lifecycle preflight, disposition, linked-work confirmation, and post-delete absence read-back. If any branch SHA changes or any safety check fails, stop that branch only and re-evaluate it; never apply the batch approval to a different repository/ref/SHA set or to a default/protected branch.
+
 Example request parameters (replace every value with the exact inspected target state):
 
 ```json
