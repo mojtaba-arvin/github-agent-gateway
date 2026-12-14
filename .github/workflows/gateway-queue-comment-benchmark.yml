@@ -58,21 +58,14 @@ jobs:
 
       - name: Preserve a diagnostic record when the benchmark exits before writing results
         if: always()
+        shell: bash
         run: |
-          if [ ! -s queue-comment-benchmark.json ]; then
-            python - <<'PY'
-            import json, os
-            from pathlib import Path
-            Path("queue-comment-benchmark.json").write_text(json.dumps({
-                "schema_version": 1,
-                "status": "incomplete",
-                "run_id": int(os.environ["GITHUB_RUN_ID"]),
-                "run_attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]),
-                "reason": "Benchmark did not produce its result file; inspect the failed workflow step.",
-                "diagnostics": "No comment bodies or request payloads are included."
-            }, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
-            PY
+          set -euo pipefail
+          output="$GITHUB_WORKSPACE/queue-comment-benchmark.json"
+          if [ ! -s "$output" ]; then
+            python -c 'import json, os; from pathlib import Path; p = Path(os.environ["GITHUB_WORKSPACE"]) / "queue-comment-benchmark.json"; p.write_text(json.dumps({"schema_version": 1, "status": "incomplete", "run_id": int(os.environ["GITHUB_RUN_ID"]), "run_attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]), "reason": "Benchmark did not produce its result file; inspect the failed workflow step.", "parity_mismatch_details": [], "diagnostics": "No comment bodies or request payloads are included."}, indent=2, sort_keys=True) + "\\n", encoding="utf-8")'
           fi
+          test -s "$output"
 
       - name: Upload benchmark evidence, including failed-run diagnostics
         if: always()
