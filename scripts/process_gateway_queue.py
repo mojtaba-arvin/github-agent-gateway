@@ -601,7 +601,7 @@ def validate_batch_authorization(token:str,owner:str,name:str,request:Any,actor:
         raise ValueError("batch authorization author does not match the child request actor")
     body=authorization.get("body")
     marker="gateway-authorization:v1"
-    if not isinstance(body,str) or not body.startswith(marker+"\\n"):
+    if not isinstance(body,str) or not body.startswith(marker+"\n"):
         raise ValueError("batch authorization record marker or body is invalid")
     observed_digest=hashlib.sha256(body.encode("utf-8")).hexdigest()
     if observed_digest!=body_digest:
