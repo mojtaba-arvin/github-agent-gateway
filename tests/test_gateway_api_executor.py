@@ -85,6 +85,7 @@ class FakeClient:
         self.environment_reads = 0
         self.milestone_deleted = False
         self.milestone = {"number":3,"open_issues":0,"closed_issues":0,"title":"test","description":"","state":"open","due_on":None}
+        self.pages_site = None
         self.ruleset_deleted = False
         self.ruleset = {"id":17,"name":"Gateway acceptance","target":"branch","enforcement":"disabled",
             "conditions":{"ref_name":{"include":["refs/heads/gateway-acceptance-*"],"exclude":[]}},
@@ -165,6 +166,10 @@ class FakeClient:
             return {"name": "old-branch", "protected": False}
         if path.endswith("/compare/main...old-branch"):
             return {"status": "identical", "ahead_by": 0, "behind_by": 0, "commits": [], "files": []}
+        if path.endswith("/pages"):
+            if self.pages_site is None:
+                raise GitHubAPIError(404, "not found")
+            return dict(self.pages_site)
         if path.endswith("/labels/bugfix"):
             return {"name": "bugfix", "color": "ff0000"}
         if path.endswith("/labels/bug"):
@@ -300,6 +305,10 @@ class FakeClient:
         if path.endswith("/milestones/3") and method == "DELETE":
             self.milestone_deleted = True
             return None, {}
+        if path.endswith("/pages") and method in {"POST", "PUT"}:
+            self.pages_site = {"html_url": "https://example-org.github.io/example-repo/",
+                               "build_type": (payload or {}).get("build_type"), "status": "built"}
+            return {"status": "created" if method == "POST" else "updated"}, {}
         if path.endswith("/labels") and method == "POST":
             return {"name": "bug", "color": "ff0000"}, {}
         if path.endswith("/git/tags") and method == "POST":
@@ -658,6 +667,39 @@ class GenericGraphQLPaginationExecutionTests(unittest.TestCase):
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             with self.assertRaisesRegex(TaskError, "repeated cursor"):
                 execute(self.pagination_request(), "app-token")
+
+
+class GenericRestPagesExecutionTests(unittest.TestCase):
+    def test_pages_create_and_update_verify_fixed_endpoint_readback(self):
+        client = FakeClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            created = execute(request("rest.request", {
+                "method": "POST", "path": "/pages", "body": {"build_type": "workflow"},
+            }), "app-token")
+            updated = execute(request("rest.request", {
+                "method": "PUT", "path": "/pages", "body": {"build_type": "workflow"},
+            }), "app-token")
+        self.assertTrue(created["data"]["verified"])
+        self.assertTrue(updated["data"]["verified"])
+        self.assertEqual(created["data"]["readback"]["build_type"], "workflow")
+        self.assertEqual(updated["data"]["readback"]["build_type"], "workflow")
+        self.assertIn("/repos/example-org/example-repo/pages", client.get_calls)
+
+    def test_pages_create_fails_closed_when_readback_does_not_match(self):
+        class MismatchedPagesReadback(FakeClient):
+            def get(self, path):
+                if path.endswith("/pages"):
+                    self.get_calls.append(path)
+                    return {"build_type": "legacy"}
+                return super().get(path)
+
+        client = MismatchedPagesReadback()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "did not confirm requested build_type"):
+                execute(request("rest.request", {
+                    "method": "POST", "path": "/pages", "body": {"build_type": "workflow"},
+                }), "app-token")
+        self.assertEqual(len([call for call in client.calls if call[0] == "POST" and call[1].endswith("/pages")]), 1)
 
 
 class GenericRestRefAndContentsExecutionTests(unittest.TestCase):
