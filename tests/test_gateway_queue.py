@@ -939,6 +939,44 @@ class BatchAuthorizationTests(unittest.TestCase):
             with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
                 self.verify(record=record, request=request)
 
+    def test_batch_authorization_accepts_safe_nested_default_branch(self):
+        record = self.record(default_branch="research/reboot-core")
+        issue = self.authorization_issue(record)
+        digest = hashlib.sha256(issue["body"].encode("utf-8")).hexdigest()
+        request = self.request(
+            batch_authorization_default_branch="research/reboot-core",
+            batch_authorization_sha256=digest,
+        )
+        with patch("scripts.process_gateway_queue.api", return_value=(issue, {})):
+            result = validate_batch_authorization(
+                "token", "gateway-owner", "gateway", request, {"id": 7}
+            )
+        self.assertEqual(result["expected_default_branch_sha"], "a" * 40)
+
+    def test_batch_authorization_rejects_unsafe_nested_default_branch_components(self):
+        for branch in (
+            "../main",
+            "research//reboot-core",
+            "research/../main",
+            "research/.hidden",
+            "research/reboot-core.lock",
+            "research/reboot-core/",
+        ):
+            record = self.record(default_branch=branch)
+            issue = self.authorization_issue(record)
+            digest = hashlib.sha256(issue["body"].encode("utf-8")).hexdigest()
+            request = self.request(
+                batch_authorization_default_branch=branch,
+                batch_authorization_sha256=digest,
+            )
+            with patch("scripts.process_gateway_queue.api", return_value=(issue, {})):
+                with self.subTest(branch=branch), self.assertRaisesRegex(
+                    ValueError, "default branch is invalid"
+                ):
+                    validate_batch_authorization(
+                        "token", "gateway-owner", "gateway", request, {"id": 7}
+                    )
+
     def test_batch_authorization_rejects_duplicate_refs_and_missing_non_atomic_acknowledgement(self):
         duplicate = self.record()
         duplicate["refs"].append(dict(duplicate["refs"][0]))
