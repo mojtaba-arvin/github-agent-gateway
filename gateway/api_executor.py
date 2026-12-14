@@ -1870,7 +1870,34 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                 "asset_name":asset.get("name"),"size":asset.get("size"),"sha256":digest,
                 "remote_digest_verified":bool(remote_digest)})
         if op.endswith(".publish"):
-            result,_=client.request("PATCH",path,{"draft":False})
+            release = client.get(path)
+            if not isinstance(release, dict) or release.get("id") != release_id:
+                raise TaskError("release does not belong to the requested target repository")
+            tag_name = _segment(release.get("tag_name"), "release tag name")
+            if release.get("name") != tag_name:
+                raise TaskError("draft Release name must exactly equal its immutable tag name")
+            tag_commit = _resolve_tag_commit(client, repo, tag_name)
+            version = _version_marker_at_commit(client, repo, tag_commit)
+            expected_prerelease = "-" in version
+            if release.get("prerelease") is not expected_prerelease:
+                raise TaskError("draft Release prerelease flag does not match VERSION at the tag target")
+            changelog_heading = _changelog_heading_at_commit(client, repo, tag_commit, version)
+            if not isinstance(release.get("body"), str) or changelog_heading not in release["body"]:
+                raise TaskError("draft Release notes must include the exact matching CHANGELOG.md section heading")
+            if release.get("draft") is True:
+                client.request("PATCH", path, {"draft":False})
+            elif release.get("draft") is not False:
+                raise TaskError("Release draft state must be an explicit boolean")
+            readback = client.get(path)
+            if (not isinstance(readback, dict) or readback.get("id") != release_id
+                    or readback.get("tag_name") != tag_name or readback.get("name") != tag_name
+                    or readback.get("prerelease") is not expected_prerelease
+                    or readback.get("draft") is not False or readback.get("body") != release["body"]):
+                raise TaskError("published Release metadata failed exact read-after-write verification")
+            if _resolve_tag_commit(client, repo, tag_name) != tag_commit:
+                raise TaskError("published Release tag target changed during publication")
+            return _result(op,"ok",{**readback,"verified":True,"target_sha":tag_commit,
+                "version":version,"changelog_heading":changelog_heading})
         elif op.endswith(".delete"):
             client.request("DELETE",path)
             try:
