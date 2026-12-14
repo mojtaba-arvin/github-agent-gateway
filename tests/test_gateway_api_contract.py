@@ -601,12 +601,12 @@ class GatewayRequestContractTests(unittest.TestCase):
         params = self.branch_delete_params(
             batch_authorization_issue_number=5322,
             batch_authorization_sha256="d" * 64,
-            batch_authorization_default_branch="main",
+            batch_authorization_default_branch="research/reboot-core",
         )
         parsed = parse_request(body("rest.refs.delete", params))
         self.assertEqual(parsed.params["batch_authorization_issue_number"], 5322)
         self.assertEqual(parsed.params["batch_authorization_sha256"], "d" * 64)
-        self.assertEqual(parsed.params["batch_authorization_default_branch"], "main")
+        self.assertEqual(parsed.params["batch_authorization_default_branch"], "research/reboot-core")
 
     def test_ref_delete_rejects_incomplete_or_invalid_batch_authorization_reference(self):
         for params in (
@@ -618,6 +618,10 @@ class GatewayRequestContractTests(unittest.TestCase):
             self.branch_delete_params(batch_authorization_issue_number=5322, batch_authorization_sha256="D" * 64, batch_authorization_default_branch="main"),
             self.branch_delete_params(batch_authorization_issue_number=5322, batch_authorization_sha256="short", batch_authorization_default_branch="main"),
             self.branch_delete_params(batch_authorization_issue_number=5322, batch_authorization_sha256="d" * 64, batch_authorization_default_branch="../main"),
+            self.branch_delete_params(batch_authorization_issue_number=5322, batch_authorization_sha256="d" * 64, batch_authorization_default_branch="research/../main"),
+            self.branch_delete_params(batch_authorization_issue_number=5322, batch_authorization_sha256="d" * 64, batch_authorization_default_branch="research//reboot-core"),
+            self.branch_delete_params(batch_authorization_issue_number=5322, batch_authorization_sha256="d" * 64, batch_authorization_default_branch="research/.hidden"),
+            self.branch_delete_params(batch_authorization_issue_number=5322, batch_authorization_sha256="d" * 64, batch_authorization_default_branch="research/reboot-core.lock"),
         ):
             with self.subTest(params=params), self.assertRaises(TaskError):
                 parse_request(body("rest.refs.delete", params))
