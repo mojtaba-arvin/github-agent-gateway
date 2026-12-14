@@ -24,8 +24,8 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
         wake = preview.split("  wake_queue:", 1)[1]
         self.assertIn("group: gateway-inbox-queue-wakeup", wake)
         self.assertIn("cancel-in-progress: false", wake)
-        self.assertIn("status=queued", wake)
-        self.assertIn("status=in_progress", wake)
+        self.assertIn("count_runs queued", wake)
+        self.assertIn("count_runs in_progress", wake)
         self.assertIn("if: steps.queue-state.outputs.dispatch_required == 'true'", wake)
         self.assertIn("if ! queued_count=", wake)
         self.assertIn("if ! running_count=", wake)
