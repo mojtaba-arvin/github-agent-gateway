@@ -945,6 +945,8 @@ class P1RestCapabilityTests(unittest.TestCase):
     @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_batch_authorized_default_branch_name_must_match_live_repository(self):
         params = delete_params()
+        params["batch_authorization_issue_number"] = 123
+        params["batch_authorization_sha256"] = "a" * 64
         params["batch_authorization_default_branch"] = "trunk"
         with self.assertRaisesRegex(TaskError, "live default-branch name differs"):
             execute(request("rest.refs.delete", params), "app-token")
