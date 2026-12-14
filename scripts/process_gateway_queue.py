@@ -1,6 +1,6 @@
 """Dispatch due initial and rate-limited Gateway requests through one durable queue."""
 from __future__ import annotations
-import json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+import hashlib, json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 # Direct script execution starts in scripts/; restore the repository import root.
@@ -578,6 +578,91 @@ def idempotency_scope_for_request(request:Any)->tuple[str,str,str]|None:
     return operation,repository.casefold(),key
 
 
+def validate_batch_authorization(token:str,owner:str,name:str,request:Any,actor:dict[str,Any])->dict[str,Any]|None:
+    """Verify a pinned, closed Gateway authorization record against one exact GH-005 child request."""
+    params=getattr(request,"params",None)
+    if getattr(request,"operation",None)!="rest.refs.delete" or not isinstance(params,dict):
+        return None
+    issue_number=params.get("batch_authorization_issue_number")
+    body_digest=params.get("batch_authorization_sha256")
+    if issue_number is None and body_digest is None:
+        return None
+    if type(issue_number) is not int or issue_number<=0:
+        raise ValueError("batch authorization Issue number is missing or invalid")
+    if not isinstance(body_digest,str) or not re.fullmatch(r"[0-9a-f]{64}",body_digest):
+        raise ValueError("batch authorization body digest is missing or invalid")
+    authorization=api(token,"GET",f"/repos/{owner}/{name}/issues/{issue_number}")
+    if not isinstance(authorization,dict) or authorization.get("number")!=issue_number or "pull_request" in authorization:
+        raise ValueError("batch authorization record is not a Gateway Issue")
+    if authorization.get("state")!="closed":
+        raise ValueError("batch authorization record must be closed before child requests can execute")
+    author=authorization.get("user") or {}
+    if author.get("type")!="User" or str(author.get("id"))!=str(actor.get("id")):
+        raise ValueError("batch authorization author does not match the child request actor")
+    body=authorization.get("body")
+    marker="gateway-authorization:v1"
+    if not isinstance(body,str) or not body.startswith(marker+"\\n"):
+        raise ValueError("batch authorization record marker or body is invalid")
+    observed_digest=hashlib.sha256(body.encode("utf-8")).hexdigest()
+    if observed_digest!=body_digest:
+        raise ValueError("batch authorization record body changed after its digest was pinned")
+    def unique_object(pairs:list[tuple[str,Any]])->dict[str,Any]:
+        result={}
+        for key,value in pairs:
+            if key in result:
+                raise ValueError("batch authorization JSON contains duplicate object keys")
+            result[key]=value
+        return result
+    try:
+        record=json.loads(body[len(marker):].strip(),object_pairs_hook=unique_object)
+    except (ValueError,TypeError) as exc:
+        raise ValueError("batch authorization JSON is malformed or contains duplicate keys") from exc
+    expected_fields={"schema_version","batch_id","target_repository","default_branch",
+        "expected_default_branch_sha","non_atomic_sha_preflight_acknowledged","refs"}
+    if not isinstance(record,dict) or set(record)!=expected_fields or record.get("schema_version")!=1:
+        raise ValueError("batch authorization record does not match the version 1 contract")
+    batch_id=record.get("batch_id")
+    if not isinstance(batch_id,str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,127}",batch_id):
+        raise ValueError("batch authorization batch_id is invalid")
+    if not isinstance(record.get("target_repository"),str) or record["target_repository"].casefold()!=request.repository.casefold():
+        raise ValueError("batch authorization target repository does not match the child request")
+    if not isinstance(record.get("default_branch"),str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}",record["default_branch"]):
+        raise ValueError("batch authorization default branch is invalid")
+    default_sha=params.get("expected_default_branch_sha")
+    if record.get("expected_default_branch_sha")!=default_sha or not isinstance(default_sha,str) or not re.fullmatch(r"[0-9a-f]{40}",default_sha):
+        raise ValueError("batch authorization default-branch SHA does not match the child request")
+    if record.get("non_atomic_sha_preflight_acknowledged") is not True:
+        raise ValueError("batch authorization must explicitly acknowledge the non-atomic SHA preflight/delete limitation")
+    refs=record.get("refs")
+    if not isinstance(refs,list) or not 2<=len(refs)<=100:
+        raise ValueError("batch authorization must contain between 2 and 100 branch entries")
+    seen=set()
+    matching=None
+    for entry in refs:
+        if not isinstance(entry,dict) or set(entry)!={"ref","expected_sha","disposition"}:
+            raise ValueError("batch authorization contains a malformed branch entry")
+        ref=entry.get("ref")
+        sha=entry.get("expected_sha")
+        disposition=entry.get("disposition")
+        if not isinstance(ref,str) or not re.fullmatch(r"heads/[A-Za-z0-9._/-]{1,240}",ref) or any(part in {"",".",".."} for part in ref.split("/")[1:]):
+            raise ValueError("batch authorization contains an unsafe branch ref")
+        if not isinstance(sha,str) or not re.fullmatch(r"[0-9a-f]{40}",sha) or disposition not in {"DELETE","DISCARD"}:
+            raise ValueError("batch authorization contains an invalid SHA or disposition")
+        if ref in seen:
+            raise ValueError("batch authorization contains a duplicate branch ref")
+        seen.add(ref)
+        if ref==params.get("ref"):
+            matching=entry
+    if matching is None:
+        raise ValueError("child branch ref is not present in the batch authorization")
+    if matching.get("expected_sha")!=params.get("expected_sha"):
+        raise ValueError("child branch SHA does not match the batch authorization")
+    if matching.get("disposition")!=params.get("lifecycle_disposition"):
+        raise ValueError("child lifecycle disposition does not match the batch authorization")
+    return {"issue_number":issue_number,"batch_id":batch_id,"sha256":observed_digest,
+        "target_repository":request.repository,"expected_default_branch_sha":default_sha}
+
+
 def validation_environment(token:str,base:dict[str,str]|None=None)->dict[str,str]:
     """Pass the Gateway-repository token to Gateway-local validation and visibility checks."""
     env=(os.environ if base is None else base).copy()
@@ -754,6 +839,16 @@ def main()->int:
                 "REQUEST_IDENTITY_MISMATCH","request ID, digest, or target repository differs from the immutable admission record",manual_reviews)
             summary.append(f"Issue #{issue['number']}: request identity/digest mismatch quarantined; automatic admission withheld.")
             continue
+        batch_authorization=None
+        if request.operation=="rest.refs.delete":
+            try:
+                batch_authorization=validate_batch_authorization(token,owner,name,request,actor)
+            except Exception as exc:
+                reason=" ".join(str(exc).split())[:500]
+                quarantine_request(token,owner,name,repository,repository_id,issue,comment,record,comments,
+                    "BATCH_AUTHORIZATION_INVALID",reason,manual_reviews)
+                summary.append(f"Issue #{issue['number']}: GH-005 batch authorization rejected; no Apply dispatch. {reason}")
+                continue
         duplicate=seen_request_ids.get(request.request_id)
         idempotency_key=str(request.params.get("idempotency_key",""))
         idempotency_scope=idempotency_scope_for_request(request)
@@ -912,6 +1007,8 @@ def main()->int:
         record.update(status="dispatching",dispatch_authorized=False,attempt=attempt+1,execution_gateway_sha=current_sha,
             queue_run_id=queue_run_id,queue_run_url=queue_run_url,lease_minutes=lease_minutes,
             lease_until=(datetime.now(timezone.utc)+timedelta(minutes=lease_minutes)).replace(microsecond=0).isoformat().replace("+00:00","Z"))
+        if batch_authorization is not None:
+            record["batch_authorization"]=batch_authorization
         api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
         ready.append({"issue_number":str(issue["number"]),"request_id":request.request_id,"request_digest":digest,"actor_id":str(actor["id"]),"repository":request.repository,"idempotency_key":str(request.params.get("idempotency_key","")),"operation":request.operation,"queue_attempt":str(record["attempt"]),"gateway_sha":admitted_sha,"self_dispatches_inbox":is_serialized_inbox_self_dispatch(request,repository)})
         try: selected_wait_seconds.append(max(0,now-epoch(str(issue.get("created_at","")))))
