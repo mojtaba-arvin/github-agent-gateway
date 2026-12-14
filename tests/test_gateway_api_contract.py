@@ -1269,23 +1269,24 @@ class PullRequestBranchUpdateExecutorTests(unittest.TestCase):
                 self.assertEqual(required - common, extra_required)
                 self.assertEqual(params["properties"]["deployment_branch_policy"]["oneOf"][0]["properties"]["protected_branches"]["const"], True)
 
-if __name__ == "__main__":
-    unittest.main()
-
-    def test_pages_source_update_is_limited_to_github_actions_and_requires_both_permissions(self):
-        parsed = parse_request(body("rest.request", {
-            "method": "PUT",
-            "path": "/pages",
-            "body": {"build_type": "workflow"},
-        }))
-        self.assertEqual(parsed.permissions, {"pages": "write", "administration": "write"})
-        self.assertTrue(parsed.spec.high_risk)
-        self.assertEqual(PERMISSION_INPUTS["pages"], "pages")
+class PagesEndpointTests(unittest.TestCase):
+    def test_pages_site_creation_and_source_update_are_limited_to_github_actions(self):
+        for method in ("POST", "PUT"):
+            with self.subTest(method=method):
+                parsed = parse_request(body("rest.request", {
+                    "method": method,
+                    "path": "/pages",
+                    "body": {"build_type": "workflow"},
+                }))
+                self.assertEqual(parsed.permissions, {"pages": "write", "administration": "write"})
+                self.assertTrue(parsed.spec.high_risk)
+                self.assertEqual(PERMISSION_INPUTS["pages"], "pages")
 
         invalid = [
+            {"method": "POST", "path": "/pages", "body": {"build_type": "legacy"}},
+            {"method": "POST", "path": "/pages", "body": {"build_type": "workflow", "source": {"branch": "main", "path": "/"}}},
             {"method": "PUT", "path": "/pages", "body": {"build_type": "legacy"}},
             {"method": "PUT", "path": "/pages", "body": {"build_type": "workflow", "source": {"branch": "main", "path": "/"}}},
-            {"method": "POST", "path": "/pages", "body": {"build_type": "workflow"}},
             {"method": "GET", "path": "/pages"},
         ]
         for params in invalid:
@@ -1603,3 +1604,7 @@ class GH005StandingLifecycleAuthorizationDocumentationTests(unittest.TestCase):
         self.assertIn("exact per-ref SHA", capability["implementation_notes"])
         self.assertIn("expected_default_branch_sha", OPERATIONS["rest.refs.delete"].required)
         self.assertIn("confirm_no_linked_issue_work", OPERATIONS["rest.refs.delete"].required)
+
+
+if __name__ == "__main__":
+    unittest.main()
