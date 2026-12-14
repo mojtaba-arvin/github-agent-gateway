@@ -80,7 +80,9 @@
         "bootstrap.adoption",
         "gateway.instance.qualify",
         "bootstrap.self_adoption",
-        "rest.repository.auto_merge.update"
+        "rest.repository.auto_merge.update",
+        "repository.process_pause.get",
+        "repository.process_pause.set"
       ]
     },
     "target": {
@@ -662,6 +664,54 @@
                   "maxLength": 255,
                   "pattern": "^[A-Za-z0-9._/*-]{1,255}$"
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "const": "repository.process_pause.get"
+          }
+        },
+        "required": [
+          "operation"
+        ]
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "const": "repository.process_pause.set"
+          }
+        },
+        "required": [
+          "operation"
+        ]
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value"
+            ],
+            "properties": {
+              "value": {
+                "type": "boolean"
               }
             }
           }
