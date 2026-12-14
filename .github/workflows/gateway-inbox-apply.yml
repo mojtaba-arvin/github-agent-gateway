@@ -738,6 +738,39 @@ jobs:
                       check=True,stdout=subprocess.DEVNULL)
           PY
 
+      - name: Close the source Issue after a deterministic terminal failure
+        if: always() && steps.publish-failure.outcome == 'success' && (steps.execute.outcome == 'failure' || steps.atomic-claim.outcome == 'failure') && steps.lifecycle-policy.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+          ERROR_CATEGORY: ${{ steps.atomic-claim.outputs.error_category || steps.execute.outputs.error_category }}
+          ERROR_RETRYABLE: ${{ steps.atomic-claim.outputs.error_retryable || steps.execute.outputs.error_retryable || 'false' }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os, subprocess, sys
+          sys.path.insert(0, '.gateway-lifecycle-policy')
+          from gateway.issue_lifecycle import close_reason_for_failure
+          reason=close_reason_for_failure(
+              os.environ.get("ERROR_CATEGORY"),
+              os.environ.get("ERROR_RETRYABLE","false"),
+          )
+          if reason:
+              repository=os.environ["GITHUB_REPOSITORY"]
+              issue_number=os.environ["ISSUE_NUMBER"]
+              subprocess.run(["gh","api","--method","PATCH",
+                  f"repos/{repository}/issues/{issue_number}",
+                  "-f","state=closed","-f",f"state_reason={reason}"],check=True,
+                  stdout=subprocess.DEVNULL)
+              labels=json.loads(subprocess.check_output(
+                  ["gh","api",f"repos/{repository}/issues/{issue_number}/labels?per_page=100"],
+                  text=True))
+              if any(item.get("name")=="gateway-request" for item in labels if isinstance(item,dict)):
+                  subprocess.run(["gh","api","--method","DELETE",
+                      f"repos/{repository}/issues/{issue_number}/labels/gateway-request"],
+                      check=True,stdout=subprocess.DEVNULL)
+          PY
+
       - name: Quarantine ambiguous atomic-claim failures
         if: >-
           always() &&
