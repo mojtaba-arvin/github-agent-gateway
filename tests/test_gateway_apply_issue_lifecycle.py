@@ -27,12 +27,12 @@ class GatewayApplyIssueLifecycleTests(unittest.TestCase):
         self.assertIn("ERROR_CATEGORY:", step)
         self.assertIn("ERROR_RETRYABLE:", step)
     def test_atomic_claim_duplicates_close_as_not_planned(self):
-        step = self.workflow.split("      - name: Close the source Issue after a deterministic terminal failure", 1)[1].split("\\n      - name:", 1)[0]
+        step = self.workflow.split("      - name: Close the source Issue after a deterministic terminal failure", 1)[1].split("\n      - name:", 1)[0]
         self.assertIn("steps.atomic-claim.outputs.error_category", step)
         self.assertIn("state_reason={reason}", step)
 
     def test_ambiguous_atomic_claim_failures_are_quarantined_without_replay(self):
-        step = self.workflow.split("      - name: Quarantine ambiguous atomic-claim failures", 1)[1].split("\\n  privacy-cleanup:", 1)[0]
+        step = self.workflow.split("      - name: Quarantine ambiguous atomic-claim failures", 1)[1].split("\n  privacy-cleanup:", 1)[0]
         self.assertIn("steps.atomic-claim.outcome == 'failure'", step)
         self.assertIn("gateway-manual-review", step)
         self.assertIn("gateway-request", step)
