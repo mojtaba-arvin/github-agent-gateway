@@ -11,17 +11,38 @@ _CLOSE_REASONS: Final[dict[str, str]] = {
 }
 
 
-def close_reason_for_result(status: object) -> str | None:
-    """Return a GitHub close reason only when the result carries closure intent.
+def close_reason_for_result(status: object, result: object = None) -> str | None:
+    """Return a GitHub close reason only when a published result is terminal.
 
-    Technical failures, partial results, dispatched work, and unknown statuses
-    remain open for diagnosis or follow-up. not_planned is reserved for an
-    explicit cancellation result; privacy redaction is handled separately by
-    the privacy-cleanup workflow.
+    Ordinary execution errors, partial results, dispatched work, and unknown
+    statuses remain open. The sole error-status exception is a GH-021 Bootstrap
+    Preview that explicitly proves it performed no writes and reached a
+    terminal BLOCKED or non-retryable Preview-failure outcome. Closing that
+    request tracker does not mean the target adoption succeeded.
     """
     if not isinstance(status, str):
         return None
-    return _CLOSE_REASONS.get(status)
+    ordinary_reason = _CLOSE_REASONS.get(status)
+    if ordinary_reason:
+        return ordinary_reason
+    if status != "error" or not isinstance(result, dict):
+        return None
+    data = result.get("data")
+    if (
+        result.get("capability_id") != "GH-021"
+        or result.get("operation") != "bootstrap.adoption"
+        or not isinstance(data, dict)
+        or data.get("template_update_mode") != "preview"
+        or data.get("no_writes") is not True
+        or data.get("writes_performed") is not False
+    ):
+        return None
+    adoption_status = data.get("adoption_status")
+    if adoption_status == "BLOCKED":
+        return "completed"
+    if adoption_status == "TEMPLATE_UPDATE_PREVIEW_FAILED" and data.get("retryable") is False:
+        return "completed"
+    return None
 
 
 _FAILURE_NOT_PLANNED_CATEGORIES: Final[frozenset[str]] = frozenset({
