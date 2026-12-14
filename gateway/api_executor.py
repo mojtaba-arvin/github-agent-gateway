@@ -650,8 +650,10 @@ def _read_text_file_at_commit(client: GitHubClient, repo: str, path: str, commit
     if not isinstance(encoded, dict) or encoded.get("encoding") != "base64" or not isinstance(encoded.get("content"), str):
         raise TaskError(f"{path} at the exact release commit is missing or not base64 encoded")
     try:
-        compact = "".join(encoded["content"].split())
-        raw = base64.b64decode(compact, validate=True)
+        # GitHub may wrap Contents API Base64 payloads with CR/LF transport line breaks.
+        # Remove only those characters; keep strict Base64 and UTF-8 validation.
+        encoded_content = encoded["content"].replace("\r", "").replace("\n", "")
+        raw = base64.b64decode(encoded_content, validate=True)
         return raw.decode("utf-8")
     except (ValueError, UnicodeDecodeError) as exc:
         raise TaskError(f"{path} at the exact release commit is not valid UTF-8 content") from exc

@@ -8,7 +8,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ### Fixed
 - Revalidate a draft Release's tag target, VERSION prerelease status, title, and matching changelog section before publication; verify the published metadata and tag target afterward.
-- Normalize whitespace around base64-encoded GitHub Contents payloads before exact-commit VERSION and CHANGELOG decoding.
+- Normalize only CR/LF transport line breaks in GitHub Contents Base64 before strict decoding; keep malformed Base64 and invalid UTF-8 release metadata fail-closed.
 - Serialize durable Inbox wake-ups after request persistence; inspect the exact Apply workflow's queued/in-progress state before dispatch and defer to the scheduled scanner when inspection is unavailable.
 - Validate version-tag names against `VERSION` at the exact target commit before creating `v*` tags.
 - Require target-scoped idempotency keys for tag and Release creation; verify existing tag targets, Release title/tag equality, prerelease metadata, matching CHANGELOG section, and exact read-after-write metadata before reporting success.
