@@ -24,10 +24,15 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
             with self.subTest(category=category):
                 self.assertEqual(close_reason_for_failure(category, "false"), "completed")
 
+    def test_duplicate_atomic_claim_failures_close_as_not_planned(self):
+        for category in ("DUPLICATE_IDEMPOTENCY_KEY", "DUPLICATE_REQUEST_ID"):
+            with self.subTest(category=category):
+                self.assertEqual(close_reason_for_failure(category, "false"), "not_planned")
+
     def test_retryable_ambiguous_and_unclassified_failures_remain_open(self):
         for category in ("RATE_LIMITED", "EXECUTOR_OUTCOME_AMBIGUOUS",
                          "POST_EXECUTION_FAILURE", "EXECUTOR_FAILURE_UNCLASSIFIED",
-                         "PRE_EXECUTION_FAILURE", "UPSTREAM_ERROR", None):
+                         "PRE_EXECUTION_FAILURE", "UPSTREAM_ERROR", "CLAIM_ADMISSION_FAILURE", None):
             with self.subTest(category=category):
                 self.assertIsNone(close_reason_for_failure(category, "false"))
         self.assertIsNone(close_reason_for_failure("EXECUTOR_REJECTED", "true"))
@@ -45,7 +50,9 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
         )[1].split("\n  privacy-cleanup:", 1)[0]
         self.assertIn("steps.publish-failure.outcome == 'success'", failure_step)
         self.assertIn("steps.execute.outcome == 'failure'", failure_step)
+        self.assertIn("steps.atomic-claim.outcome == 'failure'", failure_step)
         self.assertIn("close_reason_for_failure(", failure_step)
+        self.assertIn("gateway-request", failure_step)
         self.assertIn("ERROR_CATEGORY:", failure_step)
 
     def test_workflow_loads_failure_policy_from_current_protected_main(self):
@@ -57,7 +64,7 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
         )[0]
         failure_step = workflow.split(
             "      - name: Close the source Issue after a deterministic terminal failure", 1
-        )[1].split("\\n  privacy-cleanup:", 1)[0]
+        )[1].split("\n  privacy-cleanup:", 1)[0]
         self.assertIn("ref: main", checkout)
         self.assertIn("path: .gateway-lifecycle-policy", checkout)
         self.assertIn("steps.lifecycle-policy.outcome == 'success'", failure_step)

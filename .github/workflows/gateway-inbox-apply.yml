@@ -698,7 +698,7 @@ jobs:
 
       - name: Check out the current protected lifecycle policy
         id: lifecycle-policy
-        if: always() && steps.publish-failure.outcome == 'success' && steps.execute.outcome == 'failure'
+        if: always() && steps.publish-failure.outcome == 'success' && (steps.execute.outcome == 'failure' || steps.atomic-claim.outcome == 'failure')
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: main
@@ -706,12 +706,12 @@ jobs:
           persist-credentials: false
 
       - name: Close the source Issue after a deterministic terminal failure
-        if: always() && steps.publish-failure.outcome == 'success' && steps.execute.outcome == 'failure' && steps.lifecycle-policy.outcome == 'success'
+        if: always() && steps.publish-failure.outcome == 'success' && (steps.execute.outcome == 'failure' || steps.atomic-claim.outcome == 'failure') && steps.lifecycle-policy.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
-          ERROR_CATEGORY: ${{ steps.execute.outputs.error_category }}
-          ERROR_RETRYABLE: ${{ steps.execute.outputs.error_retryable || 'false' }}
+          ERROR_CATEGORY: ${{ steps.atomic-claim.outputs.error_category || steps.execute.outputs.error_category }}
+          ERROR_RETRYABLE: ${{ steps.atomic-claim.outputs.error_retryable || steps.execute.outputs.error_retryable || 'false' }}
         run: |
           set -euo pipefail
           python - <<'PY'
@@ -723,11 +723,75 @@ jobs:
               os.environ.get("ERROR_RETRYABLE","false"),
           )
           if reason:
+              repository=os.environ["GITHUB_REPOSITORY"]
+              issue_number=os.environ["ISSUE_NUMBER"]
               subprocess.run(["gh","api","--method","PATCH",
-                  f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{os.environ['ISSUE_NUMBER']}",
+                  f"repos/{repository}/issues/{issue_number}",
                   "-f","state=closed","-f",f"state_reason={reason}"],check=True,
                   stdout=subprocess.DEVNULL)
+              labels=json.loads(subprocess.check_output(
+                  ["gh","api",f"repos/{repository}/issues/{issue_number}/labels?per_page=100"],
+                  text=True))
+              if any(item.get("name")=="gateway-request" for item in labels if isinstance(item,dict)):
+                  subprocess.run(["gh","api","--method","DELETE",
+                      f"repos/{repository}/issues/{issue_number}/labels/gateway-request"],
+                      check=True,stdout=subprocess.DEVNULL)
           PY
+
+      - name: Quarantine ambiguous atomic-claim failures
+        if: >-
+          always() &&
+          steps.publish-failure.outcome == 'success' &&
+          steps.atomic-claim.outcome == 'failure' &&
+          steps.lifecycle-policy.outcome == 'success' &&
+          steps.atomic-claim.outputs.error_category != 'DUPLICATE_IDEMPOTENCY_KEY' &&
+          steps.atomic-claim.outputs.error_category != 'DUPLICATE_REQUEST_ID' &&
+          steps.target-visibility.outputs.private_target != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          ACTOR_ID: ${{ inputs.actor_id }}
+          REQUEST_DIGEST: ${{ inputs.request_digest }}
+          TARGET_REPOSITORY: ${{ inputs.repository }}
+          ERROR_CODE: ${{ steps.atomic-claim.outputs.error_code || 'CLAIM_ADMISSION_FAILURE' }}
+          ERROR_SUMMARY: ${{ steps.atomic-claim.outputs.error_summary || 'Atomic claim admission could not be verified; automatic replay is disabled.' }}
+        run: |
+          set -euo pipefail
+          if ! gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/labels?per_page=100" > gateway-labels.json; then
+            echo "::error::Unable to inspect Gateway labels before manual-review quarantine"
+            exit 1
+          fi
+          if ! python -c 'import json,sys; pages=json.load(open("gateway-labels.json")); sys.exit(0 if any(x.get("name")=="gateway-manual-review" for page in pages for x in page) else 1)'; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/labels" -f name=gateway-manual-review -f color=d93f0b -f description="Gateway request requires operator review; automatic replay is disabled." >/dev/null
+          fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" -f "labels[]=gateway-manual-review" >/dev/null
+          if gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" --jq '.[].name' | grep -Fxq gateway-request; then
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/gateway-request" >/dev/null
+          fi
+          python - <<'PY'
+          import json, os
+          from datetime import datetime, timezone
+          from pathlib import Path
+          record={
+              "schema_version":1,
+              "issue_number":int(os.environ["ISSUE_NUMBER"]),
+              "request_id":os.environ["REQUEST_ID"],
+              "actor_id":int(os.environ["ACTOR_ID"]),
+              "request_digest":os.environ["REQUEST_DIGEST"],
+              "repository":os.environ["TARGET_REPOSITORY"],
+              "status":"MANUAL_REVIEW_REQUIRED",
+              "failure_code":os.environ.get("ERROR_CODE","CLAIM_ADMISSION_FAILURE"),
+              "reason":" ".join(os.environ.get("ERROR_SUMMARY","Atomic claim admission could not be verified.").split())[:500],
+              "retry_authorized":False,
+              "observed_at":datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00","Z"),
+          }
+          Path("gateway-inbox-diagnosis.txt").write_text(
+              "gateway-inbox:v1\n"+json.dumps(record,ensure_ascii=False,sort_keys=True,indent=2),
+              encoding="utf-8")
+          PY
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-inbox-diagnosis.txt)"
+          echo "Ambiguous atomic-claim failure quarantined; no automatic replay is authorized."
 
   privacy-cleanup:
     needs: [execute]
