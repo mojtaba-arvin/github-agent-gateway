@@ -7,7 +7,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ## [Unreleased]
 
 ### Changed
-- Pin existing-adopter Bootstrap Template Update to immutable Bootstrap v0.1.0-dev.25 release commit `af853df92a24a02dd7c35bbd2dfd3707964f8f71`; keep dev19 initial-adoption and self-adoption pins independent.
+- Pin existing-adopter Bootstrap Template Update to corrected immutable Bootstrap v0.1.0-dev.26 release commit `999c0d53af159354f3bdfb2c1996268494038625`; keep dev19 initial-adoption and self-adoption pins independent. The immutable dev25 publication remains historical and is not used as an install pin.
 
 ## [0.1.0-rc.5] - 2026-12-14
 
