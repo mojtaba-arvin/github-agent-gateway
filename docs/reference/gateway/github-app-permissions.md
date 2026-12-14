@@ -171,3 +171,14 @@ GH-023 is a narrowly scoped exception to the normal single-repository installati
 ### Existing-adoption PR update permissions
 
 The initial-adoption-PR mode reuses the Template Update engine but has a narrower permission set than a normal existing-adopter update. Preview reads the PR and linked tracking Issue to verify the exact identity and merge base. Apply reads the same resources, writes Git objects, and performs a non-force fast-forward ref update on the existing PR branch. It does not call `createIssue`, `createPullRequest`, or mutate PR metadata. Therefore the minimum App grants are `contents:write`, `issues:read`, and `pull_requests:read`; no `issues:write`, `pull_requests:write`, or `workflows:write` is requested. Conflicts or a moved base/head fail closed before the ref update.
+
+
+## GH-025 — fixed process-pause flag
+
+The Gateway exposes only the repository-scoped `NEW_WORK_PAUSED` boolean through `repository.process_pause.get` and `repository.process_pause.set`:
+
+- Get requires **Actions: read** and returns only `exists`, `paused`, and verification metadata.
+- Set requires **Actions: write**, accepts a JSON boolean only, creates or updates the fixed variable, and verifies read-back. Set is high-risk and follows the explicit Gateway request/manual-review path.
+- Callers cannot supply a variable name or arbitrary value. There is no variable-list operation, no generic Actions-variable REST access, and no secret read/write capability.
+
+Official API references: [Get a repository variable](https://docs.github.com/en/rest/actions/variables#get-a-repository-variable), [Create a repository variable](https://docs.github.com/en/rest/actions/variables#create-a-repository-variable), and [Update a repository variable](https://docs.github.com/en/rest/actions/variables#update-a-repository-variable).
