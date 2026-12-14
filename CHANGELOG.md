@@ -7,6 +7,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ## [Unreleased]
 
 ### Fixed
+- Revalidate a draft Release's tag target, VERSION prerelease status, title, and matching changelog section before publication; verify the published metadata and tag target afterward.
 - Normalize whitespace around base64-encoded GitHub Contents payloads before exact-commit VERSION and CHANGELOG decoding.
 - Serialize durable Inbox wake-ups after request persistence; inspect the exact Apply workflow's queued/in-progress state before dispatch and defer to the scheduled scanner when inspection is unavailable.
 - Validate version-tag names against `VERSION` at the exact target commit before creating `v*` tags.
