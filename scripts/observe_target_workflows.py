@@ -383,10 +383,12 @@ def remove_issue_label(token: str, owner: str, name: str, issue_number: int, lab
 
 
 def apply_terminal_issue_policy(token: str, gateway_repository: str, issue: dict[str, Any], status: str) -> str:
-    """Reconcile the tracker Issue after exact target-run terminal evidence is persisted.
+    """Close the tracker after exact terminal evidence while preserving its outcome label.
 
-    Success closes the tracking record. Failure/cancellation remain open as follow-up
-    work, but leave the active observer index so they cannot look like queued runs.
+    The Issue tracks the request/observation lifecycle, not remediation work. A failed
+    or cancelled target run is therefore a completed tracking task, not a successful
+    target operation. Persist its outcome label first, close as completed, then remove
+    the active observer index. A separate engineering Issue owns any required fix.
     """
     if status not in {"target_succeeded", "target_failed", "target_cancelled"}:
         return "active"
@@ -402,19 +404,25 @@ def apply_terminal_issue_policy(token: str, gateway_repository: str, issue: dict
         return "closed_completed"
     if status == "target_failed":
         ensure_issue_label(token, owner, name, "gateway-target-failed", "b60205",
-                           "Target workflow failed; operator follow-up is required. No automatic replay.")
+                           "Target workflow failed; terminal outcome recorded. Remediation, if required, belongs in a separate Issue. No automatic replay.")
         request(token, "POST", f"/repos/{owner}/{name}/issues/{number}/labels", {
             "labels": ["gateway-target-failed"],
         })
+        request(token, "PATCH", f"/repos/{owner}/{name}/issues/{number}", {
+            "state": "closed", "state_reason": "completed",
+        })
         remove_issue_label(token, owner, name, number, "gateway-target-run")
-        return "open_follow_up"
+        return "closed_failed"
     ensure_issue_label(token, owner, name, "gateway-target-cancelled", "d4c5f9",
-                       "Target workflow was cancelled; operator disposition is required. No automatic replay.")
+                       "Target workflow cancellation recorded. Any follow-up belongs in a separate Issue. No automatic replay.")
     request(token, "POST", f"/repos/{owner}/{name}/issues/{number}/labels", {
         "labels": ["gateway-target-cancelled"],
     })
+    request(token, "PATCH", f"/repos/{owner}/{name}/issues/{number}", {
+        "state": "closed", "state_reason": "completed",
+    })
     remove_issue_label(token, owner, name, number, "gateway-target-run")
-    return "open_follow_up"
+    return "closed_cancelled"
 
 
 def target_unavailable_requires_review(comment: dict[str, Any], now: datetime | None = None) -> bool:
