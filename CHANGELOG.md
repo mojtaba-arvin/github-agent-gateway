@@ -6,6 +6,19 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Added
+- Add durable queue reconciliation for rejected, duplicate, and orphaned requests, with atomic request/idempotency claims and explicit manual-review quarantine when claim admission is ambiguous.
+- Add batch-scoped GH-005 authorization so multi-branch cleanup remains bound to one reviewed target, default-branch SHA, and exact ref/SHA/disposition set.
+
+### Changed
+- Exclude only authenticated bot-authored, explicitly labeled machine-state index Issues from GH-005 linked-work checks; ordinary and unlabelled Issues remain blockers.
+- Preserve per-Issue benchmark diagnostics on failed parity runs and derive benchmark failure status from the canonical metrics counters.
+
+### Fixed
+- Classify duplicate atomic claims as deterministic not-planned outcomes, close their source Issues only after publishing the failure result, and remove the gateway-request label.
+- Quarantine ambiguous atomic-claim failures with exact request identity and digest evidence; disable automatic replay until manual review.
+- Read GraphQL error and rate-limit counters from the metrics source when determining queue-comment benchmark status.
+
 ## [0.1.0-rc.4] - 2026-12-13
 
 ### Changed
