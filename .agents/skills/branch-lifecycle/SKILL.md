@@ -142,6 +142,19 @@ Decide whether it is active work needing a PR, reusable work needing a new PR, s
 - Re-enumerate the full branch and open-PR inventories after cleanup and verify pagination completion.
 - Prefer GitHub's automatic deletion after a merged PR when configured; do not manually delete an unmerged or advanced branch.
 
+
+### GH-005 batch authorization
+
+When several terminal branches are reviewed together, use one closed, batch-scoped authorization Issue in the Gateway repository and one GH-005 child request per branch. Follow [GH-005 Batch Authorization](../../../docs/security/gh005-batch-authorization.md).
+
+- The authorization binds one target repository, default-branch name/SHA, and the exact list of branch ref/SHA/disposition tuples.
+- Pin the exact authorization Issue body with SHA-256 in every child request. The record must be authored by the same trusted actor as the child requests.
+- Acknowledge the non-atomic SHA-preflight/delete limitation once in the batch record; do not ask for repeated per-branch acknowledgement.
+- Gateway validates batch membership before Apply dispatch. Every child still receives its own live safety preflight and terminal result.
+- Never add a ref, SHA, target, or disposition that is absent from the closed record. Any mismatch is quarantined and not dispatched.
+- Single-ref requests may use the existing single-ref contract without a batch record; do not describe them as batch-authorized.
+
+
 ## Execution routing
 
 - Use the authenticated GitHub integration for ordinary supported GitHub reads and PR collaboration.
