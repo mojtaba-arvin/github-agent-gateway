@@ -588,6 +588,119 @@ class GenericRestRateLimitExecutionTests(unittest.TestCase):
         self.assertEqual(len(client.calls), 1)
 
 
+class ProcessPauseFakeClient(FakeClient):
+    def __init__(self, value=None, *, mismatch_after_write=False, deny=False):
+        super().__init__()
+        self.pause_exists = value is not None
+        self.pause_value = value
+        self.mismatch_after_write = mismatch_after_write
+        self.pause_reads = 0
+        self.deny = deny
+
+    def get(self, path):
+        if path.endswith("/actions/variables/NEW_WORK_PAUSED"):
+            self.get_calls.append(path)
+            if self.deny:
+                raise GitHubAPIError(403, "Resource not accessible by integration")
+            self.pause_reads += 1
+            if not self.pause_exists:
+                raise GitHubAPIError(404, "Not Found")
+            value = self.pause_value
+            if self.mismatch_after_write and self.pause_reads >= 2:
+                value = "false" if value == "true" else "true"
+            return {"name": "NEW_WORK_PAUSED", "value": value}
+        return super().get(path)
+
+    def request(self, method, path, payload=None, **kwargs):
+        if path.endswith("/actions/variables") and method == "POST":
+            self.calls.append((method, path, payload, kwargs))
+            if self.pause_exists:
+                raise GitHubAPIError(422, "Validation Failed")
+            self.pause_exists = True
+            self.pause_value = payload["value"]
+            return {"name": "NEW_WORK_PAUSED", "value": self.pause_value}, {}
+        if path.endswith("/actions/variables/NEW_WORK_PAUSED") and method == "PATCH":
+            self.calls.append((method, path, payload, kwargs))
+            if not self.pause_exists:
+                raise GitHubAPIError(404, "Not Found")
+            self.pause_value = payload["value"]
+            return {"name": "NEW_WORK_PAUSED", "value": self.pause_value}, {}
+        return super().request(method, path, payload, **kwargs)
+
+
+class ProcessPauseExecutionTests(unittest.TestCase):
+    def test_get_missing_process_pause_returns_unconfigured_boolean_state(self):
+        client = ProcessPauseFakeClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("repository.process_pause.get", {}), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"], {
+            "variable_name": "NEW_WORK_PAUSED",
+            "exists": False,
+            "paused": False,
+            "verified": True,
+        })
+        self.assertEqual(client.calls, [])
+
+    def test_get_process_pause_returns_only_minimized_boolean_state(self):
+        client = ProcessPauseFakeClient("true")
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("repository.process_pause.get", {}), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"], {
+            "variable_name": "NEW_WORK_PAUSED",
+            "exists": True,
+            "paused": True,
+            "verified": True,
+        })
+        self.assertNotIn("value", result["data"])
+
+    def test_set_missing_process_pause_creates_and_verifies_exact_boolean(self):
+        client = ProcessPauseFakeClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("repository.process_pause.set", {"value": True}), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"]["paused"], True)
+        self.assertTrue(result["data"]["created"])
+        self.assertTrue(result["data"]["changed"])
+        self.assertTrue(result["data"]["verified"])
+        self.assertEqual([call[0] for call in client.calls], ["POST"])
+        self.assertEqual(client.calls[0][2], {"name": "NEW_WORK_PAUSED", "value": "true"})
+
+    def test_set_existing_process_pause_updates_and_verifies(self):
+        client = ProcessPauseFakeClient("false")
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("repository.process_pause.set", {"value": True}), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"]["paused"], True)
+        self.assertFalse(result["data"]["created"])
+        self.assertTrue(result["data"]["changed"])
+        self.assertTrue(result["data"]["verified"])
+        self.assertEqual([call[0] for call in client.calls], ["PATCH"])
+        self.assertEqual(client.calls[0][2], {"name": "NEW_WORK_PAUSED", "value": "true"})
+
+    def test_set_same_process_pause_is_idempotent(self):
+        client = ProcessPauseFakeClient("true")
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("repository.process_pause.set", {"value": True}), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertFalse(result["data"]["changed"])
+        self.assertFalse(result["data"]["created"])
+        self.assertEqual(client.calls, [])
+
+    def test_set_process_pause_fails_closed_on_readback_mismatch(self):
+        client = ProcessPauseFakeClient("false", mismatch_after_write=True)
+        with patch("gateway.api_executor.GitHubClient", return_value=client), self.assertRaises(TaskError):
+            execute(request("repository.process_pause.set", {"value": True}), "app-token")
+        self.assertEqual(client.pause_value, "true")
+
+    def test_process_pause_permission_denial_is_not_treated_as_missing(self):
+        client = ProcessPauseFakeClient(deny=True)
+        with patch("gateway.api_executor.GitHubClient", return_value=client), self.assertRaises(GitHubAPIError) as raised:
+            execute(request("repository.process_pause.get", {}), "app-token")
+        self.assertEqual(raised.exception.status, 403)
+
+
 class GraphQLRateLimitExecutionTests(unittest.TestCase):
     def test_graphql_secondary_rate_limit_is_structured_and_never_retried(self):
         class Limited(FakeClient):
