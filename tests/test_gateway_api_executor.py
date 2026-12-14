@@ -1832,7 +1832,7 @@ class P1RestCapabilityTests(unittest.TestCase):
                 self.release = {
                     "id": 77, "tag_name": "v1.2.3", "name": "v1.2.3",
                     "draft": True, "prerelease": False,
-                    "body": "## [1.2.3] - 2026-12-14\\n\\n### Fixed\\n- Release metadata.",
+                    "body": "## [1.2.3] - 2026-12-14\n\n### Fixed\n- Release metadata.",
                 }
 
             def get(self, path):
@@ -1843,11 +1843,11 @@ class P1RestCapabilityTests(unittest.TestCase):
                 if path.endswith("/commits/" + tag_commit):
                     return {"sha": tag_commit}
                 if path.endswith("/contents/VERSION?ref=" + tag_commit):
-                    return {"encoding": "base64", "content": "\\n" + base64.b64encode(b"1.2.3\\n").decode() + "\\n"}
+                    return {"encoding": "base64", "content": "\n" + base64.b64encode(b"1.2.3\n").decode() + "\n"}
                 if path.endswith("/contents/CHANGELOG.md?ref=" + tag_commit):
-                    return {"encoding": "base64", "content": "\\n" + base64.b64encode(
-                        b"# Changelog\\n\\n## [1.2.3] - 2026-12-14\\n\\n### Fixed\\n- Release metadata.\\n"
-                    ).decode() + "\\n"}
+                    return {"encoding": "base64", "content": "\n" + base64.b64encode(
+                        b"# Changelog\n\n## [1.2.3] - 2026-12-14\n\n### Fixed\n- Release metadata.\n"
+                    ).decode() + "\n"}
                 return super().get(path)
 
             def request(self, method, path, payload=None, **kwargs):
