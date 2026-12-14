@@ -2359,10 +2359,10 @@
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
-        "repository.process_pause.get: actions:read",
-        "repository.process_pause.set: actions:write"
+        "actions:read",
+        "actions:write"
       ],
-      "api_surface": "Dedicated repository.process_pause.get/set operations over GET/POST/PATCH /repos/{owner}/{repo}/actions/variables/NEW_WORK_PAUSED; generic GH-003 REST remains blocked.",
+      "api_surface": "GET/PATCH /repos/{owner}/{repo}/actions/variables/NEW_WORK_PAUSED and POST /repos/{owner}/{repo}/actions/variables through dedicated repository.process_pause.get/set operations; generic GH-003 REST remains blocked.",
       "required_behavior": "Read or set only the fixed NEW_WORK_PAUSED repository variable as a boolean. Create it when absent, update only when its value differs, and verify exact read-back.",
       "safety_constraints": "No caller-supplied variable name, arbitrary value, list-all-variables endpoint, secret API, or credential transport. Return only boolean state and verification metadata. Set is high-risk and requires explicit Gateway request/manual review.",
       "acceptance_criteria": "Reject non-boolean or extra parameters; require Actions:read for get and Actions:write for set; test missing-variable creation, existing-variable update, idempotent no-op, read-back mismatch, permission denial, and generic REST rejection. Complete live App-backed set/read-back on agent-native.",
