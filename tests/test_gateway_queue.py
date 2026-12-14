@@ -931,6 +931,15 @@ class BatchAuthorizationTests(unittest.TestCase):
         self.assertIsNone(self.verify(request=request))
 
 
+    def test_batch_authorization_is_verified_before_queue_lease_and_dispatch(self):
+        source = (Path(__file__).resolve().parents[1] / "scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        self.assertIn("BATCH_AUTHORIZATION_INVALID", source)
+        self.assertIn('record["batch_authorization"]=batch_authorization', source)
+        self.assertLess(
+            source.index("batch_authorization=validate_batch_authorization(token,owner,name,request,actor)"),
+            source.index('record.update(status="dispatching"'),
+        )
+
 class TerminalInboxLifecycleTests(unittest.TestCase):
     def test_deterministic_duplicate_result_is_parsed_and_closed_not_planned(self):
         body = "\n".join([
