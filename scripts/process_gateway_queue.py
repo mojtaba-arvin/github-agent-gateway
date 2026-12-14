@@ -628,6 +628,8 @@ def validate_batch_authorization(token:str,owner:str,name:str,request:Any,actor:
         raise ValueError("batch authorization target repository does not match the child request")
     if not isinstance(record.get("default_branch"),str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}",record["default_branch"]):
         raise ValueError("batch authorization default branch is invalid")
+    if record.get("default_branch")!=params.get("batch_authorization_default_branch"):
+        raise ValueError("child default-branch name does not match the batch authorization")
     default_sha=params.get("expected_default_branch_sha")
     if record.get("expected_default_branch_sha")!=default_sha or not isinstance(default_sha,str) or not re.fullmatch(r"[0-9a-f]{40}",default_sha):
         raise ValueError("batch authorization default-branch SHA does not match the child request")
