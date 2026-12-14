@@ -964,6 +964,62 @@ class P1RestCapabilityTests(unittest.TestCase):
         self.assertEqual(result["data"]["comparison_mode"], "merge_base")
         self.assertEqual(result["data"]["lifecycle_disposition"], "DELETE")
 
+    def test_ref_delete_ignores_only_trusted_machine_state_index_issues(self):
+        state_issue = {
+            "number": 530,
+            "title": "chore: bootstrap pending-work state",
+            "body": "orphaned branch heads/old-branch at " + SHA,
+            "user": {"login": "github-actions[bot]"},
+            "labels": [{"name": "bootstrap:state"}],
+        }
+
+        class StateIndex(FakeClient):
+            def paginate(self, path):
+                if path.endswith("/issues?state=open&per_page=100"):
+                    return [state_issue]
+                return super().paginate(path)
+
+        for state_label in ("bootstrap:state", "gateway:state"):
+            state_issue["labels"] = [{"name": state_label}]
+            client = StateIndex()
+            with self.subTest(state_label=state_label), patch(
+                "gateway.api_executor.GitHubClient", return_value=client
+            ):
+                result = execute(request("rest.refs.delete", delete_params()), "app-token")
+            self.assertEqual(result["status"], "ok")
+            self.assertTrue(client.deleted_ref)
+            self.assertEqual(result["data"]["ignored_machine_state_index_issue_count"], 1)
+
+    def test_ref_delete_still_blocks_human_or_unlabelled_bot_issues(self):
+        issues = [
+            {
+                "number": 531,
+                "title": "follow-up for old-branch",
+                "body": "branch SHA " + SHA,
+                "user": {"login": "mojtaba-arvin"},
+                "labels": [{"name": "bootstrap:state"}],
+            },
+            {
+                "number": 532,
+                "title": "automation references old-branch",
+                "body": "branch SHA " + SHA,
+                "user": {"login": "github-actions[bot]"},
+                "labels": [{"name": "automation"}],
+            },
+        ]
+        for issue in issues:
+            class BlockingIssue(FakeClient):
+                def paginate(self, path):
+                    if path.endswith("/issues?state=open&per_page=100"):
+                        return [issue]
+                    return super().paginate(path)
+
+            with self.subTest(issue=issue["number"]), patch(
+                "gateway.api_executor.GitHubClient", return_value=BlockingIssue()
+            ):
+                with self.assertRaisesRegex(TaskError, "open Issue other than this deletion request"):
+                    execute(request("rest.refs.delete", delete_params()), "app-token")
+
     def test_ref_delete_evaluates_full_ruleset_include_and_exclude_patterns(self):
         class MainOnly(FakeClient):
             def paginate(self, path):
