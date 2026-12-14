@@ -176,6 +176,7 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
             "reconciliation_evidence": reconciliation,
             "agents_integration": {"status": "ready", "files": ["AGENTS.md"]},
             "preserved_destination_paths": preserved_paths,
+            "ownership": {"preserved_destination_owners": {}},
             "manifest_sha256": "f" * 64,
             "existing_pr": {"pull_request_number": 98, "merge_base_sha": "e" * 40, "pr_delta": []},
             "preview_report": {
