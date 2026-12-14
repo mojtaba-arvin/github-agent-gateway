@@ -1738,7 +1738,7 @@ class P1RestCapabilityTests(unittest.TestCase):
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             result = execute(request("rest.tags.create", {
                 "tag": "gateway-acceptance-20261214", "target_sha": SHA, "message": "test release", "idempotency_key": "tag-create-20261214-04"}), "app-token")
-        self.assertEqual(result["data"]["tag"], "v1.0")
+        self.assertEqual(result["data"]["tag"], "gateway-acceptance-20261214")
         self.assertTrue(result["data"]["verified"])
         tag_payload=next(payload for method,path,payload,_ in client.calls if method=="POST" and path.endswith("/git/tags"))
         self.assertEqual(tag_payload["object"],SHA)
@@ -1756,7 +1756,7 @@ class P1RestCapabilityTests(unittest.TestCase):
                 if path.endswith("/commits/" + SHA):
                     return {"sha": SHA}
                 if path.endswith("/contents/VERSION?ref=" + SHA):
-                    return {"encoding": "base64", "content": base64.b64encode(b"1.2.4\\n").decode()}
+                    return {"encoding": "base64", "content": base64.b64encode(b"1.2.4\n").decode()}
                 return super().get(path)
 
         client = VersionMarkerClient()
@@ -1783,10 +1783,10 @@ class P1RestCapabilityTests(unittest.TestCase):
                 if path.endswith("/commits/" + SHA):
                     return {"sha": SHA}
                 if path.endswith("/contents/VERSION?ref=" + SHA):
-                    return {"encoding": "base64", "content": base64.b64encode(b"1.2.3\\n").decode()}
+                    return {"encoding": "base64", "content": base64.b64encode(b"1.2.3\n").decode()}
                 if path.endswith("/contents/CHANGELOG.md?ref=" + SHA):
                     return {"encoding": "base64", "content": base64.b64encode(
-                        b"# Changelog\\n\\n## [1.2.3] - 2026-12-14\\n\\n### Fixed\\n- Release metadata.\\n"
+                        b"# Changelog\n\n## [1.2.3] - 2026-12-14\n\n### Fixed\n- Release metadata.\n"
                     ).decode()}
                 if path.endswith("/releases/77"):
                     return dict(self.release)
@@ -1807,7 +1807,7 @@ class P1RestCapabilityTests(unittest.TestCase):
         client = ReleaseValidationClient()
         params = {
             "tag_name": "v1.2.3", "name": "v1.2.3",
-            "body": "## [1.2.3] - 2026-12-14\\n\\n### Fixed\\n- Release metadata.",
+            "body": "## [1.2.3] - 2026-12-14\n\n### Fixed\n- Release metadata.",
             "prerelease": False, "idempotency_key": "release-create-20261214-02",
         }
         with patch("gateway.api_executor.GitHubClient", return_value=client):
