@@ -24,6 +24,11 @@ def close_reason_for_result(status: object) -> str | None:
     return _CLOSE_REASONS.get(status)
 
 
+_FAILURE_NOT_PLANNED_CATEGORIES: Final[frozenset[str]] = frozenset({
+    "DUPLICATE_IDEMPOTENCY_KEY",
+    "DUPLICATE_REQUEST_ID",
+})
+
 _FAILURE_CLOSE_CATEGORIES: Final[frozenset[str]] = frozenset({
     "EXECUTOR_REJECTED",
     "VALIDATION_FAILED",
@@ -42,6 +47,10 @@ def close_reason_for_failure(category: object, retryable: object) -> str | None:
     """
     if retryable is not False and retryable != "false":
         return None
-    if not isinstance(category, str) or category not in _FAILURE_CLOSE_CATEGORIES:
+    if not isinstance(category, str):
         return None
-    return "completed"
+    if category in _FAILURE_NOT_PLANNED_CATEGORIES:
+        return "not_planned"
+    if category in _FAILURE_CLOSE_CATEGORIES:
+        return "completed"
+    return None
