@@ -4,9 +4,7 @@ This repository hosts the owner-only evaluation workflow so it can reuse the Gat
 
 ## Dispatch
 
-Run **Private performance evaluation** manually from the Gateway repository's protected `main` branch. Supply one full 40-character commit SHA from the private solution workspace.
-
-The workflow rejects any actor other than the repository owner, any ref other than `main`, and malformed commit identifiers before it mints a token.
+Submit an authorized Gateway Issue Inbox `workflow.dispatch` request for **Private performance evaluation** on `main`, supplying one full 40-character commit SHA from the private solution workspace. The workflow accepts only the Gateway App bot, verifies the source Issue's human author, request ID, operation, target, workflow path, ref, and exact SHA input, and rejects malformed commit identifiers before it mints a token.
 
 ## Credential scope
 
