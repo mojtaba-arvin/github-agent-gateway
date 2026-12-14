@@ -2350,6 +2350,31 @@
           }
         ]
       }
+    },
+    {
+      "id": "GH-025",
+      "name": "Repository process-pause flag",
+      "priority": "P0",
+      "status": "code_implemented_pending_live_app_acceptance",
+      "owner_surface": "github_agent_gateway",
+      "authentication": "github_app_installation_access_token",
+      "required_permissions": [
+        "actions:read",
+        "actions:write"
+      ],
+      "api_surface": "GET/PATCH /repos/{owner}/{repo}/actions/variables/NEW_WORK_PAUSED and POST /repos/{owner}/{repo}/actions/variables through dedicated repository.process_pause.get/set operations; generic GH-003 REST remains blocked.",
+      "required_behavior": "Read or set only the fixed NEW_WORK_PAUSED repository variable as a boolean. Create it when absent, update only when its value differs, and verify exact read-back.",
+      "safety_constraints": "No caller-supplied variable name, arbitrary value, list-all-variables endpoint, secret API, or credential transport. Return only boolean state and verification metadata. Set is high-risk and requires explicit Gateway request/manual review.",
+      "acceptance_criteria": "Reject non-boolean or extra parameters; require Actions:read for get and Actions:write for set; test missing-variable creation, existing-variable update, idempotent no-op, read-back mismatch, permission denial, and generic REST rejection. Complete live App-backed set/read-back on agent-native.",
+      "implementation_notes": "Narrow non-secret process-control exception only. The general Actions Secrets and Variables family remains excluded from GH-003 and all arbitrary variable/secret operations remain unavailable.",
+      "live_e2e_evidence": {
+        "verified_operations": [],
+        "pending_operations": [
+          "repository.process_pause.get",
+          "repository.process_pause.set"
+        ],
+        "evidence": []
+      }
     }
   ],
   "implementation_phases": [
@@ -2491,6 +2516,18 @@
         "Verify secret plaintext is absent from logs and outputs."
       ],
       "success": "Secret value is never returned, logged, or persisted in plaintext by Gateway."
+    },
+    {
+      "id": "GWAPP-E2E-005",
+      "name": "Gateway-managed process pause flag",
+      "steps": [
+        "Resolve the exact target repository and verify the App installation.",
+        "Require Actions:read for get or Actions:write for set.",
+        "Read only the fixed NEW_WORK_PAUSED variable and expose only a boolean state.",
+        "For set, accept a boolean only, create or update the fixed variable, and verify exact read-back.",
+        "Keep the generic REST variable/secret routes rejected."
+      ],
+      "success": "The fixed process flag is read/set idempotently; arbitrary variable names, values, and all secret operations remain unavailable."
     }
   ],
   "official_references": [
