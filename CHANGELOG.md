@@ -22,7 +22,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 - Read GraphQL error and rate-limit counters from the metrics source when determining queue-comment benchmark status.
 
 ### Changed
-- Record bounded GH-021 App-backed Template Update Apply acceptance: PR creation and exact read-back succeeded for seven adopters using Bootstrap dev22: resilient-delivery #187, open-ielts-strategy #484, openstrategist #159, voxpipe #446, data-to-decision-copilot #389, health-monitoring-helmet #639, and ghif #285. The Gateway self-target Preview remains fail-closed on three managed-path drift conflicts and performed no writes; GH-021 is not declared generally accepted.
+- Record bounded GH-021 App-backed Template Update Apply acceptance: PR creation and exact read-back succeeded for eight adopters using Bootstrap dev22: resilient-delivery #187, open-ielts-strategy #484, openstrategist #159, voxpipe #446, data-to-decision-copilot #389, health-monitoring-helmet #639, ghif #285, and agent-native #859. The Gateway self-target Preview remains fail-closed on three managed-path drift conflicts and performed no writes; GH-021 is not declared generally accepted.
 
 
 ## [0.1.0-rc.4] - 2026-12-13
