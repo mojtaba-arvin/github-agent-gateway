@@ -7,6 +7,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ## [Unreleased]
 
 ### Fixed
+- Serialize durable Inbox wake-ups after request persistence; inspect the exact Apply workflow's queued/in-progress state before dispatch and defer to the scheduled scanner when inspection is unavailable.
 - Validate version-tag names against `VERSION` at the exact target commit before creating `v*` tags.
 - Require target-scoped idempotency keys for tag and Release creation; verify existing tag targets, Release title/tag equality, prerelease metadata, matching CHANGELOG section, and exact read-after-write metadata before reporting success.
 - Keep requests in `MANUAL_REVIEW_REQUIRED` out of automatic Apply dispatch even when stale retry/initial-dispatch flags are present.
