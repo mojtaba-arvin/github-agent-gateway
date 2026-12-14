@@ -37,6 +37,76 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
                 self.assertIsNone(close_reason_for_failure(category, "false"))
         self.assertIsNone(close_reason_for_failure("EXECUTOR_REJECTED", "true"))
 
+    def test_terminal_gh021_blocked_preview_closes_only_the_request_tracker(self):
+        result = {
+            "capability_id": "GH-021",
+            "operation": "bootstrap.adoption",
+            "status": "error",
+            "data": {
+                "template_update_mode": "preview",
+                "adoption_status": "BLOCKED",
+                "no_writes": True,
+                "writes_performed": False,
+            },
+        }
+        self.assertEqual(close_reason_for_result("error", result), "completed")
+
+    def test_non_retryable_gh021_preview_exception_with_no_writes_is_terminal(self):
+        result = {
+            "capability_id": "GH-021",
+            "operation": "bootstrap.adoption",
+            "status": "error",
+            "data": {
+                "template_update_mode": "preview",
+                "adoption_status": "TEMPLATE_UPDATE_PREVIEW_FAILED",
+                "retryable": False,
+                "no_writes": True,
+                "writes_performed": False,
+            },
+        }
+        self.assertEqual(close_reason_for_result("error", result), "completed")
+        self.assertIsNone(close_reason_for_result("failed", result))
+
+    def test_gh021_preview_errors_without_proven_no_write_remain_open(self):
+        base = {
+            "capability_id": "GH-021",
+            "operation": "bootstrap.adoption",
+            "status": "error",
+            "data": {
+                "template_update_mode": "preview",
+                "adoption_status": "BLOCKED",
+                "no_writes": True,
+                "writes_performed": False,
+            },
+        }
+        mutations = [
+            {"data": {**base["data"], "no_writes": False}},
+            {"data": {**base["data"], "writes_performed": True}},
+            {"data": {**base["data"], "template_update_mode": "apply"}},
+            {"data": {**base["data"], "adoption_status": "APPLIED"}},
+            {"capability_id": "GH-020", "operation": "bootstrap.adoption", "data": base["data"]},
+            {"capability_id": "GH-021", "operation": "rest.refs.delete", "data": base["data"]},
+        ]
+        for mutation in mutations:
+            candidate = {**base, **mutation}
+            with self.subTest(candidate=candidate):
+                self.assertIsNone(close_reason_for_result("error", candidate))
+
+    def test_retryable_preview_exception_remains_open(self):
+        result = {
+            "capability_id": "GH-021",
+            "operation": "bootstrap.adoption",
+            "status": "error",
+            "data": {
+                "template_update_mode": "preview",
+                "adoption_status": "TEMPLATE_UPDATE_PREVIEW_FAILED",
+                "retryable": True,
+                "no_writes": True,
+                "writes_performed": False,
+            },
+        }
+        self.assertIsNone(close_reason_for_result("error", result))
+
     def test_execution_failures_remain_open(self):
         for status in ("error", "failed", "partial", "dispatched", "already_dispatched",
                        "dispatched_unmatched", "queued", "running", None, 7, {}):
