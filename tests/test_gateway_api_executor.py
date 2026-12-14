@@ -1772,6 +1772,140 @@ class P1RestCapabilityTests(unittest.TestCase):
                 }), "app-token")
         self.assertFalse(any(method == "POST" for method, _, _, _ in client.calls))
 
+    def test_version_tag_accepts_base64_transport_line_breaks(self):
+        encoded = base64.b64encode(b"1.2.3\n").decode()
+        variants = {
+            "trailing_lf": encoded + "\n",
+            "trailing_crlf": encoded + "\r\n",
+            "wrapped_crlf": encoded[:8] + "\r\n" + encoded[8:] + "\n",
+        }
+        tag_object_sha = "b" * 40
+
+        class VersionMarkerClient(FakeClient):
+            def __init__(self, content):
+                super().__init__()
+                self.version_content = content
+                self.tag_created = False
+
+            def get(self, path):
+                if path.endswith("/git/ref/tags/v1.2.3"):
+                    if not self.tag_created:
+                        raise GitHubAPIError(404, "not found")
+                    return {"object": {"sha": tag_object_sha, "type": "tag"}}
+                if path.endswith("/git/tags/" + tag_object_sha):
+                    return {"object": {"sha": SHA, "type": "commit"}}
+                if path.endswith("/commits/" + SHA):
+                    return {"sha": SHA}
+                if path.endswith("/contents/VERSION?ref=" + SHA):
+                    return {"encoding": "base64", "content": self.version_content}
+                return super().get(path)
+
+            def request(self, method, path, payload=None, **kwargs):
+                if method == "POST" and path.endswith("/git/refs"):
+                    self.calls.append((method, path, payload, kwargs))
+                    self.tag_created = True
+                    return {"ref": "refs/tags/v1.2.3", "object": {"sha": tag_object_sha}}, {}
+                return super().request(method, path, payload, **kwargs)
+
+        for label, content in variants.items():
+            with self.subTest(format=label):
+                client = VersionMarkerClient(content)
+                with patch("gateway.api_executor.GitHubClient", return_value=client):
+                    result = execute(request("rest.tags.create", {
+                        "tag": "v1.2.3", "target_sha": SHA, "message": "release",
+                        "idempotency_key": "tag-create-20261214-06",
+                    }), "app-token")
+                self.assertTrue(result["data"]["verified"])
+                self.assertTrue(any(method == "POST" and path.endswith("/git/refs")
+                                    for method, path, _, _ in client.calls))
+
+    def test_release_create_accepts_wrapped_version_and_changelog_base64(self):
+        tag_object_sha = "b" * 40
+        version_b64 = base64.b64encode(b"1.2.3\n").decode()
+        changelog = b"# Changelog\n\n## [1.2.3] - 2026-12-14\n\n### Fixed\n- Release metadata.\n"
+        changelog_b64 = base64.b64encode(changelog).decode()
+        wrapped_version = version_b64[:8] + "\r\n" + version_b64[8:] + "\n"
+        wrapped_changelog = "\r\n".join(
+            changelog_b64[index:index + 24] for index in range(0, len(changelog_b64), 24)
+        ) + "\r\n"
+
+        class ReleaseValidationClient(FakeClient):
+            def __init__(self):
+                super().__init__()
+                self.release = None
+
+            def get(self, path):
+                if path.endswith("/git/ref/tags/v1.2.3"):
+                    return {"object": {"type": "tag", "sha": tag_object_sha}}
+                if path.endswith("/git/tags/" + tag_object_sha):
+                    return {"object": {"type": "commit", "sha": SHA}}
+                if path.endswith("/commits/" + SHA):
+                    return {"sha": SHA}
+                if path.endswith("/contents/VERSION?ref=" + SHA):
+                    return {"encoding": "base64", "content": wrapped_version}
+                if path.endswith("/contents/CHANGELOG.md?ref=" + SHA):
+                    return {"encoding": "base64", "content": wrapped_changelog}
+                if path.endswith("/releases/77"):
+                    return dict(self.release)
+                return super().get(path)
+
+            def paginate(self, path):
+                if path.endswith("/releases"):
+                    return []
+                return super().paginate(path)
+
+            def request(self, method, path, payload=None, **kwargs):
+                if method == "POST" and path.endswith("/releases"):
+                    self.calls.append((method, path, payload, kwargs))
+                    self.release = {"id": 77, **payload}
+                    return dict(self.release), {}
+                return super().request(method, path, payload, **kwargs)
+
+        client = ReleaseValidationClient()
+        params = {
+            "tag_name": "v1.2.3", "name": "v1.2.3",
+            "body": "## [1.2.3] - 2026-12-14\n\n### Fixed\n- Release metadata.",
+            "draft": True, "prerelease": False, "target_commitish": SHA,
+            "idempotency_key": "release-create-20261214-04",
+        }
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.releases.create", params), "app-token")
+        self.assertTrue(result["data"]["verified"])
+        self.assertEqual(result["data"]["target_sha"], SHA)
+        self.assertTrue(result["data"]["draft"])
+
+    def test_version_tag_rejects_invalid_base64_and_invalid_utf8_before_any_write(self):
+        invalid_contents = {
+            "malformed_base64": base64.b64encode(b"1.2.3\n").decode() + "!",
+            "invalid_utf8": base64.b64encode(b"\xff\xfe").decode(),
+            "space_is_not_transport_whitespace": base64.b64encode(b"1.2.3\n").decode() + " ",
+        }
+
+        class VersionMarkerClient(FakeClient):
+            def __init__(self, content):
+                super().__init__()
+                self.version_content = content
+
+            def get(self, path):
+                if path.endswith("/git/ref/tags/v1.2.3"):
+                    raise GitHubAPIError(404, "not found")
+                if path.endswith("/commits/" + SHA):
+                    return {"sha": SHA}
+                if path.endswith("/contents/VERSION?ref=" + SHA):
+                    return {"encoding": "base64", "content": self.version_content}
+                return super().get(path)
+
+        for label, content in invalid_contents.items():
+            with self.subTest(format=label):
+                client = VersionMarkerClient(content)
+                with patch("gateway.api_executor.GitHubClient", return_value=client):
+                    with self.assertRaises(TaskError):
+                        execute(request("rest.tags.create", {
+                            "tag": "v1.2.3", "target_sha": SHA, "message": "release",
+                            "idempotency_key": "tag-create-20261214-07",
+                        }), "app-token")
+                self.assertFalse(any(method == "POST" for method, _, _, _ in client.calls))
+
     def test_release_create_verifies_tag_target_version_prerelease_and_changelog(self):
         tag_object_sha = "b" * 40
         class ReleaseValidationClient(FakeClient):
