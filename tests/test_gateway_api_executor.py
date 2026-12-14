@@ -155,6 +155,10 @@ class FakeClient:
             if not any(method == "POST" and call_path.endswith("/git/refs") for method, call_path, _, _ in self.calls):
                 raise GitHubAPIError(404, "not found")
             return {"object": {"sha": "b" * 40, "type": "tag"}}
+        if path.endswith("/git/ref/tags/gateway-acceptance-20261214"):
+            if not any(method == "POST" and call_path.endswith("/git/refs") for method, call_path, _, _ in self.calls):
+                raise GitHubAPIError(404, "not found")
+            return {"object": {"sha": "b" * 40, "type": "tag"}}
         if path.endswith("/git/tags/" + "b" * 40):
             return {"object": {"sha": SHA, "type": "commit"}}
         if path.endswith("/branches/old-branch"):
