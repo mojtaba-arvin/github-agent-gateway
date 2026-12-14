@@ -28,10 +28,13 @@ def _compact_plan(preview: dict[str, Any]) -> dict[str, Any]:
     plan = preview.get("plan") if isinstance(preview.get("plan"), dict) else {}
     keys = (
         "default_branch", "destination_base_sha", "summary", "conflicts",
-        "ownership", "manifest_update", "gateway_child_validation", "existing_pr",
+        "manifest_update", "gateway_child_validation", "existing_pr",
     )
     compact = {key: plan[key] for key in keys if key in plan}
     compact.update(_compact_preview(plan))
+    # Keep the per-file decisions and ownership map; omit duplicate raw arrays.
+    for key in ("source_verification", "destination_verification", "ownership"):
+        compact.pop(key, None)
     compact["changed_paths"] = sorted(set(preview.get("changed_paths", [])))
     return compact
 
