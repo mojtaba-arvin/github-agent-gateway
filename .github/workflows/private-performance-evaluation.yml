@@ -201,6 +201,53 @@ jobs:
             echo "- Raw private test output and solution source: not published"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Mint a private-only diagnostics contents token
+        id: diagnostics-token
+        if: failure()
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: mojtaba-arvin
+          repositories: original-performance-takehome-private
+          permission-contents: write
+
+      - name: Store raw failure diagnostics only in the private experiment branch
+        if: failure() && steps.diagnostics-token.outcome == 'success'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.diagnostics-token.outputs.token }}
+          REQUESTED_SHA: ${{ inputs.solution_commit }}
+          PUBLIC_EXERCISE_SHA: ${{ steps.exercise.outputs.exercise_sha }}
+          PRIVATE_BRANCH: 'feat/vectorized-vliw-kernel'
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          parts = [
+              "# Private evaluation failure diagnostics",
+              "",
+              f"- Workflow run: {os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
+              f"- Private source commit: `{os.environ['REQUESTED_SHA']}`",
+              f"- Public exercise commit: `{os.environ.get('PUBLIC_EXERCISE_SHA') or 'not resolved'}`",
+              "- Raw logs are stored only in this private repository's PR conversation.",
+              "",
+          ]
+          for label, name in (("Correctness output", "private-correctness.log"), ("Official scoring output", "private-scoring.log")):
+              path = Path(os.environ["RUNNER_TEMP"]) / name
+              parts.extend([f"## {label}", "```text"])
+              if path.exists():
+                  data = path.read_text(encoding="utf-8", errors="replace")
+                  parts.append(data[-18000:])
+              else:
+                  parts.append("No output file was produced.")
+              parts.extend(["```", ""])
+          body = "\n".join(parts)
+          Path(os.environ["RUNNER_TEMP"], "private-diagnostics.md").write_text(body, encoding="utf-8")
+          PY
+          encoded="$(base64 -w0 "$RUNNER_TEMP/private-diagnostics.md")"
+          gh api --silent --method PUT "repos/mojtaba-arvin/original-performance-takehome-private/contents/experiments/runs/$GITHUB_RUN_ID.md" -f message="docs: add private evaluation diagnostics" -f content="$encoded" -f branch="$PRIVATE_BRANCH"
       - name: Remove private source, overlay, and temporary output
         if: always()
         shell: bash
