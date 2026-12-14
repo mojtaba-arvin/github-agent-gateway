@@ -1599,7 +1599,7 @@ class GH005StandingLifecycleAuthorizationDocumentationTests(unittest.TestCase):
         self.assertIn("Do not ask for per-branch approval", skill)
         self.assertIn("non_atomic_sha_preflight_acknowledged: true", skill)
         self.assertIn("gateway-authorization:v1", skill)
-        self.assertIn("not prompts to ask the user", capability["safety_constraints"])
+        self.assertIn("not prompts for repeated user approval", capability["safety_constraints"])
         self.assertIn("exact ref", capability["implementation_notes"])
         self.assertIn("expected_default_branch_sha", OPERATIONS["rest.refs.delete"].required)
         self.assertIn("confirm_no_linked_issue_work", OPERATIONS["rest.refs.delete"].required)
