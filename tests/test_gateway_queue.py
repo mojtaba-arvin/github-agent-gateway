@@ -3,7 +3,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 from pathlib import Path
-from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages
+from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages
 
 class OrphanInboxReconciliationTests(unittest.TestCase):
     def issue(self, number=123, created_at="2026-12-12T17:00:00Z", state="open", labels=None):
@@ -821,3 +821,63 @@ class BoundedPreviewWorkflowRunInventoryTests(unittest.TestCase):
         self.assertEqual(result["status"],"PREVIEW_RUN_INVENTORY_INCOMPLETE")
         self.assertFalse(result["retry_authorized"])
         self.assertEqual(result["workflow_run"],"")
+
+
+class TerminalInboxLifecycleTests(unittest.TestCase):
+    def test_deterministic_duplicate_result_is_parsed_and_closed_not_planned(self):
+        body = "\\n".join([
+            "gateway-result:v1", "", "Request: request-duplicate-1",
+            "Status: duplicate",
+            "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/42",
+        ])
+        parsed = parse_result(body)
+        self.assertEqual(parsed["status"], "duplicate")
+        comments = [{"id": 99, "user": {"login": "github-actions[bot]"}, "body": body}]
+        record = {"request_id": "request-duplicate-1", "status": "queued"}
+        terminal = terminal_record(record, comments)
+        self.assertEqual(terminal["status"], "failed")
+        self.assertEqual(terminal["terminal_status"], "duplicate")
+        self.assertEqual(terminal["terminal_result_comment_id"], "99")
+
+    def test_idempotency_scope_is_target_and_operation_scoped(self):
+        request = SimpleNamespace(operation="workflow.dispatch", repository="Owner/Repo",
+            params={"idempotency_key": "same-key"})
+        self.assertEqual(idempotency_scope_for_request(request),
+            ("workflow.dispatch", "owner/repo", "same-key"))
+        other_target = SimpleNamespace(operation="workflow.dispatch", repository="owner/other",
+            params={"idempotency_key": "same-key"})
+        self.assertNotEqual(idempotency_scope_for_request(request), idempotency_scope_for_request(other_target))
+        no_key = SimpleNamespace(operation="workflow.dispatch", repository="owner/repo", params={})
+        self.assertIsNone(idempotency_scope_for_request(no_key))
+
+    def test_invalid_queue_record_is_removed_from_active_index_and_audited_once(self):
+        issue = {"number": 123, "labels": [{"name": "gateway-request"}]}
+        comment = {"id": 456}
+        record = {"request_id": "request-invalid-123", "status": "queued"}
+        with patch("scripts.process_gateway_queue.api") as api_mock, \\
+             patch("scripts.process_gateway_queue.index_manual_review") as index_mock:
+            quarantine_request("token", "owner", "repo", "owner/repo", "1",
+                issue, comment, record, [], "INVALID_REQUEST_CONTRACT",
+                "request contract no longer validates", [])
+        self.assertEqual(record["status"], "manual_review")
+        index_mock.assert_called_once()
+        calls = [call.args for call in api_mock.call_args_list]
+        self.assertTrue(any(call[1] == "PATCH" and "/issues/comments/456" in call[2] for call in calls))
+        self.assertTrue(any(call[1] == "POST" and "/issues/123/comments" in call[2] for call in calls))
+
+    def test_duplicate_finalization_publishes_result_closes_and_removes_queue_label(self):
+        issue = {"number": 124}
+        comment = {"id": 457}
+        record = {"request_id": "request-duplicate-124", "status": "queued"}
+        with patch.dict("os.environ", {"GITHUB_RUN_ID": "42", "GITHUB_SERVER_URL": "https://github.com"}), \\
+             patch("scripts.process_gateway_queue.api") as api_mock, \\
+             patch("scripts.process_gateway_queue.close_terminal_issue") as close_mock:
+            api_mock.return_value = ({"id": 999}, {})
+            finalize_duplicate_request("token", "owner", "repo", "owner/repo",
+                issue, comment, record, 123)
+        self.assertEqual(record["status"], "failed")
+        self.assertEqual(record["terminal_status"], "duplicate")
+        close_mock.assert_called_once_with("token", "owner", "repo", 124, "duplicate")
+        calls = [call.args for call in api_mock.call_args_list]
+        self.assertTrue(any(call[1] == "POST" and "/issues/124/comments" in call[2] for call in calls))
+        self.assertTrue(any(call[1] == "DELETE" and "/issues/124/labels/gateway-request" in call[2] for call in calls))
