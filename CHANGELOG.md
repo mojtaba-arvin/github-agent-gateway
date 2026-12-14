@@ -6,6 +6,11 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Fixed
+- Validate version-tag names against `VERSION` at the exact target commit before creating `v*` tags.
+- Require target-scoped idempotency keys for tag and Release creation; verify existing tag targets, Release title/tag equality, prerelease metadata, matching CHANGELOG section, and exact read-after-write metadata before reporting success.
+- Keep requests in `MANUAL_REVIEW_REQUIRED` out of automatic Apply dispatch even when stale retry/initial-dispatch flags are present.
+
 ### Changed
 - Pin existing-adopter Bootstrap Template Update to corrected immutable Bootstrap v0.1.0-dev.26 release commit `999c0d53af159354f3bdfb2c1996268494038625`; keep dev19 initial-adoption and self-adoption pins independent. The immutable dev25 publication remains historical and is not used as an install pin.
 
