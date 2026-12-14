@@ -241,7 +241,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         closed=source.index('if status=="queued" and issue.get("state")!="open":')
         targeted=source.index('if scan_mode=="targeted_reconcile" and status=="queued":')
-        admission=source.index('initial_dispatch=record.get("dispatch_authorized")')
+        admission=source.index("if not dispatch_is_authorized(record):")
         self.assertLess(closed,targeted)
         self.assertLess(targeted,admission)
         self.assertIn("read/reconcile-only",source)
