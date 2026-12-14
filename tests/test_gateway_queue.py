@@ -869,9 +869,12 @@ class BatchAuthorizationTests(unittest.TestCase):
 
     def verify(self, record=None, state="closed", author_id=7, request=None):
         issue = self.authorization_issue(record, state, author_id)
+        if request is None:
+            digest = hashlib.sha256(issue["body"].encode("utf-8")).hexdigest()
+            request = self.request(batch_authorization_sha256=digest)
         with patch("scripts.process_gateway_queue.api", return_value=(issue, {})):
             return validate_batch_authorization(
-                "token", "gateway-owner", "gateway", request or self.request(), {"id": 7}
+                "token", "gateway-owner", "gateway", request, {"id": 7}
             )
 
     def test_exact_closed_batch_record_authorizes_one_matching_child(self):
