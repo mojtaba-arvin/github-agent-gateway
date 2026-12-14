@@ -1,0 +1,72 @@
+# GH-005 Batch Authorization
+
+## Purpose
+
+GH-005 deletes one branch ref per execution. A multi-branch cleanup may use one authorization record for the reviewed batch, while Gateway still performs an independent safety preflight and records an independent result for every branch.
+
+A batch authorization is a scoped authorization record, not a bulk-delete operation and not a replacement for live branch checks.
+
+## Authorization record
+
+Create the record as an Issue in the Gateway repository. Its author must be the same trusted actor who creates the child GH-005 request Issues. Close the authorization Issue before submitting child requests.
+
+The complete Issue body must use this exact marker followed by one JSON object:
+
+```text
+gateway-authorization:v1
+{
+  "schema_version": 1,
+  "batch_id": "gh005-cleanup-20261214-example-01",
+  "target_repository": "owner/repository",
+  "default_branch": "main",
+  "expected_default_branch_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "non_atomic_sha_preflight_acknowledged": true,
+  "refs": [
+    {
+      "ref": "heads/docs/obsolete-branch",
+      "expected_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "disposition": "DELETE"
+    },
+    {
+      "ref": "heads/fix/unwanted-branch",
+      "expected_sha": "cccccccccccccccccccccccccccccccccccccccc",
+      "disposition": "DISCARD"
+    }
+  ]
+}
+```
+
+Contract:
+- `schema_version` is exactly `1`.
+- `batch_id` is a unique 8–128 character safe identifier.
+- `target_repository`, `default_branch`, and `expected_default_branch_sha` bind the authorization to one repository state.
+- `non_atomic_sha_preflight_acknowledged` must be `true`. GitHub's ref-delete endpoint does not support conditional SHA deletion, so the SHA preflight and delete retain a small race window.
+- `refs` contains 2–100 unique branch refs. Each entry contains exactly `ref`, `expected_sha`, and `disposition`; disposition is `DELETE` or `DISCARD`.
+- The Issue must be closed, must not be a pull request, and must be authored by the same GitHub user as each child request.
+- Compute SHA-256 over the exact UTF-8 Issue body, including the marker and newline. Do not normalize whitespace or reserialize the JSON before hashing.
+
+## Child requests
+
+Create one ordinary `rest.refs.delete` Gateway request per branch. Every child request carries the same authorization Issue number, body digest, and reviewed default-branch name:
+
+```json
+{
+  "batch_authorization_issue_number": 1234,
+  "batch_authorization_sha256": "<64 lowercase hexadecimal characters>",
+  "batch_authorization_default_branch": "main"
+}
+```
+
+The existing GH-005 fields must still identify the exact child ref, expected branch SHA, expected default-branch SHA, and matching disposition. For `DISCARD`, the child request must also include `confirm_unique_content_discard: true`.
+
+The queue verifies the closed authorization Issue, actor identity, exact body digest, target repository, default branch, default-branch SHA, acknowledgement, unique ref inventory, and exact child ref/SHA/disposition membership before leasing or dispatching Apply. An invalid or unverifiable record is quarantined for manual review and is never dispatched. The trusted queue marker records the authorization Issue, batch ID, target, default SHA, and digest.
+
+The Apply executor then independently checks the live default-branch name and SHA and performs all existing GH-005 guards: branch protection and rulesets, open PR references, linked Issue work, active workflows, unique tree content, immediate SHA revalidation, deletion, and read-after-delete verification.
+
+## Lifecycle semantics
+
+- One authorization record covers the exact reviewed batch; do not ask the user to acknowledge the same non-atomic limitation separately for every branch.
+- One child request and one terminal result are still required per branch. A child outside the record is rejected; it cannot inherit authorization from a sibling.
+- A failure or stale precondition on one child does not authorize or block a different child. Re-evaluate each child independently.
+- Changes to the target repository, default branch SHA, branch SHA, ref, or disposition require a new authorization record.
+- A single-ref GH-005 request may omit batch fields and continues to use the existing explicit single-ref contract. Do not describe such a request as batch-authorized.
