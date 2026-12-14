@@ -1573,10 +1573,17 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             raise TaskError("source Issue identity is invalid; refusing branch deletion") from exc
         if source_issue_number is not None and source_issue_number <= 0:
             raise TaskError("source Issue identity is invalid; refusing branch deletion")
-        ignored_state_index_issue_count = sum(1 for issue in open_issues if _is_machine_state_index_issue(issue))
+        def issue_references_branch_or_sha(issue: dict[str, Any]) -> bool:
+            title = str(issue.get("title") or "")
+            body = str(issue.get("body") or "")
+            return branch in title or branch in body or expected_sha in title or expected_sha in body
+
+        ignored_state_index_issue_count = sum(
+            1 for issue in open_issues
+            if _is_machine_state_index_issue(issue) and issue_references_branch_or_sha(issue)
+        )
         if any(
-            branch in str(issue.get("title") or "") or branch in str(issue.get("body") or "")
-            or expected_sha in str(issue.get("title") or "") or expected_sha in str(issue.get("body") or "")
+            issue_references_branch_or_sha(issue)
             for issue in open_issues
             if "pull_request" not in issue
             and issue.get("number") != source_issue_number
