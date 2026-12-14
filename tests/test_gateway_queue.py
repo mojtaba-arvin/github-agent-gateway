@@ -825,7 +825,7 @@ class BoundedPreviewWorkflowRunInventoryTests(unittest.TestCase):
 
 class TerminalInboxLifecycleTests(unittest.TestCase):
     def test_deterministic_duplicate_result_is_parsed_and_closed_not_planned(self):
-        body = "\\n".join([
+        body = "\n".join([
             "gateway-result:v1", "", "Request: request-duplicate-1",
             "Status: duplicate",
             "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/42",
@@ -854,9 +854,9 @@ class TerminalInboxLifecycleTests(unittest.TestCase):
         issue = {"number": 123, "labels": [{"name": "gateway-request"}]}
         comment = {"id": 456}
         record = {"request_id": "request-invalid-123", "status": "queued"}
-        with patch("scripts.process_gateway_queue.api") as api_mock, \\
-             patch("scripts.process_gateway_queue.index_manual_review") as index_mock:
-            quarantine_request("token", "owner", "repo", "owner/repo", "1",
+        with patch("scripts.process_gateway_queue.api") as api_mock:
+            with patch("scripts.process_gateway_queue.index_manual_review") as index_mock:
+                quarantine_request("token", "owner", "repo", "owner/repo", "1",
                 issue, comment, record, [], "INVALID_REQUEST_CONTRACT",
                 "request contract no longer validates", [])
         self.assertEqual(record["status"], "manual_review")
@@ -869,15 +869,15 @@ class TerminalInboxLifecycleTests(unittest.TestCase):
         issue = {"number": 124}
         comment = {"id": 457}
         record = {"request_id": "request-duplicate-124", "status": "queued"}
-        with patch.dict("os.environ", {"GITHUB_RUN_ID": "42", "GITHUB_SERVER_URL": "https://github.com"}), \\
-             patch("scripts.process_gateway_queue.api") as api_mock, \\
-             patch("scripts.process_gateway_queue.close_terminal_issue") as close_mock:
-            api_mock.return_value = ({"id": 999}, {})
-            finalize_duplicate_request("token", "owner", "repo", "owner/repo",
-                issue, comment, record, 123)
-        self.assertEqual(record["status"], "failed")
-        self.assertEqual(record["terminal_status"], "duplicate")
-        close_mock.assert_called_once_with("token", "owner", "repo", 124, "duplicate")
-        calls = [call.args for call in api_mock.call_args_list]
-        self.assertTrue(any(call[1] == "POST" and "/issues/124/comments" in call[2] for call in calls))
-        self.assertTrue(any(call[1] == "DELETE" and "/issues/124/labels/gateway-request" in call[2] for call in calls))
+        with patch.dict("os.environ", {"GITHUB_RUN_ID": "42", "GITHUB_SERVER_URL": "https://github.com"}):
+            with patch("scripts.process_gateway_queue.api") as api_mock:
+                with patch("scripts.process_gateway_queue.close_terminal_issue") as close_mock:
+                    api_mock.return_value = ({"id": 999}, {})
+                    finalize_duplicate_request("token", "owner", "repo", "owner/repo",
+                        issue, comment, record, 123)
+                    self.assertEqual(record["status"], "failed")
+                    self.assertEqual(record["terminal_status"], "duplicate")
+                    close_mock.assert_called_once_with("token", "owner", "repo", 124, "duplicate")
+                    calls = [call.args for call in api_mock.call_args_list]
+                    self.assertTrue(any(call[1] == "POST" and "/issues/124/comments" in call[2] for call in calls))
+                    self.assertTrue(any(call[1] == "DELETE" and "/issues/124/labels/gateway-request" in call[2] for call in calls))
