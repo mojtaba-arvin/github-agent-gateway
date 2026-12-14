@@ -15,7 +15,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 - Keep requests in `MANUAL_REVIEW_REQUIRED` out of automatic Apply dispatch even when stale retry/initial-dispatch flags are present.
 
 ### Changed
-- Pin existing-adopter Bootstrap Template Update to corrected immutable Bootstrap v0.1.0-dev.26 release commit `999c0d53af159354f3bdfb2c1996268494038625`; keep dev19 initial-adoption and self-adoption pins independent. The immutable dev25 publication remains historical and is not used as an install pin.
+- Pin existing-adopter Bootstrap Template Update to immutable Bootstrap v0.1.0-dev.27 release commit `f1ad259cac4a74cfc39487ad71dbdf4ba26925b6`; keep dev19 initial-adoption and self-adoption pins independent. Preserve historical dev22/dev26 acceptance evidence and the immutable dev25 publication.
 
 ## [0.1.0-rc.5] - 2026-12-14
 
