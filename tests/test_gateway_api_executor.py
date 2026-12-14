@@ -1823,6 +1823,67 @@ class P1RestCapabilityTests(unittest.TestCase):
         posted = next(payload for method, path, payload, _ in client.calls if method == "POST" and path.endswith("/releases"))
         self.assertEqual(posted["target_commitish"] if "target_commitish" in posted else SHA, SHA)
 
+    def test_release_publish_revalidates_exact_tag_and_metadata_before_publish(self):
+        tag_commit = SHA
+        class ReleasePublishClient(FakeClient):
+            def __init__(self):
+                super().__init__()
+                self.release = {
+                    "id": 77, "tag_name": "v1.2.3", "name": "v1.2.3",
+                    "draft": True, "prerelease": False,
+                    "body": "## [1.2.3] - 2026-12-14\n\n### Fixed\n- Release metadata.",
+                }
+
+            def get(self, path):
+                if path.endswith("/releases/77"):
+                    return dict(self.release)
+                if path.endswith("/git/ref/tags/v1.2.3"):
+                    return {"object": {"type": "commit", "sha": tag_commit}}
+                if path.endswith("/commits/" + tag_commit):
+                    return {"sha": tag_commit}
+                if path.endswith("/contents/VERSION?ref=" + tag_commit):
+                    return {"encoding": "base64", "content": "\n" + base64.b64encode(b"1.2.3\n").decode() + "\n"}
+                if path.endswith("/contents/CHANGELOG.md?ref=" + tag_commit):
+                    return {"encoding": "base64", "content": "\n" + base64.b64encode(
+                        b"# Changelog\n\n## [1.2.3] - 2026-12-14\n\n### Fixed\n- Release metadata.\n"
+                    ).decode() + "\n"}
+                return super().get(path)
+
+            def request(self, method, path, payload=None, **kwargs):
+                if method == "PATCH" and path.endswith("/releases/77"):
+                    self.calls.append((method, path, payload, kwargs))
+                    self.release.update(payload)
+                    return dict(self.release), {}
+                return super().request(method, path, payload, **kwargs)
+
+        client = ReleasePublishClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.releases.publish", {"release_id": 77}), "app-token")
+        self.assertTrue(result["data"]["verified"])
+        self.assertEqual(result["data"]["target_sha"], tag_commit)
+        self.assertFalse(result["data"]["draft"])
+        self.assertEqual(sum(1 for method, path, _, _ in client.calls if method == "PATCH" and path.endswith("/releases/77")), 1)
+
+    def test_release_publish_rejects_tampered_draft_metadata_before_patch(self):
+        class TamperedReleaseClient(FakeClient):
+            def __init__(self):
+                super().__init__()
+                self.release = {
+                    "id": 77, "tag_name": "v1.2.3", "name": "Product-v1.2.3",
+                    "draft": True, "prerelease": False,
+                    "body": "## [1.2.3] - 2026-12-14",
+                }
+            def get(self, path):
+                if path.endswith("/releases/77"):
+                    return dict(self.release)
+                return super().get(path)
+
+        client = TamperedReleaseClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaises(TaskError):
+                execute(request("rest.releases.publish", {"release_id": 77}), "app-token")
+        self.assertFalse(any(method == "PATCH" and path.endswith("/releases/77") for method, path, _, _ in client.calls))
+
     def test_release_create_rejects_prerelease_mismatch_before_post(self):
         tag_object_sha = "b" * 40
         class ReleaseValidationClient(FakeClient):
