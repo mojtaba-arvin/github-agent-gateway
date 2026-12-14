@@ -22,6 +22,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 - Read GraphQL error and rate-limit counters from the metrics source when determining queue-comment benchmark status.
 - Recognize branch content already merged through an associated PR to the current default branch, even when later commits edit the same file; require the merged commit to remain reachable and retain exact-SHA preflight.
 - Repair deterministic request-failure cleanup so terminal GH-005 failures can close the source Issue and remove the request label without a secondary exception.
+- Make the product release workflow accept the Gateway-injected request ID and expose it in the run name so GH-001 can correlate deliberate RC publication.
 
 ### Changed
 - Record bounded GH-021 App-backed Template Update Apply acceptance: PR creation and exact read-back succeeded for eight adopters using Bootstrap dev22: resilient-delivery #187, open-ielts-strategy #484, openstrategist #159, voxpipe #446, data-to-decision-copilot #389, health-monitoring-helmet #639, ghif #285, and agent-native #859. The Gateway self-target Preview remains fail-closed on three managed-path drift conflicts and performed no writes; GH-021 is not declared generally accepted.
