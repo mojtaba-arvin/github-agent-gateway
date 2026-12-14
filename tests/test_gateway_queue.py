@@ -842,7 +842,7 @@ class BatchAuthorizationTests(unittest.TestCase):
         return value
 
     def authorization_issue(self, record=None, state="closed", author_id=7):
-        body = "gateway-authorization:v1\\n" + json.dumps(
+        body = "gateway-authorization:v1\n" + json.dumps(
             self.record() if record is None else record, sort_keys=True, separators=(",", ":")
         )
         return {
