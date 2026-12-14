@@ -21,7 +21,6 @@ jobs:
       idempotency_key: ${{ steps.request.outputs.idempotency_key }}
       operation: ${{ steps.request.outputs.operation }}
       queued: ${{ steps.enqueue.outputs.queued }}
-      queued: ${{ steps.enqueue.outputs.queued }}
     if: >-
       github.event.issue.pull_request == null &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
