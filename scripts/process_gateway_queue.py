@@ -565,13 +565,20 @@ def reserve_target_repository(selected:set[str],repository:str)->bool:
     selected.add(key)
     return True
 
+def dispatch_is_authorized(record:dict[str,Any])->bool:
+    """Manual-review states can never be made dispatchable by stale authorization flags."""
+    if not isinstance(record,dict) or record.get("status") in {"manual_review","MANUAL_REVIEW_REQUIRED"}:
+        return False
+    return (record.get("dispatch_authorized") is True and record.get("queue_reason")=="initial_admission") or record.get("retry_safe") is True
+
+
 def idempotency_scope_for_request(request:Any)->tuple[str,str,str]|None:
     """Return the exact target-scoped idempotency identity for operations that require it."""
     operation=getattr(request,"operation",None)
     repository=getattr(request,"repository",None)
     params=getattr(request,"params",None)
     key=params.get("idempotency_key") if isinstance(params,dict) else None
-    if operation not in {"workflow.dispatch","bootstrap.adoption","bootstrap.self_adoption"}:
+    if operation not in {"workflow.dispatch","bootstrap.adoption","bootstrap.self_adoption","rest.tags.create","rest.releases.create"}:
         return None
     if not isinstance(repository,str) or not isinstance(key,str) or not key:
         return None
@@ -946,9 +953,8 @@ def main()->int:
                 index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
                 summary.append(f"Issue #{issue['number']}: queue status manual_review; awaiting a verifiable terminal result.")
             continue
-        initial_dispatch=record.get("dispatch_authorized") is True and record.get("queue_reason")=="initial_admission"
-        if not initial_dispatch and record.get("retry_safe") is not True:
-            summary.append(f"Issue #{issue['number']}: queue record is not authorized for dispatch; skipped.")
+        if not dispatch_is_authorized(record):
+            summary.append(f"Issue #{issue['number']}: queue record is in manual review or is not authorized for dispatch; skipped.")
             continue
         try:
             if not isinstance(record.get("retry_at"),str) or epoch(record["retry_at"])>now:
