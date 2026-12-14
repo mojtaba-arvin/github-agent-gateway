@@ -25,6 +25,15 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
         self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "537eb3b35929b50f100d617149b301c7ba2368df")
 
+    def test_gateway_failure_cleanup_imports_json_before_label_cleanup(self):
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
+        cleanup = workflow.split(
+            "      - name: Close the source Issue after a deterministic terminal failure", 1
+        )[1].split("\n      - name:", 1)[0]
+        self.assertRegex(cleanup, r"(?m)^\s+import\s+[^\n]*\bjson\b")
+        self.assertIn("json.loads", cleanup)
+
     def test_gh012_homepage_acceptance_is_explicitly_pending(self):
         root = Path(__file__).resolve().parents[1]
         catalog = json.loads((root / "docs/reference/gateway/github-app-capabilities.json").read_text(encoding="utf-8"))

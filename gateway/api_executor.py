@@ -1449,7 +1449,53 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                 "target_commit_sha": expected_sha,
             }
 
+        merged_pr_proof = None
         if changed_paths and (history_only or comparison_mode == "tree_only"):
+            def merged_pr_content_proof() -> dict[str, Any] | None:
+                # A branch commit can be fully merged by PR even after the default branch
+                # later edits the same file. Blob equality against today's tree is not a
+                # reliable substitute for merged-commit ancestry.
+                associated_prs = _call_with_stage(
+                    client, "merged_pr_commit_pull_request_inventory", client.paginate,
+                    repo + "/commits/" + expected_sha + "/pulls?per_page=100",
+                )
+                if not isinstance(associated_prs, list) or len(associated_prs) > 100:
+                    raise TaskError("merged pull-request association inventory is incomplete or oversized; refusing deletion")
+                for pr in associated_prs:
+                    if not isinstance(pr, dict):
+                        raise TaskError("merged pull-request association inventory contains a malformed record; refusing deletion")
+                    base = pr.get("base") if isinstance(pr.get("base"), dict) else {}
+                    head = pr.get("head") if isinstance(pr.get("head"), dict) else {}
+                    merge_sha = pr.get("merge_commit_sha")
+                    pr_number = pr.get("number")
+                    if (
+                        not pr.get("merged_at")
+                        or base.get("ref") != default_branch
+                        or type(pr_number) is not int or pr_number <= 0
+                        or not isinstance(merge_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", merge_sha)
+                        or not isinstance(head.get("sha"), str) or not re.fullmatch(r"[0-9a-f]{40}", head["sha"])
+                    ):
+                        continue
+                    reachability = _call_with_stage(
+                        client, "merged_pull_request_default_branch_reachability", client.get,
+                        repo + "/compare/" + merge_sha + "..." + urllib.parse.quote(default_branch, safe="/"),
+                    )
+                    merge_base = reachability.get("merge_base_commit") if isinstance(reachability, dict) else None
+                    if (
+                        not isinstance(reachability, dict)
+                        or type(reachability.get("ahead_by")) is not int
+                        or reachability.get("behind_by") != 0
+                        or not isinstance(merge_base, dict)
+                        or merge_base.get("sha") != merge_sha
+                    ):
+                        continue
+                    return {
+                        "pull_request_number": pr_number,
+                        "pull_request_head_sha": head["sha"],
+                        "merge_commit_sha": merge_sha,
+                    }
+                return None
+
             def path_entry(
                 commit_sha: str,
                 path: str,
@@ -1536,6 +1582,13 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                     elif p.get("lifecycle_disposition") == "DISCARD" and p.get("confirm_unique_content_discard") is True:
                         unique_paths_discarded.append(path)
                     else:
+                        if merged_pr_proof is None:
+                            merged_pr_proof = merged_pr_content_proof()
+                        if merged_pr_proof is not None:
+                            # The exact branch head is contained in a merged PR to the
+                            # current default branch, and that merge commit is reachable.
+                            # Later edits to the same file do not make the old branch unique.
+                            break
                         raise TaskError("branch has unique tree content not preserved on the default branch; integrate wanted changes or explicitly choose DISCARD with confirm_unique_content_discard=true.", stage="branch_content_guard", field="params.lifecycle_evidence", code="BRANCH_CONTENT_NOT_PRESERVED")
         if p.get("lifecycle_disposition") == "DISCARD" and not unique_paths_discarded:
             raise TaskError("DISCARD disposition was supplied but no unique tree content was found; use DELETE instead.", stage="branch_content_guard", field="params.lifecycle_disposition", code="DISCARD_WITHOUT_UNIQUE_CONTENT")
@@ -1622,6 +1675,10 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             "ahead_by": ahead_by, "behind_by": behind_by, "history_only": history_only,
             "comparison_mode": comparison_mode,
             "changed_paths_preserved": not archive_tag_used and not unique_paths_discarded,
+            "merged_pr_content_preserved": merged_pr_proof is not None,
+            "merged_pr_number": merged_pr_proof["pull_request_number"] if merged_pr_proof else None,
+            "merged_pr_head_sha": merged_pr_proof["pull_request_head_sha"] if merged_pr_proof else "",
+            "merged_pr_merge_commit_sha": merged_pr_proof["merge_commit_sha"] if merged_pr_proof else "",
             "unique_content_discarded": bool(unique_paths_discarded),
             "discarded_unique_paths": unique_paths_discarded,
             "changed_path_count": len(changed_paths),

@@ -195,6 +195,8 @@ class FakeClient:
 
     def paginate(self, path):
         self.paginate_calls.append(path)
+        if "/commits/" in path and path.endswith("/pulls?per_page=100"):
+            return []
         if path.endswith("/environments/old-env/deployment-branch-policies"):
             return []
         if path.endswith("/environments/pypi/deployment-branch-policies"):
@@ -1082,6 +1084,132 @@ class P1RestCapabilityTests(unittest.TestCase):
             with self.assertRaises(TaskError):
                 execute(request("rest.refs.delete", delete_params(expected_sha="b" * 40)), "app-token")
         self.assertFalse(any(call[0] == "DELETE" for call in client.calls))
+
+    def test_ref_delete_accepts_exact_branch_head_merged_to_default_even_after_later_file_edits(self):
+        branch_sha = "b" * 40
+        merge_sha = "c" * 40
+
+        class MergedBranchPR(FakeClient):
+            def get(self, path):
+                if path.endswith("/git/ref/heads/old-branch"):
+                    if self.deleted_ref:
+                        raise GitHubAPIError(404, "not found")
+                    return {"object": {"sha": branch_sha}}
+                if path.endswith("/compare/main...old-branch"):
+                    return {"status": "ahead", "ahead_by": 1, "behind_by": 1,
+                            "commits": [{"sha": branch_sha}], "files": [{"filename": "CHANGELOG.md"}]}
+                if path.endswith("/compare/" + merge_sha + "...main"):
+                    return {"status": "ahead", "ahead_by": 2, "behind_by": 0,
+                            "merge_base_commit": {"sha": merge_sha}}
+                if path.endswith("/git/trees/" + "c" * 40):
+                    return {"truncated": False, "tree": [{"path": "CHANGELOG.md", "type": "blob",
+                            "mode": "100644", "sha": "d" * 40}]}
+                if path.endswith("/git/trees/" + "d" * 40):
+                    return {"truncated": False, "tree": [{"path": "CHANGELOG.md", "type": "blob",
+                            "mode": "100644", "sha": "e" * 40}]}
+                return super().get(path)
+
+            def paginate(self, path):
+                if path.endswith("/commits/" + branch_sha + "/pulls?per_page=100"):
+                    return [{"number": 5488, "merged_at": "2026-12-14T05:00:00Z",
+                             "base": {"ref": "main"}, "head": {"sha": branch_sha},
+                             "merge_commit_sha": merge_sha}]
+                if path.endswith("/branches?per_page=100"):
+                    return [{"name": "old-branch", "commit": {"sha": branch_sha}}]
+                return super().paginate(path)
+
+        client = MergedBranchPR()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.refs.delete", delete_params(expected_sha=branch_sha)), "app-token")
+        data = result["data"]
+        self.assertTrue(client.deleted_ref)
+        self.assertTrue(data["merged_pr_content_preserved"])
+        self.assertEqual(data["merged_pr_number"], 5488)
+        self.assertEqual(data["merged_pr_head_sha"], branch_sha)
+        self.assertEqual(data["merged_pr_merge_commit_sha"], merge_sha)
+        self.assertTrue(data["changed_paths_preserved"])
+        self.assertFalse(data["unique_content_discarded"])
+
+    def test_ref_delete_accepts_branch_ancestor_in_merged_pr_history(self):
+        branch_sha = "b" * 40
+        pr_head_sha = "d" * 40
+        merge_sha = "c" * 40
+
+        class AncestorMergedPR(FakeClient):
+            def get(self, path):
+                if path.endswith("/git/ref/heads/old-branch"):
+                    if self.deleted_ref:
+                        raise GitHubAPIError(404, "not found")
+                    return {"object": {"sha": branch_sha}}
+                if path.endswith("/compare/main...old-branch"):
+                    return {"status": "ahead", "ahead_by": 1, "behind_by": 1,
+                            "commits": [{"sha": branch_sha}], "files": [{"filename": "CHANGELOG.md"}]}
+                if path.endswith("/compare/" + merge_sha + "...main"):
+                    return {"status": "ahead", "ahead_by": 2, "behind_by": 0,
+                            "merge_base_commit": {"sha": merge_sha}}
+                if path.endswith("/git/trees/" + "c" * 40):
+                    return {"truncated": False, "tree": [{"path": "CHANGELOG.md", "type": "blob",
+                            "mode": "100644", "sha": "d" * 40}]}
+                if path.endswith("/git/trees/" + "d" * 40):
+                    return {"truncated": False, "tree": [{"path": "CHANGELOG.md", "type": "blob",
+                            "mode": "100644", "sha": "e" * 40}]}
+                return super().get(path)
+
+            def paginate(self, path):
+                if path.endswith("/commits/" + branch_sha + "/pulls?per_page=100"):
+                    # GitHub's commit-associated PR endpoint proves this branch head
+                    # is an ancestor commit included in the later merged PR.
+                    return [{"number": 5493, "merged_at": "2026-12-14T05:20:00Z",
+                             "base": {"ref": "main"}, "head": {"sha": pr_head_sha},
+                             "merge_commit_sha": merge_sha}]
+                if path.endswith("/branches?per_page=100"):
+                    return [{"name": "old-branch", "commit": {"sha": branch_sha}}]
+                return super().paginate(path)
+
+        client = AncestorMergedPR()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.refs.delete", delete_params(expected_sha=branch_sha)), "app-token")
+        self.assertTrue(client.deleted_ref)
+        self.assertTrue(result["data"]["merged_pr_content_preserved"])
+        self.assertEqual(result["data"]["merged_pr_number"], 5493)
+        self.assertEqual(result["data"]["merged_pr_head_sha"], pr_head_sha)
+
+    def test_ref_delete_does_not_treat_unmerged_or_wrong_base_pr_as_preserved(self):
+        branch_sha = "b" * 40
+        merge_sha = "c" * 40
+
+        class UnmergedOrWrongBasePR(FakeClient):
+            def get(self, path):
+                if path.endswith("/git/ref/heads/old-branch"):
+                    return {"object": {"sha": branch_sha}}
+                if path.endswith("/compare/main...old-branch"):
+                    return {"status": "ahead", "ahead_by": 1, "behind_by": 1,
+                            "commits": [{"sha": branch_sha}], "files": [{"filename": "unique-work.py"}]}
+                if path.endswith("/git/trees/" + "c" * 40):
+                    return {"truncated": False, "tree": [{"path": "unique-work.py", "type": "blob",
+                            "mode": "100644", "sha": "d" * 40}]}
+                if path.endswith("/git/trees/" + "d" * 40):
+                    return {"truncated": False, "tree": [{"path": "unique-work.py", "type": "blob",
+                            "mode": "100644", "sha": "e" * 40}]}
+                return super().get(path)
+
+            def paginate(self, path):
+                if path.endswith("/commits/" + branch_sha + "/pulls?per_page=100"):
+                    return [
+                        {"number": 10, "merged_at": None, "base": {"ref": "main"},
+                         "head": {"sha": branch_sha}, "merge_commit_sha": merge_sha},
+                        {"number": 11, "merged_at": "2026-12-14T05:00:00Z", "base": {"ref": "release"},
+                         "head": {"sha": branch_sha}, "merge_commit_sha": merge_sha},
+                    ]
+                if path.endswith("/branches?per_page=100"):
+                    return [{"name": "old-branch", "commit": {"sha": branch_sha}}]
+                return super().paginate(path)
+
+        client = UnmergedOrWrongBasePR()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "branch has unique tree content not preserved"):
+                execute(request("rest.refs.delete", delete_params(expected_sha=branch_sha)), "app-token")
+        self.assertFalse(client.deleted_ref)
 
     def test_ref_delete_allows_explicit_discard_of_unique_content_without_archive(self):
         branch_sha = "b" * 40
