@@ -64,7 +64,7 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
         )[0]
         failure_step = workflow.split(
             "      - name: Close the source Issue after a deterministic terminal failure", 1
-        )[1].split("\\n  privacy-cleanup:", 1)[0]
+        )[1].split("\n  privacy-cleanup:", 1)[0]
         self.assertIn("ref: main", checkout)
         self.assertIn("path: .gateway-lifecycle-policy", checkout)
         self.assertIn("steps.lifecycle-policy.outcome == 'success'", failure_step)
