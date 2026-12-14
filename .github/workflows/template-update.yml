@@ -30,7 +30,7 @@ jobs:
           SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
           echo "::error::Target-local Bootstrap template updates are retired."
-          echo "Use the configured Gateway Issue Inbox with bootstrap.adoption operation=template_update_preview, then template_update_apply using the exact Preview digest, destination SHA, and idempotency key."
+          echo "Use the configured Gateway Issue Inbox with bootstrap.adoption operation=template_update_preview, then operation=template_update_apply using the exact Preview destination SHA, plan digest, and idempotency_key. Apply requires the target-scoped workflows:write permission."
           echo "Gateway request correlation: $GATEWAY_REQUEST_ID"
           echo "Requested source SHA: $SOURCE_SHA"
           exit 1

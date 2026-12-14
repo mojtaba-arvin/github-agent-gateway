@@ -120,7 +120,7 @@ Gateway must:
 - reject private/internal/unknown targets before any public Gateway Inbox write;
 - fetch source artifacts only from the fixed Bootstrap repository at the supplied immutable SHA;
 - execute the same versioned plan semantics and validate the plan digest;
-- scope the App token to the exact target repository and minimum Contents/Issues/Pull requests permissions;
+- scope the App token to the exact target repository and minimum Contents/Workflows/Issues/Pull requests permissions;
 - serialize or reconcile concurrent/replayed Apply requests;
 - recheck the exact destination base immediately before writes;
 - create one issue-linked branch/commit/PR and read back the exact result;
@@ -131,7 +131,7 @@ The Gateway capability must be implemented and registered before it is advertise
 ## Safety invariants
 
 - No writes to the destination default branch.
-- No force push, ref force update, ruleset bypass, auto-merge, or required-check weakening.
+- No force push, ref force update, ruleset bypass, direct merge, per-PR Auto-merge mutation inside the adoption Apply transaction, or required-check weakening. After Apply verifies the exact PR head, the invoking agent may separately enable Auto-merge on that exact PR only when the repository-level setting is enabled and all destination-required checks, reviews, protections, and merge-queue rules remain enforced.
 - No repository settings, secrets, variables, environments, App installations, collaborators, rulesets, or branch protection mutations.
 - No target-side Gateway credential or PAT.
 - No trust allowlist enrollment as part of adoption; Task-v1 remains inactive by default.
@@ -170,7 +170,7 @@ The Gateway Skill runs in `BOOTSTRAP_CHILD` mode and is strictly read-only. Its 
 - `source_qualification.status=VERIFIED` and `target_scope.status=VERIFIED`;
 - exact target repository, default branch and destination base SHA;
 - exactly three allowed Gateway-owned artifacts, with source paths, `externally-managed` ownership, regular-file modes, base64 content and SHA-256 digests;
-- locator/lock parity with the pinned Gateway source; a capability migration base selected from the destination's exact immutable Skill-lock ref (`gateway-capabilities-v1` at `1e7789d9948655adafc62615d00926d4049377cb` or `gateway-capabilities-v2` at `bf0f9a8904b66ce827e7790f3b22be2c32b8b141` or `615e6e0984dedf5e53482ea3496f52fda0089c64` (the template blob is byte-identical));
+- locator/lock parity with the pinned Gateway source; a capability migration base selected only from the destination's exact immutable Skill-lock ref and version through `GATEWAY_CAPABILITY_BASES`; the registry pins exact `templates/agent-capabilities.md` bytes and SHA-256 for each supported historical commit, while the returned child capability document must match the current pinned source SHA-256. Unknown refs, mismatched versions, and locally customized routing sections fail closed.
 
 `build_gateway_child_plan` validates the child response and plans only the three Gateway-owned paths. `combine_composite_plan` rejects path ownership overlap and binds both plans, reconciliation evidence, file owners, before/after hashes and modes, routing-section digest, and compact AGENTS evidence. `canonical_plan_document` refuses to produce a digest unless the child result and AGENTS integration are both READY. The digest is computed over canonical UTF-8 JSON with sorted keys and compact separators.
 
