@@ -659,6 +659,25 @@ def main()->int:
         if not markers:
             if scan_mode=="inventory_only":
                 inventory_counts["malformed_markers" if queue_marker_seen else "unmarked_gateway_issues"]+=1
+            elif scan_mode=="manual_review":
+                inbox_records=[]
+                for existing in comments:
+                    if (existing.get("user") or {}).get("login") not in TRUSTED_RESULT_AUTHORS:
+                        continue
+                    raw=str(existing.get("body") or "")
+                    if not raw.startswith(INBOX_MARKER):
+                        continue
+                    try:
+                        payload=json.loads(raw[len(INBOX_MARKER):].strip())
+                    except (ValueError,TypeError):
+                        continue
+                    if isinstance(payload,dict) and payload.get("retry_authorized") is False:
+                        inbox_records.append(payload)
+                if inbox_records:
+                    latest=inbox_records[-1]
+                    add_manual_review(manual_reviews,issue,{"request_id":latest.get("request_id") or f"issue-{issue['number']}",
+                        "reason":latest.get("reason") or latest.get("failure_code") or "admission requires manual review"})
+                    summary.append(f"Issue #{issue['number']}: pre-admission failure remains indexed for manual review; no Apply replay.")
             elif scan_mode=="orphan_reconcile" and not queue_marker_seen:
                 diagnosis=orphan_inbox_diagnosis(issue,comments,preview_runs,repository,now,orphan_grace_minutes,preview_inventory_complete)
                 if diagnosis is not None:
