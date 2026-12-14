@@ -143,7 +143,11 @@ def run_iteration(token: str, owner: str, name: str, repository: str,
             "graphql_errors": optimized_metrics["graphql_comment_errors"],
             "rate_limit_responses": optimized_metrics["rate_limit_responses"],
         },
-        "status": "failed" if mismatches or optimized["graphql_errors"] or optimized["rate_limit_responses"] else "passed",
+        "status": "failed" if (
+            mismatches
+            or optimized_metrics["graphql_comment_errors"]
+            or optimized_metrics["rate_limit_responses"]
+        ) else "passed",
         "parity_mismatches": mismatches,
         "parity_mismatch_details": mismatch_details,
     }
