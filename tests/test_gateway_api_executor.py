@@ -979,12 +979,16 @@ class P1RestCapabilityTests(unittest.TestCase):
                     return [state_issue]
                 return super().paginate(path)
 
-        client = StateIndex()
-        with patch("gateway.api_executor.GitHubClient", return_value=client):
-            result = execute(request("rest.refs.delete", delete_params()), "app-token")
-        self.assertEqual(result["status"], "ok")
-        self.assertTrue(client.deleted_ref)
-        self.assertEqual(result["data"]["ignored_machine_state_index_issue_count"], 1)
+        for state_label in ("bootstrap:state", "gateway:state"):
+            state_issue["labels"] = [{"name": state_label}]
+            client = StateIndex()
+            with self.subTest(state_label=state_label), patch(
+                "gateway.api_executor.GitHubClient", return_value=client
+            ):
+                result = execute(request("rest.refs.delete", delete_params()), "app-token")
+            self.assertEqual(result["status"], "ok")
+            self.assertTrue(client.deleted_ref)
+            self.assertEqual(result["data"]["ignored_machine_state_index_issue_count"], 1)
 
     def test_ref_delete_still_blocks_human_or_unlabelled_bot_issues(self):
         issues = [
