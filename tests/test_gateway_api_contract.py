@@ -1267,12 +1267,12 @@ if __name__ == "__main__":
 
 
 class GatewaySelfPinTests(unittest.TestCase):
-    def test_self_consumer_locator_and_lock_match_the_prior_immutable_release(self):
+    def test_self_consumer_locator_and_lock_match_the_current_immutable_release(self):
         root = Path(__file__).resolve().parents[1]
         config = json.loads((root / ".github/agent-gateway.json").read_text(encoding="utf-8"))
         lock = json.loads((root / ".github/agent-gateway-skill.json").read_text(encoding="utf-8"))
-        self.assertEqual(config["gateway_ref"], "02f80f6c40089e7689b4e470c49b1b3289a13084")
-        self.assertEqual(config["gateway_skill_version"], "0.1.0-dev.24")
+        self.assertEqual(config["gateway_ref"], "72b81a9ec8310aa73dbd326dd56f411b64bac384")
+        self.assertEqual(config["gateway_skill_version"], "0.1.0-rc.5")
         self.assertEqual(lock["source"]["ref"], config["gateway_ref"])
         self.assertEqual(lock["version"], config["gateway_skill_version"])
         self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), "0.1.0-rc.5")
