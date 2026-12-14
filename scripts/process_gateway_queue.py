@@ -841,16 +841,6 @@ def main()->int:
                 "REQUEST_IDENTITY_MISMATCH","request ID, digest, or target repository differs from the immutable admission record",manual_reviews)
             summary.append(f"Issue #{issue['number']}: request identity/digest mismatch quarantined; automatic admission withheld.")
             continue
-        batch_authorization=None
-        if request.operation=="rest.refs.delete":
-            try:
-                batch_authorization=validate_batch_authorization(token,owner,name,request,actor)
-            except Exception as exc:
-                reason=" ".join(str(exc).split())[:500]
-                quarantine_request(token,owner,name,repository,repository_id,issue,comment,record,comments,
-                    "BATCH_AUTHORIZATION_INVALID",reason,manual_reviews)
-                summary.append(f"Issue #{issue['number']}: GH-005 batch authorization rejected; no Apply dispatch. {reason}")
-                continue
         duplicate=seen_request_ids.get(request.request_id)
         idempotency_key=str(request.params.get("idempotency_key",""))
         idempotency_scope=idempotency_scope_for_request(request)
@@ -969,6 +959,16 @@ def main()->int:
                 "INVALID_RETRY_TIMESTAMP","queue retry timestamp is malformed; automatic admission withheld",manual_reviews)
             summary.append(f"Issue #{issue['number']}: invalid retry timestamp quarantined for manual review.")
             continue
+        batch_authorization=None
+        if request.operation=="rest.refs.delete":
+            try:
+                batch_authorization=validate_batch_authorization(token,owner,name,request,actor)
+            except Exception as exc:
+                reason=" ".join(str(exc).split())[:500]
+                quarantine_request(token,owner,name,repository,repository_id,issue,comment,record,comments,
+                    "BATCH_AUTHORIZATION_INVALID",reason,manual_reviews)
+                summary.append(f"Issue #{issue['number']}: GH-005 batch authorization rejected; no Apply dispatch. {reason}")
+                continue
         with tempfile.TemporaryDirectory(prefix="gateway-queue-") as tmp:
             body_file=Path(tmp)/"request.txt"; output_file=Path(tmp)/"outputs.txt"; body_file.write_text(body,encoding="utf-8")
             env=validation_environment(token); env["GITHUB_OUTPUT"]=str(output_file)
