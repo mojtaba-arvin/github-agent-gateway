@@ -68,6 +68,8 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
         self.assertIsNone(close_reason_for_result("failed", result))
         contradictory = {**result, "data": {**result["data"], "no_writes": False}}
         self.assertIsNone(close_reason_for_result("error", contradictory))
+        unrelated = {**result, "operation": "rest.refs.delete"}
+        self.assertIsNone(close_reason_for_result("error", unrelated))
 
     def test_gh021_preview_errors_without_proven_no_write_remain_open(self):
         base = {
