@@ -642,6 +642,53 @@ def _assert_environment_unreferenced(client: "GitHubClient", repo: str, default_
     return commit_sha
 
 
+def _read_text_file_at_commit(client: GitHubClient, repo: str, path: str, commit_sha: str) -> str:
+    commit = client.get(repo + "/commits/" + _segment(commit_sha, "commit SHA"))
+    if not isinstance(commit, dict) or commit.get("sha") != commit_sha:
+        raise TaskError("release source commit does not resolve to the exact requested SHA")
+    encoded = client.get(repo + "/contents/" + urllib.parse.quote(path, safe="/") + "?ref=" + commit_sha)
+    if not isinstance(encoded, dict) or encoded.get("encoding") != "base64" or not isinstance(encoded.get("content"), str):
+        raise TaskError(f"{path} at the exact release commit is missing or not base64 encoded")
+    try:
+        raw = base64.b64decode(encoded["content"], validate=True)
+        return raw.decode("utf-8")
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise TaskError(f"{path} at the exact release commit is not valid UTF-8 content") from exc
+
+
+def _version_marker_at_commit(client: GitHubClient, repo: str, commit_sha: str) -> str:
+    version = _read_text_file_at_commit(client, repo, "VERSION", commit_sha).strip()
+    if not re.fullmatch(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?", version):
+        raise TaskError("VERSION at the exact release commit is not a valid semantic version marker")
+    return version
+
+
+def _resolve_tag_commit(client: GitHubClient, repo: str, tag_name: str) -> str:
+    ref_path = repo + "/git/ref/tags/" + urllib.parse.quote(tag_name, safe="/")
+    tag_ref = client.get(ref_path)
+    obj = tag_ref.get("object") if isinstance(tag_ref, dict) else None
+    if not isinstance(obj, dict) or not isinstance(obj.get("sha"), str):
+        raise TaskError("existing tag ref does not contain a valid object")
+    if obj.get("type") == "tag":
+        tag_object = client.get(repo + "/git/tags/" + _segment(obj["sha"], "tag object SHA"))
+        obj = tag_object.get("object") if isinstance(tag_object, dict) else None
+    if not isinstance(obj, dict) or obj.get("type") != "commit" or not isinstance(obj.get("sha"), str) or not re.fullmatch(r"[0-9a-f]{40}", obj["sha"]):
+        raise TaskError("release tag must resolve to one full commit SHA")
+    commit = client.get(repo + "/commits/" + obj["sha"])
+    if not isinstance(commit, dict) or commit.get("sha") != obj["sha"]:
+        raise TaskError("release tag peeled commit failed exact SHA read-back")
+    return obj["sha"]
+
+
+def _changelog_heading_at_commit(client: GitHubClient, repo: str, commit_sha: str, version: str) -> str:
+    changelog = _read_text_file_at_commit(client, repo, "CHANGELOG.md", commit_sha)
+    pattern = re.compile(r"(?m)^## \\[" + re.escape(version) + r"\\](?:\\s+.*)?$")
+    matches = pattern.findall(changelog)
+    if len(matches) != 1:
+        raise TaskError("CHANGELOG.md must contain exactly one section for the release VERSION")
+    return matches[0]
+
+
 def execute(request: GatewayRequest, token: str, *, source_issue_number: int | None = None, actor_id: int | None = None, actor_login: str | None = None, gateway_token: str | None = None, target_app_id: int | None = None, target_installation_id: int | None = None) -> dict[str, Any]:
     client = GitHubClient(token)
     p = request.params
@@ -1707,6 +1754,13 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             except GitHubAPIError as exc:
                 if exc.status != 404:
                     raise
+            commit = client.get(repo + "/commits/" + _segment(p["target_sha"], "target commit SHA"))
+            if not isinstance(commit, dict) or commit.get("sha") != p["target_sha"]:
+                raise TaskError("tag target does not resolve to the exact requested commit SHA")
+            if p["tag"].startswith("v"):
+                version = _version_marker_at_commit(client, repo, p["target_sha"])
+                if p["tag"] != "v" + version:
+                    raise TaskError("version tag must exactly equal v plus VERSION at the target commit")
             tag_obj = {"tag":p["tag"],"message":p["message"],"object":p["target_sha"],"type":"commit"}
             if "tagger_name" in p or "tagger_email" in p:
                 if not p.get("tagger_name") or not p.get("tagger_email"):
@@ -1736,15 +1790,38 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         if op.endswith(".list"):
             return _result(op, "ok", client.paginate(repo + "/releases"))
         if op.endswith(".create"):
-            body = {"tag_name":p["tag_name"],"name":p["name"],"draft":_check_bool(p,"draft",True),
-                    "prerelease":_check_bool(p,"prerelease",False)}
-            for key in ("body","target_commitish"):
-                if key in p: body[key]=p[key]
+            tag_name = _segment(p["tag_name"], "tag name")
+            if p["name"] != tag_name:
+                raise TaskError("release name must exactly equal tag_name")
+            tag_commit = _resolve_tag_commit(client, repo, tag_name)
+            version = _version_marker_at_commit(client, repo, tag_commit)
+            expected_prerelease = "-" in version
+            if p["prerelease"] is not expected_prerelease:
+                raise TaskError("prerelease must match the prerelease status of VERSION at the tag target")
+            if "target_commitish" in p and p["target_commitish"] != tag_commit:
+                raise TaskError("target_commitish must equal the exact peeled tag commit SHA")
+            changelog_heading = _changelog_heading_at_commit(client, repo, tag_commit, version)
+            if changelog_heading not in p["body"]:
+                raise TaskError("release notes must include the exact matching CHANGELOG.md section heading")
             existing=client.paginate(repo+"/releases")
-            if any(x.get("tag_name")==p["tag_name"] for x in existing):
+            if any(x.get("tag_name")==tag_name for x in existing):
                 raise TaskError("a release already exists for this tag")
+            body = {"tag_name":tag_name,"name":tag_name,"draft":_check_bool(p,"draft",True),
+                    "prerelease":expected_prerelease,"body":p["body"]}
             result,_=client.request("POST",repo+"/releases",body)
-            return _result(op,"ok",result)
+            if not isinstance(result, dict) or type(result.get("id")) is not int or result["id"] <= 0:
+                raise TaskError("release creation response did not contain a valid release ID")
+            readback=client.get(repo+"/releases/"+str(result["id"]))
+            if (not isinstance(readback, dict) or readback.get("tag_name") != tag_name
+                    or readback.get("name") != tag_name
+                    or readback.get("prerelease") is not expected_prerelease
+                    or readback.get("draft") is not body["draft"]
+                    or readback.get("body") != p["body"]):
+                raise TaskError("created Release metadata failed exact read-after-write verification")
+            if _resolve_tag_commit(client, repo, tag_name) != tag_commit:
+                raise TaskError("release tag target changed during publication")
+            return _result(op,"ok",{**readback,"verified":True,"target_sha":tag_commit,
+                "version":version,"changelog_heading":changelog_heading})
         release_id=p["release_id"]
         path=repo+"/releases/"+str(release_id)
         if op.endswith(".asset_upload_from_artifact"):
