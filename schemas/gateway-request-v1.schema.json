@@ -596,6 +596,10 @@
                 "type": "string",
                 "pattern": "^[0-9a-f]{64}$"
               },
+              "batch_authorization_default_branch": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$"
+              },
               "confirm_unique_content_discard": {
                 "const": true
               },
@@ -616,10 +620,16 @@
                 "archive_tag"
               ],
               "batch_authorization_issue_number": [
-                "batch_authorization_sha256"
+                "batch_authorization_sha256",
+                "batch_authorization_default_branch"
               ],
               "batch_authorization_sha256": [
-                "batch_authorization_issue_number"
+                "batch_authorization_issue_number",
+                "batch_authorization_default_branch"
+              ],
+              "batch_authorization_default_branch": [
+                "batch_authorization_issue_number",
+                "batch_authorization_sha256"
               ]
             },
             "allOf": [
