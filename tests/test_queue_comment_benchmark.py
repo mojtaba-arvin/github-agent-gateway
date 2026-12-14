@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from scripts.benchmark_queue_comment_reads import comment_signature, percentile, summarize
+from scripts.benchmark_queue_comment_reads import comment_signature, parity_diagnostics, percentile, summarize
 
 
 class QueueCommentBenchmarkTests(unittest.TestCase):
@@ -14,6 +14,31 @@ class QueueCommentBenchmarkTests(unittest.TestCase):
         self.assertEqual(signature, comment_signature(second))
         self.assertNotIn("private body", repr(signature))
         self.assertNotIn("another body", repr(signature))
+
+    def test_parity_diagnostics_identify_exact_comment_ids_without_bodies(self):
+        baseline = [
+            {"id": 10, "body": "private baseline text"},
+            {"id": 11, "body": "same text"},
+            {"id": 12, "body": "old body"},
+        ]
+        optimized = [
+            {"id": 11, "body": "same text"},
+            {"id": 12, "body": "new body"},
+            {"id": 13, "body": "unexpected private text"},
+        ]
+        detail = parity_diagnostics(baseline, optimized, 456, 2)
+        self.assertEqual(detail["issue_number"], 456)
+        self.assertEqual(detail["missing_comment_ids"], [10])
+        self.assertEqual(detail["unexpected_comment_ids"], [13])
+        self.assertEqual(detail["body_hash_mismatch_comment_ids"], [12])
+        rendered = repr(detail)
+        self.assertNotIn("private baseline text", rendered)
+        self.assertNotIn("unexpected private text", rendered)
+        self.assertNotIn("old body", rendered)
+
+    def test_parity_diagnostics_return_none_for_identical_comment_sets(self):
+        comments = [{"id": 10, "body": "same"}]
+        self.assertIsNone(parity_diagnostics(comments, list(comments), 456, 1))
 
     def test_percentile_uses_nearest_rank(self):
         self.assertEqual(percentile([1, 2, 3, 4, 5], 0.95), 5)
@@ -49,6 +74,8 @@ class QueueCommentBenchmarkTests(unittest.TestCase):
         self.assertIn("issues: read", workflow)
         self.assertNotIn("issues: write", workflow)
         self.assertIn("retention-days: 30", workflow)
+        self.assertIn("if: always()", workflow)
+        self.assertIn("Preserve a diagnostic record when the benchmark exits before writing results", workflow)
         self.assertIn("workflow_dispatch:", workflow)
         self.assertIn("run-name: Gateway Queue Comment Benchmark / ${{ inputs.gateway_request_id || github.run_number }}", workflow)
         self.assertIn("gateway_request_id:", workflow)
