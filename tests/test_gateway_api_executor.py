@@ -1760,7 +1760,7 @@ class P1RestCapabilityTests(unittest.TestCase):
                 if path.endswith("/commits/" + SHA):
                     return {"sha": SHA}
                 if path.endswith("/contents/VERSION?ref=" + SHA):
-                    return {"encoding": "base64", "content": base64.b64encode(b"1.2.4\n").decode()}
+                    return {"encoding": "base64", "content": "\n" + base64.b64encode(b"1.2.4\n").decode() + "\n"}
                 return super().get(path)
 
         client = VersionMarkerClient()
@@ -1787,11 +1787,11 @@ class P1RestCapabilityTests(unittest.TestCase):
                 if path.endswith("/commits/" + SHA):
                     return {"sha": SHA}
                 if path.endswith("/contents/VERSION?ref=" + SHA):
-                    return {"encoding": "base64", "content": base64.b64encode(b"1.2.3\n").decode()}
+                    return {"encoding": "base64", "content": "\n" + base64.b64encode(b"1.2.3\n").decode() + "\n"}
                 if path.endswith("/contents/CHANGELOG.md?ref=" + SHA):
-                    return {"encoding": "base64", "content": base64.b64encode(
+                    return {"encoding": "base64", "content": "\n" + base64.b64encode(
                         b"# Changelog\n\n## [1.2.3] - 2026-12-14\n\n### Fixed\n- Release metadata.\n"
-                    ).decode()}
+                    ).decode() + "\n"}
                 if path.endswith("/releases/77"):
                     return dict(self.release)
                 return super().get(path)
