@@ -1267,6 +1267,9 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         default_branch = repository.get("default_branch")
         if not isinstance(default_branch, str) or not default_branch or branch == default_branch:
             raise TaskError("default branch cannot be deleted")
+        authorized_default_branch = p.get("batch_authorization_default_branch")
+        if authorized_default_branch is not None and default_branch != authorized_default_branch:
+            raise TaskError("live default-branch name differs from the batch authorization; refresh the authorization before deletion")
         current = _call_with_stage(client, "branch_ref_lookup", client.get,
             repo + "/git/ref/" + urllib.parse.quote(ref, safe="/"))
         expected_sha = p["expected_sha"].lower()
