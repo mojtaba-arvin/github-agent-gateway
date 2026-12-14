@@ -572,6 +572,11 @@ def dispatch_is_authorized(record:dict[str,Any])->bool:
     return (record.get("dispatch_authorized") is True and record.get("queue_reason")=="initial_admission") or record.get("retry_safe") is True
 
 
+def is_initial_dispatch(record:dict[str,Any])->bool:
+    """Distinguish first admission from a rate-limit retry using the immutable queue marker."""
+    return isinstance(record,dict) and record.get("dispatch_authorized") is True and record.get("queue_reason")=="initial_admission"
+
+
 def idempotency_scope_for_request(request:Any)->tuple[str,str,str]|None:
     """Return the exact target-scoped idempotency identity for operations that require it."""
     operation=getattr(request,"operation",None)
@@ -988,6 +993,7 @@ def main()->int:
                 detail=" ".join(visibility.stderr.split())[:160]
                 summary.append(f"Issue #{issue['number']}: target visibility check failed; skipped. {detail}")
                 continue
+        initial_dispatch=is_initial_dispatch(record)
         attempt=record.get("attempt",0 if initial_dispatch else 1)
         if type(attempt) is not int or attempt<0: attempt=0 if initial_dispatch else 1
         if not initial_dispatch and attempt>=6:
