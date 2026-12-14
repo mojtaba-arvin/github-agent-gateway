@@ -34,6 +34,13 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertRegex(cleanup, r"(?m)^\s+import\s+[^\n]*\bjson\b")
         self.assertIn("json.loads", cleanup)
 
+    def test_product_release_workflow_accepts_gateway_dispatch_correlation(self):
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github/workflows/gateway-product-release.yml").read_text(encoding="utf-8")
+        self.assertIn("run-name: Gateway Product Release / ${{ inputs.gateway_request_id || inputs.tag }}", workflow)
+        self.assertTrue(_run_name_contains_request_input(workflow, "gateway_request_id"))
+        self.assertTrue(_workflow_declares_dispatch_input(workflow, "gateway_request_id"))
+
     def test_gh012_homepage_acceptance_is_explicitly_pending(self):
         root = Path(__file__).resolve().parents[1]
         catalog = json.loads((root / "docs/reference/gateway/github-app-capabilities.json").read_text(encoding="utf-8"))
