@@ -1932,6 +1932,22 @@
             "result": "PULL_REQUEST_CREATED"
           },
           {
+            "target_repository": "mojtaba-arvin/agent-native",
+            "source_issue": 5503,
+            "preview_issue": 5499,
+            "apply_workflow_run": 49219344446,
+            "operation": "bootstrap.adoption",
+            "template_update_mode": "apply",
+            "source_commit": "537eb3b35929b50f100d617149b301c7ba2368df",
+            "destination_base_sha": "444c6d193eb6c6645fee91f526f84d5ba46400eb",
+            "plan_digest": "8ff90c7ef87a7a96b41a5816786b7b6cc9f4fecc62927b20732a1746afbb4f80",
+            "pull_request_number": 859,
+            "head_sha": "c41a5b78351c63e335f6e3ae24342a098a66f797",
+            "verified_path_count": 36,
+            "read_back_verified": true,
+            "result": "PULL_REQUEST_CREATED"
+          },
+          {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
             "source_issue": 5467,
             "preview_workflow_run": 49216701946,
