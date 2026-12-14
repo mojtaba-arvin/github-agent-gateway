@@ -1279,6 +1279,8 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                 if not created_ref.startswith("refs/heads/"):
                     raise TaskError("generic REST ref creation returned a non-branch ref")
                 readback_path = repo + "/git/ref/" + created_ref[len("refs/"):]
+            elif p["path"] == "/pages":
+                readback_path = repo + "/pages"
             else:
                 raise TaskError("generic REST create response has no safe read-back identity")
             readback = client.get(readback_path)
@@ -1299,6 +1301,10 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                     raise
             else:
                 raise TaskError("generic REST resource still exists after deletion")
+        if p["path"] == "/pages" and method in {"POST", "PUT"}:
+            expected_build_type = (p.get("body") or {}).get("build_type")
+            if not isinstance(readback, dict) or readback.get("build_type") != expected_build_type:
+                raise TaskError("Pages site read-back did not confirm requested build_type")
         return _result(op, "ok", {"method": method, "path": p["path"], "response": response,
                                  "readback": readback, "verified": True})
 
