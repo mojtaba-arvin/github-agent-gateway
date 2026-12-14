@@ -585,19 +585,23 @@ class GatewayRequestContractTests(unittest.TestCase):
         params = self.branch_delete_params(
             batch_authorization_issue_number=5322,
             batch_authorization_sha256="d" * 64,
+            batch_authorization_default_branch="main",
         )
         parsed = parse_request(body("rest.refs.delete", params))
         self.assertEqual(parsed.params["batch_authorization_issue_number"], 5322)
         self.assertEqual(parsed.params["batch_authorization_sha256"], "d" * 64)
+        self.assertEqual(parsed.params["batch_authorization_default_branch"], "main")
 
     def test_ref_delete_rejects_incomplete_or_invalid_batch_authorization_reference(self):
         for params in (
             self.branch_delete_params(batch_authorization_issue_number=5322),
-            self.branch_delete_params(batch_authorization_sha256="d" * 64),
-            self.branch_delete_params(batch_authorization_issue_number=0, batch_authorization_sha256="d" * 64),
-            self.branch_delete_params(batch_authorization_issue_number=True, batch_authorization_sha256="d" * 64),
-            self.branch_delete_params(batch_authorization_issue_number=5322, batch_authorization_sha256="D" * 64),
-            self.branch_delete_params(batch_authorization_issue_number=5322, batch_authorization_sha256="short"),
+            self.branch_delete_params(batch_authorization_sha256="d" * 64, batch_authorization_default_branch="main"),
+            self.branch_delete_params(batch_authorization_issue_number=5322, batch_authorization_sha256="d" * 64),
+            self.branch_delete_params(batch_authorization_issue_number=0, batch_authorization_sha256="d" * 64, batch_authorization_default_branch="main"),
+            self.branch_delete_params(batch_authorization_issue_number=True, batch_authorization_sha256="d" * 64, batch_authorization_default_branch="main"),
+            self.branch_delete_params(batch_authorization_issue_number=5322, batch_authorization_sha256="D" * 64, batch_authorization_default_branch="main"),
+            self.branch_delete_params(batch_authorization_issue_number=5322, batch_authorization_sha256="short", batch_authorization_default_branch="main"),
+            self.branch_delete_params(batch_authorization_issue_number=5322, batch_authorization_sha256="d" * 64, batch_authorization_default_branch="../main"),
         ):
             with self.subTest(params=params), self.assertRaises(TaskError):
                 parse_request(body("rest.refs.delete", params))
