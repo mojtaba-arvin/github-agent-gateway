@@ -112,10 +112,10 @@ OPERATIONS: dict[str, Operation] = {
     "rest.labels.delete": Operation("GH-006", {"issues":"write"}, frozenset({"name"}), high_risk=True),
     "rest.refs.delete": Operation("GH-005", {"contents":"write","administration":"read","pull_requests":"read","issues":"read","actions":"read"}, frozenset({"ref","expected_sha","expected_default_branch_sha","lifecycle_disposition","lifecycle_evidence","confirm_no_linked_issue_work"}), frozenset({"archive_tag","expected_archive_tag_sha","confirm_unique_content_discard","batch_authorization_issue_number","batch_authorization_sha256","batch_authorization_default_branch"}), high_risk=True),
     "rest.tags.list": Operation("GH-007", {"contents":"read"}, frozenset()),
-    "rest.tags.create": Operation("GH-007", {"contents":"write"}, frozenset({"tag","target_sha","message"}), frozenset({"tagger_name","tagger_email"}), high_risk=True),
+    "rest.tags.create": Operation("GH-007", {"contents":"write"}, frozenset({"tag","target_sha","message","idempotency_key"}), frozenset({"tagger_name","tagger_email"}), high_risk=True),
     "rest.tags.delete": Operation("GH-007", {"contents":"write"}, frozenset({"tag","expected_sha"}), high_risk=True),
     "rest.releases.list": Operation("GH-008", {"contents":"read"}, frozenset()),
-    "rest.releases.create": Operation("GH-008", {"contents":"write"}, frozenset({"tag_name","name"}), frozenset({"body","draft","prerelease","target_commitish"}), high_risk=True),
+    "rest.releases.create": Operation("GH-008", {"contents":"write"}, frozenset({"tag_name","name","body","prerelease","idempotency_key"}), frozenset({"draft","target_commitish"}), high_risk=True),
     "rest.releases.update": Operation("GH-008", {"contents":"write"}, frozenset({"release_id"}), frozenset({"name","body","draft","prerelease"}), high_risk=True),
     "rest.releases.publish": Operation("GH-008", {"contents":"write"}, frozenset({"release_id"}), high_risk=True),
     "rest.releases.delete": Operation("GH-008", {"contents":"write"}, frozenset({"release_id"}), high_risk=True),
@@ -766,6 +766,21 @@ def parse_request(body: str) -> GatewayRequest:
         missing = sorted(spec.required - keys)
         extra = sorted(keys - allowed)
         raise TaskError(f"invalid parameters; missing={missing}, unknown={extra}")
+    if operation in {"rest.tags.create", "rest.releases.create"}:
+        idempotency_key = params.get("idempotency_key")
+        if not isinstance(idempotency_key, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,127}", idempotency_key):
+            raise TaskError("idempotency_key must be 8-128 safe characters",
+                            field="params.idempotency_key", code="INVALID_IDENTIFIER_FORMAT")
+    if operation == "rest.releases.create":
+        if params.get("name") != params.get("tag_name"):
+            raise TaskError("release name must exactly equal tag_name",
+                            field="params.name", code="RELEASE_NAME_TAG_MISMATCH")
+        if type(params.get("prerelease")) is not bool:
+            raise TaskError("prerelease must be an explicit boolean",
+                            field="params.prerelease", code="INVALID_FIELD_VALUE")
+        if not isinstance(params.get("body"), str) or not params["body"].strip():
+            raise TaskError("release body must reference the matching CHANGELOG.md section",
+                            field="params.body", code="RELEASE_NOTES_REQUIRED")
     if operation == "workflow.dispatch":
         inputs = params.get("inputs")
         if not isinstance(inputs, dict) or any(not isinstance(key, str) for key in inputs):

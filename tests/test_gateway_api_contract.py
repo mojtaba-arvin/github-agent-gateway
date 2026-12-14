@@ -804,6 +804,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         with self.assertRaises(TaskError):
             parse_request(body("rest.tags.create", {
                 "tag": "kind:process", "target_sha": SHA, "message": "test tag",
+                "idempotency_key": "tag-create-20261214-03",
             }))
 
     def test_permission_selection_is_minimal_per_operation(self):
@@ -841,6 +842,7 @@ class GatewayRequestContractTests(unittest.TestCase):
     def test_release_tag_creation_requests_admin_scope_without_broadening_other_tags(self):
         release_tag = parse_request(body("rest.tags.create", {
             "tag": "v1.6.0", "target_sha": SHA, "message": "release",
+            "idempotency_key": "tag-create-20261214-01",
         }))
         self.assertEqual(release_tag.permissions, {"contents": "write"})
         self.assertEqual(required_permissions_for_request(release_tag), {
@@ -853,10 +855,35 @@ class GatewayRequestContractTests(unittest.TestCase):
 
         ordinary_tag = parse_request(body("rest.tags.create", {
             "tag": "gateway-acceptance-20261211", "target_sha": SHA, "message": "acceptance",
+            "idempotency_key": "tag-create-20261214-02",
         }))
         self.assertEqual(required_permissions_for_request(ordinary_tag), {
             "contents": "write",
         })
+
+
+    def test_tag_and_release_creation_require_valid_idempotency_and_release_metadata(self):
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.tags.create", {
+                "tag": "gateway-test", "target_sha": SHA, "message": "test",
+            }))
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.tags.create", {
+                "tag": "gateway-test", "target_sha": SHA, "message": "test",
+                "idempotency_key": "short",
+            }))
+        valid = {
+            "tag_name": "v1.2.3", "name": "v1.2.3",
+            "body": "## [1.2.3] - 2026-12-14\\nRelease notes",
+            "prerelease": False, "idempotency_key": "release-create-20261214-01",
+        }
+        self.assertEqual(parse_request(body("rest.releases.create", valid)).params["name"], "v1.2.3")
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.releases.create", {**valid, "name": "Product-v1.2.3"}))
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.releases.create", {**valid, "prerelease": "false"}))
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.releases.create", {k:v for k,v in valid.items() if k != "idempotency_key"}))
 
 class GatewayTransportSafetyTests(unittest.TestCase):
     def test_client_rejects_untrusted_hosts_and_path_traversal(self):
@@ -1283,7 +1310,7 @@ class GatewaySelfPinTests(unittest.TestCase):
 class GitTagRefValidationTests(unittest.TestCase):
     def _create(self, tag):
         return parse_request(body("rest.tags.create", {
-            "tag": tag, "target_sha": SHA, "message": "archive stale branch",
+            "tag": tag, "target_sha": SHA, "message": "archive stale branch", "idempotency_key": "tag-create-20261214-99",
         }))
 
     def _delete(self, tag):
