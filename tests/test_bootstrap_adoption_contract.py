@@ -316,5 +316,24 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         self.assertEqual(apply.permissions, {"contents": "write", "workflows": "write", "issues": "read", "pull_requests": "read"})
 
 
+    def test_gateway_specific_bootstrap_paths_are_explicitly_owner_managed(self):
+        root = Path(__file__).resolve().parents[1]
+        manifest = json.loads((root / "bootstrap-manifest.json").read_text(encoding="utf-8"))
+        decision = (root / "docs/operations/bootstrap-ownership-exceptions.md").read_text(encoding="utf-8")
+        paths = (
+            ".agents/skills/branch-lifecycle/SKILL.md",
+            ".agents/skills/branch-lifecycle/references/branch-disposition-playbook.md",
+            "docs/architecture/template-maintenance.md",
+        )
+        for path in paths:
+            with self.subTest(path=path):
+                entry = manifest["desired_state"]["managed_paths"][path]
+                self.assertEqual(entry, {"owner": "owner-managed"})
+                self.assertIn(f"`{path}`", decision)
+        self.assertIn("GH-005", decision)
+        self.assertIn("GH-021", decision)
+        self.assertIn("No default archive", decision)
+
+
 if __name__=="__main__":
     unittest.main()
