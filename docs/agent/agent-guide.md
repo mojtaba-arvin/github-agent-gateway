@@ -114,6 +114,36 @@ To enable or disable the repository-level Auto-merge capability, use the registe
 - Once the original requester has reviewed and verified the result, they may comment exactly `/gateway ack`. The Gateway records `gateway-ack:v1`; this is an acknowledgement, not a deletion command.
 - Keep ordinary public-target request Issues as the audit record. Privacy exception: the public Gateway immediately redacts and closes private or unverified requests, deletes their comments, and schedules deletion of their screening run records/logs; do not rely on this cleanup to make an initially public Issue safe for private data.
 
+## Repository process-pause flag (GH-025)
+
+Use the dedicated typed operation for the fixed non-secret `NEW_WORK_PAUSED` boolean. Do not use generic REST to list or mutate Actions variables.
+
+Read state:
+
+```json
+{
+  "schema_version": 1,
+  "request_id": "process-pause-read-20261214-01",
+  "operation": "repository.process_pause.get",
+  "target": { "repository": "OWNER/REPOSITORY" },
+  "params": {}
+}
+```
+
+Set state (high-risk; explicit owner intent and Gateway review required):
+
+```json
+{
+  "schema_version": 1,
+  "request_id": "process-pause-set-20261214-01",
+  "operation": "repository.process_pause.set",
+  "target": { "repository": "OWNER/REPOSITORY" },
+  "params": { "value": true }
+}
+```
+
+The set operation accepts only a boolean, fixes the variable name internally, and returns a minimized read-back result. Arbitrary variable names/values and all secret operations remain unavailable.
+
 ## Security and policy
 
 - Gateway authenticates the Issue author from GitHub's event context; never spoof or include an actor field.
