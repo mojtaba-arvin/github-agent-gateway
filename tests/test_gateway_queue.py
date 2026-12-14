@@ -3,7 +3,7 @@ import hashlib, json, unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 from pathlib import Path
-from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages
+from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages
 
 class OrphanInboxReconciliationTests(unittest.TestCase):
     def issue(self, number=123, created_at="2026-12-12T17:00:00Z", state="open", labels=None):
@@ -294,6 +294,27 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertIn("gateway-manual-review-42", report[2])
         self.assertIn("ambiguous dispatch / inspect target", report[2])
         self.assertEqual(manual_review_report([]),["No requests currently require manual review."])
+
+
+    def test_tag_and_release_mutations_use_target_scoped_idempotency_claims(self):
+        repository = "mojtaba-arvin/github-agent-gateway"
+        for operation in ("rest.tags.create", "rest.releases.create"):
+            request = SimpleNamespace(operation=operation, repository=repository,
+                params={"idempotency_key": "release-operation-20261214-01"})
+            with self.subTest(operation=operation):
+                self.assertEqual(idempotency_scope_for_request(request),
+                    (operation, repository.casefold(), "release-operation-20261214-01"))
+
+    def test_manual_review_required_never_authorizes_apply_dispatch(self):
+        for status in ("manual_review", "MANUAL_REVIEW_REQUIRED"):
+            record = {"status": status, "dispatch_authorized": True,
+                "queue_reason": "initial_admission", "retry_safe": True}
+            with self.subTest(status=status):
+                self.assertFalse(dispatch_is_authorized(record))
+        self.assertTrue(dispatch_is_authorized({
+            "status": "queued", "dispatch_authorized": True, "queue_reason": "initial_admission",
+        }))
+        self.assertTrue(dispatch_is_authorized({"status": "queued", "retry_safe": True}))
 
     def test_manual_review_requests_keep_the_discovery_label_for_follow_up(self):
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
