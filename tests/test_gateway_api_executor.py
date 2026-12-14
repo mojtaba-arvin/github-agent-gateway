@@ -690,17 +690,15 @@ class ProcessPauseExecutionTests(unittest.TestCase):
 
     def test_set_process_pause_fails_closed_on_readback_mismatch(self):
         client = ProcessPauseFakeClient("false", mismatch_after_write=True)
-        with patch("gateway.api_executor.GitHubClient", return_value=client):
-            result = execute(request("repository.process_pause.set", {"value": True}), "app-token")
-        self.assertEqual(result["status"], "error")
-        self.assertFalse(result["data"].get("verified", False))
+        with patch("gateway.api_executor.GitHubClient", return_value=client), self.assertRaises(TaskError):
+            execute(request("repository.process_pause.set", {"value": True}), "app-token")
+        self.assertEqual(client.pause_value, "true")
 
     def test_process_pause_permission_denial_is_not_treated_as_missing(self):
         client = ProcessPauseFakeClient(deny=True)
-        with patch("gateway.api_executor.GitHubClient", return_value=client):
-            result = execute(request("repository.process_pause.get", {}), "app-token")
-        self.assertEqual(result["status"], "error")
-        self.assertEqual(result["data"]["errors"][0]["code"], "FORBIDDEN")
+        with patch("gateway.api_executor.GitHubClient", return_value=client), self.assertRaises(GitHubAPIError) as raised:
+            execute(request("repository.process_pause.get", {}), "app-token")
+        self.assertEqual(raised.exception.status, 403)
 
 
 class GraphQLRateLimitExecutionTests(unittest.TestCase):
