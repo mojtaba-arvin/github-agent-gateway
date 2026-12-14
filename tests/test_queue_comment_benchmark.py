@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.benchmark_queue_comment_reads import comment_signature, parity_diagnostics, percentile, summarize, write_summary
+from scripts.benchmark_queue_comment_reads import comment_signature, parity_diagnostics, percentile, run_iteration, summarize, write_summary
 
 
 class QueueCommentBenchmarkTests(unittest.TestCase):
@@ -47,6 +47,27 @@ class QueueCommentBenchmarkTests(unittest.TestCase):
     def test_percentile_uses_nearest_rank(self):
         self.assertEqual(percentile([1, 2, 3, 4, 5], 0.95), 5)
         self.assertEqual(percentile([1, 2, 3, 4, 5], 0.50), 3)
+
+    def test_run_iteration_reads_graphql_error_counters_from_metrics(self):
+        import scripts.benchmark_queue_comment_reads as benchmark
+
+        cohort = [{"number": 456}]
+        comments = [{"id": 10, "body": "same"}]
+
+        def load_comments(*args):
+            benchmark.queue.METRICS["graphql_comment_batches"] = 1
+            benchmark.queue.METRICS["graphql_comment_errors"] = 0
+            benchmark.queue.METRICS["rate_limit_responses"] = 0
+            return {456: comments}
+
+        with patch.object(benchmark.queue, "pages", return_value=comments), \
+             patch.object(benchmark.queue, "load_issue_comments", side_effect=load_comments):
+            result = run_iteration("token", "owner", "repo", "owner/repo", "123", cohort)
+
+        self.assertEqual(result["status"], "passed")
+        self.assertEqual(result["parity_mismatches"], 0)
+        self.assertEqual(result["optimized"]["graphql_errors"], 0)
+        self.assertEqual(result["optimized"]["rate_limit_responses"], 0)
 
     def test_summary_reports_same_cohort_reduction_and_parity(self):
         cohort = [{"number": 10}, {"number": 11}]
