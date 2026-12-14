@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Date: 2026-12-14
+- Tracking: [Issue #5371](https://github.com/mojtaba-arvin/github-agent-gateway/issues/5371)
 - Supersedes: the storage-location decision in ADR 0006; ADR 0006's safety guarantees remain in force until the migration is complete.
 
 ## Context
