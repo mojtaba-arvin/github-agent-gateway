@@ -682,7 +682,7 @@ def _resolve_tag_commit(client: GitHubClient, repo: str, tag_name: str) -> str:
 
 def _changelog_heading_at_commit(client: GitHubClient, repo: str, commit_sha: str, version: str) -> str:
     changelog = _read_text_file_at_commit(client, repo, "CHANGELOG.md", commit_sha)
-    pattern = re.compile(r"(?m)^## \\[" + re.escape(version) + r"\\](?:\\s+.*)?$")
+    pattern = re.compile(r"(?m)^## \[" + re.escape(version) + r"\](?:\s+.*)?$")
     matches = pattern.findall(changelog)
     if len(matches) != 1:
         raise TaskError("CHANGELOG.md must contain exactly one section for the release VERSION")
