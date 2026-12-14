@@ -41,6 +41,12 @@ class GatewayApplyIssueLifecycleTests(unittest.TestCase):
         self.assertIn("DUPLICATE_IDEMPOTENCY_KEY", step)
         self.assertIn("DUPLICATE_REQUEST_ID", step)
 
+    def test_quarantine_diagnosis_is_bound_to_the_exact_request(self):
+        step = self.workflow.split("      - name: Quarantine ambiguous atomic-claim failures", 1)[1].split("\n  privacy-cleanup:", 1)[0]
+        for field in ('"request_id":os.environ["REQUEST_ID"]', '"request_digest":os.environ["REQUEST_DIGEST"]', '"repository":os.environ["TARGET_REPOSITORY"]'):
+            with self.subTest(field=field):
+                self.assertIn(field, step)
+
     def test_retryable_or_ambiguous_failures_are_not_closed(self):
         step = self.workflow.split("      - name: Close the source Issue after a deterministic terminal failure", 1)[1].split("\n  privacy-cleanup:", 1)[0]
         self.assertIn("close_reason_for_failure(", step)
