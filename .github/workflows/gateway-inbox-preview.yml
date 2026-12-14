@@ -165,9 +165,18 @@ jobs:
           PY
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" -f "labels[]=gateway-request" >/dev/null
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-queue-comment.txt)"
-          if ! gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/gateway-inbox-queue.yml/dispatches" \
-              -f ref=main -f "inputs[gateway_request_id]=$REQUEST_ID" >/dev/null; then
-            echo "::warning::Queue wake-up dispatch failed; the scheduled scanner remains the recovery path."
+          if QUEUED_COUNT="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/gateway-inbox-queue.yml/runs?status=queued&per_page=1" --jq '.total_count')" \
+              && IN_PROGRESS_COUNT="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/gateway-inbox-queue.yml/runs?status=in_progress&per_page=1" --jq '.total_count')" \
+              && [[ "$QUEUED_COUNT" =~ ^[0-9]+$ ]] \
+              && [[ "$IN_PROGRESS_COUNT" =~ ^[0-9]+$ ]]; then
+            if (( QUEUED_COUNT > 0 || IN_PROGRESS_COUNT > 0 )); then
+              echo "An active or pending queue scan already exists; it or the scheduled scanner will drain this durable request."
+            elif ! gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/gateway-inbox-queue.yml/dispatches" \
+                -f ref=main -f "inputs[gateway_request_id]=$REQUEST_ID" >/dev/null; then
+              echo "::warning::Queue wake-up dispatch failed; the scheduled scanner remains the recovery path."
+            fi
+          else
+            echo "::warning::Could not verify queue state; skipped duplicate wake-up dispatch. The scheduled scanner remains the recovery path."
           fi
           echo "Validated request durably queued for serialized Apply admission."
       - name: Redact a private or unverified request and queue this run for log removal
