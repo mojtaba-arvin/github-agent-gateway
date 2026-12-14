@@ -1,0 +1,210 @@
+name: Private performance evaluation
+run-name: Private performance evaluation / ${{ inputs.request_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      request_id:
+        description: Gateway request correlation ID
+        required: true
+        type: string
+      gateway_source_issue_number:
+        description: Authenticated Gateway source Issue number
+        required: true
+        type: string
+      gateway_requester_id:
+        description: Authenticated Gateway requester numeric actor ID
+        required: true
+        type: string
+      gateway_requester_login:
+        description: Authenticated Gateway requester login
+        required: true
+        type: string
+      solution_commit:
+        description: Full 40-character commit SHA to evaluate
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  issues: read
+
+concurrency:
+  group: private-performance-evaluation-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  evaluate:
+    name: Evaluate one trusted private revision
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Verify authenticated Gateway dispatch and exact source Issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          SOURCE_ISSUE_NUMBER: ${{ inputs.gateway_source_issue_number }}
+          REQUESTER_ID: ${{ inputs.gateway_requester_id }}
+          REQUESTER_LOGIN: ${{ inputs.gateway_requester_login }}
+          REQUESTED_SHA: ${{ inputs.solution_commit }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != "refs/heads/main" ] || [ "$GITHUB_ACTOR" != "mojtaba-repository-automation[bot]" ]; then
+            echo "::error::This workflow accepts only Gateway App dispatches from main."
+            exit 1
+          fi
+          if ! [[ "$REQUESTED_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::solution_commit must be a full 40-character lowercase commit SHA."
+            exit 1
+          fi
+          if ! [[ "$SOURCE_ISSUE_NUMBER" =~ ^[1-9][0-9]*$ ]] || ! [[ "$REQUESTER_ID" =~ ^[1-9][0-9]*$ ]] || ! [[ "$REQUESTER_LOGIN" =~ ^[A-Za-z0-9-]+$ ]]; then
+            echo "::error::Gateway source Issue or requester identity is invalid."
+            exit 1
+          fi
+          python - <<'PY'
+          import json, os, urllib.request
+          number = os.environ["SOURCE_ISSUE_NUMBER"]
+          request = urllib.request.Request(
+              f"https://api.github.com/repos/mojtaba-arvin/github-agent-gateway/issues/{number}",
+              headers={
+                  "Accept": "application/vnd.github+json",
+                  "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                  "X-GitHub-Api-Version": "2022-11-28",
+                  "User-Agent": "gateway-private-performance-runner",
+              },
+          )
+          with urllib.request.urlopen(request, timeout=15) as response:
+              issue = json.load(response)
+          if issue.get("pull_request"):
+              raise SystemExit("Gateway source must be an Issue, not a pull request")
+          author = issue.get("user") or {}
+          if str(author.get("id")) != os.environ["REQUESTER_ID"] or author.get("login") != os.environ["REQUESTER_LOGIN"]:
+              raise SystemExit("Gateway requester identity does not match the source Issue author")
+          lines = (issue.get("body") or "").splitlines()
+          if not lines or lines[0].strip() != "gateway-request:v1":
+              raise SystemExit("Gateway source Issue is not a gateway-request:v1 request")
+          payload = json.loads("\n".join(lines[1:]))
+          params = payload.get("params") or {}
+          if payload.get("request_id") != os.environ["REQUEST_ID"] or payload.get("operation") != "workflow.dispatch":
+              raise SystemExit("Gateway source Issue request ID or operation mismatch")
+          if (payload.get("target") or {}).get("repository") != os.environ["GITHUB_REPOSITORY"]:
+              raise SystemExit("Gateway target repository mismatch")
+          if params.get("workflow") != "private-performance-evaluation.yml" or params.get("ref") != "main":
+              raise SystemExit("Gateway workflow path or ref mismatch")
+          if params.get("request_id_input") != "request_id":
+              raise SystemExit("Gateway request correlation input selector mismatch")
+          if params.get("source_issue_number_input") != "gateway_source_issue_number" or params.get("actor_id_input") != "gateway_requester_id" or params.get("actor_login_input") != "gateway_requester_login":
+              raise SystemExit("Gateway authenticated context selectors mismatch")
+          if (params.get("inputs") or {}).get("solution_commit") != os.environ["REQUESTED_SHA"]:
+              raise SystemExit("Dispatched solution SHA does not match the Gateway source Issue")
+          print("Verified Gateway Issue, authenticated requester, workflow, ref, request ID, and solution SHA.")
+          PY
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+
+      - name: Mint a read-only token for the exact private repository
+        id: private-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: mojtaba-arvin
+          repositories: original-performance-takehome-private
+          permission-contents: read
+
+      - name: Check out the exact private solution commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: mojtaba-arvin/original-performance-takehome-private
+          ref: ${{ inputs.solution_commit }}
+          token: ${{ steps.private-token.outputs.token }}
+          path: private-source
+          persist-credentials: false
+
+      - name: Fetch the public exercise and verify its official tests
+        id: exercise
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth=1 https://github.com/mojtaba-arvin/original_performance_takehome.git exercise
+          git -C exercise remote add upstream https://github.com/anthropics/original_performance_takehome.git
+          git -C exercise fetch --quiet --no-tags --depth=1 upstream main
+          if ! git -C exercise diff --quiet FETCH_HEAD -- tests/; then
+            echo "::error::The public exercise tests differ from upstream. Refusing private evaluation."
+            exit 1
+          fi
+          echo "exercise_sha=$(git -C exercise rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Verify the private revision and apply the solution overlay
+        shell: bash
+        env:
+          REQUESTED_SHA: ${{ inputs.solution_commit }}
+        run: |
+          set -euo pipefail
+          actual_sha="$(git -C private-source rev-parse HEAD)"
+          if [ "$actual_sha" != "$REQUESTED_SHA" ]; then
+            echo "::error::The checked-out private revision does not match the requested SHA."
+            exit 1
+          fi
+          if [ ! -f private-source/solution/perf_takehome.py ]; then
+            echo "::error::The selected private commit must contain solution/perf_takehome.py."
+            exit 1
+          fi
+          cp private-source/solution/perf_takehome.py exercise/perf_takehome.py
+          python -m py_compile exercise/perf_takehome.py
+
+      - name: Run correctness and official scoring without exposing raw output
+        shell: bash
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        working-directory: exercise
+        run: |
+          set -euo pipefail
+          ulimit -c 0
+          correctness_log="$RUNNER_TEMP/private-correctness.log"
+          scoring_log="$RUNNER_TEMP/private-scoring.log"
+
+          if ! python tests/submission_tests.py CorrectnessTests > "$correctness_log" 2>&1; then
+            echo "::error::Private solution correctness validation failed. Raw output is withheld."
+            exit 1
+          fi
+
+          if ! python tests/submission_tests.py > "$scoring_log" 2>&1; then
+            echo "::error::The official scoring suite did not pass. Raw output is withheld."
+            exit 1
+          fi
+
+          if ! grep -q 'Ran 9 tests' "$scoring_log" || ! grep -q '^OK$' "$scoring_log"; then
+            echo "::error::The official scoring output did not match the expected all-tests-passed shape."
+            exit 1
+          fi
+
+          cycles="$(grep -oE 'CYCLES:[[:space:]]+[0-9]+' "$scoring_log" | tail -1 | grep -oE '[0-9]+$' || true)"
+          if [ -z "$cycles" ]; then
+            echo "::error::The official scoring suite did not report a cycle count."
+            exit 1
+          fi
+
+          {
+            echo "## Private performance evaluation"
+            echo
+            echo "- Public exercise revision: ${{ steps.exercise.outputs.exercise_sha }}"
+            echo "- Private source revision: exact requested commit verified; identifier withheld"
+            echo "- Correctness suite: **passed**"
+            echo "- Official scoring suite: **passed (9 tests)**"
+            echo "- Simulator cycles: **$cycles**"
+            echo "- Python: 3.12"
+            echo "- Raw private test output and solution source: not published"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove private source, overlay, and temporary output
+        if: always()
+        shell: bash
+        run: |
+          rm -rf private-source exercise
+          rm -f "$RUNNER_TEMP/private-correctness.log" "$RUNNER_TEMP/private-scoring.log"
+          find . -type d -name __pycache__ -prune -exec rm -rf {} +
