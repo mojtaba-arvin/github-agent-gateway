@@ -140,3 +140,11 @@ The Gateway Issue Inbox is not a native ChatGPT tool or MCP endpoint. ChatGPT us
 - **Result:** require top-level `status: ok` and `data.qualification.status: GATEWAY_INSTANCE_QUALIFIED`; compare the returned Gateway ID/SHA/Skill version, App ID, target ID, installation ID, and explicit permission map. Every failure or mismatch stops the parent flow.
 - **Safety:** GET-only; no target Issue, ref, commit, PR, workflow run, settings, or merge is created. A public Gateway qualifies public targets only; private/internal/unknown targets require an explicitly configured private Gateway and never fall back to a public Inbox.
 - **Boundary:** qualification is not authorization for a later mutation. The parent still applies its own policy and obtains explicit user intent for high-impact actions.
+
+
+### GH-025 — fixed process-pause flag
+
+- **Operations:** `repository.process_pause.get` and `repository.process_pause.set` through the configured Gateway Inbox.
+- **Fixed scope:** only the non-secret `NEW_WORK_PAUSED` boolean; no caller-supplied variable names, arbitrary values, variable listing, or secret access.
+- **Permissions:** Actions:read for get; Actions:write for high-risk set, with explicit owner intent and Gateway manual review.
+- **Verification:** require minimized boolean read-back; do not treat dispatch acceptance as variable-update success.
