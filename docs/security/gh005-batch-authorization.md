@@ -18,7 +18,7 @@ gateway-authorization:v1
   "schema_version": 1,
   "batch_id": "gh005-cleanup-20261214-example-01",
   "target_repository": "owner/repository",
-  "default_branch": "main",
+  "default_branch": "research/reboot-core",
   "expected_default_branch_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "non_atomic_sha_preflight_acknowledged": true,
   "refs": [
@@ -41,6 +41,7 @@ Contract:
 - `batch_id` is a unique 8–128 character safe identifier.
 - `target_repository`, `default_branch`, and `expected_default_branch_sha` bind the authorization to one repository state.
 - `non_atomic_sha_preflight_acknowledged` must be `true`. GitHub's ref-delete endpoint does not support conditional SHA deletion, so the SHA preflight and delete retain a small race window.
+- `default_branch` is the exact live Git branch name; safe nested names such as `research/reboot-core` are supported, while unsafe Git ref components are rejected.
 - `refs` contains 2–100 unique branch refs. Each entry contains exactly `ref`, `expected_sha`, and `disposition`; disposition is `DELETE` or `DISCARD`.
 - The Issue must be closed, must not be a pull request, and must be authored by the same GitHub user as each child request.
 - Compute SHA-256 over the exact UTF-8 Issue body, including the marker and newline. Do not normalize whitespace or reserialize the JSON before hashing.
@@ -53,7 +54,7 @@ Create one ordinary `rest.refs.delete` Gateway request per branch. Every child r
 {
   "batch_authorization_issue_number": 1234,
   "batch_authorization_sha256": "<64 lowercase hexadecimal characters>",
-  "batch_authorization_default_branch": "main"
+  "batch_authorization_default_branch": "research/reboot-core"
 }
 ```
 
