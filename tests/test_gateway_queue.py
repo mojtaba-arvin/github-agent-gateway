@@ -1,9 +1,9 @@
 from __future__ import annotations
-import unittest
+import hashlib, json, unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 from pathlib import Path
-from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages
+from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages
 
 class OrphanInboxReconciliationTests(unittest.TestCase):
     def issue(self, number=123, created_at="2026-12-12T17:00:00Z", state="open", labels=None):
@@ -823,6 +823,128 @@ class BoundedPreviewWorkflowRunInventoryTests(unittest.TestCase):
         self.assertFalse(result["retry_authorized"])
         self.assertEqual(result["workflow_run"],"")
 
+
+class BatchAuthorizationTests(unittest.TestCase):
+    def record(self, **overrides):
+        value = {
+            "schema_version": 1,
+            "batch_id": "gh005-batch-20261214-01",
+            "target_repository": "owner/repo",
+            "default_branch": "main",
+            "expected_default_branch_sha": "a" * 40,
+            "non_atomic_sha_preflight_acknowledged": True,
+            "refs": [
+                {"ref": "heads/fix/one", "expected_sha": "b" * 40, "disposition": "DELETE"},
+                {"ref": "heads/docs/two", "expected_sha": "c" * 40, "disposition": "DISCARD"},
+            ],
+        }
+        value.update(overrides)
+        return value
+
+    def authorization_issue(self, record=None, state="closed", author_id=7):
+        body = "gateway-authorization:v1\n" + json.dumps(
+            self.record() if record is None else record, sort_keys=True, separators=(",", ":")
+        )
+        return {
+            "number": 321,
+            "state": state,
+            "user": {"type": "User", "id": author_id},
+            "body": body,
+        }
+
+    def request(self, **overrides):
+        params = {
+            "batch_authorization_issue_number": 321,
+            "batch_authorization_sha256": hashlib.sha256(
+                self.authorization_issue()["body"].encode("utf-8")
+            ).hexdigest(),
+            "batch_authorization_default_branch": "main",
+            "ref": "heads/fix/one",
+            "expected_sha": "b" * 40,
+            "expected_default_branch_sha": "a" * 40,
+            "lifecycle_disposition": "DELETE",
+        }
+        params.update(overrides)
+        return SimpleNamespace(operation="rest.refs.delete", repository="owner/repo", params=params)
+
+    def verify(self, record=None, state="closed", author_id=7, request=None):
+        issue = self.authorization_issue(record, state, author_id)
+        if request is None:
+            digest = hashlib.sha256(issue["body"].encode("utf-8")).hexdigest()
+            request = self.request(batch_authorization_sha256=digest)
+        with patch("scripts.process_gateway_queue.api", return_value=(issue, {})):
+            return validate_batch_authorization(
+                "token", "gateway-owner", "gateway", request, {"id": 7}
+            )
+
+    def test_exact_closed_batch_record_authorizes_one_matching_child(self):
+        result = self.verify()
+        self.assertEqual(result["issue_number"], 321)
+        self.assertEqual(result["batch_id"], "gh005-batch-20261214-01")
+        self.assertEqual(result["target_repository"], "owner/repo")
+        self.assertEqual(result["expected_default_branch_sha"], "a" * 40)
+
+    def test_batch_authorization_rejects_actor_state_and_digest_mismatches(self):
+        with self.assertRaisesRegex(ValueError, "author does not match"):
+            self.verify(author_id=8)
+        with self.assertRaisesRegex(ValueError, "must be closed"):
+            self.verify(state="open")
+        issue = self.authorization_issue()
+        request = self.request(batch_authorization_sha256="d" * 64)
+        with patch("scripts.process_gateway_queue.api", return_value=(issue, {})):
+            with self.assertRaisesRegex(ValueError, "body changed"):
+                validate_batch_authorization("token", "gateway-owner", "gateway", request, {"id": 7})
+
+    def test_batch_authorization_rejects_target_default_sha_and_child_tuple_mismatches(self):
+        cases = [
+            (self.record(target_repository="owner/other"), self.request(), "target repository"),
+            (self.record(expected_default_branch_sha="e" * 40), self.request(), "default-branch SHA"),
+            (self.record(default_branch="trunk"), self.request(), "default-branch name"),
+            (self.record(), self.request(ref="heads/not-in-batch"), "not present"),
+            (self.record(), self.request(expected_sha="f" * 40), "branch SHA"),
+            (self.record(), self.request(lifecycle_disposition="DISCARD"), "disposition"),
+        ]
+        for record, request, message in cases:
+            request.params["batch_authorization_sha256"] = hashlib.sha256(
+                self.authorization_issue(record)["body"].encode("utf-8")
+            ).hexdigest()
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                self.verify(record=record, request=request)
+
+    def test_batch_authorization_rejects_duplicate_refs_and_missing_non_atomic_acknowledgement(self):
+        duplicate = self.record()
+        duplicate["refs"].append(dict(duplicate["refs"][0]))
+        with self.assertRaisesRegex(ValueError, "duplicate branch ref"):
+            self.verify(record=duplicate)
+        missing_ack = self.record(non_atomic_sha_preflight_acknowledged=False)
+        with self.assertRaisesRegex(ValueError, "non-atomic"):
+            self.verify(record=missing_ack)
+
+    def test_batch_authorization_rejects_malformed_and_single_entry_records(self):
+        for record in (
+            self.record(refs=[{"ref": "heads/fix/one", "expected_sha": "b" * 40, "disposition": "DELETE"}]),
+            self.record(refs=[{"ref": "heads/../bad", "expected_sha": "b" * 40, "disposition": "DELETE"},
+                              {"ref": "heads/docs/two", "expected_sha": "c" * 40, "disposition": "DISCARD"}]),
+        ):
+            with self.subTest(record=record), self.assertRaises(ValueError):
+                self.verify(record=record)
+
+    def test_single_ref_requests_without_batch_reference_remain_supported(self):
+        request = SimpleNamespace(operation="rest.refs.delete", repository="owner/repo", params={
+            "ref": "heads/fix/one", "expected_sha": "b" * 40,
+            "expected_default_branch_sha": "a" * 40, "lifecycle_disposition": "DELETE",
+        })
+        self.assertIsNone(self.verify(request=request))
+
+
+    def test_batch_authorization_is_verified_before_queue_lease_and_dispatch(self):
+        source = (Path(__file__).resolve().parents[1] / "scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        self.assertIn("BATCH_AUTHORIZATION_INVALID", source)
+        self.assertIn('record["batch_authorization"]=batch_authorization', source)
+        self.assertLess(
+            source.index("batch_authorization=validate_batch_authorization(token,owner,name,request,actor)"),
+            source.index('record.update(status="dispatching"'),
+        )
 
 class TerminalInboxLifecycleTests(unittest.TestCase):
     def test_deterministic_duplicate_result_is_parsed_and_closed_not_planned(self):
