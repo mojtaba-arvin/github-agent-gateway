@@ -185,9 +185,7 @@
         "source_path": ".agents/skills/bootstrap-adoption/SKILL.md"
       },
       ".agents/skills/branch-lifecycle/SKILL.md": {
-        "owner": "bootstrap-managed",
-        "sha256": "0be408b605407b140022089d3d7d7a7a4532c199d84618aed89af4d409bd5f4b",
-        "source_path": ".agents/skills/branch-lifecycle/SKILL.md"
+        "owner": "owner-managed"
       },
       ".agents/skills/branch-policy-implementation/SKILL.md": {
         "owner": "bootstrap-managed",
@@ -435,9 +433,7 @@
         "source_path": "docs/architecture/skill-customization.md"
       },
       "docs/architecture/template-maintenance.md": {
-        "owner": "bootstrap-managed",
-        "sha256": "463ebfe18f52182fe4d009e9fa7804b2c43e6a0f8ddad89d7283de21adfd5bc7",
-        "source_path": "docs/architecture/template-maintenance.md"
+        "owner": "owner-managed"
       },
       "policies/engineering-baseline/v1/ISSUE-LIFECYCLE.md": {
         "owner": "bootstrap-managed",
@@ -491,9 +487,7 @@
         "owner": "repository-owned"
       },
       ".agents/skills/branch-lifecycle/references/branch-disposition-playbook.md": {
-        "owner": "bootstrap-managed",
-        "sha256": "5f76521a2ec046cfc0d38292d0b2d4c72bef19211c1fad225a9a45fca443583d",
-        "source_path": ".agents/skills/branch-lifecycle/references/branch-disposition-playbook.md"
+        "owner": "owner-managed"
       }
     }
   },
