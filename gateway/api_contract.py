@@ -110,7 +110,7 @@ OPERATIONS: dict[str, Operation] = {
     "rest.labels.create": Operation("GH-006", {"issues":"write"}, frozenset({"name","color"}), frozenset({"description"})),
     "rest.labels.update": Operation("GH-006", {"issues":"write"}, frozenset({"name"}), frozenset({"new_name","color","description"})),
     "rest.labels.delete": Operation("GH-006", {"issues":"write"}, frozenset({"name"}), high_risk=True),
-    "rest.refs.delete": Operation("GH-005", {"contents":"write","administration":"read","pull_requests":"read","issues":"read","actions":"read"}, frozenset({"ref","expected_sha","expected_default_branch_sha","lifecycle_disposition","lifecycle_evidence","confirm_no_linked_issue_work"}), frozenset({"archive_tag","expected_archive_tag_sha","confirm_unique_content_discard","batch_authorization_issue_number","batch_authorization_sha256"}), high_risk=True),
+    "rest.refs.delete": Operation("GH-005", {"contents":"write","administration":"read","pull_requests":"read","issues":"read","actions":"read"}, frozenset({"ref","expected_sha","expected_default_branch_sha","lifecycle_disposition","lifecycle_evidence","confirm_no_linked_issue_work"}), frozenset({"archive_tag","expected_archive_tag_sha","confirm_unique_content_discard","batch_authorization_issue_number","batch_authorization_sha256","batch_authorization_default_branch"}), high_risk=True),
     "rest.tags.list": Operation("GH-007", {"contents":"read"}, frozenset()),
     "rest.tags.create": Operation("GH-007", {"contents":"write"}, frozenset({"tag","target_sha","message"}), frozenset({"tagger_name","tagger_email"}), high_risk=True),
     "rest.tags.delete": Operation("GH-007", {"contents":"write"}, frozenset({"tag","expected_sha"}), high_risk=True),
@@ -653,13 +653,17 @@ def parse_request(body: str) -> GatewayRequest:
     if operation == "rest.refs.delete":
         authorization_issue = params.get("batch_authorization_issue_number")
         authorization_digest = params.get("batch_authorization_sha256")
-        if (authorization_issue is None) != (authorization_digest is None):
-            raise TaskError("batch authorization requires both batch_authorization_issue_number and batch_authorization_sha256")
+        authorization_default_branch = params.get("batch_authorization_default_branch")
+        authorization_values = (authorization_issue, authorization_digest, authorization_default_branch)
+        if any(value is not None for value in authorization_values) and not all(value is not None for value in authorization_values):
+            raise TaskError("batch authorization requires its Issue number, body SHA-256, and reviewed default-branch name")
         if authorization_issue is not None:
             if type(authorization_issue) is not int or authorization_issue <= 0:
                 raise TaskError("batch_authorization_issue_number must be a positive integer")
             if not isinstance(authorization_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", authorization_digest):
                 raise TaskError("batch_authorization_sha256 must be a full lowercase SHA-256 digest")
+            if not isinstance(authorization_default_branch, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", authorization_default_branch):
+                raise TaskError("batch_authorization_default_branch must be a safe reviewed branch name")
         ref = params.get("ref")
         if not isinstance(ref, str) or not re.fullmatch(r"heads/[A-Za-z0-9._/-]{1,240}", ref) or any(part in {"", ".", ".."} for part in ref.split("/")[1:]):
             raise TaskError("branch deletion requires one safe named heads/ ref")
