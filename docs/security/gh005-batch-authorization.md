@@ -70,3 +70,7 @@ The Apply executor then independently checks the live default-branch name and SH
 - A failure or stale precondition on one child does not authorize or block a different child. Re-evaluate each child independently.
 - Changes to the target repository, default branch SHA, branch SHA, ref, or disposition require a new authorization record.
 - A single-ref GH-005 request may omit batch fields and continues to use the existing explicit single-ref contract. Do not describe such a request as batch-authorized.
+
+## Machine-maintained state indexes
+
+The GH-005 open-Issue dependency scan ignores only Issues authored by `github-actions[bot]` that carry one of the exact machine-state labels `bootstrap:state` or `gateway:state`. These Issues are indexes, not user-owned lifecycle work; they may list orphaned branch refs and SHAs as part of reconciliation. The exception is deliberately narrow: human-authored Issues with those labels and bot-authored Issues without one of those labels remain blockers. Open PRs, ordinary Issues, linked work, and all other GH-005 preflight guards remain unchanged.
