@@ -71,7 +71,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(template["version"], version)
 
     def test_enabled_capabilities_have_registered_operations_and_sensitive_admin_is_excluded(self):
-        self.assertEqual(set(CAPABILITY_TRANSPORTS), ({f"GH-{i:03d}" for i in range(1, 19)} - {"GH-011", "GH-015"}) | {"GH-019", "GH-020", "GH-021", "GH-022", "GH-023", "GH-024"})
+        self.assertEqual(set(CAPABILITY_TRANSPORTS), ({f"GH-{i:03d}" for i in range(1, 19)} - {"GH-011", "GH-015"}) | {"GH-019", "GH-020", "GH-021", "GH-022", "GH-023", "GH-024", "GH-025"})
         for capability_id, operations in CAPABILITY_TRANSPORTS.items():
             self.assertTrue(operations, capability_id)
             self.assertTrue(all(operation in OPERATIONS for operation in operations), capability_id)
@@ -705,7 +705,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         parsed = parse_request(body("rest.tags.delete", {"tag": "v1.0", "expected_sha": SHA}))
         self.assertEqual(parsed.params["expected_sha"], SHA)
 
-    def test_environment_lifecycle_is_registered_without_secret_or_variable_access(self):
+    def test_environment_lifecycle_excludes_general_secret_and_variable_access(self):
         self.assertFalse(any("secrets" in name or "variables" in name for name in OPERATIONS))
         self.assertEqual(CAPABILITY_TRANSPORTS["GH-019"],(
             "rest.environments.list","rest.environments.get","rest.environments.create","rest.environments.update","rest.environments.delete"))
@@ -724,6 +724,23 @@ class GatewayRequestContractTests(unittest.TestCase):
         ):
             with self.subTest(bad=bad), self.assertRaises(TaskError):
                 parse_request(body("rest.environments.delete",bad))
+
+    def test_process_pause_capability_is_fixed_boolean_and_high_risk_for_set(self):
+        self.assertEqual(CAPABILITY_TRANSPORTS["GH-025"], (
+            "repository.process_pause.get", "repository.process_pause.set",
+        ))
+        inspected = parse_request(body("repository.process_pause.get", {}))
+        self.assertEqual(inspected.permissions, {"actions": "read"})
+        self.assertFalse(inspected.spec.high_risk)
+        updated = parse_request(body("repository.process_pause.set", {"value": True}))
+        self.assertEqual(updated.permissions, {"actions": "write"})
+        self.assertTrue(updated.spec.high_risk)
+        for bad in ({"value": "true"}, {"value": 1}, {"value": None}, {"value": True, "name": "OTHER_VARIABLE"}):
+            with self.subTest(bad=bad), self.assertRaises(TaskError):
+                parse_request(body("repository.process_pause.set", bad))
+        self.assertFalse(any(name.startswith("rest.actions.variables") for name in OPERATIONS))
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.request", {"method": "GET", "path": "/actions/variables", "query": {}}))
 
     def test_environment_create_update_require_exact_protection_and_branch_policy_contract(self):
         common={
