@@ -43,7 +43,8 @@ A result comment on another Issue, a different request ID, or a request whose bo
 | Apply result header | Queue state | Automatic retry |
 |---|---|---|
 | `ok` | `completed` | Never |
-| `error` or `failed` | `failed` | Never |
+| `error` / `failed` with an authenticated GH-021 Preview result proving `template_update_mode=preview`, `no_writes=true`, and `writes_performed=false`, with `adoption_status=BLOCKED` or a non-retryable `TEMPLATE_UPDATE_PREVIEW_FAILED` | `failed` queue outcome; close only the request tracker as `completed` after result publication | Never |
+| Other `error` or `failed` | `failed` | Never |
 | `dispatched` | `completed` | Never; target execution has a separate lifecycle and does not inherit Gateway success |
 | `dispatched_unmatched` or `already_dispatched` | `manual_review` | Never; exact target run correlation is missing or ambiguous |
 | `partial` | `manual_review` | Never |
