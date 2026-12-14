@@ -206,6 +206,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
+          REQUEST_ID: ${{ steps.request.outputs.request_id || '' }}
           ERROR_STAGE: ${{ steps.contract.outputs.error_stage || steps.request.outputs.error_stage || steps.duplicate-validation.outputs.error_stage || 'request_validation' }}
           ERROR_FIELD: ${{ steps.contract.outputs.error_field || steps.request.outputs.error_field || steps.duplicate-validation.outputs.error_field || '' }}
           ERROR_CODE: ${{ steps.contract.outputs.error_code || steps.request.outputs.error_code || steps.duplicate-validation.outputs.error_code || 'REQUEST_REJECTED' }}
@@ -214,3 +215,40 @@ jobs:
           set -euo pipefail
           body=$(printf 'gateway-preview:v1\n\nStatus: REJECTED\nstage: %s\nfield: %s\ncode: %s\nmessage: %s' "$ERROR_STAGE" "$ERROR_FIELD" "$ERROR_CODE" "$ERROR_MESSAGE")
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$body"
+          case "$ERROR_CODE" in
+            DUPLICATE_VALIDATION_INCOMPLETE|DUPLICATE_VALIDATION_LIMIT_EXCEEDED|GITHUB_API_ERROR|GITHUB_UPSTREAM_ERROR|GITHUB_TRANSPORT_ERROR|RATE_LIMITED)
+              gh api --method POST "repos/$GITHUB_REPOSITORY/labels" -f name=gateway-manual-review -f color=d93f0b -f description="Gateway request requires operator review; automatic replay is disabled." >/dev/null 2>&1 || true
+              gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" -f "labels[]=gateway-manual-review" >/dev/null
+              python - <<'PY'
+              import json, os
+              from datetime import datetime, timezone
+              from pathlib import Path
+              record = {
+                  "schema_version": 1,
+                  "issue_number": int(os.environ["ISSUE_NUMBER"]),
+                  "request_id": os.environ.get("REQUEST_ID", ""),
+                  "status": "MANUAL_REVIEW_REQUIRED",
+                  "failure_code": os.environ["ERROR_CODE"],
+                  "reason": os.environ.get("ERROR_MESSAGE", "Admission could not be verified."),
+                  "retry_authorized": False,
+                  "observed_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+              }
+              Path("gateway-inbox-diagnosis.txt").write_text(
+                  "gateway-inbox:v1\n" + json.dumps(record, sort_keys=True, indent=2),
+                  encoding="utf-8",
+              )
+              PY
+              gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-inbox-diagnosis.txt)"
+              echo "Admission outcome is uncertain; request moved to manual review without Apply replay."
+              ;;
+            *)
+              if [ "$ERROR_STAGE" = "request_validation" ]; then
+                gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" -f state=closed -f state_reason=not_planned >/dev/null
+                echo "Deterministic request rejection recorded; source Issue closed as not planned."
+              else
+                gh api --method POST "repos/$GITHUB_REPOSITORY/labels" -f name=gateway-manual-review -f color=d93f0b -f description="Gateway request requires operator review; automatic replay is disabled." >/dev/null 2>&1 || true
+                gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" -f "labels[]=gateway-manual-review" >/dev/null
+                echo "Non-validation admission failure indexed for manual review."
+              fi
+              ;;
+          esac

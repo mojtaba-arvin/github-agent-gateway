@@ -70,6 +70,24 @@ def snapshot_metrics() -> dict:
     return dict(queue.METRICS)
 
 
+def parity_diagnostics(baseline: list[dict], optimized: list[dict], issue_number: int, iteration: int) -> dict | None:
+    """Describe parity drift by comment ID and body hash only; never emit comment text."""
+    def indexed(items: list[dict]) -> dict[int, str]:
+        return {int(item["id"]): hashlib.sha256(str(item.get("body") or "").encode()).hexdigest()
+                for item in items}
+    before = indexed(baseline)
+    after = indexed(optimized)
+    missing = sorted(set(before) - set(after))
+    unexpected = sorted(set(after) - set(before))
+    changed = sorted(key for key in set(before) & set(after) if before[key] != after[key])
+    if not (missing or unexpected or changed):
+        return None
+    return {"issue_number": issue_number, "iteration": iteration,
+            "baseline_comment_count": len(before), "optimized_comment_count": len(after),
+            "missing_comment_ids": missing[:100], "unexpected_comment_ids": unexpected[:100],
+            "body_hash_mismatch_comment_ids": changed[:100]}
+
+
 def run_iteration(token: str, owner: str, name: str, repository: str,
                   repository_id: str, cohort: list[dict]) -> dict:
     baseline: dict[int, list[dict]] = {}
@@ -94,11 +112,14 @@ def run_iteration(token: str, owner: str, name: str, repository: str,
     optimized_elapsed = round((time.monotonic() - started) * 1000, 2)
     optimized_metrics = snapshot_metrics()
 
-    mismatches = sum(
-        1 for issue in cohort
-        if comment_signature(baseline[issue["number"]])
-        != comment_signature(optimized.get(issue["number"], []))
-    )
+    mismatch_details = [
+        detail for issue in cohort
+        if (detail := parity_diagnostics(
+            baseline[issue["number"]], optimized.get(issue["number"], []),
+            issue["number"], 0,
+        )) is not None
+    ]
+    mismatches = len(mismatch_details)
     baseline_reads = baseline_metrics["comments_pages"]
     optimized_reads = (
         optimized_metrics["comments_pages"] + optimized_metrics["graphql_comment_batches"]
@@ -123,6 +144,7 @@ def run_iteration(token: str, owner: str, name: str, repository: str,
             "rate_limit_responses": optimized_metrics["rate_limit_responses"],
         },
         "parity_mismatches": mismatches,
+        "parity_mismatch_details": mismatch_details,
     }
 
 
@@ -145,6 +167,11 @@ def summarize(samples: list[dict], cohort: list[dict]) -> dict:
         "cohort_sha256": cohort_hash,
         "iterations": len(samples),
         "parity_mismatches": sum(sample["parity_mismatches"] for sample in samples),
+        "parity_mismatch_details": [
+            {**detail, "iteration": iteration}
+            for iteration, sample in enumerate(samples, start=1)
+            for detail in sample.get("parity_mismatch_details", [])
+        ],
         "baseline": {
             "comment_reads_median": baseline_median,
             "comment_reads_p95": percentile(baseline_reads, 0.95),

@@ -6,6 +6,8 @@ from typing import Final
 _CLOSE_REASONS: Final[dict[str, str]] = {
     "ok": "completed",
     "cancelled": "not_planned",
+    "rejected": "not_planned",
+    "duplicate": "not_planned",
 }
 
 

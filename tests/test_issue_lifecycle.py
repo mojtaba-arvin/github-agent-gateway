@@ -13,6 +13,11 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
     def test_explicit_cancellation_is_not_planned(self):
         self.assertEqual(close_reason_for_result("cancelled"), "not_planned")
 
+    def test_deterministic_rejection_and_duplicate_are_not_planned(self):
+        for status in ("rejected", "duplicate"):
+            with self.subTest(status=status):
+                self.assertEqual(close_reason_for_result(status), "not_planned")
+
     def test_only_deterministic_non_retryable_failures_close_as_completed(self):
         for category in ("EXECUTOR_REJECTED", "VALIDATION_FAILED", "NOT_FOUND",
                          "FORBIDDEN", "UNAUTHENTICATED", "CONFLICT"):

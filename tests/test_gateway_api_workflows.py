@@ -304,7 +304,9 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("gateway-queue:v1",preview)
         self.assertIn("gateway-inbox-queue.yml/dispatches",preview)
         rejected=preview.split("Report rejected request without echoing its contents",1)[1]
-        self.assertEqual(rejected.count('gh api --method POST'),1)
+        self.assertEqual(rejected.count('gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments"'),2)
+        self.assertIn("gateway-preview:v1",rejected)
+        self.assertIn("gateway-inbox:v1",rejected)
 
     def test_workflow_dispatch_receives_reauthenticated_source_issue_identity(self):
         request_step=self.apply.split("Re-fetch and authenticate the exact source Issue",1)[1].split("Re-check target visibility",1)[0]

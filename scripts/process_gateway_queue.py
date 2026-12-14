@@ -321,7 +321,7 @@ def parse_result(body:str)->dict[str,str]|None:
     for key in ("Request","Status","Workflow run"):
         match=re.search(r"(?m)^"+re.escape(key)+r":\s*(.*?)\s*$",body)
         if match: fields[key]=match.group(1)
-    if not fields.get("Request") or not fields.get("Workflow run") or fields.get("Status") not in {"ok","error","failed","dispatched","dispatched_unmatched","already_dispatched","partial"}:
+    if not fields.get("Request") or not fields.get("Workflow run") or fields.get("Status") not in {"ok","error","failed","dispatched","dispatched_unmatched","already_dispatched","partial","rejected","duplicate"}:
         return None
     return {"request_id":fields["Request"],"status":fields["Status"],"workflow_run":fields.get("Workflow run","")}
 
@@ -416,12 +416,68 @@ def render_inbox_diagnosis(issue_number:int,request_id:str,diagnosis:dict[str,An
         "issue_number":issue_number,
         "request_id":request_id,
         "status":diagnosis["status"],
+        "failure_code":diagnosis.get("failure_code",""),
         "reason":diagnosis["reason"],
         "workflow_run":diagnosis.get("workflow_run",""),
         "retry_authorized":False,
         "observed_at":observed_at,
     }
     return INBOX_MARKER+"\n"+json.dumps(record,ensure_ascii=False,sort_keys=True,indent=2)
+
+
+def quarantine_request(token:str,owner:str,name:str,repository:str,repository_id:str,
+        issue:dict[str,Any],comment:dict[str,Any]|None,record:dict[str,Any],comments:list[dict[str,Any]],
+        code:str,reason:str,items:list[dict[str,Any]])->None:
+    """Remove an invalid record from active admission and retain a deduplicated manual-review audit."""
+    request_id=str(record.get("request_id") or f"issue-{issue['number']}")
+    record["status"]="manual_review"
+    record["reason"]=" ".join(reason.split())[:500]
+    if comment and isinstance(comment.get("id"),int):
+        api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
+    index_manual_review(token,owner,name,repository,repository_id,issue,record,items)
+    already_recorded=False
+    for existing in comments:
+        body=str(existing.get("body") or "")
+        if body.startswith(INBOX_MARKER):
+            try:
+                payload=json.loads(body[len(INBOX_MARKER):].strip())
+            except (ValueError,TypeError):
+                continue
+            if isinstance(payload,dict) and payload.get("failure_code")==code:
+                already_recorded=True
+                break
+    if not already_recorded:
+        observed_at=datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00","Z")
+        diagnosis={"status":"MANUAL_REVIEW_REQUIRED","failure_code":code,"reason":record["reason"],
+            "workflow_run":"","retry_authorized":False}
+        api(token,"POST",f"/repos/{owner}/{name}/issues/{issue['number']}/comments",
+            {"body":render_inbox_diagnosis(issue["number"],request_id,diagnosis,observed_at)})
+
+
+def finalize_duplicate_request(token:str,owner:str,name:str,repository:str,issue:dict[str,Any],
+        comment:dict[str,Any],record:dict[str,Any],duplicate_issue_number:int)->None:
+    """Publish an auditable terminal duplicate result, close it as not planned, and clear the active label."""
+    run_id=os.environ.get("GITHUB_RUN_ID","")
+    if not run_id.isdigit():
+        raise ValueError("current Gateway queue run ID is unavailable; duplicate disposition cannot be finalized")
+    run_url=os.environ.get("GITHUB_SERVER_URL","https://github.com")+"/"+repository+"/actions/runs/"+run_id
+    request_id=str(record.get("request_id") or "")
+    record.update(status="failed",terminal_status="duplicate",
+        reason=f"duplicate of earlier active request Issue #{duplicate_issue_number}",
+        terminal_at=datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00","Z"))
+    body=("gateway-result:v1\n\n"+f"Request: {request_id}\nStatus: duplicate\n"
+        f"Workflow run: {run_url}\nDisposition: duplicate of Issue #{duplicate_issue_number}\n"
+        "No target workflow was dispatched for this duplicate request.")
+    result,_=api(token,"POST",f"/repos/{owner}/{name}/issues/{issue['number']}/comments",{"body":body})
+    record["terminal_result_comment_id"]=str(result.get("id","")) if isinstance(result,dict) else ""
+    record["terminal_result_run"]=run_url
+    api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
+    close_terminal_issue(token,owner,name,issue["number"],"duplicate")
+    try:
+        api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/gateway-request")
+    except QueueAPIError as exc:
+        if exc.status!=404: raise
+        mark_handled_http_error(exc,404)
 
 
 def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str,Any]|None:
@@ -436,7 +492,8 @@ def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str
     comment,result=matches[-1]
     result_status=result["status"]
     queue_status={"ok":"completed","error":"failed","failed":"failed",
-        "dispatched":"completed","dispatched_unmatched":"manual_review","already_dispatched":"manual_review","partial":"manual_review"}[result_status]
+        "dispatched":"completed","dispatched_unmatched":"manual_review","already_dispatched":"manual_review","partial":"manual_review",
+        "rejected":"failed","duplicate":"failed"}[result_status]
     updated.update(status=queue_status,terminal_status=result_status,
         terminal_result_comment_id=str(comment.get("id","")),
         terminal_result_url=comment.get("html_url") or comment.get("url") or "",
@@ -445,11 +502,13 @@ def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str
     updated.pop("lease_until",None)
     updated.pop("lease_minutes",None)
     updated.pop("dispatch_authorized",None)
-    if result_status in {"partial","dispatched_unmatched","already_dispatched"}:
+    if result_status in {"partial","dispatched_unmatched","already_dispatched","rejected","duplicate"}:
         updated["reason"]={
             "partial":"Apply published a partial result; automatic replay is prohibited",
             "dispatched_unmatched":"target workflow dispatch was accepted but no unique exact run was correlated; manual review required",
             "already_dispatched":"a prior target dispatch exists but its exact run could not be correlated; manual review required",
+            "rejected":"request was rejected before target execution; no automatic replay is authorized",
+            "duplicate":"request duplicates an earlier request identity or idempotency key; no target execution was admitted",
         }[result_status]
     return updated
 
@@ -505,6 +564,19 @@ def reserve_target_repository(selected:set[str],repository:str)->bool:
     if key in selected: return False
     selected.add(key)
     return True
+
+def idempotency_scope_for_request(request:Any)->tuple[str,str,str]|None:
+    """Return the exact target-scoped idempotency identity for operations that require it."""
+    operation=getattr(request,"operation",None)
+    repository=getattr(request,"repository",None)
+    params=getattr(request,"params",None)
+    key=params.get("idempotency_key") if isinstance(params,dict) else None
+    if operation not in {"workflow.dispatch","bootstrap.adoption","bootstrap.self_adoption"}:
+        return None
+    if not isinstance(repository,str) or not isinstance(key,str) or not key:
+        return None
+    return operation,repository.casefold(),key
+
 
 def validation_environment(token:str,base:dict[str,str]|None=None)->dict[str,str]:
     """Pass the Gateway-repository token to Gateway-local validation and visibility checks."""
@@ -567,7 +639,7 @@ def main()->int:
         )
     else:
         preview_runs,preview_inventory_complete=[],True
-    ready=[]; ready_repositories:set[str]=set(); inventory_counts={"records":0,"queued":0,"dispatching":0,"manual_review":0,"completed":0,"failed":0,"other_status":0,"malformed_markers":0,"unmarked_gateway_issues":0,"open_issues":0,"closed_issues":0,"records_with_queue_run_id":0,"records_with_terminal_result":0,"result_comment_candidates":0,"source_identity_mismatches":0,"request_identity_mismatches":0,"invalid_request_contracts":0}; summary=[]; selected_wait_seconds=[]; manual_reviews=[]
+    ready=[]; ready_repositories:set[str]=set(); seen_request_ids:dict[str,dict[str,Any]]={}; seen_idempotency:dict[tuple[str,str,str],dict[str,Any]]={}; inventory_counts={"records":0,"queued":0,"dispatching":0,"manual_review":0,"completed":0,"failed":0,"other_status":0,"malformed_markers":0,"unmarked_gateway_issues":0,"open_issues":0,"closed_issues":0,"records_with_queue_run_id":0,"records_with_terminal_result":0,"result_comment_candidates":0,"source_identity_mismatches":0,"request_identity_mismatches":0,"invalid_request_contracts":0}; summary=[]; selected_wait_seconds=[]; manual_reviews=[]
     for issue in issues:
         if not isinstance(issue.get("number"),int) or not is_gateway_request_issue(issue): continue
         issue_labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
@@ -587,6 +659,25 @@ def main()->int:
         if not markers:
             if scan_mode=="inventory_only":
                 inventory_counts["malformed_markers" if queue_marker_seen else "unmarked_gateway_issues"]+=1
+            elif scan_mode=="manual_review":
+                inbox_records=[]
+                for existing in comments:
+                    if (existing.get("user") or {}).get("login") not in TRUSTED_RESULT_AUTHORS:
+                        continue
+                    raw=str(existing.get("body") or "")
+                    if not raw.startswith(INBOX_MARKER):
+                        continue
+                    try:
+                        payload=json.loads(raw[len(INBOX_MARKER):].strip())
+                    except (ValueError,TypeError):
+                        continue
+                    if isinstance(payload,dict) and payload.get("retry_authorized") is False:
+                        inbox_records.append(payload)
+                if inbox_records:
+                    latest=inbox_records[-1]
+                    add_manual_review(manual_reviews,issue,{"request_id":latest.get("request_id") or f"issue-{issue['number']}",
+                        "reason":latest.get("reason") or latest.get("failure_code") or "admission requires manual review"})
+                    summary.append(f"Issue #{issue['number']}: pre-admission failure remains indexed for manual review; no Apply replay.")
             elif scan_mode=="orphan_reconcile" and not queue_marker_seen:
                 diagnosis=orphan_inbox_diagnosis(issue,comments,preview_runs,repository,now,orphan_grace_minutes,preview_inventory_complete)
                 if diagnosis is not None:
@@ -602,7 +693,15 @@ def main()->int:
                     index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
                     summary.append(f"Issue #{issue['number']}: {diagnosis['status']}; automatic replay withheld and manual review indexed.")
             elif queue_marker_seen:
-                summary.append(f"Issue #{issue['number']}: malformed queue marker; skipped.")
+                labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
+                if "gateway-request" in labels:
+                    record={"request_id":f"issue-{issue['number']}","status":"manual_review",
+                        "reason":"queue marker is malformed or cannot be decoded"}
+                    quarantine_request(token,owner,name,repository,repository_id,issue,None,record,comments,
+                        "MALFORMED_QUEUE_MARKER",record["reason"],manual_reviews)
+                    summary.append(f"Issue #{issue['number']}: malformed queue marker removed from active admission and indexed for manual review.")
+                else:
+                    summary.append(f"Issue #{issue['number']}: malformed historical queue marker; no active label to reconcile.")
             continue
         comment,record=markers[-1]; status=record.get("status")
         if scan_mode=="orphan_reconcile":
@@ -639,13 +738,40 @@ def main()->int:
         actor=issue.get("user") or {}
         body=issue.get("body") or ""
         if str(actor.get("id"))!=str(record.get("actor_id")) or not body.startswith("gateway-request:v1"):
-            summary.append(f"Issue #{issue['number']}: requester or request envelope mismatch; skipped."); continue
+            quarantine_request(token,owner,name,repository,repository_id,issue,comment,record,comments,
+                "SOURCE_IDENTITY_MISMATCH","requester identity or request envelope does not match the admitted queue record",manual_reviews)
+            summary.append(f"Issue #{issue['number']}: source identity mismatch quarantined; automatic admission withheld.")
+            continue
         from gateway.api_contract import parse_request, request_digest
         try: request=parse_request(body); digest=request_digest(body)
         except Exception:
-            summary.append(f"Issue #{issue['number']}: request contract invalid; skipped."); continue
+            quarantine_request(token,owner,name,repository,repository_id,issue,comment,record,comments,
+                "INVALID_REQUEST_CONTRACT","request body no longer satisfies the registered Gateway request contract",manual_reviews)
+            summary.append(f"Issue #{issue['number']}: invalid request contract quarantined; automatic admission withheld.")
+            continue
         if request.request_id!=record.get("request_id") or digest!=record.get("request_digest") or request.repository!=record.get("repository"):
-            summary.append(f"Issue #{issue['number']}: request identity or digest changed; skipped."); continue
+            quarantine_request(token,owner,name,repository,repository_id,issue,comment,record,comments,
+                "REQUEST_IDENTITY_MISMATCH","request ID, digest, or target repository differs from the immutable admission record",manual_reviews)
+            summary.append(f"Issue #{issue['number']}: request identity/digest mismatch quarantined; automatic admission withheld.")
+            continue
+        duplicate=seen_request_ids.get(request.request_id)
+        idempotency_key=str(request.params.get("idempotency_key",""))
+        idempotency_scope=idempotency_scope_for_request(request)
+        if not duplicate and idempotency_scope is not None:
+            duplicate=seen_idempotency.get(idempotency_scope)
+        if duplicate and duplicate.get("issue_number")!=issue["number"]:
+            if status=="queued":
+                finalize_duplicate_request(token,owner,name,repository,issue,comment,record,int(duplicate["issue_number"]))
+                summary.append(f"Issue #{issue['number']}: duplicate of Issue #{duplicate['issue_number']}; closed as not planned without target dispatch.")
+            else:
+                quarantine_request(token,owner,name,repository,repository_id,issue,comment,record,comments,
+                    "DUPLICATE_WITH_POSSIBLE_EXECUTION","duplicate identity detected after an earlier request may already have been dispatched; automatic replay withheld",manual_reviews)
+                summary.append(f"Issue #{issue['number']}: duplicate detected after possible dispatch; manual review required.")
+            continue
+        active_identity={"issue_number":issue["number"],"status":status}
+        seen_request_ids.setdefault(request.request_id,active_identity)
+        if idempotency_scope is not None:
+            seen_idempotency.setdefault(idempotency_scope,active_identity)
         verified_result_comments=[]
         checked_run_ids=set()
         for result_comment,result_header in matching_results(comments,request.request_id):
@@ -742,7 +868,10 @@ def main()->int:
                 summary.append(f"Issue #{issue['number']}: request is not due yet; skipped.")
                 continue
         except (ValueError,OverflowError):
-            summary.append(f"Issue #{issue['number']}: invalid retry timestamp; skipped."); continue
+            quarantine_request(token,owner,name,repository,repository_id,issue,comment,record,comments,
+                "INVALID_RETRY_TIMESTAMP","queue retry timestamp is malformed; automatic admission withheld",manual_reviews)
+            summary.append(f"Issue #{issue['number']}: invalid retry timestamp quarantined for manual review.")
+            continue
         with tempfile.TemporaryDirectory(prefix="gateway-queue-") as tmp:
             body_file=Path(tmp)/"request.txt"; output_file=Path(tmp)/"outputs.txt"; body_file.write_text(body,encoding="utf-8")
             env=validation_environment(token); env["GITHUB_OUTPUT"]=str(output_file)
