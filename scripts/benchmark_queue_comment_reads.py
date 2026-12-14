@@ -143,6 +143,7 @@ def run_iteration(token: str, owner: str, name: str, repository: str,
             "graphql_errors": optimized_metrics["graphql_comment_errors"],
             "rate_limit_responses": optimized_metrics["rate_limit_responses"],
         },
+        "status": "failed" if mismatches or optimized["graphql_errors"] or optimized["rate_limit_responses"] else "passed",
         "parity_mismatches": mismatches,
         "parity_mismatch_details": mismatch_details,
     }
@@ -206,7 +207,14 @@ def summarize(samples: list[dict], cohort: list[dict]) -> dict:
 
 
 def write_summary(result: dict, output: Path) -> None:
-    output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    output = output.expanduser().resolve()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    serialized = json.dumps(result, indent=2, sort_keys=True) + "\n"
+    output.write_text(serialized, encoding="utf-8")
+    expected_size = len(serialized.encode("utf-8"))
+    if not output.is_file() or output.stat().st_size != expected_size:
+        raise RuntimeError(f"benchmark evidence was not durably written to {output}")
+    print(f"Benchmark evidence written to {output} ({expected_size} bytes)")
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
     if not summary_path:
         return
