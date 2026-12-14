@@ -3,7 +3,7 @@ import hashlib, json, unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 from pathlib import Path
-from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages
+from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages
 
 class OrphanInboxReconciliationTests(unittest.TestCase):
     def issue(self, number=123, created_at="2026-12-12T17:00:00Z", state="open", labels=None):
@@ -538,6 +538,13 @@ class GatewayQueueRecordTests(unittest.TestCase):
         record={"status":"queued","dispatch_authorized":True,"queue_reason":"initial_admission","attempt":0}
         self.assertTrue(record["dispatch_authorized"])
         self.assertEqual(record["attempt"],0)
+
+    def test_queue_attempt_state_distinguishes_initial_admission_from_retry(self):
+        self.assertEqual(queue_attempt_state({"queue_reason":"initial_admission","attempt":0}), (True,0))
+        self.assertEqual(queue_attempt_state({"retry_safe":True,"attempt":3}), (False,3))
+        self.assertEqual(queue_attempt_state({"queue_reason":"initial_admission","retry_safe":True}), (False,1))
+        self.assertEqual(queue_attempt_state({"queue_reason":"initial_admission","attempt":"invalid"}), (True,0))
+        self.assertEqual(queue_attempt_state({"retry_safe":True,"attempt":-1}), (False,1))
 
     def test_gateway_local_validation_token_is_not_forwarded_as_target_token(self):
         env=validation_environment("gateway-local-token",{"GITHUB_TOKEN":"stale","OTHER":"kept"})
