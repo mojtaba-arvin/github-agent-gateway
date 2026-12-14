@@ -465,8 +465,8 @@ def finalize_duplicate_request(token:str,owner:str,name:str,repository:str,issue
     record.update(status="failed",terminal_status="duplicate",
         reason=f"duplicate of earlier active request Issue #{duplicate_issue_number}",
         terminal_at=datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00","Z"))
-    body=("gateway-result:v1\\n\\n"+f"Request: {request_id}\\nStatus: duplicate\\n"
-        f"Workflow run: {run_url}\\nDisposition: duplicate of Issue #{duplicate_issue_number}\\n"
+    body=("gateway-result:v1\n\n"+f"Request: {request_id}\nStatus: duplicate\n"
+        f"Workflow run: {run_url}\nDisposition: duplicate of Issue #{duplicate_issue_number}\n"
         "No target workflow was dispatched for this duplicate request.")
     result,_=api(token,"POST",f"/repos/{owner}/{name}/issues/{issue['number']}/comments",{"body":body})
     record["terminal_result_comment_id"]=str(result.get("id","")) if isinstance(result,dict) else ""
