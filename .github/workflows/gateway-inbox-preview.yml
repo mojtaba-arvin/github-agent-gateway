@@ -234,7 +234,7 @@ jobs:
                   "observed_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
               }
               Path("gateway-inbox-diagnosis.txt").write_text(
-                  "gateway-inbox:v1\\n" + json.dumps(record, sort_keys=True, indent=2),
+                  "gateway-inbox:v1\n" + json.dumps(record, sort_keys=True, indent=2),
                   encoding="utf-8",
               )
               PY
