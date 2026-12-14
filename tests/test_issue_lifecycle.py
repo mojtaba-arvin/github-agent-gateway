@@ -70,6 +70,12 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
         self.assertIn("steps.lifecycle-policy.outcome == 'success'", failure_step)
         self.assertIn("sys.path.insert(0, '.gateway-lifecycle-policy')", failure_step)
 
+    def test_ordinary_bug_issues_are_not_gateway_execution_trackers(self):
+        adr = Path("docs/architecture/ADR-0001-issue-lifecycle.md").read_text(encoding="utf-8")
+        self.assertIn("Ordinary engineering Bug Issues", adr)
+        self.assertIn("does not define the lifecycle of ordinary engineering Issues", adr)
+        self.assertIn("must never implicitly close a linked engineering Bug", adr)
+        self.assertIn("canonical [Bug Issue Lifecycle]", adr)
 
 if __name__ == "__main__":
     unittest.main()
