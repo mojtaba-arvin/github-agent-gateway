@@ -1310,7 +1310,7 @@ class GatewaySelfPinTests(unittest.TestCase):
 class GitTagRefValidationTests(unittest.TestCase):
     def _create(self, tag):
         return parse_request(body("rest.tags.create", {
-            "tag": tag, "target_sha": SHA, "message": "archive stale branch",
+            "tag": tag, "target_sha": SHA, "message": "archive stale branch", "idempotency_key": "tag-create-20261214-99",
         }))
 
     def _delete(self, tag):
