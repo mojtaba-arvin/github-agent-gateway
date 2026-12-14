@@ -279,7 +279,8 @@ class GatewayQueueRecordTests(unittest.TestCase):
             self.assertIn(f'"{key}"',source)
     def test_queue_scan_emits_sanitized_decisions_to_workflow_logs(self):
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
-        self.assertIn("malformed queue marker; skipped.",source)
+        self.assertIn("malformed queue marker removed from active admission",source)
+        self.assertIn("MALFORMED_QUEUE_MARKER",source)
         self.assertIn("for line in summary:",source)
         self.assertIn("print(line)",source)
 
