@@ -6,6 +6,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Changed
+- Pin existing-adopter Bootstrap Template Update to the immutable dev24 source snapshot `0b8be49cf051c11dedadfbb44fcc662736dda8bd`; keep dev19 initial-adoption and self-adoption pins independent.
+
 ## [0.1.0-rc.5] - 2026-12-14
 
 ### Added
@@ -31,7 +34,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ## [0.1.0-rc.4] - 2026-12-13
 
 ### Changed
-- Pin existing-adopter Bootstrap Template Update to immutable Bootstrap v0.1.0-dev.22 release commit `537eb3b35929b50f100d617149b301c7ba2368df`; retain the separate dev19 pins for legacy initial adoption and self-adoption.
+- Pin existing-adopter Bootstrap Template Update to immutable Bootstrap v0.1.0-dev.24 release commit `0b8be49cf051c11dedadfbb44fcc662736dda8bd`; retain the separate dev19 pins for legacy initial adoption and self-adoption.
 - Align the schema-v2 consumer Skill with the explicit `template_update_preview` / `template_update_apply` contract and exact Preview base, digest, and idempotency binding.
 
 ## [0.1.0-rc.3] - 2026-12-13
