@@ -1,8 +1,6 @@
 name: Refresh pending work index
 
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize, closed, ready_for_review, converted_to_draft]
   issues:
     types: [opened, edited, assigned, unassigned, closed, reopened, labeled, unlabeled, deleted]
   create:
