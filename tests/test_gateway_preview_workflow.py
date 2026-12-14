@@ -10,3 +10,40 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
         self.assertIn("group: gateway-inbox-admission-${{ github.event.issue.number }}", content)
         self.assertIn("cancel-in-progress: false", content)
 
+    def test_durable_queue_wakeup_is_serialized_and_checks_exact_workflow_state(self):
+        root = Path(__file__).resolve().parents[1]
+        preview = (root / ".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
+        queue = (root / ".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
+        self.assertIn("queued: ${{ steps.enqueue.outputs.queued }}", preview)
+        self.assertIn('echo "queued=true" >> "$GITHUB_OUTPUT"', preview)
+        enqueue = preview.split("Persist the validated request in the shared durable Apply queue", 1)[1].split(
+            "Redact a private or unverified request", 1
+        )[0]
+        self.assertNotIn("actions/workflows/gateway-inbox-queue.yml/dispatches", enqueue)
+        wake = preview.split("  wake_queue:", 1)[1]
+        self.assertIn("group: gateway-inbox-queue-wakeup", wake)
+        self.assertIn("cancel-in-progress: false", wake)
+        self.assertIn("status=queued", wake)
+        self.assertIn("status=in_progress", wake)
+        self.assertIn("if: steps.queue-state.outputs.dispatch_required == 'true'", wake)
+        self.assertIn("if ! queued_count=", wake)
+        self.assertIn("if ! running_count=", wake)
+        self.assertIn("skipping wake-up", wake)
+        self.assertIn("scheduled scanner remains the recovery path", wake)
+        self.assertIn('cron: "*/5 * * * *"', queue)
+        self.assertIn("cancel-in-progress: false", queue)
+
+    def test_queue_wakeup_coalescing_cannot_drop_durable_requests(self):
+        root = Path(__file__).resolve().parents[1]
+        preview = (root / ".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
+        queue = (root / ".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
+        enqueue = preview.split("Persist the validated request in the shared durable Apply queue", 1)[1].split(
+            "Redact a private or unverified request", 1
+        )[0]
+        self.assertIn("gateway-queue:v1", enqueue)
+        self.assertIn("status", enqueue)
+        self.assertIn("queued", enqueue)
+        self.assertIn("group: gateway-inbox-queue-wakeup", preview)
+        self.assertIn('cron: "*/5 * * * *"', queue)
+        self.assertIn("QUEUE_SCAN_MODE: ${{ github.event.schedule == '13,43 * * * *' && 'orphan_reconcile' || inputs.scan_mode || 'active_queue' }}", queue)
+
