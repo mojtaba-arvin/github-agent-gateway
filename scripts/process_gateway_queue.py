@@ -321,7 +321,7 @@ def parse_result(body:str)->dict[str,str]|None:
     for key in ("Request","Status","Workflow run"):
         match=re.search(r"(?m)^"+re.escape(key)+r":\s*(.*?)\s*$",body)
         if match: fields[key]=match.group(1)
-    if not fields.get("Request") or not fields.get("Workflow run") or fields.get("Status") not in {"ok","error","failed","dispatched","dispatched_unmatched","already_dispatched","partial"}:
+    if not fields.get("Request") or not fields.get("Workflow run") or fields.get("Status") not in {"ok","error","failed","dispatched","dispatched_unmatched","already_dispatched","partial","rejected","duplicate"}:
         return None
     return {"request_id":fields["Request"],"status":fields["Status"],"workflow_run":fields.get("Workflow run","")}
 
@@ -416,12 +416,68 @@ def render_inbox_diagnosis(issue_number:int,request_id:str,diagnosis:dict[str,An
         "issue_number":issue_number,
         "request_id":request_id,
         "status":diagnosis["status"],
+        "failure_code":diagnosis.get("failure_code",""),
         "reason":diagnosis["reason"],
         "workflow_run":diagnosis.get("workflow_run",""),
         "retry_authorized":False,
         "observed_at":observed_at,
     }
     return INBOX_MARKER+"\n"+json.dumps(record,ensure_ascii=False,sort_keys=True,indent=2)
+
+
+def quarantine_request(token:str,owner:str,name:str,repository:str,repository_id:str,
+        issue:dict[str,Any],comment:dict[str,Any]|None,record:dict[str,Any],comments:list[dict[str,Any]],
+        code:str,reason:str,items:list[dict[str,Any]])->None:
+    """Remove an invalid record from active admission and retain a deduplicated manual-review audit."""
+    request_id=str(record.get("request_id") or f"issue-{issue['number']}")
+    record["status"]="manual_review"
+    record["reason"]=" ".join(reason.split())[:500]
+    if comment and isinstance(comment.get("id"),int):
+        api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
+    index_manual_review(token,owner,name,repository,repository_id,issue,record,items)
+    already_recorded=False
+    for existing in comments:
+        body=str(existing.get("body") or "")
+        if body.startswith(INBOX_MARKER):
+            try:
+                payload=json.loads(body[len(INBOX_MARKER):].strip())
+            except (ValueError,TypeError):
+                continue
+            if isinstance(payload,dict) and payload.get("failure_code")==code:
+                already_recorded=True
+                break
+    if not already_recorded:
+        observed_at=datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00","Z")
+        diagnosis={"status":"MANUAL_REVIEW_REQUIRED","failure_code":code,"reason":record["reason"],
+            "workflow_run":"","retry_authorized":False}
+        api(token,"POST",f"/repos/{owner}/{name}/issues/{issue['number']}/comments",
+            {"body":render_inbox_diagnosis(issue["number"],request_id,diagnosis,observed_at)})
+
+
+def finalize_duplicate_request(token:str,owner:str,name:str,repository:str,issue:dict[str,Any],
+        comment:dict[str,Any],record:dict[str,Any],duplicate_issue_number:int)->None:
+    """Publish an auditable terminal duplicate result, close it as not planned, and clear the active label."""
+    run_id=os.environ.get("GITHUB_RUN_ID","")
+    if not run_id.isdigit():
+        raise ValueError("current Gateway queue run ID is unavailable; duplicate disposition cannot be finalized")
+    run_url=os.environ.get("GITHUB_SERVER_URL","https://github.com")+"/"+repository+"/actions/runs/"+run_id
+    request_id=str(record.get("request_id") or "")
+    record.update(status="failed",terminal_status="duplicate",
+        reason=f"duplicate of earlier active request Issue #{duplicate_issue_number}",
+        terminal_at=datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00","Z"))
+    body=("gateway-result:v1\\n\\n"+f"Request: {request_id}\\nStatus: duplicate\\n"
+        f"Workflow run: {run_url}\\nDisposition: duplicate of Issue #{duplicate_issue_number}\\n"
+        "No target workflow was dispatched for this duplicate request.")
+    result,_=api(token,"POST",f"/repos/{owner}/{name}/issues/{issue['number']}/comments",{"body":body})
+    record["terminal_result_comment_id"]=str(result.get("id","")) if isinstance(result,dict) else ""
+    record["terminal_result_run"]=run_url
+    api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
+    close_terminal_issue(token,owner,name,issue["number"],"duplicate")
+    try:
+        api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/gateway-request")
+    except QueueAPIError as exc:
+        if exc.status!=404: raise
+        mark_handled_http_error(exc,404)
 
 
 def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str,Any]|None:
@@ -436,7 +492,8 @@ def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str
     comment,result=matches[-1]
     result_status=result["status"]
     queue_status={"ok":"completed","error":"failed","failed":"failed",
-        "dispatched":"completed","dispatched_unmatched":"manual_review","already_dispatched":"manual_review","partial":"manual_review"}[result_status]
+        "dispatched":"completed","dispatched_unmatched":"manual_review","already_dispatched":"manual_review","partial":"manual_review",
+        "rejected":"failed","duplicate":"failed"}[result_status]
     updated.update(status=queue_status,terminal_status=result_status,
         terminal_result_comment_id=str(comment.get("id","")),
         terminal_result_url=comment.get("html_url") or comment.get("url") or "",
@@ -445,11 +502,13 @@ def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str
     updated.pop("lease_until",None)
     updated.pop("lease_minutes",None)
     updated.pop("dispatch_authorized",None)
-    if result_status in {"partial","dispatched_unmatched","already_dispatched"}:
+    if result_status in {"partial","dispatched_unmatched","already_dispatched","rejected","duplicate"}:
         updated["reason"]={
             "partial":"Apply published a partial result; automatic replay is prohibited",
             "dispatched_unmatched":"target workflow dispatch was accepted but no unique exact run was correlated; manual review required",
             "already_dispatched":"a prior target dispatch exists but its exact run could not be correlated; manual review required",
+            "rejected":"request was rejected before target execution; no automatic replay is authorized",
+            "duplicate":"request duplicates an earlier request identity or idempotency key; no target execution was admitted",
         }[result_status]
     return updated
 
