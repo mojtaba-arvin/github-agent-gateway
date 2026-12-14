@@ -1588,3 +1588,18 @@ class GH005DiscardDocumentationContractTests(unittest.TestCase):
             self.assertIn("confirm_unique_content_discard=true", document)
             self.assertIn("discarded paths", document.lower())
         self.assertIn("independent consumer acceptance remains pending", product)
+
+
+class GH005StandingLifecycleAuthorizationDocumentationTests(unittest.TestCase):
+    def test_standing_authorization_avoids_repeated_branch_prompts_without_weakening_guards(self):
+        root = Path(__file__).resolve().parents[1]
+        skill = (root / "skills/github-agent-gateway/SKILL.md").read_text(encoding="utf-8")
+        catalog = json.loads((root / "docs/reference/gateway/github-app-capabilities.json").read_text(encoding="utf-8"))
+        capability = next(item for item in catalog["capabilities"] if item["id"] == "GH-005")
+        self.assertIn("Do not ask for per-branch approval", skill)
+        self.assertIn("non_atomic_sha_preflight_acknowledged: true", skill)
+        self.assertIn("gateway-authorization:v1", skill)
+        self.assertIn("not prompts to ask the user", capability["safety_constraints"])
+        self.assertIn("exact ref", capability["implementation_notes"])
+        self.assertIn("expected_default_branch_sha", OPERATIONS["rest.refs.delete"].required)
+        self.assertIn("confirm_no_linked_issue_work", OPERATIONS["rest.refs.delete"].required)
