@@ -183,7 +183,7 @@ def classify_queued_workflow_run(age_seconds:int,event:str,source_issues:list[di
     return "ambiguous"
 
 def _search_queued_run_issues(token:str,owner:str,name:str,query:str)->list[dict[str,Any]]:
-    encoded=urllib.parse.quote_plus(f"repo:{owner}/{name} {query}")
+    encoded=urllib.parse.quote_plus(f"repo:{owner}/{name} is:issue {query}")
     payload,_=api(token,"GET",f"/search/issues?q={encoded}&per_page=10")
     items=payload.get("items") if isinstance(payload,dict) else None
     if not isinstance(items,list):
@@ -242,7 +242,7 @@ def repository_queued_run_inventory(token:str,owner:str,name:str,now:int)->dict[
                     source_issues=[_queued_run_issue_summary(item) for item in matches
                         if is_gateway_request_issue(item) and item.get("number") not in cancel_numbers]
                 elif event=="issue_comment" and entry["display_title"]:
-                    title_query=urllib.parse.quote_plus(f'repo:{owner}/{name} in:title "{entry["display_title"]}"')
+                    title_query=urllib.parse.quote_plus(f'repo:{owner}/{name} is:issue in:title "{entry["display_title"]}"')
                     payload,_=api(token,"GET",f"/search/issues?q={title_query}&per_page=10")
                     matches=payload.get("items") if isinstance(payload,dict) else None
                     if not isinstance(matches,list): raise ValueError("issue-comment source search is malformed")
