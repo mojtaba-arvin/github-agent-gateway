@@ -131,8 +131,9 @@ def next_scheduled_queue_scan(now:int)->str:
     return scheduled.replace(microsecond=0).isoformat().replace("+00:00","Z")
 
 def queue_continuation_decision(queue:list[dict[str,Any]],discover_result:str,
-        same_group_self_dispatch:bool=False)->dict[str,Any]:
-    """Decide whether this completed Apply batch must dispatch one next serialized scan."""
+        same_group_self_dispatch:bool=False,recovery_job_status:str|None=None)->dict[str,Any]:
+    """Decide one continuation; recovery status is intentionally not a dependency."""
+    _=recovery_job_status
     if discover_result!="success":
         return {"dispatch":False,"reason":"discovery did not complete successfully"}
     if not queue:
@@ -157,23 +158,26 @@ def runner_state_snapshot()->dict[str,str]:
     return {name.lower():os.environ.get(name,"") for name in names}
 
 def queue_workflow_state(token:str,owner:str,name:str)->dict[str,Any]:
-    """Return bounded, advisory queue-run/concurrency observations; never use them to authorize Apply."""
-    try:
-        payload,_=api(token,"GET",f"/repos/{owner}/{name}/actions/workflows/gateway-inbox-queue.yml/runs?per_page=20")
-        runs=payload.get("workflow_runs") if isinstance(payload,dict) else None
-        total=payload.get("total_count") if isinstance(payload,dict) else None
-        if not isinstance(runs,list) or any(not isinstance(run,dict) for run in runs):
-            raise ValueError("workflow-run inventory is malformed")
-        counts={status:sum(run.get("status")==status for run in runs)
-            for status in ("queued","in_progress","waiting","pending","requested")}
-        return {"available":True,"observed_runs":len(runs),
-            "total_count":total if type(total) is int else None,
-            "truncated":type(total) is int and total>len(runs),
-            "statuses":counts,"observation_limit":20}
-    except QueueAPIError as exc:
-        return {"available":False,"http_status":exc.status,"error":"workflow-run inventory unavailable"}
-    except Exception as exc:
-        return {"available":False,"error_type":type(exc).__name__,"error":"workflow-run inventory unavailable"}
+    """Return bounded queue/recovery run observations; never use them to authorize Apply."""
+    def observe(workflow_file:str)->dict[str,Any]:
+        try:
+            payload,_=api(token,"GET",f"/repos/{owner}/{name}/actions/workflows/{workflow_file}/runs?per_page=20")
+            runs=payload.get("workflow_runs") if isinstance(payload,dict) else None
+            total=payload.get("total_count") if isinstance(payload,dict) else None
+            if not isinstance(runs,list) or any(not isinstance(run,dict) for run in runs):
+                raise ValueError("workflow-run inventory is malformed")
+            counts={status:sum(run.get("status")==status for run in runs)
+                for status in ("queued","in_progress","waiting","pending","requested")}
+            return {"available":True,"observed_runs":len(runs),
+                "total_count":total if type(total) is int else None,
+                "truncated":type(total) is int and total>len(runs),
+                "statuses":counts,"observation_limit":20}
+        except QueueAPIError as exc:
+            return {"available":False,"http_status":exc.status,"error":"workflow-run inventory unavailable"}
+        except Exception as exc:
+            return {"available":False,"error_type":type(exc).__name__,"error":"workflow-run inventory unavailable"}
+    return {"queue":observe("gateway-inbox-queue.yml"),
+        "recovery":observe("gateway-inbox-recovery.yml")}
 
 def workflow_run_pages(token:str,path:str,repository:str,repository_id:str,
         expected_issue_numbers:set[int]|None=None)->tuple[list[dict[str,Any]],bool]:
