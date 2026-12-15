@@ -201,6 +201,11 @@ class GatewayRequestContractTests(unittest.TestCase):
         }))
         self.assertEqual(variables_write.permissions, {"metadata": "read", "actions_variables": "write"})
         self.assertEqual(permission_outputs(variables_write)["actions_variables"], "write")
+        with self.assertRaises(TaskError):
+            parse_request(body("gateway.instance.qualify", {
+                "instance_config": config,
+                "required_permissions": {"variables": "read"},
+            }))
 
         invalid = [
             {"instance_config": {"schema_version": 1}, "required_permissions": {"contents": "read"}},
