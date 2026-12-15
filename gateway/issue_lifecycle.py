@@ -40,6 +40,8 @@ def close_reason_for_result(status: object, result: object = None) -> str | None
     adoption_status = data.get("adoption_status")
     if adoption_status == "BLOCKED":
         return "completed"
+    if adoption_status == "STALE_DESTINATION" and data.get("no_writes") is True and data.get("writes_performed") is False:
+        return "not_planned"
     if adoption_status == "TEMPLATE_UPDATE_PREVIEW_FAILED" and data.get("retryable") is False:
         return "completed"
     return None
