@@ -76,6 +76,8 @@ def _compact_plan(preview: dict[str, Any]) -> dict[str, Any]:
         }
     # Keep all blocking conflicts intact; no compacting may hide a blocker.
     compact["conflicts"] = plan.get("conflicts", compact.get("conflicts", []))
+    for key in ("source_verification", "destination_verification", "ownership"):
+        compact.pop(key, None)
     return compact
 
 
