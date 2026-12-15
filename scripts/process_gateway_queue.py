@@ -323,7 +323,17 @@ def parse_result(body:str)->dict[str,str]|None:
         if match: fields[key]=match.group(1)
     if not fields.get("Request") or not fields.get("Workflow run") or fields.get("Status") not in {"ok","error","failed","dispatched","dispatched_unmatched","already_dispatched","partial","rejected","duplicate"}:
         return None
-    return {"request_id":fields["Request"],"status":fields["Status"],"workflow_run":fields.get("Workflow run","")}
+    parsed={"request_id":fields["Request"],"status":fields["Status"],"workflow_run":fields.get("Workflow run","")}
+    payload_marker="JSON result:"
+    if payload_marker in body:
+        encoded=body.split(payload_marker,1)[1].strip()
+        try:
+            payload,_=json.JSONDecoder().raw_decode(encoded)
+        except (ValueError,TypeError):
+            payload=None
+        if isinstance(payload,dict) and payload:
+            parsed["payload"]=payload
+    return parsed
 
 def parse_actions_run_id(url:str,repository:str,server_url:str="https://github.com")->str|None:
     if not isinstance(url,str): return None
@@ -499,6 +509,8 @@ def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str
         terminal_result_url=comment.get("html_url") or comment.get("url") or "",
         terminal_result_run=result.get("workflow_run",""),
         terminal_at=comment.get("created_at",""))
+    if isinstance(result.get("payload"),dict):
+        updated["terminal_result_payload"]=result["payload"]
     updated.pop("lease_until",None)
     updated.pop("lease_minutes",None)
     updated.pop("dispatch_authorized",None)
@@ -512,11 +524,11 @@ def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str
         }[result_status]
     return updated
 
-def close_terminal_issue(token:str,owner:str,name:str,issue_number:int,terminal_status:object)->bool:
+def close_terminal_issue(token:str,owner:str,name:str,issue_number:int,terminal_status:object,terminal_result:object=None)->bool:
     """Close only results whose shared lifecycle policy explicitly authorizes closure."""
     if type(issue_number) is not int or issue_number<=0:
         raise ValueError("terminal result Issue number is invalid")
-    reason=close_reason_for_result(terminal_status)
+    reason=close_reason_for_result(terminal_status,terminal_result)
     if reason is None:
         return False
     api(token,"PATCH",f"/repos/{owner}/{name}/issues/{issue_number}",{"state":"closed","state_reason":reason})
@@ -900,7 +912,7 @@ def main()->int:
                 api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(reconciled)})
             if reconciled.get("status") in {"completed","failed"} and reconciled.get("terminal_result_comment_id"):
                 try:
-                    close_terminal_issue(token,owner,name,issue["number"],reconciled.get("terminal_status"))
+                    close_terminal_issue(token,owner,name,issue["number"],reconciled.get("terminal_status"),reconciled.get("terminal_result_payload"))
                 except QueueAPIError as exc:
                     summary.append(f"Issue #{issue['number']}: terminal result verified; Issue closure deferred ({exc.status}).")
                     continue
