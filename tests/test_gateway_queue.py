@@ -133,7 +133,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertIn('scan_mode=="manual_review"',source)
         self.assertIn('scan_mode=="terminal_recovery"',source)
         recovery=(root/".github/workflows/gateway-inbox-recovery.yml").read_text(encoding="utf-8")
-        self.assertIn("- recovery_only",recovery)
+        self.assertIn("QUEUE_SCAN_MODE: recovery_only",recovery)
         self.assertIn('scan_mode=="recovery_only"',source)
         self.assertIn('"orphan_reconcile"',source)
         recovery_guard=source.index('if scan_mode=="recovery_only":')
