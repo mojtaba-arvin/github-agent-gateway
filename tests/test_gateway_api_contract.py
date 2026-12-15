@@ -1332,7 +1332,7 @@ class PagesEndpointTests(unittest.TestCase):
                 self.assertEqual(parsed.permissions, {"pages": "write", "administration": "write"})
                 self.assertTrue(parsed.spec.high_risk)
                 self.assertEqual(PERMISSION_INPUTS["pages"], "pages")
-                self.assertEqual(PERMISSION_INPUTS["actions_variables"], "actions_variables")
+                self.assertEqual(PERMISSION_INPUTS["actions_variables"], "actions-variables")
 
         invalid = [
             {"method": "POST", "path": "/pages", "body": {"build_type": "legacy"}},
