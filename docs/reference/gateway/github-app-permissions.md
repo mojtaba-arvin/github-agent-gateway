@@ -177,8 +177,8 @@ The initial-adoption-PR mode reuses the Template Update engine but has a narrowe
 
 The Gateway exposes only the repository-scoped `NEW_WORK_PAUSED` boolean through `repository.process_pause.get` and `repository.process_pause.set`:
 
-- Get requires **Actions: read** and returns only `exists`, `paused`, and verification metadata.
-- Set requires **Actions: write**, accepts a JSON boolean only, creates or updates the fixed variable, and verifies read-back. Set is high-risk and follows the explicit Gateway request/manual-review path.
+- Get requires **Variables: read** and returns only `exists`, `paused`, and verification metadata.
+- Set requires **Variables: write**, accepts a JSON boolean only, creates or updates the fixed variable, and verifies read-back. Set is high-risk and follows the explicit Gateway request/manual-review path.
 - Callers cannot supply a variable name or arbitrary value. There is no variable-list operation, no generic Actions-variable REST access, and no secret read/write capability.
 
 Official API references: [Get a repository variable](https://docs.github.com/en/rest/actions/variables#get-a-repository-variable), [Create a repository variable](https://docs.github.com/en/rest/actions/variables#create-a-repository-variable), and [Update a repository variable](https://docs.github.com/en/rest/actions/variables#update-a-repository-variable).
