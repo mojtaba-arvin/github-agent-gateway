@@ -6,21 +6,21 @@
 
 ## Context
 
-The Issue Inbox workflow previously mapped a published terminal execution failure to GitHub's `closed` state with `state_reason=not_planned`. It also mapped a protocol result with status `error` to the same close reason.
-
-GitHub's `not_planned` reason describes a decision not to pursue the Issue. It does not describe an attempted operation that failed. Conflating execution outcome with Issue lifecycle loses actionable work and misrepresents the operator's intent.
+The Issue Inbox has two separate terminal paths: protocol results and deterministic executor failures. A legacy failure-finalization helper incorrectly mapped deterministic non-retryable executor failures to `state_reason=completed`, even when the published result was `Status: failed` (for example `EXECUTOR_REJECTED / STALE_DEFAULT_BRANCH_SHA`). That misrepresented an unsuccessful request attempt as successful work.
 
 ## Decision
 
 Execution outcome and Issue closure are separate concerns.
 
-The centralized `gateway.issue_lifecycle.close_reason_for_result` policy permits only explicit closure intents:
+The centralized `gateway.issue_lifecycle` policy distinguishes successful completion from a terminal request attempt:
 
-| Result status | Issue action |
+| Result / executor outcome | Issue action |
 | --- | --- |
-| `ok` | Close with `completed` |
-| `cancelled` | Close with `not_planned` |
-| `error`, `failed`, `partial`, dispatched, queued, running, or unknown | Keep open |
+| Successful `ok` result | Close with `completed` |
+| Explicit cancellation, request rejection, or duplicate | Close with `not_planned` |
+| Deterministic non-retryable executor failure (for example `STALE_DEFAULT_BRANCH_SHA`) | Close with `not_planned`; the failed attempt is terminal and a corrected request may be submitted |
+| Retryable, ambiguous post-write, transport, rate-limited, unclassified, partial, dispatched, queued, running, or unknown outcome | Keep open for retry or reconciliation |
+| GH-021 read-only Preview with proven no-write terminal `BLOCKED` / non-retryable Preview failure | Close only the request tracker with `completed`; this does not mean adoption succeeded |
 
 A sanitized failure result is still published to the source Issue. It includes the existing bounded diagnostic fields and correlated workflow URL; sensitive request data and raw GitHub response bodies remain excluded.
 
@@ -28,9 +28,10 @@ Rate-limited requests continue through the existing retry queue. Privacy cleanup
 
 ## Consequences
 
-- Technical failures remain visible and actionable instead of being silently represented as unplanned work.
+- A failed executor attempt is never mislabeled as successful completion; deterministic non-retryable attempts close as `not_planned` after the failure result is published.
+- Retryable and ambiguous outcomes remain open for reconciliation.
 - Successful requests retain the existing automatic completion behavior.
-- Cancellation has a distinct, explicit protocol result and closure policy.
+- Cancellation and terminal request rejection have explicit `not_planned` closure policies.
 - Unknown or newly introduced result statuses fail safe by leaving the Issue open.
 - The policy is unit-tested independently and the workflow regression test guards against reintroducing automatic failure closure.
 
