@@ -896,7 +896,13 @@ def main()->int:
         comment,record=markers[-1]; status=record.get("status")
         if status=="queued":
             queued_requests_seen+=1
-            try: queued_age_seconds.append(max(0,now-epoch(str(issue.get("created_at","")))))
+            try:
+                age=max(0,now-epoch(str(issue.get("created_at",""))))
+                queued_age_seconds.append(age)
+                retry_at=record.get("retry_at")
+                if isinstance(retry_at,str) and epoch(retry_at)<=now:
+                    due_requests_seen+=1
+                    due_queue_age_seconds.append(age)
             except (ValueError,OverflowError): pass
         if scan_mode=="orphan_reconcile":
             continue
@@ -1075,9 +1081,6 @@ def main()->int:
             summary.append(f"Issue #{issue['number']}: invalid retry timestamp quarantined for manual review.")
             note_due_not_selected(issue,record,"retry timestamp is invalid",due=False)
             continue
-        due_requests_seen+=1
-        try: due_queue_age_seconds.append(max(0,now-epoch(str(issue.get("created_at","")))))
-        except (ValueError,OverflowError): pass
         if len(ready)>=MAX_BATCH:
             note_due_not_selected(issue,record,"maximum batch size reached; deferred to next queue drain",due=True)
             summary.append(f"Issue #{issue['number']}: due request deferred because the current batch is full.")
