@@ -3822,6 +3822,19 @@ class ReplacementPrRefDeleteTests(unittest.TestCase):
         self.assertEqual(data["replacement_pr_merge_commit_sha"], self.MERGE_SHA)
         self.assertTrue(client.deleted_ref)
 
+    def test_ref_delete_requires_replacement_pr_to_be_named_and_delete_disposition(self):
+        client = self.ReplacementPrClient()
+        invalid = (
+            self._params(lifecycle_evidence="Exact branch ref and SHA reviewed; no replacement PR is named."),
+            self._params(lifecycle_disposition="DISCARD", confirm_unique_content_discard=True),
+        )
+        for params in invalid:
+            with self.subTest(params=params):
+                with patch("gateway.api_executor.GitHubClient", return_value=client):
+                    with self.assertRaisesRegex(TaskError, "replacement_pr_number must be positive"):
+                        execute(request("rest.refs.delete", params), "app-token")
+        self.assertFalse(client.deleted_ref)
+
     def test_ref_delete_rejects_replacement_pr_when_any_changed_path_differs(self):
         client = self.ReplacementPrClient(mismatch=True)
         with patch("gateway.api_executor.GitHubClient", return_value=client):
