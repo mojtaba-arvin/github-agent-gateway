@@ -58,7 +58,7 @@ Create one ordinary `rest.refs.delete` Gateway request per branch. Every child r
 }
 ```
 
-The existing GH-005 fields must still identify the exact child ref, expected branch SHA, expected default-branch SHA, and matching disposition. For `DISCARD`, the child request must also include `confirm_unique_content_discard: true`.
+The existing GH-005 fields must still identify the exact child ref, expected branch SHA, expected default-branch SHA, and matching disposition. `lifecycle_evidence` must explicitly repeat the branch name (without the `heads/` prefix) and the full expected branch SHA; the structured fields alone do not satisfy this evidence check. Use a sentence such as `Exact target ref heads/fix/obsolete-branch at expected SHA <40-character-sha>.` Include the preservation/discard rationale and dependency-scan result in the same bounded evidence string. For `DISCARD`, the child request must also include `confirm_unique_content_discard: true`.
 
 The queue verifies the closed authorization Issue, actor identity, exact body digest, target repository, default branch, default-branch SHA, acknowledgement, unique ref inventory, and exact child ref/SHA/disposition membership before leasing or dispatching Apply. An invalid or unverifiable record is quarantined for manual review and is never dispatched. The trusted queue marker records the authorization Issue, batch ID, target, default SHA, and digest.
 
