@@ -742,7 +742,7 @@ jobs:
 
       - name: Check out the current protected lifecycle policy
         id: lifecycle-policy
-        if: always() && steps.publish-failure.outcome == 'success' && (steps.execute.outcome == 'failure' || steps.atomic-claim.outcome == 'failure')
+        if: always() && steps.publish-failure.outcome == 'success' && (steps.execute.outcome == 'failure' || steps.atomic-claim.outcome == 'failure' || steps.execute.outcome == 'skipped')
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: main
@@ -750,7 +750,7 @@ jobs:
           persist-credentials: false
 
       - name: Close the source Issue after a deterministic terminal failure
-        if: always() && steps.publish-failure.outcome == 'success' && (steps.execute.outcome == 'failure' || steps.atomic-claim.outcome == 'failure') && steps.lifecycle-policy.outcome == 'success'
+        if: always() && steps.publish-failure.outcome == 'success' && (steps.execute.outcome == 'failure' || steps.atomic-claim.outcome == 'failure' || steps.execute.outcome == 'skipped') && steps.lifecycle-policy.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}

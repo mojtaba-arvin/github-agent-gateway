@@ -54,7 +54,7 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
     def test_retryable_ambiguous_and_unclassified_failures_remain_open(self):
         for category in ("RATE_LIMITED", "EXECUTOR_OUTCOME_AMBIGUOUS",
                          "POST_EXECUTION_FAILURE", "EXECUTOR_FAILURE_UNCLASSIFIED",
-                         "PRE_EXECUTION_FAILURE", "UPSTREAM_ERROR", "CLAIM_ADMISSION_FAILURE", None):
+                         "UPSTREAM_ERROR", "CLAIM_ADMISSION_FAILURE", None):
             with self.subTest(category=category):
                 self.assertIsNone(close_reason_for_failure(category, "false"))
         self.assertIsNone(close_reason_for_failure("EXECUTOR_REJECTED", "true"))
@@ -153,6 +153,10 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
             with self.subTest(status=status):
                 self.assertIsNone(close_reason_for_result(status))
 
+    def test_non_retryable_pre_execution_failure_closes_as_not_planned(self):
+        self.assertEqual(close_reason_for_failure("PRE_EXECUTION_FAILURE", "false"), "not_planned")
+        self.assertIsNone(close_reason_for_failure("PRE_EXECUTION_FAILURE", "true"))
+
     def test_workflow_delegates_failure_closure_to_shared_policy_after_publication(self):
         workflow = Path(".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
         failure_step = workflow.split(
@@ -161,6 +165,7 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
         self.assertIn("steps.publish-failure.outcome == 'success'", failure_step)
         self.assertIn("steps.execute.outcome == 'failure'", failure_step)
         self.assertIn("steps.atomic-claim.outcome == 'failure'", failure_step)
+        self.assertIn("steps.execute.outcome == 'skipped'", failure_step)
         self.assertIn("close_reason_for_failure(", failure_step)
         self.assertIn("gateway-request", failure_step)
         self.assertIn("ERROR_CATEGORY:", failure_step)
