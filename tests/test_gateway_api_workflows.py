@@ -48,6 +48,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn('GATEWAY_APP_TOKEN: ${{ github.token }}', preview)
         self.assertNotIn("actions/create-github-app-token@", preview)
         self.assertIn("issues: write", queue)
+        self.assertIn("pull-requests: read", queue)
         self.assertIn('GH_TOKEN: ${{ github.token }}', queue)
         self.assertNotIn("actions/create-github-app-token@", queue)
         self.assertIn("issues: write", apply)
