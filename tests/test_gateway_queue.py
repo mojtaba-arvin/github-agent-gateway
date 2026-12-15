@@ -562,7 +562,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
     def test_result_parser_preserves_structured_safe_lifecycle_evidence(self):
         payload={"capability_id":"GH-021","operation":"bootstrap.adoption","status":"error",
             "data":{"adoption_status":"STALE_DESTINATION","no_writes":True,"writes_performed":False}}
-        body="\\n".join(["gateway-result:v1","","Request: gateway-stale-destination",
+        body="\n".join(["gateway-result:v1","","Request: gateway-stale-destination",
             "Status: error","Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/42",
             "","JSON result:",json.dumps(payload)])
         parsed=parse_result(body)
