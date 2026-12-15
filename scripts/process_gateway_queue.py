@@ -234,12 +234,13 @@ def repository_queued_run_inventory(token:str,owner:str,name:str,now:int)->dict[
                 run_id_query=str(run_id) if run_id is not None else ""
                 if run_id_query:
                     matches=_search_queued_run_issues(token,owner,name,run_id_query)
-                    cancel_requests=[_queued_run_issue_summary(item) for item in matches
-                        if is_gateway_request_issue(item) and "cancel" in str(item.get("title") or "").lower()]
+                    cancel_matches=_search_queued_run_issues(token,owner,name,f'"workflow.run.cancel" {run_id_query}')
+                    cancel_requests=[_queued_run_issue_summary(item) for item in cancel_matches
+                        if is_gateway_request_issue(item)]
+                cancel_numbers={item.get("number") for item in cancel_requests}
                 if event=="workflow_dispatch" and run_id_query:
-                    matches=matches if run_id_query else []
                     source_issues=[_queued_run_issue_summary(item) for item in matches
-                        if is_gateway_request_issue(item) and "cancel" not in str(item.get("title") or "").lower()]
+                        if is_gateway_request_issue(item) and item.get("number") not in cancel_numbers]
                 elif event=="issue_comment" and entry["display_title"]:
                     title_query=urllib.parse.quote_plus(f'repo:{owner}/{name} in:title "{entry["display_title"]}"')
                     payload,_=api(token,"GET",f"/search/issues?q={title_query}&per_page=10")
