@@ -61,6 +61,34 @@ class QueueWakeupObservabilityTests(unittest.TestCase):
         )
         self.assertFalse(self_dispatch["dispatch"])
 
+    def test_repository_queue_inventory_links_closed_sources_and_prior_cancel_requests(self):
+        payloads = [
+            {"total_count": 0, "workflow_runs": []},
+            {"total_count": 0, "workflow_runs": []},
+            {"total_count": 1, "workflow_runs": [{
+                "id": 9002,"name":"Gateway Issue Inbox App execution","event":"workflow_dispatch",
+                "head_branch":"main","display_title":"Gateway Issue Inbox App execution",
+                "created_at":"2026-12-15T15:00:00Z",
+            }]},
+            {"total_count": 2, "items": [
+                {"number":175,"title":"Read repository metadata","state":"closed",
+                 "labels":[{"name":"gateway-request"}]},
+                {"number":6710,"title":"[Gateway Request] workflow.run.cancel — stale run",
+                 "state":"closed","labels":[{"name":"gateway-request"}]},
+            ]},
+            {"total_count": 1, "items": [
+                {"number":6710,"title":"[Gateway Request] workflow.run.cancel — stale run",
+                 "state":"closed","labels":[{"name":"gateway-request"}]},
+            ]},
+        ]
+        with patch("scripts.process_gateway_queue.api", side_effect=[(payload,{}) for payload in payloads]):
+            state=queue_workflow_state("token","mojtaba-arvin","github-agent-gateway",epoch("2026-12-15T16:00:00Z"))
+        item=state["repository_queued_runs"]["inventory"][0]
+        self.assertEqual(item["classification"],"manual_review_required")
+        self.assertEqual(item["source_issues"][0]["number"],175)
+        self.assertEqual(item["cancel_requests"][0]["number"],6710)
+        self.assertEqual(item["age_seconds"],3600)
+
     def test_queue_and_recovery_runner_states_are_observed_separately(self):
         payloads = [
             {"total_count": 3, "workflow_runs": [
