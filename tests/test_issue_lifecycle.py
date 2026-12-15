@@ -37,11 +37,14 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
             with self.subTest(status=status):
                 self.assertEqual(close_reason_for_result(status), "not_planned")
 
-    def test_only_deterministic_non_retryable_failures_close_as_completed(self):
+    def test_deterministic_non_retryable_failures_close_as_not_planned(self):
         for category in ("EXECUTOR_REJECTED", "VALIDATION_FAILED", "NOT_FOUND",
                          "FORBIDDEN", "UNAUTHENTICATED", "CONFLICT"):
             with self.subTest(category=category):
-                self.assertEqual(close_reason_for_failure(category, "false"), "completed")
+                self.assertEqual(close_reason_for_failure(category, "false"), "not_planned")
+
+    def test_stale_default_branch_executor_rejection_is_not_successful_completion(self):
+        self.assertEqual(close_reason_for_failure("EXECUTOR_REJECTED", False), "not_planned")
 
     def test_duplicate_atomic_claim_failures_close_as_not_planned(self):
         for category in ("DUPLICATE_IDEMPOTENCY_KEY", "DUPLICATE_REQUEST_ID"):
