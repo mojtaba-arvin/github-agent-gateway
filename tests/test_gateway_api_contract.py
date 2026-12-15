@@ -1369,6 +1369,21 @@ class GitTagRefValidationTests(unittest.TestCase):
 
 
 class GH005PermissionDocumentationContractTests(unittest.TestCase):
+    def test_gh005_missing_lifecycle_evidence_reports_exact_branch_and_sha(self):
+        params = {
+            "ref": "heads/fix/old",
+            "expected_sha": SHA,
+            "expected_default_branch_sha": SHA,
+            "lifecycle_disposition": "DELETE",
+            "lifecycle_evidence": "Reviewed obsolete branch; no active dependencies remain.",
+            "confirm_no_linked_issue_work": True,
+        }
+        with self.assertRaises(TaskError) as raised:
+            parse_request(body("rest.refs.delete", params))
+        self.assertIn("fix/old", str(raised.exception))
+        self.assertIn(SHA, str(raised.exception))
+        self.assertIn("params.lifecycle_evidence", str(raised.exception))
+
     def test_gh005_permission_contract_matches_catalog_skill_and_operator_docs(self):
         params = {
             "ref": "heads/fix/old",
