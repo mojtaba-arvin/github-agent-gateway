@@ -68,6 +68,11 @@ class OpenStrategistDiscoveryWorkflowTests(unittest.TestCase):
         self.assertIn("openstrategist-changed-paths.txt", workflow)
         self.assertIn("[OpenStrategist] Collection Inbox", workflow)
 
+    def test_ingestion_uses_collector_with_immutable_full_bundle_identity(self):
+        workflow = INGESTION_WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("ref: 2734c14a041698b6e0acf2f0238a2f4384f22c1f", workflow)
+        self.assertNotIn("ref: 130c514799fb088c57eb896b5d98855d6db5bfb5", workflow)
+
     def test_collection_script_does_not_target_arbitrary_destinations(self):
         script = (ROOT / "scripts/openstrategist_collection.py").read_text(encoding="utf-8")
         self.assertIn('"visibility_policy": "public-and-recently-active-14-days-nonfork-nonarchived"', script)
