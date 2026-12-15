@@ -51,7 +51,7 @@ def _compact_plan(preview: dict[str, Any]) -> dict[str, Any]:
             "conflicts": sum(item.get("decision") == "CONFLICT" for item in raw_decisions if isinstance(item, dict)),
             "updates": sum(item.get("decision") == "UPDATE" for item in raw_decisions if isinstance(item, dict)),
             "adds": sum(item.get("decision") == "ADD" for item in raw_decisions if isinstance(item, dict)),
-            "preserved": sum(item.get("decision") == "PRESERVE" for item in raw_decisions if isinstance(item, dict)),
+            "preserved": len({item.get("path") for item in raw_decisions if isinstance(item, dict) and item.get("decision") == "PRESERVE"} | set(compact.get("preserved_destination_paths", []))),
             "noops": sum(item.get("decision") == "NOOP" for item in raw_decisions if isinstance(item, dict)),
         }
         compact["file_decisions"] = [
