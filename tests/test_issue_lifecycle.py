@@ -7,6 +7,25 @@ from gateway.issue_lifecycle import close_reason_for_failure, close_reason_for_r
 
 
 class IssueLifecyclePolicyTests(unittest.TestCase):
+    def test_published_request_validation_rejection_closes_as_not_planned(self):
+        from gateway.issue_lifecycle import close_reason_for_validation_rejection
+        self.assertEqual(
+            close_reason_for_validation_rejection("request_validation", "INVALID_REQUEST_CONTRACT"),
+            "not_planned",
+        )
+
+    def test_unstructured_or_non_validation_rejections_do_not_close(self):
+        from gateway.issue_lifecycle import close_reason_for_validation_rejection
+        self.assertIsNone(close_reason_for_validation_rejection("request_validation", ""))
+        self.assertIsNone(close_reason_for_validation_rejection("executor", "VALIDATION_FAILED"))
+        self.assertIsNone(close_reason_for_validation_rejection("request_validation", None))
+
+    def test_validation_rejection_finalizer_is_bound_to_successful_publication(self):
+        workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
+        self.assertIn("id: publish-rejection", workflow)
+        self.assertIn("steps.publish-rejection.outcome == 'success'", workflow)
+        self.assertIn("close_reason_for_validation_rejection", workflow)
+
     def test_only_success_closes_as_completed(self):
         self.assertEqual(close_reason_for_result("ok"), "completed")
 
