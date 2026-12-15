@@ -61,8 +61,10 @@ _FAILURE_CLOSE_CATEGORIES: Final[frozenset[str]] = frozenset({
 
 
 def close_reason_for_failure(category: object, retryable: object) -> str | None:
-    """Close only a published, deterministic, non-retryable executor failure.
+    """Close a published deterministic non-retryable failure as not planned.
 
+    This request attempt did not complete successfully; a corrected request may
+    be submitted after its stale preconditions or invalid inputs are refreshed.
     Ambiguous post-write outcomes, transport failures, rate limits, and
     unclassified/pre-execution failures remain open for reconciliation.
     """
@@ -73,7 +75,7 @@ def close_reason_for_failure(category: object, retryable: object) -> str | None:
     if category in _FAILURE_NOT_PLANNED_CATEGORIES:
         return "not_planned"
     if category in _FAILURE_CLOSE_CATEGORIES:
-        return "completed"
+        return "not_planned"
     return None
 
 def close_reason_for_validation_rejection(stage: object, code: object) -> str | None:
