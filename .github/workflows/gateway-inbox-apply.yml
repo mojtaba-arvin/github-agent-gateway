@@ -593,6 +593,7 @@ jobs:
           PY
 
       - name: Publish structured request-validation rejection
+        id: publish-rejection
         if: failure() && (steps.contract.outcome == 'failure' || steps.validate-request.outcome == 'failure') && steps.target-visibility.outputs.private_target != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -605,6 +606,38 @@ jobs:
           set -euo pipefail
           body=$(printf 'gateway-preview:v1\n\nStatus: REJECTED\nstage: %s\nfield: %s\ncode: %s\nmessage: %s' "$ERROR_STAGE" "$ERROR_FIELD" "$ERROR_CODE" "$ERROR_MESSAGE")
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$body"
+
+      - name: Close source Issue after published request-validation rejection
+        if: always() && steps.publish-rejection.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+          ERROR_STAGE: ${{ steps.contract.outputs.error_stage || steps.validate-request.outputs.error_stage || 'request_validation' }}
+          ERROR_CODE: ${{ steps.contract.outputs.error_code || steps.validate-request.outputs.error_code || 'REQUEST_REJECTED' }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, subprocess
+          from gateway.issue_lifecycle import close_reason_for_validation_rejection
+          reason=close_reason_for_validation_rejection(
+              os.environ.get("ERROR_STAGE"),
+              os.environ.get("ERROR_CODE"),
+          )
+          if reason:
+              repository=os.environ["GITHUB_REPOSITORY"]
+              issue_number=os.environ["ISSUE_NUMBER"]
+              subprocess.run(["gh","api","--method","PATCH",
+                  f"repos/{repository}/issues/{issue_number}",
+                  "-f","state=closed","-f",f"state_reason={reason}"],check=True,
+                  stdout=subprocess.DEVNULL)
+              labels=json.loads(subprocess.check_output(
+                  ["gh","api",f"repos/{repository}/issues/{issue_number}/labels?per_page=100"],
+                  text=True))
+              if any(item.get("name")=="gateway-request" for item in labels if isinstance(item,dict)):
+                  subprocess.run(["gh","api","--method","DELETE",
+                      f"repos/{repository}/issues/{issue_number}/labels/gateway-request"],
+                      check=True,stdout=subprocess.DEVNULL)
+          PY
 
       - name: Queue an explicitly rate-limited request for scheduled retry
         if: failure() && steps.execute.outputs.error_category == 'RATE_LIMITED' && steps.execute.outputs.error_retry_safe == 'true' && steps.target-visibility.outputs.private_target != 'true'
