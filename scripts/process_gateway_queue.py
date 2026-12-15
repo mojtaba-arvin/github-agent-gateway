@@ -1151,7 +1151,6 @@ def main()->int:
         try: selected_wait_seconds.append(max(0,now-epoch(str(issue.get("created_at","")))))
         except (ValueError,OverflowError): pass
         summary.append(f"Issue #{issue['number']}: scheduled Apply attempt {record['attempt']} with {lease_minutes}-minute lease.")
-        if len(ready)>=MAX_BATCH: break
     if scan_mode=="inventory_only":
         summary.append("Read-only inventory complete; no queue records were leased, dispatched, or modified.")
         if ready or METRICS["api_writes"]!=0:
