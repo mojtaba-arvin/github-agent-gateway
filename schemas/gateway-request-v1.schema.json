@@ -605,6 +605,10 @@
               "confirm_unique_content_discard": {
                 "const": true
               },
+              "replacement_pr_number": {
+                "type": "integer",
+                "minimum": 1
+              },
               "archive_tag": {
                 "type": "string",
                 "pattern": "^archive/[A-Za-z0-9._/-]{1,240}$"
