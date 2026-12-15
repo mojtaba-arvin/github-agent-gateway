@@ -376,7 +376,7 @@ jobs:
           permission-organization-projects: ${{ steps.validate-request.outputs.permission_organization_projects }}
           permission-pages: ${{ steps.validate-request.outputs.permission_pages }}
           permission-pull-requests: ${{ steps.validate-request.outputs.permission_pull_requests }}
-          # GitHub API permission key; App settings display this grant as Variables.
+          # GitHub API permission key; App settings display this grant as Variables. The pinned action parses INPUT_PERMISSION-* dynamically.
           permission-actions-variables: ${{ steps.validate-request.outputs.permission_actions_variables }}
 
       - name: Mint a separate read-only target-scoped App token for Gateway Child
