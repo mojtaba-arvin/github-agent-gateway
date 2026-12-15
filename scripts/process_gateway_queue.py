@@ -170,7 +170,7 @@ def queue_workflow_state(token:str,owner:str,name:str)->dict[str,Any]:
                 for status in ("queued","in_progress","waiting","pending","requested")}
             return {"available":True,"observed_runs":len(runs),
                 "total_count":total if type(total) is int else None,
-                "truncated":type(total) is int and total>len(runs),
+                "sample_limited":type(total) is int and total>len(runs),
                 "statuses":counts,"observation_limit":20}
         except QueueAPIError as exc:
             return {"available":False,"http_status":exc.status,"error":"workflow-run inventory unavailable"}
