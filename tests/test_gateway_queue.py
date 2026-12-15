@@ -3,7 +3,66 @@ import hashlib, json, unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 from pathlib import Path
-from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages
+from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages, queue_continuation_decision, next_scheduled_queue_scan, queue_decision_record, runner_state_snapshot, queue_workflow_state
+
+class QueueWakeupObservabilityTests(unittest.TestCase):
+    def test_next_scheduled_queue_scan_reports_the_next_five_minute_utc_boundary(self):
+        self.assertEqual(next_scheduled_queue_scan(epoch("2026-12-15T15:37:42Z")), "2026-12-15T15:40:00Z")
+        self.assertEqual(next_scheduled_queue_scan(epoch("2026-12-15T15:59:59Z")), "2026-12-15T16:00:00Z")
+
+    def test_due_queue_continuation_is_dispatched_even_when_recovery_runner_is_queued(self):
+        admitted = [{"issue_number": 6422, "self_dispatches_inbox": False}]
+        decision = queue_continuation_decision(admitted, "success", recovery_job_status="queued")
+        self.assertTrue(decision["dispatch"])
+        self.assertEqual(decision["reason"], "dispatch one next scan after the Apply batch")
+        self_dispatch = queue_continuation_decision(
+            [{"self_dispatches_inbox": True}], "success", same_group_self_dispatch=True,
+            recovery_job_status="queued",
+        )
+        self.assertFalse(self_dispatch["dispatch"])
+
+    def test_queue_and_recovery_runner_states_are_observed_separately(self):
+        payloads = [
+            {"total_count": 3, "workflow_runs": [
+                {"status": "queued"}, {"status": "in_progress"}, {"status": "completed"},
+            ]},
+            {"total_count": 2, "workflow_runs": [
+                {"status": "queued"}, {"status": "waiting"},
+            ]},
+        ]
+        with patch("scripts.process_gateway_queue.api", side_effect=[(payloads[0], {}), (payloads[1], {})]) as request:
+            state = queue_workflow_state("token", "mojtaba-arvin", "github-agent-gateway")
+        self.assertEqual(request.call_count, 2)
+        self.assertEqual(state["queue"]["statuses"]["queued"], 1)
+        self.assertEqual(state["queue"]["statuses"]["in_progress"], 1)
+        self.assertEqual(state["recovery"]["statuses"]["queued"], 1)
+        self.assertEqual(state["recovery"]["statuses"]["waiting"], 1)
+
+    def test_queue_decision_record_is_bounded_and_excludes_request_payload(self):
+        issue = {"number": 6422, "body": "secret request payload"}
+        record = queue_decision_record(issue, "actor denied | do not expose payload", "2026-12-15T15:40:00Z")
+        self.assertEqual(record, {
+            "issue_number": 6422,
+            "reason": "actor denied / do not expose payload",
+            "retry_at": "2026-12-15T15:40:00Z",
+        })
+        self.assertNotIn("body", record)
+        self.assertLessEqual(len(record["reason"]), 200)
+
+    def test_runner_state_snapshot_contains_only_non_secret_github_runner_metadata(self):
+        with patch.dict("os.environ", {
+            "GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "2",
+            "GITHUB_JOB": "discover", "RUNNER_NAME": "GitHub Actions 1",
+            "RUNNER_OS": "Linux", "GH_TOKEN": "never expose",
+        }, clear=True):
+            state = runner_state_snapshot()
+        self.assertEqual(state["github_run_id"], "123")
+        self.assertEqual(state["github_run_attempt"], "2")
+        self.assertEqual(state["github_job"], "discover")
+        self.assertEqual(state["runner_name"], "GitHub Actions 1")
+        self.assertEqual(state["runner_os"], "Linux")
+        self.assertNotIn("gh_token", state)
+
 
 class OrphanInboxReconciliationTests(unittest.TestCase):
     def issue(self, number=123, created_at="2026-12-12T17:00:00Z", state="open", labels=None):
@@ -789,6 +848,10 @@ class SerializedInboxSelfDispatchTests(unittest.TestCase):
         self.assertNotIn("recovery-dispatch:", workflow)
         self.assertIn("needs: [discover, apply]", workflow)
         self.assertNotIn("needs.recover.result", workflow)
+        continuation = workflow.split("  continue:", 1)[1].split("\n  wake-observer:", 1)[0]
+        self.assertIn("queue_continuation_decision", continuation)
+        self.assertEqual(continuation.count("actions/workflows/gateway-inbox-queue.yml/dispatches"), 1)
+        self.assertIn("Next serialized queue scan dispatch accepted at", continuation)
         self.assertIn('    - cron: "*/5 * * * *"', recovery)
         self.assertIn("QUEUE_SCAN_MODE: recovery_only", recovery)
         self.assertIn("group: gateway-inbox-lease-recovery", recovery)
