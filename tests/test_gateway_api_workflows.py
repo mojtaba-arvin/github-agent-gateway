@@ -425,7 +425,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("Close a terminal result", self.apply)
         queue_script = (ROOT / "scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         self.assertIn("def close_terminal_issue", queue_script)
-        self.assertIn('close_terminal_issue(token,owner,name,issue["number"],reconciled.get("terminal_status"))', queue_script)
+        self.assertIn('close_terminal_issue(token,owner,name,issue["number"],reconciled.get("terminal_status"),reconciled.get("terminal_result_payload"))', queue_script)
         self.assertIn('{"state":"closed","state_reason":reason}', queue_script)
 
     def test_legacy_pre_executor_verification_has_only_gateway_actions_read(self):
