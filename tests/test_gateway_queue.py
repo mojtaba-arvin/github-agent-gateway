@@ -781,19 +781,17 @@ class SerializedInboxSelfDispatchTests(unittest.TestCase):
         self.assertIn("same-group inbox workflow dispatch is pending", workflow)
 
 
-    def test_active_queue_dispatches_recovery_outside_the_serialized_apply_workflow(self):
+    def test_active_queue_recovery_runs_on_an_independent_schedule(self):
         root = Path(__file__).resolve().parents[1]
         workflow = (root / ".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
         recovery = (root / ".github/workflows/gateway-inbox-recovery.yml").read_text(encoding="utf-8")
         self.assertNotIn("\n  recover:\n", workflow)
-        self.assertIn("recovery-dispatch:", workflow)
-        self.assertIn("actions/workflows/gateway-inbox-recovery.yml/dispatches", workflow)
-        self.assertIn("github.event.schedule == '*/5 * * * *'", workflow)
-        self.assertIn("inputs.scan_mode == 'active_queue'", workflow)
+        self.assertNotIn("recovery-dispatch:", workflow)
+        self.assertIn("needs: [discover, apply]", workflow)
+        self.assertNotIn("needs.recover.result", workflow)
+        self.assertIn('    - cron: "*/5 * * * *"', recovery)
         self.assertIn("QUEUE_SCAN_MODE: recovery_only", recovery)
         self.assertIn("group: gateway-inbox-lease-recovery", recovery)
-        self.assertIn("needs: [discover, apply, recovery-dispatch, continue]", workflow)
-        self.assertNotIn("needs.recover.result ==", workflow)
 
     def test_active_queue_leaves_dispatching_lease_recovery_to_recovery_scan(self):
         root = Path(__file__).resolve().parents[1]
