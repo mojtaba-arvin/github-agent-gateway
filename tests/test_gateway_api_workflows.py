@@ -250,6 +250,17 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn('result.get("operation") == "rest.installation.repositories.list"', publish)
         self.assertIn("refusing to publish a partial inventory", publish)
 
+    def test_apply_forwards_actions_variables_permission_to_app_token(self):
+        central = self.apply.split("Mint a single-repository, minimum-permission GitHub App token",1)[1].split("Mint a separate read-only target-scoped App token",1)[0]
+        self.assertIn(
+            "permission-actions-variables: ${{ steps.validate-request.outputs.permission_actions_variables }}",
+            central,
+        )
+        contract=(ROOT/"gateway/api_contract.py").read_text(encoding="utf-8")
+        self.assertIn('"actions_variables": "actions-variables"', contract)
+        self.assertIn('"actions_variables":"read"', contract)
+        self.assertIn('"actions_variables":"write"', contract)
+
     def test_apply_forwards_workflows_permission_to_app_token_only_when_derived(self):
         self.assertIn(
             "permission-workflows: ${{ steps.validate-request.outputs.permission_workflows }}",

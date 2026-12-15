@@ -387,7 +387,7 @@
                     "issues",
                     "organization_projects",
                     "pull_requests",
-                    "variables",
+                    "actions_variables",
                     "workflows"
                   ]
                 },
