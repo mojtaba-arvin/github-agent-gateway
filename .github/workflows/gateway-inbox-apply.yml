@@ -376,6 +376,7 @@ jobs:
           permission-organization-projects: ${{ steps.validate-request.outputs.permission_organization_projects }}
           permission-pages: ${{ steps.validate-request.outputs.permission_pages }}
           permission-pull-requests: ${{ steps.validate-request.outputs.permission_pull_requests }}
+          permission-actions_variables: ${{ steps.validate-request.outputs.permission_actions_variables }}
 
       - name: Mint a separate read-only target-scoped App token for Gateway Child
         id: child-app-token
