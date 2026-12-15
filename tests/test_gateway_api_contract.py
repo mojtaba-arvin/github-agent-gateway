@@ -189,6 +189,19 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(workflow_write.permissions, {"metadata": "read", "contents": "write", "workflows": "write"})
         self.assertEqual(required_permissions_for_request(workflow_write), {"metadata": "read", "contents": "write", "workflows": "write"})
 
+        variables_read = parse_request(body("gateway.instance.qualify", {
+            "instance_config": config,
+            "required_permissions": {"variables": "read"},
+        }))
+        self.assertEqual(variables_read.permissions, {"metadata": "read", "variables": "read"})
+        self.assertEqual(permission_outputs(variables_read)["variables"], "read")
+        variables_write = parse_request(body("gateway.instance.qualify", {
+            "instance_config": config,
+            "required_permissions": {"variables": "write"},
+        }))
+        self.assertEqual(variables_write.permissions, {"metadata": "read", "variables": "write"})
+        self.assertEqual(permission_outputs(variables_write)["variables"], "write")
+
         invalid = [
             {"instance_config": {"schema_version": 1}, "required_permissions": {"contents": "read"}},
             {"instance_config": {**config, "gateway_app_id": 0}, "required_permissions": {"contents": "read"}},
@@ -212,6 +225,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         )
         allowed = qualify["then"]["properties"]["params"]["properties"]["required_permissions"]["propertyNames"]["enum"]
         self.assertIn("workflows", allowed)
+        self.assertIn("variables", allowed)
 
     def test_gh023_is_read_only_and_binds_personal_owner_to_target_locator(self):
         parsed = parse_request(body("rest.installation.repositories.list", {
