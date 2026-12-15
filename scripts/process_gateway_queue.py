@@ -803,6 +803,18 @@ def main()->int:
     try: orphan_grace_minutes=max(5,min(1440,int(os.environ.get("GATEWAY_ORPHAN_GRACE_MINUTES","10"))))
     except ValueError: orphan_grace_minutes=10
     now=int(datetime.now(timezone.utc).timestamp())
+    def note_due_not_selected(issue:dict[str,Any],record:dict[str,Any],reason:str,due:bool|None=None)->None:
+        retry_at=record.get("retry_at")
+        if due is None:
+            try: due=isinstance(retry_at,str) and epoch(retry_at)<=now
+            except (ValueError,OverflowError): due=False
+        if not due: return
+        number=issue.get("number")
+        if type(number) is not int or number in due_issue_numbers: return
+        due_issue_numbers.add(number)
+        if len(due_not_selected)<100:
+            item=queue_decision_record(issue,reason,retry_at)
+            if item is not None: due_not_selected.append(item)
     orphan_candidates={
         int(issue["number"]) for issue in comment_issues
         if orphan_inbox_diagnosis(
@@ -817,7 +829,7 @@ def main()->int:
         )
     else:
         preview_runs,preview_inventory_complete=[],True
-    ready=[]; ready_repositories:set[str]=set(); seen_request_ids:dict[str,dict[str,Any]]={}; seen_idempotency:dict[tuple[str,str,str],dict[str,Any]]={}; inventory_counts={"records":0,"queued":0,"dispatching":0,"manual_review":0,"completed":0,"failed":0,"other_status":0,"malformed_markers":0,"unmarked_gateway_issues":0,"open_issues":0,"closed_issues":0,"records_with_queue_run_id":0,"records_with_terminal_result":0,"result_comment_candidates":0,"source_identity_mismatches":0,"request_identity_mismatches":0,"invalid_request_contracts":0}; summary=[]; selected_wait_seconds=[]; manual_reviews=[]
+    ready=[]; ready_repositories:set[str]=set(); seen_request_ids:dict[str,dict[str,Any]]={}; seen_idempotency:dict[tuple[str,str,str],dict[str,Any]]={}; queued_age_seconds=[]; due_queue_age_seconds=[]; due_not_selected=[]; due_issue_numbers=set(); queued_requests_seen=0; due_requests_seen=0; inventory_counts={"records":0,"queued":0,"dispatching":0,"manual_review":0,"completed":0,"failed":0,"other_status":0,"malformed_markers":0,"unmarked_gateway_issues":0,"open_issues":0,"closed_issues":0,"records_with_queue_run_id":0,"records_with_terminal_result":0,"result_comment_candidates":0,"source_identity_mismatches":0,"request_identity_mismatches":0,"invalid_request_contracts":0}; summary=[]; selected_wait_seconds=[]; manual_reviews=[]
     for issue in issues:
         if not isinstance(issue.get("number"),int) or not is_gateway_request_issue(issue): continue
         issue_labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
@@ -882,6 +894,10 @@ def main()->int:
                     summary.append(f"Issue #{issue['number']}: malformed historical queue marker; no active label to reconcile.")
             continue
         comment,record=markers[-1]; status=record.get("status")
+        if status=="queued":
+            queued_requests_seen+=1
+            try: queued_age_seconds.append(max(0,now-epoch(str(issue.get("created_at","")))))
+            except (ValueError,OverflowError): pass
         if scan_mode=="orphan_reconcile":
             continue
         if scan_mode=="inventory_only":
