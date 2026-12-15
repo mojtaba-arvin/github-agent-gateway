@@ -102,10 +102,20 @@ jobs:
       needs.discover.outputs.queue != '[]' &&
       needs.discover.outputs.queue != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
     permissions:
+      contents: read
       actions: write
     steps:
+      - name: Check out the protected Gateway source for the continuation decision
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Decide exactly one queue continuation independent of recovery runner state
         id: wakeup
         env:
