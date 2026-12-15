@@ -742,10 +742,10 @@ class GatewayRequestContractTests(unittest.TestCase):
             "repository.process_pause.get", "repository.process_pause.set",
         ))
         inspected = parse_request(body("repository.process_pause.get", {}))
-        self.assertEqual(inspected.permissions, {"actions": "read"})
+        self.assertEqual(inspected.permissions, {"variables": "read"})
         self.assertFalse(inspected.spec.high_risk)
         updated = parse_request(body("repository.process_pause.set", {"value": True}))
-        self.assertEqual(updated.permissions, {"actions": "write"})
+        self.assertEqual(updated.permissions, {"variables": "write"})
         self.assertTrue(updated.spec.high_risk)
         for bad in ({"value": "true"}, {"value": 1}, {"value": None}, {"value": True, "name": "OTHER_VARIABLE"}):
             with self.subTest(bad=bad), self.assertRaises(TaskError):
@@ -1310,6 +1310,7 @@ class PagesEndpointTests(unittest.TestCase):
                 self.assertEqual(parsed.permissions, {"pages": "write", "administration": "write"})
                 self.assertTrue(parsed.spec.high_risk)
                 self.assertEqual(PERMISSION_INPUTS["pages"], "pages")
+                self.assertEqual(PERMISSION_INPUTS["variables"], "variables")
 
         invalid = [
             {"method": "POST", "path": "/pages", "body": {"build_type": "legacy"}},
