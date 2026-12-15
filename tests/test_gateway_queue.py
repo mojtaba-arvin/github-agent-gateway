@@ -71,10 +71,10 @@ class QueueWakeupObservabilityTests(unittest.TestCase):
                 "created_at":"2026-12-15T15:00:00Z",
             }]},
             {"total_count": 2, "items": [
-                {"number":175,"title":"Read repository metadata","state":"closed",
+                {"number":175,"title":"Read repository metadata","state":"closed","body":"gateway-request:v1\\n{}",
                  "labels":[{"name":"gateway-request"}]},
                 {"number":6710,"title":"[Gateway Request] workflow.run.cancel — stale run",
-                 "state":"closed","labels":[{"name":"gateway-request"}]},
+                 "state":"closed","body":"gateway-request:v1\\n{}", "labels":[{"name":"gateway-request"}]},
             ]},
             {"total_count": 1, "items": [
                 {"number":6710,"title":"[Gateway Request] workflow.run.cancel — stale run",
