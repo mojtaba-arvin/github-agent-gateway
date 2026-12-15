@@ -112,7 +112,8 @@ class QueueWakeupObservabilityTests(unittest.TestCase):
         for field in (
             '"due_requests_not_selected"', '"oldest_queued_age_seconds"',
             '"oldest_due_queue_age_seconds"', '"next_scan"', '"runner_state"',
-            '"concurrency_state"', '"scheduled_fallback_at"',
+            '"concurrency_state"', '"scheduled_fallback_at"', '"repository_queued_runs"',
+            '"stale_candidate"', '"manual_review_required"',
         ):
             with self.subTest(field=field):
                 self.assertIn(field, source)
