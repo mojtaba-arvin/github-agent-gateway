@@ -905,7 +905,7 @@ def main()->int:
                 age=max(0,now-epoch(str(queue_started_at)))
                 queued_age_seconds.append(age)
                 retry_at=record.get("retry_at")
-                if scan_mode in {"all","active_queue","recovery_only","targeted_reconcile","terminal_recovery"} and isinstance(retry_at,str) and epoch(retry_at)<=now:
+                if scan_mode in {"all","active_queue","manual_review","recovery_only","targeted_reconcile","terminal_recovery"} and isinstance(retry_at,str) and epoch(retry_at)<=now:
                     due_requests_seen+=1
                     due_queue_age_seconds.append(age)
             except (ValueError,OverflowError): pass
