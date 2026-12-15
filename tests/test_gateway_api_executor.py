@@ -1194,12 +1194,20 @@ class P1RestCapabilityTests(unittest.TestCase):
         class PrefixRelatedIssue(FakeClient):
             def get(self, path):
                 if path.endswith("/git/ref/heads/" + target_branch):
+                    if self.deleted_ref:
+                        raise GitHubAPIError(404, "not found")
                     return {"object": {"sha": SHA}}
                 if path.endswith("/branches/" + target_branch.replace("/", "%2F")):
                     return {"name": target_branch, "protected": False}
                 if path.endswith("/compare/main..." + target_branch):
                     return {"status": "identical", "ahead_by": 0, "behind_by": 0, "commits": [], "files": []}
                 return super().get(path)
+
+            def delete(self, path):
+                if path.endswith("/git/refs/heads/" + target_branch):
+                    self.deleted_ref = True
+                    return {}
+                return super().delete(path)
 
             def paginate(self, path):
                 if path.endswith("/issues?state=open&per_page=100"):
