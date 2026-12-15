@@ -1168,11 +1168,12 @@ def main()->int:
     oldest_queued_age=max(queued_age_seconds,default=0)
     oldest_due_queue_age=max(due_queue_age_seconds,default=0)
     same_group_self_dispatch=any(item.get("self_dispatches_inbox") is True for item in ready)
-    next_scan={"trigger":"same_group_dispatch_already_pending" if same_group_self_dispatch else "queue_continuation_after_apply" if ready else "five_minute_schedule",
+    next_scan={"trigger":"same_group_dispatch_already_pending" if same_group_self_dispatch else "queue_continuation_after_apply" if ready else "scheduled_queue_scan",
         "continuation_dispatch_expected":bool(ready) and not same_group_self_dispatch,
         "scheduled_fallback_at":next_scheduled_queue_scan(now)}
     runner_state=runner_state_snapshot()
-    concurrency_state={"queue_group":"gateway-inbox-state-reconciliation",
+    queue_group="gateway-inbox-manual-review-state-reconciliation" if scan_mode=="orphan_reconcile" else "gateway-inbox-state-reconciliation"
+    concurrency_state={"queue_group":queue_group,
         "recovery_group":"gateway-inbox-lease-recovery","cancel_in_progress":False,
         "workflow_runs":queue_workflow_state(token,owner,name)}
     elapsed_ms=int((time.monotonic()-scan_started)*1000)
