@@ -1195,7 +1195,7 @@ class P1RestCapabilityTests(unittest.TestCase):
             def get(self, path):
                 if path.endswith("/git/ref/heads/" + target_branch):
                     return {"object": {"sha": SHA}}
-                if path.endswith("/branches/" + target_branch):
+                if path.endswith("/branches/" + target_branch.replace("/", "%2F")):
                     return {"name": target_branch, "protected": False}
                 if path.endswith("/compare/main..." + target_branch):
                     return {"status": "identical", "ahead_by": 0, "behind_by": 0, "commits": [], "files": []}
