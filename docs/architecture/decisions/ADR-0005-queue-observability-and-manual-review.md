@@ -56,6 +56,14 @@ No API reduction is accepted if it makes an ambiguous request eligible for repla
 - Record the current runner/job/run metadata plus bounded queued/in-progress/waiting/pending/requested run counts for both queue and recovery workflows. These observations are diagnostic only and never authorize or suppress Apply.
 - A regression test must model a due request while recovery is queued and prove exactly one continuation decision is produced independently of recovery status.
 
+### 6. Inventory stale repository-wide queued runs without automatic cancellation
+
+- Every queue observation includes a bounded repository-wide queued-run inventory (up to 100 observed, 10 reported) with run ID, workflow, event, branch, creation time, and age.
+- Source association is attempted for at most the three oldest runs beyond the five-minute threshold. Pull-request runs are linked by exact head branch; issue-comment runs by exact display title; workflow-dispatch runs by their run ID and Gateway request marker.
+- A run is a stale candidate only when its associated source Issue/PR is terminal or its source branch is missing and no active source remains. Open source work is active; missing or conflicting evidence is ambiguous.
+- Any existing GH-002 cancellation request is surfaced as manual-review-required, including pending and failed attempts. A 409 conflict is terminal evidence: re-read the exact run and preconditions before considering another request.
+- Inventory is diagnostic only. It never automatically cancels, force-cancels, or suppresses a valid queue scan, recovery run, or manual-review workflow. Cancellation remains a separate GH-002 request and must be verified by reading the exact run ID back as completed/cancelled.
+
 ## Initial live baseline
 
 Two sequential live queue scans after instrumentation (2026-12-11):

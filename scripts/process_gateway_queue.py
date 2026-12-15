@@ -159,7 +159,148 @@ def runner_state_snapshot()->dict[str,str]:
         "GITHUB_EVENT_NAME","GITHUB_EVENT_SCHEDULE","GITHUB_REF","GITHUB_JOB","RUNNER_NAME","RUNNER_OS")
     return {name.lower():os.environ.get(name,"") for name in names}
 
-def queue_workflow_state(token:str,owner:str,name:str)->dict[str,Any]:
+MAX_REPOSITORY_QUEUED_RUNS=100
+MAX_REPOSITORY_RUN_INVENTORY=10
+MAX_STALE_RUN_SOURCE_LOOKUPS=3
+STALE_QUEUED_RUN_AGE_SECONDS=300
+CONTROL_PLANE_WORKFLOW_PREFIXES=("Gateway Issue Inbox Apply queue","Gateway Issue Inbox lease recovery","Gateway manual review")
+
+def classify_queued_workflow_run(age_seconds:int,event:str,source_issues:list[dict[str,Any]],
+        source_prs:list[dict[str,Any]],branch_exists:bool|None,
+        cancel_requests:list[dict[str,Any]])->str:
+    if age_seconds<STALE_QUEUED_RUN_AGE_SECONDS:
+        return "recent_queue_wait"
+    if cancel_requests:
+        return "manual_review_required"
+    if event=="pull_request":
+        if any(item.get("state")=="open" for item in source_prs):
+            return "active"
+        if source_prs or branch_exists is False:
+            return "stale_candidate"
+        return "ambiguous"
+    if source_issues:
+        return "active" if any(item.get("state")=="open" for item in source_issues) else "stale_candidate"
+    return "ambiguous"
+
+def _search_queued_run_issues(token:str,owner:str,name:str,query:str)->list[dict[str,Any]]:
+    encoded=urllib.parse.quote_plus(f"repo:{owner}/{name} is:issue {query}")
+    payload,_=api(token,"GET",f"/search/issues?q={encoded}&per_page=10")
+    items=payload.get("items") if isinstance(payload,dict) else None
+    if not isinstance(items,list):
+        raise ValueError("queued-run source search is malformed")
+    return [item for item in items if isinstance(item,dict)]
+
+def _queued_run_issue_summary(item:dict[str,Any])->dict[str,Any]:
+    return {"number":item.get("number"),"title":" ".join(str(item.get("title") or "").split()).replace("|","/")[:120],
+        "state":item.get("state") if item.get("state") in {"open","closed"} else "unknown",
+        "is_pull_request":isinstance(item.get("pull_request"),dict)}
+
+def repository_queued_run_inventory(token:str,owner:str,name:str,now:int)->dict[str,Any]:
+    """Bounded, read-only inventory; classification never authorizes cancellation."""
+    try:
+        payload,_=api(token,"GET",f"/repos/{owner}/{name}/actions/runs?status=queued&per_page={MAX_REPOSITORY_QUEUED_RUNS}")
+        runs=payload.get("workflow_runs") if isinstance(payload,dict) else None
+        total=payload.get("total_count") if isinstance(payload,dict) else None
+        if not isinstance(runs,list) or any(not isinstance(run,dict) for run in runs):
+            raise ValueError("repository queued-run inventory is malformed")
+        observed=[]
+        for run in runs:
+            try: age=max(0,now-epoch(str(run.get("created_at") or "")))
+            except Exception: age=None
+            observed.append((age,run))
+        observed.sort(key=lambda item:item[0] if item[0] is not None else -1,reverse=True)
+        inventory=[]
+        source_lookups=0
+        for age,run in observed[:MAX_REPOSITORY_RUN_INVENTORY]:
+            run_id=run.get("id") if type(run.get("id")) is int else None
+            event=str(run.get("event") or "")[:40]
+            workflow=" ".join(str(run.get("name") or "").split()).replace("|","/")[:120]
+            branch=" ".join(str(run.get("head_branch") or "").split()).replace("|","/")[:120]
+            entry={"run_id":run_id,"workflow":workflow,"event":event,"branch":branch,
+                "display_title":" ".join(str(run.get("display_title") or "").split()).replace("|","/")[:160],
+                "created_at":str(run.get("created_at") or "")[:40],"age_seconds":age,
+                "classification":"ambiguous","source_issues":[],"source_prs":[],"cancel_requests":[]}
+            if any(workflow.startswith(prefix) for prefix in CONTROL_PLANE_WORKFLOW_PREFIXES):
+                entry["classification"]="control_plane_wait"
+            elif age is None:
+                entry["classification"]="unknown_age"
+            elif age<STALE_QUEUED_RUN_AGE_SECONDS:
+                entry["classification"]="recent_queue_wait"
+            elif source_lookups>=MAX_STALE_RUN_SOURCE_LOOKUPS:
+                entry["classification"]="source_lookup_limit"
+            else:
+                source_lookups+=1
+                source_issues=[];source_prs=[];cancel_requests=[];branch_exists=None;matches=[]
+                run_id_query=str(run_id) if run_id is not None else ""
+                if run_id_query:
+                    matches=_search_queued_run_issues(token,owner,name,run_id_query)
+                    cancel_matches=_search_queued_run_issues(token,owner,name,f'"workflow.run.cancel" {run_id_query}')
+                    cancel_requests=[_queued_run_issue_summary(item) for item in cancel_matches
+                        if is_gateway_request_issue(item)]
+                cancel_numbers={item.get("number") for item in cancel_requests}
+                if event=="workflow_dispatch" and run_id_query:
+                    source_issues=[_queued_run_issue_summary(item) for item in matches
+                        if is_gateway_request_issue(item) and item.get("number") not in cancel_numbers]
+                elif event=="issue_comment" and entry["display_title"]:
+                    title_query=urllib.parse.quote_plus(f'repo:{owner}/{name} is:issue in:title "{entry["display_title"]}"')
+                    payload,_=api(token,"GET",f"/search/issues?q={title_query}&per_page=10")
+                    matches=payload.get("items") if isinstance(payload,dict) else None
+                    if not isinstance(matches,list): raise ValueError("issue-comment source search is malformed")
+                    source_issues=[_queued_run_issue_summary(item) for item in matches
+                        if isinstance(item,dict) and item.get("title")==entry["display_title"]]
+                elif event=="pull_request" and branch:
+                    head_query=urllib.parse.quote_plus(f"{owner}:{branch}")
+                    prs,_=api(token,"GET",f"/repos/{owner}/{name}/pulls?state=all&head={head_query}&per_page=20")
+                    if not isinstance(prs,list): raise ValueError("pull-request source inventory is malformed")
+                    source_prs=[{"number":item.get("number"),"title":" ".join(str(item.get("title") or "").split()).replace("|","/")[:120],
+                        "state":item.get("state") if item.get("state") in {"open","closed"} else "unknown",
+                        "merged":bool(item.get("merged_at"))} for item in prs if isinstance(item,dict)]
+                    if not source_prs:
+                        try:
+                            api(token,"GET",f"/repos/{owner}/{name}/branches/{urllib.parse.quote(branch,safe='')}")
+                            branch_exists=True
+                        except QueueAPIError as exc:
+                            if exc.status==404:
+                                mark_handled_http_error(exc,404);branch_exists=False
+                            else: raise
+                entry["source_issues"]=source_issues[:10]
+                entry["source_prs"]=source_prs[:10]
+                entry["cancel_requests"]=cancel_requests[:10]
+                entry["branch_exists"]=branch_exists
+                entry["classification"]=classify_queued_workflow_run(
+                    age or 0,event,source_issues,source_prs,branch_exists,cancel_requests)
+            inventory.append(entry)
+        ages=[age for age,_ in observed if age is not None]
+        oldest=max(ages) if ages else None
+        oldest_run=next((run.get("id") for age,run in observed if age==oldest),None) if oldest is not None else None
+        return {"available":True,"observed_runs":len(runs),"total_count":total if type(total) is int else None,
+            "sample_limited":type(total) is int and total>len(runs),"oldest_queued_age_seconds":oldest,
+            "oldest_queued_run_id":oldest_run,"inventory":inventory,
+            "inventory_limit":MAX_REPOSITORY_RUN_INVENTORY,"source_lookup_limit":MAX_STALE_RUN_SOURCE_LOOKUPS}
+    except QueueAPIError as exc:
+        return {"available":False,"http_status":exc.status,"error":"repository queued-run inventory unavailable"}
+    except Exception as exc:
+        return {"available":False,"error_type":type(exc).__name__,"error":"repository queued-run inventory unavailable"}
+
+def repository_queued_run_report(state:dict[str,Any])->list[str]:
+    if not state.get("available"):
+        return ["", "## Repository queued workflow runs", "",
+            f"Repository-wide queued-run inventory unavailable ({state.get('error','unknown error')})."]
+    inventory=state.get("inventory") if isinstance(state.get("inventory"),list) else []
+    lines=["", "## Repository queued workflow runs",
+        f"Observed {state.get('observed_runs',0)}/{state.get('total_count') if state.get('total_count') is not None else 'unknown'} queued runs; oldest age={state.get('oldest_queued_age_seconds')}s (run #{state.get('oldest_queued_run_id')}).",
+        "| Run | Workflow | Event | Branch | Age (s) | Classification | Sources | Cancel requests |",
+        "|---:|---|---|---|---:|---|---|---|"]
+    if not inventory:
+        lines.append("| — | — | — | — | — | No queued runs observed | — | — |")
+        return lines
+    for item in inventory:
+        sources=[f"#{x.get('number')} {x.get('state')}" for x in item.get("source_issues",[])+item.get("source_prs",[])]
+        cancels=[f"#{x.get('number')} {x.get('state')}" for x in item.get("cancel_requests",[])]
+        lines.append(f"| {item.get('run_id')} | {item.get('workflow','')} | {item.get('event','')} | {item.get('branch','')} | {item.get('age_seconds')} | {item.get('classification','')} | {', '.join(sources) or '—'} | {', '.join(cancels) or '—'} |")
+    return lines
+
+def queue_workflow_state(token:str,owner:str,name:str,now:int)->dict[str,Any]:
     """Return bounded queue/recovery run observations; never use them to authorize Apply."""
     def observe(workflow_file:str)->dict[str,Any]:
         try:
@@ -179,7 +320,8 @@ def queue_workflow_state(token:str,owner:str,name:str)->dict[str,Any]:
         except Exception as exc:
             return {"available":False,"error_type":type(exc).__name__,"error":"workflow-run inventory unavailable"}
     return {"queue":observe("gateway-inbox-queue.yml"),
-        "recovery":observe("gateway-inbox-recovery.yml")}
+        "recovery":observe("gateway-inbox-recovery.yml"),
+        "repository_queued_runs":repository_queued_run_inventory(token,owner,name,now)}
 
 def workflow_run_pages(token:str,path:str,repository:str,repository_id:str,
         expected_issue_numbers:set[int]|None=None)->tuple[list[dict[str,Any]],bool]:
@@ -1175,7 +1317,7 @@ def main()->int:
     queue_group="gateway-inbox-manual-review-state-reconciliation" if scan_mode=="orphan_reconcile" else "gateway-inbox-state-reconciliation"
     concurrency_state={"queue_group":queue_group,
         "recovery_group":"gateway-inbox-lease-recovery","cancel_in_progress":False,
-        "workflow_runs":queue_workflow_state(token,owner,name)}
+        "workflow_runs":queue_workflow_state(token,owner,name,int(time.time()))}
     elapsed_ms=int((time.monotonic()-scan_started)*1000)
     metrics={**METRICS,"scan_mode":scan_mode,"scan_elapsed_ms":elapsed_ms,"issues_scanned":len(issues),
         "requests_selected":len(ready),"batch_limit":MAX_BATCH,
@@ -1212,7 +1354,8 @@ def main()->int:
             f"- Continuation dispatch expected: {next_scan['continuation_dispatch_expected']}",
             f"- Runner: {runner_state['runner_name'] or 'unknown'} / {runner_state['runner_os'] or 'unknown'}; job={runner_state['github_job'] or 'unknown'}; run={runner_state['github_run_id'] or 'unknown'}",
             f"- Queue concurrency: {concurrency_state['queue_group']} (cancel-in-progress=false); recovery={concurrency_state['recovery_group']}",
-            f"- Queue/recovery workflow runs: {json.dumps(concurrency_state['workflow_runs'],sort_keys=True)}",
+            f"- Queue/recovery workflow runs: {json.dumps({key:concurrency_state['workflow_runs'][key] for key in ('queue','recovery')},sort_keys=True)}",
+            *repository_queued_run_report(concurrency_state["workflow_runs"].get("repository_queued_runs",{})),
             "", "## Due requests not selected", "",
             "| Issue | Reason | Retry at (UTC) |", "|---|---|---|",
             *( [f"| [Issue #{item['issue_number']}](https://github.com/{repository}/issues/{item['issue_number']}) | {item['reason']} | {item.get('retry_at','')} |" for item in due_not_selected] if due_not_selected else ["| — | No due requests were left unselected. | — |"]),
@@ -1234,7 +1377,7 @@ def main()->int:
               ["Closed terminal-result recovery only; no Apply admission is performed."]
               if scan_mode=="terminal_recovery" else manual_review_report(manual_reviews))]
         Path(target).write_text("\n".join(report)+"\n",encoding="utf-8")
-    print(f"Queue wake-up: next_scan={next_scan['trigger']} scheduled_fallback_at={next_scan['scheduled_fallback_at']} due_not_selected={len(due_not_selected)} oldest_queued_age_seconds={oldest_queued_age} runner={runner_state['runner_name']} job={runner_state['github_job']} queue_group={concurrency_state['queue_group']} recovery_group={concurrency_state['recovery_group']} workflow_run_state={json.dumps(concurrency_state['workflow_runs'],sort_keys=True)}")
+    print(f"Queue wake-up: next_scan={next_scan['trigger']} scheduled_fallback_at={next_scan['scheduled_fallback_at']} due_not_selected={len(due_not_selected)} oldest_queued_age_seconds={oldest_queued_age} runner={runner_state['runner_name']} job={runner_state['github_job']} queue_group={concurrency_state['queue_group']} recovery_group={concurrency_state['recovery_group']} workflow_run_state={json.dumps({key:concurrency_state['workflow_runs'][key] for key in ('queue','recovery')},sort_keys=True)} repository_queued_runs={concurrency_state['workflow_runs'].get('repository_queued_runs',{}).get('observed_runs',0)}/{concurrency_state['workflow_runs'].get('repository_queued_runs',{}).get('total_count')} oldest_run_age_seconds={concurrency_state['workflow_runs'].get('repository_queued_runs',{}).get('oldest_queued_age_seconds')}")
     print(f"Queue scan metrics: mode={scan_mode} elapsed_ms={elapsed_ms} scanned={len(issues)} selected={len(ready)} batch_limit={MAX_BATCH} api_calls={METRICS['api_calls']} api_reads={METRICS['api_reads']} api_writes={METRICS['api_writes']} comments_pages={METRICS['comments_pages']} graphql_comment_batches={METRICS['graphql_comment_batches']} graphql_comment_cost={METRICS['graphql_comment_cost']} graphql_comment_fallback_issues={METRICS['graphql_comment_fallback_issues']} graphql_comment_marker_fallback_issues={METRICS['graphql_comment_marker_fallback_issues']} actions_run_lookups={METRICS['actions_run_lookups']} http_error_responses={METRICS['http_error_responses']} handled_http_errors={METRICS['handled_http_errors']} unhandled_api_errors={max(0,METRICS['api_errors']-METRICS['handled_http_errors'])} transport_errors={METRICS['transport_errors']} rate_limit_responses={METRICS['rate_limit_responses']} manual_review={inventory_counts['manual_review'] if scan_mode=='inventory_only' else len(manual_reviews)}")
     result={"scheduled":len(ready),"scanned":len(issues),"batch_limit":MAX_BATCH,
         "oldest_selected_wait_seconds":oldest_wait,"oldest_queued_age_seconds":oldest_queued_age,

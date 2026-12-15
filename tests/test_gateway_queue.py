@@ -3,13 +3,52 @@ import hashlib, json, unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 from pathlib import Path
-from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages, queue_continuation_decision, next_scheduled_queue_scan, queue_decision_record, runner_state_snapshot, queue_workflow_state
+from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages, queue_continuation_decision, next_scheduled_queue_scan, queue_decision_record, runner_state_snapshot, queue_workflow_state, classify_queued_workflow_run
 
 class QueueWakeupObservabilityTests(unittest.TestCase):
     def test_next_scheduled_queue_scan_reports_the_next_configured_utc_boundary(self):
         self.assertEqual(next_scheduled_queue_scan(epoch("2026-12-15T15:37:42Z")), "2026-12-15T15:40:00Z")
         self.assertEqual(next_scheduled_queue_scan(epoch("2026-12-15T15:42:00Z")), "2026-12-15T15:43:00Z")
         self.assertEqual(next_scheduled_queue_scan(epoch("2026-12-15T15:59:59Z")), "2026-12-15T16:00:00Z")
+
+    def test_stale_queued_run_classifier_requires_terminal_source_or_missing_branch(self):
+        self.assertEqual(classify_queued_workflow_run(
+            3600,"issue_comment",[{"state":"closed"}],[],None,[]),"stale_candidate")
+        self.assertEqual(classify_queued_workflow_run(
+            3600,"issue_comment",[{"state":"open"}],[],None,[]),"active")
+        self.assertEqual(classify_queued_workflow_run(
+            3600,"pull_request",[],[],False,[]),"stale_candidate")
+        self.assertEqual(classify_queued_workflow_run(
+            3600,"pull_request",[],[],None,[]),"ambiguous")
+        self.assertEqual(classify_queued_workflow_run(
+            3600,"workflow_dispatch",[{"state":"closed"}],[],None,[{"number":6710}]),
+            "manual_review_required")
+        self.assertEqual(classify_queued_workflow_run(
+            30,"workflow_dispatch",[],[],None,[]),"recent_queue_wait")
+
+    def test_queue_workflow_state_includes_bounded_repository_queue_inventory(self):
+        payloads = [
+            {"total_count": 3, "workflow_runs": [
+                {"status": "queued"}, {"status": "in_progress"}, {"status": "completed"},
+            ]},
+            {"total_count": 2, "workflow_runs": [
+                {"status": "queued"}, {"status": "waiting"},
+            ]},
+            {"total_count": 1, "workflow_runs": [
+                {"id": 9001,"name":"PR gate","event":"pull_request","head_branch":"fix/example",
+                 "display_title":"fix(example): add feature","created_at":"2026-12-15T15:40:00Z"},
+            ]},
+        ]
+        now=epoch("2026-12-15T15:40:30Z")
+        with patch("scripts.process_gateway_queue.api", side_effect=[(payload,{}) for payload in payloads]) as request:
+            state=queue_workflow_state("token","mojtaba-arvin","github-agent-gateway",now)
+        repository_state=state["repository_queued_runs"]
+        self.assertEqual(request.call_count,3)
+        self.assertEqual(repository_state["oldest_queued_run_id"],9001)
+        self.assertEqual(repository_state["oldest_queued_age_seconds"],30)
+        self.assertEqual(repository_state["inventory"][0]["classification"],"recent_queue_wait")
+        self.assertEqual(repository_state["inventory_limit"],10)
+        self.assertEqual(repository_state["source_lookup_limit"],3)
 
     def test_due_queue_continuation_is_dispatched_even_when_recovery_runner_is_queued(self):
         admitted = [{"issue_number": 6422, "self_dispatches_inbox": False}]
@@ -22,6 +61,34 @@ class QueueWakeupObservabilityTests(unittest.TestCase):
         )
         self.assertFalse(self_dispatch["dispatch"])
 
+    def test_repository_queue_inventory_links_closed_sources_and_prior_cancel_requests(self):
+        payloads = [
+            {"total_count": 0, "workflow_runs": []},
+            {"total_count": 0, "workflow_runs": []},
+            {"total_count": 1, "workflow_runs": [{
+                "id": 9002,"name":"Gateway Issue Inbox App execution","event":"workflow_dispatch",
+                "head_branch":"main","display_title":"Gateway Issue Inbox App execution",
+                "created_at":"2026-12-15T15:00:00Z",
+            }]},
+            {"total_count": 2, "items": [
+                {"number":175,"title":"Read repository metadata","state":"closed","body":"gateway-request:v1\\n{}",
+                 "labels":[{"name":"gateway-request"}]},
+                {"number":6710,"title":"[Gateway Request] workflow.run.cancel — stale run",
+                 "state":"closed","body":"gateway-request:v1\\n{}", "labels":[{"name":"gateway-request"}]},
+            ]},
+            {"total_count": 1, "items": [
+                {"number":6710,"title":"[Gateway Request] workflow.run.cancel — stale run",
+                 "state":"closed","body":"gateway-request:v1\\n{}", "labels":[{"name":"gateway-request"}]},
+            ]},
+        ]
+        with patch("scripts.process_gateway_queue.api", side_effect=[(payload,{}) for payload in payloads]):
+            state=queue_workflow_state("token","mojtaba-arvin","github-agent-gateway",epoch("2026-12-15T16:00:00Z"))
+        item=state["repository_queued_runs"]["inventory"][0]
+        self.assertEqual(item["classification"],"manual_review_required")
+        self.assertEqual(item["source_issues"][0]["number"],175)
+        self.assertEqual(item["cancel_requests"][0]["number"],6710)
+        self.assertEqual(item["age_seconds"],3600)
+
     def test_queue_and_recovery_runner_states_are_observed_separately(self):
         payloads = [
             {"total_count": 3, "workflow_runs": [
@@ -30,14 +97,16 @@ class QueueWakeupObservabilityTests(unittest.TestCase):
             {"total_count": 2, "workflow_runs": [
                 {"status": "queued"}, {"status": "waiting"},
             ]},
+            {"total_count": 0, "workflow_runs": []},
         ]
-        with patch("scripts.process_gateway_queue.api", side_effect=[(payloads[0], {}), (payloads[1], {})]) as request:
-            state = queue_workflow_state("token", "mojtaba-arvin", "github-agent-gateway")
-        self.assertEqual(request.call_count, 2)
+        with patch("scripts.process_gateway_queue.api", side_effect=[(payload,{}) for payload in payloads]) as request:
+            state = queue_workflow_state("token", "mojtaba-arvin", "github-agent-gateway", epoch("2026-12-15T15:40:30Z"))
+        self.assertEqual(request.call_count, 3)
         self.assertEqual(state["queue"]["statuses"]["queued"], 1)
         self.assertEqual(state["queue"]["statuses"]["in_progress"], 1)
         self.assertEqual(state["recovery"]["statuses"]["queued"], 1)
         self.assertEqual(state["recovery"]["statuses"]["waiting"], 1)
+        self.assertEqual(state["repository_queued_runs"]["total_count"], 0)
 
     def test_queue_decision_record_is_bounded_and_excludes_request_payload(self):
         issue = {"number": 6422, "body": "secret request payload"}
@@ -71,7 +140,8 @@ class QueueWakeupObservabilityTests(unittest.TestCase):
         for field in (
             '"due_requests_not_selected"', '"oldest_queued_age_seconds"',
             '"oldest_due_queue_age_seconds"', '"next_scan"', '"runner_state"',
-            '"concurrency_state"', '"scheduled_fallback_at"',
+            '"concurrency_state"', '"scheduled_fallback_at"', '"repository_queued_runs"',
+            '"stale_candidate"', '"manual_review_required"',
         ):
             with self.subTest(field=field):
                 self.assertIn(field, source)
