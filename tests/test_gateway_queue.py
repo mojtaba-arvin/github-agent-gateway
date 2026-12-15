@@ -785,7 +785,7 @@ class SerializedInboxSelfDispatchTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         workflow = (root / ".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
         recovery = (root / ".github/workflows/gateway-inbox-recovery.yml").read_text(encoding="utf-8")
-        self.assertNotIn("\\n  recover:\\n", workflow)
+        self.assertNotIn("\n  recover:\n", workflow)
         self.assertIn("recovery-dispatch:", workflow)
         self.assertIn("actions/workflows/gateway-inbox-recovery.yml/dispatches", workflow)
         self.assertIn("github.event.schedule == '*/5 * * * *'", workflow)
