@@ -935,6 +935,7 @@ def main()->int:
             quarantine_request(token,owner,name,repository,repository_id,issue,comment,record,comments,
                 "SOURCE_IDENTITY_MISMATCH","requester identity or request envelope does not match the admitted queue record",manual_reviews)
             summary.append(f"Issue #{issue['number']}: source identity mismatch quarantined; automatic admission withheld.")
+            note_due_not_selected(issue,record,"source identity mismatch; quarantined")
             continue
         from gateway.api_contract import parse_request, request_digest
         try: request=parse_request(body); digest=request_digest(body)
@@ -942,11 +943,13 @@ def main()->int:
             quarantine_request(token,owner,name,repository,repository_id,issue,comment,record,comments,
                 "INVALID_REQUEST_CONTRACT","request body no longer satisfies the registered Gateway request contract",manual_reviews)
             summary.append(f"Issue #{issue['number']}: invalid request contract quarantined; automatic admission withheld.")
+            note_due_not_selected(issue,record,"invalid request contract; quarantined")
             continue
         if request.request_id!=record.get("request_id") or digest!=record.get("request_digest") or request.repository!=record.get("repository"):
             quarantine_request(token,owner,name,repository,repository_id,issue,comment,record,comments,
                 "REQUEST_IDENTITY_MISMATCH","request ID, digest, or target repository differs from the immutable admission record",manual_reviews)
             summary.append(f"Issue #{issue['number']}: request identity/digest mismatch quarantined; automatic admission withheld.")
+            note_due_not_selected(issue,record,"request identity or digest mismatch; quarantined")
             continue
         duplicate=seen_request_ids.get(request.request_id)
         idempotency_key=str(request.params.get("idempotency_key",""))
@@ -957,6 +960,7 @@ def main()->int:
             if status=="queued":
                 finalize_duplicate_request(token,owner,name,repository,issue,comment,record,int(duplicate["issue_number"]))
                 summary.append(f"Issue #{issue['number']}: duplicate of Issue #{duplicate['issue_number']}; closed as not planned without target dispatch.")
+                note_due_not_selected(issue,record,"duplicate request identity; no target dispatch")
             else:
                 quarantine_request(token,owner,name,repository,repository_id,issue,comment,record,comments,
                     "DUPLICATE_WITH_POSSIBLE_EXECUTION","duplicate identity detected after an earlier request may already have been dispatched; automatic replay withheld",manual_reviews)
@@ -1012,9 +1016,11 @@ def main()->int:
             api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
             index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
             summary.append(f"Issue #{issue['number']}: closed before Apply admission; manual review required.")
+            note_due_not_selected(issue,record,"source Issue closed before Apply admission")
             continue
         if scan_mode=="targeted_reconcile" and status=="queued":
             summary.append(f"Issue #{issue['number']}: targeted result reconciliation is read/reconcile-only; Apply admission remains with the scheduled queue scan.")
+            note_due_not_selected(issue,record,"targeted reconciliation mode is read-only")
             continue
         if status=="dispatching":
             if scan_mode not in {"recovery_only","targeted_reconcile","all"}:
@@ -1039,6 +1045,7 @@ def main()->int:
             continue
         if scan_mode=="recovery_only":
             summary.append("Recovery-only scan skipped non-dispatching state " + str(status) + "; no Apply admission.")
+            note_due_not_selected(issue,record,"recovery_only is read/reconcile-only; active queue scan owns admission")
             continue
         if status!="queued":
             if status=="manual_review":
@@ -1055,15 +1062,25 @@ def main()->int:
             continue
         if not dispatch_is_authorized(record):
             summary.append(f"Issue #{issue['number']}: queue record is in manual review or is not authorized for dispatch; skipped.")
+            note_due_not_selected(issue,record,"dispatch authorization is absent or withdrawn")
             continue
         try:
             if not isinstance(record.get("retry_at"),str) or epoch(record["retry_at"])>now:
                 summary.append(f"Issue #{issue['number']}: request is not due yet; skipped.")
+                note_due_not_selected(issue,record,"retry time is in the future",due=False)
                 continue
         except (ValueError,OverflowError):
             quarantine_request(token,owner,name,repository,repository_id,issue,comment,record,comments,
                 "INVALID_RETRY_TIMESTAMP","queue retry timestamp is malformed; automatic admission withheld",manual_reviews)
             summary.append(f"Issue #{issue['number']}: invalid retry timestamp quarantined for manual review.")
+            note_due_not_selected(issue,record,"retry timestamp is invalid",due=False)
+            continue
+        due_requests_seen+=1
+        try: due_queue_age_seconds.append(max(0,now-epoch(str(issue.get("created_at","")))))
+        except (ValueError,OverflowError): pass
+        if len(ready)>=MAX_BATCH:
+            note_due_not_selected(issue,record,"maximum batch size reached; deferred to next queue drain",due=True)
+            summary.append(f"Issue #{issue['number']}: due request deferred because the current batch is full.")
             continue
         batch_authorization=None
         if request.operation=="rest.refs.delete":
@@ -1074,6 +1091,7 @@ def main()->int:
                 quarantine_request(token,owner,name,repository,repository_id,issue,comment,record,comments,
                     "BATCH_AUTHORIZATION_INVALID",reason,manual_reviews)
                 summary.append(f"Issue #{issue['number']}: GH-005 batch authorization rejected; no Apply dispatch. {reason}")
+                note_due_not_selected(issue,record,"GH-005 batch authorization rejected; no Apply dispatch")
                 continue
         with tempfile.TemporaryDirectory(prefix="gateway-queue-") as tmp:
             body_file=Path(tmp)/"request.txt"; output_file=Path(tmp)/"outputs.txt"; body_file.write_text(body,encoding="utf-8")
@@ -1082,11 +1100,13 @@ def main()->int:
             if validation.returncode:
                 detail=" ".join(validation.stderr.split())[:240]
                 summary.append(f"Issue #{issue['number']}: actor or contract validation failed; skipped. {detail}")
+                note_due_not_selected(issue,record,"actor or request contract validation failed")
                 continue
             visibility=subprocess.run([sys.executable,"scripts/check_target_visibility.py","--body-file",str(body_file),"--actor-id",str(actor.get("id"))],env=env,capture_output=True,text=True)
             if visibility.returncode:
                 detail=" ".join(visibility.stderr.split())[:160]
                 summary.append(f"Issue #{issue['number']}: target visibility check failed; skipped. {detail}")
+                note_due_not_selected(issue,record,"target visibility validation failed")
                 continue
         initial_dispatch,attempt=queue_attempt_state(record)
         if not initial_dispatch and attempt>=6:
@@ -1095,9 +1115,11 @@ def main()->int:
             api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
             index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
             summary.append(f"Issue #{issue['number']}: maximum retry count reached; manual review required.")
+            note_due_not_selected(issue,record,"maximum automatic retry count reached")
             continue
         if not reserve_target_repository(ready_repositories,request.repository):
             summary.append(f"Issue #{issue['number']}: another request for this target is already in the batch; deferred to the next drain.")
+            note_due_not_selected(issue,record,"another request for this target is already in the current batch")
             continue
         try:
             admitted_sha=admitted_gateway_revision(record)
@@ -1107,6 +1129,7 @@ def main()->int:
             api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
             index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
             summary.append(f"Issue #{issue['number']}: admitted Gateway revision is missing or invalid; manual review required.")
+            note_due_not_selected(issue,record,"immutable admitted Gateway SHA is missing or invalid")
             continue
         queue_run_id=os.environ.get("GITHUB_RUN_ID","")
         queue_run_url=(os.environ.get("GITHUB_SERVER_URL","https://github.com")+"/"+repository+"/actions/runs/"+queue_run_id) if queue_run_id.isdigit() else ""
