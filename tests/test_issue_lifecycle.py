@@ -73,6 +73,17 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
         }
         self.assertEqual(close_reason_for_result("error", result), "completed")
 
+    def test_stale_destination_apply_with_verified_no_write_is_terminal_not_planned(self):
+        result = {
+            "capability_id": "GH-021",
+            "operation": "bootstrap.adoption",
+            "status": "error",
+            "data": {"adoption_status": "STALE_DESTINATION", "no_writes": True, "writes_performed": False},
+        }
+        self.assertEqual(close_reason_for_result("error", result), "not_planned")
+        unsafe = {**result, "data": {**result["data"], "writes_performed": True}}
+        self.assertIsNone(close_reason_for_result("error", unsafe))
+
     def test_non_retryable_gh021_preview_exception_with_no_writes_is_terminal(self):
         result = {
             "capability_id": "GH-021",

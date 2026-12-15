@@ -32,12 +32,15 @@ def close_reason_for_result(status: object, result: object = None) -> str | None
         result.get("capability_id") != "GH-021"
         or result.get("operation") != "bootstrap.adoption"
         or not isinstance(data, dict)
-        or data.get("template_update_mode") != "preview"
         or data.get("no_writes") is not True
         or data.get("writes_performed") is not False
     ):
         return None
     adoption_status = data.get("adoption_status")
+    if adoption_status == "STALE_DESTINATION":
+        return "not_planned"
+    if data.get("template_update_mode") != "preview":
+        return None
     if adoption_status == "BLOCKED":
         return "completed"
     if adoption_status == "TEMPLATE_UPDATE_PREVIEW_FAILED" and data.get("retryable") is False:
