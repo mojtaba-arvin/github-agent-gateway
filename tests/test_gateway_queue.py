@@ -64,6 +64,17 @@ class QueueWakeupObservabilityTests(unittest.TestCase):
         self.assertNotIn("gh_token", state)
 
 
+    def test_queue_drain_metrics_include_due_decisions_age_next_scan_and_concurrency(self):
+        source = (Path(__file__).resolve().parents[1] / "scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        for field in (
+            '"due_requests_not_selected"', '"oldest_queued_age_seconds"',
+            '"oldest_due_queue_age_seconds"', '"next_scan"', '"runner_state"',
+            '"concurrency_state"', '"scheduled_fallback_at"',
+        ):
+            with self.subTest(field=field):
+                self.assertIn(field, source)
+
+
 class OrphanInboxReconciliationTests(unittest.TestCase):
     def issue(self, number=123, created_at="2026-12-12T17:00:00Z", state="open", labels=None):
         return {
