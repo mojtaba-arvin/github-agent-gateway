@@ -78,7 +78,7 @@ class QueueWakeupObservabilityTests(unittest.TestCase):
             ]},
             {"total_count": 1, "items": [
                 {"number":6710,"title":"[Gateway Request] workflow.run.cancel — stale run",
-                 "state":"closed","labels":[{"name":"gateway-request"}]},
+                 "state":"closed","body":"gateway-request:v1\\n{}", "labels":[{"name":"gateway-request"}]},
             ]},
         ]
         with patch("scripts.process_gateway_queue.api", side_effect=[(payload,{}) for payload in payloads]):
