@@ -75,7 +75,7 @@ PERMISSION_INPUTS = {
     "checks": "checks",
     "contents": "contents",
     "workflows": "workflows",
-    "actions_variables": "actions_variables",
+    "actions_variables": "actions-variables",
     "deployments": "deployments",
     "issues": "issues",
     "metadata": "metadata",
