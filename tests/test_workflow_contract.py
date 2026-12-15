@@ -79,11 +79,21 @@ class CanonicalContractTests(unittest.TestCase):
     def test_durable_queue_wakes_lifecycle_observer_after_reconciliation(self):
         workflow = (ROOT / ".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
         wake = workflow.split("  wake-observer:", 1)[1]
-        self.assertIn("needs: [discover, apply, recover, continue]", wake)
+        self.assertIn("needs: [discover, apply, recovery-dispatch, continue]", wake)
         self.assertIn("if: always() && needs.discover.result == 'success'", wake)
         self.assertIn("    permissions:\n      actions: write", wake)
         self.assertIn("actions/workflows/gateway-target-workflow-observer.yml/dispatches", wake)
         self.assertIn("inputs[gateway_request_id]=queue-completion-$QUEUE_RUN_ID", wake)
+
+
+    def test_queue_recovery_is_a_separate_dispatchable_workflow(self):
+        root = Path(__file__).resolve().parents[1]
+        queue = (root / ".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
+        recovery = (root / ".github/workflows/gateway-inbox-recovery.yml").read_text(encoding="utf-8")
+        self.assertIn("gateway-inbox-recovery.yml/dispatches", queue)
+        self.assertIn("workflow_dispatch:", recovery)
+        self.assertIn("QUEUE_SCAN_MODE: recovery_only", recovery)
+        self.assertIn("group: gateway-inbox-lease-recovery", recovery)
 
 
 if __name__ == "__main__":
