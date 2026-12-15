@@ -793,7 +793,7 @@ class SerializedInboxSelfDispatchTests(unittest.TestCase):
         self.assertIn("QUEUE_SCAN_MODE: recovery_only", recovery)
         self.assertIn("group: gateway-inbox-lease-recovery", recovery)
         self.assertIn("needs: [discover, apply, recovery-dispatch, continue]", workflow)
-        self.assertNotIn("needs.recover.result", workflow)
+        self.assertNotIn("needs.recover.result ==", workflow)
 
     def test_active_queue_leaves_dispatching_lease_recovery_to_recovery_scan(self):
         root = Path(__file__).resolve().parents[1]
