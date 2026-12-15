@@ -905,7 +905,7 @@ def main()->int:
                 age=max(0,now-epoch(str(queue_started_at)))
                 queued_age_seconds.append(age)
                 retry_at=record.get("retry_at")
-                if isinstance(retry_at,str) and epoch(retry_at)<=now:
+                if scan_mode in {"all","active_queue","recovery_only","targeted_reconcile","terminal_recovery"} and isinstance(retry_at,str) and epoch(retry_at)<=now:
                     due_requests_seen+=1
                     due_queue_age_seconds.append(age)
             except (ValueError,OverflowError): pass
@@ -1013,8 +1013,11 @@ def main()->int:
                     if exc.status==404: mark_handled_http_error(exc,404)
                     else: summary.append(f"Issue #{issue['number']}: manual-review label cleanup deferred.")
             summary.append(f"Issue #{issue['number']}: reconciled terminal Apply result ({reconciled.get('terminal_status','conflict')}).")
+            note_due_not_selected(issue,record,"matching terminal result reconciled; no replay required")
             continue
         if scan_mode=="manual_review":
+            if status=="queued":
+                note_due_not_selected(issue,record,"manual-review scan is read-only; active queue scan owns admission")
             if status=="manual_review":
                 index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
                 summary.append(f"Issue #{issue['number']}: manual-review record remains unresolved; Apply withheld.")
