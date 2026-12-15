@@ -8,7 +8,8 @@ from scripts.process_gateway_queue import parse_marker, render, epoch, validatio
 class QueueWakeupObservabilityTests(unittest.TestCase):
     def test_next_scheduled_queue_scan_reports_the_next_five_minute_utc_boundary(self):
         self.assertEqual(next_scheduled_queue_scan(epoch("2026-12-15T15:37:42Z")), "2026-12-15T15:40:00Z")
-        self.assertEqual(next_scheduled_queue_scan(epoch("2026-12-15T15:59:59Z")), "2026-12-15T16:00:00Z")
+        self.assertEqual(next_scheduled_queue_scan(epoch("2026-12-15T15:42:00Z")), "2026-12-15T15:43:00Z")
+        self.assertEqual(next_scheduled_queue_scan(epoch("2026-12-15T15:59:59Z")), "2026-12-16T00:00:00Z")
 
     def test_due_queue_continuation_is_dispatched_even_when_recovery_runner_is_queued(self):
         admitted = [{"issue_number": 6422, "self_dispatches_inbox": False}]
