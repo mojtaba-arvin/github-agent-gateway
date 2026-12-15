@@ -138,6 +138,7 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
         self.assertEqual(data["adoption_status"], "TEMPLATE_UPDATE_READY")
         self.assertEqual(data["destination_base_sha"], BASE)
         self.assertEqual(data["plan_digest"], DIGEST)
+        self.assertEqual(data["plan"]["plan_digest"], DIGEST)
         self.assertEqual(data["idempotency_key"], KEY)
         self.assertTrue(data["no_writes"])
         self.assertFalse(data["writes_performed"])
@@ -201,10 +202,12 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
         self.assertNotIn("destination_verification", compact)
         self.assertNotIn("ownership", compact)
         self.assertEqual(len(compact["file_decisions"]), 40)
-        self.assertEqual(len(compact["file_ownership"]), 67)
-        self.assertEqual(compact["file_decisions"][0]["source_sha256"], "a" * 64)
-        self.assertEqual(compact["file_decisions"][0]["destination_sha256"], "b" * 64)
-        self.assertEqual(compact["file_decisions"][0]["after_mode"], "100644")
+        self.assertEqual(len(compact["file_ownership"]), 40)
+        self.assertEqual(compact["file_decisions"][0]["before_sha256"], "b" * 64)
+        self.assertEqual(compact["file_decisions"][0]["after_sha256"], "a" * 64)
+        self.assertEqual(compact["file_decision_summary"]["updates"], 40)
+        self.assertEqual(compact["file_decision_summary"]["preserved"], 27)
+        self.assertEqual(compact["plan_digest"], DIGEST)
         self.assertEqual(compact["file_ownership"][changed_paths[0]]["source_owner"], "bootstrap-managed")
         self.assertEqual(compact["file_ownership"][changed_paths[0]]["destination_owner"], "repository-owned")
         self.assertEqual(compact["existing_pr"]["merge_base_sha"], "e" * 40)
@@ -212,7 +215,7 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
         self.assertNotIn("preview_report", compact)
         self.assertNotIn("operations", compact)
         self.assertNotIn("c2VjcmV0LXBheWxvYWQ=", repr(compact))
-        self.assertLess(len(json.dumps(compact, sort_keys=True)), 35000)
+        self.assertLess(len(json.dumps(result["data"], sort_keys=True)), 35000)
     def test_apply_requires_exact_preview_and_forwards_trusted_identity(self):
         result = self.execute_with_mocks(self.request(
             "template_update_apply",

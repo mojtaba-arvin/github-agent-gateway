@@ -32,10 +32,52 @@ def _compact_plan(preview: dict[str, Any]) -> dict[str, Any]:
     )
     compact = {key: plan[key] for key in keys if key in plan}
     compact.update(_compact_preview(plan))
-    # Keep the per-file decisions and ownership map; omit duplicate raw arrays.
+    # The digest must survive the outer Issue-comment size limit. Put it inside
+    # the compact plan (whose keys serialize before the large optional details)
+    # as well as retaining the top-level binding in the result.
+    plan_digest = preview.get("plan_digest") or plan.get("plan_id") or plan.get("composite_plan_digest")
+    if isinstance(plan_digest, str) and DIGEST_RE.fullmatch(plan_digest):
+        compact["plan_digest"] = plan_digest
+
+    raw_decisions = compact.get("file_decisions", [])
+    if isinstance(raw_decisions, list):
+        changed_decisions = [
+            item for item in raw_decisions
+            if isinstance(item, dict) and item.get("decision") not in {"NOOP", "PRESERVE"}
+        ]
+        compact["file_decision_summary"] = {
+            "total": len(raw_decisions),
+            "changed_or_conflicting": len(changed_decisions),
+            "conflicts": sum(item.get("decision") == "CONFLICT" for item in raw_decisions if isinstance(item, dict)),
+            "updates": sum(item.get("decision") == "UPDATE" for item in raw_decisions if isinstance(item, dict)),
+            "adds": sum(item.get("decision") == "ADD" for item in raw_decisions if isinstance(item, dict)),
+            "preserved": len({item.get("path") for item in raw_decisions if isinstance(item, dict) and item.get("decision") == "PRESERVE"} | set(compact.get("preserved_destination_paths", []))),
+            "noops": sum(item.get("decision") == "NOOP" for item in raw_decisions if isinstance(item, dict)),
+        }
+        compact["file_decisions"] = [
+            {
+                key: item[key] for key in (
+                    "path", "status", "decision", "reason",
+                    "before_sha256", "after_sha256",
+                ) if key in item
+            }
+            for item in changed_decisions
+        ]
+    compact["changed_paths"] = sorted(set(preview.get("changed_paths", [])))
+    ownership = compact.get("file_ownership")
+    if isinstance(ownership, dict):
+        retained = set(compact["changed_paths"])
+        retained.update(
+            item.get("path") for item in compact.get("file_decisions", [])
+            if isinstance(item, dict) and item.get("decision") == "CONFLICT"
+        )
+        compact["file_ownership"] = {
+            path: value for path, value in ownership.items() if path in retained
+        }
+    # Keep all blocking conflicts intact; no compacting may hide a blocker.
+    compact["conflicts"] = plan.get("conflicts", compact.get("conflicts", []))
     for key in ("source_verification", "destination_verification", "ownership"):
         compact.pop(key, None)
-    compact["changed_paths"] = sorted(set(preview.get("changed_paths", [])))
     return compact
 
 
