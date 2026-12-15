@@ -75,3 +75,16 @@ def close_reason_for_failure(category: object, retryable: object) -> str | None:
     if category in _FAILURE_CLOSE_CATEGORIES:
         return "completed"
     return None
+
+def close_reason_for_validation_rejection(stage: object, code: object) -> str | None:
+    """Close only a published deterministic request-contract rejection.
+
+    The caller must invoke this after the structured rejection comment has
+    been successfully published. Executor outcomes and ambiguous failures
+    use their separate lifecycle paths.
+    """
+    if stage != "request_validation":
+        return None
+    if not isinstance(code, str) or not code.strip():
+        return None
+    return "not_planned"
