@@ -230,7 +230,9 @@ class GatewayQueueRecordTests(unittest.TestCase):
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         workflow=(Path(__file__).resolve().parents[1]/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
         self.assertEqual(MAX_BATCH,5)
-        self.assertIn("if len(ready)>=MAX_BATCH: break",source)
+        self.assertIn("if len(ready)>=MAX_BATCH:",source)
+        self.assertIn("maximum batch size reached; deferred to next queue drain",source)
+        self.assertNotIn("if len(ready)>=MAX_BATCH: break",source)
         self.assertIn("ready_repositories",source)
         self.assertIn("another request for this target is already in the batch",source)
         self.assertIn("max-parallel: 5",workflow)
@@ -848,8 +850,11 @@ class SerializedInboxSelfDispatchTests(unittest.TestCase):
         self.assertIn("orphan_grace_minutes", workflow)
         preview = (root / ".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
         self.assertIn("issue-${{ github.event.issue.number }}", preview)
-        self.assertIn("steps.recovery.outputs.skip != 'true'", workflow)
-        self.assertIn("same-group inbox workflow dispatch is pending", workflow)
+        source = (root / "scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        self.assertIn("queue_continuation_decision", workflow)
+        self.assertIn("steps.wakeup.outputs.dispatch == 'true'", workflow)
+        self.assertNotIn("steps.recovery.outputs.skip", workflow)
+        self.assertIn("same-group inbox dispatch is already pending", source)
 
 
     def test_active_queue_recovery_runs_on_an_independent_schedule(self):
