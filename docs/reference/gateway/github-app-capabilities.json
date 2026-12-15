@@ -2359,13 +2359,13 @@
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
-        "actions:read",
-        "actions:write"
+        "variables:read",
+        "variables:write"
       ],
       "api_surface": "GET/PATCH /repos/{owner}/{repo}/actions/variables/NEW_WORK_PAUSED and POST /repos/{owner}/{repo}/actions/variables through dedicated repository.process_pause.get/set operations; generic GH-003 REST remains blocked.",
       "required_behavior": "Read or set only the fixed NEW_WORK_PAUSED repository variable as a boolean. Create it when absent, update only when its value differs, and verify exact read-back.",
       "safety_constraints": "No caller-supplied variable name, arbitrary value, list-all-variables endpoint, secret API, or credential transport. Return only boolean state and verification metadata. Set is high-risk and requires explicit Gateway request/manual review.",
-      "acceptance_criteria": "Reject non-boolean or extra parameters; require Actions:read for get and Actions:write for set; test missing-variable creation, existing-variable update, idempotent no-op, read-back mismatch, permission denial, and generic REST rejection. Complete live App-backed set/read-back on agent-native.",
+      "acceptance_criteria": "Reject non-boolean or extra parameters; require Variables:read for get and Variables:write for set; test missing-variable creation, existing-variable update, idempotent no-op, read-back mismatch, permission denial, and generic REST rejection. Complete live App-backed set/read-back on agent-native.",
       "implementation_notes": "Narrow non-secret process-control exception only. The general Actions Secrets and Variables family remains excluded from GH-003 and all arbitrary variable/secret operations remain unavailable.",
       "live_e2e_evidence": {
         "verified_operations": [],
