@@ -1192,9 +1192,20 @@ class P1RestCapabilityTests(unittest.TestCase):
         }
 
         class PrefixRelatedIssue(FakeClient):
+            def get(self, path):
+                if path.endswith("/git/ref/heads/" + target_branch):
+                    return {"object": {"sha": SHA}}
+                if path.endswith("/branches/" + target_branch):
+                    return {"name": target_branch, "protected": False}
+                if path.endswith("/compare/main..." + target_branch):
+                    return {"status": "identical", "ahead_by": 0, "behind_by": 0, "commits": [], "files": []}
+                return super().get(path)
+
             def paginate(self, path):
                 if path.endswith("/issues?state=open&per_page=100"):
                     return [unrelated_issue]
+                if path.endswith("/branches?per_page=100"):
+                    return [{"name": target_branch, "commit": {"sha": SHA}}]
                 return super().paginate(path)
 
         params = delete_params(
