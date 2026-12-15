@@ -1317,7 +1317,7 @@ def main()->int:
     queue_group="gateway-inbox-manual-review-state-reconciliation" if scan_mode=="orphan_reconcile" else "gateway-inbox-state-reconciliation"
     concurrency_state={"queue_group":queue_group,
         "recovery_group":"gateway-inbox-lease-recovery","cancel_in_progress":False,
-        "workflow_runs":queue_workflow_state(token,owner,name,now)}
+        "workflow_runs":queue_workflow_state(token,owner,name,int(time.time()))}
     elapsed_ms=int((time.monotonic()-scan_started)*1000)
     metrics={**METRICS,"scan_mode":scan_mode,"scan_elapsed_ms":elapsed_ms,"issues_scanned":len(issues),
         "requests_selected":len(ready),"batch_limit":MAX_BATCH,
