@@ -230,7 +230,7 @@ def repository_queued_run_inventory(token:str,owner:str,name:str,now:int)->dict[
                 entry["classification"]="source_lookup_limit"
             else:
                 source_lookups+=1
-                source_issues=[];source_prs=[];cancel_requests=[];branch_exists=None
+                source_issues=[];source_prs=[];cancel_requests=[];branch_exists=None;matches=[]
                 run_id_query=str(run_id) if run_id is not None else ""
                 if run_id_query:
                     matches=_search_queued_run_issues(token,owner,name,run_id_query)
@@ -253,7 +253,7 @@ def repository_queued_run_inventory(token:str,owner:str,name:str,now:int)->dict[
                     if not isinstance(prs,list): raise ValueError("pull-request source inventory is malformed")
                     source_prs=[{"number":item.get("number"),"title":" ".join(str(item.get("title") or "").split()).replace("|","/")[:120],
                         "state":item.get("state") if item.get("state") in {"open","closed"} else "unknown",
-                        "merged":bool(item.get("merged_at")} for item in prs if isinstance(item,dict)]
+                        "merged":bool(item.get("merged_at"))} for item in prs if isinstance(item,dict)]
                     if not source_prs:
                         try:
                             api(token,"GET",f"/repos/{owner}/{name}/branches/{urllib.parse.quote(branch,safe='')}")
