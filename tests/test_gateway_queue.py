@@ -53,13 +53,14 @@ class QueueWakeupObservabilityTests(unittest.TestCase):
     def test_runner_state_snapshot_contains_only_non_secret_github_runner_metadata(self):
         with patch.dict("os.environ", {
             "GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "2",
-            "GITHUB_JOB": "discover", "RUNNER_NAME": "GitHub Actions 1",
+            "GITHUB_JOB": "discover", "GITHUB_EVENT_SCHEDULE": "*/5 * * * *", "RUNNER_NAME": "GitHub Actions 1",
             "RUNNER_OS": "Linux", "GH_TOKEN": "never expose",
         }, clear=True):
             state = runner_state_snapshot()
         self.assertEqual(state["github_run_id"], "123")
         self.assertEqual(state["github_run_attempt"], "2")
         self.assertEqual(state["github_job"], "discover")
+        self.assertEqual(state["github_event_schedule"], "*/5 * * * *")
         self.assertEqual(state["runner_name"], "GitHub Actions 1")
         self.assertEqual(state["runner_os"], "Linux")
         self.assertNotIn("gh_token", state)
