@@ -60,6 +60,7 @@ _FAILURE_CLOSE_CATEGORIES: Final[frozenset[str]] = frozenset({
     "FORBIDDEN",
     "UNAUTHENTICATED",
     "CONFLICT",
+    "PRE_EXECUTION_FAILURE",
 })
 
 
@@ -69,7 +70,9 @@ def close_reason_for_failure(category: object, retryable: object) -> str | None:
     This request attempt did not complete successfully; a corrected request may
     be submitted after its stale preconditions or invalid inputs are refreshed.
     Ambiguous post-write outcomes, transport failures, rate limits, and
-    unclassified/pre-execution failures remain open for reconciliation.
+    unclassified failures remain open for reconciliation. A classified,
+    non-retryable pre-execution failure is terminal because the registered
+    executor did not run and therefore could not have performed target writes.
     """
     if retryable is not False and retryable != "false":
         return None
