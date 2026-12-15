@@ -757,9 +757,11 @@ class GatewayRequestContractTests(unittest.TestCase):
         ))
         inspected = parse_request(body("repository.process_pause.get", {}))
         self.assertEqual(inspected.permissions, {"variables": "read"})
+        self.assertEqual(permission_outputs(inspected)["variables"], "read")
         self.assertFalse(inspected.spec.high_risk)
         updated = parse_request(body("repository.process_pause.set", {"value": True}))
         self.assertEqual(updated.permissions, {"variables": "write"})
+        self.assertEqual(permission_outputs(updated)["variables"], "write")
         self.assertTrue(updated.spec.high_risk)
         for bad in ({"value": "true"}, {"value": 1}, {"value": None}, {"value": True, "name": "OTHER_VARIABLE"}):
             with self.subTest(bad=bad), self.assertRaises(TaskError):
