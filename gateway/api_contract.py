@@ -687,7 +687,8 @@ def parse_request(body: str) -> GatewayRequest:
         if (
             params["ref"][len("heads/"):] not in evidence or expected_sha.lower() not in evidence
         ):
-            raise TaskError(f"params.lifecycle_evidence must include the exact branch name {params["ref"][len("heads/"):]!r} and expected SHA {expected_sha.lower()!r}")
+            branch_name = params["ref"][len("heads/"):]
+            raise TaskError(f"params.lifecycle_evidence must include the exact branch name {branch_name!r} and expected SHA {expected_sha.lower()!r}")
         archive_tag = params.get("archive_tag")
         archive_sha = params.get("expected_archive_tag_sha")
         if (archive_tag is None) != (archive_sha is None):
