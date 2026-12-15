@@ -901,7 +901,8 @@ def main()->int:
         if status=="queued":
             queued_requests_seen+=1
             try:
-                age=max(0,now-epoch(str(issue.get("created_at",""))))
+                queue_started_at=record.get("queued_at") or record.get("admitted_at") or issue.get("created_at","")
+                age=max(0,now-epoch(str(queue_started_at)))
                 queued_age_seconds.append(age)
                 retry_at=record.get("retry_at")
                 if isinstance(retry_at,str) and epoch(retry_at)<=now:
