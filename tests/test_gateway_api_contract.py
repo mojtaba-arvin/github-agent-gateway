@@ -597,6 +597,14 @@ class GatewayRequestContractTests(unittest.TestCase):
             with self.subTest(params=params), self.assertRaises(TaskError):
                 parse_request(body("rest.refs.delete", params))
 
+    def test_ref_delete_accepts_explicit_replacement_pr_proof_reference(self):
+        params = self.branch_delete_params(
+            lifecycle_evidence=f"Exact target ref heads/fix/old at expected SHA {SHA}; replacement PR #630 merged all changed paths.",
+            replacement_pr_number=630,
+        )
+        parsed = parse_request(body("rest.refs.delete", params))
+        self.assertEqual(parsed.params["replacement_pr_number"], 630)
+
     def test_ref_delete_accepts_pinned_batch_authorization_reference(self):
         params = self.branch_delete_params(
             batch_authorization_issue_number=5322,
