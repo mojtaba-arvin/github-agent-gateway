@@ -120,10 +120,10 @@ jobs:
           echo "Independent queue recovery workflow dispatched."
 
   continue:
-    needs: [discover, apply, recover]
+    needs: [discover, apply, recovery-dispatch]
     if: >-
       always() &&
-      (needs.recover.result == 'success' || needs.recover.result == 'skipped') &&
+      (needs.recovery-dispatch.result == 'success' || needs.recovery-dispatch.result == 'skipped') &&
       needs.discover.outputs.queue != '[]' &&
       needs.discover.outputs.queue != ''
     runs-on: ubuntu-latest
