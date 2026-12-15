@@ -156,7 +156,7 @@ def queue_decision_record(issue:dict[str,Any],reason:str,retry_at:Any=None)->dic
 
 def runner_state_snapshot()->dict[str,str]:
     names=("GITHUB_RUN_ID","GITHUB_RUN_ATTEMPT","GITHUB_RUN_NUMBER","GITHUB_WORKFLOW",
-        "GITHUB_EVENT_NAME","GITHUB_REF","GITHUB_JOB","RUNNER_NAME","RUNNER_OS")
+        "GITHUB_EVENT_NAME","GITHUB_EVENT_SCHEDULE","GITHUB_REF","GITHUB_JOB","RUNNER_NAME","RUNNER_OS")
     return {name.lower():os.environ.get(name,"") for name in names}
 
 def queue_workflow_state(token:str,owner:str,name:str)->dict[str,Any]:
@@ -1212,7 +1212,7 @@ def main()->int:
             f"- Continuation dispatch expected: {next_scan['continuation_dispatch_expected']}",
             f"- Runner: {runner_state['runner_name'] or 'unknown'} / {runner_state['runner_os'] or 'unknown'}; job={runner_state['github_job'] or 'unknown'}; run={runner_state['github_run_id'] or 'unknown'}",
             f"- Queue concurrency: {concurrency_state['queue_group']} (cancel-in-progress=false); recovery={concurrency_state['recovery_group']}",
-            f"- Queue workflow runs: {json.dumps(concurrency_state['workflow_runs'],sort_keys=True)}",
+            f"- Queue/recovery workflow runs: {json.dumps(concurrency_state['workflow_runs'],sort_keys=True)}",
             "", "## Due requests not selected", "",
             "| Issue | Reason | Retry at (UTC) |", "|---|---|---|",
             *( [f"| [Issue #{item['issue_number']}](https://github.com/{repository}/issues/{item['issue_number']}) | {item['reason']} | {item.get('retry_at','')} |" for item in due_not_selected] if due_not_selected else ["| — | No due requests were left unselected. | — |"]),
