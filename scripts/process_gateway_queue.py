@@ -1156,10 +1156,27 @@ def main()->int:
     for line in summary:
         print(line)
     oldest_wait=max(selected_wait_seconds,default=0)
+    oldest_queued_age=max(queued_age_seconds,default=0)
+    oldest_due_queue_age=max(due_queue_age_seconds,default=0)
+    same_group_self_dispatch=any(item.get("self_dispatches_inbox") is True for item in ready)
+    next_scan={"trigger":"same_group_dispatch_already_pending" if same_group_self_dispatch else "queue_continuation_after_apply" if ready else "five_minute_schedule",
+        "continuation_dispatch_expected":bool(ready) and not same_group_self_dispatch,
+        "scheduled_fallback_at":next_scheduled_queue_scan(now)}
+    runner_state=runner_state_snapshot()
+    concurrency_state={"queue_group":"gateway-inbox-state-reconciliation",
+        "recovery_group":"gateway-inbox-lease-recovery","cancel_in_progress":False,
+        "workflow_runs":queue_workflow_state(token,owner,name)}
     elapsed_ms=int((time.monotonic()-scan_started)*1000)
     metrics={**METRICS,"scan_mode":scan_mode,"scan_elapsed_ms":elapsed_ms,"issues_scanned":len(issues),
         "requests_selected":len(ready),"batch_limit":MAX_BATCH,
-        "oldest_selected_wait_seconds":oldest_wait,"manual_review_count":inventory_counts["manual_review"] if scan_mode=="inventory_only" else len(manual_reviews),"inventory_counts":inventory_counts if scan_mode=="inventory_only" else {}}
+        "queued_requests_seen":queued_requests_seen,"due_requests_seen":due_requests_seen,
+        "oldest_selected_wait_seconds":oldest_wait,"oldest_queued_age_seconds":oldest_queued_age,
+        "oldest_due_queue_age_seconds":oldest_due_queue_age,
+        "due_requests_not_selected":due_not_selected,
+        "due_requests_not_selected_omitted":max(0,due_requests_seen-len(ready)-len(due_not_selected)),
+        "next_scan":next_scan,"runner_state":runner_state,"concurrency_state":concurrency_state,
+        "manual_review_count":inventory_counts["manual_review"] if scan_mode=="inventory_only" else len(manual_reviews),
+        "inventory_counts":inventory_counts if scan_mode=="inventory_only" else {}}
     target=os.environ.get("GITHUB_STEP_SUMMARY")
     if target and scan_mode=="inventory_only":
         report=["# Gateway queue read-only inventory","",
@@ -1177,7 +1194,19 @@ def main()->int:
     if target and scan_mode!="inventory_only":
         report=["# Gateway queue drain","",*(("- "+x) for x in summary), "",
             f"- Scanned Issues: {len(issues)}",f"- Selected requests: {len(ready)} / {MAX_BATCH}",
-            f"- Oldest selected wait (seconds): {oldest_wait}",f"- Scan elapsed (ms): {elapsed_ms}",
+            f"- Queued requests seen: {queued_requests_seen}; due requests seen: {due_requests_seen}",
+            f"- Oldest selected wait (seconds): {oldest_wait}",
+            f"- Oldest queued request age (seconds): {oldest_queued_age}",
+            f"- Oldest due queued age (seconds): {oldest_due_queue_age}",
+            f"- Next scan trigger: {next_scan['trigger']}; scheduled fallback (UTC): {next_scan['scheduled_fallback_at']}",
+            f"- Continuation dispatch expected: {next_scan['continuation_dispatch_expected']}",
+            f"- Runner: {runner_state['runner_name'] or 'unknown'} / {runner_state['runner_os'] or 'unknown'}; job={runner_state['github_job'] or 'unknown'}; run={runner_state['github_run_id'] or 'unknown'}",
+            f"- Queue concurrency: {concurrency_state['queue_group']} (cancel-in-progress=false); recovery={concurrency_state['recovery_group']}",
+            f"- Queue workflow runs: {json.dumps(concurrency_state['workflow_runs'],sort_keys=True)}",
+            "", "## Due requests not selected", "",
+            *( [f"| [Issue #{item['issue_number']}](https://github.com/{repository}/issues/{item['issue_number']}) | {item['reason']} | {item.get('retry_at','')} |" for item in due_not_selected] if due_not_selected else ["No due requests were left unselected."]),
+            f"- Omitted due-request decisions (report cap): {metrics['due_requests_not_selected_omitted']}",
+            f"- Scan elapsed (ms): {elapsed_ms}",
             f"- API calls: {METRICS['api_calls']} (reads {METRICS['api_reads']}, writes {METRICS['api_writes']})",
             f"- Issue pages: {METRICS['issues_pages']}",f"- REST comment pages: {METRICS['comments_pages']}",
             f"- GraphQL comment batches: {METRICS['graphql_comment_batches']}",
@@ -1194,9 +1223,13 @@ def main()->int:
               ["Closed terminal-result recovery only; no Apply admission is performed."]
               if scan_mode=="terminal_recovery" else manual_review_report(manual_reviews))]
         Path(target).write_text("\n".join(report)+"\n",encoding="utf-8")
+    print(f"Queue wake-up: next_scan={next_scan['trigger']} scheduled_fallback_at={next_scan['scheduled_fallback_at']} due_not_selected={len(due_not_selected)} oldest_queued_age_seconds={oldest_queued_age} runner={runner_state['runner_name']} job={runner_state['github_job']} queue_group={concurrency_state['queue_group']} recovery_group={concurrency_state['recovery_group']} workflow_run_state={json.dumps(concurrency_state['workflow_runs'],sort_keys=True)}")
     print(f"Queue scan metrics: mode={scan_mode} elapsed_ms={elapsed_ms} scanned={len(issues)} selected={len(ready)} batch_limit={MAX_BATCH} api_calls={METRICS['api_calls']} api_reads={METRICS['api_reads']} api_writes={METRICS['api_writes']} comments_pages={METRICS['comments_pages']} graphql_comment_batches={METRICS['graphql_comment_batches']} graphql_comment_cost={METRICS['graphql_comment_cost']} graphql_comment_fallback_issues={METRICS['graphql_comment_fallback_issues']} graphql_comment_marker_fallback_issues={METRICS['graphql_comment_marker_fallback_issues']} actions_run_lookups={METRICS['actions_run_lookups']} http_error_responses={METRICS['http_error_responses']} handled_http_errors={METRICS['handled_http_errors']} unhandled_api_errors={max(0,METRICS['api_errors']-METRICS['handled_http_errors'])} transport_errors={METRICS['transport_errors']} rate_limit_responses={METRICS['rate_limit_responses']} manual_review={inventory_counts['manual_review'] if scan_mode=='inventory_only' else len(manual_reviews)}")
     result={"scheduled":len(ready),"scanned":len(issues),"batch_limit":MAX_BATCH,
-        "oldest_selected_wait_seconds":oldest_wait,"metrics":metrics,"manual_review":manual_reviews,
+        "oldest_selected_wait_seconds":oldest_wait,"oldest_queued_age_seconds":oldest_queued_age,
+        "due_requests_not_selected":due_not_selected,"next_scan":next_scan,
+        "runner_state":runner_state,"concurrency_state":concurrency_state,
+        "metrics":metrics,"manual_review":manual_reviews,
         "inventory":inventory_counts if scan_mode=="inventory_only" else None}
     if scan_mode=="inventory_only":
         output_path=os.environ.get("QUEUE_INVENTORY_OUTPUT","")
