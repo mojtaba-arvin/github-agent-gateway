@@ -121,6 +121,60 @@ def pages(token:str,path:str,repository:str,repository_id:str)->list[dict[str,An
         next_path=next_page_path(headers.get("link",""),repository,repository_id)
         if not next_path: return result
     raise ValueError("queue pagination exceeded ten pages")
+def next_scheduled_queue_scan(now:int)->str:
+    current=datetime.fromtimestamp(now,timezone.utc)
+    next_minute=((current.minute//5)+1)*5
+    if next_minute>=60:
+        scheduled=current.replace(minute=0,second=0,microsecond=0)+timedelta(hours=1)
+    else:
+        scheduled=current.replace(minute=next_minute,second=0,microsecond=0)
+    return scheduled.replace(microsecond=0).isoformat().replace("+00:00","Z")
+
+def queue_continuation_decision(queue:list[dict[str,Any]],discover_result:str,
+        same_group_self_dispatch:bool=False)->dict[str,Any]:
+    """Decide whether this completed Apply batch must dispatch one next serialized scan."""
+    if discover_result!="success":
+        return {"dispatch":False,"reason":"discovery did not complete successfully"}
+    if not queue:
+        return {"dispatch":False,"reason":"no admitted requests"}
+    if same_group_self_dispatch:
+        return {"dispatch":False,"reason":"a same-group inbox dispatch is already pending"}
+    return {"dispatch":True,"reason":"dispatch one next scan after the Apply batch"}
+
+def queue_decision_record(issue:dict[str,Any],reason:str,retry_at:Any=None)->dict[str,Any]|None:
+    number=issue.get("number")
+    if type(number) is not int or number<=0:
+        return None
+    clean_reason=" ".join(str(reason).split()).replace("|","/")[:200]
+    item={"issue_number":number,"reason":clean_reason}
+    if isinstance(retry_at,str) and len(retry_at)<=64:
+        item["retry_at"]=retry_at
+    return item
+
+def runner_state_snapshot()->dict[str,str]:
+    names=("GITHUB_RUN_ID","GITHUB_RUN_ATTEMPT","GITHUB_RUN_NUMBER","GITHUB_WORKFLOW",
+        "GITHUB_EVENT_NAME","GITHUB_REF","GITHUB_JOB","RUNNER_NAME","RUNNER_OS")
+    return {name.lower():os.environ.get(name,"") for name in names}
+
+def queue_workflow_state(token:str,owner:str,name:str)->dict[str,Any]:
+    """Return bounded, advisory queue-run/concurrency observations; never use them to authorize Apply."""
+    try:
+        payload,_=api(token,"GET",f"/repos/{owner}/{name}/actions/workflows/gateway-inbox-queue.yml/runs?per_page=20")
+        runs=payload.get("workflow_runs") if isinstance(payload,dict) else None
+        total=payload.get("total_count") if isinstance(payload,dict) else None
+        if not isinstance(runs,list) or any(not isinstance(run,dict) for run in runs):
+            raise ValueError("workflow-run inventory is malformed")
+        counts={status:sum(run.get("status")==status for run in runs)
+            for status in ("queued","in_progress","waiting","pending","requested")}
+        return {"available":True,"observed_runs":len(runs),
+            "total_count":total if type(total) is int else None,
+            "truncated":type(total) is int and total>len(runs),
+            "statuses":counts,"observation_limit":20}
+    except QueueAPIError as exc:
+        return {"available":False,"http_status":exc.status,"error":"workflow-run inventory unavailable"}
+    except Exception as exc:
+        return {"available":False,"error_type":type(exc).__name__,"error":"workflow-run inventory unavailable"}
+
 def workflow_run_pages(token:str,path:str,repository:str,repository_id:str,
         expected_issue_numbers:set[int]|None=None)->tuple[list[dict[str,Any]],bool]:
     """Read a bounded Preview-run window; report incomplete history without failing the scan."""
