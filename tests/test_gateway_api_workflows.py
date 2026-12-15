@@ -253,11 +253,11 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
     def test_apply_forwards_actions_variables_permission_to_app_token(self):
         central = self.apply.split("Mint a single-repository, minimum-permission GitHub App token",1)[1].split("Mint a separate read-only target-scoped App token",1)[0]
         self.assertIn(
-            "permission-actions_variables: ${{ steps.validate-request.outputs.permission_actions_variables }}",
+            "permission-actions-variables: ${{ steps.validate-request.outputs.permission_actions_variables }}",
             central,
         )
         contract=(ROOT/"gateway/api_contract.py").read_text(encoding="utf-8")
-        self.assertIn('"actions_variables": "actions_variables"', contract)
+        self.assertIn('"actions_variables": "actions-variables"', contract)
         self.assertIn('"actions_variables":"read"', contract)
         self.assertIn('"actions_variables":"write"', contract)
 
