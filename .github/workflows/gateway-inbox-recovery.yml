@@ -3,11 +3,14 @@ name: Gateway Issue Inbox lease recovery
 run-name: Gateway Issue Inbox recovery / ${{ inputs.gateway_recovery_request_id || github.run_id }}
 
 on:
+  schedule:
+    - cron: "*/5 * * * *"
   workflow_dispatch:
     inputs:
       gateway_recovery_request_id:
         description: Correlation ID for an independent recovery scan
-        required: true
+        required: false
+        default: scheduled
         type: string
 
 permissions:
