@@ -1203,11 +1203,11 @@ class P1RestCapabilityTests(unittest.TestCase):
                     return {"status": "identical", "ahead_by": 0, "behind_by": 0, "commits": [], "files": []}
                 return super().get(path)
 
-            def delete(self, path):
-                if path.endswith("/git/refs/heads/" + target_branch):
+            def request(self, method, path, payload=None, **kwargs):
+                if method == "DELETE" and path.endswith("/git/refs/heads/" + target_branch):
                     self.deleted_ref = True
-                    return {}
-                return super().delete(path)
+                    return None, {}
+                return super().request(method, path, payload, **kwargs)
 
             def paginate(self, path):
                 if path.endswith("/issues?state=open&per_page=100"):
