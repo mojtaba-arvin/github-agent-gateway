@@ -101,7 +101,7 @@ Before submitting a request, inspect the exact target branch and default branch,
 - `lifecycle_evidence`: bounded review note identifying the exact branch name and expected SHA and explaining why the useful content is integrated, recoverable, or obsolete.
 - `confirm_no_linked_issue_work: true`: agent attestation after the complete live Issue/PR/workflow dependency scans; it is not a request for another user confirmation.
 - For `lifecycle_disposition=DISCARD`, `confirm_unique_content_discard=true`: evidence-backed agent attestation under the user's standing authorization. The result enumerates discarded paths.
-- For unique tree content under `DELETE`, provide the paired `archive_tag` and `expected_archive_tag_sha` proof. Never combine archive proof with DISCARD.
+- For a superseded branch whose changes were replayed into a separate merged PR, provide `replacement_pr_number` and name that exact `PR #N` in `lifecycle_evidence`; Gateway verifies the merged PR's reachability and exact type/mode/blob SHA for every branch-specific changed path. For unique tree content not proven preserved, `DELETE` requires the paired `archive_tag` and `expected_archive_tag_sha` proof. Never combine archive proof with DISCARD.
 
 The Gateway independently verifies the complete branch inventory, exact branch and default-branch SHAs, branch protection and active rulesets, open PR inventory, comparison against the default branch, open-Issue references to the branch/SHA, and active Actions workflows. It requires complete bounded commit and changed-file inventories. The active Gateway request Issue is excluded from dependency matches; every other open Issue that references the branch or SHA blocks deletion. For unique branch commits, the Gateway compares only changed paths through bounded nonrecursive Git-tree lookups (maximum 200 tree reads, with an 8 MB cap per nonrecursive tree response); all other API responses and recursive tree reads retain the 1 MB cap. Active workflow inventory is server-filtered to the five active statuses (`queued`, `in_progress`, `waiting`, `pending`, `requested`) with at most 20 runs per status page. A history-only disposition is permitted only when every changed path has the same object type, mode, and SHA on the default branch. Any unique changed path without a valid preservation/disposition path, malformed/truncated/over-budget tree, incomplete inventory, dependency, active workflow, or changed SHA blocks deletion. The default-branch SHA and branch SHA are re-read immediately before the delete. GitHub does not provide an atomic compare-and-delete, so a small external race window remains and is reported in the result.
 
@@ -118,7 +118,8 @@ Example request parameters (replace every value with the exact inspected target 
   "expected_default_branch_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
   "lifecycle_disposition": "DELETE",
   "lifecycle_evidence": "Reviewed obsolete-branch at aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; all useful changes are integrated or recoverable and no active dependencies remain.",
-  "confirm_no_linked_issue_work": true
+  "confirm_no_linked_issue_work": true,
+  "replacement_pr_number": 630
 }
 ```
 
