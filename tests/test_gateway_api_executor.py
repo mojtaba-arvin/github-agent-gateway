@@ -3707,6 +3707,12 @@ class ReplacementPrRefDeleteTests(unittest.TestCase):
     class ReplacementPrClient(FakeClient):
         def __init__(self, *, mismatch=False, merged=True, wrong_base=False):
             super().__init__()
+            self.BRANCH_SHA = ReplacementPrRefDeleteTests.BRANCH_SHA
+            self.DEFAULT_SHA = ReplacementPrRefDeleteTests.DEFAULT_SHA
+            self.MERGE_SHA = ReplacementPrRefDeleteTests.MERGE_SHA
+            self.BRANCH_TREE = ReplacementPrRefDeleteTests.BRANCH_TREE
+            self.DEFAULT_TREE = ReplacementPrRefDeleteTests.DEFAULT_TREE
+            self.MERGE_TREE = ReplacementPrRefDeleteTests.MERGE_TREE
             self.mismatch = mismatch
             self.merged = merged
             self.wrong_base = wrong_base
