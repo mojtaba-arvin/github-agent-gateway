@@ -62,7 +62,7 @@ The existing GH-005 fields must still identify the exact child ref, expected bra
 
 The queue verifies the closed authorization Issue, actor identity, exact body digest, target repository, default branch, default-branch SHA, acknowledgement, unique ref inventory, and exact child ref/SHA/disposition membership before leasing or dispatching Apply. An invalid or unverifiable record is quarantined for manual review and is never dispatched. The trusted queue marker records the authorization Issue, batch ID, target, default SHA, and digest.
 
-The Apply executor then independently checks the live default-branch name and SHA and performs all existing GH-005 guards: branch protection and rulesets, open PR references, linked Issue work, active workflows, unique tree content, immediate SHA revalidation, deletion, and read-after-delete verification.
+The Apply executor then independently checks the live default-branch name and SHA and performs all existing GH-005 guards: branch protection and rulesets, open PR references, linked Issue work, active workflows, unique tree content, immediate SHA revalidation, deletion, and read-after-delete verification. Issue references are matched as complete branch/ref tokens and complete SHA tokens; a branch name that is only a prefix of another branch (for example, `fix/foo` versus `fix/foo-rebased`) is not treated as a dependency.
 
 ## Lifecycle semantics
 

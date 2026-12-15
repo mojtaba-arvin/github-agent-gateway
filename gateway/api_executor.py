@@ -1780,7 +1780,31 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         def issue_references_branch_or_sha(issue: dict[str, Any]) -> bool:
             title = str(issue.get("title") or "")
             body = str(issue.get("body") or "")
-            return branch in title or branch in body or expected_sha in title or expected_sha in body
+            text = title + "\\n" + body
+            # Match a complete ref token. A shorter branch must not match a
+            # different branch that merely shares its prefix (for example,
+            # "fix/foo" versus "fix/foo-rebased").
+            branch_tokens = [branch, "heads/" + branch, "refs/heads/" + branch,
+                             "tree/" + branch, "blob/" + branch]
+            branch_match = any(
+                re.search(
+                    r"(?<![A-Za-z0-9._/-])" + re.escape(token) + r"(?![A-Za-z0-9._/-])",
+                    text,
+                )
+                for token in branch_tokens[:1]
+            ) or any(
+                re.search(
+                    r"(?<![A-Za-z0-9._-])" + re.escape(token) + r"(?![A-Za-z0-9._/-])",
+                    text,
+                )
+                for token in branch_tokens[1:]
+            )
+            sha_match = re.search(
+                r"(?<![0-9a-fA-F])" + re.escape(expected_sha) + r"(?![0-9a-fA-F])",
+                text,
+                re.IGNORECASE,
+            )
+            return branch_match or sha_match is not None
 
         ignored_state_index_issue_count = sum(
             1 for issue in open_issues

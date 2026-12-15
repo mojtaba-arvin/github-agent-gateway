@@ -1181,6 +1181,51 @@ class P1RestCapabilityTests(unittest.TestCase):
                 with self.assertRaisesRegex(TaskError, "open Issue other than this deletion request"):
                     execute(request("rest.refs.delete", delete_params()), "app-token")
 
+    def test_ref_delete_does_not_match_a_prefix_related_branch_as_a_dependency(self):
+        target_branch = "fix/issue-6236-openstrategist-collector-bundle-identity"
+        unrelated_issue = {
+            "number": 533,
+            "title": f"delete heads/{target_branch}-rebased",
+            "body": f"the ref heads/{target_branch}-rebased has separate lifecycle evidence",
+            "user": {"login": "mojtaba-arvin"},
+            "labels": [],
+        }
+
+        class PrefixRelatedIssue(FakeClient):
+            def get(self, path):
+                if path.endswith("/git/ref/heads/" + target_branch):
+                    if self.deleted_ref:
+                        raise GitHubAPIError(404, "not found")
+                    return {"object": {"sha": SHA}}
+                if path.endswith("/branches/" + target_branch.replace("/", "%2F")):
+                    return {"name": target_branch, "protected": False}
+                if path.endswith("/compare/main..." + target_branch):
+                    return {"status": "identical", "ahead_by": 0, "behind_by": 0, "commits": [], "files": []}
+                return super().get(path)
+
+            def request(self, method, path, payload=None, **kwargs):
+                if method == "DELETE" and path.endswith("/git/refs/heads/" + target_branch):
+                    self.deleted_ref = True
+                    return None, {}
+                return super().request(method, path, payload, **kwargs)
+
+            def paginate(self, path):
+                if path.endswith("/issues?state=open&per_page=100"):
+                    return [unrelated_issue]
+                if path.endswith("/branches?per_page=100"):
+                    return [{"name": target_branch, "commit": {"sha": SHA}}]
+                return super().paginate(path)
+
+        params = delete_params(
+            ref="heads/" + target_branch,
+            lifecycle_evidence=f"Reviewed heads/{target_branch} at {SHA}; no linked work remains.",
+        )
+        client = PrefixRelatedIssue()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.refs.delete", params), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(client.deleted_ref)
+
     def test_ref_delete_evaluates_full_ruleset_include_and_exclude_patterns(self):
         class MainOnly(FakeClient):
             def paginate(self, path):
