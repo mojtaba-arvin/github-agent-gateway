@@ -3825,7 +3825,7 @@ class ReplacementPrRefDeleteTests(unittest.TestCase):
     def test_ref_delete_requires_replacement_pr_to_be_named_and_delete_disposition(self):
         client = self.ReplacementPrClient()
         invalid = (
-            self._params(lifecycle_evidence="Exact branch ref and SHA reviewed; no replacement PR is named."),
+            self._params(lifecycle_evidence=f"Exact target ref heads/old-branch at expected SHA {self.BRANCH_SHA}; no replacement PR is named."),
             self._params(lifecycle_disposition="DISCARD", confirm_unique_content_discard=True),
         )
         for params in invalid:
