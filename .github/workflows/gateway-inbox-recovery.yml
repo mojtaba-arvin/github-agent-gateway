@@ -1,0 +1,44 @@
+name: Gateway Issue Inbox lease recovery
+
+run-name: Gateway Issue Inbox recovery / ${{ inputs.gateway_recovery_request_id || github.run_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      gateway_recovery_request_id:
+        description: Correlation ID for an independent recovery scan
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gateway-inbox-lease-recovery
+  cancel-in-progress: false
+
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+    steps:
+      - name: Check out protected Gateway source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Reconcile dispatching records without occupying the Apply queue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GATEWAY_REPOSITORY_ID: ${{ github.repository_id }}
+          QUEUE_SCAN_MODE: recovery_only
+          GATEWAY_RECOVERY_REQUEST_ID: ${{ inputs.gateway_recovery_request_id }}
+        run: python scripts/process_gateway_queue.py
