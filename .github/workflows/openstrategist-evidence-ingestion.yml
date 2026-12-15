@@ -39,7 +39,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: mojtaba-arvin/openstrategist
-          ref: 130c514799fb088c57eb896b5d98855d6db5bfb5
+          ref: 2734c14a041698b6e0acf2f0238a2f4384f22c1f
           path: openstrategist-source
           persist-credentials: false
 
