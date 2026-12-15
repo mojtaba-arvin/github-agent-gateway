@@ -120,8 +120,8 @@ jobs:
           same_group_dispatch = any(item.get("self_dispatches_inbox") is True for item in requests if isinstance(item, dict))
           decision = queue_continuation_decision(requests, os.environ.get("DISCOVER_RESULT", ""), same_group_dispatch)
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write("dispatch=" + str(decision["dispatch"]).lower() + "\\n")
-              output.write("reason=" + decision["reason"] + "\\n")
+              output.write("dispatch=" + str(decision["dispatch"]).lower() + "\n")
+              output.write("reason=" + decision["reason"] + "\n")
           print("Queue continuation decision: " + decision["reason"])
       - name: Dispatch the next serialized queue scan
         if: steps.wakeup.outputs.dispatch == 'true'
