@@ -123,11 +123,13 @@ def pages(token:str,path:str,repository:str,repository_id:str)->list[dict[str,An
     raise ValueError("queue pagination exceeded ten pages")
 def next_scheduled_queue_scan(now:int)->str:
     current=datetime.fromtimestamp(now,timezone.utc)
-    next_minute=((current.minute//5)+1)*5
-    if next_minute>=60:
-        scheduled=current.replace(minute=0,second=0,microsecond=0)+timedelta(hours=1)
-    else:
-        scheduled=current.replace(minute=next_minute,second=0,microsecond=0)
+    schedule_minutes=sorted(set(range(0,60,5))|{13,43})
+    candidates=[current.replace(minute=minute,second=0,microsecond=0)
+        for minute in schedule_minutes if minute>current.minute]
+    if not candidates:
+        next_hour=current.replace(minute=0,second=0,microsecond=0)+timedelta(hours=1)
+        candidates=[next_hour.replace(minute=schedule_minutes[0])]
+    scheduled=min(candidates)
     return scheduled.replace(microsecond=0).isoformat().replace("+00:00","Z")
 
 def queue_continuation_decision(queue:list[dict[str,Any]],discover_result:str,
