@@ -151,7 +151,7 @@ def queue_decision_record(issue:dict[str,Any],reason:str,retry_at:Any=None)->dic
     clean_reason=" ".join(str(reason).split()).replace("|","/")[:200]
     item={"issue_number":number,"reason":clean_reason}
     if isinstance(retry_at,str) and len(retry_at)<=64:
-        item["retry_at"]=retry_at
+        item["retry_at"]=" ".join(retry_at.split()).replace("|","/")[:64]
     return item
 
 def runner_state_snapshot()->dict[str,str]:
