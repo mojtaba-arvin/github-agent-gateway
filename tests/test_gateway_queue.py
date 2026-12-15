@@ -559,6 +559,26 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertEqual(parse_result(body),{"request_id":"gateway-test-1","status":"ok",
             "workflow_run":"https://github.com/o/r/actions/runs/42"})
 
+    def test_result_parser_preserves_structured_safe_lifecycle_evidence(self):
+        payload={"capability_id":"GH-021","operation":"bootstrap.adoption","status":"error",
+            "data":{"adoption_status":"STALE_DESTINATION","no_writes":True,"writes_performed":False}}
+        body="\\n".join(["gateway-result:v1","","Request: gateway-stale-destination",
+            "Status: error","Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/42",
+            "","JSON result:",json.dumps(payload)])
+        parsed=parse_result(body)
+        self.assertEqual(parsed["payload"],payload)
+        terminal=terminal_record({"status":"dispatching","request_id":"gateway-stale-destination"},
+            [{"id":77,"user":{"login":"github-actions[bot]"},"body":body}])
+        self.assertEqual(terminal["terminal_result_payload"],payload)
+
+    def test_stale_destination_terminal_evidence_is_passed_to_shared_close_policy(self):
+        payload={"capability_id":"GH-021","operation":"bootstrap.adoption","status":"error",
+            "data":{"adoption_status":"STALE_DESTINATION","no_writes":True,"writes_performed":False}}
+        with patch("scripts.process_gateway_queue.api") as api_mock:
+            self.assertTrue(close_terminal_issue("token","owner","repo",123,"error",payload))
+        api_mock.assert_called_once_with("token","PATCH","/repos/owner/repo/issues/123",
+            {"state":"closed","state_reason":"not_planned"})
+
     def test_result_for_another_request_does_not_match(self):
         comments=[{"id":1,"user":{"login":"github-actions[bot]"},"body":"\n".join(["gateway-result:v1","","Request: other","Status: ok","Workflow run: https://github.com/o/r/actions/runs/41"])}]
         self.assertEqual(matching_results(comments,"gateway-test"),[])
