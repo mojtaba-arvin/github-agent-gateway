@@ -60,11 +60,12 @@ def _workflow_runs(token: str, owner: str, name: str, workflow_id: int, status: 
         next_path = queue.next_page_path(
             headers.get("link", ""), repository, "0"
         )
-        if not next_path and len(result) < expected_total:
-            # GitHub can omit Link even when total_count proves another page exists.
-            # Synthesize only the next page of this exact workflow endpoint/query.
-            if not runs:
-                raise ValueError("durable Apply workflow run inventory made no progress")
+        if not next_path:
+            # GitHub's total_count on status-filtered workflow-run queries can describe
+            # the workflow's full history rather than the filtered set. Treat a short
+            # page as complete; only synthesize a cursor when the page is full.
+            if len(runs) < WORKFLOW_RUN_PAGE_SIZE:
+                return result
             parsed = urllib.parse.urlparse(path)
             query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
             try:
@@ -75,14 +76,8 @@ def _workflow_runs(token: str, owner: str, name: str, workflow_id: int, status: 
                 raise ValueError("durable Apply workflow run inventory has an invalid page cursor")
             query["page"] = [str(current_page + 1)]
             next_path = parsed.path + "?" + urllib.parse.urlencode(query, doseq=True)
-        if not next_path:
-            if len(result) != expected_total:
-                raise ValueError("durable Apply workflow run inventory is incomplete")
-            return result
         if not next_path.startswith(expected_prefix):
             raise ValueError("durable Apply workflow pagination escaped the exact workflow")
-        if len(result) >= expected_total:
-            raise ValueError("durable Apply workflow pagination continued beyond its reported total")
         path = next_path
 
     raise ValueError("durable Apply workflow run inventory exceeded the pagination limit")

@@ -44,14 +44,17 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
         self.assertIn('cron: "*/5 * * * *"', queue)
         self.assertIn("cancel-in-progress: false", queue)
 
-    def test_stale_queue_recovery_is_bounded_and_fails_closed(self):
+    def test_stale_queue_recovery_is_bounded_and_validates_filtered_pagination(self):
         root = Path(__file__).resolve().parents[1]
         script = (root / "scripts/recover_stale_queue_runs.py").read_text(encoding="utf-8")
         queue = (root / "scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         self.assertIn("STALE_QUEUED_RUN_AGE_SECONDS", script)
         self.assertIn("cancel_verified_stale_queued_run", script)
         self.assertIn("dispatch_required", script)
-        self.assertIn("len(result) != expected_total", script)
+        self.assertIn("total != expected_total", script)
+        self.assertIn("len(runs) < WORKFLOW_RUN_PAGE_SIZE", script)
+        self.assertIn("MAX_WORKFLOW_RUN_PAGES", script)
+        self.assertIn("workflow run inventory exceeded the pagination limit", script)
         self.assertIn('if jobs:', queue)
         self.assertIn('latest.get("conclusion")=="cancelled"', queue)
         self.assertIn("cancel_stale:bool=False", queue)
