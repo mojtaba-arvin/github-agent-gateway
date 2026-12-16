@@ -159,23 +159,29 @@ class StaleQueueWorkerRecoveryTests(unittest.TestCase):
         self.assertEqual(result["in_progress_before"], 0)
         self.assertTrue(result["dispatch_required"])
 
-    def test_missing_link_with_full_page_synthesizes_next_page_and_stops_at_empty_filtered_page(self):
+    def test_missing_link_with_full_page_retries_empty_filtered_continuation(self):
         runs = [
             {"id": 1000 + index, "status": "queued", "created_at": OLD}
             for index in range(WORKFLOW_RUN_PAGE_SIZE)
         ]
         calls = []
+        responses = [
+            ({"total_count": 5000, "workflow_runs": runs}, {}),
+            ({"total_count": 5000, "workflow_runs": []}, {}),
+            ({"total_count": WORKFLOW_RUN_PAGE_SIZE, "workflow_runs": runs}, {}),
+        ]
 
         def paged_api(token, method, path, payload=None):
             calls.append(path)
-            if "page=2" in path:
-                return {"total_count": 5000, "workflow_runs": []}, {}
-            return {"total_count": 5000, "workflow_runs": runs}, {}
+            return responses.pop(0)
 
-        with patch.object(queue, "api", side_effect=paged_api):
+        with patch.object(queue, "api", side_effect=paged_api), patch(
+            "scripts.recover_stale_queue_runs.time.sleep", return_value=None
+        ):
             result = _workflow_runs("token", "owner", "repo", 77, "queued")
         self.assertEqual(len(result), WORKFLOW_RUN_PAGE_SIZE)
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(calls[0], calls[2])
         self.assertIn("page=2", calls[1])
 
     def test_recent_queued_worker_is_not_cancelled(self):
