@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from scripts import process_gateway_queue as queue
-from scripts.recover_stale_queue_runs import _workflow_runs, recover_queue_worker, reconcile_recovery
+from scripts.recover_stale_queue_runs import WORKFLOW_RUN_PAGE_SIZE, _workflow_runs, recover_queue_worker, reconcile_recovery
 
 
 OLD = "2026-12-16T05:00:00Z"
@@ -124,18 +124,59 @@ class StaleQueueWorkerRecoveryTests(unittest.TestCase):
         self.assertFalse(result["dispatch_required"])
         self.assertIn(("POST", "/repos/owner/repo/actions/runs/9001/cancel"), fake.calls)
 
-    def test_incomplete_exact_queue_inventory_fails_closed(self):
+    def test_status_filtered_total_count_is_not_treated_as_filtered_run_count(self):
         fake = FakeGitHub()
         original = fake.__call__
 
-        def incomplete_api(token, method, path, payload=None):
+        def filtered_api(token, method, path, payload=None):
             if "/actions/workflows/77/runs?status=queued" in path:
-                return {"total_count": 2, "workflow_runs": [fake.run]}, {}
+                runs = [fake.run] if fake.run["status"] == "queued" else []
+                return {"total_count": 2, "workflow_runs": runs}, {}
+            if "/actions/workflows/77/runs?status=in_progress" in path:
+                return {"total_count": 2, "workflow_runs": []}, {}
             return original(token, method, path, payload)
 
-        with patch.object(queue, "api", side_effect=incomplete_api):
-            with self.assertRaisesRegex(ValueError, "incomplete|duplicate"):
-                recover_queue_worker("token", "owner", "repo", queue.epoch("2026-12-16T06:16:00Z"))
+        with patch.object(queue, "api", side_effect=filtered_api), patch.object(queue.time, "sleep", return_value=None):
+            result = recover_queue_worker("token", "owner", "repo", queue.epoch("2026-12-16T06:16:00Z"))
+        self.assertEqual(result["cancelled_run_ids"], [9001])
+        self.assertTrue(result["dispatch_required"])
+
+    def test_empty_status_filtered_page_is_complete_even_with_nonzero_workflow_total(self):
+        fake = FakeGitHub()
+
+        def empty_filtered_api(token, method, path, payload=None):
+            if path.endswith("/actions/workflows/gateway-inbox-queue.yml"):
+                return fake.workflow, {}
+            if "/actions/workflows/77/runs?status=queued" in path:
+                return {"total_count": 1, "workflow_runs": []}, {}
+            if "/actions/workflows/77/runs?status=in_progress" in path:
+                return {"total_count": 1, "workflow_runs": []}, {}
+            raise AssertionError(f"Unexpected GitHub API call: {method} {path}")
+
+        with patch.object(queue, "api", side_effect=empty_filtered_api):
+            result = recover_queue_worker("token", "owner", "repo", queue.epoch("2026-12-16T06:16:00Z"))
+        self.assertEqual(result["queued_before"], 0)
+        self.assertEqual(result["in_progress_before"], 0)
+        self.assertTrue(result["dispatch_required"])
+
+    def test_missing_link_with_full_page_synthesizes_next_page_and_stops_at_empty_filtered_page(self):
+        runs = [
+            {"id": 1000 + index, "status": "queued", "created_at": OLD}
+            for index in range(WORKFLOW_RUN_PAGE_SIZE)
+        ]
+        calls = []
+
+        def paged_api(token, method, path, payload=None):
+            calls.append(path)
+            if "page=2" in path:
+                return {"total_count": 5000, "workflow_runs": []}, {}
+            return {"total_count": 5000, "workflow_runs": runs}, {}
+
+        with patch.object(queue, "api", side_effect=paged_api):
+            result = _workflow_runs("token", "owner", "repo", 77, "queued")
+        self.assertEqual(len(result), WORKFLOW_RUN_PAGE_SIZE)
+        self.assertEqual(len(calls), 2)
+        self.assertIn("page=2", calls[1])
 
     def test_recent_queued_worker_is_not_cancelled(self):
         fake = FakeGitHub()
@@ -484,16 +525,12 @@ class RepositoryStaleRunCancellationTests(unittest.TestCase):
         self.assertIn("per_page=100", calls[1])
         self.assertIn("page=2", calls[1])
 
-    def test_workflow_run_inventory_fails_closed_when_missing_link_page_makes_no_progress(self):
-        first = {
-            "total_count": 101,
-            "workflow_runs": [{"id": run_id} for run_id in range(1, 101)],
-        }
-        second = {"total_count": 101, "workflow_runs": []}
-        responses = [(first, {}), (second, {})]
-        with patch.object(queue, "api", side_effect=lambda *args: responses.pop(0)):
-            with self.assertRaisesRegex(ValueError, "made no progress"):
-                _workflow_runs("token", "owner", "repo", 77, "queued")
+    def test_workflow_run_inventory_treats_empty_filtered_page_as_complete(self):
+        payload = {"total_count": 101, "workflow_runs": []}
+        with patch.object(queue, "api", return_value=(payload, {})) as api_call:
+            runs = _workflow_runs("token", "owner", "repo", 77, "queued")
+        self.assertEqual(runs, [])
+        self.assertEqual(api_call.call_count, 1)
 
     def test_workflow_run_inventory_rejects_foreign_pagination_host(self):
         payload = {"total_count": 2, "workflow_runs": [{"id": 1}]}
