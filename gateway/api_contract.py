@@ -727,15 +727,22 @@ def parse_request(body: str) -> GatewayRequest:
             raise TaskError("expected_source_run_id must be a positive integer")
         for key in ("expected_head_sha", "patch_sha256", "metadata_sha256"):
             expected_length = 40 if key == "expected_head_sha" else 64
-            if not isinstance(params.get(key), str) or not re.fullmatch(r"[0-9a-f]{" + "{expected_length}" + r"}", params[key]):
+            pattern = "[0-9a-f]{" + str(expected_length) + "}"
+            if not isinstance(params.get(key), str) or not re.fullmatch(pattern, params[key]):
                 raise TaskError(f"{key} must be a full lowercase hexadecimal digest")
         branch = params.get("expected_branch")
-        if not isinstance(branch, str) or not branch or len(branch) > 255 or branch.startswith("/") or branch.endswith("/") or ".." in branch.split("/") or any(ch in branch for ch in ("\\", " ", "~", "^", ":", "?", "*", "[", "\\")):
+        if (not isinstance(branch, str) or not branch or len(branch) > 255
+            or not re.fullmatch(r"[A-Za-z0-9._/-]+", branch)
+            or branch.startswith("/") or branch.endswith("/")
+            or any(part in {"", ".", ".."} for part in branch.split("/"))
+            or branch.endswith(".lock")):
             raise TaskError("expected_branch must be a safe Git branch name")
-        if params.get("allowed_path_prefix") not in {"apps/mobile-customer/", "apps/mobile-pro/"}:
-            raise TaskError("allowed_path_prefix must be one explicit mobile Dart workspace prefix")
-        if not isinstance(params.get("artifact_name"), str) or not re.fullmatch(r"dart-format-pr-[0-9]+-run-[0-9]+", params["artifact_name"]):
-            raise TaskError("artifact_name must match the exact formatter artifact naming contract")
+        prefix_by_pr = {889: "apps/mobile-customer/", 892: "apps/mobile-pro/"}
+        if params.get("allowed_path_prefix") != prefix_by_pr.get(params["pull_number"]):
+            raise TaskError("allowed_path_prefix does not match the exact target mobile PR")
+        expected_artifact_name = f"dart-format-pr-{params['pull_number']}-run-{params['expected_source_run_id']}"
+        if params.get("artifact_name") != expected_artifact_name:
+            raise TaskError("artifact_name does not match the exact PR and source workflow run")
     if operation == "rest.pull_requests.update_branch":
         if type(params.get("pull_number")) is not int or params["pull_number"] <= 0:
             raise TaskError("pull_number must be a positive integer")
