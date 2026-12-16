@@ -195,6 +195,8 @@ class RepositoryStaleRunCancellationTests(unittest.TestCase):
             calls.append((method, path))
             if path == "/repos/owner/repo/actions/runs?status=queued&per_page=100":
                 return {"total_count": 2, "workflow_runs": [run]}, {}
+            if path.startswith("/search/issues?"):
+                return {"items": []}, {}
             if path.startswith("/repos/owner/repo/pulls?"):
                 return [], {}
             if path.endswith("/branches/deleted-branch"):
