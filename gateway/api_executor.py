@@ -130,7 +130,7 @@ class GitHubResponseTooLarge(TaskError):
 
 
 def _call_with_stage(client: Any, stage: str, callback: Any, *args: Any, **kwargs: Any) -> Any:
-    """Attach a fixed, non-sensitive operation stage to a GitHub API failure."""
+    """Attach a fixed, non-sensitive stage to a GitHub API or bounded-response failure."""
     try:
         return callback(*args, **kwargs)
     except (GitHubAPIError, GitHubResponseTooLarge) as exc:
@@ -1561,9 +1561,10 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                 if len(changed_paths) >= MAX_BRANCH_DELETE_CHANGED_PATHS:
                     raise TaskError("unrelated-history branch tree exceeds the bounded path window; refusing deletion")
             except (TaskError, GitHubAPIError) as tree_error:
+                detail = tree_error.safe_message if isinstance(tree_error, GitHubAPIError) else str(tree_error)
                 raise TaskError(
                     "bounded tree-only branch inspection could not establish complete lifecycle evidence: "
-                    + str(tree_error),
+                    + detail,
                     stage="branch_unique_commit_comparison",
                     code="LIFECYCLE_EVIDENCE_INCOMPLETE",
                 ) from tree_error
@@ -1769,9 +1770,10 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                 except (TaskError, GitHubAPIError) as tree_error:
                     if comparison_mode != "tree_only":
                         raise
+                    detail = tree_error.safe_message if isinstance(tree_error, GitHubAPIError) else str(tree_error)
                     raise TaskError(
                         "bounded tree-only path inspection could not establish complete lifecycle evidence: "
-                        + str(tree_error),
+                        + detail,
                         stage="branch_unique_commit_comparison",
                         code="LIFECYCLE_EVIDENCE_INCOMPLETE",
                     ) from tree_error
