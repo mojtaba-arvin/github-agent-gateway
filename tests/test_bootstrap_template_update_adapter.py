@@ -80,6 +80,14 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
         contract_module = types.ModuleType("template_update_contract")
         contract_module.preview_template_update = self.preview_function
         contract_module.apply_template_update = self.apply_function
+        self.template_module = types.ModuleType("template_update")
+        self.template_module.graphql_ref = Mock()
+        self.template_module.graphql_commit = Mock()
+        self.template_module.graphql_pull = Mock()
+        self.template_module.graphql_issue = Mock()
+        self.template_module.tree_map = Mock()
+        self.template_module.decode_blob = Mock()
+        self.template_module.sha256 = Mock()
         self.modules = patch.dict(os.environ, {
             "BOOTSTRAP_SOURCE_ROOT": str(self.root),
             "GH_APP_TOKEN": TARGET_TOKEN,
@@ -91,6 +99,7 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
         self.sys_modules = patch.dict("sys.modules", {
             "github_api_client": api_module,
             "template_update_contract": contract_module,
+            "template_update": self.template_module,
         })
         self.sys_modules.start()
         self.addCleanup(self.sys_modules.stop)
@@ -294,11 +303,22 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
         self.preview["existing_pr_context"] = dict(context)
         self.preview["plan"]["existing_pr"] = {
             **context,
-            "base_branch": "develop",
+            "base_branch": "main",
             "destination_base_sha": BASE,
-            "merge_base_sha": "e" * 40,
+            "merge_base_sha": BASE,
+            "base_is_ancestor": True,
+            "merge_policy": {
+                "allowed_merge_methods": ["rebase"],
+                "required_linear_history": False,
+                "applicable_ruleset_ids": [27708604],
+            },
             "pr_delta": [],
         }
+        self.preview["plan"]["operations"] = [{
+            "path": "bootstrap-manifest.json",
+            "sha256": "a" * 64,
+            "mode": "100644",
+        }]
 
     def test_existing_adoption_pr_preview_forwards_and_returns_exact_binding(self):
         context = self.existing_pr_context()
@@ -335,6 +355,92 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
         self.assertTrue(result["data"]["read_back_verified"])
         self.assertTrue(result["data"]["writes_performed"])
         self.assertEqual(self.apply_function.call_args.kwargs["idempotency_key"], KEY)
+
+    def test_existing_adoption_pr_apply_reconciles_transient_readback_without_replay(self):
+        context = self.existing_pr_context()
+        self.bind_existing_pr_preview(context)
+        branch_sha = "f" * 40
+        marker = (
+            f"Bootstrap-Existing-PR-Update: 398:397:{context['head_sha']}:"
+            f"{BASE}:{DIGEST}:{KEY}"
+        )
+        stale_pull = {
+            "state": "OPEN", "headRefName": context["head_branch"],
+            "headRefOid": context["head_sha"], "baseRefName": "main",
+            "headRepository": {"nameWithOwner": REPOSITORY},
+            "baseRepository": {"nameWithOwner": REPOSITORY},
+            "body": "Closes #397", "url": "https://github.com/example-org/example-repo/pull/398",
+        }
+        updated_pull = {**stale_pull, "headRefOid": branch_sha}
+        self.apply_function.side_effect = RuntimeError(
+            "existing PR read-back did not match the updated branch, head, and base"
+        )
+        self.template_module.graphql_ref.side_effect = lambda _repository, ref_name: {
+            "target": {"oid": BASE if ref_name == "refs/heads/main" else branch_sha}
+        }
+        self.template_module.graphql_commit.return_value = {
+            "message": marker,
+            "parents": {"nodes": [{"oid": context["head_sha"]}]},
+        }
+        self.template_module.graphql_pull.side_effect = [stale_pull, updated_pull]
+        self.template_module.graphql_issue.return_value = {
+            "state": "OPEN", "body": "Machine correlation marker: adoption",
+        }
+        self.template_module.tree_map.return_value = (
+            "tree-sha",
+            {"bootstrap-manifest.json": {"type": "blob", "mode": "100644", "oid": "blob-sha"}},
+        )
+        self.template_module.decode_blob.return_value = b"manifest"
+        self.template_module.sha256.return_value = "a" * 64
+
+        with patch("gateway.bootstrap_template_update.time.sleep"):
+            result = self.execute_with_mocks(self.request(
+                "template_update_apply",
+                existing_pr=context,
+                destination_base_sha=BASE,
+                plan_digest=DIGEST,
+                idempotency_key=KEY,
+            ))
+
+        self.assertEqual(result["status"], "ok")
+        data = result["data"]
+        self.assertEqual(data["adoption_status"], "EXISTING_PR_UPDATED")
+        self.assertTrue(data["read_back_verified"])
+        self.assertTrue(data["reconciled_after_write"])
+        self.assertEqual(data["head_sha"], branch_sha)
+        self.assertEqual(data["parent_shas"], [context["head_sha"]])
+        self.assertEqual(data["verified_paths"], ["bootstrap-manifest.json"])
+        self.assertEqual(data["reconciliation_attempts"], 2)
+        self.apply_function.assert_called_once()
+
+    def test_existing_adoption_pr_apply_reconciliation_returns_expected_and_observed_mismatch(self):
+        context = self.existing_pr_context()
+        self.bind_existing_pr_preview(context)
+        branch_sha = "f" * 40
+        self.apply_function.side_effect = RuntimeError("existing PR read-back failed")
+        self.template_module.graphql_ref.side_effect = lambda _repository, ref_name: {
+            "target": {"oid": BASE if ref_name == "refs/heads/main" else branch_sha}
+        }
+        self.template_module.graphql_commit.return_value = {
+            "message": "unrelated commit",
+            "parents": {"nodes": [{"oid": context["head_sha"]}]},
+        }
+
+        result = self.execute_with_mocks(self.request(
+            "template_update_apply",
+            existing_pr=context,
+            destination_base_sha=BASE,
+            plan_digest=DIGEST,
+            idempotency_key=KEY,
+        ))
+
+        self.assertEqual(result["status"], "partial")
+        reconciliation = result["data"]["reconciliation"]
+        self.assertEqual(reconciliation["reason"], "COMMIT_MARKER_MISMATCH")
+        self.assertEqual(reconciliation["expected"]["pull_request_number"], 398)
+        self.assertEqual(reconciliation["observed"]["branch_ref_sha"], branch_sha)
+        self.assertTrue(result["data"]["reconciliation_required"])
+        self.apply_function.assert_called_once()
 
     def test_existing_adoption_pr_apply_replay_reports_no_additional_writes(self):
         context = self.existing_pr_context()

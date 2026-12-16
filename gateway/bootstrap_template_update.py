@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import re
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,228 @@ from .task import TaskError
 
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _reconcile_existing_pr_apply(
+    repository: str,
+    plan: dict[str, Any],
+    existing_pr_context: dict[str, Any],
+    default_branch: str,
+    destination_base_sha: str,
+    plan_digest: str,
+    idempotency_key: str,
+) -> dict[str, Any]:
+    """Read back one already-attempted existing-PR Apply; never replay or write."""
+    try:
+        import template_update as bootstrap_template_update
+    except Exception as exc:
+        return {"verified": False, "reason": "RECONCILIATION_SOURCE_UNAVAILABLE", "error": str(exc)}
+
+    binding = plan.get("existing_pr")
+    if not isinstance(binding, dict) or any(
+        binding.get(key) != existing_pr_context.get(key)
+        for key in ("pull_request_number", "tracking_issue_number", "head_branch", "head_sha")
+    ):
+        return {
+            "verified": False,
+            "reason": "EXISTING_PR_BINDING_UNAVAILABLE",
+            "expected": {"existing_pr": existing_pr_context},
+            "observed": {"existing_pr": binding},
+        }
+    base_is_ancestor = binding.get("base_is_ancestor")
+    if type(base_is_ancestor) is not bool:
+        return {
+            "verified": False,
+            "reason": "EXPECTED_PARENTAGE_UNAVAILABLE",
+            "expected": {"base_is_ancestor": "boolean"},
+            "observed": {"base_is_ancestor": base_is_ancestor},
+        }
+
+    pull_number = existing_pr_context["pull_request_number"]
+    issue_number = existing_pr_context["tracking_issue_number"]
+    branch = existing_pr_context["head_branch"]
+    original_head = existing_pr_context["head_sha"]
+    expected_parents = [original_head] if base_is_ancestor else [original_head, destination_base_sha]
+    marker = (
+        f"Bootstrap-Existing-PR-Update: {pull_number}:{issue_number}:"
+        f"{original_head}:{destination_base_sha}:{plan_digest}:{idempotency_key}"
+    )
+
+    expected_tree: dict[str, dict[str, str] | None] = {}
+    operations = plan.get("operations")
+    pr_delta = binding.get("pr_delta")
+    if not isinstance(operations, list) or not isinstance(pr_delta, list):
+        return {"verified": False, "reason": "EXPECTED_TREE_UNAVAILABLE"}
+    for item in operations:
+        if not isinstance(item, dict):
+            return {"verified": False, "reason": "EXPECTED_TREE_INVALID"}
+        path = item.get("path")
+        digest = item.get("sha256")
+        mode = item.get("mode")
+        if (
+            not isinstance(path, str) or not path or not isinstance(digest, str)
+            or not DIGEST_RE.fullmatch(digest) or mode not in {"100644", "100755"}
+        ):
+            return {"verified": False, "reason": "EXPECTED_TREE_INVALID", "path": path}
+        expected_tree[path] = {"sha256": digest, "mode": mode}
+    for item in pr_delta:
+        if not isinstance(item, dict):
+            return {"verified": False, "reason": "EXPECTED_PR_DELTA_INVALID"}
+        path = item.get("path")
+        if not isinstance(path, str) or not path:
+            return {"verified": False, "reason": "EXPECTED_PR_DELTA_INVALID"}
+        digest = item.get("sha256")
+        mode = item.get("mode")
+        if item.get("action") == "delete" or digest is None:
+            expected_tree[path] = None
+        elif (
+            isinstance(digest, str) and DIGEST_RE.fullmatch(digest)
+            and mode in {"100644", "100755"}
+        ):
+            expected_tree[path] = {"sha256": digest, "mode": mode}
+        else:
+            return {"verified": False, "reason": "EXPECTED_PR_DELTA_INVALID", "path": path}
+    if not expected_tree or len(expected_tree) > 300:
+        return {
+            "verified": False,
+            "reason": "EXPECTED_TREE_OUT_OF_BOUNDS",
+            "expected_path_count": len(expected_tree),
+        }
+
+    expected = {
+        "pull_request_number": pull_number,
+        "tracking_issue_number": issue_number,
+        "head_branch": branch,
+        "original_head_sha": original_head,
+        "base_branch": binding.get("base_branch", default_branch),
+        "destination_base_sha": destination_base_sha,
+        "plan_digest": plan_digest,
+        "idempotency_key": idempotency_key,
+        "commit_marker": marker,
+        "parent_shas": expected_parents,
+        "tree_paths": sorted(expected_tree),
+    }
+    observed: dict[str, Any] = {}
+    last_error = None
+    delays = (0.25, 0.5, 1.0, 2.0)
+    for attempt in range(5):
+        observed = {"attempt": attempt + 1}
+        try:
+            base_ref = bootstrap_template_update.graphql_ref(
+                repository, f"refs/heads/{binding.get('base_branch', default_branch)}"
+            )
+            observed["destination_base_sha"] = ((base_ref or {}).get("target") or {}).get("oid")
+            if observed["destination_base_sha"] != destination_base_sha:
+                return {
+                    "verified": False, "reason": "DESTINATION_BASE_CHANGED",
+                    "expected": expected, "observed": observed,
+                }
+            ref = bootstrap_template_update.graphql_ref(repository, f"refs/heads/{branch}")
+            branch_sha = ((ref or {}).get("target") or {}).get("oid")
+            observed["branch_ref_sha"] = branch_sha
+            if not isinstance(branch_sha, str) or not SHA_RE.fullmatch(branch_sha) or branch_sha == original_head:
+                last_error = "BRANCH_REF_NOT_UPDATED"
+                if attempt < len(delays):
+                    time.sleep(delays[attempt])
+                continue
+
+            commit = bootstrap_template_update.graphql_commit(repository, branch_sha)
+            commit_message = commit.get("message") or ""
+            parents = [
+                parent.get("oid")
+                for parent in (commit.get("parents") or {}).get("nodes", [])
+                if isinstance(parent, dict)
+            ]
+            observed["commit_parents"] = parents
+            observed["commit_marker_present"] = marker in commit_message
+            if marker not in commit_message:
+                return {"verified": False, "reason": "COMMIT_MARKER_MISMATCH", "expected": expected, "observed": observed}
+            if parents != expected_parents:
+                return {"verified": False, "reason": "COMMIT_PARENTAGE_MISMATCH", "expected": expected, "observed": observed}
+
+            pull = bootstrap_template_update.graphql_pull(repository, pull_number)
+            issue = bootstrap_template_update.graphql_issue(repository, issue_number)
+            observed.update({
+                "pull_request_state": pull.get("state"),
+                "pull_request_head_branch": pull.get("headRefName"),
+                "pull_request_head_sha": pull.get("headRefOid"),
+                "pull_request_base_branch": pull.get("baseRefName"),
+                "pull_request_url": pull.get("url"),
+                "tracking_issue_state": issue.get("state"),
+            })
+            if (
+                pull.get("state") != "OPEN"
+                or pull.get("headRefName") != branch
+                or pull.get("baseRefName") != binding.get("base_branch", default_branch)
+                or pull.get("headRefOid") != branch_sha
+                or (pull.get("headRepository") or {}).get("nameWithOwner") != repository
+                or (pull.get("baseRepository") or {}).get("nameWithOwner") != repository
+                or not re.search(rf"(?i)\bcloses\s+#{issue_number}\b", pull.get("body") or "")
+                or issue.get("state") != "OPEN"
+                or "Machine correlation marker:" not in (issue.get("body") or "")
+            ):
+                last_error = "PULL_REQUEST_READBACK_NOT_CONVERGED"
+                if attempt < len(delays):
+                    time.sleep(delays[attempt])
+                continue
+
+            _tree_sha, entries = bootstrap_template_update.tree_map(
+                repository, branch_sha, set(expected_tree)
+            )
+            cache: dict[str, bytes] = {}
+            for path, expected_entry in expected_tree.items():
+                entry = entries.get(path)
+                if expected_entry is None:
+                    if entry is not None:
+                        return {
+                            "verified": False, "reason": "TREE_DELETE_READBACK_MISMATCH",
+                            "expected": expected, "observed": {**observed, "path": path},
+                        }
+                    continue
+                if (
+                    not isinstance(entry, dict)
+                    or entry.get("type") != "blob"
+                    or entry.get("mode") != expected_entry["mode"]
+                ):
+                    return {
+                        "verified": False, "reason": "TREE_MODE_OR_TYPE_MISMATCH",
+                        "expected": expected, "observed": {**observed, "path": path, "entry": entry},
+                    }
+                blob = bootstrap_template_update.decode_blob(repository, entry, cache)
+                actual_digest = bootstrap_template_update.sha256(blob, path)
+                if actual_digest != expected_entry["sha256"]:
+                    return {
+                        "verified": False, "reason": "TREE_DIGEST_MISMATCH",
+                        "expected": expected, "observed": {
+                            **observed, "path": path,
+                            "expected_sha256": expected_entry["sha256"],
+                            "actual_sha256": actual_digest,
+                        },
+                    }
+            return {
+                "verified": True,
+                "pull_request_number": pull_number,
+                "pull_request_url": pull.get("url"),
+                "head_sha": branch_sha,
+                "parent_shas": parents,
+                "verified_paths": sorted(expected_tree),
+                "attempts": attempt + 1,
+                "expected": expected,
+                "observed": observed,
+            }
+        except Exception as exc:
+            last_error = str(exc)
+            observed["read_error"] = last_error
+            if attempt < len(delays):
+                time.sleep(delays[attempt])
+
+    return {
+        "verified": False,
+        "reason": "READ_AFTER_WRITE_NOT_CONVERGED",
+        "last_error": last_error,
+        "expected": expected,
+        "observed": observed,
+    }
 
 
 def _compact_plan(preview: dict[str, Any]) -> dict[str, Any]:
@@ -301,6 +524,41 @@ def execute(
                 )
             except Exception as exc:
                 failure = _adapter_error(exc, "template_update_apply")
+                reconciliation = None
+                if existing_pr_context is not None:
+                    reconciliation = _reconcile_existing_pr_apply(
+                        request.repository, plan, existing_pr_context, default_branch,
+                        destination_base_sha, plan_digest, idempotency_key,
+                    )
+                    if reconciliation.get("verified") is True:
+                        return _result("bootstrap.adoption", "ok", {
+                            "adoption_status": "EXISTING_PR_UPDATED",
+                            "template_update_mode": "apply",
+                            "repository": request.repository,
+                            "source_repository": BOOTSTRAP_SOURCE_REPOSITORY,
+                            "source_commit": source_commit,
+                            "destination_base_sha": destination_base_sha,
+                            "plan_digest": plan_digest,
+                            "idempotency_key": idempotency_key,
+                            "pull_request_number": reconciliation["pull_request_number"],
+                            "pull_request_url": reconciliation["pull_request_url"],
+                            "head_sha": reconciliation["head_sha"],
+                            "parent_shas": reconciliation["parent_shas"],
+                            "verified_paths": reconciliation["verified_paths"],
+                            "read_back_verified": True,
+                            "reconciled_after_write": True,
+                            "reconciliation_attempts": reconciliation["attempts"],
+                            "reconciliation": reconciliation,
+                            "no_writes": False,
+                            "writes_performed": True,
+                            "apply_result": {"status": "EXISTING_PR_UPDATED", "reconciled": True},
+                            "initial_readback_error": {
+                                "error_category": failure.category,
+                                "error_code": failure.error_code,
+                                "stage": failure.stage,
+                                "summary": failure.summary,
+                            },
+                        })
                 return _result("bootstrap.adoption", "partial", {
                     "adoption_status": "PARTIAL",
                     "error_category": failure.category,
@@ -313,10 +571,53 @@ def execute(
                     "plan_digest": plan_digest,
                     "idempotency_key": idempotency_key,
                     "reconciliation_required": True,
+                    "reconciliation": reconciliation,
                     "writes_may_have_occurred": True,
                 })
 
             status = applied.get("status") if isinstance(applied, dict) else None
+            if status == "PARTIAL" and existing_pr_context is not None:
+                reconciliation = _reconcile_existing_pr_apply(
+                    request.repository, plan, existing_pr_context, default_branch,
+                    destination_base_sha, plan_digest, idempotency_key,
+                )
+                if reconciliation.get("verified") is True:
+                    return _result("bootstrap.adoption", "ok", {
+                        "adoption_status": "EXISTING_PR_UPDATED",
+                        "template_update_mode": "apply",
+                        "repository": request.repository,
+                        "source_repository": BOOTSTRAP_SOURCE_REPOSITORY,
+                        "source_commit": source_commit,
+                        "destination_base_sha": destination_base_sha,
+                        "plan_digest": plan_digest,
+                        "idempotency_key": idempotency_key,
+                        "pull_request_number": reconciliation["pull_request_number"],
+                        "pull_request_url": reconciliation["pull_request_url"],
+                        "head_sha": reconciliation["head_sha"],
+                        "parent_shas": reconciliation["parent_shas"],
+                        "verified_paths": reconciliation["verified_paths"],
+                        "read_back_verified": True,
+                        "reconciled_after_write": True,
+                        "reconciliation_attempts": reconciliation["attempts"],
+                        "reconciliation": reconciliation,
+                        "no_writes": False,
+                        "writes_performed": True,
+                        "apply_result": {"status": "EXISTING_PR_UPDATED", "reconciled": True},
+                    })
+                return _result("bootstrap.adoption", "partial", {
+                    "adoption_status": "PARTIAL",
+                    "error_category": "APPLY_READBACK_RECONCILIATION_FAILED",
+                    "error_code": "APPLY_READBACK_RECONCILIATION_FAILED",
+                    "stage": "template_update_apply_reconciliation",
+                    "repository": request.repository,
+                    "source_commit": source_commit,
+                    "destination_base_sha": destination_base_sha,
+                    "plan_digest": plan_digest,
+                    "idempotency_key": idempotency_key,
+                    "reconciliation_required": True,
+                    "reconciliation": reconciliation,
+                    "writes_may_have_occurred": True,
+                })
             if status in {"PULL_REQUEST_CREATED", "EXISTING_PR", "EXISTING_PR_UPDATED", "EXISTING_PR_ALREADY_UPDATED"}:
                 replay = status == "EXISTING_PR_ALREADY_UPDATED"
                 return _result("bootstrap.adoption", "ok", {
@@ -351,7 +652,7 @@ def execute(
                     "no_writes": True,
                     "writes_performed": False,
                 })
-            if status in {"STALE_PREVIEW", "STALE_DESTINATION", "BLOCKED"}:
+            if status in {"STALE_PREVIEW", "STALE_DESTINATION", "BLOCKED", "BLOCKED_TARGET_MERGE_POLICY"}:
                 return _result("bootstrap.adoption", "error", {
                     "adoption_status": status,
                     "repository": request.repository,
