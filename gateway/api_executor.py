@@ -562,7 +562,7 @@ def _validate_ci_patch_paths(patch: bytes, allowed_prefix: str) -> list[str]:
         raise TaskError("formatter patch is not valid UTF-8") from exc
     if not text or len(patch) > 5_000_000 or "\x00" in text:
         raise TaskError("formatter patch is empty or exceeds the bounded text limit")
-    if any(marker in text for marker in ("GIT binary patch", "new file mode ", "deleted file mode ", "rename from ", "rename to ")):
+    if any(marker in text for marker in ("GIT binary patch", "new file mode ", "deleted file mode ", "old mode ", "new mode ", "rename from ", "rename to ")):
         raise TaskError("formatter patch may only modify existing text files")
     pairs = re.findall(r"(?m)^diff --git a/(.+) b/(.+)$", text)
     if not pairs or len(pairs) > 100:
@@ -645,6 +645,7 @@ def _apply_ci_patch_artifact(client: GitHubClient, request: GatewayRequest, toke
         root = Path(temp).resolve()
         worktree = root / "repo"
         env = os.environ.copy()
+        env["GIT_TERMINAL_PROMPT"] = "0"
         env["GIT_CONFIG_COUNT"] = "1"
         env["GIT_CONFIG_KEY_0"] = "http.https://github.com/.extraheader"
         env["GIT_CONFIG_VALUE_0"] = "AUTHORIZATION: basic " + base64.b64encode(
