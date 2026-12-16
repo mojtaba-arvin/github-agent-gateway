@@ -968,7 +968,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
         ])
         comment = {"id": 94, "user": {"login": "github-actions[bot]"}, "body": body}
         queue_run = {"id": 41, "path": ".github/workflows/gateway-inbox-queue.yml",
-            "repository": {"full_name": repository}}
+            "repository": {"full_name": repository}, "created_at": "2026-12-16T07:01:00Z"}
         preview_run = {"id": 40, "path": ".github/workflows/gateway-inbox-preview.yml",
             "event": "issues", "display_title": "Gateway Issue Inbox preview / issue-99",
             "head_sha": gateway_sha, "repository": {"full_name": repository},
