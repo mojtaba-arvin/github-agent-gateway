@@ -901,6 +901,20 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertEqual(verified, [])
         inspect_queue.assert_not_called()
 
+    def test_queue_native_terminal_result_is_accepted_only_for_duplicate_disposition(self):
+        record = {"request_id": "gateway-test", "queue_run_id": "41"}
+        queue_run = {"id": 41, "path": ".github/workflows/gateway-inbox-queue.yml"}
+        for status, expected in (("duplicate", 1), ("ok", 0)):
+            body = chr(10).join([
+                "gateway-result:v1", "", "Request: gateway-test", f"Status: {status}",
+                "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/41",
+            ])
+            comment = {"id": 93, "user": {"login": "github-actions[bot]"}, "body": body}
+            with patch("scripts.process_gateway_queue.inspect_queue_run", return_value=queue_run):
+                verified = verified_result_comments_for_record("token", "mojtaba-arvin/github-agent-gateway", record, [comment])
+            self.assertEqual(len(verified), expected)
+
+
     def test_apply_result_rejects_mismatched_parent_queue_run(self):
         record = {"request_id": "gateway-test", "queue_run_id": "41",
             "queue_run_url": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/41"}
