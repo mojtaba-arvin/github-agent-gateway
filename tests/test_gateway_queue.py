@@ -1032,6 +1032,8 @@ class GatewayQueueRecordTests(unittest.TestCase):
             "head_sha": "b" * 40, "status": "completed", "conclusion": "success",
             "repository": {"full_name": repository}}
         self.assertTrue(is_exact_preview_run(preview, repository, "40", 99, "b" * 40))
+        self.assertTrue(is_exact_preview_run({**preview, "event": "issue_comment"}, repository, "40", 99, "b" * 40))
+        self.assertFalse(is_exact_preview_run({**preview, "event": "pull_request"}, repository, "40", 99, "b" * 40))
         self.assertFalse(is_exact_preview_run({**preview, "display_title": "Gateway Issue Inbox preview / issue-98"}, repository, "40", 99, "b" * 40))
         self.assertFalse(is_exact_preview_run({**preview, "head_sha": "c" * 40}, repository, "40", 99, "b" * 40))
         self.assertTrue(is_exact_legacy_apply_run(apply, repository, "42", "legacy-request", "b" * 40))
