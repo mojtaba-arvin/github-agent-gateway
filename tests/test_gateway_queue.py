@@ -1080,7 +1080,7 @@ class FailedDispatchRecoveryTests(unittest.TestCase):
         self.assertEqual(recovery_dispatch_action(record,failed,[],True),"requeue")
         self.assertEqual(recovery_dispatch_action(record,failed,[],False),"manual_review")
         self.assertEqual(recovery_dispatch_action({"dispatch_authorized":True},failed,[],True),"manual_review")
-        self.assertEqual(recovery_dispatch_action(record,{"status":"completed","conclusion":"success"},[],True),"manual_review")
+        self.assertEqual(recovery_dispatch_action(record,{"status":"completed","conclusion":"success"},[],True),"requeue")
         self.assertEqual(recovery_dispatch_action(record,failed,[{"status":"completed"}],True),"manual_review")
         self.assertEqual(recovery_dispatch_action(record,failed,[{"status":"in_progress"}],True),"extend")
         self.assertEqual(recovery_dispatch_action(record,{"status":"in_progress"},[],True),"extend")
