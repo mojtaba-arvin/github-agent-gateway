@@ -626,6 +626,7 @@ def _maintainer_commit_identity(
 def _wait_for_ci_patch_readback(
     client: GitHubClient,
     pull_path: str,
+    ref_path: str,
     repository: str,
     branch: str,
     expected_sha: str,
@@ -635,6 +636,11 @@ def _wait_for_ci_patch_readback(
     delay_seconds: float = 2,
 ) -> dict[str, Any]:
     for attempt in range(attempts):
+        branch_ref = client.get(ref_path)
+        ref_object = branch_ref.get("object") if isinstance(branch_ref, dict) else {}
+        ref_sha = ref_object.get("sha") if isinstance(ref_object, dict) else None
+        if ref_sha not in {expected_sha, new_sha}:
+            raise TaskError("PR branch ref advanced to an unexpected commit during read-after-write verification")
         latest = client.get(pull_path)
         latest_head = latest.get("head") if isinstance(latest, dict) else {}
         latest_repo = latest_head.get("repo") if isinstance(latest_head.get("repo"), dict) else {}
@@ -643,10 +649,10 @@ def _wait_for_ci_patch_readback(
             or str(latest_repo.get("full_name", "")).casefold() != repository.casefold()):
             raise TaskError("PR identity changed during exact-head read-after-write verification")
         observed_sha = latest_head.get("sha")
-        if observed_sha == new_sha:
-            return latest
-        if observed_sha != expected_sha:
+        if observed_sha not in {expected_sha, new_sha}:
             raise TaskError("PR head advanced to a different commit during read-after-write verification")
+        if observed_sha == new_sha and ref_sha == new_sha:
+            return latest
         if attempt + 1 < attempts:
             time.sleep(delay_seconds)
     raise TaskError("pushed formatter commit was not visible through the PR API within the read-after-write window")
@@ -826,8 +832,9 @@ def _apply_ci_patch_artifact(client: GitHubClient, request: GatewayRequest, toke
             raise TaskError("PR head changed immediately before push; refusing to write")
         git(["push", "origin", "HEAD:refs/heads/" + branch], cwd=worktree, timeout=240)
 
+    ref_path = repo + "/git/ref/" + urllib.parse.quote("heads/" + branch, safe="/")
     readback = _wait_for_ci_patch_readback(
-        client, pull_path, request.repository, branch, p["expected_head_sha"], new_sha
+        client, pull_path, ref_path, request.repository, branch, p["expected_head_sha"], new_sha
     )
 
     checks: list[dict[str, Any]] = []
