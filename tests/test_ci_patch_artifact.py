@@ -14,6 +14,7 @@ from gateway.api_executor import (
     _apply_ci_patch_artifact,
     _parse_ci_patch_metadata,
     _validate_ci_patch_paths,
+    _wait_for_ci_patch_readback,
 )
 
 REPOSITORY = "mojtaba-arvin/ai-service-marketplace"
@@ -106,26 +107,126 @@ class ApplyArtifactPatchGuardTests(unittest.TestCase):
             "body": "## AI assistance\nMaintainer-directed AI-assisted work.\n<!-- maintainer-directed-ai-work -->",
         }
 
+    def _identity_policy_response(self):
+        policy = "\n".join([
+            "# Commit identity and attribution policy", "",
+            "For maintainer-directed AI-assisted work, use the following Git author identity only after confirming that the exact email is verified on the maintainer's GitHub account:",
+            "", "- Name: " + chr(96) + "Mojtaba Arvin" + chr(96),
+            "- Email: " + chr(96) + "m.arvin@live.com" + chr(96), "",
+        ])
+        encoded = base64.b64encode(policy.encode()).decode()
+        return {"encoding": "base64", "content": encoded[:40] + "\n" + encoded[40:]}
+
+    def _existing_patch_commit(self, req, *, prior_request_id=None, sha="b" * 40):
+        prior_request_id = prior_request_id or req.request_id
+        message = (
+            "chore(mobile): apply exact-head formatter artifact\n\n"
+            + "Gateway-Request-ID: " + prior_request_id + "\n\n"
+            + "Artifact-SHA256: " + req.params["patch_sha256"]
+        )
+        identity = {"name": "Mojtaba Arvin", "email": "m.arvin@live.com"}
+        return {
+            "sha": sha,
+            "commit": {"message": message, "author": identity, "committer": identity},
+            "parents": [{"sha": req.params["expected_head_sha"]}],
+            "files": [{
+                "filename": "apps/mobile-customer/lib/src/app.dart",
+                "status": "modified",
+            }],
+        }
+
     def test_duplicate_request_is_idempotent_when_head_commit_has_both_markers(self):
         req = request()
-        marker = "Gateway-Request-ID: " + req.request_id
-        digest = "Artifact-SHA256: " + req.params["patch_sha256"]
+        commit = self._existing_patch_commit(req)
 
         class Client:
-            def get(self, path):
+            def get(inner, path):
                 if path.endswith("/pulls/889"):
-                    return self.pull(head="b" * 40)
+                    return ApplyArtifactPatchGuardTests.pull(self, head="b" * 40)
                 if path == "/repos/" + REPOSITORY:
                     return {"default_branch": "main"}
                 if path.endswith("/commits/" + "b" * 40):
-                    return {"commit": {"message": marker + "\n" + digest}}
+                    return commit
+                if path.endswith("/contents/COMMIT_IDENTITY.md?ref=main"):
+                    return ApplyArtifactPatchGuardTests._identity_policy_response(self)
                 raise AssertionError(path)
 
-        client = Client()
-        client.pull = self.pull
-        result = _apply_ci_patch_artifact(client, req, "app-token")
+            def paginate(inner, path):
+                return [{"name": "Check Dart formatting", "status": "completed", "conclusion": "success"}]
+
+        result = _apply_ci_patch_artifact(
+            Client(), req, "app-token", actor_id=6056661, actor_login="mojtaba-arvin"
+        )
         self.assertEqual(result["status"], "ok")
         self.assertTrue(result["data"]["already_applied"])
+        self.assertTrue(result["data"]["commit_parent_verified"])
+
+    def test_ambiguous_write_retry_recovers_by_digest_parent_and_verified_identity(self):
+        req = request(request_id="gateway-20261216-7136-recovery-889")
+        prior_id = "aimarketplace-format-pr889-retry-20261216-01"
+        commit = self._existing_patch_commit(req, prior_request_id=prior_id)
+
+        class Client:
+            def get(inner, path):
+                if path.endswith("/pulls/889"):
+                    return ApplyArtifactPatchGuardTests.pull(self, head="b" * 40)
+                if path == "/repos/" + REPOSITORY:
+                    return {"default_branch": "main"}
+                if path.endswith("/commits/" + "b" * 40):
+                    return commit
+                if path.endswith("/contents/COMMIT_IDENTITY.md?ref=main"):
+                    return ApplyArtifactPatchGuardTests._identity_policy_response(self)
+                raise AssertionError(path)
+
+            def paginate(inner, path):
+                return [{"name": "Analyze Flutter app", "status": "completed", "conclusion": "failure"}]
+
+        result = _apply_ci_patch_artifact(
+            Client(), req, "app-token", actor_id=6056661, actor_login="mojtaba-arvin"
+        )
+        self.assertEqual(result["status"], "partial")
+        self.assertTrue(result["data"]["already_applied"])
+        self.assertTrue(result["data"]["recovered_from_ambiguous_write"])
+        self.assertEqual(result["data"]["applied_request_id"], prior_id)
+        self.assertTrue(result["data"]["patch_applied"])
+
+    def test_readback_waits_for_eventual_consistency(self):
+        observed = [HEAD, HEAD, "c" * 40]
+        calls = []
+
+        class Client:
+            def get(inner, path):
+                sha = observed[min(len(calls), len(observed) - 1)]
+                calls.append(sha)
+                return {
+                    "state": "open", "merged": False,
+                    "head": {"sha": sha, "ref": "work/issue-338-execution",
+                             "repo": {"full_name": REPOSITORY}},
+                }
+
+        with patch("gateway.api_executor.time.sleep"):
+            result = _wait_for_ci_patch_readback(
+                Client(), "/pulls/889", REPOSITORY, "work/issue-338-execution",
+                HEAD, "c" * 40, attempts=4,
+            )
+        self.assertEqual(result["head"]["sha"], "c" * 40)
+        self.assertEqual(len(calls), 3)
+
+    def test_readback_rejects_a_concurrent_unrelated_head(self):
+        class Client:
+            def get(inner, path):
+                return {
+                    "state": "open", "merged": False,
+                    "head": {"sha": "e" * 40, "ref": "work/issue-338-execution",
+                             "repo": {"full_name": REPOSITORY}},
+                }
+
+        with self.assertRaises(TaskError):
+            _wait_for_ci_patch_readback(
+                Client(), "/pulls/889", REPOSITORY, "work/issue-338-execution",
+                HEAD, "c" * 40, attempts=3,
+            )
+
 
     def test_stale_head_without_matching_request_marker_fails_closed(self):
         req = request()
