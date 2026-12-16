@@ -622,6 +622,25 @@ def _maintainer_commit_identity(
         raise TaskError("trusted Gateway actor identity does not match the target's verified maintainer identity policy")
     return identity["name"], identity["email"]
 
+def _verify_ci_patch_readback(client, pull_path, ref_path, branch, expected_sha, new_sha):
+    """Wait for the branch ref and PR projection to expose the one pushed commit."""
+    for attempt in range(10):
+        branch_ref = client.get(ref_path)
+        ref_object = branch_ref.get("object") if isinstance(branch_ref, dict) else {}
+        ref_sha = ref_object.get("sha") if isinstance(ref_object, dict) else None
+        readback = client.get(pull_path)
+        readback_head = readback.get("head") if isinstance(readback, dict) else {}
+        if readback.get("state") != "open" or readback.get("merged") is True or readback_head.get("ref") != branch:
+            raise TaskError("PR state or branch changed after formatter patch push; refusing to claim success")
+        pull_sha = readback_head.get("sha")
+        if ref_sha not in {expected_sha, new_sha} or pull_sha not in {expected_sha, new_sha}:
+            raise TaskError("PR branch moved to an unexpected commit after formatter patch push")
+        if ref_sha == new_sha and pull_sha == new_sha:
+            return readback
+        if attempt < 9:
+            time.sleep(2)
+    raise TaskError("formatter patch push did not become visible on both the exact branch ref and PR head")
+
 def _apply_ci_patch_artifact(client: GitHubClient, request: GatewayRequest, token: str, *, actor_id: int | None = None, actor_login: str | None = None) -> dict[str, Any]:
     p = request.params
     op = request.operation
@@ -730,10 +749,8 @@ def _apply_ci_patch_artifact(client: GitHubClient, request: GatewayRequest, toke
             raise TaskError("PR head changed immediately before push; refusing to write")
         git(["push", "origin", "HEAD:refs/heads/" + branch], cwd=worktree, timeout=240)
 
-    readback = client.get(pull_path)
-    readback_head = readback.get("head") if isinstance(readback, dict) else {}
-    if readback.get("state") != "open" or readback.get("merged") is True or readback_head.get("sha") != new_sha or readback_head.get("ref") != branch:
-        raise TaskError("formatter patch push did not pass exact PR-head read-after-write verification")
+    ref_path = repo + "/git/ref/heads/" + urllib.parse.quote(branch, safe="")
+    _verify_ci_patch_readback(client, pull_path, ref_path, branch, p["expected_head_sha"], new_sha)
 
     checks: list[dict[str, Any]] = []
     terminal = False
