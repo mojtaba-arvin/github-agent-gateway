@@ -559,3 +559,56 @@ class RepositoryStaleRunCancellationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class WorkflowRunInventoryRetryTests(unittest.TestCase):
+    def test_transient_empty_page_restarts_exact_query_once(self):
+        full_page = {
+            "total_count": 101,
+            "workflow_runs": [{"id": run_id} for run_id in range(1, 101)],
+        }
+        empty_page = {"total_count": 101, "workflow_runs": []}
+        stable_page = {
+            "total_count": 100,
+            "workflow_runs": [{"id": run_id} for run_id in range(1, 101)],
+        }
+        responses = [(full_page, {}), (empty_page, {}), (stable_page, {})]
+        calls = []
+
+        def fake_api(token, method, path, payload=None):
+            calls.append(path)
+            return responses.pop(0)
+
+        with patch.object(queue, "api", side_effect=fake_api), patch(
+            "scripts.recover_stale_queue_runs.time.sleep", return_value=None
+        ):
+            runs = _workflow_runs("token", "owner", "repo", 77, "in_progress")
+
+        self.assertEqual([run["id"] for run in runs], list(range(1, 101)))
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(calls[0], calls[2])
+        self.assertIn("status=in_progress", calls[0])
+        self.assertIn("page=2", calls[1])
+
+    def test_persistent_empty_page_still_fails_closed_after_one_retry(self):
+        full_page = {
+            "total_count": 101,
+            "workflow_runs": [{"id": run_id} for run_id in range(1, 101)],
+        }
+        empty_page = {"total_count": 101, "workflow_runs": []}
+        responses = [(full_page, {}), (empty_page, {}), (full_page, {}), (empty_page, {})]
+        calls = []
+
+        def fake_api(token, method, path, payload=None):
+            calls.append(path)
+            return responses.pop(0)
+
+        with patch.object(queue, "api", side_effect=fake_api), patch(
+            "scripts.recover_stale_queue_runs.time.sleep", return_value=None
+        ):
+            with self.assertRaisesRegex(ValueError, "made no progress"):
+                _workflow_runs("token", "owner", "repo", 77, "queued")
+
+        self.assertEqual(len(calls), 4)
+        self.assertEqual(calls[0], calls[2])
