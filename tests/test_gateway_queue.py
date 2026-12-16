@@ -952,7 +952,7 @@ class LegacyTerminalResultRecoveryTests(unittest.TestCase):
             "preview_run":f"https://github.com/{repository}/actions/runs/43",
         }
         payload={"capability_id":"GH-022","data":{"qualification":{"attestation":{"target":{"repository":target}}}}}
-        body="\\n".join([
+        body="\n".join([
             "gateway-result:v1","",
             "Request: legacy-helmet-qualify",
             "Actor ID: 6056661",
@@ -971,20 +971,20 @@ class LegacyTerminalResultRecoveryTests(unittest.TestCase):
         apply_run={"id":42,"path":".github/workflows/gateway-inbox-apply.yml",
             "event":"workflow_dispatch","display_title":"Gateway Issue Inbox / legacy-helmet-qualify",
             "repository":{"full_name":repository}}
-        with patch("scripts.process_gateway_queue.inspect_queue_run",return_value=queue_run), \\
-             patch("scripts.process_gateway_queue.inspect_preview_run",return_value=preview_run), \\
+        with patch("scripts.process_gateway_queue.inspect_queue_run",return_value=queue_run), \
+             patch("scripts.process_gateway_queue.inspect_preview_run",return_value=preview_run), \
              patch("scripts.process_gateway_queue.inspect_legacy_apply_run",return_value=apply_run):
             self.assertEqual(verified_result_comments_for_record(
                 "token",repository,record,[comment],"https://github.com",6942),[comment])
         wrong_target={**payload,"data":{"qualification":{"attestation":{"target":{"repository":"mojtaba-arvin/other"}}}}}
         wrong_comment={**comment,"body":body.replace(json.dumps(payload),json.dumps(wrong_target))}
-        with patch("scripts.process_gateway_queue.inspect_queue_run",return_value=queue_run), \\
-             patch("scripts.process_gateway_queue.inspect_preview_run",return_value=preview_run), \\
+        with patch("scripts.process_gateway_queue.inspect_queue_run",return_value=queue_run), \
+             patch("scripts.process_gateway_queue.inspect_preview_run",return_value=preview_run), \
              patch("scripts.process_gateway_queue.inspect_legacy_apply_run",return_value=apply_run):
             self.assertEqual(verified_result_comments_for_record(
                 "token",repository,record,[wrong_comment],"https://github.com",6942),[])
-        with patch("scripts.process_gateway_queue.inspect_queue_run",return_value=queue_run), \\
-             patch("scripts.process_gateway_queue.inspect_preview_run",return_value=preview_run), \\
+        with patch("scripts.process_gateway_queue.inspect_queue_run",return_value=queue_run), \
+             patch("scripts.process_gateway_queue.inspect_preview_run",return_value=preview_run), \
              patch("scripts.process_gateway_queue.inspect_legacy_apply_run",return_value=None):
             self.assertEqual(verified_result_comments_for_record(
                 "token",repository,record,[comment],"https://github.com",6942),[])
