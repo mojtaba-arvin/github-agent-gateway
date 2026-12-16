@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import unittest
 
 from scripts.agent_native_process_watchdog import (
     ApiError,
@@ -150,24 +151,26 @@ def test_legacy_first_recovery_run_uses_the_pre_upgrade_correlation_id():
 def test_watchdog_run_name_is_safe_for_schedule_and_manual_dispatch():
     from pathlib import Path
 
-    workflow = (Path(__file__).resolve().parents[1] /
-                ".github/workflows/agent-native-process-watchdog.yml").read_text(encoding="utf-8")
+    root = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+    workflow = (root / "agent-native-process-watchdog.yml").read_text(encoding="utf-8")
+    scheduler = (root / "agent-native-process-watchdog-scheduler.yml").read_text(encoding="utf-8")
     assert "run-name: Agent Native process watchdog / ${{ github.event_name }} / ${{ github.run_id }}" in workflow
     assert "inputs.gateway_request_id" not in workflow
-    assert 'cron: "*/5 * * * *"' in workflow
+    assert 'cron: "*/5 * * * *"' in scheduler
     assert "  workflow_dispatch:" in workflow
 
 
-def test_watchdog_has_event_driven_gateway_triggers_as_well_as_schedule():
+def test_watchdog_has_event_driven_gateway_triggers_and_dedicated_schedule():
     from pathlib import Path
 
-    workflow = (Path(__file__).resolve().parents[1] /
-                ".github/workflows/agent-native-process-watchdog.yml").read_text(encoding="utf-8")
+    root = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+    workflow = (root / "agent-native-process-watchdog.yml").read_text(encoding="utf-8")
+    scheduler = (root / "agent-native-process-watchdog-scheduler.yml").read_text(encoding="utf-8")
     assert "  push:" in workflow
     assert "  workflow_run:" in workflow
     assert "- Gateway target workflow lifecycle observer" in workflow
     assert "- Gateway Issue Inbox durable Apply queue" in workflow
-    assert 'cron: "*/5 * * * *"' in workflow
+    assert 'cron: "*/5 * * * *"' in scheduler
 
 
 def test_watchdog_lifecycle_observer_completion_is_a_reconciliation_trigger():
@@ -178,3 +181,47 @@ def test_watchdog_lifecycle_observer_completion_is_a_reconciliation_trigger():
     lifecycle = workflow.split("  workflow_run:", 1)[1].split("  workflow_dispatch:", 1)[0]
     assert "types:" in lifecycle
     assert "- completed" in lifecycle
+
+
+def test_watchdog_is_reusable_and_has_a_dedicated_five_minute_scheduler():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+    watchdog = (root / "agent-native-process-watchdog.yml").read_text(encoding="utf-8")
+    scheduler = (root / "agent-native-process-watchdog-scheduler.yml").read_text(encoding="utf-8")
+    assert "  workflow_call:" in watchdog
+    assert "  workflow_dispatch:" in watchdog
+    assert "  workflow_run:" in watchdog
+    assert "  push:" in watchdog
+    assert "  schedule:" not in watchdog
+    assert 'cron: "*/5 * * * *"' in scheduler
+    assert "uses: ./.github/workflows/agent-native-process-watchdog.yml" in scheduler
+    assert "secrets: inherit" in scheduler
+    assert "issues: write" in scheduler
+
+
+class TestScheduledWatchdogWorkflow(unittest.TestCase):
+    def test_scheduler_invokes_reusable_watchdog_on_five_minute_cron(self):
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+        watchdog = (root / "agent-native-process-watchdog.yml").read_text(encoding="utf-8")
+        scheduler = (root / "agent-native-process-watchdog-scheduler.yml").read_text(encoding="utf-8")
+        self.assertIn("  workflow_call:", watchdog)
+        self.assertIn("  workflow_dispatch:", watchdog)
+        self.assertIn("  workflow_run:", watchdog)
+        self.assertIn("  push:", watchdog)
+        self.assertNotIn("  schedule:", watchdog)
+        self.assertIn('cron: "*/5 * * * *"', scheduler)
+        self.assertIn("uses: ./.github/workflows/agent-native-process-watchdog.yml", scheduler)
+        self.assertIn("secrets: inherit", scheduler)
+        self.assertIn("issues: write", scheduler)
+
+    def test_scheduler_and_watchdog_keep_the_existing_agent_app_scope(self):
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+        watchdog = (root / "agent-native-process-watchdog.yml").read_text(encoding="utf-8")
+        self.assertIn("permission-actions: write", watchdog)
+        self.assertIn("permission-contents: read", watchdog)
+        self.assertIn("repositories: agent-native", watchdog)
