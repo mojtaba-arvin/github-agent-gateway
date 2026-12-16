@@ -76,16 +76,15 @@ class CanonicalContractTests(unittest.TestCase):
         self.assertIn('inputs.gateway_requester_id', workflow)
         self.assertIn('github.event_name == \'workflow_dispatch\'', workflow)
 
-    def test_durable_queue_wakes_lifecycle_observer_after_reconciliation(self):
+    def test_durable_queue_dispatches_lifecycle_observer_from_continuation(self):
         workflow = (ROOT / ".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
-        wake = workflow.split("  wake-observer:", 1)[1]
-        self.assertIn("needs: [discover, apply, continue]", wake)
-        self.assertIn("if: always() && needs.discover.result == 'success'", wake)
-        self.assertIn("    permissions:\n      actions: write", wake)
-        self.assertIn("actions/workflows/gateway-target-workflow-observer.yml/dispatches", wake)
-        self.assertIn("inputs[gateway_request_id]=queue-completion-$QUEUE_RUN_ID", wake)
-
-
+        continuation = workflow.split("  continue:", 1)[1]
+        self.assertIn("needs: [discover, apply]", workflow)
+        self.assertIn("if: always() && needs.discover.result == 'success'", continuation)
+        self.assertIn("    permissions:\\n      actions: write", continuation)
+        self.assertIn("actions/workflows/gateway-target-workflow-observer.yml/dispatches", continuation)
+        self.assertIn("inputs[gateway_request_id]=queue-completion-$QUEUE_RUN_ID", continuation)
+        self.assertNotIn("  wake-observer:", workflow)
     def test_queue_recovery_is_a_separate_scheduled_workflow(self):
         recovery = (ROOT / ".github/workflows/gateway-inbox-recovery.yml").read_text(encoding="utf-8")
         self.assertIn('    - cron: "*/5 * * * *"', recovery)
