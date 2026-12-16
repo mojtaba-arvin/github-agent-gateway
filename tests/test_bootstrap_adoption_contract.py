@@ -175,11 +175,28 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
 
 
     def test_gh021_engines_use_separate_immutable_source_pins(self):
-        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "1f655b0debb08bab408102753e2f2216e0d1dab5")
+        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "28edc2a0ce83f8130cbd0b57afe374a945fa3c68")
         self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
         self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
         schema_text = (Path(__file__).resolve().parents[1] / "schemas/gateway-request-v1.schema.json").read_text(encoding="utf-8")
         self.assertEqual(schema_text.count(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT), 2)
+
+    def test_previous_dev31_template_update_pin_is_rejected(self):
+        with self.assertRaises(TaskError):
+            parse_request(make({
+                "contract_version": 1,
+                "operation": "template_update_preview",
+                "source_commit": "1f655b0debb08bab408102753e2f2216e0d1dab5",
+            }))
+        with self.assertRaises(TaskError):
+            parse_request(make({
+                "contract_version": 1,
+                "operation": "template_update_apply",
+                "source_commit": "1f655b0debb08bab408102753e2f2216e0d1dab5",
+                "destination_base_sha": "a" * 40,
+                "plan_digest": "b" * 64,
+                "idempotency_key": "old-dev31-template-update",
+            }))
 
     def test_previous_dev19_template_update_pin_is_rejected_but_legacy_and_self_pins_remain_valid(self):
         with self.assertRaises(TaskError):
