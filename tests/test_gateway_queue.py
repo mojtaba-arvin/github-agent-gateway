@@ -713,9 +713,11 @@ class GatewayQueueRecordTests(unittest.TestCase):
 
     def test_result_parser_reads_only_sanitized_header(self):
         body="\n".join(["gateway-result:v1","","Request: gateway-test-1","Actor ID: 123",
-            "Status: ok","Workflow run: https://github.com/o/r/actions/runs/42","","JSON result:","{}"])
+            "Status: ok","Workflow run: https://github.com/o/r/actions/runs/42",
+            "Queue workflow run: https://github.com/o/r/actions/runs/41","","JSON result:","{}"])
         self.assertEqual(parse_result(body),{"request_id":"gateway-test-1","status":"ok",
-            "workflow_run":"https://github.com/o/r/actions/runs/42"})
+            "workflow_run":"https://github.com/o/r/actions/runs/42",
+            "queue_workflow_run":"https://github.com/o/r/actions/runs/41"})
 
     def test_result_parser_preserves_structured_safe_lifecycle_evidence(self):
         payload={"capability_id":"GH-021","operation":"bootstrap.adoption","status":"error",
@@ -866,6 +868,53 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertIsNone(parse_actions_run_id(
             "https://evil.example/mojtaba-arvin/github-agent-gateway/actions/runs/42",
             "mojtaba-arvin/github-agent-gateway"))
+
+
+    def test_apply_result_correlates_distinct_child_and_parent_workflow_runs(self):
+        record = {
+            "status": "dispatching",
+            "request_id": "gateway-test",
+            "queue_run_id": "41",
+            "queue_run_url": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/41",
+        }
+        body = "\\n".join([
+            "gateway-result:v1", "", "Request: gateway-test", "Status: ok",
+            "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/42",
+            "Queue workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/41",
+        ])
+        comment = {"id": 91, "user": {"login": "github-actions[bot]"}, "body": body}
+        queue_run = {"id": 41, "path": ".github/workflows/gateway-inbox-queue.yml",
+            "repository": {"full_name": "mojtaba-arvin/github-agent-gateway"}}
+        apply_run = {"id": 42, "path": ".github/workflows/gateway-inbox-apply.yml",
+            "repository": {"full_name": "mojtaba-arvin/github-agent-gateway"}}
+        with patch("scripts.process_gateway_queue.inspect_queue_run", return_value=queue_run) as inspect_queue, patch("scripts.process_gateway_queue.inspect_apply_run", return_value=apply_run) as inspect_apply:
+            verified = verified_result_comments_for_record("token", "mojtaba-arvin/github-agent-gateway", record, [comment])
+        self.assertEqual(verified, [comment])
+        inspect_queue.assert_called_once_with("token", "mojtaba-arvin/github-agent-gateway", "41")
+        inspect_apply.assert_called_once_with("token", "mojtaba-arvin/github-agent-gateway", "42")
+
+    def test_apply_result_rejects_mismatched_parent_queue_run(self):
+        record = {"request_id": "gateway-test", "queue_run_id": "41",
+            "queue_run_url": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/41"}
+        body = "\\n".join([
+            "gateway-result:v1", "", "Request: gateway-test", "Status: ok",
+            "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/42",
+            "Queue workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/99",
+        ])
+        comment = {"id": 92, "user": {"login": "github-actions[bot]"}, "body": body}
+        with patch("scripts.process_gateway_queue.inspect_queue_run", return_value={"id": 41, "path": ".github/workflows/gateway-inbox-queue.yml"}), patch("scripts.process_gateway_queue.inspect_apply_run") as inspect_apply:
+            verified = verified_result_comments_for_record("token", "mojtaba-arvin/github-agent-gateway", record, [comment])
+        self.assertEqual(verified, [])
+        inspect_apply.assert_not_called()
+
+    def test_apply_run_identity_requires_exact_apply_workflow_and_repository(self):
+        valid = {"id": 42, "path": ".github/workflows/gateway-inbox-apply.yml",
+            "repository": {"full_name": "mojtaba-arvin/github-agent-gateway"}}
+        self.assertTrue(is_exact_apply_run(valid, "mojtaba-arvin/github-agent-gateway", "42"))
+        self.assertFalse(is_exact_apply_run({**valid, "path": ".github/workflows/gateway-inbox-queue.yml"},
+            "mojtaba-arvin/github-agent-gateway", "42"))
+        self.assertFalse(is_exact_apply_run({**valid, "repository": {"full_name": "other/repo"}},
+            "mojtaba-arvin/github-agent-gateway", "42"))
 
     def test_verified_success_result_closes_issue_with_shared_lifecycle_reason(self):
         from gateway.issue_lifecycle import close_reason_for_result
@@ -1295,6 +1344,7 @@ class AsynchronousApplyDispatchTests(unittest.TestCase):
             "idempotency_key": "",
             "operation": "rest.refs.delete",
             "queue_attempt": 2,
+            "queue_run_id": 9001,
             "gateway_sha": "b" * 40,
         }
 
@@ -1305,6 +1355,7 @@ class AsynchronousApplyDispatchTests(unittest.TestCase):
         self.assertEqual(payload["inputs"]["issue_number"], "6753")
         self.assertEqual(payload["inputs"]["actor_id"], "6056661")
         self.assertEqual(payload["inputs"]["queue_attempt"], "2")
+        self.assertEqual(payload["inputs"]["queue_run_id"], "9001")
         self.assertEqual(payload["inputs"]["gateway_sha"], "b" * 40)
         self.assertEqual(payload["inputs"]["request_digest"], "a" * 64)
 
