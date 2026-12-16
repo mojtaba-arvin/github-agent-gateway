@@ -106,26 +106,56 @@ class ApplyArtifactPatchGuardTests(unittest.TestCase):
             "body": "## AI assistance\nMaintainer-directed AI-assisted work.\n<!-- maintainer-directed-ai-work -->",
         }
 
-    def test_duplicate_request_is_idempotent_when_head_commit_has_both_markers(self):
-        req = request()
-        marker = "Gateway-Request-ID: " + req.request_id
+    def test_artifact_commit_is_idempotent_for_a_new_request_id_and_verifies_checks(self):
+        req = request(request_id="gateway-20261216-7136-889-retry")
         digest = "Artifact-SHA256: " + req.params["patch_sha256"]
+        prior_marker = "Gateway-Request-ID: prior-request-id"
+        policy = "\n".join([
+            "# Commit identity and attribution policy",
+            "",
+            "For maintainer-directed AI-assisted work, use the following Git author identity only after confirming that the exact email is verified on the maintainer's GitHub account:",
+            "",
+            "- Name: " + chr(96) + "Mojtaba Arvin" + chr(96),
+            "- Email: " + chr(96) + "m.arvin@live.com" + chr(96),
+            "",
+        ])
 
         class Client:
             def get(self, path):
                 if path.endswith("/pulls/889"):
-                    return self.pull(head="b" * 40)
+                    return ApplyArtifactPatchGuardTests.pull(self, head="b" * 40)
                 if path == "/repos/" + REPOSITORY:
                     return {"default_branch": "main"}
                 if path.endswith("/commits/" + "b" * 40):
-                    return {"commit": {"message": marker + "\n" + digest}}
+                    return {
+                        "commit": {
+                            "message": prior_marker + "\n" + digest,
+                            "author": {"name": "Mojtaba Arvin", "email": "m.arvin@live.com"},
+                        },
+                        "parents": [{"sha": HEAD}],
+                    }
+                if path.endswith("/contents/COMMIT_IDENTITY.md?ref=main"):
+                    encoded = base64.b64encode(policy.encode()).decode()
+                    return {"encoding": "base64", "content": encoded[:40] + "\n" + encoded[40:]}
                 raise AssertionError(path)
 
-        client = Client()
-        client.pull = self.pull
-        result = _apply_ci_patch_artifact(client, req, "app-token")
+            def paginate(self, path):
+                return [{
+                    "name": "PR gate",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "html_url": "https://github.com/" + REPOSITORY + "/actions/runs/123",
+                }]
+
+        result = _apply_ci_patch_artifact(
+            Client(), req, "app-token", actor_id=6056661, actor_login="mojtaba-arvin"
+        )
         self.assertEqual(result["status"], "ok")
         self.assertTrue(result["data"]["already_applied"])
+        self.assertTrue(result["data"]["readback_verified"])
+        self.assertTrue(result["data"]["checks_terminal"])
+        self.assertEqual(result["data"]["head_sha"], "b" * 40)
+        self.assertEqual(result["data"]["checks"][0]["conclusion"], "success")
 
     def test_stale_head_without_matching_request_marker_fails_closed(self):
         req = request()
@@ -217,6 +247,94 @@ class ApplyArtifactPatchGuardTests(unittest.TestCase):
         self.assertNotIn("--force", push)
         self.assertIn("HEAD:refs/heads/work/issue-338-execution", push)
 
+
+
+    def test_successful_push_waits_for_exact_pr_head_readback(self):
+        req = request()
+        new_sha = "c" * 40
+        git_calls = []
+        policy = "\n".join([
+            "# Commit identity and attribution policy",
+            "",
+            "For maintainer-directed AI-assisted work, use the following Git author identity only after confirming that the exact email is verified on the maintainer's GitHub account:",
+            "",
+            "- Name: " + chr(96) + "Mojtaba Arvin" + chr(96),
+            "- Email: " + chr(96) + "m.arvin@live.com" + chr(96),
+            "",
+        ])
+
+        class Client:
+            pushed = False
+            post_push_reads = 0
+
+            def get(self, path):
+                if path.endswith("/pulls/889"):
+                    if self.pushed:
+                        self.post_push_reads += 1
+                        head = HEAD if self.post_push_reads == 1 else new_sha
+                    else:
+                        head = HEAD
+                    return ApplyArtifactPatchGuardTests.pull(self, head=head)
+                if path == "/repos/" + REPOSITORY:
+                    return {"default_branch": "main"}
+                if path.endswith("/contents/COMMIT_IDENTITY.md?ref=main"):
+                    encoded = base64.b64encode(policy.encode()).decode()
+                    return {"encoding": "base64", "content": encoded[:40] + "\n" + encoded[40:]}
+                if "/actions/runs/" in path:
+                    return {
+                        "repository": {"full_name": REPOSITORY},
+                        "status": "completed",
+                        "conclusion": "success",
+                        "head_sha": "d" * 40,
+                    }
+                raise AssertionError(path)
+
+            def paginate(self, path):
+                if "/actions/runs/" in path:
+                    return [{
+                        "id": req.params["artifact_id"],
+                        "name": req.params["artifact_name"],
+                        "expired": False,
+                        "size_in_bytes": 1000,
+                    }]
+                return [{
+                    "name": "PR gate",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "html_url": "https://github.com/" + REPOSITORY + "/actions/runs/123",
+                }]
+
+        def fake_run(command, **kwargs):
+            if command[0] == "gh":
+                root = Path(command[-1])
+                root.mkdir(parents=True, exist_ok=True)
+                (root / "dart-format.patch").write_bytes(PATCH)
+                (root / "metadata.txt").write_bytes(METADATA)
+                return subprocess.CompletedProcess(command, 0, "", "")
+            git_calls.append(command)
+            if command[1] == "clone":
+                Path(command[-1]).mkdir(parents=True, exist_ok=True)
+                return subprocess.CompletedProcess(command, 0, "", "")
+            if command[1:3] == ["rev-parse", "HEAD"]:
+                count = sum(1 for item in git_calls if item[1:3] == ["rev-parse", "HEAD"])
+                return subprocess.CompletedProcess(command, 0, HEAD if count == 1 else new_sha, "")
+            if command[1:3] == ["diff", "--name-only"]:
+                return subprocess.CompletedProcess(command, 0, "apps/mobile-customer/lib/src/app.dart", "")
+            if command[1:3] == ["push", "origin"]:
+                client.pushed = True
+                return subprocess.CompletedProcess(command, 0, "", "")
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        client = Client()
+        with patch("gateway.api_executor.subprocess.run", side_effect=fake_run), patch("gateway.api_executor.time.sleep", return_value=None):
+            result = _apply_ci_patch_artifact(
+                client, req, "app-token", actor_id=6056661, actor_login="mojtaba-arvin"
+            )
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"]["head_sha"], new_sha)
+        self.assertTrue(result["data"]["readback_verified"])
+        self.assertEqual(result["data"]["readback_attempts"], 2)
+        self.assertTrue(result["data"]["checks_terminal"])
 
 class ApplyArtifactPatchContractTests(unittest.TestCase):
     def test_operation_requests_only_the_required_scoped_permissions(self):
