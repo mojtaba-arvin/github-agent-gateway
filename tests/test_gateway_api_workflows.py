@@ -169,18 +169,19 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("secrets.GATEWAY_APP_PRIVATE_KEY",self.preview)
         self.assertNotIn("vars.GATEWAY_APP_ID",self.preview)
         self.assertNotIn("id: gateway-app-token",self.preview)
-    def test_reusable_apply_caller_grants_the_nested_workflow_permission_ceiling(self):
+    def test_apply_dispatcher_has_only_gateway_actions_permission(self):
         queue=(ROOT/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
-        caller=queue.split("  apply:\n",1)[1].split("    with:\n",1)[0]
-        self.assertIn(
-            "    permissions:\n      contents: read\n      issues: write\n      actions: write\n    uses: ./.github/workflows/gateway-inbox-apply.yml",
-            caller,
-        )
+        dispatcher=queue.split("  apply:\n",1)[1].split("  continue:\n",1)[0]
+        self.assertIn("runs-on: ubuntu-latest",dispatcher)
+        self.assertIn("contents: read",dispatcher)
+        self.assertIn("actions: write",dispatcher)
+        self.assertNotIn("issues: write",dispatcher)
+        self.assertIn("scripts/dispatch_gateway_apply.py",dispatcher)
+        self.assertNotIn("uses: ./.github/workflows/gateway-inbox-apply.yml",dispatcher)
         self.assertIn("issues: write", self.apply.split("  execute:\n",1)[1].split("  privacy-cleanup:\n",1)[0])
         self.assertIn("issues: write", self.apply.split("  privacy-cleanup:\n",1)[1])
-        self.assertIn("actions: write", self.apply.split("  privacy-cleanup:\n",1)[1])
+        self.assertIn("actions: write", self.apply.split("  privacy-cleanup:",1)[1])
         self.assertNotIn("uses: ./.github/workflows/gateway-inbox-apply.yml", self.preview)
-
     def test_apply_uses_gateway_repo_secret_without_environment_gate(self):
         self.assertNotIn("name: github-admin",self.apply)
         self.assertIn("secrets.GATEWAY_APP_PRIVATE_KEY",self.apply)
@@ -350,7 +351,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
     def test_queue_worker_is_fifo_and_accepts_initial_or_retry_records(self):
         queue=(ROOT/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
         worker=(ROOT/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
-        self.assertIn("max-parallel: 5",queue)
+        self.assertIn("run: python scripts/dispatch_gateway_apply.py",queue)
         self.assertIn("gateway-inbox-state-reconciliation",queue)
         self.assertIn("is_gateway_request_issue(issue)",worker)
         self.assertIn("labels=gateway-request",worker)
@@ -368,9 +369,8 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("uses: ./.github/workflows/gateway-inbox-apply.yml",preview)
         self.assertIn("gateway-queue:v1",preview)
         self.assertIn("gateway-inbox-queue.yml/dispatches",preview)
-        self.assertIn("max-parallel: 5",queue)
+        self.assertIn("run: python scripts/dispatch_gateway_apply.py",queue)
         self.assertIn("gateway-inbox-state-reconciliation",queue)
-
     def test_acceptance_probe_is_read_only_and_correlatable(self):
         probe=(ROOT/".github/workflows/gateway-acceptance-probe.yml").read_text(encoding="utf-8")
         self.assertIn("workflow_dispatch:",probe)

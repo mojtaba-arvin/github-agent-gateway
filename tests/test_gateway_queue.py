@@ -246,24 +246,24 @@ class GatewayQueueRecordTests(unittest.TestCase):
         link='<https://evil.example/repos/mojtaba-arvin/github-agent-gateway/issues?page=2>; rel="next"'
         with self.assertRaises(ValueError): next_page_path(link,"mojtaba-arvin/github-agent-gateway","1485549376")
 
-    def test_queue_workflow_parallelizes_distinct_targets(self):
+    def test_queue_workflow_dispatches_child_apply_runs_asynchronously(self):
         root=Path(__file__).resolve().parents[1]
         workflow=(root/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
         apply=(root/".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
-        self.assertIn("max-parallel: 5",workflow)
-        self.assertIn("gateway-target-apply-${{ inputs.repository }}",apply)
-        self.assertIn("fail-fast: false",workflow)
-        self.assertIn("matrix:",workflow)
+        self.assertIn("run: python scripts/dispatch_gateway_apply.py",workflow)
+        self.assertIn("timeout-minutes: 5",workflow)
+        self.assertNotIn("matrix:",workflow)
+        self.assertNotIn("uses: ./.github/workflows/gateway-inbox-apply.yml",workflow)
+        self.assertIn("actions: write",workflow)
+        self.assertIn("gateway-target-apply-",apply)
+        self.assertIn("workflow_dispatch:",apply)
+        self.assertIn("queue_attempt:",apply)
         self.assertIn("continue:",workflow)
         self.assertIn("needs: [discover, apply]",workflow)
-        self.assertIn("always() &&",workflow)
-        self.assertIn("needs.discover.outputs.queue != '[]'",workflow)
-        self.assertIn("actions: write",workflow)
-        self.assertIn("actions: read",workflow)
+        self.assertIn("always() && needs.discover.result == 'success'",workflow)
         self.assertIn("actions/workflows/gateway-inbox-queue.yml/dispatches",workflow)
-        self.assertIn("queue-drain-$QUEUE_RUN_ID",workflow)
-
-
+        self.assertIn("gateway-target-workflow-observer.yml/dispatches",workflow)
+        self.assertNotIn("wake-observer:",workflow)
     def test_queue_workflow_exposes_non_apply_recovery_modes(self):
         root=Path(__file__).resolve().parents[1]
         workflow=(root/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
@@ -306,9 +306,8 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertNotIn("if len(ready)>=MAX_BATCH: break",source)
         self.assertIn("ready_repositories",source)
         self.assertIn("another request for this target is already in the batch",source)
-        self.assertIn("max-parallel: 5",workflow)
-        self.assertIn("fail-fast: false",workflow)
-
+        self.assertIn("run: python scripts/dispatch_gateway_apply.py",workflow)
+        self.assertNotIn("matrix:",workflow)
     def test_batch_leases_cover_one_parallel_target_slot_and_recovery_margin(self):
         self.assertEqual(lease_minutes_for_parallel_batch(),40)
 
@@ -321,12 +320,15 @@ class GatewayQueueRecordTests(unittest.TestCase):
         queue=(root/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
         apply=(root/".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
         source=(root/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
-        self.assertIn("gateway_sha: ${{ matrix.request.gateway_sha }}",queue)
-        self.assertIn("ref: ${{ inputs.gateway_sha }}",apply)
+        dispatch=(root/"scripts/dispatch_gateway_apply.py").read_text(encoding="utf-8")
+        self.assertIn('"gateway_sha": gateway_sha',dispatch)
+        self.assertIn('"queue_attempt": queue_attempt',dispatch)
+        self.assertIn("run: python scripts/dispatch_gateway_apply.py",queue)
+        self.assertIn("inputs.gateway_sha",apply)
+        self.assertIn("queue_attempt:",apply)
         self.assertIn("execution_gateway_sha=current_sha",source)
         self.assertIn('"gateway_sha":admitted_sha',source)
         self.assertNotIn("attempt=attempt+1,gateway_sha=current_sha",source)
-
     def test_batch_reserves_only_one_request_per_target(self):
         selected=set()
         self.assertTrue(reserve_target_repository(selected,"owner/one"))
@@ -932,18 +934,19 @@ class SerializedInboxSelfDispatchTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         workflow = (root / ".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
         recovery = (root / ".github/workflows/gateway-inbox-recovery.yml").read_text(encoding="utf-8")
-        self.assertNotIn("\n  recover:\n", workflow)
+        self.assertNotIn("  recover:", workflow)
         self.assertNotIn("recovery-dispatch:", workflow)
         self.assertIn("needs: [discover, apply]", workflow)
         self.assertNotIn("needs.recover.result", workflow)
-        continuation = workflow.split("  continue:", 1)[1].split("\n  wake-observer:", 1)[0]
+        continuation = workflow.split("  continue:", 1)[1]
         self.assertIn("queue_continuation_decision", continuation)
         self.assertEqual(continuation.count("actions/workflows/gateway-inbox-queue.yml/dispatches"), 1)
+        self.assertIn("gateway-target-workflow-observer.yml/dispatches", continuation)
         self.assertIn("Next serialized queue scan dispatch accepted at", continuation)
+        self.assertNotIn("wake-observer:", workflow)
         self.assertIn('    - cron: "*/5 * * * *"', recovery)
         self.assertIn("QUEUE_SCAN_MODE: recovery_only", recovery)
         self.assertIn("group: gateway-inbox-lease-recovery", recovery)
-
     def test_active_queue_leaves_dispatching_lease_recovery_to_recovery_scan(self):
         root = Path(__file__).resolve().parents[1]
         source = (root / "scripts/process_gateway_queue.py").read_text(encoding="utf-8")
@@ -1263,3 +1266,80 @@ class PreviewAdmissionLifecycleTests(unittest.TestCase):
         self.assertIn("gateway-manual-review", workflow)
         self.assertIn("gateway-inbox:v1", workflow)
         self.assertIn("retry_authorized", workflow)
+
+
+class AsynchronousApplyDispatchTests(unittest.TestCase):
+    def sample_request(self, request_id="sample-queue-request"):
+        return {
+            "issue_number": 6753,
+            "request_id": request_id,
+            "request_digest": "a" * 64,
+            "actor_id": 6056661,
+            "repository": "mojtaba-arvin/video-service",
+            "idempotency_key": "",
+            "operation": "rest.refs.delete",
+            "queue_attempt": 2,
+            "gateway_sha": "b" * 40,
+        }
+
+    def test_dispatch_payload_preserves_admission_identity_and_attempt(self):
+        from scripts.dispatch_gateway_apply import build_dispatch_payload
+        payload = build_dispatch_payload(self.sample_request())
+        self.assertEqual(payload["ref"], "main")
+        self.assertEqual(payload["inputs"]["issue_number"], "6753")
+        self.assertEqual(payload["inputs"]["actor_id"], "6056661")
+        self.assertEqual(payload["inputs"]["queue_attempt"], "2")
+        self.assertEqual(payload["inputs"]["gateway_sha"], "b" * 40)
+        self.assertEqual(payload["inputs"]["request_digest"], "a" * 64)
+
+    def test_dispatch_payload_rejects_invalid_admission_sha_digest_and_request_id(self):
+        from scripts.dispatch_gateway_apply import build_dispatch_payload
+        request = self.sample_request()
+        request["gateway_sha"] = "main"
+        with self.assertRaises(ValueError):
+            build_dispatch_payload(request)
+        request = self.sample_request()
+        request["request_digest"] = "bad"
+        with self.assertRaises(ValueError):
+            build_dispatch_payload(request)
+        request = self.sample_request("short")
+        with self.assertRaises(ValueError):
+            build_dispatch_payload(request)
+
+    def test_dispatch_requests_launches_one_independent_apply_run_per_request(self):
+        import json
+        from scripts.dispatch_gateway_apply import dispatch_requests
+        from types import SimpleNamespace
+        calls = []
+        def runner(command, **kwargs):
+            calls.append((command, kwargs))
+            return SimpleNamespace(returncode=0)
+        accepted, failures = dispatch_requests(
+            [self.sample_request("first-request"), self.sample_request("second-request")],
+            "mojtaba-arvin/github-agent-gateway",
+            runner=runner,
+        )
+        self.assertEqual(accepted, ["first-request", "second-request"])
+        self.assertEqual(failures, [])
+        self.assertEqual(len(calls), 2)
+        for command, kwargs in calls:
+            self.assertIn("actions/workflows/gateway-inbox-apply.yml/dispatches", command[-1])
+            self.assertEqual(command[1:4], ["api", "--method", "POST"])
+            self.assertEqual(json.loads(kwargs["input"])["ref"], "main")
+
+    def test_dispatch_failure_is_reported_without_suppressing_later_requests(self):
+        from scripts.dispatch_gateway_apply import dispatch_requests
+        from types import SimpleNamespace
+        outcomes = [1, 0]
+        def runner(command, **kwargs):
+            return SimpleNamespace(returncode=outcomes.pop(0))
+        accepted, failures = dispatch_requests(
+            [self.sample_request("failed-request"), self.sample_request("accepted-request")],
+            "mojtaba-arvin/github-agent-gateway",
+            runner=runner,
+        )
+        self.assertEqual(accepted, ["accepted-request"])
+        self.assertEqual(failures, [{
+            "request_id": "failed-request",
+            "error": "workflow_dispatch was not accepted",
+        }])

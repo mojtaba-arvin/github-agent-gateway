@@ -5,6 +5,8 @@
 - Owners: Gateway maintainers
 - Related: [ADR-0001](ADR-0001-gateway-control-plane-quota-isolation.md), [ADR-0002](ADR-0002-request-lifecycle-reconciliation.md), [Issue #2506](https://github.com/mojtaba-arvin/github-agent-gateway/issues/2506)
 
+> **Partial supersession (2026-12-16):** The durable FIFO, five-request batch bound, one-request-per-target admission, and target-scoped concurrency remain in force. The reusable Apply matrix and 'next scan only after batch completion' execution/continuation rules below are superseded by [ADR-0006: Asynchronous Apply dispatch and short queue-drain critical sections](ADR-0006-asynchronous-apply-dispatch.md). The queue run now waits only for child workflow-dispatch acceptance, not child execution or lifecycle-observer completion.
+
 ## Context
 
 The durable Issue Inbox is the source of truth for pending requests. Before this decision, each drain admitted a bounded batch but executed its Apply jobs serially, even when requests targeted independent repositories. Under sustained request volume, serial execution created avoidable head-of-line blocking and low throughput. The queue also needs operational measurements to distinguish a slow drain from lost or ineligible work.
