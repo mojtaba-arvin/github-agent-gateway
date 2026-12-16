@@ -136,6 +136,7 @@ OPERATIONS: dict[str, Operation] = {
     "rest.repository.metadata.get": Operation("GH-012", {"metadata":"read"}, frozenset()),
     "rest.repository.metadata.update": Operation("GH-012", {"administration":"write"}, frozenset(), frozenset({"description","topics","is_template","homepage"}), high_risk=True),
     "rest.repository.auto_merge.update": Operation("GH-024", {"administration":"write"}, frozenset({"allow_auto_merge"}), high_risk=True),
+    "rest.repository.default_branch.update": Operation("GH-026", {"administration":"write"}, frozenset({"expected_current_default_branch","default_branch","expected_target_sha"}), high_risk=True),
     "repository.process_pause.get": Operation("GH-025", {"actions_variables":"read"}, frozenset()),
     "repository.process_pause.set": Operation("GH-025", {"actions_variables":"write"}, frozenset({"value"}), high_risk=True),
     "rest.environments.list": Operation("GH-019", {"actions":"read"}, frozenset()),
@@ -457,6 +458,7 @@ CAPABILITY_TRANSPORTS = {
     "GH-023": ("rest.installation.repositories.list",),
     "GH-024": ("rest.repository.auto_merge.update",),
     "GH-025": ("repository.process_pause.get", "repository.process_pause.set"),
+    "GH-026": ("rest.repository.default_branch.update",),
 }
 
 @dataclass(frozen=True)
@@ -557,6 +559,25 @@ def parse_request(body: str) -> GatewayRequest:
     _check_json_depth(params)
     if operation == "rest.repository.auto_merge.update" and type(params.get("allow_auto_merge")) is not bool:
         raise TaskError("allow_auto_merge must be a boolean")
+    if operation == "rest.repository.default_branch.update":
+        for field in ("expected_current_default_branch", "default_branch"):
+            branch = params.get(field)
+            if (
+                not isinstance(branch, str)
+                or not BRANCH_RE.fullmatch(branch)
+                or branch.startswith("/")
+                or branch.startswith("refs/")
+                or branch.endswith("/")
+                or branch.endswith(".")
+                or "//" in branch
+                or ".." in branch
+                or any(part in {".", ".."} for part in branch.split("/"))
+                or any(part.endswith(".") or part.endswith(".lock") for part in branch.split("/"))
+            ):
+                raise TaskError(f"{field} must be a safe existing Git branch name")
+        expected_target_sha = params.get("expected_target_sha")
+        if not isinstance(expected_target_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", expected_target_sha):
+            raise TaskError("expected_target_sha must be a full lowercase 40-character commit SHA")
     if operation == "repository.process_pause.set" and type(params.get("value")) is not bool:
         raise TaskError("process pause value must be a boolean")
     if operation == "gateway.instance.qualify":

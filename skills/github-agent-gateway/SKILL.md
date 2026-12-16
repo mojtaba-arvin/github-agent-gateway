@@ -335,3 +335,16 @@ For an existing repository with a schema-v2 bootstrap-manifest.json, route adopt
 4. After the adoption PR is merged through normal repository policy, read back the final default-branch SHA, Manifest provenance/verification state, all managed-file hashes, and preserved ownership counts. Record VERIFIED only when the independent read-back proves every required hash and ownership invariant.
 
 The Gateway Child is a read-only planner for the three Gateway-owned files from the exact immutable Gateway commit pinned by Bootstrap. Bootstrap remains the composite parent and sole owner of the combined digest, conflict decision, target PR, and final manifest update.
+
+## Guarded repository default-branch update (GH-026)
+
+Use `rest.repository.default_branch.update` only for an explicitly authorized default-branch migration after the target history and required governance checks are ready.
+
+The request must bind exactly:
+- `expected_current_default_branch`: the full current branch name observed during preflight.
+- `default_branch`: the exact existing target branch name.
+- `expected_target_sha`: the full lowercase 40-character SHA of that target branch.
+
+The Gateway verifies the exact target repository identity, current default branch, target ref existence, and target SHA. It re-reads both the current default and target ref immediately before writing, then patches only `default_branch`. It independently reads back repository metadata and the target ref and reports success only when both the new default and target SHA match exactly. A stale default or target SHA returns a structured error without mutation.
+
+This is a high-risk repository administration operation requiring `administration:write` and an allowlisted authenticated actor. It does not update or delete refs, change rulesets or branch protections, bypass PR requirements, force-push, or mutate any other repository setting. Never use a PAT or direct API fallback; submit it through the normal Gateway Issue Inbox and verify the final result comment and independent target read-back.

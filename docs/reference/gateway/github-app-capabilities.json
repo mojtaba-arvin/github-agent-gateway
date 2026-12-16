@@ -2384,6 +2384,30 @@
         ],
         "evidence": []
       }
+    },
+    {
+      "id": "GH-026",
+      "name": "Repository default-branch update",
+      "priority": "P1",
+      "status": "code_implemented_pending_live_app_acceptance",
+      "owner_surface": "github_agent_gateway",
+      "authentication": "github_app_installation_access_token",
+      "required_permissions": [
+        "administration:write"
+      ],
+      "api_surface": "GET /repos/{owner}/{repo}, GET /repos/{owner}/{repo}/git/ref/heads/{branch}, and PATCH /repos/{owner}/{repo}",
+      "required_behavior": "Change only the repository default_branch after verifying the exact current default branch and the requested existing branch's full commit SHA. Re-read both preconditions immediately before the single-field PATCH, then independently read back repository metadata and the target ref.",
+      "safety_constraints": "High-risk, allowlisted actor and exact target repository only. Require expected_current_default_branch, default_branch, and expected_target_sha. Reject stale default, missing branch, malformed ref, wrong target SHA, and mismatched read-back. The PATCH payload contains only default_branch; never alter branch refs, protections, rulesets, visibility, or unrelated metadata.",
+      "acceptance_criteria": "Contract and protocol schemas register the operation; tests cover exact required parameters, safe branch names, full lowercase SHA, stale expected default, missing/wrong target SHA, pre-write recheck, idempotent no-op, single-field PATCH, exact read-back, and insufficient Administration:write. Live App-backed execution must independently verify the requested branch and repository default.",
+      "implementation_notes": "The operation is separate from repository metadata update and generic GH-003 REST. It uses the qualified single-repository App installation token with administration:write and never accepts arbitrary repository fields.",
+      "resource_scope": "repository",
+      "live_e2e_evidence": {
+        "verified_operations": [],
+        "pending_operations": [
+          "rest.repository.default_branch.update"
+        ],
+        "evidence": []
+      }
     }
   ],
   "implementation_phases": [
@@ -2420,7 +2444,8 @@
         "GH-012",
         "GH-013",
         "GH-014",
-        "GH-018"
+        "GH-018",
+        "GH-026"
       ],
       "exit_criteria": "Gateway supports approved repository metadata, governance, and organization Projects operations with explicit high-impact authorization."
     }

@@ -92,6 +92,33 @@ gateway-request:v1
 
 Do not reuse a request ID. If execution becomes ambiguous after a remote write, inspect the target repository before submitting a new request.
 
+## Change a repository default branch (GH-026)
+
+Use this high-risk operation only after the requested branch is already present, its history is integrated, and the repository's existing branch protections and required checks are ready. The operation changes only the repository `default_branch` field.
+
+Bind the exact current default branch and the target branch SHA from fresh inspection. The Gateway re-reads both preconditions immediately before the write and independently verifies repository metadata and the target ref afterward.
+
+Example request (replace the target and both branch/SHA values with freshly verified values):
+
+```text
+gateway-request:v1
+{
+  "schema_version": 1,
+  "request_id": "gateway-20261216-default-branch-0001",
+  "operation": "rest.repository.default_branch.update",
+  "target": {
+    "repository": "YOUR_OWNER/YOUR_REPOSITORY"
+  },
+  "params": {
+    "expected_current_default_branch": "current-default",
+    "default_branch": "main",
+    "expected_target_sha": "0123456789abcdef0123456789abcdef01234567"
+  }
+}
+```
+
+The operation requires `administration:write`, a trusted authenticated actor, and the normal Gateway Issue Inbox. A stale current default or target SHA fails closed without mutation. It never changes branch refs, protections, rulesets, visibility, or other repository settings. Do not use a PAT or direct API fallback.
+
 ## Delete an obsolete branch (GH-005)
 
 Branch deletion is an evidence-based lifecycle decision, not a per-branch approval ritual. When the user has authorized roadmap/branch-lifecycle execution and deletion of branches whose useful content is integrated, recoverable, or obsolete, the agent must decide whether to merge/reconcile or delete from live repository evidence. Do not ask the user to repeat the authorization or re-acknowledge the non-atomic delete-ref limitation for each branch.

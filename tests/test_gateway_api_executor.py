@@ -2844,6 +2844,134 @@ class RepositoryAutoMergeExecutionTests(unittest.TestCase):
                 execute(request("rest.repository.auto_merge.update", {"allow_auto_merge": True}), "app-token")
 
 
+class RepositoryDefaultBranchExecutionTests(unittest.TestCase):
+    class Client:
+        def __init__(self, *, current_default="research/reboot-core", branch_shas=None, apply=True):
+            self.metadata = {"id": 123, "full_name": REPO, "default_branch": current_default}
+            self.branch_shas = list(branch_shas or [SHA, SHA, SHA])
+            self.branch_read_count = 0
+            self.apply = apply
+            self.get_calls = []
+            self.writes = []
+
+        def get(self, path):
+            self.get_calls.append(path)
+            if path == "/repos/" + REPO:
+                return dict(self.metadata)
+            if path == "/repos/" + REPO + "/git/ref/heads/main":
+                index = min(self.branch_read_count, len(self.branch_shas) - 1)
+                self.branch_read_count += 1
+                return {
+                    "ref": "refs/heads/main",
+                    "object": {"sha": self.branch_shas[index]},
+                }
+            raise AssertionError("unexpected GET " + path)
+
+        def request(self, method, path, payload=None, **kwargs):
+            self.writes.append((method, path, payload, kwargs))
+            if method == "PATCH" and path == "/repos/" + REPO:
+                if self.apply:
+                    self.metadata.update(payload or {})
+                return dict(self.metadata), {}
+            raise AssertionError("unexpected request " + method + " " + path)
+
+    @staticmethod
+    def params(**overrides):
+        result = {
+            "expected_current_default_branch": "research/reboot-core",
+            "default_branch": "main",
+            "expected_target_sha": SHA,
+        }
+        result.update(overrides)
+        return result
+
+    @patch("gateway.api_executor.GitHubClient")
+    def test_default_branch_update_changes_only_requested_field_and_reads_back(self, client_type):
+        client = self.Client()
+        client_type.return_value = client
+        result = execute(request("rest.repository.default_branch.update", self.params()), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"], {
+            "request_id": "gateway-20261207-acceptance",
+            "repository_id": 123,
+            "previous_default_branch": "research/reboot-core",
+            "default_branch": "main",
+            "verified_target_sha": SHA,
+            "readback_default_branch": "main",
+            "readback_target_sha": SHA,
+            "changed": True,
+            "verified": True,
+        })
+        self.assertEqual(
+            [(method, path, payload) for method, path, payload, _ in client.writes],
+            [("PATCH", "/repos/" + REPO, {"default_branch": "main"})],
+        )
+        self.assertEqual(client.get_calls, [
+            "/repos/" + REPO,
+            "/repos/" + REPO + "/git/ref/heads/main",
+            "/repos/" + REPO,
+            "/repos/" + REPO + "/git/ref/heads/main",
+            "/repos/" + REPO,
+            "/repos/" + REPO + "/git/ref/heads/main",
+        ])
+
+    @patch("gateway.api_executor.GitHubClient")
+    def test_default_branch_update_is_idempotent_when_already_current(self, client_type):
+        client = self.Client(current_default="main")
+        client_type.return_value = client
+        result = execute(request("rest.repository.default_branch.update", self.params(
+            expected_current_default_branch="main")), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertFalse(result["data"]["changed"])
+        self.assertTrue(result["data"]["verified"])
+        self.assertEqual(client.writes, [])
+
+    @patch("gateway.api_executor.GitHubClient")
+    def test_default_branch_update_rejects_stale_current_default_before_mutation(self, client_type):
+        client = self.Client(current_default="main")
+        client_type.return_value = client
+        result = execute(request("rest.repository.default_branch.update", self.params()), "app-token")
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["data"]["errors"][0]["code"], "STALE_DEFAULT_BRANCH")
+        self.assertEqual(client.writes, [])
+        self.assertEqual(client.get_calls, ["/repos/" + REPO])
+
+    @patch("gateway.api_executor.GitHubClient")
+    def test_default_branch_update_rejects_wrong_target_sha_before_mutation(self, client_type):
+        client = self.Client()
+        client_type.return_value = client
+        result = execute(request("rest.repository.default_branch.update", self.params(
+            expected_target_sha="b" * 40)), "app-token")
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["data"]["errors"][0]["code"], "STALE_TARGET_SHA")
+        self.assertEqual(client.writes, [])
+
+    @patch("gateway.api_executor.GitHubClient")
+    def test_default_branch_update_rechecks_target_sha_before_mutation(self, client_type):
+        client = self.Client(branch_shas=[SHA, "b" * 40])
+        client_type.return_value = client
+        result = execute(request("rest.repository.default_branch.update", self.params()), "app-token")
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["data"]["errors"][0]["code"], "STALE_TARGET_SHA")
+        self.assertEqual(client.writes, [])
+
+    @patch("gateway.api_executor.GitHubClient")
+    def test_default_branch_update_requires_exact_repository_readback(self, client_type):
+        client = self.Client(apply=False)
+        client_type.return_value = client
+        with self.assertRaisesRegex(TaskError, "did not match the requested repository"):
+            execute(request("rest.repository.default_branch.update", self.params()), "app-token")
+        self.assertEqual(len(client.writes), 1)
+
+    @patch("gateway.api_executor.GitHubClient")
+    def test_default_branch_update_rejects_target_sha_readback_mismatch(self, client_type):
+        client = self.Client(branch_shas=[SHA, SHA, "b" * 40])
+        client_type.return_value = client
+        with self.assertRaisesRegex(TaskError, "did not match the requested repository"):
+            execute(request("rest.repository.default_branch.update", self.params()), "app-token")
+        self.assertEqual(len(client.writes), 1)
+
+
 class RepositoryMetadataExecutionTests(unittest.TestCase):
     class MetadataClient:
         def __init__(self, *, apply_template=True):
