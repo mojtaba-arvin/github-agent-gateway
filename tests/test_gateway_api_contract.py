@@ -25,14 +25,19 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
         self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "8d41897a096cb8377b26150914ca40a962114134")
 
-    def test_gateway_failure_cleanup_imports_json_before_label_cleanup(self):
+    def test_gateway_failure_close_preserves_request_index_until_queue_reconciliation(self):
         root = Path(__file__).resolve().parents[1]
         workflow = (root / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
         cleanup = workflow.split(
             "      - name: Close the source Issue after a deterministic terminal failure", 1
         )[1].split("\n      - name:", 1)[0]
-        self.assertRegex(cleanup, r"(?m)^\s+import\s+[^\n]*\bjson\b")
-        self.assertIn("json.loads", cleanup)
+        self.assertIn('"state=closed"', cleanup)
+        self.assertNotIn("gateway-request", cleanup)
+        quarantine = workflow.split(
+            "      - name: Quarantine ambiguous atomic-claim failures", 1
+        )[1].split("\n  privacy-cleanup:", 1)[0]
+        self.assertIn("gateway-manual-review", quarantine)
+        self.assertIn("gateway-request", quarantine)
 
     def test_product_release_workflow_accepts_gateway_dispatch_correlation(self):
         root = Path(__file__).resolve().parents[1]
