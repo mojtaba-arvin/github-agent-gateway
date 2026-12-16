@@ -940,9 +940,7 @@ def verified_result_comments_for_record(token:str,repository:str,record:dict[str
         return []
     if not isinstance(expected_target,str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",expected_target):
         return []
-    if not preview_run_id or not isinstance(preview_gateway_sha,str) or not re.fullmatch(r"[0-9a-f]{40}",preview_gateway_sha):
-        return []
-    if not isinstance(execution_gateway_sha,str) or not re.fullmatch(r"[0-9a-f]{40}",execution_gateway_sha):
+    if not preview_run_id:
         return []
     verified=[]
     checked_apply_runs:set[str]=set()
@@ -984,6 +982,10 @@ def verified_result_comments_for_record(token:str,repository:str,record:dict[str
                 verified.append(comment)
             continue
         if issue_number is None or type(issue_number) is not int or issue_number<=0:
+            continue
+        if not isinstance(preview_gateway_sha,str) or not re.fullmatch(r"[0-9a-f]{40}",preview_gateway_sha):
+            continue
+        if not isinstance(execution_gateway_sha,str) or not re.fullmatch(r"[0-9a-f]{40}",execution_gateway_sha):
             continue
         if record.get("operation")!="gateway.instance.qualify" or header.get("status")!="ok":
             continue
