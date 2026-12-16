@@ -3,8 +3,7 @@ name: Agent Native independent process watchdog
 run-name: Agent Native process watchdog / ${{ github.event_name }} / ${{ github.run_id }}
 
 on:
-  schedule:
-    - cron: "*/5 * * * *"
+  workflow_call:
   push:
     branches:
       - main
