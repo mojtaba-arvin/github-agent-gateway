@@ -175,7 +175,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
 
 
     def test_gh021_engines_use_separate_immutable_source_pins(self):
-        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "b088c0865c12fd22978c7efd42196ff33088f4dc")
+        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "96b0a4d05886df910578b88ac9dab4d60afdb6b3")
         self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
         self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
         schema_text = (Path(__file__).resolve().parents[1] / "schemas/gateway-request-v1.schema.json").read_text(encoding="utf-8")
