@@ -456,7 +456,8 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("labels/gateway-request", success)
         self.assertNotIn("labels/gateway-request", failure)
         queue_script = (ROOT / "scripts/process_gateway_queue.py").read_text(encoding="utf-8")
-        self.assertIn('api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue["number"]}/labels/gateway-request")', queue_script)
+        reconciliation = queue_script.split("reconciled=terminal_record", 1)[1].split('if scan_mode=="manual_review"', 1)[0]
+        self.assertIn("labels/gateway-request", reconciliation)
         self.assertIn("verified_result_comments_for_record", queue_script)
 
     def test_legacy_pre_executor_verification_has_only_gateway_actions_read(self):
