@@ -462,6 +462,39 @@ class RepositoryStaleRunCancellationTests(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.assertIn("page=2", calls[1])
 
+    def test_workflow_run_inventory_synthesizes_exact_next_page_when_link_header_is_missing(self):
+        first = {
+            "total_count": 101,
+            "workflow_runs": [{"id": run_id} for run_id in range(1, 101)],
+        }
+        second = {"total_count": 101, "workflow_runs": [{"id": 101}]}
+        responses = [(first, {}), (second, {})]
+        calls = []
+
+        def fake_api(token, method, path, payload=None):
+            calls.append(path)
+            return responses.pop(0)
+
+        with patch.object(queue, "api", side_effect=fake_api):
+            runs = _workflow_runs("token", "owner", "repo", 77, "queued")
+
+        self.assertEqual([run["id"] for run in runs], list(range(1, 102)))
+        self.assertEqual(len(calls), 2)
+        self.assertIn("status=queued", calls[1])
+        self.assertIn("per_page=100", calls[1])
+        self.assertIn("page=2", calls[1])
+
+    def test_workflow_run_inventory_fails_closed_when_missing_link_page_makes_no_progress(self):
+        first = {
+            "total_count": 101,
+            "workflow_runs": [{"id": run_id} for run_id in range(1, 101)],
+        }
+        second = {"total_count": 101, "workflow_runs": []}
+        responses = [(first, {}), (second, {})]
+        with patch.object(queue, "api", side_effect=lambda *args: responses.pop(0)):
+            with self.assertRaisesRegex(ValueError, "made no progress"):
+                _workflow_runs("token", "owner", "repo", 77, "queued")
+
     def test_workflow_run_inventory_rejects_foreign_pagination_host(self):
         payload = {"total_count": 2, "workflow_runs": [{"id": 1}]}
         headers = {
