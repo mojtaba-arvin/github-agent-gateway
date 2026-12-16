@@ -1357,17 +1357,17 @@ class PagesEndpointTests(unittest.TestCase):
 
 
 class GatewaySelfPinTests(unittest.TestCase):
-    def test_self_consumer_locator_and_lock_match_the_current_immutable_release(self):
+    def test_self_consumer_locator_and_lock_match_the_current_immutable_source_snapshot(self):
         root = Path(__file__).resolve().parents[1]
         config = json.loads((root / ".github/agent-gateway.json").read_text(encoding="utf-8"))
         lock = json.loads((root / ".github/agent-gateway-skill.json").read_text(encoding="utf-8"))
-        self.assertEqual(config["gateway_ref"], "72b81a9ec8310aa73dbd326dd56f411b64bac384")
-        self.assertEqual(config["gateway_skill_version"], "0.1.0-rc.5")
+        self.assertEqual(config["gateway_ref"], "5081344d365878708b13098bc0664d2e11655649")
+        self.assertEqual(config["gateway_skill_version"], "0.1.0-rc.6")
         self.assertEqual(lock["source"]["ref"], config["gateway_ref"])
         self.assertEqual(lock["version"], config["gateway_skill_version"])
-        self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), "0.1.0-rc.5")
+        self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), "0.1.0-rc.6")
         target_lock = json.loads((root / "templates/target-agent-skill.json").read_text(encoding="utf-8"))
-        self.assertEqual(target_lock["version"], "0.1.0-rc.5")
+        self.assertEqual(target_lock["version"], "0.1.0-rc.6")
 
 
 class GitTagRefValidationTests(unittest.TestCase):
