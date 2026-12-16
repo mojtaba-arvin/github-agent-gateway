@@ -209,7 +209,7 @@ class ApplyArtifactPatchGuardTests(unittest.TestCase):
 
         with patch("gateway.api_executor.subprocess.run", side_effect=fake_run):
             with self.assertRaises(TaskError):
-                _apply_ci_patch_artifact(Client(), req, "app-token")
+                _apply_ci_patch_artifact(Client(), req, "app-token", actor_id=6056661, actor_login="mojtaba-arvin")
         push = next(item for item in git_calls if item[1:3] == ["push", "origin"])
         self.assertNotIn("--force", push)
         self.assertIn("HEAD:refs/heads/work/issue-338-execution", push)
