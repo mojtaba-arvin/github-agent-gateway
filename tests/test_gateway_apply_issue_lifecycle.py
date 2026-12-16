@@ -55,6 +55,24 @@ class GatewayApplyIssueLifecycleTests(unittest.TestCase):
         self.assertIn("close_reason_for_failure(", step)
         self.assertIn("steps.publish-failure.outcome == 'success'", step)
 
+    def test_stale_preconditions_publish_resubmission_guidance_and_close_as_not_planned(self):
+        step = self.workflow.split("      - name: Explain safe resubmission after a stale precondition", 1)[1].split(
+            "\n      - name:", 1
+        )[0]
+        self.assertIn("steps.publish-result.outcome == 'success'", step)
+        self.assertIn("STALE_HEAD", step)
+        self.assertIn("Observed current SHA", step)
+        self.assertIn("new request_id", step)
+        self.assertIn("/gateway retry", step)
+
+    def test_unclassified_error_results_leave_admission_queue_for_manual_review(self):
+        step = self.workflow.split("      - name: Quarantine unclassified published error results", 1)[1].split(
+            "\n      - name:", 1
+        )[0]
+        self.assertIn("close_reason_for_result", step)
+        self.assertIn("gateway-manual-review", step)
+        self.assertIn("gateway-request", step)
+
     def test_publication_failure_cannot_trigger_terminal_close(self):
         success = self.workflow.split("      - name: Close the source Issue after a publishable successful result", 1)[1].split("\n      - name:", 1)[0]
         failure = self.workflow.split("      - name: Close the source Issue after a deterministic terminal failure", 1)[1].split("\n  privacy-cleanup:", 1)[0]
