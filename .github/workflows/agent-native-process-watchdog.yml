@@ -6,6 +6,12 @@ on:
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Reserved correlation ID populated by the authorized Gateway.
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
