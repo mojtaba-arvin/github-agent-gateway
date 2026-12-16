@@ -3,7 +3,7 @@ import hashlib, json, unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 from pathlib import Path
-from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages, queue_continuation_decision, next_scheduled_queue_scan, queue_decision_record, runner_state_snapshot, queue_workflow_state, classify_queued_workflow_run, verified_result_comments_for_record, is_exact_apply_run
+from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages, queue_continuation_decision, next_scheduled_queue_scan, queue_decision_record, runner_state_snapshot, queue_workflow_state, classify_queued_workflow_run, verified_result_comments_for_record, is_exact_apply_run, is_exact_legacy_apply_run, is_exact_preview_run, payload_targets_repository, recovery_dispatch_action, requeue_failed_dispatch
 
 class QueueWakeupObservabilityTests(unittest.TestCase):
     def test_next_scheduled_queue_scan_reports_the_next_configured_utc_boundary(self):
@@ -938,6 +938,98 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertIn('status=="queued" and issue.get("state")!="open"',source)
 if __name__=="__main__":
     unittest.main()
+
+class LegacyTerminalResultRecoveryTests(unittest.TestCase):
+    def test_legacy_result_requires_exact_parent_preview_apply_and_target(self):
+        repository="mojtaba-arvin/github-agent-gateway"
+        target="mojtaba-arvin/health-monitoring-helmet"
+        record={
+            "request_id":"legacy-helmet-qualify",
+            "request_digest":"a"*64,
+            "repository":target,
+            "queue_run_id":"41",
+            "queue_run_url":f"https://github.com/{repository}/actions/runs/41",
+            "preview_run":f"https://github.com/{repository}/actions/runs/43",
+        }
+        payload={"capability_id":"GH-022","data":{"qualification":{"attestation":{"target":{"repository":target}}}}}
+        body="\\n".join([
+            "gateway-result:v1","",
+            "Request: legacy-helmet-qualify",
+            "Actor ID: 6056661",
+            "Gateway App: mojtaba-repository-automation[bot]",
+            "Status: ok",
+            f"Workflow run: https://github.com/{repository}/actions/runs/42",
+            "JSON result:",
+            json.dumps(payload),
+        ])
+        comment={"id":92,"user":{"login":"github-actions[bot]"},"body":body}
+        queue_run={"id":41,"path":".github/workflows/gateway-inbox-queue.yml",
+            "repository":{"full_name":repository}}
+        preview_run={"id":43,"path":".github/workflows/gateway-inbox-preview.yml",
+            "event":"issue_comment","display_title":"Gateway Issue Inbox preview / issue-6942",
+            "repository":{"full_name":repository}}
+        apply_run={"id":42,"path":".github/workflows/gateway-inbox-apply.yml",
+            "event":"workflow_dispatch","display_title":"Gateway Issue Inbox / legacy-helmet-qualify",
+            "repository":{"full_name":repository}}
+        with patch("scripts.process_gateway_queue.inspect_queue_run",return_value=queue_run), \\
+             patch("scripts.process_gateway_queue.inspect_preview_run",return_value=preview_run), \\
+             patch("scripts.process_gateway_queue.inspect_legacy_apply_run",return_value=apply_run):
+            self.assertEqual(verified_result_comments_for_record(
+                "token",repository,record,[comment],"https://github.com",6942),[comment])
+        wrong_target={**payload,"data":{"qualification":{"attestation":{"target":{"repository":"mojtaba-arvin/other"}}}}}
+        wrong_comment={**comment,"body":body.replace(json.dumps(payload),json.dumps(wrong_target))}
+        with patch("scripts.process_gateway_queue.inspect_queue_run",return_value=queue_run), \\
+             patch("scripts.process_gateway_queue.inspect_preview_run",return_value=preview_run), \\
+             patch("scripts.process_gateway_queue.inspect_legacy_apply_run",return_value=apply_run):
+            self.assertEqual(verified_result_comments_for_record(
+                "token",repository,record,[wrong_comment],"https://github.com",6942),[])
+        with patch("scripts.process_gateway_queue.inspect_queue_run",return_value=queue_run), \\
+             patch("scripts.process_gateway_queue.inspect_preview_run",return_value=preview_run), \\
+             patch("scripts.process_gateway_queue.inspect_legacy_apply_run",return_value=None):
+            self.assertEqual(verified_result_comments_for_record(
+                "token",repository,record,[comment],"https://github.com",6942),[])
+
+    def test_legacy_apply_and_preview_run_names_are_exact(self):
+        repository="mojtaba-arvin/github-agent-gateway"
+        apply={"id":42,"event":"workflow_dispatch","path":".github/workflows/gateway-inbox-apply.yml",
+            "display_title":"Gateway Issue Inbox / legacy-helmet-qualify",
+            "repository":{"full_name":repository}}
+        preview={"id":43,"event":"issue_comment","path":".github/workflows/gateway-inbox-preview.yml",
+            "display_title":"Gateway Issue Inbox preview / issue-6942",
+            "repository":{"full_name":repository}}
+        self.assertTrue(is_exact_legacy_apply_run(apply,repository,"42","legacy-helmet-qualify"))
+        self.assertFalse(is_exact_legacy_apply_run({**apply,"display_title":"Gateway Issue Inbox / another-request"},repository,"42","legacy-helmet-qualify"))
+        self.assertTrue(is_exact_preview_run(preview,repository,"43",6942))
+        self.assertFalse(is_exact_preview_run({**preview,"display_title":"Gateway Issue Inbox preview / issue-6943"},repository,"43",6942))
+        self.assertTrue(payload_targets_repository({"data":{"target":{"repository":"Owner/Repo"}}},"owner/repo"))
+        self.assertFalse(payload_targets_repository({"data":{"target":{"repository":"Owner/Other"}}},"owner/repo"))
+
+class FailedDispatchRecoveryTests(unittest.TestCase):
+    def test_only_unaccepted_failed_dispatch_with_complete_empty_inventory_is_requeued(self):
+        record={"dispatch_authorized":False,"attempt":1}
+        failed={"status":"completed","conclusion":"failure"}
+        self.assertEqual(recovery_dispatch_action(record,failed,[],True),"requeue")
+        self.assertEqual(recovery_dispatch_action(record,failed,[],False),"manual_review")
+        self.assertEqual(recovery_dispatch_action({"dispatch_authorized":True},failed,[],True),"manual_review")
+        self.assertEqual(recovery_dispatch_action(record,{"status":"completed","conclusion":"success"},[],True),"manual_review")
+        self.assertEqual(recovery_dispatch_action(record,failed,[{"status":"completed"}],True),"manual_review")
+        self.assertEqual(recovery_dispatch_action(record,failed,[{"status":"in_progress"}],True),"extend")
+        self.assertEqual(recovery_dispatch_action(record,{"status":"in_progress"},[],True),"extend")
+
+    def test_safe_retry_clears_only_the_failed_dispatch_lease(self):
+        record={"status":"dispatching","attempt":1,"dispatch_authorized":False,
+            "queue_run_id":"41","queue_run_url":"https://github.com/o/r/actions/runs/41",
+            "lease_until":"2026-12-16T08:00:00Z","request_id":"request-1","request_digest":"a"*64}
+        updated=requeue_failed_dispatch(record,epoch("2026-12-16T07:30:00Z"))
+        self.assertEqual(updated["status"],"queued")
+        self.assertTrue(updated["retry_safe"])
+        self.assertEqual(updated["attempt"],2)
+        self.assertEqual(updated["retry_at"],"2026-12-16T07:30:00Z")
+        self.assertNotIn("queue_run_id",updated)
+        self.assertNotIn("queue_run_url",updated)
+        self.assertNotIn("lease_until",updated)
+        self.assertNotIn("dispatch_authorized",updated)
+
 
 class SerializedInboxSelfDispatchTests(unittest.TestCase):
     def make_request(self, *, operation="workflow.dispatch", repository="mojtaba-arvin/github-agent-gateway",
