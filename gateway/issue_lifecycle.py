@@ -5,6 +5,7 @@ from typing import Final
 
 _CLOSE_REASONS: Final[dict[str, str]] = {
     "ok": "completed",
+    "success": "completed",
     "cancelled": "not_planned",
     "rejected": "not_planned",
     "duplicate": "not_planned",
@@ -28,6 +29,17 @@ def close_reason_for_result(status: object, result: object = None) -> str | None
     if status != "error" or not isinstance(result, dict):
         return None
     data = result.get("data")
+    if isinstance(data, dict):
+        errors = data.get("errors")
+        if isinstance(errors, list) and any(
+            isinstance(item, dict) and item.get("code") in {
+                "STALE_HEAD", "STALE_BRANCH_SHA", "STALE_DEFAULT_BRANCH_SHA"
+            }
+            for item in errors
+        ):
+            # Stale preconditions are verified before the requested mutation.
+            # The attempt is terminal; the actor must refresh and resubmit.
+            return "not_planned"
     if (
         result.get("capability_id") != "GH-021"
         or result.get("operation") != "bootstrap.adoption"
