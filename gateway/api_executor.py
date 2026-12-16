@@ -113,11 +113,27 @@ class GitHubAPIError(RuntimeError):
         self.safe_message = _safe_github_validation_message(status, message)
 
 
+class GitHubResponseTooLarge(TaskError):
+    """A bounded GitHub API read exceeded its configured response cap."""
+
+    def __init__(self, method: str, path: str, limit_bytes: int, actual_bytes: int):
+        self.method = method.upper()
+        self.path = path
+        self.limit_bytes = limit_bytes
+        self.actual_bytes = actual_bytes
+        limit_label = "8 MB" if limit_bytes == MAX_TREE_RESPONSE else "1 MB"
+        super().__init__(
+            f"GitHub API response for {self.method} {path} exceeds the {limit_label} limit "
+            f"(at least {actual_bytes} bytes)",
+            code="PREFLIGHT_RESPONSE_TOO_LARGE",
+        )
+
+
 def _call_with_stage(client: Any, stage: str, callback: Any, *args: Any, **kwargs: Any) -> Any:
     """Attach a fixed, non-sensitive operation stage to a GitHub API failure."""
     try:
         return callback(*args, **kwargs)
-    except GitHubAPIError as exc:
+    except (GitHubAPIError, GitHubResponseTooLarge) as exc:
         exc.stage = stage
         raise
 
@@ -208,10 +224,8 @@ class GitHubClient:
                         elapsed_ms=int((time.monotonic() - started) * 1000), headers=response_headers,
                     )
                     if len(body) > response_limit:
-                        limit_label = "8 MB" if nonrecursive_tree_read else "1 MB"
-                        raise TaskError(
-                            f"GitHub API response for {method.upper()} {parsed_path.path} exceeds the {limit_label} limit "
-                            f"(at least {len(body)} bytes)"
+                        raise GitHubResponseTooLarge(
+                            method.upper(), parsed_path.path, response_limit, len(body)
                         )
                     decoded = json.loads(body.decode("utf-8")) if body else None
                     if method.upper() not in {"GET", "HEAD", "OPTIONS"}:
@@ -1478,63 +1492,81 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         comparison_mode = "merge_base"
         tree_lookup_count = 0
         changed_paths = []
+        compare_path = (
+            repo + "/compare/" + urllib.parse.quote(default_branch, safe="/")
+            + "..." + urllib.parse.quote(branch, safe="/")
+        )
         try:
-            compare = _call_with_stage(client, "branch_unique_commit_comparison", client.get,
-                repo + "/compare/" + urllib.parse.quote(default_branch, safe="/") + "..." + urllib.parse.quote(branch, safe="/"))
-        except GitHubAPIError as exc:
-            if exc.status != 404:
+            compare = _call_with_stage(
+                client, "branch_unique_commit_comparison", client.get, compare_path
+            )
+        except (GitHubAPIError, GitHubResponseTooLarge) as exc:
+            if isinstance(exc, GitHubAPIError):
+                if exc.status != 404:
+                    raise
+            elif exc.method != "GET" or exc.path != compare_path:
+                # Only the exact compare GET may switch to tree-only inspection.
                 raise
-            # A 404 can mean the branch has no common ancestor with the default branch.
-            # Do not infer uniqueness from that response: enumerate the complete branch
-            # tree, then compare every leaf against the exact default tree below.
+            # A 404 can mean there is no common ancestor. An oversized compare
+            # response means GitHub's full changed-file payload exceeded our cap.
+            # In either case, never infer uniqueness from incomplete compare data:
+            # prove branch content from bounded Git trees against the exact default.
             comparison_mode = "tree_only"
             ahead_by = None
             behind_by = None
             history_only = None
-            branch_commit = _call_with_stage(
-                client, "branch_tree_only_commit_lookup", client.get, repo + "/git/commits/" + expected_sha
-            )
-            branch_tree_sha = (branch_commit.get("tree") or {}).get("sha") if isinstance(branch_commit, dict) else None
-            if (
-                not isinstance(branch_commit, dict) or branch_commit.get("sha") != expected_sha
-                or not isinstance(branch_tree_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", branch_tree_sha)
-            ):
-                raise TaskError("unrelated-history branch commit/tree identity is incomplete; refusing deletion")
-            branch_tree = _call_with_stage(
-                client, "branch_tree_only_inventory", client.get,
-                repo + "/git/trees/" + branch_tree_sha + "?recursive=1",
-            )
-            tree_lookup_count += 1
-            raw_branch_entries = branch_tree.get("tree") if isinstance(branch_tree, dict) else None
-            if (
-                not isinstance(branch_tree, dict) or branch_tree.get("truncated") is not False
-                or not isinstance(raw_branch_entries, list)
-                or len(raw_branch_entries) > MAX_BRANCH_DELETE_CHANGED_PATHS * 2
-            ):
-                raise TaskError("unrelated-history branch tree inventory is incomplete, truncated, or oversized; refusing deletion")
-            seen_branch_paths = set()
-            for entry in raw_branch_entries:
-                if not isinstance(entry, dict):
-                    raise TaskError("unrelated-history branch tree contains a malformed entry; refusing deletion")
-                path = entry.get("path")
-                kind = entry.get("type")
-                mode = entry.get("mode")
-                object_sha = entry.get("sha")
+            try:
+                branch_commit = _call_with_stage(
+                    client, "branch_tree_only_commit_lookup", client.get, repo + "/git/commits/" + expected_sha
+                )
+                branch_tree_sha = (branch_commit.get("tree") or {}).get("sha") if isinstance(branch_commit, dict) else None
                 if (
-                    not isinstance(path, str) or not path or path.startswith("/") or "\\" in path
-                    or len(path.split("/")) > MAX_BRANCH_DELETE_PATH_DEPTH
-                    or any(part in {"", ".", ".."} for part in path.split("/"))
-                    or path in seen_branch_paths
-                    or kind not in {"blob", "tree", "commit"}
-                    or not isinstance(mode, str) or mode not in {"100644", "100755", "120000", "040000", "160000"}
-                    or not isinstance(object_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", object_sha)
+                    not isinstance(branch_commit, dict) or branch_commit.get("sha") != expected_sha
+                    or not isinstance(branch_tree_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", branch_tree_sha)
                 ):
-                    raise TaskError("unrelated-history branch tree contains an invalid or duplicate entry; refusing deletion")
-                seen_branch_paths.add(path)
-                if kind != "tree":
-                    changed_paths.append(path)
-            if len(changed_paths) >= MAX_BRANCH_DELETE_CHANGED_PATHS:
-                raise TaskError("unrelated-history branch tree exceeds the bounded path window; refusing deletion")
+                    raise TaskError("unrelated-history branch commit/tree identity is incomplete; refusing deletion")
+                branch_tree = _call_with_stage(
+                    client, "branch_tree_only_inventory", client.get,
+                    repo + "/git/trees/" + branch_tree_sha + "?recursive=1",
+                )
+                tree_lookup_count += 1
+                raw_branch_entries = branch_tree.get("tree") if isinstance(branch_tree, dict) else None
+                if (
+                    not isinstance(branch_tree, dict) or branch_tree.get("truncated") is not False
+                    or not isinstance(raw_branch_entries, list)
+                    or len(raw_branch_entries) > MAX_BRANCH_DELETE_CHANGED_PATHS * 2
+                ):
+                    raise TaskError("unrelated-history branch tree inventory is incomplete, truncated, or oversized; refusing deletion")
+                seen_branch_paths = set()
+                for entry in raw_branch_entries:
+                    if not isinstance(entry, dict):
+                        raise TaskError("unrelated-history branch tree contains a malformed entry; refusing deletion")
+                    path = entry.get("path")
+                    kind = entry.get("type")
+                    mode = entry.get("mode")
+                    object_sha = entry.get("sha")
+                    if (
+                        not isinstance(path, str) or not path or path.startswith("/") or "\\" in path
+                        or len(path.split("/")) > MAX_BRANCH_DELETE_PATH_DEPTH
+                        or any(part in {"", ".", ".."} for part in path.split("/"))
+                        or path in seen_branch_paths
+                        or kind not in {"blob", "tree", "commit"}
+                        or not isinstance(mode, str) or mode not in {"100644", "100755", "120000", "040000", "160000"}
+                        or not isinstance(object_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", object_sha)
+                    ):
+                        raise TaskError("unrelated-history branch tree contains an invalid or duplicate entry; refusing deletion")
+                    seen_branch_paths.add(path)
+                    if kind != "tree":
+                        changed_paths.append(path)
+                if len(changed_paths) >= MAX_BRANCH_DELETE_CHANGED_PATHS:
+                    raise TaskError("unrelated-history branch tree exceeds the bounded path window; refusing deletion")
+            except (TaskError, GitHubAPIError) as tree_error:
+                raise TaskError(
+                    "bounded tree-only branch inspection could not establish complete lifecycle evidence: "
+                    + str(tree_error),
+                    stage="branch_unique_commit_comparison",
+                    code="LIFECYCLE_EVIDENCE_INCOMPLETE",
+                ) from tree_error
         else:
             ahead_by = compare.get("ahead_by")
             behind_by = compare.get("behind_by")
@@ -1725,6 +1757,25 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                     tree_sha = entry[2]
                 return None
 
+            def verified_path_entry(
+                commit_sha: str,
+                path: str,
+                stage: str,
+                commit_tree_cache: dict[str, str],
+                tree_cache: dict[str, dict[str, tuple[str, str, str]]],
+            ) -> tuple[str, str, str] | None:
+                try:
+                    return path_entry(commit_sha, path, stage, commit_tree_cache, tree_cache)
+                except (TaskError, GitHubAPIError) as tree_error:
+                    if comparison_mode != "tree_only":
+                        raise
+                    raise TaskError(
+                        "bounded tree-only path inspection could not establish complete lifecycle evidence: "
+                        + str(tree_error),
+                        stage="branch_unique_commit_comparison",
+                        code="LIFECYCLE_EVIDENCE_INCOMPLETE",
+                    ) from tree_error
+
             default_commit_tree_cache: dict[str, str] = {}
             branch_commit_tree_cache: dict[str, str] = {}
             default_tree_cache: dict[str, dict[str, tuple[str, str, str]]] = {}
@@ -1768,11 +1819,11 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                 replacement_commit_tree_cache: dict[str, str] = {}
                 replacement_tree_cache: dict[str, dict[str, tuple[str, str, str]]] = {}
                 for changed_path in changed_paths:
-                    branch_entry = path_entry(
+                    branch_entry = verified_path_entry(
                         expected_sha, changed_path, "replacement_branch",
                         branch_commit_tree_cache, branch_tree_cache,
                     )
-                    merged_entry = path_entry(
+                    merged_entry = verified_path_entry(
                         merge_sha, changed_path, "replacement_merge",
                         replacement_commit_tree_cache, replacement_tree_cache,
                     )
@@ -1787,11 +1838,11 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
 
             replacement_pr_proof_attempted = False
             for path in changed_paths:
-                default_entry = path_entry(
+                default_entry = verified_path_entry(
                     expected_default_sha, path, "default_branch",
                     default_commit_tree_cache, default_tree_cache,
                 )
-                branch_entry = path_entry(
+                branch_entry = verified_path_entry(
                     expected_sha, path, "branch",
                     branch_commit_tree_cache, branch_tree_cache,
                 )
