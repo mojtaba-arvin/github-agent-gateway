@@ -173,13 +173,20 @@ def classify_queued_workflow_run(age_seconds:int,event:str,source_issues:list[di
     if cancel_requests:
         return "manual_review_required"
     if event=="pull_request":
-        if any(item.get("state")=="open" for item in source_prs):
-            return "active"
-        if source_prs or branch_exists is False:
+        if source_prs:
+            if any(item.get("state")=="open" for item in source_prs):
+                return "active"
+            if all(item.get("state")=="closed" for item in source_prs):
+                return "stale_candidate"
+            return "ambiguous"
+        if branch_exists is False:
             return "stale_candidate"
         return "ambiguous"
     if source_issues:
-        return "active" if any(item.get("state")=="open" for item in source_issues) else "stale_candidate"
+        if any(item.get("state")=="open" for item in source_issues):
+            return "active"
+        if all(item.get("state")=="closed" for item in source_issues):
+            return "stale_candidate"
     return "ambiguous"
 
 def _search_queued_run_issues(token:str,owner:str,name:str,query:str)->list[dict[str,Any]]:
