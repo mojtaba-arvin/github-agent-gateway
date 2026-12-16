@@ -793,7 +793,7 @@ def _apply_ci_patch_artifact(client: GitHubClient, request: GatewayRequest, toke
         "metadata_sha256": p["metadata_sha256"], "changed_paths": paths,
         "change_count": len(paths), "non_force_push": True,
         "default_branch_untouched": True, "readback_verified": True,
-        "checks_terminal": terminal, "checks": check_summary,
+        "readback_attempts": attempt + 1, "checks_terminal": terminal, "checks": check_summary,
         "patch_artifact": patch_source, "metadata_artifact": metadata_source,
     })
 
