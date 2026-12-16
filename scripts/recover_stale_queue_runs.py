@@ -94,22 +94,22 @@ def main() -> int:
     output_path = os.environ.get("GITHUB_OUTPUT")
     if output_path:
         with open(output_path, "a", encoding="utf-8") as output:
-            output.write(f"dispatch_required={'true' if queue_worker['dispatch_required'] else 'false'}\\n")
+            output.write(f"dispatch_required={'true' if queue_worker['dispatch_required'] else 'false'}\n")
             output.write("cancelled_run_ids=" + ",".join(
                 str(item) for item in repository_inventory.get("cancelled_run_ids", [])
                 + queue_worker["cancelled_run_ids"]
-            ) + "\\n")
-            output.write(f"queued_remaining={queue_worker['queued_after']}\\n")
-            output.write(f"in_progress_remaining={queue_worker['in_progress_after']}\\n")
+            ) + "\n")
+            output.write(f"queued_remaining={queue_worker['queued_after']}\n")
+            output.write(f"in_progress_remaining={queue_worker['in_progress_after']}\n")
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary_path:
         with open(summary_path, "a", encoding="utf-8") as summary_file:
-            summary_file.write("### Stale Actions run reconciliation\\n\\n")
-            summary_file.write(f"- Repository-wide stale runs cancelled and verified: {len(repository_inventory.get('cancelled_run_ids', []))}\\n")
-            summary_file.write(f"- Durable queue runs cancelled and verified: {len(queue_worker['cancelled_run_ids'])}\\n")
-            summary_file.write(f"- Queue runs still queued: {queue_worker['queued_after']}\\n")
-            summary_file.write(f"- Queue runs in progress: {queue_worker['in_progress_after']}\\n")
-            summary_file.write(f"- One replacement queue scan required: {queue_worker['dispatch_required']}\\n")
+            summary_file.write("### Stale Actions run reconciliation\n\n")
+            summary_file.write(f"- Repository-wide stale runs cancelled and verified: {len(repository_inventory.get('cancelled_run_ids', []))}\n")
+            summary_file.write(f"- Durable queue runs cancelled and verified: {len(queue_worker['cancelled_run_ids'])}\n")
+            summary_file.write(f"- Queue runs still queued: {queue_worker['queued_after']}\n")
+            summary_file.write(f"- Queue runs in progress: {queue_worker['in_progress_after']}\n")
+            summary_file.write(f"- One replacement queue scan required: {queue_worker['dispatch_required']}\n")
     print(json.dumps(summary, sort_keys=True))
     return 0
 
