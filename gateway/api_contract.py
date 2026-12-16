@@ -151,6 +151,7 @@ OPERATIONS: dict[str, Operation] = {
     "rest.rulesets.delete": Operation("GH-014", {"administration":"write"}, frozenset({"ruleset_id"}), high_risk=True),
     "rest.pull_request.review_comment.create": Operation("GH-016", {"pull_requests":"write"}, frozenset({"pull_number","commit_id","path","line","side","body"}), frozenset({"start_line","start_side"})),
     "rest.pull_requests.update_branch": Operation("GH-020", {"pull_requests":"write","contents":"write"}, frozenset({"pull_number","expected_head_sha"}), high_risk=True),
+    "rest.pull_requests.apply_artifact_patch": Operation("GH-020", {"actions":"read","checks":"read","contents":"write","pull_requests":"read"}, frozenset({"pull_number","expected_head_sha","expected_branch","artifact_id","artifact_run_id","artifact_name","expected_source_run_id","patch_sha256","metadata_sha256","allowed_path_prefix"}), high_risk=True),
     "rest.milestones.list": Operation("GH-017", {"issues":"read"}, frozenset()),
     "rest.milestones.create": Operation("GH-017", {"issues":"write"}, frozenset({"title"}), frozenset({"description","due_on","state"})),
     "rest.milestones.update": Operation("GH-017", {"issues":"write"}, frozenset({"milestone_number"}), frozenset({"title","description","due_on","state"}), high_risk=True),
@@ -450,7 +451,7 @@ CAPABILITY_TRANSPORTS = {
     "GH-016": ("rest.pull_request.review_comment.create",),
     "GH-017": tuple(name for name in OPERATIONS if name.startswith("rest.milestones.")),
     "GH-018": tuple(name for name in OPERATIONS if name.startswith("graphql.projects.")),
-    "GH-020": ("rest.pull_requests.update_branch",),
+    "GH-020": ("rest.pull_requests.update_branch", "rest.pull_requests.apply_artifact_patch"),
     "GH-021": ("bootstrap.adoption", "bootstrap.self_adoption"),
     "GH-022": ("gateway.instance.qualify",),
     "GH-023": ("rest.installation.repositories.list",),
@@ -715,6 +716,26 @@ def parse_request(body: str) -> GatewayRequest:
                 raise TaskError("DISCARD disposition cannot be combined with archive-tag preservation")
         elif "confirm_unique_content_discard" in params:
             raise TaskError("confirm_unique_content_discard is valid only with lifecycle_disposition=DISCARD")
+    if operation == "rest.pull_requests.apply_artifact_patch":
+        if type(params.get("pull_number")) is not int or params["pull_number"] <= 0:
+            raise TaskError("pull_number must be a positive integer")
+        if type(params.get("artifact_id")) is not int or params["artifact_id"] <= 0:
+            raise TaskError("artifact_id must be a positive integer")
+        if type(params.get("artifact_run_id")) is not int or params["artifact_run_id"] <= 0:
+            raise TaskError("artifact_run_id must be a positive integer")
+        if type(params.get("expected_source_run_id")) is not int or params["expected_source_run_id"] <= 0:
+            raise TaskError("expected_source_run_id must be a positive integer")
+        for key in ("expected_head_sha", "patch_sha256", "metadata_sha256"):
+            expected_length = 40 if key == "expected_head_sha" else 64
+            if not isinstance(params.get(key), str) or not re.fullmatch(r"[0-9a-f]{" + "{expected_length}" + r"}", params[key]):
+                raise TaskError(f"{key} must be a full lowercase hexadecimal digest")
+        branch = params.get("expected_branch")
+        if not isinstance(branch, str) or not branch or len(branch) > 255 or branch.startswith("/") or branch.endswith("/") or ".." in branch.split("/") or any(ch in branch for ch in ("\\", " ", "~", "^", ":", "?", "*", "[", "\\")):
+            raise TaskError("expected_branch must be a safe Git branch name")
+        if params.get("allowed_path_prefix") not in {"apps/mobile-customer/", "apps/mobile-pro/"}:
+            raise TaskError("allowed_path_prefix must be one explicit mobile Dart workspace prefix")
+        if not isinstance(params.get("artifact_name"), str) or not re.fullmatch(r"dart-format-pr-[0-9]+-run-[0-9]+", params["artifact_name"]):
+            raise TaskError("artifact_name must match the exact formatter artifact naming contract")
     if operation == "rest.pull_requests.update_branch":
         if type(params.get("pull_number")) is not int or params["pull_number"] <= 0:
             raise TaskError("pull_number must be a positive integer")
