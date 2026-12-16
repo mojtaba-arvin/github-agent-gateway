@@ -622,40 +622,49 @@ def _maintainer_commit_identity(
         raise TaskError("trusted Gateway actor identity does not match the target's verified maintainer identity policy")
     return identity["name"], identity["email"]
 
-
-def _wait_for_ci_patch_readback(
-    client: GitHubClient,
-    pull_path: str,
-    ref_path: str,
-    repository: str,
-    branch: str,
-    expected_sha: str,
-    new_sha: str,
-    *,
-    attempts: int = 15,
-    delay_seconds: float = 2,
-) -> dict[str, Any]:
-    for attempt in range(attempts):
+def _verify_ci_patch_readback(client, pull_path, ref_path, branch, expected_sha, new_sha):
+    """Wait for the branch ref and PR projection to expose the one pushed commit."""
+    for attempt in range(10):
         branch_ref = client.get(ref_path)
         ref_object = branch_ref.get("object") if isinstance(branch_ref, dict) else {}
         ref_sha = ref_object.get("sha") if isinstance(ref_object, dict) else None
-        if ref_sha not in {expected_sha, new_sha}:
-            raise TaskError("PR branch ref advanced to an unexpected commit during read-after-write verification")
-        latest = client.get(pull_path)
-        latest_head = latest.get("head") if isinstance(latest, dict) else {}
-        latest_repo = latest_head.get("repo") if isinstance(latest_head.get("repo"), dict) else {}
-        if (not isinstance(latest, dict) or latest.get("state") != "open" or latest.get("merged") is True
-            or latest_head.get("ref") != branch
-            or str(latest_repo.get("full_name", "")).casefold() != repository.casefold()):
-            raise TaskError("PR identity changed during exact-head read-after-write verification")
-        observed_sha = latest_head.get("sha")
-        if observed_sha not in {expected_sha, new_sha}:
-            raise TaskError("PR head advanced to a different commit during read-after-write verification")
-        if observed_sha == new_sha and ref_sha == new_sha:
-            return latest
-        if attempt + 1 < attempts:
-            time.sleep(delay_seconds)
-    raise TaskError("pushed formatter commit was not visible through the PR API within the read-after-write window")
+        readback = client.get(pull_path)
+        readback_head = readback.get("head") if isinstance(readback, dict) else {}
+        if readback.get("state") != "open" or readback.get("merged") is True or readback_head.get("ref") != branch:
+            raise TaskError("PR state or branch changed after formatter patch push; refusing to claim success")
+        pull_sha = readback_head.get("sha")
+        if ref_sha not in {expected_sha, new_sha} or pull_sha not in {expected_sha, new_sha}:
+            raise TaskError("PR branch moved to an unexpected commit after formatter patch push")
+        if ref_sha == new_sha and pull_sha == new_sha:
+            return readback
+        if attempt < 9:
+            time.sleep(2)
+    raise TaskError("formatter patch push did not become visible on both the exact branch ref and PR head")
+
+def _ci_patch_check_summary(client: GitHubClient, repo: str, head_sha: str) -> tuple[str, list[dict[str, Any]], bool]:
+    checks: list[dict[str, Any]] = []
+    terminal = False
+    for attempt in range(60):
+        checks = client.paginate(repo + "/commits/" + head_sha + "/check-runs?per_page=100")
+        if checks and all(item.get("status") == "completed" for item in checks):
+            terminal = True
+            break
+        if attempt < 59:
+            time.sleep(5)
+    summary = [{
+        "name": item.get("name"), "status": item.get("status"),
+        "conclusion": item.get("conclusion"), "url": item.get("html_url"),
+    } for item in checks]
+    failed = [item for item in checks if item.get("status") == "completed"
+              and item.get("conclusion") not in {"success", "neutral", "skipped"}]
+    if terminal and failed:
+        status = "partial"
+    elif terminal:
+        status = "ok"
+    else:
+        status = "partial"
+    return status, summary, terminal
+
 
 def _apply_ci_patch_artifact(client: GitHubClient, request: GatewayRequest, token: str, *, actor_id: int | None = None, actor_login: str | None = None) -> dict[str, Any]:
     p = request.params
@@ -685,71 +694,79 @@ def _apply_ci_patch_artifact(client: GitHubClient, request: GatewayRequest, toke
     artifact_run_marker = "Artifact-Run-ID: " + str(p["artifact_run_id"])
     source_run_marker = "Source-Run-ID: " + str(p["expected_source_run_id"])
     if current_sha != p["expected_head_sha"]:
-        commit = client.get(repo + "/commits/" + current_sha)
-        commit_data = (commit.get("commit") or {}) if isinstance(commit, dict) else {}
-        message = commit_data.get("message") or ""
-        prior_request = re.search(r"(?m)^Gateway-Request-ID:\s*([A-Za-z0-9._-]+)\s*$", message)
-        parents = commit.get("parents") or []
-        commit_author = commit_data.get("author") or {}
-        commit_committer = commit_data.get("committer") or {}
-        commit_files = commit.get("files") or []
-        prior_paths = sorted(
-            item.get("filename", "") for item in commit_files
-            if isinstance(item, dict)
-        )
-        manifest_valid = bool(prior_paths) and len(prior_paths) == len(commit_files) and all(
-            item.get("status") == "modified"
-            and isinstance(item.get("filename"), str)
-            and item["filename"].startswith(p["allowed_path_prefix"])
-            and item["filename"].endswith(".dart")
-            and "\\" not in item["filename"]
-            and all(part not in {"", ".", ".."} for part in PurePosixPath(item["filename"]).parts)
-            for item in commit_files if isinstance(item, dict)
-        )
-        parent_valid = len(parents) == 1 and parents[0].get("sha") == p["expected_head_sha"]
-        if (
-            prior_request and digest_marker in message and metadata_marker in message
-            and artifact_marker in message and artifact_run_marker in message
-            and source_run_marker in message and parent_valid and manifest_valid
-        ):
-            commit_name, commit_email = _maintainer_commit_identity(
-                client, request, pull, default_branch, actor_id, actor_login
+        comparison = client.get(repo + "/compare/" + p["expected_head_sha"] + "..." + current_sha)
+        history = comparison.get("commits") if isinstance(comparison, dict) else []
+        ahead_by = comparison.get("ahead_by") if isinstance(comparison, dict) else None
+        if not isinstance(history, list) or not isinstance(ahead_by, int) or ahead_by != len(history):
+            return _result(op, "error", {"pull_number": pull_number, "branch": branch,
+                "expected_head_sha": p["expected_head_sha"], "actual_head_sha": current_sha,
+                "errors": [{"code": "INCOMPLETE_HISTORY", "message": "Could not verify the complete PR commit ancestry; no patch was applied."}]})
+        applied_commit = None
+        for candidate in history:
+            candidate_data = candidate.get("commit") if isinstance(candidate, dict) else {}
+            candidate_message = (candidate_data.get("message") if isinstance(candidate_data, dict) else "") or ""
+            candidate_parents = (candidate.get("parents") or []) if isinstance(candidate, dict) else []
+            candidate_parent_shas = [item.get("sha") for item in candidate_parents if isinstance(item, dict)]
+            if (digest_marker in candidate_message and metadata_marker in candidate_message
+                    and artifact_marker in candidate_message and artifact_run_marker in candidate_message
+                    and source_run_marker in candidate_message and "Gateway-Request-ID: " in candidate_message
+                    and candidate_parent_shas == [p["expected_head_sha"]]):
+                applied_commit = client.get(repo + "/commits/" + candidate.get("sha", ""))
+                break
+        if applied_commit is not None:
+            commit_data = applied_commit.get("commit") if isinstance(applied_commit, dict) else {}
+            message = (commit_data.get("message") if isinstance(commit_data, dict) else "") or ""
+            prior_request_id = next((line.split(":", 1)[1].strip() for line in message.splitlines()
+                                    if line.startswith("Gateway-Request-ID: ")), "")
+            parents = applied_commit.get("parents") or []
+            commit_author = commit_data.get("author") if isinstance(commit_data, dict) else {}
+            commit_committer = commit_data.get("committer") if isinstance(commit_data, dict) else {}
+            commit_files = applied_commit.get("files") or []
+            prior_paths = sorted(item.get("filename", "") for item in commit_files if isinstance(item, dict))
+            manifest_valid = bool(prior_paths) and len(prior_paths) == len(commit_files) and all(
+                item.get("status") == "modified"
+                and isinstance(item.get("filename"), str)
+                and item["filename"].startswith(p["allowed_path_prefix"])
+                and item["filename"].endswith(".dart")
+                and "\\" not in item["filename"]
+                and all(part not in {"", ".", ".."} for part in PurePosixPath(item["filename"]).parts)
+                for item in commit_files if isinstance(item, dict)
             )
-            identity_valid = (
-                commit_author.get("name") == commit_name
-                and commit_author.get("email") == commit_email
-                and commit_committer.get("name") == commit_name
-                and commit_committer.get("email") == commit_email
-            )
-            if identity_valid:
-                checks = client.paginate(repo + "/commits/" + current_sha + "/check-runs?per_page=100")
-                terminal = bool(checks) and all(item.get("status") == "completed" for item in checks)
-                failed = [item for item in checks if item.get("status") == "completed"
-                          and item.get("conclusion") not in {"success", "neutral", "skipped"}]
-                check_summary = [{
-                    "name": item.get("name"), "status": item.get("status"),
-                    "conclusion": item.get("conclusion"), "url": item.get("html_url"),
-                } for item in checks]
-                request_matches = request_marker in message
-                return _result(op, "ok" if terminal and not failed else "partial", {
-                    "pull_number": pull_number, "branch": branch,
-                    "previous_head_sha": p["expected_head_sha"], "head_sha": current_sha,
-                    "artifact_id": p["artifact_id"], "artifact_run_id": p["artifact_run_id"],
-                    "source_run_id": p["expected_source_run_id"],
-                    "patch_sha256": p["patch_sha256"], "metadata_sha256": p["metadata_sha256"],
-                    "changed_paths": prior_paths, "change_count": len(prior_paths),
-                    "already_applied": True, "patch_applied": True,
-                    "recovered_from_ambiguous_write": not request_matches,
-                    "applied_request_id": prior_request.group(1),
-                    "commit_parent_verified": True, "commit_identity_verified": True,
-                    "commit_manifest_verified": True, "readback_verified": True,
-                    "non_force_push": True, "default_branch_untouched": True,
-                    "checks_terminal": terminal, "checks": check_summary,
-                })
+            parent_valid = len(parents) == 1 and parents[0].get("sha") == p["expected_head_sha"]
+            ref_path = repo + "/git/ref/heads/" + urllib.parse.quote(branch, safe="")
+            branch_ref = client.get(ref_path)
+            ref_sha = (branch_ref.get("object") or {}).get("sha") if isinstance(branch_ref, dict) else None
+            if prior_request_id and parent_valid and manifest_valid and ref_sha == current_sha:
+                commit_name, commit_email = _maintainer_commit_identity(
+                    client, request, pull, default_branch, actor_id, actor_login
+                )
+                identity_valid = (
+                    isinstance(commit_author, dict) and commit_author.get("name") == commit_name
+                    and str(commit_author.get("email", "")).casefold() == commit_email.casefold()
+                    and isinstance(commit_committer, dict) and commit_committer.get("name") == commit_name
+                    and str(commit_committer.get("email", "")).casefold() == commit_email.casefold()
+                )
+                if identity_valid:
+                    status, check_summary, terminal = _ci_patch_check_summary(client, repo, current_sha)
+                    return _result(op, status, {
+                        "pull_number": pull_number, "branch": branch,
+                        "previous_head_sha": p["expected_head_sha"], "head_sha": current_sha,
+                        "applied_commit_sha": applied_commit.get("sha"),
+                        "artifact_id": p["artifact_id"], "artifact_run_id": p["artifact_run_id"],
+                        "source_run_id": p["expected_source_run_id"],
+                        "patch_sha256": p["patch_sha256"], "metadata_sha256": p["metadata_sha256"],
+                        "changed_paths": prior_paths, "change_count": len(prior_paths),
+                        "already_applied": True, "patch_applied": True,
+                        "recovered_from_ambiguous_write": request_marker not in message,
+                        "applied_request_id": prior_request_id,
+                        "commit_parent_verified": True, "commit_identity_verified": True,
+                        "commit_manifest_verified": True, "readback_verified": True,
+                        "non_force_push": True, "default_branch_untouched": True,
+                        "checks_terminal": terminal, "checks": check_summary,
+                    })
         return _result(op, "error", {"pull_number": pull_number, "branch": branch,
             "expected_head_sha": p["expected_head_sha"], "actual_head_sha": current_sha,
-            "errors": [{"code": "STALE_HEAD", "message": "PR head changed; no patch was applied."}]})
-
+            "errors": [{"code": "STALE_HEAD", "message": "PR history contains no exact-parent commit for this complete artifact identity."}]})
 
     def artifact_file(path: str, digest: str) -> tuple[bytes, dict[str, Any]]:
         params = dict(p)
@@ -815,12 +832,12 @@ def _apply_ci_patch_artifact(client: GitHubClient, request: GatewayRequest, toke
         git(["config", "user.email", commit_email], cwd=worktree)
         git(["add", "--", *paths], cwd=worktree)
         message = (
-            "chore(mobile): apply exact-head formatter artifact\n\n"
-            + request_marker + "\n" + digest_marker + "\n" + metadata_marker
-            + "\n" + artifact_marker + "\n" + artifact_run_marker + "\n" + source_run_marker
+            "chore(mobile): apply exact-head formatter artifact\\n\\n"
+            + request_marker + "\\n" + digest_marker + "\\n" + metadata_marker
+            + "\\n" + artifact_marker + "\\n" + artifact_run_marker + "\\n" + source_run_marker
         )
         git([
-            "commit", "-m", message.split("\n")[0], "-m", request_marker,
+            "commit", "-m", message.split("\\n")[0], "-m", request_marker,
             "-m", digest_marker, "-m", metadata_marker, "-m", artifact_marker,
             "-m", artifact_run_marker, "-m", source_run_marker,
         ], cwd=worktree)
@@ -832,10 +849,8 @@ def _apply_ci_patch_artifact(client: GitHubClient, request: GatewayRequest, toke
             raise TaskError("PR head changed immediately before push; refusing to write")
         git(["push", "origin", "HEAD:refs/heads/" + branch], cwd=worktree, timeout=240)
 
-    ref_path = repo + "/git/ref/" + urllib.parse.quote("heads/" + branch, safe="/")
-    readback = _wait_for_ci_patch_readback(
-        client, pull_path, ref_path, request.repository, branch, p["expected_head_sha"], new_sha
-    )
+    ref_path = repo + "/git/ref/heads/" + urllib.parse.quote(branch, safe="")
+    _verify_ci_patch_readback(client, pull_path, ref_path, branch, p["expected_head_sha"], new_sha)
 
     checks: list[dict[str, Any]] = []
     terminal = False
@@ -853,7 +868,7 @@ def _apply_ci_patch_artifact(client: GitHubClient, request: GatewayRequest, toke
     failed = [item for item in checks if item.get("status") == "completed"
               and item.get("conclusion") not in {"success", "neutral", "skipped"}]
     if terminal and failed:
-        status = "partial"
+        status = "error"
     elif terminal:
         status = "ok"
     else:
@@ -864,7 +879,7 @@ def _apply_ci_patch_artifact(client: GitHubClient, request: GatewayRequest, toke
         "artifact_id": p["artifact_id"], "artifact_run_id": p["artifact_run_id"],
         "source_run_id": p["expected_source_run_id"], "patch_sha256": p["patch_sha256"],
         "metadata_sha256": p["metadata_sha256"], "changed_paths": paths,
-        "change_count": len(paths), "patch_applied": True, "non_force_push": True,
+        "change_count": len(paths), "non_force_push": True,
         "default_branch_untouched": True, "readback_verified": True,
         "checks_terminal": terminal, "checks": check_summary,
         "patch_artifact": patch_source, "metadata_artifact": metadata_source,
