@@ -12,6 +12,7 @@ import os
 import re
 import subprocess
 import sys
+import urllib.parse
 from typing import Any, Callable
 
 APPLY_WORKFLOW = "gateway-inbox-apply.yml"
@@ -51,11 +52,25 @@ def build_dispatch_payload(request: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(repository, str) or not REPOSITORY_RE.fullmatch(repository):
         raise ValueError("repository is invalid")
 
+    preview_run_url = request.get("preview_run_url")
+    if not isinstance(preview_run_url, str):
+        raise ValueError("preview_run_url is invalid")
+    preview_url = urllib.parse.urlparse(preview_run_url)
+    if (
+        preview_url.scheme != "https"
+        or preview_url.netloc != "github.com"
+        or preview_url.query
+        or preview_url.fragment
+        or not re.fullmatch(r"/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/actions/runs/[1-9][0-9]{0,17}", preview_url.path)
+    ):
+        raise ValueError("preview_run_url is invalid")
+
     gateway_sha = request.get("gateway_sha")
     if not isinstance(gateway_sha, str) or not SHA_RE.fullmatch(gateway_sha):
         raise ValueError("gateway_sha is invalid")
 
     queue_attempt = _positive_integer(request.get("queue_attempt") or 1, "queue_attempt")
+    queue_run_id = _positive_integer(request.get("queue_run_id"), "queue_run_id")
     idempotency_key = request.get("idempotency_key") or ""
     operation = request.get("operation") or ""
     if not isinstance(idempotency_key, str) or len(idempotency_key) > 255:
@@ -74,6 +89,8 @@ def build_dispatch_payload(request: dict[str, Any]) -> dict[str, Any]:
             "idempotency_key": idempotency_key,
             "operation": operation,
             "queue_attempt": queue_attempt,
+            "queue_run_id": queue_run_id,
+            "preview_run_url": preview_run_url,
             "gateway_sha": gateway_sha,
         },
     }
