@@ -14,6 +14,7 @@ from gateway.api_executor import (
     _apply_ci_patch_artifact,
     _parse_ci_patch_metadata,
     _validate_ci_patch_paths,
+    _verify_ci_patch_readback,
 )
 
 REPOSITORY = "mojtaba-arvin/ai-service-marketplace"
@@ -216,6 +217,47 @@ class ApplyArtifactPatchGuardTests(unittest.TestCase):
         self.assertIn("chore(mobile): apply exact-head formatter artifact", commit)
         self.assertNotIn("--force", push)
         self.assertIn("HEAD:refs/heads/work/issue-338-execution", push)
+
+
+class ApplyArtifactPatchReadbackTests(unittest.TestCase):
+    def test_waits_for_pr_head_to_catch_up_after_successful_branch_push(self):
+        new_sha = "c" * 40
+        ref_path = "/repos/" + REPOSITORY + "/git/ref/heads/work%2Fissue-338-execution"
+
+        class Client:
+            def __init__(self):
+                self.ref_reads = 0
+                self.pull_reads = 0
+
+            def get(self, path):
+                if path == ref_path:
+                    self.ref_reads += 1
+                    return {"object": {"sha": new_sha if self.ref_reads >= 2 else HEAD}}
+                if path.endswith("/pulls/889"):
+                    self.pull_reads += 1
+                    return ApplyArtifactPatchGuardTests().pull(head=new_sha if self.pull_reads >= 3 else HEAD)
+                raise AssertionError(path)
+
+        client = Client()
+        with patch("gateway.api_executor.time.sleep"):
+            result = _verify_ci_patch_readback(client, "/repos/" + REPOSITORY + "/pulls/889", ref_path, "work/issue-338-execution", HEAD, new_sha)
+        self.assertEqual(result["head"]["sha"], new_sha)
+        self.assertGreaterEqual(client.ref_reads, 3)
+        self.assertGreaterEqual(client.pull_reads, 3)
+
+    def test_rejects_unexpected_branch_movement_after_push(self):
+        ref_path = "/repos/" + REPOSITORY + "/git/ref/heads/work%2Fissue-338-execution"
+
+        class Client:
+            def get(self, path):
+                if path == ref_path:
+                    return {"object": {"sha": "d" * 40}}
+                if path.endswith("/pulls/889"):
+                    return ApplyArtifactPatchGuardTests().pull(head="d" * 40)
+                raise AssertionError(path)
+
+        with self.assertRaises(TaskError):
+            _verify_ci_patch_readback(Client(), "/repos/" + REPOSITORY + "/pulls/889", ref_path, "work/issue-338-execution", HEAD, "c" * 40)
 
 
 class ApplyArtifactPatchContractTests(unittest.TestCase):
