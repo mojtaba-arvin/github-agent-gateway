@@ -130,6 +130,15 @@ def _reconcile_existing_pr_apply(
     for attempt in range(5):
         observed = {"attempt": attempt + 1}
         try:
+            base_ref = bootstrap_template_update.graphql_ref(
+                repository, f"refs/heads/{binding.get('base_branch', default_branch)}"
+            )
+            observed["destination_base_sha"] = ((base_ref or {}).get("target") or {}).get("oid")
+            if observed["destination_base_sha"] != destination_base_sha:
+                return {
+                    "verified": False, "reason": "DESTINATION_BASE_CHANGED",
+                    "expected": expected, "observed": observed,
+                }
             ref = bootstrap_template_update.graphql_ref(repository, f"refs/heads/{branch}")
             branch_sha = ((ref or {}).get("target") or {}).get("oid")
             observed["branch_ref_sha"] = branch_sha
