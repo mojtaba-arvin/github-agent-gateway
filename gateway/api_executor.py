@@ -1806,7 +1806,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             if (
                 replacement_pr_number is None
                 or not isinstance(replacement_pr_branch, str)
-                or not re.fullmatch(r"(?!/)(?!.*//)(?!.*\\.\\.)(?!.*(?:^|/)\\.)(?!.*(?:^|/)[^/]*\\.lock(?:/|$))(?!.*@\\{)(?!.*[/.]$)[A-Za-z0-9][A-Za-z0-9._/-]{0,239}", replacement_pr_branch)
+                or not re.fullmatch(r"(?!/)(?!.*//)(?!.*\.\.)(?!.*(?:^|/)\.)(?!.*(?:^|/)[^/]*\.lock(?:/|$))(?!.*@\{)(?!.*[/.]$)[A-Za-z0-9][A-Za-z0-9._/-]{0,239}", replacement_pr_branch)
                 or replacement_pr_branch == branch
                 or not isinstance(replacement_pr_head_sha, str)
                 or not re.fullmatch(r"[0-9a-f]{40}", replacement_pr_head_sha)
