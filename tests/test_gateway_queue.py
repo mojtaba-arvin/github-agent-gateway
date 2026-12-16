@@ -913,6 +913,32 @@ class GatewayQueueRecordTests(unittest.TestCase):
         with patch("scripts.process_gateway_queue.inspect_queue_run", return_value=queue_run):
             self.assertEqual(verified_result_comments_for_record("token", "mojtaba-arvin/github-agent-gateway", record, [mismatched_parent]), [])
 
+    def test_queue_native_terminal_result_requires_exact_request_identity(self):
+        record = {
+            "request_id": "gateway-test",
+            "request_digest": "a" * 64,
+            "repository": "mojtaba-arvin/video-service",
+            "preview_run": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/40",
+            "queue_run_id": "41",
+            "queue_run_url": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/41",
+        }
+        queue_run = {"id": 41, "path": ".github/workflows/gateway-inbox-queue.yml",
+            "repository": {"full_name": "mojtaba-arvin/github-agent-gateway"}}
+        for status in ("duplicate", "ok"):
+            body = chr(10).join([
+                "gateway-result:v1", "", "Request: gateway-test",
+                "Request digest: " + "a" * 64, "Target repository: mojtaba-arvin/video-service",
+                "Preview workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/40",
+                f"Status: {status}",
+                "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/41",
+                "Queue workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/41",
+            ])
+            comment = {"id": 93, "user": {"login": "github-actions[bot]"}, "body": body}
+            with patch("scripts.process_gateway_queue.inspect_queue_run", return_value=queue_run):
+                verified = verified_result_comments_for_record("token", "mojtaba-arvin/github-agent-gateway", record, [comment])
+            self.assertEqual(verified, [comment])
+
+
     def test_verified_success_result_closes_issue_with_shared_lifecycle_reason(self):
         from gateway.issue_lifecycle import close_reason_for_result
         with patch("scripts.process_gateway_queue.api") as api_mock:
