@@ -563,6 +563,7 @@ if __name__ == "__main__":
 
 
 class WorkflowRunInventoryRetryTests(unittest.TestCase):
+    """Regression coverage for issue #7325's bounded inventory retry."""
     def test_transient_empty_page_restarts_exact_query_once(self):
         full_page = {
             "total_count": 101,
