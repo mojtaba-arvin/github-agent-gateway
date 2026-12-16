@@ -2,7 +2,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import unittest
-from gateway.api_contract import BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, parse_request, template_update_idempotency_key
+from gateway.api_contract import BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, parse_request, template_update_idempotency_key
 from gateway.task import TaskError
 
 SOURCE=BOOTSTRAP_SOURCE_COMMIT
@@ -175,11 +175,40 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
 
 
     def test_gh021_engines_use_separate_immutable_source_pins(self):
-        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "8d41897a096cb8377b26150914ca40a962114134")
+        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "658b9304e98a5d6eb389ce047340d452b75ae507")
+        self.assertEqual(
+            BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS,
+            frozenset({"8d41897a096cb8377b26150914ca40a962114134", "658b9304e98a5d6eb389ce047340d452b75ae507"}),
+        )
         self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
         self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
-        schema_text = (Path(__file__).resolve().parents[1] / "schemas/gateway-request-v1.schema.json").read_text(encoding="utf-8")
-        self.assertEqual(schema_text.count(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT), 2)
+        schema = json.loads((Path(__file__).resolve().parents[1] / "schemas/gateway-request-v1.schema.json").read_text(encoding="utf-8"))
+        adoption = next(item for item in schema["allOf"] if item.get("if", {}).get("properties", {}).get("operation", {}).get("const") == "bootstrap.adoption")
+        variants = adoption["then"]["properties"]["params"]["oneOf"]
+        preview = next(item for item in variants if item["properties"]["operation"]["const"] == "template_update_preview")
+        apply = next(item for item in variants if item["properties"]["operation"]["const"] == "template_update_apply")
+        self.assertEqual(set(preview["properties"]["source_commit"]["enum"]), set(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS))
+        self.assertEqual(set(apply["properties"]["source_commit"]["enum"]), set(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS))
+
+    def test_dev34_compatibility_and_dev35_current_template_pins_are_accepted(self):
+        for source_commit in BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS:
+            with self.subTest(source_commit=source_commit):
+                preview = parse_request(make({
+                    "contract_version": 1,
+                    "operation": "template_update_preview",
+                    "source_commit": source_commit,
+                }))
+                self.assertEqual(preview.params["source_commit"], source_commit)
+                key = template_update_idempotency_key("example/project", source_commit, BASE, DIGEST)
+                apply = parse_request(make({
+                    "contract_version": 1,
+                    "operation": "template_update_apply",
+                    "source_commit": source_commit,
+                    "destination_base_sha": BASE,
+                    "plan_digest": DIGEST,
+                    "idempotency_key": key,
+                }))
+                self.assertEqual(apply.params["source_commit"], source_commit)
 
     def test_previous_dev31_and_dev32_template_update_pins_are_rejected(self):
         for old_source, label in (
@@ -299,8 +328,8 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         variants = adoption["then"]["properties"]["params"]["oneOf"]
         preview = next(item for item in variants if item["properties"]["operation"]["const"] == "template_update_preview")
         apply = next(item for item in variants if item["properties"]["operation"]["const"] == "template_update_apply")
-        self.assertEqual(preview["properties"]["source_commit"]["const"], BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
-        self.assertEqual(apply["properties"]["source_commit"]["const"], BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
+        self.assertEqual(set(preview["properties"]["source_commit"]["enum"]), set(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS))
+        self.assertEqual(set(apply["properties"]["source_commit"]["enum"]), set(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS))
         existing_pr = preview["properties"]["existing_pr"]
         self.assertFalse(existing_pr["additionalProperties"])
         self.assertEqual(
