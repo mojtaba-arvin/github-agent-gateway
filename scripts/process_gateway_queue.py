@@ -840,6 +840,9 @@ def inspect_apply_run(token:str,repository:str,run_id:str)->dict[str,Any]|None:
 def verified_result_comments_for_record(token:str,repository:str,record:dict[str,Any],
         comments:list[dict[str,Any]],server_url:str="https://github.com")->list[dict[str,Any]]:
     """Bind a terminal Apply result to both its parent queue run and its own exact workflow run."""
+    matches=matching_results(comments,str(record.get("request_id") or ""))
+    if not matches:
+        return []
     queue_run_id=str(record.get("queue_run_id") or "")
     if not queue_run_id.isdigit() or inspect_queue_run(token,repository,queue_run_id) is None:
         return []
@@ -850,7 +853,7 @@ def verified_result_comments_for_record(token:str,repository:str,record:dict[str
             return []
     verified=[]
     checked_apply_runs:set[str]=set()
-    for comment,header in matching_results(comments,str(record.get("request_id") or "")):
+    for comment,header in matches:
         result_run_id=parse_actions_run_id(header.get("workflow_run",""),repository,server_url)
         if not result_run_id:
             continue
