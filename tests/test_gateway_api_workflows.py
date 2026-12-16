@@ -450,6 +450,15 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn('close_terminal_issue(token,owner,name,issue["number"],reconciled.get("terminal_status"),reconciled.get("terminal_result_payload"))', queue_script)
         self.assertIn('{"state":"closed","state_reason":reason}', queue_script)
 
+    def test_apply_keeps_gateway_request_index_until_queue_marker_terminal(self):
+        success = self.apply.split("Close the source Issue after a publishable successful result", 1)[1].split("Explain safe resubmission", 1)[0]
+        failure = self.apply.split("Close the source Issue after a deterministic terminal failure", 1)[1].split("Quarantine ambiguous atomic-claim failures", 1)[0]
+        self.assertNotIn("labels/gateway-request", success)
+        self.assertNotIn("labels/gateway-request", failure)
+        queue_script = (ROOT / "scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        self.assertIn('api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue["number"]}/labels/gateway-request")', queue_script)
+        self.assertIn("verified_result_comments_for_record", queue_script)
+
     def test_legacy_pre_executor_verification_has_only_gateway_actions_read(self):
         execute = self.apply.split("  execute:\n", 1)[1].split("  privacy-cleanup:", 1)[0]
         permissions = execute.split("    permissions:\n", 1)[1].split("    steps:", 1)[0]
