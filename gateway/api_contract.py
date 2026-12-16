@@ -17,7 +17,7 @@ MARKER = "gateway-request:v1"
 BOOTSTRAP_SOURCE_REPOSITORY = "mojtaba-arvin/github-repository-bootstrap"
 BOOTSTRAP_SOURCE_COMMIT = "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
 BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
-BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "658b9304e98a5d6eb389ce047340d452b75ae507"
+BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "a9d05b6175bc092f911b7e2c4609b79d4ec4d5e9"
 BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
     "8d41897a096cb8377b26150914ca40a962114134",
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
@@ -469,6 +469,8 @@ class GatewayRequest:
 
     @property
     def permissions(self) -> dict[str, str]:
+        if self.operation in {"bootstrap.adoption", "bootstrap.self_adoption"}:
+            return required_permissions_for_request(self)
         return dict(self.spec.permissions)
 
 def _check_json_depth(value: Any, depth: int = 0) -> None:
@@ -1076,12 +1078,14 @@ BOOTSTRAP_EXISTING_PR_PREVIEW_PERMISSIONS = {
     "contents": "read",
     "issues": "read",
     "pull_requests": "read",
+    "administration": "read",
 }
 BOOTSTRAP_EXISTING_PR_APPLY_PERMISSIONS = {
     "contents": "write",
     "workflows": "write",
     "issues": "read",
     "pull_requests": "read",
+    "administration": "read",
 }
 
 

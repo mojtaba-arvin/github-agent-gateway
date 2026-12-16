@@ -23,8 +23,8 @@ def body(operation: str, params: dict, *, repository: str = REPOSITORY, request_
 class GatewayRequestContractTests(unittest.TestCase):
     def test_gh021_uses_bootstrap_revision_with_optional_process_label(self):
         self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
-        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "658b9304e98a5d6eb389ce047340d452b75ae507")
-        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, frozenset({"8d41897a096cb8377b26150914ca40a962114134", "658b9304e98a5d6eb389ce047340d452b75ae507"}))
+        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "a9d05b6175bc092f911b7e2c4609b79d4ec4d5e9")
+        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, frozenset({"8d41897a096cb8377b26150914ca40a962114134", "a9d05b6175bc092f911b7e2c4609b79d4ec4d5e9"}))
 
     def test_gateway_failure_close_preserves_request_index_until_reconciliation(self):
         root = Path(__file__).resolve().parents[1]
@@ -1505,7 +1505,7 @@ class BootstrapExistingAdoptionPrContractTests(unittest.TestCase):
 
     def test_existing_pr_preview_is_read_only_and_binds_exact_identity(self):
         request = self.request("template_update_preview")
-        expected = {"contents": "read", "issues": "read", "pull_requests": "read"}
+        expected = {"contents": "read", "issues": "read", "pull_requests": "read", "administration": "read"}
         self.assertEqual(request.permissions, expected)
         self.assertEqual(required_permissions_for_request(request), expected)
         self.assertEqual(request.params["existing_pr"], self.context)
@@ -1514,7 +1514,7 @@ class BootstrapExistingAdoptionPrContractTests(unittest.TestCase):
 
     def test_existing_pr_apply_uses_only_minimum_pr_update_permissions(self):
         request = self.request("template_update_apply")
-        expected = {"contents": "write", "workflows": "write", "issues": "read", "pull_requests": "read"}
+        expected = {"contents": "write", "workflows": "write", "issues": "read", "pull_requests": "read", "administration": "read"}
         self.assertEqual(request.permissions, expected)
         self.assertEqual(required_permissions_for_request(request), expected)
         self.assertTrue(request.spec.high_risk)
