@@ -877,7 +877,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
             "queue_run_id": "41",
             "queue_run_url": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/41",
         }
-        body = "\\n".join([
+        body = chr(10).join([
             "gateway-result:v1", "", "Request: gateway-test", "Status: ok",
             "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/42",
             "Queue workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/41",
@@ -893,10 +893,18 @@ class GatewayQueueRecordTests(unittest.TestCase):
         inspect_queue.assert_called_once_with("token", "mojtaba-arvin/github-agent-gateway", "41")
         inspect_apply.assert_called_once_with("token", "mojtaba-arvin/github-agent-gateway", "42")
 
+
+    def test_apply_result_reconciliation_does_not_read_runs_without_matching_result(self):
+        record = {"request_id": "gateway-test", "queue_run_id": "41"}
+        with patch("scripts.process_gateway_queue.inspect_queue_run") as inspect_queue:
+            verified = verified_result_comments_for_record("token", "mojtaba-arvin/github-agent-gateway", record, [])
+        self.assertEqual(verified, [])
+        inspect_queue.assert_not_called()
+
     def test_apply_result_rejects_mismatched_parent_queue_run(self):
         record = {"request_id": "gateway-test", "queue_run_id": "41",
             "queue_run_url": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/41"}
-        body = "\\n".join([
+        body = chr(10).join([
             "gateway-result:v1", "", "Request: gateway-test", "Status: ok",
             "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/42",
             "Queue workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/99",
@@ -1370,6 +1378,10 @@ class AsynchronousApplyDispatchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_dispatch_payload(request)
         request = self.sample_request("short")
+        with self.assertRaises(ValueError):
+            build_dispatch_payload(request)
+        request = self.sample_request()
+        request["queue_run_id"] = "not-a-run"
         with self.assertRaises(ValueError):
             build_dispatch_payload(request)
 
