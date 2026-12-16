@@ -75,7 +75,7 @@ def test_watchdog_run_name_exposes_the_gateway_injected_correlation_id():
 
     workflow = (Path(__file__).resolve().parents[1] /
                 ".github/workflows/agent-native-process-watchdog.yml").read_text(encoding="utf-8")
-    assert "run-name: Agent Native process watchdog / ${{ inputs.gateway_request_id || github.run_id }}" in workflow
+    assert "run-name: Agent Native process watchdog / ${{ github.event_name }} / ${{ github.run_id }}" in workflow
 
 
 
@@ -156,3 +156,15 @@ def test_watchdog_run_name_is_safe_for_schedule_and_manual_dispatch():
     assert "inputs.gateway_request_id" not in workflow
     assert 'cron: "*/5 * * * *"' in workflow
     assert "  workflow_dispatch:" in workflow
+
+
+def test_watchdog_has_event_driven_gateway_triggers_as_well_as_schedule():
+    from pathlib import Path
+
+    workflow = (Path(__file__).resolve().parents[1] /
+                ".github/workflows/agent-native-process-watchdog.yml").read_text(encoding="utf-8")
+    assert "  push:" in workflow
+    assert "  workflow_run:" in workflow
+    assert "- Gateway target workflow lifecycle observer" in workflow
+    assert "- Gateway Issue Inbox durable Apply queue" in workflow
+    assert 'cron: "*/5 * * * *"' in workflow
