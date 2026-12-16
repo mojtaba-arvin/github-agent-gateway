@@ -107,26 +107,89 @@ class ApplyArtifactPatchGuardTests(unittest.TestCase):
             "body": "## AI assistance\nMaintainer-directed AI-assisted work.\n<!-- maintainer-directed-ai-work -->",
         }
 
-    def test_duplicate_request_is_idempotent_when_head_commit_has_both_markers(self):
-        req = request()
-        marker = "Gateway-Request-ID: " + req.request_id
-        digest = "Artifact-SHA256: " + req.params["patch_sha256"]
+    def _identity_policy_response(self):
+        policy = "\n".join([
+            "# Commit identity and attribution policy", "",
+            "For maintainer-directed AI-assisted work, use the following Git author identity only after confirming that the exact email is verified on the maintainer's GitHub account:",
+            "", "- Name: " + chr(96) + "Mojtaba Arvin" + chr(96),
+            "- Email: " + chr(96) + "m.arvin@live.com" + chr(96), "",
+        ])
+        encoded = base64.b64encode(policy.encode()).decode()
+        return {"encoding": "base64", "content": encoded[:40] + "\n" + encoded[40:]}
 
+    def _candidate_commit(self, req, prior_request_id=None, sha="b" * 40):
+        prior_request_id = prior_request_id or req.request_id
+        message = (
+            "chore(mobile): apply exact-head formatter artifact\n\n"
+            + "Gateway-Request-ID: " + prior_request_id + "\n"
+            + "Artifact-SHA256: " + req.params["patch_sha256"]
+        )
+        identity = {"name": "Mojtaba Arvin", "email": "m.arvin@live.com"}
+        return {
+            "sha": sha,
+            "commit": {"message": message, "author": identity, "committer": identity},
+            "parents": [{"sha": req.params["expected_head_sha"]}],
+            "files": [{"filename": "apps/mobile-customer/lib/src/app.dart", "status": "modified"}],
+        }
+
+    def _recovery_client(self, req, prior_request_id=None, checks=None):
+        candidate = self._candidate_commit(req, prior_request_id)
+        current_sha = candidate["sha"]
         class Client:
-            def get(self, path):
+            def get(inner, path):
                 if path.endswith("/pulls/889"):
-                    return self.pull(head="b" * 40)
+                    return ApplyArtifactPatchGuardTests.pull(self, head=current_sha)
                 if path == "/repos/" + REPOSITORY:
                     return {"default_branch": "main"}
-                if path.endswith("/commits/" + "b" * 40):
-                    return {"commit": {"message": marker + "\n" + digest}}
+                if "/compare/" in path:
+                    return {"ahead_by": 1, "behind_by": 0, "commits": [candidate]}
+                if path.endswith("/commits/" + current_sha):
+                    return candidate
+                if path.endswith("/contents/COMMIT_IDENTITY.md?ref=main"):
+                    return ApplyArtifactPatchGuardTests._identity_policy_response(self)
+                if path.endswith("/git/ref/heads/work/issue-338-execution"):
+                    return {"object": {"sha": current_sha}}
                 raise AssertionError(path)
 
-        client = Client()
-        client.pull = self.pull
-        result = _apply_ci_patch_artifact(client, req, "app-token")
+            def paginate(inner, path):
+                return checks or [{"name": "Check Dart formatting", "status": "completed", "conclusion": "success"}]
+        return Client()
+
+    def test_duplicate_request_is_idempotent_when_head_commit_has_both_markers(self):
+        req = request()
+        result = _apply_ci_patch_artifact(
+            self._recovery_client(req), req, "app-token",
+            actor_id=6056661, actor_login="mojtaba-arvin",
+        )
         self.assertEqual(result["status"], "ok")
         self.assertTrue(result["data"]["already_applied"])
+        self.assertTrue(result["data"]["commit_parent_verified"])
+        self.assertTrue(result["data"]["commit_identity_verified"])
+
+    def test_ambiguous_write_retry_recovers_for_prior_request_with_same_exact_artifact(self):
+        req = request(request_id="gateway-20261216-7136-recovery-889")
+        prior_id = "aimarketplace-format-pr889-retry-20261216-01"
+        result = _apply_ci_patch_artifact(
+            self._recovery_client(req, prior_request_id=prior_id), req, "app-token",
+            actor_id=6056661, actor_login="mojtaba-arvin",
+        )
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["data"]["already_applied"])
+        self.assertTrue(result["data"]["recovered_from_ambiguous_write"])
+        self.assertEqual(result["data"]["applied_request_id"], prior_id)
+
+    def test_ambiguous_write_recovery_reports_downstream_check_failures_as_partial(self):
+        req = request(request_id="gateway-20261216-7136-recovery-889")
+        prior_id = "aimarketplace-format-pr889-retry-20261216-01"
+        checks = [{"name": "Analyze Flutter app", "status": "completed", "conclusion": "failure"}]
+        result = _apply_ci_patch_artifact(
+            self._recovery_client(req, prior_request_id=prior_id, checks=checks), req, "app-token",
+            actor_id=6056661, actor_login="mojtaba-arvin",
+        )
+        self.assertEqual(result["status"], "partial")
+        self.assertTrue(result["data"]["patch_applied"])
+        self.assertTrue(result["data"]["checks_terminal"])
+
 
     def test_stale_head_without_matching_request_marker_fails_closed(self):
         req = request()
