@@ -936,6 +936,7 @@ def recovery_dispatch_action(record:dict[str,Any],queue_run:dict[str,Any]|None,
     # dispatch_authorized=False plus a complete empty child-run inventory is the safety proof.
     if record.get("dispatch_authorized") is not False or not inventory_complete:
         return "manual_review"
+    # The parent conclusion is not evidence that a rejected child dispatch ran.
     return "requeue"
 
 def requeue_failed_dispatch(record:dict[str,Any],now_epoch:int)->dict[str,Any]:
