@@ -56,6 +56,7 @@ def build_dispatch_payload(request: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("gateway_sha is invalid")
 
     queue_attempt = _positive_integer(request.get("queue_attempt") or 1, "queue_attempt")
+    queue_run_id = _positive_integer(request.get("queue_run_id"), "queue_run_id")
     idempotency_key = request.get("idempotency_key") or ""
     operation = request.get("operation") or ""
     if not isinstance(idempotency_key, str) or len(idempotency_key) > 255:
@@ -74,6 +75,7 @@ def build_dispatch_payload(request: dict[str, Any]) -> dict[str, Any]:
             "idempotency_key": idempotency_key,
             "operation": operation,
             "queue_attempt": queue_attempt,
+            "queue_run_id": queue_run_id,
             "gateway_sha": gateway_sha,
         },
     }
