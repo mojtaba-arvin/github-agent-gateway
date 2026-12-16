@@ -1256,16 +1256,16 @@ class TerminalInboxLifecycleTests(unittest.TestCase):
 
 
 class PreviewAdmissionLifecycleTests(unittest.TestCase):
-    def test_preview_coalesces_queue_wakeups_when_a_scan_is_queued_or_running(self):
-        workflow=(Path(__file__).resolve().parents[1]/".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
+    def test_preview_recovers_stale_queue_workers_before_dispatch(self):
+        root=Path(__file__).resolve().parents[1]
+        workflow=(root/".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
+        recovery=(root/"scripts/recover_stale_queue_runs.py").read_text(encoding="utf-8")
         self.assertIn("group: gateway-inbox-queue-wakeup",workflow)
-        self.assertIn("count_runs queued",workflow)
-        self.assertIn("count_runs in_progress",workflow)
-        self.assertIn("A durable Apply queue run is already queued or in progress",workflow)
-        self.assertIn("Unable to inspect queued Apply runs; skipping wake-up",workflow)
-        self.assertIn("Unable to inspect in-progress Apply runs; skipping wake-up",workflow)
+        self.assertIn("cancel-in-progress: false",workflow)
+        self.assertIn("python scripts/recover_stale_queue_runs.py",workflow)
         self.assertIn("if: steps.queue-state.outputs.dispatch_required == 'true'",workflow)
-        self.assertIn("scheduled scanner remains the recovery path",workflow)
+        self.assertIn("dispatch_required",recovery)
+        self.assertIn("STALE_QUEUED_RUN_AGE_SECONDS",recovery)
 
     def test_preview_closes_deterministic_rejections_and_indexes_uncertain_results(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
