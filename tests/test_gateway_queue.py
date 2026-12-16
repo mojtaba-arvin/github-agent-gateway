@@ -1293,6 +1293,11 @@ class TerminalInboxLifecycleTests(unittest.TestCase):
                     close_mock.assert_called_once_with("token", "owner", "repo", 124, "duplicate")
                     calls = [call.args for call in api_mock.call_args_list]
                     self.assertTrue(any(call[1] == "POST" and "/issues/124/comments" in call[2] for call in calls))
+                    result_body = next(call[3]["body"] for call in calls if call[1] == "POST" and "/issues/124/comments" in call[2])
+                    self.assertIn("Request digest:", result_body)
+                    self.assertIn("Target repository:", result_body)
+                    self.assertIn("Preview workflow run:", result_body)
+                    self.assertIn("Queue workflow run:", result_body)
                     self.assertTrue(any(call[1] == "DELETE" and "/issues/124/labels/gateway-request" in call[2] for call in calls))
 
 
