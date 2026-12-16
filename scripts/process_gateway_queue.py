@@ -926,7 +926,8 @@ def verified_result_comments_for_record(token:str,repository:str,record:dict[str
     if not matches:
         return []
     queue_run_id=str(record.get("queue_run_id") or "")
-    if not queue_run_id.isdigit() or inspect_queue_run(token,repository,queue_run_id) is None:
+    queue_run=inspect_queue_run(token,repository,queue_run_id) if queue_run_id.isdigit() else None
+    if queue_run is None:
         return []
     if parse_actions_run_id(str(record.get("queue_run_url") or ""),repository,server_url)!=queue_run_id:
         return []
@@ -997,7 +998,8 @@ def verified_result_comments_for_record(token:str,repository:str,record:dict[str
             if apply_run is None:
                 continue
             try:
-                if epoch(str(apply_run.get("created_at") or ""))<epoch(str(preview_run.get("created_at") or "")):
+                apply_created=epoch(str(apply_run.get("created_at") or ""))
+                if apply_created<epoch(str(preview_run.get("created_at") or "")) or apply_created<epoch(str(queue_run.get("created_at") or "")):
                     continue
             except (ValueError,OverflowError):
                 continue
