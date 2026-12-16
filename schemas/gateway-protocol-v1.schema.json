@@ -68,6 +68,7 @@
         "rest.rulesets.delete",
         "rest.pull_request.review_comment.create",
         "rest.pull_requests.update_branch",
+        "rest.pull_requests.apply_artifact_patch",
         "rest.milestones.list",
         "rest.milestones.create",
         "rest.milestones.update",

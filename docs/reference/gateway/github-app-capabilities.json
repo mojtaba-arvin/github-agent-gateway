@@ -1773,7 +1773,7 @@
       "required_behavior": "Update an open same-repository PR head by merging the latest base branch into it, with expected_head_sha concurrency protection and bounded asynchronous read-back.",
       "safety_constraints": "No base retargeting, force push, ref rewrite, fork-head token escalation, or claim that HTTP 202 means completion. Reject closed/merged PRs, stale head SHAs, and fork heads outside the exact repository token scope.",
       "acceptance_criteria": "Resolve the current base branch tip from base.ref before preflight and on every asynchronous poll; never trust a stale pull.base.sha snapshot. Reject invalid PR number/SHA, stale head, closed/merged PR, fork head, missing permissions, and conflicts. On HTTP 202 poll the exact PR and prove behind_by=0 against the live base-ref SHA with a changed head SHA; otherwise return partial/pending.",
-      "implementation_notes": "The executor resolves the current base branch tip from base.ref through the Git refs API before preflight and during every asynchronous poll; it never trusts the potentially stale pull.base.sha snapshot. Live E2E verified on the upstream Gateway against a disposable PR and on consumer mojtaba-arvin/health-monitoring-helmet: PRs #368, #378, and #390 were updated after main advanced beyond their stale base snapshots, and PR #379 was updated after its stacked base advanced. Every operation returned updated=true, verified=true, and behind_by=0. GitHub authors the update merge commit as the installed App bot; a target's commit-identity policy may independently reject that author. GitHub's endpoint merges base into head; it is not a rebase.",
+      "implementation_notes": "The executor resolves the current base branch tip from base.ref through the Git refs API before preflight and during every asynchronous poll; it never trusts the potentially stale pull.base.sha snapshot. Live E2E verified on the upstream Gateway against a disposable PR and on consumer mojtaba-arvin/health-monitoring-helmet: PRs #368, #378, and #390 were updated after main advanced beyond their stale base snapshots, and PR #379 was updated after its stacked base advanced. Every operation returned updated=true, verified=true, and behind_by=0. GitHub authors the update merge commit as the installed App bot; a target's commit-identity policy may independently reject that author. GitHub's endpoint merges base into head; it is not a rebase. The separate rest.pull_requests.apply_artifact_patch operation is code-implemented and pending live acceptance; it requires Actions:read, Checks:read, Contents:write, and Pull requests:read, validates artifact identity and metadata, limits patches to the two exact mobile workspace prefixes, applies only to the same open PR branch with a normal non-force fast-forward push, and verifies the resulting head plus check-run terminal evidence. It does not change the default branch. The operation must not be described as live verified until the two exact consumer artifacts pass end-to-end.",
       "live_e2e_evidence": {
         "verified_operations": [
           "rest.pull_requests.update_branch"
@@ -1825,6 +1825,9 @@
             "updated_head_sha": "c5136957c16736b059acb37ab53a85003071523c",
             "result": "accepted_202_then_live_base_ref_readback_verified_behind_by_zero"
           }
+        ],
+        "pending_operations": [
+          "rest.pull_requests.apply_artifact_patch"
         ]
       }
     },
