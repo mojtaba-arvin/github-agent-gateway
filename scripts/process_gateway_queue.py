@@ -580,8 +580,8 @@ def epoch(value:str)->int:
     if parsed.tzinfo is None: parsed=parsed.replace(tzinfo=timezone.utc)
     return int(parsed.timestamp())
 
-def parse_result(body:str)->dict[str,str]|None:
-    """Parse only the stable, sanitized result header; never inspect embedded payloads."""
+def parse_result(body:str)->dict[str,Any]|None:
+    """Parse the stable result header and bounded structured payload used for identity verification."""
     if not isinstance(body,str) or not body.startswith("gateway-result:v1"):
         return None
     fields={}
@@ -851,26 +851,97 @@ def inspect_apply_run(token:str,repository:str,run_id:str,request_id:str,request
     except QueueAPIError: return None
     return run if is_exact_apply_run(run,repository,run_id,request_id,request_digest) else None
 
+def is_exact_preview_run(run:dict[str,Any]|None,repository:str,run_id:str,
+        issue_number:int,expected_gateway_sha:str)->bool:
+    if not isinstance(run,dict) or not isinstance(run_id,str) or not run_id.isdigit(): return False
+    if run.get("id")!=int(run_id) or run.get("path") not in {".github/workflows/gateway-inbox-preview.yml",".github/workflows/gateway-inbox-preview.yml@refs/heads/main"}: return False
+    run_repository=(run.get("repository") or {}).get("full_name")
+    return (
+        isinstance(run_repository,str)
+        and run_repository.casefold()==repository.casefold()
+        and run.get("event")=="issues"
+        and run.get("display_title")==f"Gateway Issue Inbox preview / issue-{issue_number}"
+        and run.get("head_sha")==expected_gateway_sha
+    )
+
+def inspect_preview_run(token:str,repository:str,run_id:str,issue_number:int,
+        expected_gateway_sha:str)->dict[str,Any]|None:
+    if not isinstance(run_id,str) or not run_id.isdigit(): return None
+    owner,name=repository.split("/",1)
+    METRICS["actions_run_lookups"]+=1
+    try: run,_=api(token,"GET",f"/repos/{owner}/{name}/actions/runs/{run_id}")
+    except QueueAPIError: return None
+    return run if is_exact_preview_run(run,repository,run_id,issue_number,expected_gateway_sha) else None
+
+def is_exact_legacy_apply_run(run:dict[str,Any]|None,repository:str,run_id:str,
+        request_id:str,expected_gateway_sha:str)->bool:
+    if not isinstance(run,dict) or not isinstance(run_id,str) or not run_id.isdigit(): return False
+    if run.get("id")!=int(run_id) or run.get("path") not in {".github/workflows/gateway-inbox-apply.yml",".github/workflows/gateway-inbox-apply.yml@refs/heads/main"}: return False
+    run_repository=(run.get("repository") or {}).get("full_name")
+    return (
+        isinstance(run_repository,str)
+        and run_repository.casefold()==repository.casefold()
+        and run.get("event")=="workflow_dispatch"
+        and run.get("display_title")==f"Gateway Issue Inbox / {request_id}"
+        and run.get("head_sha")==expected_gateway_sha
+        and run.get("status")=="completed"
+        and run.get("conclusion")=="success"
+    )
+
+def inspect_legacy_apply_run(token:str,repository:str,run_id:str,request_id:str,
+        expected_gateway_sha:str)->dict[str,Any]|None:
+    if not isinstance(run_id,str) or not run_id.isdigit(): return None
+    owner,name=repository.split("/",1)
+    METRICS["actions_run_lookups"]+=1
+    try: run,_=api(token,"GET",f"/repos/{owner}/{name}/actions/runs/{run_id}")
+    except QueueAPIError: return None
+    return run if is_exact_legacy_apply_run(run,repository,run_id,request_id,expected_gateway_sha) else None
+
+def legacy_gh022_payload_matches(payload:object,request_id:str,target_repository:str,
+        gateway_repository:str)->bool:
+    if not isinstance(payload,dict): return False
+    if payload.get("request_id")!=request_id or payload.get("repository")!=target_repository:
+        return False
+    if payload.get("operation")!="gateway.instance.qualify" or payload.get("capability_id")!="GH-022" or payload.get("status")!="ok":
+        return False
+    qualification=(payload.get("data") or {}).get("qualification") or {}
+    attestation=qualification.get("attestation") or {}
+    target=attestation.get("target") or {}
+    gateway=attestation.get("gateway") or {}
+    return (
+        qualification.get("qualified") is True
+        and qualification.get("status")=="GATEWAY_INSTANCE_QUALIFIED"
+        and target.get("repository")==target_repository
+        and type(target.get("repository_id")) is int and target["repository_id"]>0
+        and gateway.get("repository")==gateway_repository
+        and type(gateway.get("repository_id")) is int and gateway["repository_id"]>0
+    )
+
 def verified_result_comments_for_record(token:str,repository:str,record:dict[str,Any],
-        comments:list[dict[str,Any]],server_url:str="https://github.com")->list[dict[str,Any]]:
-    """Accept terminal results only when every immutable request and run identity agrees."""
-    matches=matching_results(comments,str(record.get("request_id") or ""))
+        comments:list[dict[str,Any]],server_url:str="https://github.com",
+        issue_number:int|None=None)->list[dict[str,Any]]:
+    """Accept strict current results or fully correlated legacy GH-022 attestations."""
+    request_id=str(record.get("request_id") or "")
+    matches=matching_results(comments,request_id)
     if not matches:
         return []
     queue_run_id=str(record.get("queue_run_id") or "")
     if not queue_run_id.isdigit() or inspect_queue_run(token,repository,queue_run_id) is None:
         return []
-    queue_run_url=record.get("queue_run_url")
-    if parse_actions_run_id(str(queue_run_url or ""),repository,server_url)!=queue_run_id:
+    if parse_actions_run_id(str(record.get("queue_run_url") or ""),repository,server_url)!=queue_run_id:
         return []
     expected_digest=record.get("request_digest")
     expected_target=record.get("repository")
     preview_run_id=parse_actions_run_id(str(record.get("preview_run") or ""),repository,server_url)
+    preview_gateway_sha=record.get("gateway_sha")
+    execution_gateway_sha=record.get("execution_gateway_sha")
     if not isinstance(expected_digest,str) or not re.fullmatch(r"[0-9a-f]{64}",expected_digest):
         return []
     if not isinstance(expected_target,str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",expected_target):
         return []
-    if not preview_run_id:
+    if not preview_run_id or not isinstance(preview_gateway_sha,str) or not re.fullmatch(r"[0-9a-f]{40}",preview_gateway_sha):
+        return []
+    if not isinstance(execution_gateway_sha,str) or not re.fullmatch(r"[0-9a-f]{40}",execution_gateway_sha):
         return []
     verified=[]
     checked_apply_runs:set[str]=set()
@@ -878,21 +949,57 @@ def verified_result_comments_for_record(token:str,repository:str,record:dict[str
         result_run_id=parse_actions_run_id(header.get("workflow_run",""),repository,server_url)
         if not result_run_id:
             continue
-        correlated_queue_id=parse_actions_run_id(header.get("queue_workflow_run",""),repository,server_url)
-        if correlated_queue_id!=queue_run_id:
+        optional_queue=header.get("queue_workflow_run")
+        optional_digest=header.get("request_digest")
+        optional_target=header.get("target_repository")
+        optional_preview=header.get("preview_workflow_run")
+        if optional_queue and parse_actions_run_id(optional_queue,repository,server_url)!=queue_run_id:
             continue
-        if header.get("request_digest")!=expected_digest:
+        if optional_digest and optional_digest!=expected_digest:
             continue
-        if str(header.get("target_repository") or "").casefold()!=expected_target.casefold():
+        if optional_target and str(optional_target).casefold()!=expected_target.casefold():
             continue
-        if parse_actions_run_id(header.get("preview_workflow_run",""),repository,server_url)!=preview_run_id:
+        if optional_preview and parse_actions_run_id(optional_preview,repository,server_url)!=preview_run_id:
+            continue
+        strict_identity=bool(optional_queue and optional_digest and optional_target and optional_preview)
+        if strict_identity:
+            if result_run_id==queue_run_id:
+                verified.append(comment)
+                continue
+            if result_run_id not in checked_apply_runs:
+                checked_apply_runs.add(result_run_id)
+                if inspect_apply_run(token,repository,result_run_id,request_id,expected_digest) is None:
+                    continue
+            verified.append(comment)
             continue
         if result_run_id==queue_run_id:
-            verified.append(comment)
+            payload=header.get("payload")
+            if (
+                header.get("status")=="duplicate"
+                and isinstance(payload,dict)
+                and payload.get("request_id")==request_id
+                and payload.get("repository")==expected_target
+            ):
+                verified.append(comment)
+            continue
+        if issue_number is None or type(issue_number) is not int or issue_number<=0:
+            continue
+        if record.get("operation")!="gateway.instance.qualify" or header.get("status")!="ok":
+            continue
+        if not legacy_gh022_payload_matches(header.get("payload"),request_id,expected_target,repository):
+            continue
+        preview_run=inspect_preview_run(token,repository,preview_run_id,issue_number,preview_gateway_sha)
+        if preview_run is None:
             continue
         if result_run_id not in checked_apply_runs:
             checked_apply_runs.add(result_run_id)
-            if inspect_apply_run(token,repository,result_run_id,str(record.get("request_id") or ""),expected_digest) is None:
+            apply_run=inspect_legacy_apply_run(token,repository,result_run_id,request_id,execution_gateway_sha)
+            if apply_run is None:
+                continue
+            try:
+                if epoch(str(apply_run.get("created_at") or ""))<epoch(str(preview_run.get("created_at") or "")):
+                    continue
+            except (ValueError,OverflowError):
                 continue
         verified.append(comment)
     return verified
@@ -1267,7 +1374,7 @@ def main()->int:
         if idempotency_scope is not None:
             seen_idempotency.setdefault(idempotency_scope,active_identity)
         verified_result_comments=verified_result_comments_for_record(
-            token,repository,record,comments,os.environ.get("GITHUB_SERVER_URL","https://github.com")
+            token,repository,record,comments,os.environ.get("GITHUB_SERVER_URL","https://github.com"),int(issue["number"])
         )
         reconciled=terminal_record(record,verified_result_comments)
         if reconciled is not None:
