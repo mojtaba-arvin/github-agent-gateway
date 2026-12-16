@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
-from gateway.api_contract import BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT
+from gateway.api_contract import BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, template_update_idempotency_key
 from gateway.bootstrap_template_update import execute
 from gateway.task import TaskError
 
@@ -110,8 +110,11 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
         yield self.client
 
     def execute_with_mocks(self, request):
+        source_commit = request.params["source_commit"]
+        self.preview["source_commit"] = source_commit
+        self.preview["idempotency_key"] = request.params.get("idempotency_key", KEY)
         with patch("gateway.bootstrap_template_update._git", side_effect=lambda root, *args: (
-            BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT
+            source_commit
             if args[:2] == ("rev-parse", "HEAD")
             else "https://github.com/mojtaba-arvin/github-repository-bootstrap"
         )):
@@ -256,6 +259,23 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
         self.assertEqual(result["status"], "error")
         self.assertEqual(result["data"]["adoption_status"], "STALE_PLAN")
         self.apply_function.assert_not_called()
+
+    def test_dev34_compatibility_and_dev35_current_sources_are_accepted(self):
+        for source_commit in BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS:
+            with self.subTest(source_commit=source_commit):
+                preview = self.execute_with_mocks(
+                    self.request("template_update_preview", source_commit=source_commit)
+                )
+                self.assertEqual(preview["status"], "ok")
+                key = template_update_idempotency_key(REPOSITORY, source_commit, BASE, DIGEST)
+                applied = self.execute_with_mocks(self.request(
+                    "template_update_apply",
+                    source_commit=source_commit,
+                    destination_base_sha=BASE,
+                    plan_digest=DIGEST,
+                    idempotency_key=key,
+                ))
+                self.assertEqual(applied["status"], "ok")
 
     def test_unpinned_source_commit_is_rejected(self):
         request = self.request("template_update_preview")
