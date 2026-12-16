@@ -352,7 +352,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
             "source_commit": BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
             "existing_pr": context,
         }))
-        self.assertEqual(preview.permissions, {"contents": "read", "issues": "read", "pull_requests": "read"})
+        self.assertEqual(preview.permissions, {"contents": "read", "issues": "read", "pull_requests": "read", "administration": "read"})
         base = "b" * 40
         digest = "c" * 64
         apply = parse_request(make({
@@ -366,7 +366,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
                 "example/project", BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, base, digest, context
             ),
         }))
-        self.assertEqual(apply.permissions, {"contents": "write", "workflows": "write", "issues": "read", "pull_requests": "read"})
+        self.assertEqual(apply.permissions, {"contents": "write", "workflows": "write", "issues": "read", "pull_requests": "read", "administration": "read"})
 
 
     def test_gateway_specific_bootstrap_paths_are_explicitly_owner_managed(self):
