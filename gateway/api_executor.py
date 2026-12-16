@@ -719,7 +719,7 @@ def _apply_ci_patch_artifact(client: GitHubClient, request: GatewayRequest, toke
         git(["config", "user.name", commit_name], cwd=worktree)
         git(["config", "user.email", commit_email], cwd=worktree)
         git(["add", "--", *paths], cwd=worktree)
-        message = "style(mobile): apply exact-head formatter artifact\n\n" + request_marker + "\n" + digest_marker
+        message = "chore(mobile): apply exact-head formatter artifact\n\n" + request_marker + "\n" + digest_marker
         git(["commit", "-m", message.split("\n")[0], "-m", request_marker, "-m", digest_marker], cwd=worktree)
         new_sha = git(["rev-parse", "HEAD"], cwd=worktree)
 
