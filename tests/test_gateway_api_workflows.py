@@ -33,10 +33,10 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("ref: main",checkout)
         self.assertIn('"gateway_sha": os.environ["GATEWAY_SHA"]',self.preview)
 
-    def test_apply_result_carries_parent_queue_run_correlation(self):
-        self.assertIn("queue_run_id:", self.apply)
-        self.assertIn("QUEUE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ inputs.queue_run_id }}", self.apply)
-        self.assertIn("Queue workflow run:", self.apply)
+    def test_apply_result_requires_complete_request_correlation_fields(self):
+        self.assertIn("run-name: Gateway Issue Inbox / ${{ inputs.request_id }} / ${{ inputs.request_digest }}",self.apply)
+        for field in ("queue_run_id:", "preview_run_url:", "Request digest:", "Target repository:", "Preview workflow run:", "Queue workflow run:"):
+            self.assertIn(field,self.apply)
 
     def test_apply_preserves_admitted_gateway_sha_on_rate_limit_retry(self):
         retry=self.apply.split("Queue an explicitly rate-limited request for scheduled retry",1)[1]
