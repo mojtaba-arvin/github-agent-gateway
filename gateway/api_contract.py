@@ -180,6 +180,7 @@ _GENERIC_REST_ENDPOINTS = (
     ("GET", re.compile(r"^/releases/[1-9][0-9]*$"), {"contents": "read"}, False, frozenset(), frozenset()),
     ("PATCH", re.compile(r"^/releases/[1-9][0-9]*$"), {"contents": "write"}, False, frozenset({"name", "body", "draft", "prerelease"}), frozenset()),
     ("DELETE", re.compile(r"^/releases/[1-9][0-9]*$"), {"contents": "write"}, False, frozenset(), frozenset()),
+    ("GET", re.compile(r"^/check-suites/[1-9][0-9]*/check-runs$"), {"checks": "read"}, True, frozenset(), frozenset()),
     ("GET", re.compile(r"^/deployments$"), {"deployments": "read"}, True, frozenset(), frozenset()),
     ("POST", re.compile(r"^/pages$"), {"pages": "write", "administration": "write"}, False, frozenset({"build_type"}), frozenset({"build_type"})),
     ("PUT", re.compile(r"^/pages$"), {"pages": "write", "administration": "write"}, False, frozenset({"build_type"}), frozenset({"build_type"})),

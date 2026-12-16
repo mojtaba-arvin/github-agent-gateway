@@ -21,7 +21,7 @@ The machine-readable contract at [github-app-capabilities.json](../reference/gat
 | GH-006 | Repository label-definition lifecycle | Live E2E verified on Gateway and independent Consumer; create/read-back and deletion were exercised through the central Issue Inbox. The retired consumer-local label workflow artifact was removed through GH-006. |
 | GH-007 | Tag lifecycle | Ordinary tags are live verified. Protected `v*` creation requests Contents:write plus Administration:write. Bootstrap dev19 was verified through #3229 / run #48945494133; dev27 was verified through Gateway Issue #5839 / run #49274687673, creating `v0.1.0-dev.27` at exact commit `f1ad259cac4a74cfc39487ad71dbdf4ba26925b6` and reading back annotated tag object `068fb5fa37c0d8cc501524e154778964ebb86789`. The target's pre-existing tag ruleset already lists the Gateway App as its configured bypass actor; no ruleset or bypass change was made. |
 | GH-008 | Release lifecycle | Live verified for listed operations; large assets use verified workflow-artifact upload. Inline Issue transport upload remains limited to 24 KB. Bootstrap dev19 Release `479249547` and dev27 Release `481531293` were published as immutable prereleases. Dev27 was created via #5843 / run #49275027033 and published via #5847 / run #49275554752; read-back confirmed exact tag/name `v0.1.0-dev.27`, `immutable: true`, `prerelease: true`, and target commit `f1ad259cac4a74cfc39487ad71dbdf4ba26925b6`. |
-| GH-009 | Check-run diagnostics | Live verified for listed check-run and annotation readback behavior. |
+| GH-009 | Check-run diagnostics | Commit-SHA check-run and annotation readback is live verified; check-suite-ID listing is registered but App-backed live acceptance is pending. |
 | GH-010 | Deployment lifecycle and visibility | Live E2E verified on Gateway and independent Consumer. Create, list, status transitions, guarded delete, and terminal-only batch cleanup passed; Gateway cleanup removed 22 historical records and Consumer smoke lifecycle was created, retired, deleted, and read-back verified. |
 | GH-012 | Repository metadata and Topics | Description, Topics, and the typed boolean `is_template` update are live E2E verified with read-back. Homepage URL support is implemented with HTTP(S)-only validation and read-back; live acceptance is pending. Topics update replaces the full list. |
 | GH-013 | Governance inspection | Live verified for ruleset list/get. Missing or inaccessible governance data must not be interpreted as no protection. |
@@ -54,7 +54,7 @@ Common operations include:
 | `rest.tags.list/create/delete` | Manage Git tags |
 | `rest.releases.list/create/update/publish/delete` | Manage Releases |
 | `rest.releases.asset_upload_from_artifact` | Upload a release asset from a verified target workflow artifact |
-| `rest.check_runs.list` | Read check runs and annotations |
+| `rest.check_runs.list` and `GET /check-suites/{id}/check-runs` via `rest.request` | Read check runs and annotations by exact commit SHA or check-suite ID |
 | `rest.deployments.list` / `rest.deployment_statuses.list` | Read deployments and statuses |
 | `rest.deployments.create` | Create a deployment with explicit auto-merge and required-check settings; verify ref/environment/SHA |
 | `rest.deployment_statuses.create` | Create a deployment status; use `inactive` before deleting a deployment |

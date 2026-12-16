@@ -19,7 +19,7 @@ _ACTIVE_COLLECTOR: ContextVar["ApiUsageCollector | None"] = ContextVar(
 )
 
 _ROUTE_SEGMENTS = {
-    "actions", "branches", "check-runs", "commits", "compare", "contents",
+    "actions", "branches", "check-runs", "check-suites", "commits", "compare", "contents",
     "deployments", "environments", "issues", "labels", "milestones",
     "pulls", "releases", "rulesets", "tags", "topics",
 }

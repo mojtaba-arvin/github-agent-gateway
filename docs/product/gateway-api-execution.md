@@ -38,7 +38,7 @@ The machine-readable catalog is [docs/gateway/github-app-capabilities.json](../r
 |---|---|
 | GH-001 | `workflow.dispatch` |
 | GH-002 | `workflow.run.get`, `workflow.run.cancel` |
-| GH-003 | `rest.request` over the bounded REST endpoint catalog |
+| GH-003 | `rest.request` over the bounded REST endpoint catalog, including read-only check-suite run listing |
 | GH-004 | `graphql.request` with repository-bound queries and reviewed mutations |
 | GH-005 | `rest.refs.delete` |
 | GH-006 | `rest.labels.*` |
