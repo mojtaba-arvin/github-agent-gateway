@@ -14,6 +14,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 - Add GH-025 typed operations for the fixed non-secret NEW_WORK_PAUSED boolean process flag; generic Actions variable and all secret management remain excluded.
 
 ### Fixed
+- Retain the `gateway-request` index on closed source Issues until terminal queue-marker reconciliation, and reconcile legacy GH-022 results only when the exact preview, parent queue, child Apply, admitted SHA, request ID, digest, and target all agree.
 - Bind asynchronous Apply terminal results to the exact request digest, target repository, Preview run, parent queue run, and request-specific child Apply run; reject cross-request queue-slot correlation.
 - Paginate the exact durable Apply workflow's queued and in-progress run inventories, validate every page and stable total, and fail closed on truncated, duplicate, or escaped pagination.
 - Keep exact durable queue-worker recovery independent of an unavailable or sample-limited repository-wide stale-run inventory; defer broad cleanup without blocking a safe serialized wake-up.
