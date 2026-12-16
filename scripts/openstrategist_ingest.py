@@ -391,6 +391,7 @@ def main() -> int:
                 "--installation-id", str(repository["installation_id"]),
                 "--output-dir", str(bundle_dir),
                 "--max-pages-per-endpoint", "2",
+                "--max-pr-checks", "5",
             ]
             subprocess.run(
                 command,
