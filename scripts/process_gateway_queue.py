@@ -326,7 +326,7 @@ def repository_queued_run_inventory(token:str,owner:str,name:str,now:int,cancel_
                 entry["branch_exists"]=branch_exists
                 entry["classification"]=classify_queued_workflow_run(
                     age or 0,event,source_issues,source_prs,branch_exists,cancel_requests)
-                if cancel_stale and type(total) is int and total==len(runs) and entry["classification"]=="stale_candidate" and run_id is not None:
+                if cancel_stale and entry["classification"]=="stale_candidate" and run_id is not None:
                     entry["cancellation"]=cancel_verified_stale_queued_run(token,owner,name,run,now)
                     if entry["cancellation"]=="cancelled_verified":
                         entry["classification"]="stale_cancelled"
