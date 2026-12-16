@@ -15,19 +15,61 @@ if str(ROOT) not in sys.path:
 from scripts import process_gateway_queue as queue
 
 
+MAX_WORKFLOW_RUN_PAGES = 10
+WORKFLOW_RUN_PAGE_SIZE = 100
+
+
 def _workflow_runs(token: str, owner: str, name: str, workflow_id: int, status: str) -> list[dict[str, Any]]:
-    payload, _ = queue.api(
-        token,
-        "GET",
-        f"/repos/{owner}/{name}/actions/workflows/{workflow_id}/runs?status={status}&per_page=100",
+    repository = f"{owner}/{name}"
+    path = (
+        f"/repos/{owner}/{name}/actions/workflows/{workflow_id}/runs"
+        f"?status={status}&per_page={WORKFLOW_RUN_PAGE_SIZE}"
     )
-    runs = payload.get("workflow_runs") if isinstance(payload, dict) else None
-    total = payload.get("total_count") if isinstance(payload, dict) else None
-    if not isinstance(runs, list) or any(not isinstance(run, dict) for run in runs):
-        raise ValueError("durable Apply workflow run inventory is malformed")
-    if type(total) is not int or total != len(runs):
-        raise ValueError("durable Apply workflow run inventory is incomplete")
-    return runs
+    expected_prefix = f"/repos/{owner}/{name}/actions/workflows/{workflow_id}/runs?"
+    expected_total: int | None = None
+    result: list[dict[str, Any]] = []
+    seen_ids: set[int] = set()
+
+    for _ in range(MAX_WORKFLOW_RUN_PAGES):
+        payload, headers = queue.api(token, "GET", path)
+        runs = payload.get("workflow_runs") if isinstance(payload, dict) else None
+        total = payload.get("total_count") if isinstance(payload, dict) else None
+        if (
+            not isinstance(runs, list)
+            or any(not isinstance(run, dict) for run in runs)
+            or type(total) is not int
+            or total < 0
+            or len(runs) > WORKFLOW_RUN_PAGE_SIZE
+        ):
+            raise ValueError("durable Apply workflow run inventory is malformed")
+        if expected_total is None:
+            expected_total = total
+        elif total != expected_total:
+            raise ValueError("durable Apply workflow run inventory changed during pagination")
+
+        for run in runs:
+            run_id = run.get("id")
+            if type(run_id) is not int or run_id <= 0 or run_id in seen_ids:
+                raise ValueError("durable Apply workflow run inventory contains an invalid or duplicate run")
+            seen_ids.add(run_id)
+        result.extend(runs)
+        if len(result) > expected_total:
+            raise ValueError("durable Apply workflow run inventory exceeded its reported total")
+
+        next_path = queue.next_page_path(
+            headers.get("link", ""), repository, "0"
+        )
+        if not next_path:
+            if len(result) != expected_total:
+                raise ValueError("durable Apply workflow run inventory is incomplete")
+            return result
+        if not next_path.startswith(expected_prefix):
+            raise ValueError("durable Apply workflow pagination escaped the exact workflow")
+        if len(result) >= expected_total:
+            raise ValueError("durable Apply workflow pagination continued beyond its reported total")
+        path = next_path
+
+    raise ValueError("durable Apply workflow run inventory exceeded the pagination limit")
 
 
 def recover_queue_worker(token: str, owner: str, name: str, now: int) -> dict[str, Any]:
