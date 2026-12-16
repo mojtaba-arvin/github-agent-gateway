@@ -144,6 +144,101 @@ class RepositoryStaleRunCancellationTests(unittest.TestCase):
         self.assertEqual(result["inventory"][0]["classification"], "stale_cancelled")
         self.assertIn(("POST", "/repos/owner/repo/actions/runs/42/cancel"), calls)
 
+    def test_closed_prior_409_request_is_retried_only_after_exact_zero_job_readback(self):
+        import urllib.parse
+        run = {
+            "id": 45,
+            "workflow_id": 88,
+            "path": ".github/workflows/repository-policy.yml",
+            "event": "pull_request",
+            "head_branch": "deleted-branch",
+            "created_at": OLD,
+            "status": "queued",
+            "name": "Repository policy",
+            "display_title": "Repository policy / pull/126",
+        }
+        state = {"run": dict(run)}
+        cancel_issue = {
+            "number": 6710,
+            "title": "[Gateway Request] workflow.run.cancel — stale run",
+            "state": "closed",
+            "body": "gateway-request:v1\\n{}",
+            "labels": [{"name": "gateway-request"}],
+        }
+
+        def fake_api(token, method, path, payload=None):
+            decoded = urllib.parse.unquote_plus(path)
+            if path == "/repos/owner/repo/actions/runs?status=queued&per_page=100":
+                return {"total_count": 1, "workflow_runs": [run]}, {}
+            if path.startswith("/search/issues?"):
+                return ({"items": [cancel_issue]} if "workflow.run.cancel" in decoded else {"items": []}), {}
+            if path.startswith("/repos/owner/repo/pulls?"):
+                return [], {}
+            if path.endswith("/branches/deleted-branch"):
+                raise queue.QueueAPIError(404, {}, "not found")
+            if path.endswith("/actions/runs/45/jobs?per_page=100"):
+                return {"total_count": 0, "jobs": []}, {}
+            if path.endswith("/actions/runs/45") and method == "GET":
+                return dict(state["run"]), {}
+            if path.endswith("/actions/runs/45/cancel") and method == "POST":
+                state["run"]["status"] = "completed"
+                state["run"]["conclusion"] = "cancelled"
+                return {}, {}
+            raise AssertionError(f"Unexpected GitHub API call: {method} {path}")
+
+        with patch.object(queue, "api", side_effect=fake_api), patch.object(queue.time, "sleep", return_value=None):
+            result = queue.repository_queued_run_inventory(
+                "token", "owner", "repo", queue.epoch("2026-12-16T06:16:00Z"), cancel_stale=True
+            )
+        self.assertTrue(result["available"])
+        self.assertEqual(result["cancelled_run_ids"], [45])
+        self.assertEqual(result["inventory"][0]["prior_cancel_request_numbers"], [6710])
+        self.assertEqual(result["inventory"][0]["classification"], "stale_cancelled")
+
+    def test_open_prior_cancel_request_remains_manual_review(self):
+        import urllib.parse
+        run = {
+            "id": 46,
+            "workflow_id": 88,
+            "path": ".github/workflows/repository-policy.yml",
+            "event": "pull_request",
+            "head_branch": "deleted-branch",
+            "created_at": OLD,
+            "status": "queued",
+            "name": "Repository policy",
+            "display_title": "Repository policy / pull/127",
+        }
+        cancel_issue = {
+            "number": 6712,
+            "title": "[Gateway Request] workflow.run.cancel — stale run",
+            "state": "open",
+            "body": "gateway-request:v1\\n{}",
+            "labels": [{"name": "gateway-request"}],
+        }
+        calls = []
+
+        def fake_api(token, method, path, payload=None):
+            calls.append((method, path))
+            decoded = urllib.parse.unquote_plus(path)
+            if path == "/repos/owner/repo/actions/runs?status=queued&per_page=100":
+                return {"total_count": 1, "workflow_runs": [run]}, {}
+            if path.startswith("/search/issues?"):
+                return ({"items": [cancel_issue]} if "workflow.run.cancel" in decoded else {"items": []}), {}
+            if path.startswith("/repos/owner/repo/pulls?"):
+                return [], {}
+            if path.endswith("/branches/deleted-branch"):
+                raise queue.QueueAPIError(404, {}, "not found")
+            raise AssertionError(f"Unexpected GitHub API call: {method} {path}")
+
+        with patch.object(queue, "api", side_effect=fake_api):
+            result = queue.repository_queued_run_inventory(
+                "token", "owner", "repo", queue.epoch("2026-12-16T06:16:00Z"), cancel_stale=True
+            )
+        self.assertTrue(result["available"])
+        self.assertEqual(result["cancelled_run_ids"], [])
+        self.assertEqual(result["inventory"][0]["classification"], "manual_review_required")
+        self.assertFalse(any(method == "POST" for method, _ in calls))
+
     def test_unknown_source_state_is_ambiguous_and_never_cancelled(self):
         run = {
             "id": 44,
