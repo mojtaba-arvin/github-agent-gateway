@@ -118,3 +118,18 @@ def test_recovery_outcome_classification_retries_only_zero_job_startup_failures(
 def test_recovery_retry_budget_is_bounded():
     assert dispatch_attempts_used(["attempt", "accepted", "recovery_retryable_failure"]) == 1
     assert dispatch_attempts_used(["attempt", "attempt", "attempt"]) == 3
+
+
+
+def test_watchdog_health_monitor_alerts_on_its_own_failed_runs():
+    from pathlib import Path
+
+    workflow = (Path(__file__).resolve().parents[1] /
+                ".github/workflows/agent-native-process-watchdog-health.yml").read_text(encoding="utf-8")
+    assert "workflow_run:" in workflow
+    assert "Agent Native independent process watchdog" in workflow
+    assert "types:\n      - completed" in workflow
+    assert "github.event.workflow_run.conclusion != 'success'" in workflow
+    assert "issues: write" in workflow
+    assert "issues/7506/comments" in workflow
+    assert "NEW_WORK_PAUSED" in workflow
