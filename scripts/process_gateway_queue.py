@@ -855,7 +855,9 @@ def is_exact_preview_run(run:dict[str,Any]|None,repository:str,run_id:str,
         issue_number:int,expected_gateway_sha:str)->bool:
     if not isinstance(run,dict) or not isinstance(run_id,str) or not run_id.isdigit(): return False
     if run.get("id")!=int(run_id) or run.get("path") not in {".github/workflows/gateway-inbox-preview.yml",".github/workflows/gateway-inbox-preview.yml@refs/heads/main"}: return False
-    run_repository=(run.get("repository") or {}).get("full_name")
+    repository_data=run.get("repository")
+    if not isinstance(repository_data,dict): return False
+    run_repository=repository_data.get("full_name")
     return (
         isinstance(run_repository,str)
         and run_repository.casefold()==repository.casefold()
@@ -877,7 +879,9 @@ def is_exact_legacy_apply_run(run:dict[str,Any]|None,repository:str,run_id:str,
         request_id:str,expected_gateway_sha:str)->bool:
     if not isinstance(run,dict) or not isinstance(run_id,str) or not run_id.isdigit(): return False
     if run.get("id")!=int(run_id) or run.get("path") not in {".github/workflows/gateway-inbox-apply.yml",".github/workflows/gateway-inbox-apply.yml@refs/heads/main"}: return False
-    run_repository=(run.get("repository") or {}).get("full_name")
+    repository_data=run.get("repository")
+    if not isinstance(repository_data,dict): return False
+    run_repository=repository_data.get("full_name")
     return (
         isinstance(run_repository,str)
         and run_repository.casefold()==repository.casefold()
@@ -904,10 +908,15 @@ def legacy_gh022_payload_matches(payload:object,request_id:str,target_repository
         return False
     if payload.get("operation")!="gateway.instance.qualify" or payload.get("capability_id")!="GH-022" or payload.get("status")!="ok":
         return False
-    qualification=(payload.get("data") or {}).get("qualification") or {}
-    attestation=qualification.get("attestation") or {}
-    target=attestation.get("target") or {}
-    gateway=attestation.get("gateway") or {}
+    data=payload.get("data")
+    if not isinstance(data,dict): return False
+    qualification=data.get("qualification")
+    if not isinstance(qualification,dict): return False
+    attestation=qualification.get("attestation")
+    if not isinstance(attestation,dict): return False
+    target=attestation.get("target")
+    gateway=attestation.get("gateway")
+    if not isinstance(target,dict) or not isinstance(gateway,dict): return False
     return (
         qualification.get("qualified") is True
         and qualification.get("status")=="GATEWAY_INSTANCE_QUALIFIED"
