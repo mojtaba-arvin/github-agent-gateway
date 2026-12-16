@@ -201,7 +201,7 @@
                     "const": "template_update_preview"
                   },
                   "source_commit": {
-                    "const": "8d41897a096cb8377b26150914ca40a962114134"
+                    "enum": ["8d41897a096cb8377b26150914ca40a962114134", "658b9304e98a5d6eb389ce047340d452b75ae507"]
                   },
                   "existing_pr": {
                     "type": "object",
@@ -254,7 +254,7 @@
                     "const": "template_update_apply"
                   },
                   "source_commit": {
-                    "const": "8d41897a096cb8377b26150914ca40a962114134"
+                    "enum": ["8d41897a096cb8377b26150914ca40a962114134", "658b9304e98a5d6eb389ce047340d452b75ae507"]
                   },
                   "destination_base_sha": {
                     "type": "string",
