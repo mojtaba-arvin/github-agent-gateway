@@ -251,6 +251,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
         workflow=(root/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
         apply=(root/".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
         self.assertIn("run: python scripts/dispatch_gateway_apply.py",workflow)
+        self.assertIn("timeout-minutes: 5",workflow)
         self.assertNotIn("matrix:",workflow)
         self.assertNotIn("uses: ./.github/workflows/gateway-inbox-apply.yml",workflow)
         self.assertIn("actions: write",workflow)
