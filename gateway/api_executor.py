@@ -699,7 +699,7 @@ def _apply_ci_patch_artifact(client: GitHubClient, request: GatewayRequest, toke
         parent_valid = len(parents) == 1 and parents[0].get("sha") == p["expected_head_sha"]
         if prior_request and digest_marker in message and parent_valid and manifest_valid:
             commit_name, commit_email = _maintainer_commit_identity(
-                client, request, pull, actor_id, actor_login
+                client, request, pull, default_branch, actor_id, actor_login
             )
             identity_valid = (
                 commit_author.get("name") == commit_name
