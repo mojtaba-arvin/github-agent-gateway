@@ -362,15 +362,16 @@ class RepositoryStaleRunCancellationTests(unittest.TestCase):
                 raise queue.QueueAPIError(404, {}, "not found")
             raise AssertionError(f"Unexpected GitHub API call: {method} {path}")
 
-        with patch.object(queue, "api", side_effect=fake_api), patch.object(queue, "cancel_verified_stale_queued_run") as cancel:
+        with patch.object(queue, "api", side_effect=fake_api), patch.object(queue, "cancel_verified_stale_queued_run", return_value="cancelled_verified") as cancel:
             result = queue.repository_queued_run_inventory(
                 "token", "owner", "repo", queue.epoch("2026-12-16T06:16:00Z"), cancel_stale=True
             )
         self.assertTrue(result["available"])
         self.assertTrue(result["sample_limited"])
         self.assertTrue(result["cleanup_deferred"])
-        self.assertEqual(result["cancelled_run_ids"], [])
-        cancel.assert_not_called()
+        self.assertEqual(result["cancelled_run_ids"], [48])
+        self.assertEqual(result["inventory"][0]["classification"], "stale_cancelled")
+        cancel.assert_called_once()
 
     def test_unknown_source_state_is_ambiguous_and_never_cancelled(self):
         run = {
