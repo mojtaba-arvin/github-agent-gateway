@@ -5,6 +5,18 @@ run-name: Agent Native process watchdog / ${{ github.event_name }} / ${{ github.
 on:
   schedule:
     - cron: "*/5 * * * *"
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/agent-native-process-watchdog.yml
+      - scripts/agent_native_process_watchdog.py
+  workflow_run:
+    workflows:
+      - Gateway target workflow lifecycle observer
+      - Gateway Issue Inbox durable Apply queue
+    types:
+      - completed
   workflow_dispatch:
     inputs:
       gateway_request_id:
