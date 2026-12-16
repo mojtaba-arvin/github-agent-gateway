@@ -2197,7 +2197,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                         return None
                 return {
                     "pull_request_number": pr_number,
-                    "pull_request_branch": head["ref"],
+                    "pull_request_branch": head.get("ref", ""),
                     "pull_request_head_sha": head["sha"],
                     "merge_commit_sha": merge_sha,
                     "proof_type": "replacement_pr_tree_content",
