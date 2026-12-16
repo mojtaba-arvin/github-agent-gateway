@@ -825,7 +825,7 @@ def is_exact_queue_run(run:dict[str,Any]|None,repository:str,run_id:str)->bool:
     if not isinstance(run,dict) or not isinstance(run_id,str) or not run_id.isdigit(): return False
     if run.get("id")!=int(run_id) or run.get("path") not in {".github/workflows/gateway-inbox-queue.yml",".github/workflows/gateway-inbox-queue.yml@refs/heads/main"}: return False
     run_repository=(run.get("repository") or {}).get("full_name")
-    return not run_repository or run_repository.lower()==repository.lower()
+    return isinstance(run_repository,str) and run_repository.casefold()==repository.casefold()
 
 def inspect_queue_run(token:str,repository:str,run_id:str)->dict[str,Any]|None:
     if not isinstance(run_id,str) or not run_id.isdigit(): return None
@@ -861,7 +861,7 @@ def verified_result_comments_for_record(token:str,repository:str,record:dict[str
     if not queue_run_id.isdigit() or inspect_queue_run(token,repository,queue_run_id) is None:
         return []
     queue_run_url=record.get("queue_run_url")
-    if queue_run_url and parse_actions_run_id(queue_run_url,repository,server_url)!=queue_run_id:
+    if parse_actions_run_id(str(queue_run_url or ""),repository,server_url)!=queue_run_id:
         return []
     expected_digest=record.get("request_digest")
     expected_target=record.get("repository")
