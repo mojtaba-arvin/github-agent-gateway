@@ -843,13 +843,7 @@ jobs:
                   f"repos/{repository}/issues/{issue_number}",
                   "-f","state=closed","-f",f"state_reason={reason}"],check=True,
                   stdout=subprocess.DEVNULL)
-              labels=json.loads(subprocess.check_output(
-                  ["gh","api",f"repos/{repository}/issues/{issue_number}/labels?per_page=100"],
-                  text=True))
-              if any(item.get("name")=="gateway-request" for item in labels if isinstance(item,dict)):
-                  subprocess.run(["gh","api","--method","DELETE",
-                      f"repos/{repository}/issues/{issue_number}/labels/gateway-request"],
-                      check=True,stdout=subprocess.DEVNULL)
+
           PY
 
       - name: Quarantine ambiguous atomic-claim failures
