@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, MARKER, parse_request
-from gateway.api_executor import GitHubAPIError, GitHubClient, _pagination_path_is_allowed, _run_name_contains_request_input, execute
+from gateway.api_executor import GitHubAPIError, GitHubClient, GitHubResponseTooLarge, _pagination_path_is_allowed, _run_name_contains_request_input, execute
 from gateway.task import TaskError
 
 REPO = "example-org/example-repo"
@@ -46,6 +46,39 @@ def delete_params(**overrides):
     if "expected_sha" in overrides and "lifecycle_evidence" not in overrides:
         values["lifecycle_evidence"] = f"Reviewed old-branch at {values['expected_sha']}; no unique changes, linked issue work, or active workflows remain."
     return values
+
+
+class GitHubResponseTooLargeTests(unittest.TestCase):
+    def test_client_reports_typed_response_limit_with_exact_path(self):
+        class Response:
+            status = 200
+            headers = {}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, traceback):
+                return False
+
+            def read(self, size):
+                return b"x" * size
+
+        class Opener:
+            def open(self, request, timeout):
+                return Response()
+
+        path = "/repos/example-org/example-repo/compare/main...large-branch"
+        with patch("gateway.api_executor.urllib.request.build_opener", return_value=Opener()), \
+             patch("gateway.api_executor.record_api_request"):
+            client = GitHubClient("token")
+            with self.assertRaises(GitHubResponseTooLarge) as raised:
+                client.get(path)
+
+        self.assertEqual(raised.exception.method, "GET")
+        self.assertEqual(raised.exception.path, path)
+        self.assertEqual(raised.exception.limit_bytes, 1_000_000)
+        self.assertEqual(raised.exception.actual_bytes, 1_000_001)
+        self.assertEqual(raised.exception.code, "PREFLIGHT_RESPONSE_TOO_LARGE")
 
 
 class PaginationLinkSecurityTests(unittest.TestCase):
@@ -3631,6 +3664,93 @@ class UnrelatedHistoryRefDeleteTests(unittest.TestCase):
         self.assertEqual(data["tree_inspection"], "bounded_tree_only_and_path_scoped_nonrecursive")
         self.assertTrue(data["unique_content_discarded"])
         self.assertTrue(client.deleted_ref)
+
+    def test_ref_delete_uses_bounded_tree_only_fallback_for_oversized_compare_response(self):
+        class OversizedCompare(self.UnrelatedHistoryClient):
+            def get(self, path):
+                if path.endswith("/compare/main...old-branch"):
+                    raise GitHubResponseTooLarge("GET", path, 1_000_000, 1_000_001)
+                return super().get(path)
+
+        client = OversizedCompare(same_tree=True)
+        params = delete_params(
+            expected_sha=self.BRANCH_SHA,
+            expected_default_branch_sha=SHA,
+            lifecycle_disposition="DELETE",
+            lifecycle_evidence=(
+                f"Exact target ref heads/old-branch at expected SHA {self.BRANCH_SHA}; "
+                "bounded tree inspection confirms no unique branch content."
+            ),
+            confirm_no_linked_issue_work=True,
+        )
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.refs.delete", params), "app-token")
+
+        data = result["data"]
+        self.assertEqual(data["comparison_mode"], "tree_only")
+        self.assertIsNone(data["ahead_by"])
+        self.assertIsNone(data["behind_by"])
+        self.assertIsNone(data["history_only"])
+        self.assertEqual(data["changed_path_count"], 1)
+        self.assertTrue(data["changed_paths_preserved"])
+        self.assertFalse(data["unique_content_discarded"])
+        self.assertTrue(client.deleted_ref)
+
+    def test_ref_delete_returns_typed_incomplete_evidence_when_oversized_compare_fallback_is_truncated(self):
+        class OversizedCompare(self.UnrelatedHistoryClient):
+            def get(self, path):
+                if path.endswith("/compare/main...old-branch"):
+                    raise GitHubResponseTooLarge("GET", path, 1_000_000, 1_000_001)
+                return super().get(path)
+
+        client = OversizedCompare(truncated=True, same_tree=True)
+        params = delete_params(
+            expected_sha=self.BRANCH_SHA,
+            expected_default_branch_sha=SHA,
+            lifecycle_disposition="DELETE",
+            lifecycle_evidence=(
+                f"Exact target ref heads/old-branch at expected SHA {self.BRANCH_SHA}; "
+                "tree-only proof must be complete before deletion."
+            ),
+            confirm_no_linked_issue_work=True,
+        )
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaises(TaskError) as raised:
+                execute(request("rest.refs.delete", params), "app-token")
+
+        self.assertEqual(raised.exception.code, "LIFECYCLE_EVIDENCE_INCOMPLETE")
+        self.assertEqual(raised.exception.stage, "branch_unique_commit_comparison")
+        self.assertIn("incomplete, truncated, or oversized", str(raised.exception))
+        self.assertFalse(any(call[0] == "DELETE" for call in client.calls))
+
+    def test_ref_delete_returns_typed_incomplete_evidence_when_oversized_compare_path_tree_is_truncated(self):
+        class TruncatedDefaultPathTree(self.UnrelatedHistoryClient):
+            def get(self, path):
+                if path.endswith("/compare/main...old-branch"):
+                    raise GitHubResponseTooLarge("GET", path, 1_000_000, 1_000_001)
+                if path.endswith("/git/trees/" + UnrelatedHistoryRefDeleteTests.DEFAULT_TREE_SHA):
+                    return {"truncated": True, "tree": []}
+                return super().get(path)
+
+        client = TruncatedDefaultPathTree(same_tree=True)
+        params = delete_params(
+            expected_sha=self.BRANCH_SHA,
+            expected_default_branch_sha=SHA,
+            lifecycle_disposition="DELETE",
+            lifecycle_evidence=(
+                f"Exact target ref heads/old-branch at expected SHA {self.BRANCH_SHA}; "
+                "all path-scoped tree reads must be complete."
+            ),
+            confirm_no_linked_issue_work=True,
+        )
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaises(TaskError) as raised:
+                execute(request("rest.refs.delete", params), "app-token")
+
+        self.assertEqual(raised.exception.code, "LIFECYCLE_EVIDENCE_INCOMPLETE")
+        self.assertEqual(raised.exception.stage, "branch_unique_commit_comparison")
+        self.assertIn("nonrecursive path tree inventory is incomplete or truncated", str(raised.exception))
+        self.assertFalse(any(call[0] == "DELETE" for call in client.calls))
 
     def test_ref_delete_fails_closed_for_truncated_unrelated_history_tree(self):
         client = self.UnrelatedHistoryClient(truncated=True)
