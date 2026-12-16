@@ -675,7 +675,7 @@ def _apply_ci_patch_artifact(client: GitHubClient, request: GatewayRequest, toke
         commit = client.get(repo + "/commits/" + current_sha)
         commit_data = commit.get("commit") if isinstance(commit, dict) else {}
         message = (commit_data.get("message") if isinstance(commit_data, dict) else "") or ""
-        parents = commit.get("parents") if isinstance(commit, dict) else []
+        parents = (commit.get("parents") or []) if isinstance(commit, dict) else []
         parent_shas = [item.get("sha") for item in parents if isinstance(item, dict)]
         author = commit_data.get("author") if isinstance(commit_data, dict) else {}
         if digest_marker in message and "Gateway-Request-ID: " in message and parent_shas == [p["expected_head_sha"]]:
