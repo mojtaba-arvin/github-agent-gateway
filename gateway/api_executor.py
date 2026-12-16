@@ -599,7 +599,7 @@ def _maintainer_commit_identity(
     if (not isinstance(identity, dict) or identity.get("login", "").casefold() != actor_login.casefold()
             or not isinstance(identity.get("name"), str) or not identity["name"].strip()
             or not isinstance(identity.get("email"), str)
-            or not re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]+", identity["email"])):
+            or identity["email"].count("@") != 1 or any(ch.isspace() for ch in identity["email"]) or "." not in identity["email"].split("@", 1)[1]):
         raise TaskError("authenticated Gateway actor has no exact trusted commit identity")
     pr_body = pull.get("body") if isinstance(pull.get("body"), str) else ""
     if "<!-- maintainer-directed-ai-work -->" not in pr_body or "## AI assistance" not in pr_body:
