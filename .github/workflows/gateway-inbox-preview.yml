@@ -283,37 +283,28 @@ jobs:
       cancel-in-progress: false
     permissions:
       actions: write
+      contents: read
+      issues: read
+      pull-requests: read
     steps:
-      - name: Inspect exact durable queue workflow state
+      - name: Check out protected Gateway source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Reconcile stale queued runs and inspect exact queue state
         id: queue-state
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          count_runs() {
-            local status="$1"
-            local count
-            if ! count="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/gateway-inbox-queue.yml/runs?status=${status}&per_page=1" --jq '.total_count' 2>/dev/null)"; then
-              return 2
-            fi
-            if [[ ! "$count" =~ ^[0-9]+$ ]]; then
-              return 2
-            fi
-            printf '%s' "$count"
-          }
-          if ! queued_count="$(count_runs queued)"; then
-            echo "::warning::Unable to inspect queued Apply runs; skipping wake-up. The scheduled scanner remains the recovery path."
-            exit 0
-          fi
-          if ! running_count="$(count_runs in_progress)"; then
-            echo "::warning::Unable to inspect in-progress Apply runs; skipping wake-up. The scheduled scanner remains the recovery path."
-            exit 0
-          fi
-          if (( queued_count > 0 || running_count > 0 )); then
-            echo "A durable Apply queue run is already queued or in progress; it will discover all due requests."
-            exit 0
-          fi
-          echo "dispatch_required=true" >> "$GITHUB_OUTPUT"
+          python scripts/recover_stale_queue_runs.py
       - name: Dispatch one serialized Apply queue wake-up
         if: steps.queue-state.outputs.dispatch_required == 'true'
         env:
