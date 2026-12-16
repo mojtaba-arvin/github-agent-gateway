@@ -469,6 +469,8 @@ class GatewayRequest:
 
     @property
     def permissions(self) -> dict[str, str]:
+        if self.operation in {"bootstrap.adoption", "bootstrap.self_adoption"}:
+            return required_permissions_for_request(self)
         return dict(self.spec.permissions)
 
 def _check_json_depth(value: Any, depth: int = 0) -> None:
