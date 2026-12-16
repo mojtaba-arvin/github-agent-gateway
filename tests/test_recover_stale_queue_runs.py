@@ -88,6 +88,22 @@ class StaleQueueWorkerRecoveryTests(unittest.TestCase):
         self.assertFalse(result["dispatch_required"])
         self.assertFalse(any(method == "POST" for method, _ in fake.calls))
 
+    def test_queue_worker_409_recheck_keeps_queued_worker_as_dispatch_blocker(self):
+        class ConflictGitHub(FakeGitHub):
+            def __call__(self, token, method, path, payload=None):
+                if path.endswith("/actions/runs/9001/cancel") and method == "POST":
+                    self.calls.append((method, path))
+                    raise queue.QueueAPIError(409, {}, "conflict")
+                return super().__call__(token, method, path, payload)
+
+        fake = ConflictGitHub()
+        with patch.object(queue, "api", side_effect=fake), patch.object(queue.time, "sleep", return_value=None):
+            result = recover_queue_worker("token", "owner", "repo", queue.epoch("2026-12-16T06:16:00Z"))
+        self.assertEqual(result["cancelled_run_ids"], [])
+        self.assertEqual(result["queued_after"], 1)
+        self.assertFalse(result["dispatch_required"])
+        self.assertIn(("POST", "/repos/owner/repo/actions/runs/9001/cancel"), fake.calls)
+
     def test_recent_queued_worker_is_not_cancelled(self):
         fake = FakeGitHub()
         fake.run["created_at"] = RECENT
@@ -194,6 +210,54 @@ class RepositoryStaleRunCancellationTests(unittest.TestCase):
         self.assertEqual(result["cancelled_run_ids"], [45])
         self.assertEqual(result["inventory"][0]["prior_cancel_request_numbers"], [6710])
         self.assertEqual(result["inventory"][0]["classification"], "stale_cancelled")
+
+    def test_second_409_is_read_back_and_left_manual_review_without_failing_queue_inventory(self):
+        import urllib.parse
+        run = {
+            "id": 47,
+            "workflow_id": 88,
+            "path": ".github/workflows/repository-policy.yml",
+            "event": "pull_request",
+            "head_branch": "deleted-branch",
+            "created_at": OLD,
+            "status": "queued",
+            "name": "Repository policy",
+            "display_title": "Repository policy / pull/128",
+        }
+        cancel_issue = {
+            "number": 6713,
+            "title": "[Gateway Request] workflow.run.cancel — stale run",
+            "state": "closed",
+            "body": "gateway-request:v1\\n{}",
+            "labels": [{"name": "gateway-request"}],
+        }
+
+        def fake_api(token, method, path, payload=None):
+            decoded = urllib.parse.unquote_plus(path)
+            if path == "/repos/owner/repo/actions/runs?status=queued&per_page=100":
+                return {"total_count": 1, "workflow_runs": [run]}, {}
+            if path.startswith("/search/issues?"):
+                return ({"items": [cancel_issue]} if "workflow.run.cancel" in decoded else {"items": []}), {}
+            if path.startswith("/repos/owner/repo/pulls?"):
+                return [], {}
+            if path.endswith("/branches/deleted-branch"):
+                raise queue.QueueAPIError(404, {}, "not found")
+            if path.endswith("/actions/runs/47/jobs?per_page=100"):
+                return {"total_count": 0, "jobs": []}, {}
+            if path.endswith("/actions/runs/47") and method == "GET":
+                return dict(run), {}
+            if path.endswith("/actions/runs/47/cancel") and method == "POST":
+                raise queue.QueueAPIError(409, {}, "conflict")
+            raise AssertionError(f"Unexpected GitHub API call: {method} {path}")
+
+        with patch.object(queue, "api", side_effect=fake_api):
+            result = queue.repository_queued_run_inventory(
+                "token", "owner", "repo", queue.epoch("2026-12-16T06:16:00Z"), cancel_stale=True
+            )
+        self.assertTrue(result["available"])
+        self.assertEqual(result["cancelled_run_ids"], [])
+        self.assertEqual(result["inventory"][0]["classification"], "manual_review_required")
+        self.assertEqual(result["inventory"][0]["cancellation"], "conflict_revalidated_manual_review")
 
     def test_open_prior_cancel_request_remains_manual_review(self):
         import urllib.parse
