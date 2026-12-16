@@ -1,0 +1,75 @@
+name: Agent Native process watchdog health monitor
+
+run-name: Agent Native watchdog health / ${{ github.event.workflow_run.id }}
+
+on:
+  workflow_run:
+    workflows:
+      - Agent Native independent process watchdog
+    types:
+      - completed
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  report-watchdog-failure:
+    if: ${{ github.event.workflow_run.conclusion != 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Append a deduplicated watchdog failure alert
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from urllib.request import Request, urlopen
+
+          repository = os.environ["REPOSITORY"]
+          run_id = os.environ["RUN_ID"]
+          marker = f"<!-- agent-native-watchdog-health:v1 run_id={run_id} -->"
+          api = "https://api.github.com"
+          headers = {
+              "Accept": "application/vnd.github+json",
+              "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+              "X-GitHub-Api-Version": "2022-11-28",
+          }
+
+          def call(method, path, payload=None):
+              data = None if payload is None else json.dumps(payload).encode()
+              request = Request(api + path, data=data, method=method, headers={
+                  **headers,
+                  **({"Content-Type": "application/json"} if data is not None else {}),
+              })
+              with urlopen(request, timeout=20) as response:
+                  raw = response.read()
+                  return json.loads(raw) if raw else None
+
+          comments = call(
+              "GET",
+              f"/repos/{repository}/issues/7506/comments?per_page=100&sort=created&direction=desc",
+          )
+          if any(marker in (item.get("body") or "") for item in comments or []):
+              print("Watchdog failure already reported.")
+              raise SystemExit(0)
+
+          body = (
+              marker + "\n\n"
+              + f"Independent process watchdog run {run_id} (attempt "
+              + os.environ["RUN_ATTEMPT"] + ") completed with conclusion "
+              + os.environ["RUN_CONCLUSION"] + ".\n\n"
+              + "Run evidence: " + os.environ["RUN_URL"] + "\n\n"
+              + "The watchdog did not complete successfully. Diagnose this control-plane failure; "
+              + "do not clear NEW_WORK_PAUSED or substitute this run for scheduled acceptance."
+          )
+          call("POST", f"/repos/{repository}/issues/7506/comments", {"body": body})
+          print("Watchdog failure alert recorded on #7506.")
+          PY

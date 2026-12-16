@@ -117,16 +117,51 @@ def audit(token: str, request_id: str, status: str, message: str) -> None:
                  {"body": body})
 
 
-def existing_audit(token: str, request_id: str) -> list[str]:
-    comments, _ = request_json(
-        "GET", f"/repos/{GATEWAY}/issues/{TRACKING_ISSUE}/comments?per_page=100", token
-    )
+def parse_audit_states(comments: list[dict[str, Any]], request_id: str) -> list[str]:
     states: list[str] = []
-    for comment in comments or []:
+    for comment in comments:
         match = MARKER_RE.search(comment.get("body") or "")
         if match and match.group(1) == request_id:
             states.append(match.group(2))
     return states
+
+
+def existing_audit(token: str, request_id: str) -> list[str]:
+    comments, _ = request_json(
+        "GET",
+        f"/repos/{GATEWAY}/issues/{TRACKING_ISSUE}/comments?per_page=100&sort=created&direction=desc",
+        token,
+    )
+    return parse_audit_states(comments or [], request_id)
+
+
+def dispatch_attempts_used(states: list[str]) -> int:
+    return sum(1 for state in states if state == "attempt")
+
+
+def recovery_dispatch_id(request_id: str, attempt: int) -> str:
+    return f"{request_id}-recovery-{attempt}"
+
+
+def matching_recovery_run(runs: list[dict[str, Any]], dispatch_id: str) -> dict[str, Any] | None:
+    suffix = "/ " + dispatch_id
+    matches = [
+        item for item in runs
+        if (item.get("display_title") or "").endswith(suffix)
+    ]
+    return max(matches, key=lambda item: item.get("created_at", ""), default=None)
+
+
+def classify_recovery_run(run: dict[str, Any], job_count: int | None = None) -> str:
+    if run.get("status") != "completed":
+        return "running"
+    if run.get("conclusion") == "success":
+        return "success"
+    if run.get("conclusion") == "startup_failure":
+        return "retryable_failure"
+    if run.get("conclusion") == "failure" and job_count == 0:
+        return "retryable_failure"
+    return "terminal_failure"
 
 
 def dispatch_recovery(target_token: str, request_id: str, source_sha: str) -> None:
@@ -171,24 +206,60 @@ def main() -> int:
         raise RuntimeError("generated recovery request identifier failed validation")
 
     states = existing_audit(gateway_token, request_id)
-    if "accepted" in states:
-        print(f"Recovery already accepted for {request_id}; suppressing duplicate.")
-        return 0
+    if "terminal_failure" in states:
+        print(f"Terminal dispatch failure already recorded for {request_id}; manual diagnosis is required.")
+        return 1
 
+    attempts_used = dispatch_attempts_used(states)
     recovery_runs, _ = request_json(
         "GET", f"/repos/{TARGET}/actions/workflows/{RECOVERY_WORKFLOW}/runs?per_page=100",
         target_token,
     )
-    if any(request_id in (item.get("display_title") or "") for item in recovery_runs.get("workflow_runs", [])):
-        audit(gateway_token, request_id, "accepted",
-              "An existing recovery workflow run carries this exact correlation ID; duplicate dispatch suppressed.")
-        return 0
+    if attempts_used:
+        last_dispatch_id = recovery_dispatch_id(request_id, attempts_used)
+        observed_run = matching_recovery_run(recovery_runs.get("workflow_runs", []), last_dispatch_id)
+        if observed_run is not None:
+            outcome = "running"
+            job_count = None
+            if observed_run.get("status") == "completed" and observed_run.get("conclusion") in {
+                "startup_failure", "failure"
+            }:
+                jobs, _ = request_json(
+                    "GET", f"/repos/{TARGET}/actions/runs/{observed_run['id']}/jobs?per_page=100",
+                    target_token,
+                )
+                job_count = len(jobs.get("jobs", []))
+            outcome = classify_recovery_run(observed_run, job_count)
+            if outcome == "running":
+                print(f"Recovery {last_dispatch_id} is still running; suppressing duplicate dispatch.")
+                return 0
+            if outcome == "success":
+                if "recovery_succeeded" not in states:
+                    audit(gateway_token, request_id, "recovery_succeeded",
+                          f"Recovery run {observed_run['id']} completed successfully at "
+                          f"{observed_run.get('head_sha', 'unknown')} (attempt {attempts_used}).")
+                return 0
+            if outcome == "retryable_failure":
+                if "recovery_retryable_failure" not in states:
+                    audit(gateway_token, request_id, "recovery_retryable_failure",
+                          f"Recovery run {observed_run['id']} ended with "
+                          f"{observed_run.get('conclusion')}; jobs observed: {job_count}. "
+                          "A bounded retry will be considered on the next watchdog cycle.")
+            else:
+                if "recovery_terminal_failure" not in states:
+                    audit(gateway_token, request_id, "recovery_terminal_failure",
+                          f"Recovery run {observed_run['id']} ended with "
+                          f"{observed_run.get('conclusion')}; jobs observed: {job_count}. "
+                          "This is not classified as a transient startup failure; manual diagnosis is required.")
+                return 1
+        elif "accepted" in states:
+            print(f"Dispatch {last_dispatch_id} was accepted but its run is not visible yet; suppressing duplicates.")
+            return 0
 
-    if "terminal_failure" in states:
-        print(f"Terminal dispatch failure already recorded for {request_id}; manual diagnosis is required.")
-        return 1
-    attempts_used = sum(1 for state in states if state == "attempt")
     if attempts_used >= MAX_ATTEMPTS:
+        if "recovery_terminal_failure" not in states:
+            audit(gateway_token, request_id, "recovery_terminal_failure",
+                  f"Recovery retry budget exhausted after {attempts_used} dispatch attempts.")
         print(f"Retry budget exhausted for {request_id}; escalation remains recorded.")
         return 1
 
@@ -196,30 +267,34 @@ def main() -> int:
     source_sha = branch["commit"]["sha"]
     source_run_id = source_run.get("id") if source_run else "none"
     source_sha_observed = source_run.get("head_sha", "none") if source_run else "none"
-    audit(gateway_token, request_id, "detected",
-          f"Detected {reason}. Scheduled run: {source_run_id}. Observed source SHA: {source_sha_observed}. "
-          f"Recovery ref: {TARGET_REF}; current ref SHA: {source_sha}.")
-    for attempt in range(attempts_used + 1, MAX_ATTEMPTS + 1):
-        audit(gateway_token, request_id, "attempt",
-              f"Dispatch attempt {attempt}/{MAX_ATTEMPTS} for read-only process recovery preflight.")
-        try:
-            dispatch_recovery(target_token, request_id, source_sha)
-            audit(gateway_token, request_id, "accepted",
-                  f"GitHub accepted workflow_dispatch for {RECOVERY_WORKFLOW} on {TARGET_REF} at {source_sha}. "
-                  "This is process preflight evidence only; it is not a scheduled acceptance pass.")
-            print(f"Accepted recovery dispatch: {request_id} ({reason})")
-            return 0
-        except ApiError as error:
-            retryable = is_transient(error)
-            audit(gateway_token, request_id, "retryable_failure" if retryable else "terminal_failure",
-                  f"Dispatch attempt {attempt} returned HTTP {error.status}; retryable={str(retryable).lower()}. "
-                  "Response details are intentionally not copied to the audit comment.")
-            if not retryable or attempt == MAX_ATTEMPTS:
-                return 1
-            delay = retry_delay(error, attempt)
-            print(f"Transient dispatch error HTTP {error.status}; retrying after {delay}s.")
-            time.sleep(delay)
-    return 1
+    if "detected" not in states:
+        audit(gateway_token, request_id, "detected",
+              f"Detected {reason}. Scheduled run: {source_run_id}. Observed source SHA: {source_sha_observed}. "
+              f"Recovery ref: {TARGET_REF}; current ref SHA: {source_sha}.")
+    attempt = attempts_used + 1
+    dispatch_id = recovery_dispatch_id(request_id, attempt)
+    audit(gateway_token, request_id, "attempt",
+          f"Dispatch attempt {attempt}/{MAX_ATTEMPTS}; recovery correlation ID: {dispatch_id}. "
+          "Read-only process recovery preflight only.")
+    try:
+        dispatch_recovery(target_token, dispatch_id, source_sha)
+        audit(gateway_token, request_id, "accepted",
+              f"GitHub accepted workflow_dispatch for {RECOVERY_WORKFLOW} on {TARGET_REF} at {source_sha}. "
+              f"Correlated recovery run ID: {dispatch_id}. This is process preflight evidence only; "
+              "it is not a scheduled acceptance pass.")
+        print(f"Accepted recovery dispatch: {dispatch_id} ({reason})")
+        return 0
+    except ApiError as error:
+        retryable = is_transient(error)
+        audit(gateway_token, request_id, "retryable_failure" if retryable else "terminal_failure",
+              f"Dispatch attempt {attempt} returned HTTP {error.status}; retryable={str(retryable).lower()}. "
+              "Response details are intentionally not copied to the audit comment.")
+        if not retryable or attempt == MAX_ATTEMPTS:
+            return 1
+        delay = retry_delay(error, attempt)
+        print(f"Transient dispatch error HTTP {error.status}; retrying after {delay}s.")
+        time.sleep(delay)
+        return 1
 
 
 if __name__ == "__main__":

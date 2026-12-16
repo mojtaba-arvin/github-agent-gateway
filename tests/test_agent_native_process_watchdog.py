@@ -5,6 +5,11 @@ from scripts.agent_native_process_watchdog import (
     decide_trigger,
     is_transient,
     request_identifier,
+    parse_audit_states,
+    dispatch_attempts_used,
+    recovery_dispatch_id,
+    matching_recovery_run,
+    classify_recovery_run,
 )
 
 
@@ -71,3 +76,60 @@ def test_watchdog_run_name_exposes_the_gateway_injected_correlation_id():
     workflow = (Path(__file__).resolve().parents[1] /
                 ".github/workflows/agent-native-process-watchdog.yml").read_text(encoding="utf-8")
     assert "run-name: Agent Native process watchdog / ${{ inputs.gateway_request_id || github.run_id }}" in workflow
+
+
+
+def test_audit_state_parser_handles_duplicate_and_out_of_order_events():
+    comments = [
+        {"body": "<!-- agent-native-watchdog:v1 request_id=req-12345678 status=accepted -->"},
+        {"body": "<!-- agent-native-watchdog:v1 request_id=other-request status=attempt -->"},
+        {"body": "<!-- agent-native-watchdog:v1 request_id=req-12345678 status=attempt -->"},
+        {"body": "<!-- agent-native-watchdog:v1 request_id=req-12345678 status=recovery_succeeded -->"},
+    ]
+    states = parse_audit_states(comments, "req-12345678")
+    assert states == ["accepted", "attempt", "recovery_succeeded"]
+    assert dispatch_attempts_used(states) == 1
+
+
+def test_recovery_attempt_ids_are_unique_and_correlated():
+    assert recovery_dispatch_id("an-nightly-123-attempt-1", 1) == "an-nightly-123-attempt-1-recovery-1"
+    assert recovery_dispatch_id("an-nightly-123-attempt-1", 2) != recovery_dispatch_id("an-nightly-123-attempt-1", 1)
+
+
+def test_matching_recovery_run_selects_exact_correlation_and_latest_attempt():
+    runs = [
+        {"display_title": "Process recovery preflight / req-12345678-recovery-1",
+         "created_at": "2026-12-16T10:00:00Z", "id": 10},
+        {"display_title": "Process recovery preflight / req-12345678-recovery-10",
+         "created_at": "2026-12-16T11:00:00Z", "id": 11},
+    ]
+    assert matching_recovery_run(runs, "req-12345678-recovery-1")["id"] == 10
+
+
+def test_recovery_outcome_classification_retries_only_zero_job_startup_failures():
+    assert classify_recovery_run({"status": "in_progress"}) == "running"
+    assert classify_recovery_run({"status": "completed", "conclusion": "success"}) == "success"
+    assert classify_recovery_run({"status": "completed", "conclusion": "startup_failure"}, 0) == "retryable_failure"
+    assert classify_recovery_run({"status": "completed", "conclusion": "failure"}, 0) == "retryable_failure"
+    assert classify_recovery_run({"status": "completed", "conclusion": "failure"}, 2) == "terminal_failure"
+    assert classify_recovery_run({"status": "completed", "conclusion": "cancelled"}, 0) == "terminal_failure"
+
+
+def test_recovery_retry_budget_is_bounded():
+    assert dispatch_attempts_used(["attempt", "accepted", "recovery_retryable_failure"]) == 1
+    assert dispatch_attempts_used(["attempt", "attempt", "attempt"]) == 3
+
+
+
+def test_watchdog_health_monitor_alerts_on_its_own_failed_runs():
+    from pathlib import Path
+
+    workflow = (Path(__file__).resolve().parents[1] /
+                ".github/workflows/agent-native-process-watchdog-health.yml").read_text(encoding="utf-8")
+    assert "workflow_run:" in workflow
+    assert "Agent Native independent process watchdog" in workflow
+    assert "types:\n      - completed" in workflow
+    assert "github.event.workflow_run.conclusion != 'success'" in workflow
+    assert "issues: write" in workflow
+    assert "issues/7506/comments" in workflow
+    assert "NEW_WORK_PAUSED" in workflow
