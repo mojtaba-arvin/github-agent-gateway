@@ -40,20 +40,10 @@ class GatewaySkillContractTests(unittest.TestCase):
             self.assertIn(dev35, surface)
             self.assertIn(dev34, surface)
         gh021 = next(item for item in reference["capabilities"] if item.get("id") == "GH-021")
-        request_schema = gh021["request_schema"]
-        source_values = []
-        def walk(value):
-            if isinstance(value, dict):
-                if "source_commit" in value and isinstance(value["source_commit"], dict):
-                    source_values.extend(value["source_commit"].get("enum", []))
-                for child in value.values():
-                    walk(child)
-            elif isinstance(value, list):
-                for child in value:
-                    walk(child)
-        walk(request_schema)
-        self.assertIn(dev34, source_values)
-        self.assertIn(dev35, source_values)
+        template_update = gh021["parameters"]["template_update"]
+        for mode in ("preview", "apply"):
+            self.assertEqual(template_update[mode]["values"]["source_commit"], dev35)
+            self.assertEqual(set(template_update[mode]["allowed_source_commits"]), {dev34, dev35})
 
     def test_privileged_operations_require_gateway_preflight_and_explicit_intent(self):
         self.assertIn("If the user explicitly requests Gateway", self.skill)
