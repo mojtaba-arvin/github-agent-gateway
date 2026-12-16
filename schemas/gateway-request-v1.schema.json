@@ -83,6 +83,7 @@
         "bootstrap.self_adoption",
         "rest.installation.repositories.list",
         "rest.repository.auto_merge.update",
+        "rest.repository.default_branch.update",
         "repository.process_pause.get",
         "repository.process_pause.set"
       ]
