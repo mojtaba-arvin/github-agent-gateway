@@ -1314,11 +1314,11 @@ class AsynchronousApplyDispatchTests(unittest.TestCase):
             calls.append((command, kwargs))
             return SimpleNamespace(returncode=0)
         accepted, failures = dispatch_requests(
-            [self.sample_request("first"), self.sample_request("second")],
+            [self.sample_request("first-request"), self.sample_request("second-request")],
             "mojtaba-arvin/github-agent-gateway",
             runner=runner,
         )
-        self.assertEqual(accepted, ["first", "second"])
+        self.assertEqual(accepted, ["first-request", "second-request"])
         self.assertEqual(failures, [])
         self.assertEqual(len(calls), 2)
         for command, kwargs in calls:
@@ -1333,12 +1333,12 @@ class AsynchronousApplyDispatchTests(unittest.TestCase):
         def runner(command, **kwargs):
             return SimpleNamespace(returncode=outcomes.pop(0))
         accepted, failures = dispatch_requests(
-            [self.sample_request("failed"), self.sample_request("accepted")],
+            [self.sample_request("failed-request"), self.sample_request("accepted-request")],
             "mojtaba-arvin/github-agent-gateway",
             runner=runner,
         )
-        self.assertEqual(accepted, ["accepted"])
+        self.assertEqual(accepted, ["accepted-request"])
         self.assertEqual(failures, [{
-            "request_id": "failed",
+            "request_id": "failed-request",
             "error": "workflow_dispatch was not accepted",
         }])
