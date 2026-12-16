@@ -5,6 +5,8 @@ import unittest
 from gateway.api_contract import BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, parse_request, template_update_idempotency_key
 from gateway.task import TaskError
 
+ROOT = Path(__file__).resolve().parents[1]
+
 SOURCE=BOOTSTRAP_SOURCE_COMMIT
 SELF_SOURCE=BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT
 BASE="b"*40
