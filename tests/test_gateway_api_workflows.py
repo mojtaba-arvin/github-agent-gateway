@@ -450,6 +450,20 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn('close_terminal_issue(token,owner,name,issue["number"],reconciled.get("terminal_status"),reconciled.get("terminal_result_payload"))', queue_script)
         self.assertIn('{"state":"closed","state_reason":reason}', queue_script)
 
+    def test_apply_keeps_gateway_request_index_until_queue_marker_terminal(self):
+        success = self.apply.split("Close the source Issue after a publishable successful result", 1)[1].split("\n      - name:", 1)[0]
+        failure = self.apply.split("Close the source Issue after a deterministic terminal failure", 1)[1].split("\n      - name:", 1)[0]
+        self.assertNotIn("labels/gateway-request", success)
+        self.assertNotIn("labels/gateway-request", failure)
+        queue_script = (ROOT / "scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        reconciliation = queue_script.split("reconciled=terminal_record", 1)[1].split('if scan_mode=="manual_review"', 1)[0]
+        self.assertIn("labels/gateway-request", reconciliation)
+
+    def test_apply_result_carries_parent_queue_run_correlation(self):
+        self.assertIn("queue_run_id:", self.apply)
+        self.assertIn("QUEUE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ inputs.queue_run_id }}", self.apply)
+        self.assertIn("Queue workflow run:", self.apply)
+
     def test_legacy_pre_executor_verification_has_only_gateway_actions_read(self):
         execute = self.apply.split("  execute:\n", 1)[1].split("  privacy-cleanup:", 1)[0]
         permissions = execute.split("    permissions:\n", 1)[1].split("    steps:", 1)[0]

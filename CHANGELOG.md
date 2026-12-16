@@ -6,6 +6,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Fixed
+- Keep closed source Issues indexed by `gateway-request` until terminal queue-marker reconciliation, so recovery-only scans can verify and retire existing results before removing the label.
+
 ### Changed
 - Advance GH-021 existing-adopter Template Update to the immutable Bootstrap `v0.1.0-dev.34` release commit `8d41897a096cb8377b26150914ca40a962114134`; keep legacy initial-adoption and self-adoption pins on dev19.
 - Record the preceding dev33 pin as superseded; legacy initial-adoption and self-adoption pins remain on dev19.
