@@ -92,6 +92,6 @@ jobs:
           gh release create "$RELEASE_TAG" \
             --verify-tag \
             --target "$RELEASE_SHA" \
-            --title "GitHub Agent Gateway $RELEASE_TAG" \
+            --title "$RELEASE_TAG" \
             --notes-file "$RUNNER_TEMP/release-notes.md" \
             "${release_args[@]}"
