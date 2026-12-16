@@ -107,26 +107,70 @@ class ApplyArtifactPatchGuardTests(unittest.TestCase):
             "body": "## AI assistance\nMaintainer-directed AI-assisted work.\n<!-- maintainer-directed-ai-work -->",
         }
 
-    def test_duplicate_request_is_idempotent_when_head_commit_has_both_markers(self):
-        req = request()
-        marker = "Gateway-Request-ID: " + req.request_id
+    def test_artifact_commit_is_idempotent_for_new_request_id_and_verifies_current_head(self):
+        req = request(request_id="gateway-20261216-7136-889-retry")
         digest = "Artifact-SHA256: " + req.params["patch_sha256"]
+        policy = "\n".join([
+            "# Commit identity and attribution policy",
+            "",
+            "For maintainer-directed AI-assisted work, use the following Git author identity only after confirming that the exact email is verified on the maintainer's GitHub account:",
+            "",
+            "- Name: " + chr(96) + "Mojtaba Arvin" + chr(96),
+            "- Email: " + chr(96) + "m.arvin@live.com" + chr(96),
+            "",
+        ])
 
         class Client:
             def get(self, path):
                 if path.endswith("/pulls/889"):
-                    return self.pull(head="b" * 40)
+                    return ApplyArtifactPatchGuardTests().pull(head="b" * 40)
                 if path == "/repos/" + REPOSITORY:
                     return {"default_branch": "main"}
-                if path.endswith("/commits/" + "b" * 40):
-                    return {"commit": {"message": marker + "\n" + digest}}
+                if "/compare/" in path:
+                    return {
+                        "ahead_by": 2,
+                        "commits": [
+                            {
+                                "sha": "c" * 40,
+                                "commit": {
+                                    "message": "chore(mobile): apply exact-head formatter artifact\nGateway-Request-ID: prior-request-id\n" + digest,
+                                    "author": {"name": "Mojtaba Arvin", "email": "m.arvin@live.com"},
+                                },
+                                "parents": [{"sha": HEAD}],
+                            },
+                            {
+                                "sha": "b" * 40,
+                                "commit": {
+                                    "message": "feat(mobile): continue customer workspace",
+                                    "author": {"name": "Mojtaba Arvin", "email": "m.arvin@live.com"},
+                                },
+                                "parents": [{"sha": "c" * 40}],
+                            },
+                        ],
+                    }
+                if path.endswith("/contents/COMMIT_IDENTITY.md?ref=main"):
+                    encoded = base64.b64encode(policy.encode()).decode()
+                    return {"encoding": "base64", "content": encoded[:40] + "\n" + encoded[40:]}
                 raise AssertionError(path)
 
-        client = Client()
-        client.pull = self.pull
-        result = _apply_ci_patch_artifact(client, req, "app-token")
+            def paginate(self, path):
+                return [{
+                    "name": "PR gate",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "html_url": "https://github.com/" + REPOSITORY + "/actions/runs/123",
+                }]
+
+        result = _apply_ci_patch_artifact(
+            Client(), req, "app-token", actor_id=6056661, actor_login="mojtaba-arvin"
+        )
         self.assertEqual(result["status"], "ok")
         self.assertTrue(result["data"]["already_applied"])
+        self.assertTrue(result["data"]["readback_verified"])
+        self.assertTrue(result["data"]["checks_terminal"])
+        self.assertEqual(result["data"]["head_sha"], "b" * 40)
+        self.assertEqual(result["data"]["applied_commit_sha"], "c" * 40)
+        self.assertEqual(result["data"]["checks"][0]["conclusion"], "success")
 
     def test_stale_head_without_matching_request_marker_fails_closed(self):
         req = request()
@@ -137,8 +181,15 @@ class ApplyArtifactPatchGuardTests(unittest.TestCase):
                     return ApplyArtifactPatchGuardTests.pull(self, head="b" * 40)
                 if path == "/repos/" + REPOSITORY:
                     return {"default_branch": "main"}
-                if path.endswith("/commits/" + "b" * 40):
-                    return {"commit": {"message": "unrelated commit"}}
+                if "/compare/" in path:
+                    return {
+                        "ahead_by": 1,
+                        "commits": [{
+                            "sha": "b" * 40,
+                            "commit": {"message": "unrelated commit"},
+                            "parents": [{"sha": HEAD}],
+                        }],
+                    }
                 raise AssertionError(path)
 
         result = _apply_ci_patch_artifact(Client(), req, "app-token", actor_id=6056661, actor_login="mojtaba-arvin")
