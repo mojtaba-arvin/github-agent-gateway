@@ -133,3 +133,14 @@ def test_watchdog_health_monitor_alerts_on_its_own_failed_runs():
     assert "issues: write" in workflow
     assert "issues/7506/comments" in workflow
     assert "NEW_WORK_PAUSED" in workflow
+
+
+
+def test_legacy_first_recovery_run_uses_the_pre_upgrade_correlation_id():
+    request_id = "an-nightly-49818134403-attempt-1"
+    runs = [
+        {"display_title": f"Process recovery preflight / {request_id}",
+         "created_at": "2026-12-16T14:00:00Z", "id": 49822899602}
+    ]
+    assert matching_recovery_run(runs, request_id)["id"] == 49822899602
+    assert matching_recovery_run(runs, recovery_dispatch_id(request_id, 1)) is None
