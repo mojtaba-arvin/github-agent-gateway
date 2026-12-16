@@ -178,3 +178,20 @@ def test_watchdog_lifecycle_observer_completion_is_a_reconciliation_trigger():
     lifecycle = workflow.split("  workflow_run:", 1)[1].split("  workflow_dispatch:", 1)[0]
     assert "types:" in lifecycle
     assert "- completed" in lifecycle
+
+
+def test_watchdog_is_reusable_and_has_a_dedicated_five_minute_scheduler():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+    watchdog = (root / "agent-native-process-watchdog.yml").read_text(encoding="utf-8")
+    scheduler = (root / "agent-native-process-watchdog-scheduler.yml").read_text(encoding="utf-8")
+    assert "  workflow_call:" in watchdog
+    assert "  workflow_dispatch:" in watchdog
+    assert "  workflow_run:" in watchdog
+    assert "  push:" in watchdog
+    assert "  schedule:" not in watchdog
+    assert 'cron: "*/5 * * * *"' in scheduler
+    assert "uses: ./.github/workflows/agent-native-process-watchdog.yml" in scheduler
+    assert "secrets: inherit" in scheduler
+    assert "issues: write" in scheduler
