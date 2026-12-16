@@ -26,6 +26,35 @@ class GatewaySkillContractTests(unittest.TestCase):
         self.assertIn("Phase 1 — Discover target", self.skill)
         self.assertIn("Phase 5 — Acceptance", self.skill)
 
+    def test_gh021_template_update_pins_are_consistent_across_routing_surfaces(self):
+        dev34 = "8d41897a096cb8377b26150914ca40a962114134"
+        dev35 = "658b9304e98a5d6eb389ce047340d452b75ae507"
+        routing = (ROOT / ".github/agent-capabilities.md").read_text(encoding="utf-8")
+        catalog = (ROOT / "docs/product/capabilities.md").read_text(encoding="utf-8")
+        reference = json.loads((ROOT / "docs/reference/gateway/github-app-capabilities.json").read_text(encoding="utf-8"))
+        self.assertIn("dev35", self.skill)
+        self.assertIn(dev35, self.skill)
+        self.assertIn("dev34", self.skill)
+        self.assertIn(dev34, self.skill)
+        for surface in (routing, catalog):
+            self.assertIn(dev35, surface)
+            self.assertIn(dev34, surface)
+        gh021 = next(item for item in reference["capabilities"] if item.get("id") == "GH-021")
+        request_schema = gh021["request_schema"]
+        source_values = []
+        def walk(value):
+            if isinstance(value, dict):
+                if "source_commit" in value and isinstance(value["source_commit"], dict):
+                    source_values.extend(value["source_commit"].get("enum", []))
+                for child in value.values():
+                    walk(child)
+            elif isinstance(value, list):
+                for child in value:
+                    walk(child)
+        walk(request_schema)
+        self.assertIn(dev34, source_values)
+        self.assertIn(dev35, source_values)
+
     def test_privileged_operations_require_gateway_preflight_and_explicit_intent(self):
         self.assertIn("If the user explicitly requests Gateway", self.skill)
         self.assertIn("inspect the live Gateway capability catalog", self.skill)
