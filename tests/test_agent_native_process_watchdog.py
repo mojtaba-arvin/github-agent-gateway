@@ -63,3 +63,11 @@ def test_watchdog_workflow_has_manual_gateway_correlation_input_and_app_scope():
     assert "permission-actions: write" in workflow
     assert "permission-contents: read" in workflow
     assert 'cron: "*/5 * * * *"' in workflow
+
+
+def test_watchdog_run_name_exposes_the_gateway_injected_correlation_id():
+    from pathlib import Path
+
+    workflow = (Path(__file__).resolve().parents[1] /
+                ".github/workflows/agent-native-process-watchdog.yml").read_text(encoding="utf-8")
+    assert "run-name: Agent Native process watchdog / ${{ inputs.gateway_request_id || github.run_id }}" in workflow
