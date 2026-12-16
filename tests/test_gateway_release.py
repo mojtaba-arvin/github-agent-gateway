@@ -53,6 +53,12 @@ class GatewayReleaseValidationTests(unittest.TestCase):
             self.assertIn("validated Gateway release " + version, result.stderr)
             self.assertIn("# GitHub Agent Gateway v" + version, notes.read_text(encoding="utf-8"))
 
+    def test_future_release_title_is_exactly_the_tag(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github/workflows/gateway-product-release.yml").read_text(encoding="utf-8")
+        self.assertIn('--title "$RELEASE_TAG"', workflow)
+        self.assertNotIn('--title "GitHub Agent Gateway $RELEASE_TAG"', workflow)
+
     def test_accepts_matching_stable_release(self) -> None:
         version, notes = validate_release("1.2.0\n", "v1.2.0", self.changelog)
         self.assertEqual(version, "1.2.0")
@@ -104,7 +110,7 @@ class GatewayReleaseValidationTests(unittest.TestCase):
     def test_rejects_category_without_user_facing_bullet(self) -> None:
         changelog = "# Changelog\n\n## [1.2.0] - 2026-12-12\n### Fixed\n"
         with self.assertRaisesRegex(ReleaseValidationError, "user-facing bullet"):
-            validate_release("1.2.0", "v1.2.0", changelog)
+            validate_release("1.2.0", "v1.2.0", self.changelog)
 
 
 if __name__ == "__main__":
