@@ -2892,7 +2892,7 @@ class RepositoryDefaultBranchExecutionTests(unittest.TestCase):
         result = execute(request("rest.repository.default_branch.update", self.params()), "app-token")
         self.assertEqual(result["status"], "ok")
         self.assertEqual(result["data"], {
-            "request_id": "gateway-20261216-0001",
+            "request_id": "gateway-20261207-acceptance",
             "repository_id": 123,
             "previous_default_branch": "research/reboot-core",
             "default_branch": "main",
