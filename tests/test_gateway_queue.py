@@ -867,6 +867,39 @@ class GatewayQueueRecordTests(unittest.TestCase):
             "https://evil.example/mojtaba-arvin/github-agent-gateway/actions/runs/42",
             "mojtaba-arvin/github-agent-gateway"))
 
+    def test_apply_result_requires_exact_request_digest_target_preview_and_run_name(self):
+        record = {
+            "request_id": "gateway-test",
+            "request_digest": "a" * 64,
+            "repository": "mojtaba-arvin/video-service",
+            "preview_run": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/40",
+            "queue_run_id": "41",
+            "queue_run_url": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/41",
+        }
+        def comment(digest="a" * 64, target="mojtaba-arvin/video-service", preview="40"):
+            body = chr(10).join([
+                "gateway-result:v1", "", "Request: gateway-test",
+                f"Request digest: {digest}", f"Target repository: {target}",
+                f"Preview workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/{preview}",
+                "Status: ok",
+                "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/42",
+                "Queue workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/41",
+            ])
+            return {"id": 92, "user": {"login": "github-actions[bot]"}, "body": body}
+        queue_run = {"id": 41, "path": ".github/workflows/gateway-inbox-queue.yml",
+            "repository": {"full_name": "mojtaba-arvin/github-agent-gateway"}}
+        apply_run = {"id": 42, "path": ".github/workflows/gateway-inbox-apply.yml",
+            "repository": {"full_name": "mojtaba-arvin/github-agent-gateway"},
+            "display_title": "Gateway Issue Inbox / gateway-test / " + "a" * 64}
+        with patch("scripts.process_gateway_queue.inspect_queue_run", return_value=queue_run), patch("scripts.process_gateway_queue.inspect_apply_run", return_value=apply_run):
+            self.assertEqual(len(verified_result_comments_for_record("token", "mojtaba-arvin/github-agent-gateway", record, [comment()])), 1)
+            self.assertEqual(verified_result_comments_for_record("token", "mojtaba-arvin/github-agent-gateway", record, [comment(digest="b" * 64)]), [])
+            self.assertEqual(verified_result_comments_for_record("token", "mojtaba-arvin/github-agent-gateway", record, [comment(target="mojtaba-arvin/other")]), [])
+            self.assertEqual(verified_result_comments_for_record("token", "mojtaba-arvin/github-agent-gateway", record, [comment(preview="43")]), [])
+        wrong_run = {**apply_run, "display_title": "Gateway Issue Inbox / another-request / " + "a" * 64}
+        with patch("scripts.process_gateway_queue.inspect_queue_run", return_value=queue_run), patch("scripts.process_gateway_queue.inspect_apply_run", return_value=wrong_run):
+            self.assertEqual(verified_result_comments_for_record("token", "mojtaba-arvin/github-agent-gateway", record, [comment()]), [])
+
     def test_verified_success_result_closes_issue_with_shared_lifecycle_reason(self):
         from gateway.issue_lifecycle import close_reason_for_result
         with patch("scripts.process_gateway_queue.api") as api_mock:
@@ -1296,6 +1329,8 @@ class AsynchronousApplyDispatchTests(unittest.TestCase):
             "operation": "rest.refs.delete",
             "queue_attempt": 2,
             "gateway_sha": "b" * 40,
+            "queue_run_id": 9001,
+            "preview_run_url": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/8001",
         }
 
     def test_dispatch_payload_preserves_admission_identity_and_attempt(self):
@@ -1305,6 +1340,8 @@ class AsynchronousApplyDispatchTests(unittest.TestCase):
         self.assertEqual(payload["inputs"]["issue_number"], "6753")
         self.assertEqual(payload["inputs"]["actor_id"], "6056661")
         self.assertEqual(payload["inputs"]["queue_attempt"], "2")
+        self.assertEqual(payload["inputs"]["queue_run_id"], "9001")
+        self.assertEqual(payload["inputs"]["preview_run_url"], "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/8001")
         self.assertEqual(payload["inputs"]["gateway_sha"], "b" * 40)
         self.assertEqual(payload["inputs"]["request_digest"], "a" * 64)
 
@@ -1319,6 +1356,10 @@ class AsynchronousApplyDispatchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_dispatch_payload(request)
         request = self.sample_request("short")
+        with self.assertRaises(ValueError):
+            build_dispatch_payload(request)
+        request = self.sample_request()
+        request["preview_run_url"] = "https://github.com/other/repo/actions/runs/8001"
         with self.assertRaises(ValueError):
             build_dispatch_payload(request)
 
