@@ -97,6 +97,37 @@ class TargetRunObservationTests(unittest.TestCase):
         self.assertEqual(conclusion, "success")
 
     @patch("scripts.observe_target_workflows.request")
+    def test_queued_target_states_are_not_reported_as_running(self, request):
+        base = {
+            "id": 123, "repository": {"full_name": TARGET}, "workflow_id": 88,
+            "path": ".github/workflows/ci.yml@refs/heads/main", "head_sha": "a" * 40,
+            "head_branch": "main", "html_url": self.record["run_url"],
+            "event": "workflow_dispatch", "display_title": f"CI / {REQUEST_ID}",
+            "conclusion": None,
+        }
+        for state in ("queued", "pending", "waiting", "requested"):
+            with self.subTest(state=state):
+                request.return_value = ({**base, "status": state}, {})
+                status, summary, conclusion = observer.target_state("target-token", self.record)
+                self.assertEqual(status, "target_queued")
+                self.assertIn("awaiting a runner or approval", summary)
+                self.assertIsNone(conclusion)
+
+    @patch("scripts.observe_target_workflows.request")
+    def test_in_progress_target_is_reported_as_running(self, request):
+        request.return_value = ({
+            "id": 123, "repository": {"full_name": TARGET}, "workflow_id": 88,
+            "path": ".github/workflows/ci.yml@refs/heads/main", "head_sha": "a" * 40,
+            "head_branch": "main", "html_url": self.record["run_url"],
+            "event": "workflow_dispatch", "display_title": f"CI / {REQUEST_ID}",
+            "status": "in_progress", "conclusion": None,
+        }, {})
+        status, summary, conclusion = observer.target_state("target-token", self.record)
+        self.assertEqual(status, "target_running")
+        self.assertIn("executing", summary)
+        self.assertIsNone(conclusion)
+
+    @patch("scripts.observe_target_workflows.request")
     def test_target_failure_and_cancellation_are_distinct(self, request):
         base = {
             "id": 123, "repository": {"full_name": TARGET}, "workflow_id": 88,
