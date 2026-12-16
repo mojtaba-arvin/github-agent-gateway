@@ -17,7 +17,11 @@ MARKER = "gateway-request:v1"
 BOOTSTRAP_SOURCE_REPOSITORY = "mojtaba-arvin/github-repository-bootstrap"
 BOOTSTRAP_SOURCE_COMMIT = "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
 BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
-BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "8d41897a096cb8377b26150914ca40a962114134"
+BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "658b9304e98a5d6eb389ce047340d452b75ae507"
+BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
+    "8d41897a096cb8377b26150914ca40a962114134",
+    "658b9304e98a5d6eb389ce047340d452b75ae507",
+})
 
 
 def template_update_idempotency_key(
@@ -586,8 +590,8 @@ def parse_request(body: str) -> GatewayRequest:
             raise TaskError("unsupported Bootstrap adoption contract version")
         mode = params.get("operation")
         if mode in {"template_update_preview", "template_update_apply"}:
-            if params.get("source_commit") != BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT:
-                raise TaskError("source_commit must match the Gateway-approved immutable Template Update source revision")
+            if params.get("source_commit") not in BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS:
+                raise TaskError("source_commit must match a Gateway-approved immutable Template Update source revision")
             existing_pr = params.get("existing_pr")
             if existing_pr is not None:
                 _validate_template_update_existing_pr(existing_pr)
