@@ -863,7 +863,8 @@ def verified_result_comments_for_record(token:str,repository:str,record:dict[str
             if correlated_queue_id!=queue_run_id:
                 continue
         if result_run_id==queue_run_id:
-            verified.append(comment)
+            if header.get("status")=="duplicate":
+                verified.append(comment)
             continue
         if result_run_id not in checked_apply_runs:
             checked_apply_runs.add(result_run_id)
