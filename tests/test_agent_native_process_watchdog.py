@@ -51,3 +51,15 @@ def test_only_transient_platform_and_rate_limit_errors_are_retryable():
     assert is_transient(ApiError(403, {"X-RateLimit-Remaining": "0"}, ""))
     assert not is_transient(ApiError(403, {"X-RateLimit-Remaining": "12"}, ""))
     assert not is_transient(ApiError(422, {}, ""))
+
+
+def test_watchdog_workflow_has_manual_gateway_correlation_input_and_app_scope():
+    from pathlib import Path
+
+    workflow = (Path(__file__).resolve().parents[1] /
+                ".github/workflows/agent-native-process-watchdog.yml").read_text(encoding="utf-8")
+    assert "workflow_dispatch:" in workflow
+    assert "gateway_request_id:" in workflow
+    assert "permission-actions: write" in workflow
+    assert "permission-contents: read" in workflow
+    assert 'cron: "*/5 * * * *"' in workflow
