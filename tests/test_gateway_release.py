@@ -53,6 +53,12 @@ class GatewayReleaseValidationTests(unittest.TestCase):
             self.assertIn("validated Gateway release " + version, result.stderr)
             self.assertIn("# GitHub Agent Gateway v" + version, notes.read_text(encoding="utf-8"))
 
+    def test_future_release_title_is_exactly_the_tag(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github/workflows/gateway-product-release.yml").read_text(encoding="utf-8")
+        self.assertIn('--title "$RELEASE_TAG"', workflow)
+        self.assertNotIn('--title "GitHub Agent Gateway $RELEASE_TAG"', workflow)
+
     def test_accepts_matching_stable_release(self) -> None:
         version, notes = validate_release("1.2.0\n", "v1.2.0", self.changelog)
         self.assertEqual(version, "1.2.0")
