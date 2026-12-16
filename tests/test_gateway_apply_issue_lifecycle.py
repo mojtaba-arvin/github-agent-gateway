@@ -24,7 +24,7 @@ class GatewayApplyIssueLifecycleTests(unittest.TestCase):
         self.assertIn("labels/gateway-request", reconciliation)
 
     def test_deterministic_terminal_failure_is_closed_after_failure_comment_publication(self):
-        step = self.workflow.split("      - name: Close the source Issue after a deterministic terminal failure", 1)[1].split("\n  privacy-cleanup:", 1)[0]
+        step = self.workflow.split("      - name: Close the source Issue after a deterministic terminal failure", 1)[1].split("\n      - name:", 1)[0]
         self.assertIn("steps.publish-failure.outcome == 'success'", step)
         self.assertIn("steps.execute.outcome == 'failure'", step)
         self.assertIn("steps.atomic-claim.outcome == 'failure'", step)
