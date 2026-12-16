@@ -110,3 +110,9 @@ The current cost is material, but the safety invariant takes priority. A future 
 - CI reports exact queue metrics without sensitive request content.
 - A live queue run demonstrates metrics and a persistent manual-review index.
 - A later optimization proposal cites measured baseline data and retains all ADR-0002 safeguards.
+
+## Queue dispatch runner-hop reduction
+
+Live evidence recorded in issue #6843 showed the queue-discovery job completing while the separate Apply-dispatch job remained queued without a runner. That second runner assignment boundary delayed dispatch after a request had already been admitted and leased.
+
+The durable queue now performs the dispatch step in the same protected discovery job immediately after lease acquisition. The exact duplicate-validation boundary, request idempotency, lease ownership, and target Apply workflow remain unchanged. The continuation job depends only on the discovery job, and lease recovery remains an independent workflow. This removes the avoidable second runner hop without weakening admission or replay protections.

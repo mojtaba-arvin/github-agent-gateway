@@ -936,7 +936,12 @@ class SerializedInboxSelfDispatchTests(unittest.TestCase):
         recovery = (root / ".github/workflows/gateway-inbox-recovery.yml").read_text(encoding="utf-8")
         self.assertNotIn("  recover:", workflow)
         self.assertNotIn("recovery-dispatch:", workflow)
-        self.assertIn("needs: [discover, apply]", workflow)
+        self.assertNotIn("\\n  apply:", workflow)
+        self.assertIn("needs: discover", workflow)
+        discover = workflow.split("  discover:", 1)[1].split("  continue:", 1)[0]
+        self.assertIn("actions: write", discover)
+        self.assertIn("Dispatch admitted Apply requests asynchronously", discover)
+        self.assertIn("QUEUE: ${{ steps.scan.outputs.queue }}", discover)
         self.assertNotIn("needs.recover.result", workflow)
         continuation = workflow.split("  continue:", 1)[1]
         self.assertIn("queue_continuation_decision", continuation)
