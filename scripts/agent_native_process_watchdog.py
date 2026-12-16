@@ -217,7 +217,14 @@ def main() -> int:
     )
     if attempts_used:
         last_dispatch_id = recovery_dispatch_id(request_id, attempts_used)
-        observed_run = matching_recovery_run(recovery_runs.get("workflow_runs", []), last_dispatch_id)
+        recovery_run_inventory = recovery_runs.get("workflow_runs", [])
+        observed_run = matching_recovery_run(recovery_run_inventory, last_dispatch_id)
+        legacy_correlation = False
+        if observed_run is None and attempts_used == 1:
+            # The pre-upgrade dispatcher used request_id itself for attempt one.
+            # Reconcile that exact legacy run once; all new dispatches use suffixed IDs.
+            observed_run = matching_recovery_run(recovery_run_inventory, request_id)
+            legacy_correlation = observed_run is not None
         if observed_run is not None:
             outcome = "running"
             job_count = None
@@ -237,7 +244,8 @@ def main() -> int:
                 if "recovery_succeeded" not in states:
                     audit(gateway_token, request_id, "recovery_succeeded",
                           f"Recovery run {observed_run['id']} completed successfully at "
-                          f"{observed_run.get('head_sha', 'unknown')} (attempt {attempts_used}).")
+                          f"{observed_run.get('head_sha', 'unknown')} (attempt {attempts_used}; "
+                          f"legacy correlation={str(legacy_correlation).lower()}).")
                 return 0
             if outcome == "retryable_failure":
                 if "recovery_retryable_failure" not in states:
