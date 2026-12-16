@@ -566,10 +566,13 @@ def parse_request(body: str) -> GatewayRequest:
                 not isinstance(branch, str)
                 or not BRANCH_RE.fullmatch(branch)
                 or branch.startswith("/")
+                or branch.startswith("refs/")
                 or branch.endswith("/")
+                or branch.endswith(".")
                 or "//" in branch
+                or ".." in branch
                 or any(part in {".", ".."} for part in branch.split("/"))
-                or any(part.endswith(".lock") for part in branch.split("/"))
+                or any(part.endswith(".") or part.endswith(".lock") for part in branch.split("/"))
             ):
                 raise TaskError(f"{field} must be a safe existing Git branch name")
         expected_target_sha = params.get("expected_target_sha")
