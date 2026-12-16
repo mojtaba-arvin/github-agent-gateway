@@ -72,6 +72,22 @@ def recover_queue_worker(token: str, owner: str, name: str, now: int) -> dict[st
     }
 
 
+def reconcile_recovery(token: str, owner: str, name: str, now: int) -> dict[str, Any]:
+    """Treat broad repository inventory as best-effort; exact queue-worker state gates wake-up."""
+    repository_inventory = queue.repository_queued_run_inventory(
+        token, owner, name, now, cancel_stale=True
+    )
+    queue_worker = recover_queue_worker(token, owner, name, now)
+    return {
+        "repository_stale_inventory": repository_inventory,
+        "repository_inventory_deferred": (
+            repository_inventory.get("available") is not True
+            or repository_inventory.get("sample_limited") is True
+        ),
+        "queue_worker_recovery": queue_worker,
+    }
+
+
 def main() -> int:
     token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
     repository = os.environ.get("GITHUB_REPOSITORY", "")
@@ -80,21 +96,15 @@ def main() -> int:
     owner, name = repository.split("/", 1)
     now = int(time.time())
 
-    repository_inventory = queue.repository_queued_run_inventory(
-        token, owner, name, now, cancel_stale=True
-    )
-    if repository_inventory.get("available") is not True:
-        raise SystemExit("Repository-wide stale-run inventory is incomplete; queue wake-up remains deferred")
-
-    queue_worker = recover_queue_worker(token, owner, name, now)
-    summary = {
-        "repository_stale_inventory": repository_inventory,
-        "queue_worker_recovery": queue_worker,
-    }
+    summary = reconcile_recovery(token, owner, name, now)
+    repository_inventory = summary["repository_stale_inventory"]
+    queue_worker = summary["queue_worker_recovery"]
     output_path = os.environ.get("GITHUB_OUTPUT")
     if output_path:
         with open(output_path, "a", encoding="utf-8") as output:
             output.write(f"dispatch_required={'true' if queue_worker['dispatch_required'] else 'false'}\n")
+            output.write(f"repository_inventory_available={'true' if repository_inventory.get('available') is True else 'false'}\n")
+            output.write(f"repository_inventory_deferred={'true' if summary['repository_inventory_deferred'] else 'false'}\n")
             output.write("cancelled_run_ids=" + ",".join(
                 str(item) for item in repository_inventory.get("cancelled_run_ids", [])
                 + queue_worker["cancelled_run_ids"]
@@ -105,6 +115,10 @@ def main() -> int:
     if summary_path:
         with open(summary_path, "a", encoding="utf-8") as summary_file:
             summary_file.write("### Stale Actions run reconciliation\n\n")
+            summary_file.write(f"- Repository-wide inventory available: {repository_inventory.get('available') is True}\n")
+            summary_file.write(f"- Repository-wide cleanup deferred: {summary['repository_inventory_deferred']}\n")
+            if repository_inventory.get("error_type"):
+                summary_file.write(f"- Repository-wide inventory error type: {repository_inventory['error_type']}\n")
             summary_file.write(f"- Repository-wide stale runs cancelled and verified: {len(repository_inventory.get('cancelled_run_ids', []))}\n")
             summary_file.write(f"- Durable queue runs cancelled and verified: {len(queue_worker['cancelled_run_ids'])}\n")
             summary_file.write(f"- Queue runs still queued: {queue_worker['queued_after']}\n")

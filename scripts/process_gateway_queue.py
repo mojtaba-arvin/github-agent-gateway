@@ -326,7 +326,7 @@ def repository_queued_run_inventory(token:str,owner:str,name:str,now:int,cancel_
                 entry["branch_exists"]=branch_exists
                 entry["classification"]=classify_queued_workflow_run(
                     age or 0,event,source_issues,source_prs,branch_exists,cancel_requests)
-                if cancel_stale and entry["classification"]=="stale_candidate" and run_id is not None:
+                if cancel_stale and type(total) is int and total==len(runs) and entry["classification"]=="stale_candidate" and run_id is not None:
                     entry["cancellation"]=cancel_verified_stale_queued_run(token,owner,name,run,now)
                     if entry["cancellation"]=="cancelled_verified":
                         entry["classification"]="stale_cancelled"
@@ -336,9 +336,10 @@ def repository_queued_run_inventory(token:str,owner:str,name:str,now:int,cancel_
         ages=[age for age,_ in observed if age is not None]
         oldest=max(ages) if ages else None
         oldest_run=next((run.get("id") for age,run in observed if age==oldest),None) if oldest is not None else None
+        sample_limited=type(total) is not int or total!=len(runs)
         return {"available":True,"observed_runs":len(runs),"total_count":total if type(total) is int else None,
-            "sample_limited":type(total) is int and total>len(runs),"oldest_queued_age_seconds":oldest,
-            "oldest_queued_run_id":oldest_run,"inventory":inventory,
+            "sample_limited":sample_limited,"cleanup_deferred":bool(cancel_stale and sample_limited),
+            "oldest_queued_age_seconds":oldest,"oldest_queued_run_id":oldest_run,"inventory":inventory,
             "cancelled_run_ids":[item["run_id"] for item in inventory if item.get("cancellation")=="cancelled_verified"],
             "inventory_limit":MAX_REPOSITORY_RUN_INVENTORY,"source_lookup_limit":MAX_STALE_RUN_SOURCE_LOOKUPS}
     except QueueAPIError as exc:
