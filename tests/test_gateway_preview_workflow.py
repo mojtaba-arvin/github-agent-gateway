@@ -51,7 +51,7 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
         self.assertIn("STALE_QUEUED_RUN_AGE_SECONDS", script)
         self.assertIn("cancel_verified_stale_queued_run", script)
         self.assertIn("dispatch_required", script)
-        self.assertIn("total != len(runs)", script)
+        self.assertIn("len(result) != expected_total", script)
         self.assertIn('if jobs:', queue)
         self.assertIn('latest.get("conclusion")=="cancelled"', queue)
         self.assertIn("cancel_stale:bool=False", queue)

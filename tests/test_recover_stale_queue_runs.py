@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from scripts import process_gateway_queue as queue
-from scripts.recover_stale_queue_runs import recover_queue_worker, reconcile_recovery
+from scripts.recover_stale_queue_runs import _workflow_runs, recover_queue_worker, reconcile_recovery
 
 
 OLD = "2026-12-16T05:00:00Z"
@@ -435,6 +435,56 @@ class RepositoryStaleRunCancellationTests(unittest.TestCase):
         self.assertTrue(result["available"])
         self.assertEqual(result["cancelled_run_ids"], [])
         self.assertEqual(result["inventory"][0]["classification"], "active")
+
+
+    def test_workflow_run_inventory_follows_next_link_and_exhausts_all_pages(self):
+        first = {
+            "total_count": 101,
+            "workflow_runs": [{"id": run_id} for run_id in range(1, 101)],
+        }
+        second = {"total_count": 101, "workflow_runs": [{"id": 101}]}
+        link = (
+            '<https://api.github.com/repos/owner/repo/actions/workflows/77/runs'
+            '?status=queued&per_page=100&page=2>; rel="next"'
+        )
+        responses = [(first, {"link": link}), (second, {})]
+        calls = []
+
+        def fake_api(token, method, path, payload=None):
+            calls.append(path)
+            return responses.pop(0)
+
+        with patch.object(queue, "api", side_effect=fake_api):
+            runs = _workflow_runs("token", "owner", "repo", 77, "queued")
+
+        self.assertEqual(len(runs), 101)
+        self.assertEqual([run["id"] for run in runs], list(range(1, 102)))
+        self.assertEqual(len(calls), 2)
+        self.assertIn("page=2", calls[1])
+
+    def test_workflow_run_inventory_rejects_foreign_pagination_host(self):
+        payload = {"total_count": 2, "workflow_runs": [{"id": 1}]}
+        headers = {
+            "link": (
+                '<https://example.invalid/repos/owner/repo/actions/workflows/77/runs'
+                '?status=queued&per_page=100&page=2>; rel="next"'
+            )
+        }
+        with patch.object(queue, "api", return_value=(payload, headers)):
+            with self.assertRaisesRegex(ValueError, "unexpected API URL"):
+                _workflow_runs("token", "owner", "repo", 77, "queued")
+
+    def test_workflow_run_inventory_rejects_duplicate_ids_across_pages(self):
+        first = {"total_count": 2, "workflow_runs": [{"id": 1}]}
+        second = {"total_count": 2, "workflow_runs": [{"id": 1}]}
+        link = (
+            '<https://api.github.com/repos/owner/repo/actions/workflows/77/runs'
+            '?status=queued&per_page=100&page=2>; rel="next"'
+        )
+        responses = [(first, {"link": link}), (second, {})]
+        with patch.object(queue, "api", side_effect=lambda *args: responses.pop(0)):
+            with self.assertRaisesRegex(ValueError, "duplicate run"):
+                _workflow_runs("token", "owner", "repo", 77, "queued")
 
 
 if __name__ == "__main__":
