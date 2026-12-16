@@ -7,7 +7,8 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ## [Unreleased]
 
 ### Changed
-- Advance GH-021 existing-adopter Template Update to the immutable Bootstrap `v0.1.0-dev.33` release commit `96b0a4d05886df910578b88ac9dab4d60afdb6b3`; keep legacy initial-adoption and self-adoption pins on dev19.
+- Advance GH-021 existing-adopter Template Update to the immutable Bootstrap `v0.1.0-dev.34` release commit `8d41897a096cb8377b26150914ca40a962114134`; keep legacy initial-adoption and self-adoption pins on dev19.
+- Record the preceding dev33 pin as superseded; legacy initial-adoption and self-adoption pins remain on dev19.
 
 ### Added
 - Add GH-025 typed operations for the fixed non-secret NEW_WORK_PAUSED boolean process flag; generic Actions variable and all secret management remain excluded.
