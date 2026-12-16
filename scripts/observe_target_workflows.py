@@ -139,7 +139,7 @@ def validate_marker(issue: dict[str, Any], comment: dict[str, Any], gateway_repo
             or run_url != f"https://github.com/{repository}/actions/runs/{run_id}"):
         return None
     status = marker.get("status")
-    if status not in {"target_running", "target_unavailable", "target_succeeded", "target_failed", "target_cancelled"}:
+    if status not in {"target_queued", "target_running", "target_unavailable", "target_succeeded", "target_failed", "target_cancelled"}:
         return None
     return {
         "issue_number": issue.get("number"),
@@ -353,8 +353,10 @@ def target_state(token: str, record: dict[str, Any]) -> tuple[str, str, str | No
         return "target_unavailable", "target run identity no longer matches the trusted dispatch marker", None
     status = run.get("status")
     conclusion = run.get("conclusion")
-    if status in {"queued", "in_progress", "waiting", "requested", "pending"}:
-        return "target_running", "target workflow remains active", None
+    if status in {"queued", "waiting", "requested", "pending"}:
+        return "target_queued", "target workflow is queued and awaiting a runner or approval", None
+    if status == "in_progress":
+        return "target_running", "target workflow is executing", None
     if status == "completed":
         if conclusion == "success":
             return "target_succeeded", "target workflow completed successfully", conclusion
