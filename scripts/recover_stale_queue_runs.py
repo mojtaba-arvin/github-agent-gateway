@@ -20,7 +20,7 @@ MAX_WORKFLOW_RUN_PAGES = 10
 WORKFLOW_RUN_PAGE_SIZE = 100
 
 
-def _workflow_runs(token: str, owner: str, name: str, workflow_id: int, status: str) -> list[dict[str, Any]]:
+def _workflow_runs_once(token: str, owner: str, name: str, workflow_id: int, status: str) -> list[dict[str, Any]]:
     repository = f"{owner}/{name}"
     path = (
         f"/repos/{owner}/{name}/actions/workflows/{workflow_id}/runs"
@@ -56,6 +56,8 @@ def _workflow_runs(token: str, owner: str, name: str, workflow_id: int, status: 
         result.extend(runs)
         if len(result) > expected_total:
             raise ValueError("durable Apply workflow run inventory exceeded its reported total")
+        if len(result) == expected_total:
+            return result
 
         next_path = queue.next_page_path(
             headers.get("link", ""), repository, "0"
@@ -65,6 +67,8 @@ def _workflow_runs(token: str, owner: str, name: str, workflow_id: int, status: 
             # the workflow's full history rather than the filtered set. Treat a short
             # page as complete; only synthesize a cursor when the page is full.
             if len(runs) < WORKFLOW_RUN_PAGE_SIZE:
+                if not runs and len(result) >= WORKFLOW_RUN_PAGE_SIZE:
+                    raise ValueError("durable Apply workflow run inventory made no progress")
                 return result
             parsed = urllib.parse.urlparse(path)
             query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
@@ -81,6 +85,23 @@ def _workflow_runs(token: str, owner: str, name: str, workflow_id: int, status: 
         path = next_path
 
     raise ValueError("durable Apply workflow run inventory exceeded the pagination limit")
+
+
+def _workflow_runs(token: str, owner: str, name: str, workflow_id: int, status: str) -> list[dict[str, Any]]:
+    """Retry a transiently inconsistent exact-workflow inventory from page one."""
+    retryable = (
+        "durable Apply workflow run inventory made no progress",
+        "durable Apply workflow run inventory changed during pagination",
+        "durable Apply workflow run inventory is incomplete",
+    )
+    for attempt in range(2):
+        try:
+            return _workflow_runs_once(token, owner, name, workflow_id, status)
+        except ValueError as exc:
+            if attempt != 0 or not any(reason in str(exc) for reason in retryable):
+                raise
+            time.sleep(0.25)
+    raise AssertionError("unreachable workflow inventory retry state")
 
 
 def recover_queue_worker(token: str, owner: str, name: str, now: int) -> dict[str, Any]:

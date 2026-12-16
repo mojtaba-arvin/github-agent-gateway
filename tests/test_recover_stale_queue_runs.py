@@ -159,23 +159,29 @@ class StaleQueueWorkerRecoveryTests(unittest.TestCase):
         self.assertEqual(result["in_progress_before"], 0)
         self.assertTrue(result["dispatch_required"])
 
-    def test_missing_link_with_full_page_synthesizes_next_page_and_stops_at_empty_filtered_page(self):
+    def test_missing_link_with_full_page_retries_empty_filtered_continuation(self):
         runs = [
             {"id": 1000 + index, "status": "queued", "created_at": OLD}
             for index in range(WORKFLOW_RUN_PAGE_SIZE)
         ]
         calls = []
+        responses = [
+            ({"total_count": 5000, "workflow_runs": runs}, {}),
+            ({"total_count": 5000, "workflow_runs": []}, {}),
+            ({"total_count": WORKFLOW_RUN_PAGE_SIZE, "workflow_runs": runs}, {}),
+        ]
 
         def paged_api(token, method, path, payload=None):
             calls.append(path)
-            if "page=2" in path:
-                return {"total_count": 5000, "workflow_runs": []}, {}
-            return {"total_count": 5000, "workflow_runs": runs}, {}
+            return responses.pop(0)
 
-        with patch.object(queue, "api", side_effect=paged_api):
+        with patch.object(queue, "api", side_effect=paged_api), patch(
+            "scripts.recover_stale_queue_runs.time.sleep", return_value=None
+        ):
             result = _workflow_runs("token", "owner", "repo", 77, "queued")
         self.assertEqual(len(result), WORKFLOW_RUN_PAGE_SIZE)
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(calls[0], calls[2])
         self.assertIn("page=2", calls[1])
 
     def test_recent_queued_worker_is_not_cancelled(self):
@@ -559,3 +565,57 @@ class RepositoryStaleRunCancellationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class WorkflowRunInventoryRetryTests(unittest.TestCase):
+    """Regression coverage for issue #7325's bounded inventory retry."""
+    def test_transient_empty_page_restarts_exact_query_once(self):
+        full_page = {
+            "total_count": 101,
+            "workflow_runs": [{"id": run_id} for run_id in range(1, 101)],
+        }
+        empty_page = {"total_count": 101, "workflow_runs": []}
+        stable_page = {
+            "total_count": 100,
+            "workflow_runs": [{"id": run_id} for run_id in range(1, 101)],
+        }
+        responses = [(full_page, {}), (empty_page, {}), (stable_page, {})]
+        calls = []
+
+        def fake_api(token, method, path, payload=None):
+            calls.append(path)
+            return responses.pop(0)
+
+        with patch.object(queue, "api", side_effect=fake_api), patch(
+            "scripts.recover_stale_queue_runs.time.sleep", return_value=None
+        ):
+            runs = _workflow_runs("token", "owner", "repo", 77, "in_progress")
+
+        self.assertEqual([run["id"] for run in runs], list(range(1, 101)))
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(calls[0], calls[2])
+        self.assertIn("status=in_progress", calls[0])
+        self.assertIn("page=2", calls[1])
+
+    def test_persistent_empty_page_still_fails_closed_after_one_retry(self):
+        full_page = {
+            "total_count": 101,
+            "workflow_runs": [{"id": run_id} for run_id in range(1, 101)],
+        }
+        empty_page = {"total_count": 101, "workflow_runs": []}
+        responses = [(full_page, {}), (empty_page, {}), (full_page, {}), (empty_page, {})]
+        calls = []
+
+        def fake_api(token, method, path, payload=None):
+            calls.append(path)
+            return responses.pop(0)
+
+        with patch.object(queue, "api", side_effect=fake_api), patch(
+            "scripts.recover_stale_queue_runs.time.sleep", return_value=None
+        ):
+            with self.assertRaisesRegex(ValueError, "made no progress"):
+                _workflow_runs("token", "owner", "repo", 77, "queued")
+
+        self.assertEqual(len(calls), 4)
+        self.assertEqual(calls[0], calls[2])
