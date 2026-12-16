@@ -1786,6 +1786,8 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             raise TaskError("only one named branch ref may be deleted")
         branch = ref[len("heads/"):]
         replacement_pr_number = p.get("replacement_pr_number")
+        replacement_pr_branch = p.get("replacement_pr_branch")
+        replacement_pr_head_sha = p.get("replacement_pr_head_sha")
         if replacement_pr_number is not None:
             evidence = p.get("lifecycle_evidence")
             if (
@@ -1798,6 +1800,24 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                     "replacement_pr_number must be positive, used with DELETE, and named in lifecycle_evidence",
                     stage="branch_content_guard",
                     field="params.replacement_pr_number",
+                    code="REPLACEMENT_PR_EVIDENCE_MISMATCH",
+                )
+        if replacement_pr_branch is not None or replacement_pr_head_sha is not None:
+            if (
+                replacement_pr_number is None
+                or not isinstance(replacement_pr_branch, str)
+                or not re.fullmatch(r"(?!/)(?!.*//)(?!.*\.\.)(?!.*(?:^|/)\.)(?!.*(?:^|/)[^/]*\.lock(?:/|$))(?!.*@\{)(?!.*[/.]$)[A-Za-z0-9][A-Za-z0-9._/-]{0,239}", replacement_pr_branch)
+                or replacement_pr_branch == branch
+                or not isinstance(replacement_pr_head_sha, str)
+                or not re.fullmatch(r"[0-9a-f]{40}", replacement_pr_head_sha)
+                or not isinstance(p.get("lifecycle_evidence"), str)
+                or replacement_pr_branch not in p["lifecycle_evidence"]
+                or replacement_pr_head_sha not in p["lifecycle_evidence"]
+            ):
+                raise TaskError(
+                    "open replacement PR proof requires the exact replacement_pr_number, replacement_pr_branch, and replacement_pr_head_sha in lifecycle_evidence",
+                    stage="branch_content_guard",
+                    field="params.replacement_pr_head_sha",
                     code="REPLACEMENT_PR_EVIDENCE_MISMATCH",
                 )
         branch_q = urllib.parse.quote(branch, safe="")
@@ -1990,6 +2010,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             }
 
         merged_pr_proof = None
+        replacement_pr_transfer_proof: dict[str, Any] | None = None
         if changed_paths and (history_only or comparison_mode == "tree_only"):
             def merged_pr_content_proof() -> dict[str, Any] | None:
                 # A branch commit can be fully merged by PR even after the default branch
@@ -2132,11 +2153,13 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                 base = pr.get("base") if isinstance(pr, dict) and isinstance(pr.get("base"), dict) else {}
                 base_repo = base.get("repo") if isinstance(base.get("repo"), dict) else {}
                 head = pr.get("head") if isinstance(pr, dict) and isinstance(pr.get("head"), dict) else {}
+                head_repo = head.get("repo") if isinstance(head.get("repo"), dict) else {}
                 merge_sha = pr.get("merge_commit_sha") if isinstance(pr, dict) else None
                 if (
                     not isinstance(pr, dict)
                     or pr.get("number") != pr_number
                     or not pr.get("merged_at")
+                    or pr.get("state") != "closed"
                     or base.get("ref") != default_branch
                     or base_repo.get("full_name") != repository.get("full_name")
                     or not isinstance(head.get("sha"), str)
@@ -2174,9 +2197,64 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                         return None
                 return {
                     "pull_request_number": pr_number,
+                    "pull_request_branch": head["ref"],
                     "pull_request_head_sha": head["sha"],
                     "merge_commit_sha": merge_sha,
                     "proof_type": "replacement_pr_tree_content",
+                }
+
+            def replacement_pr_open_transfer_proof(
+                pr_number: int, expected_branch: str, expected_head_sha: str
+            ) -> dict[str, Any] | None:
+                pr = _call_with_stage(
+                    client, "open_replacement_pr_lookup", client.get,
+                    repo + "/pulls/" + str(pr_number),
+                )
+                base = pr.get("base") if isinstance(pr, dict) and isinstance(pr.get("base"), dict) else {}
+                base_repo = base.get("repo") if isinstance(base.get("repo"), dict) else {}
+                head = pr.get("head") if isinstance(pr, dict) and isinstance(pr.get("head"), dict) else {}
+                head_repo = head.get("repo") if isinstance(head.get("repo"), dict) else {}
+                if (
+                    not isinstance(pr, dict)
+                    or pr.get("number") != pr_number
+                    or pr.get("state") != "open"
+                    or pr.get("merged_at")
+                    or base.get("ref") != default_branch
+                    or base_repo.get("full_name") != repository.get("full_name")
+                    or head.get("ref") != expected_branch
+                    or head.get("sha") != expected_head_sha
+                    or head_repo.get("full_name") != repository.get("full_name")
+                ):
+                    return None
+
+                replacement_commit_tree_cache: dict[str, str] = {}
+                replacement_tree_cache: dict[str, dict[str, tuple[str, str, str]]] = {}
+                path_evidence: list[dict[str, str]] = []
+                for changed_path in changed_paths:
+                    branch_entry = verified_path_entry(
+                        expected_sha, changed_path, "open_replacement_branch",
+                        branch_commit_tree_cache, branch_tree_cache,
+                    )
+                    replacement_entry = verified_path_entry(
+                        expected_head_sha, changed_path, "open_replacement_head",
+                        replacement_commit_tree_cache, replacement_tree_cache,
+                    )
+                    if branch_entry is None or branch_entry != replacement_entry:
+                        return None
+                    path_evidence.append({
+                        "path": changed_path,
+                        "type": branch_entry[0],
+                        "mode": branch_entry[1],
+                        "branch_blob_sha": branch_entry[2],
+                        "replacement_blob_sha": replacement_entry[2],
+                    })
+                return {
+                    "pull_request_number": pr_number,
+                    "pull_request_branch": expected_branch,
+                    "pull_request_head_sha": expected_head_sha,
+                    "merge_commit_sha": "",
+                    "proof_type": "replacement_pr_open_transfer",
+                    "path_evidence": path_evidence,
                 }
 
             replacement_pr_proof_attempted = False
@@ -2207,11 +2285,16 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                             and not replacement_pr_proof_attempted
                         ):
                             replacement_pr_proof_attempted = True
-                            merged_pr_proof = replacement_pr_content_proof(replacement_pr_number)
-                        if merged_pr_proof is not None:
-                            # Either the exact branch head is associated with a merged PR,
-                            # or every branch-specific changed path exactly matches the
-                            # reachable merge tree of the explicitly named replacement PR.
+                            if replacement_pr_branch is not None and replacement_pr_head_sha is not None:
+                                replacement_pr_transfer_proof = replacement_pr_open_transfer_proof(
+                                    replacement_pr_number, replacement_pr_branch, replacement_pr_head_sha
+                                )
+                            if replacement_pr_transfer_proof is None:
+                                merged_pr_proof = replacement_pr_content_proof(replacement_pr_number)
+                        if merged_pr_proof is not None or replacement_pr_transfer_proof is not None:
+                            # The exact branch content is either on the default branch
+                            # through a merged PR or byte-identically transferred to an
+                            # explicitly bound, still-open replacement PR.
                             break
                         raise TaskError("branch has unique tree content not preserved on the default branch; integrate wanted changes or explicitly choose DISCARD with confirm_unique_content_discard=true.", stage="branch_content_guard", field="params.lifecycle_evidence", code="BRANCH_CONTENT_NOT_PRESERVED")
         if p.get("lifecycle_disposition") == "DISCARD" and not unique_paths_discarded:
@@ -2313,6 +2396,17 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             repo + "/git/ref/" + urllib.parse.quote(ref, safe="/"))
         if latest.get("object", {}).get("sha") != expected_sha:
             raise TaskError("branch SHA changed during preflight; refusing deletion")
+        if replacement_pr_transfer_proof is not None:
+            latest_transfer_proof = replacement_pr_open_transfer_proof(
+                replacement_pr_number, replacement_pr_branch, replacement_pr_head_sha
+            )
+            if latest_transfer_proof != replacement_pr_transfer_proof:
+                raise TaskError(
+                    "replacement PR head or transferred path content changed during preflight; refusing deletion",
+                    stage="branch_content_guard",
+                    field="params.replacement_pr_head_sha",
+                    code="STALE_REPLACEMENT_PR_HEAD",
+                )
         _call_with_stage(client, "delete_ref", client.request, "DELETE", repo + "/git/refs/" + urllib.parse.quote(ref, safe="/"))
         ref_path = repo + "/git/ref/" + urllib.parse.quote(ref, safe="/")
         _verify_ref_absent(client, ref_path, "branch ref", "read_after_delete")
@@ -2327,9 +2421,14 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             "merged_pr_number": merged_pr_proof["pull_request_number"] if merged_pr_proof else None,
             "merged_pr_head_sha": merged_pr_proof["pull_request_head_sha"] if merged_pr_proof else "",
             "merged_pr_merge_commit_sha": merged_pr_proof["merge_commit_sha"] if merged_pr_proof else "",
-            "replacement_pr_content_preserved": bool(merged_pr_proof and merged_pr_proof.get("proof_type") == "replacement_pr_tree_content"),
-            "replacement_pr_number": merged_pr_proof["pull_request_number"] if merged_pr_proof and merged_pr_proof.get("proof_type") == "replacement_pr_tree_content" else None,
+            "replacement_pr_content_preserved": bool(merged_pr_proof and merged_pr_proof.get("proof_type") == "replacement_pr_tree_content") or replacement_pr_transfer_proof is not None,
+            "replacement_pr_number": replacement_pr_transfer_proof["pull_request_number"] if replacement_pr_transfer_proof else (merged_pr_proof["pull_request_number"] if merged_pr_proof and merged_pr_proof.get("proof_type") == "replacement_pr_tree_content" else None),
             "replacement_pr_merge_commit_sha": merged_pr_proof["merge_commit_sha"] if merged_pr_proof and merged_pr_proof.get("proof_type") == "replacement_pr_tree_content" else "",
+            "replacement_pr_branch": replacement_pr_transfer_proof["pull_request_branch"] if replacement_pr_transfer_proof else (merged_pr_proof.get("pull_request_branch", "") if merged_pr_proof and merged_pr_proof.get("proof_type") == "replacement_pr_tree_content" else ""),
+            "replacement_pr_head_sha": replacement_pr_transfer_proof["pull_request_head_sha"] if replacement_pr_transfer_proof else (merged_pr_proof.get("pull_request_head_sha", "") if merged_pr_proof and merged_pr_proof.get("proof_type") == "replacement_pr_tree_content" else ""),
+            "replacement_pr_path_evidence": replacement_pr_transfer_proof.get("path_evidence", []) if replacement_pr_transfer_proof else [],
+            "transferred_to_open_pr": replacement_pr_transfer_proof is not None,
+            "preserved_on_default_branch": not unique_paths_discarded and not archive_tag_used and replacement_pr_transfer_proof is None,
             "unique_content_discarded": bool(unique_paths_discarded),
             "discarded_unique_paths": unique_paths_discarded,
             "changed_path_count": len(changed_paths),
