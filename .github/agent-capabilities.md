@@ -152,3 +152,13 @@ The Gateway Issue Inbox is not a native ChatGPT tool or MCP endpoint. ChatGPT us
 - **Permissions:** Actions:read for get; Actions:write for set. Set is high-risk and requires explicit owner intent and Gateway manual review.
 - **Result:** minimized boolean state, existence, and read-back verification; no unrelated variable values are returned.
 - **Boundary:** generic GH-003 variable listing/mutation and all Actions Secrets operations remain unavailable.
+
+## Repository default-branch update (GH-026)
+
+- **Operation:** `rest.repository.default_branch.update` through the Gateway Issue Inbox.
+- **Parameters:** exactly `expected_current_default_branch`, `default_branch`, and `expected_target_sha`; branch names must be safe Git refs and the target SHA must be a full lowercase 40-character commit SHA.
+- **Preflight:** bind the exact target repository identity, verify the current default branch, resolve the requested existing branch, and require its SHA to match. Re-read both the repository default and target ref immediately before mutation.
+- **Mutation:** high-risk and requires `administration:write`; PATCH only `default_branch`. Never alter refs, protections, rulesets, visibility, or other repository metadata.
+- **Read-back:** independently fetch repository metadata and the requested branch ref; require the new default and target SHA to match exactly. A stale precondition returns a structured error without mutation.
+- **Boundary:** no PAT, direct API fallback, branch deletion, force-push, protection bypass, or unrelated settings update.
+
