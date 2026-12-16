@@ -200,6 +200,14 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
                     "source_commit": source,
                 }))
 
+    def test_machine_readable_catalog_matches_template_update_allowlist(self):
+        catalog = json.loads((ROOT / "docs/reference/gateway/github-app-capabilities.json").read_text(encoding="utf-8"))
+        capability = next(item for item in catalog["capabilities"] if item["id"] == "GH-021")
+        template_update = capability["parameters"]["template_update"]
+        self.assertEqual(set(template_update["accepted_source_commits"]), set(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS))
+        self.assertEqual(template_update["preview"]["values"]["source_commit"], BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
+        self.assertEqual(template_update["apply"]["values"]["source_commit"], BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
+
     def test_previous_dev31_and_dev32_template_update_pins_are_rejected(self):
         for old_source, label in (
             ("1f655b0debb08bab408102753e2f2216e0d1dab5", "dev31"),
