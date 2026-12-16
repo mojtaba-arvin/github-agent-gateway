@@ -6,9 +6,6 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
-### Fixed
-- Keep exact durable queue-worker recovery independent of an unavailable or sample-limited repository-wide stale-run inventory; defer broad cleanup without blocking a safe serialized wake-up.
-
 ### Changed
 - Advance GH-021 existing-adopter Template Update to the immutable Bootstrap `v0.1.0-dev.33` release commit `96b0a4d05886df910578b88ac9dab4d60afdb6b3`; keep legacy initial-adoption and self-adoption pins on dev19.
 
@@ -16,6 +13,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 - Add GH-025 typed operations for the fixed non-secret NEW_WORK_PAUSED boolean process flag; generic Actions variable and all secret management remain excluded.
 
 ### Fixed
+- Keep exact durable queue-worker recovery independent of an unavailable or sample-limited repository-wide stale-run inventory; defer broad cleanup without blocking a safe serialized wake-up.
 - Dispatch admitted Apply workflows from the queue-discovery worker to remove the second runner-queue hop while preserving serialized leases and idempotent dispatch.
 - Fall back from an oversized GH-005 compare response to bounded tree-only proof without increasing the 1 MB response cap; return typed lifecycle-evidence failures when the fallback cannot complete.
 
