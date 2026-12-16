@@ -3825,7 +3825,7 @@ class ReplacementPrRefDeleteTests(unittest.TestCase):
     MERGE_TREE = "f" * 40
 
     class ReplacementPrClient(FakeClient):
-        def __init__(self, *, mismatch=False, merged=True, wrong_base=False, open_pr=False, stale_head=False, wrong_head_repo=False):
+        def __init__(self, *, mismatch=False, merged=True, wrong_base=False, open_pr=False, stale_head=False, wrong_head_repo=False, close_before_delete=False):
             super().__init__()
             self.BRANCH_SHA = ReplacementPrRefDeleteTests.BRANCH_SHA
             self.DEFAULT_SHA = ReplacementPrRefDeleteTests.DEFAULT_SHA
@@ -3839,6 +3839,8 @@ class ReplacementPrRefDeleteTests(unittest.TestCase):
             self.open_pr = open_pr
             self.stale_head = stale_head
             self.wrong_head_repo = wrong_head_repo
+            self.close_before_delete = close_before_delete
+            self.pull_request_reads = 0
 
         def get(self, path):
             if path.endswith("/git/ref/heads/old-branch"):
@@ -3861,9 +3863,11 @@ class ReplacementPrRefDeleteTests(unittest.TestCase):
                     "files": [{"filename": "SKILL.md"}, {"filename": "bootstrap-manifest.json"}],
                 }
             if path.endswith("/pulls/630"):
+                self.pull_request_reads += 1
+                closed_before_delete = self.open_pr and self.close_before_delete and self.pull_request_reads > 1
                 return {
                     "number": 630,
-                    "state": "open" if self.open_pr else "closed",
+                    "state": "closed" if closed_before_delete else "open" if self.open_pr else "closed",
                     "merged_at": None if self.open_pr or not self.merged else "2026-12-15T00:00:00Z",
                     "base": {
                         "ref": "main",
@@ -3953,7 +3957,7 @@ class ReplacementPrRefDeleteTests(unittest.TestCase):
     def test_ref_delete_transfers_exact_content_to_open_replacement_pr_without_claiming_merge(self):
         client = self.ReplacementPrClient(open_pr=True)
         with patch("gateway.api_executor.GitHubClient", return_value=client):
-            result = execute(request("rest.refs.delete", self._params()), "app-token")
+            result = execute(request("rest.refs.delete", self._params(replacement_pr_head_branch="replacement-branch", replacement_pr_head_sha="9" * 40)), "app-token")
         data = result["data"]
         self.assertTrue(client.deleted_ref)
         self.assertTrue(data["replacement_pr_content_preserved"])
@@ -3975,8 +3979,15 @@ class ReplacementPrRefDeleteTests(unittest.TestCase):
             with self.subTest(client=client):
                 with patch("gateway.api_executor.GitHubClient", return_value=client):
                     with self.assertRaisesRegex(TaskError, "branch has unique tree content not preserved"):
-                        execute(request("rest.refs.delete", self._params()), "app-token")
+                        execute(request("rest.refs.delete", self._params(replacement_pr_head_branch="replacement-branch", replacement_pr_head_sha="9" * 40)), "app-token")
                 self.assertFalse(client.deleted_ref)
+
+    def test_ref_delete_rejects_open_replacement_pr_closed_before_delete(self):
+        client = self.ReplacementPrClient(open_pr=True, close_before_delete=True)
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "open replacement PR changed after content verification"):
+                execute(request("rest.refs.delete", self._params(replacement_pr_head_branch="replacement-branch", replacement_pr_head_sha="9" * 40)), "app-token")
+        self.assertFalse(client.deleted_ref)
 
     def test_ref_delete_requires_replacement_pr_to_be_named_and_delete_disposition(self):
         client = self.ReplacementPrClient()
