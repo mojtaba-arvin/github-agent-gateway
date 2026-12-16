@@ -168,3 +168,13 @@ def test_watchdog_has_event_driven_gateway_triggers_as_well_as_schedule():
     assert "- Gateway target workflow lifecycle observer" in workflow
     assert "- Gateway Issue Inbox durable Apply queue" in workflow
     assert 'cron: "*/5 * * * *"' in workflow
+
+
+def test_watchdog_lifecycle_observer_completion_is_a_reconciliation_trigger():
+    from pathlib import Path
+
+    workflow = (Path(__file__).resolve().parents[1] /
+                ".github/workflows/agent-native-process-watchdog.yml").read_text(encoding="utf-8")
+    lifecycle = workflow.split("  workflow_run:", 1)[1].split("  workflow_dispatch:", 1)[0]
+    assert "types:" in lifecycle
+    assert "- completed" in lifecycle
