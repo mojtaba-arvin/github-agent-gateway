@@ -70,8 +70,11 @@ class OpenStrategistDiscoveryWorkflowTests(unittest.TestCase):
 
     def test_ingestion_uses_collector_with_immutable_full_bundle_identity(self):
         workflow = INGESTION_WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("ref: 2734c14a041698b6e0acf2f0238a2f4384f22c1f", workflow)
+        self.assertIn("ref: 2b0baa9f02a7ad63ca5c5b2bbb590659a91ff51a", workflow)
+        self.assertNotIn("ref: 2734c14a041698b6e0acf2f0238a2f4384f22c1f", workflow)
         self.assertNotIn("ref: 130c514799fb088c57eb896b5d98855d6db5bfb5", workflow)
+        ingestion_script = (ROOT / "scripts/openstrategist_ingest.py").read_text(encoding="utf-8")
+        self.assertIn('"--max-pr-checks", "5"', ingestion_script)
 
     def test_collection_script_does_not_target_arbitrary_destinations(self):
         script = (ROOT / "scripts/openstrategist_collection.py").read_text(encoding="utf-8")

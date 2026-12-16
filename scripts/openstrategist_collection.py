@@ -29,6 +29,7 @@ API_VERSION = "2022-11-28"
 USER_AGENT = "OpenStrategist-Gateway-Collector"
 SOURCE_PERMISSIONS = {
     "actions": "read",
+    "checks": "read",
     "contents": "read",
     "issues": "read",
     "metadata": "read",
