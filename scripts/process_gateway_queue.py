@@ -170,7 +170,10 @@ def classify_queued_workflow_run(age_seconds:int,event:str,source_issues:list[di
         cancel_requests:list[dict[str,Any]])->str:
     if age_seconds<STALE_QUEUED_RUN_AGE_SECONDS:
         return "recent_queue_wait"
-    if cancel_requests:
+    if cancel_requests and (
+        any(item.get("state")!="closed" for item in cancel_requests)
+        or len(cancel_requests)>1
+    ):
         return "manual_review_required"
     if event=="pull_request":
         if source_prs:
@@ -222,7 +225,22 @@ def cancel_verified_stale_queued_run(token:str,owner:str,name:str,run:dict[str,A
         return "state_changed"
     if now-epoch(str(live.get("created_at") or ""))<STALE_QUEUED_RUN_AGE_SECONDS:
         return "recent_after_recheck"
-    api(token,"POST",f"/repos/{owner}/{name}/actions/runs/{run_id}/cancel")
+    try:
+        api(token,"POST",f"/repos/{owner}/{name}/actions/runs/{run_id}/cancel")
+    except QueueAPIError as exc:
+        if exc.status!=409:
+            raise
+        latest,_=api(token,"GET",f"/repos/{owner}/{name}/actions/runs/{run_id}")
+        if latest.get("status")=="completed":
+            return "terminal_race"
+        if latest.get("status")!="queued" or any(latest.get(key)!=run.get(key) for key in identity):
+            return "state_changed"
+        retry_jobs_payload,_=api(token,"GET",f"/repos/{owner}/{name}/actions/runs/{run_id}/jobs?per_page=100")
+        retry_jobs=retry_jobs_payload.get("jobs") if isinstance(retry_jobs_payload,dict) else None
+        retry_total=retry_jobs_payload.get("total_count") if isinstance(retry_jobs_payload,dict) else None
+        if not isinstance(retry_jobs,list) or type(retry_total) is not int or retry_total!=len(retry_jobs):
+            raise ValueError("stale queued run job inventory is incomplete after 409")
+        return "assigned_jobs" if retry_jobs else "conflict_revalidated_manual_review"
     for _ in range(6):
         latest,_=api(token,"GET",f"/repos/{owner}/{name}/actions/runs/{run_id}")
         if latest.get("status")=="completed":
@@ -304,6 +322,7 @@ def repository_queued_run_inventory(token:str,owner:str,name:str,now:int,cancel_
                 entry["source_issues"]=source_issues[:10]
                 entry["source_prs"]=source_prs[:10]
                 entry["cancel_requests"]=cancel_requests[:10]
+                entry["prior_cancel_request_numbers"]=[item.get("number") for item in cancel_requests if item.get("state")=="closed"]
                 entry["branch_exists"]=branch_exists
                 entry["classification"]=classify_queued_workflow_run(
                     age or 0,event,source_issues,source_prs,branch_exists,cancel_requests)
@@ -311,6 +330,8 @@ def repository_queued_run_inventory(token:str,owner:str,name:str,now:int,cancel_
                     entry["cancellation"]=cancel_verified_stale_queued_run(token,owner,name,run,now)
                     if entry["cancellation"]=="cancelled_verified":
                         entry["classification"]="stale_cancelled"
+                    elif entry["cancellation"]=="conflict_revalidated_manual_review":
+                        entry["classification"]="manual_review_required"
             inventory.append(entry)
         ages=[age for age,_ in observed if age is not None]
         oldest=max(ages) if ages else None
