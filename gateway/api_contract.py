@@ -115,7 +115,7 @@ OPERATIONS: dict[str, Operation] = {
     "rest.labels.create": Operation("GH-006", {"issues":"write"}, frozenset({"name","color"}), frozenset({"description"})),
     "rest.labels.update": Operation("GH-006", {"issues":"write"}, frozenset({"name"}), frozenset({"new_name","color","description"})),
     "rest.labels.delete": Operation("GH-006", {"issues":"write"}, frozenset({"name"}), high_risk=True),
-    "rest.refs.delete": Operation("GH-005", {"contents":"write","administration":"read","pull_requests":"read","issues":"read","actions":"read"}, frozenset({"ref","expected_sha","expected_default_branch_sha","lifecycle_disposition","lifecycle_evidence","confirm_no_linked_issue_work"}), frozenset({"archive_tag","expected_archive_tag_sha","confirm_unique_content_discard","batch_authorization_issue_number","batch_authorization_sha256","batch_authorization_default_branch","replacement_pr_number"}), high_risk=True),
+    "rest.refs.delete": Operation("GH-005", {"contents":"write","administration":"read","pull_requests":"read","issues":"read","actions":"read"}, frozenset({"ref","expected_sha","expected_default_branch_sha","lifecycle_disposition","lifecycle_evidence","confirm_no_linked_issue_work"}), frozenset({"archive_tag","expected_archive_tag_sha","confirm_unique_content_discard","batch_authorization_issue_number","batch_authorization_sha256","batch_authorization_default_branch","replacement_pr_number","replacement_pr_head_branch","replacement_pr_head_sha"}), high_risk=True),
     "rest.tags.list": Operation("GH-007", {"contents":"read"}, frozenset()),
     "rest.tags.create": Operation("GH-007", {"contents":"write"}, frozenset({"tag","target_sha","message","idempotency_key"}), frozenset({"tagger_name","tagger_email"}), high_risk=True),
     "rest.tags.delete": Operation("GH-007", {"contents":"write"}, frozenset({"tag","expected_sha"}), high_risk=True),
@@ -1049,6 +1049,24 @@ def parse_request(body: str) -> GatewayRequest:
             raise TaskError(f"{key} must be a positive integer")
     if "ref" in params and operation == "rest.refs.delete" and (not isinstance(params["ref"],str) or not params["ref"].startswith("heads/") or any(x in params["ref"] for x in ("..","//","~","^",":"))):
         raise TaskError("ref must be one safe branch ref under heads/")
+    if operation == "rest.refs.delete":
+        if "replacement_pr_head_branch" in params and (
+            not isinstance(params["replacement_pr_head_branch"], str)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}", params["replacement_pr_head_branch"])
+            or "//" in params["replacement_pr_head_branch"]
+            or any(part in {".", ".."} for part in params["replacement_pr_head_branch"].split("/"))
+            or any(char in params["replacement_pr_head_branch"] for char in ("~", "^", ":"))
+        ):
+            raise TaskError("replacement_pr_head_branch must be one safe branch name")
+        if "replacement_pr_head_sha" in params and (
+            not isinstance(params["replacement_pr_head_sha"], str)
+            or not re.fullmatch(r"[0-9a-f]{40}", params["replacement_pr_head_sha"])
+        ):
+            raise TaskError("replacement_pr_head_sha must be a full lowercase 40-character SHA")
+        if ("replacement_pr_head_branch" in params) != ("replacement_pr_head_sha" in params):
+            raise TaskError("replacement_pr_head_branch and replacement_pr_head_sha must be supplied together")
+        if ("replacement_pr_head_branch" in params or "replacement_pr_head_sha" in params) and "replacement_pr_number" not in params:
+            raise TaskError("replacement PR head identity requires replacement_pr_number")
     if "value" in params and not isinstance(params["value"], (str,dict,list,bool,int,float)):
         raise TaskError("invalid value")
     if operation.startswith("graphql.projects.") and repository.split("/",1)[0].lower() != str(params.get("organization","")).lower():
