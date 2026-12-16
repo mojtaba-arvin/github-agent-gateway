@@ -27,6 +27,10 @@ class QueueWakeupObservabilityTests(unittest.TestCase):
             3600,"workflow_dispatch",[{"state":"closed"}],[],None,[{"number":6710,"state":"closed"}]),
             "stale_candidate")
         self.assertEqual(classify_queued_workflow_run(
+            3600,"workflow_dispatch",[{"state":"closed"}],[],None,[
+                {"number":6710,"state":"closed"},{"number":6711,"state":"closed"},
+            ]),"manual_review_required")
+        self.assertEqual(classify_queued_workflow_run(
             30,"workflow_dispatch",[],[],None,[]),"recent_queue_wait")
 
     def test_queue_workflow_state_includes_bounded_repository_queue_inventory(self):
