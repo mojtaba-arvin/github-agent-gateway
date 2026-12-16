@@ -1,0 +1,179 @@
+from __future__ import annotations
+
+import unittest
+from unittest.mock import patch
+
+from scripts import process_gateway_queue as queue
+from scripts.recover_stale_queue_runs import recover_queue_worker
+
+
+OLD = "2026-12-16T05:00:00Z"
+RECENT = "2026-12-16T06:16:00Z"
+
+
+class FakeGitHub:
+    def __init__(self, *, jobs=None, in_progress=None):
+        self.workflow = {"id": 77, "path": ".github/workflows/gateway-inbox-queue.yml"}
+        self.run = {
+            "id": 9001,
+            "workflow_id": 77,
+            "path": ".github/workflows/gateway-inbox-queue.yml",
+            "event": "workflow_dispatch",
+            "head_branch": "main",
+            "created_at": OLD,
+            "status": "queued",
+            "name": "Gateway Issue Inbox Apply queue",
+        }
+        self.jobs = [] if jobs is None else jobs
+        self.in_progress = [] if in_progress is None else in_progress
+        self.calls = []
+
+    def __call__(self, token, method, path, payload=None):
+        self.calls.append((method, path))
+        if path.endswith("/actions/workflows/gateway-inbox-queue.yml"):
+            return self.workflow, {}
+        if "/actions/workflows/77/runs?status=queued" in path:
+            runs = [self.run] if self.run["status"] == "queued" else []
+            return {"total_count": len(runs), "workflow_runs": runs}, {}
+        if "/actions/workflows/77/runs?status=in_progress" in path:
+            return {"total_count": len(self.in_progress), "workflow_runs": self.in_progress}, {}
+        if path.endswith("/actions/runs/9001/jobs?per_page=100"):
+            return {"total_count": len(self.jobs), "jobs": self.jobs}, {}
+        if path.endswith("/actions/runs/9001"):
+            return dict(self.run), {}
+        if path.endswith("/actions/runs/9001/cancel") and method == "POST":
+            self.run["status"] = "completed"
+            self.run["conclusion"] = "cancelled"
+            return {}, {}
+        raise AssertionError(f"Unexpected GitHub API call: {method} {path}")
+
+
+class StaleQueueWorkerRecoveryTests(unittest.TestCase):
+    def test_stale_zero_job_queue_worker_is_cancelled_and_one_wake_is_authorized(self):
+        fake = FakeGitHub()
+        with patch.object(queue, "api", side_effect=fake), patch.object(queue.time, "sleep", return_value=None):
+            result = recover_queue_worker("token", "owner", "repo", queue.epoch("2026-12-16T06:16:00Z"))
+        self.assertEqual(result["cancelled_run_ids"], [9001])
+        self.assertEqual(result["queued_after"], 0)
+        self.assertEqual(result["in_progress_after"], 0)
+        self.assertTrue(result["dispatch_required"])
+        self.assertIn(("POST", "/repos/owner/repo/actions/runs/9001/cancel"), fake.calls)
+
+    def test_stale_queued_worker_with_assigned_jobs_is_not_cancelled(self):
+        fake = FakeGitHub(jobs=[{"id": 55, "status": "queued"}])
+        with patch.object(queue, "api", side_effect=fake), patch.object(queue.time, "sleep", return_value=None):
+            result = recover_queue_worker("token", "owner", "repo", queue.epoch("2026-12-16T06:16:00Z"))
+        self.assertEqual(result["cancelled_run_ids"], [])
+        self.assertEqual(result["queued_after"], 1)
+        self.assertFalse(result["dispatch_required"])
+        self.assertNotIn(("POST", "/repos/owner/repo/actions/runs/9001/cancel"), fake.calls)
+
+    def test_in_progress_worker_is_never_cancelled_or_overlapped(self):
+        active = {
+            "id": 9002,
+            "workflow_id": 77,
+            "path": ".github/workflows/gateway-inbox-queue.yml",
+            "event": "workflow_dispatch",
+            "head_branch": "main",
+            "created_at": OLD,
+            "status": "in_progress",
+            "name": "Gateway Issue Inbox Apply queue",
+        }
+        fake = FakeGitHub(in_progress=[active])
+        fake.run["status"] = "completed"
+        with patch.object(queue, "api", side_effect=fake):
+            result = recover_queue_worker("token", "owner", "repo", queue.epoch("2026-12-16T06:16:00Z"))
+        self.assertEqual(result["cancelled_run_ids"], [])
+        self.assertEqual(result["in_progress_after"], 1)
+        self.assertFalse(result["dispatch_required"])
+        self.assertFalse(any(method == "POST" for method, _ in fake.calls))
+
+    def test_recent_queued_worker_is_not_cancelled(self):
+        fake = FakeGitHub()
+        fake.run["created_at"] = RECENT
+        with patch.object(queue, "api", side_effect=fake):
+            result = recover_queue_worker("token", "owner", "repo", queue.epoch("2026-12-16T06:16:30Z"))
+        self.assertEqual(result["cancelled_run_ids"], [])
+        self.assertEqual(result["queued_after"], 1)
+        self.assertFalse(result["dispatch_required"])
+        self.assertFalse(any(method == "POST" for method, _ in fake.calls))
+
+
+class RepositoryStaleRunCancellationTests(unittest.TestCase):
+    def test_terminal_source_and_zero_jobs_are_required_before_repository_run_cancel(self):
+        run = {
+            "id": 42,
+            "workflow_id": 88,
+            "path": ".github/workflows/repository-policy.yml",
+            "event": "pull_request",
+            "head_branch": "deleted-branch",
+            "created_at": OLD,
+            "status": "queued",
+            "name": "Repository policy",
+            "display_title": "Repository policy / pull/123",
+        }
+        state = {"run": dict(run)}
+        calls = []
+
+        def fake_api(token, method, path, payload=None):
+            calls.append((method, path))
+            if path == "/repos/owner/repo/actions/runs?status=queued&per_page=100":
+                return {"total_count": 1, "workflow_runs": [run]}, {}
+            if path.startswith("/search/issues?"):
+                return {"items": []}, {}
+            if path.startswith("/repos/owner/repo/pulls?"):
+                return [], {}
+            if path.endswith("/branches/deleted-branch"):
+                raise queue.QueueAPIError(404, {}, "not found")
+            if path.endswith("/actions/runs/42/jobs?per_page=100"):
+                return {"total_count": 0, "jobs": []}, {}
+            if path.endswith("/actions/runs/42") and method == "GET":
+                return dict(state["run"]), {}
+            if path.endswith("/actions/runs/42/cancel") and method == "POST":
+                state["run"]["status"] = "completed"
+                state["run"]["conclusion"] = "cancelled"
+                return {}, {}
+            raise AssertionError(f"Unexpected GitHub API call: {method} {path}")
+
+        with patch.object(queue, "api", side_effect=fake_api), patch.object(queue.time, "sleep", return_value=None):
+            result = queue.repository_queued_run_inventory(
+                "token", "owner", "repo", queue.epoch("2026-12-16T06:16:00Z"), cancel_stale=True
+            )
+        self.assertTrue(result["available"])
+        self.assertEqual(result["cancelled_run_ids"], [42])
+        self.assertEqual(result["inventory"][0]["classification"], "stale_cancelled")
+        self.assertIn(("POST", "/repos/owner/repo/actions/runs/42/cancel"), calls)
+
+    def test_open_or_ambiguous_source_remains_untouched(self):
+        run = {
+            "id": 43,
+            "workflow_id": 88,
+            "path": ".github/workflows/repository-policy.yml",
+            "event": "pull_request",
+            "head_branch": "active-branch",
+            "created_at": OLD,
+            "status": "queued",
+            "name": "Repository policy",
+            "display_title": "Repository policy / pull/124",
+        }
+
+        def fake_api(token, method, path, payload=None):
+            if path == "/repos/owner/repo/actions/runs?status=queued&per_page=100":
+                return {"total_count": 1, "workflow_runs": [run]}, {}
+            if path.startswith("/search/issues?"):
+                return {"items": []}, {}
+            if path.startswith("/repos/owner/repo/pulls?"):
+                return [{"number": 124, "title": "Active", "state": "open", "merged_at": None}], {}
+            raise AssertionError(f"Unexpected GitHub API call: {method} {path}")
+
+        with patch.object(queue, "api", side_effect=fake_api):
+            result = queue.repository_queued_run_inventory(
+                "token", "owner", "repo", queue.epoch("2026-12-16T06:16:00Z"), cancel_stale=True
+            )
+        self.assertTrue(result["available"])
+        self.assertEqual(result["cancelled_run_ids"], [])
+        self.assertEqual(result["inventory"][0]["classification"], "active")
+
+
+if __name__ == "__main__":
+    unittest.main()
