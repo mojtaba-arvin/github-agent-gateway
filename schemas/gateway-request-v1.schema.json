@@ -201,7 +201,7 @@
                     "const": "template_update_preview"
                   },
                   "source_commit": {
-                    "const": "b088c0865c12fd22978c7efd42196ff33088f4dc"
+                    "const": "96b0a4d05886df910578b88ac9dab4d60afdb6b3"
                   },
                   "existing_pr": {
                     "type": "object",
@@ -254,7 +254,7 @@
                     "const": "template_update_apply"
                   },
                   "source_commit": {
-                    "const": "b088c0865c12fd22978c7efd42196ff33088f4dc"
+                    "const": "96b0a4d05886df910578b88ac9dab4d60afdb6b3"
                   },
                   "destination_base_sha": {
                     "type": "string",
