@@ -294,7 +294,7 @@ def main() -> int:
         delay = retry_delay(error, attempt)
         print(f"Transient dispatch error HTTP {error.status}; retrying after {delay}s.")
         time.sleep(delay)
-        return 11
+        return 1
 
 
 if __name__ == "__main__":
