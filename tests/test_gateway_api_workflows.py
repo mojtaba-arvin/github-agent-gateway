@@ -171,7 +171,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("id: gateway-app-token",self.preview)
     def test_apply_dispatcher_has_only_gateway_actions_permission(self):
         queue=(ROOT/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
-        discover=queue.split("  discover:\\n",1)[1].split("  continue:\\n",1)[0]
+        discover=queue.split("  discover:\n",1)[1].split("  continue:\n",1)[0]
         self.assertIn("runs-on: ubuntu-latest",discover)
         self.assertIn("timeout-minutes: 10",discover)
         self.assertIn("contents: read",discover)
@@ -181,10 +181,10 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("contents: write",discover)
         self.assertNotIn("pull-requests: write",discover)
         self.assertIn("scripts/dispatch_gateway_apply.py",discover)
-        self.assertNotIn("  apply:\\n",queue)
+        self.assertNotIn("  apply:\n",queue)
         self.assertNotIn("uses: ./.github/workflows/gateway-inbox-apply.yml",queue)
-        self.assertIn("issues: write", self.apply.split("  execute:\\n",1)[1].split("  privacy-cleanup:\\n",1)[0])
-        self.assertIn("issues: write", self.apply.split("  privacy-cleanup:\\n",1)[1])
+        self.assertIn("issues: write", self.apply.split("  execute:\n",1)[1].split("  privacy-cleanup:\n",1)[0])
+        self.assertIn("issues: write", self.apply.split("  privacy-cleanup:\n",1)[1])
         self.assertIn("actions: write", self.apply.split("  privacy-cleanup:",1)[1])
         self.assertNotIn("uses: ./.github/workflows/gateway-inbox-apply.yml", self.preview)
     def test_apply_uses_gateway_repo_secret_without_environment_gate(self):
