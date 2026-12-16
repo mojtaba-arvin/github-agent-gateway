@@ -166,7 +166,7 @@ def main() -> int:
         return 0
 
     reason, source_run = decision
-    request_id = request_identifier(source_run or None, now)
+    request_id = request_identifier(source_run if reason == "startup_failure" else None, now)
     if not REQUEST_RE.fullmatch(request_id):
         raise RuntimeError("generated recovery request identifier failed validation")
 
@@ -184,7 +184,10 @@ def main() -> int:
               "An existing recovery workflow run carries this exact correlation ID; duplicate dispatch suppressed.")
         return 0
 
-    attempts_used = sum(1 for state in states if state in {"attempt", "retryable_failure"})
+    if "terminal_failure" in states:
+        print(f"Terminal dispatch failure already recorded for {request_id}; manual diagnosis is required.")
+        return 1
+    attempts_used = sum(1 for state in states if state == "attempt")
     if attempts_used >= MAX_ATTEMPTS:
         print(f"Retry budget exhausted for {request_id}; escalation remains recorded.")
         return 1
