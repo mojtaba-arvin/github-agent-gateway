@@ -492,6 +492,8 @@ def _artifact_payload(client: GitHubClient, request: GatewayRequest, token: str)
     artifact=matches[0]
     if artifact.get("expired") is not False:
         raise TaskError("the requested artifact is expired or its expiry state is unknown")
+    if "artifact_id" in p and artifact.get("id") != p["artifact_id"]:
+        raise TaskError("the requested artifact ID does not match the exact run/name artifact")
     if type(artifact.get("size_in_bytes")) is not int or artifact["size_in_bytes"]<=0 or artifact["size_in_bytes"]>100_000_000:
         raise TaskError("artifact archive exceeds the 100 MB compressed-size limit")
     with tempfile.TemporaryDirectory(prefix="gateway-release-artifact-") as temp:
@@ -533,6 +535,237 @@ def _artifact_payload(client: GitHubClient, request: GatewayRequest, token: str)
                      "workflow_run_id":run_id,"source_sha":run.get("head_sha"),
                      "size":size,"sha256":digest}
 
+
+
+def _parse_ci_patch_metadata(raw: bytes) -> dict[str, str]:
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise TaskError("formatter artifact metadata is not UTF-8") from exc
+    values: dict[str, str] = {}
+    for line in text.splitlines():
+        if not line or "=" not in line:
+            raise TaskError("formatter artifact metadata has a malformed line")
+        key, value = line.split("=", 1)
+        if key in values or not key or not value:
+            raise TaskError("formatter artifact metadata has duplicate or empty fields")
+        values[key] = value
+    if set(values) != {"pull_request", "head_sha", "head_branch", "workflow_run_id"}:
+        raise TaskError("formatter artifact metadata does not match the exact required field set")
+    return values
+
+
+def _validate_ci_patch_paths(patch: bytes, allowed_prefix: str) -> list[str]:
+    try:
+        text = patch.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise TaskError("formatter patch is not valid UTF-8") from exc
+    if not text or len(patch) > 5_000_000 or "\x00" in text:
+        raise TaskError("formatter patch is empty or exceeds the bounded text limit")
+    if any(marker in text for marker in ("GIT binary patch", "new file mode ", "deleted file mode ", "old mode ", "new mode ", "rename from ", "rename to ")):
+        raise TaskError("formatter patch may only modify existing text files")
+    pairs = re.findall(r"(?m)^diff --git a/(.+) b/(.+)$", text)
+    if not pairs or len(pairs) > 100:
+        raise TaskError("formatter patch has no bounded Git diff file inventory")
+    paths: list[str] = []
+    for old_path, new_path in pairs:
+        if old_path != new_path or "\\" in old_path:
+            raise TaskError("formatter patch contains a rename or unsafe path")
+        path = PurePosixPath(old_path)
+        if path.is_absolute() or any(part in {"", ".", ".."} for part in path.parts):
+            raise TaskError("formatter patch contains a path traversal")
+        if not old_path.startswith(allowed_prefix) or not old_path.endswith(".dart"):
+            raise TaskError("formatter patch contains a path outside the explicit Dart workspace allowlist")
+        paths.append(old_path)
+    if len(paths) != len(set(paths)):
+        raise TaskError("formatter patch contains duplicate file paths")
+    return sorted(paths)
+
+
+def _maintainer_commit_identity(
+    client: GitHubClient, request: GatewayRequest, pull: dict[str, Any],
+    default_branch: str, actor_id: int | None, actor_login: str | None,
+) -> tuple[str, str]:
+    """Resolve identity only from the authenticated Gateway actor map and target policy."""
+    if type(actor_id) is not int or actor_id <= 0 or not isinstance(actor_login, str):
+        raise TaskError("authenticated Gateway actor identity is required for a maintainer-directed patch commit")
+    identity_path = Path(__file__).resolve().parents[1] / ".github" / "actor-commit-identities.json"
+    try:
+        identity_doc = json.loads(identity_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise TaskError("Gateway trusted actor commit-identity map is unavailable or malformed") from exc
+    actors = identity_doc.get("actors") if isinstance(identity_doc, dict) else None
+    identity = actors.get(str(actor_id)) if isinstance(actors, dict) else None
+    if (not isinstance(identity, dict) or identity.get("login", "").casefold() != actor_login.casefold()
+            or not isinstance(identity.get("name"), str) or not identity["name"].strip()
+            or not isinstance(identity.get("email"), str)
+            or identity["email"].count("@") != 1 or any(ch.isspace() for ch in identity["email"]) or "." not in identity["email"].split("@", 1)[1]):
+        raise TaskError("authenticated Gateway actor has no exact trusted commit identity")
+    pr_body = pull.get("body") if isinstance(pull.get("body"), str) else ""
+    if "<!-- maintainer-directed-ai-work -->" not in pr_body or "## AI assistance" not in pr_body:
+        raise TaskError("target PR must disclose maintainer-directed AI assistance before applying an implementation patch")
+    policy_path = f"{_repo_path(request)}/contents/COMMIT_IDENTITY.md?ref={urllib.parse.quote(default_branch, safe='')}"
+    policy_file = client.get(policy_path)
+    if not isinstance(policy_file, dict) or policy_file.get("encoding") != "base64" or not isinstance(policy_file.get("content"), str):
+        raise TaskError("target COMMIT_IDENTITY.md policy could not be read from the default branch")
+    try:
+        policy_text = base64.b64decode(policy_file["content"], validate=True).decode("utf-8")
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise TaskError("target COMMIT_IDENTITY.md policy is not valid base64 UTF-8") from exc
+    names = re.findall(r"(?m)^- Name: \x60([^\x60]+)\x60$", policy_text)
+    emails = re.findall(r"(?m)^- Email: \x60([^\x60]+)\x60$", policy_text)
+    if len(names) != 1 or len(emails) != 1:
+        raise TaskError("target commit identity policy does not declare one exact maintainer name and email")
+    if (identity["name"] != names[0] or identity["email"].casefold() != emails[0].casefold()
+            or "verified on the maintainer's GitHub account" not in policy_text):
+        raise TaskError("trusted Gateway actor identity does not match the target's verified maintainer identity policy")
+    return identity["name"], identity["email"]
+
+def _apply_ci_patch_artifact(client: GitHubClient, request: GatewayRequest, token: str, *, actor_id: int | None = None, actor_login: str | None = None) -> dict[str, Any]:
+    p = request.params
+    op = request.operation
+    repo = _repo_path(request)
+    pull_number = p["pull_number"]
+    pull_path = f"{repo}/pulls/{pull_number}"
+    pull = client.get(pull_path)
+    if not isinstance(pull, dict) or pull.get("number") != pull_number or pull.get("state") != "open" or pull.get("merged") is True:
+        raise TaskError("patch application requires the exact open, unmerged pull request")
+    head = pull.get("head") if isinstance(pull.get("head"), dict) else {}
+    head_repo = head.get("repo") if isinstance(head.get("repo"), dict) else {}
+    base = pull.get("base") if isinstance(pull.get("base"), dict) else {}
+    current_sha, branch = head.get("sha"), head.get("ref")
+    if str(head_repo.get("full_name", "")).casefold() != request.repository.casefold():
+        raise TaskError("formatter patch application rejects fork-head pull requests")
+    if branch != p["expected_branch"] or not isinstance(current_sha, str):
+        raise TaskError("pull request branch does not match the exact artifact target")
+    repository = client.get(repo)
+    default_branch = repository.get("default_branch") if isinstance(repository, dict) else None
+    if not isinstance(default_branch, str) or branch == default_branch:
+        raise TaskError("formatter patch application must target a non-default PR branch")
+    request_marker = "Gateway-Request-ID: " + request.request_id
+    digest_marker = "Artifact-SHA256: " + p["patch_sha256"]
+    if current_sha != p["expected_head_sha"]:
+        commit = client.get(repo + "/commits/" + current_sha)
+        message = ((commit.get("commit") or {}).get("message") if isinstance(commit, dict) else "") or ""
+        if request_marker in message and digest_marker in message:
+            return _result(op, "ok", {"pull_number": pull_number, "branch": branch,
+                "previous_head_sha": p["expected_head_sha"], "head_sha": current_sha,
+                "artifact_id": p["artifact_id"], "patch_sha256": p["patch_sha256"],
+                "already_applied": True, "checks": []})
+        return _result(op, "error", {"pull_number": pull_number, "branch": branch,
+            "expected_head_sha": p["expected_head_sha"], "actual_head_sha": current_sha,
+            "errors": [{"code": "STALE_HEAD", "message": "PR head changed; no patch was applied."}]})
+
+    def artifact_file(path: str, digest: str) -> tuple[bytes, dict[str, Any]]:
+        params = dict(p)
+        params["artifact_path"] = path
+        params["sha256"] = digest
+        artifact_request = type("ArtifactFileRequest", (), {
+            "repository": request.repository, "params": params
+        })()
+        raw, source = _artifact_payload(client, artifact_request, token)
+        if source.get("artifact_id") != p["artifact_id"]:
+            raise TaskError("downloaded artifact ID does not match the exact requested artifact")
+        return raw, source
+
+    patch, patch_source = artifact_file("dart-format.patch", p["patch_sha256"])
+    metadata_raw, metadata_source = artifact_file("metadata.txt", p["metadata_sha256"])
+    metadata = _parse_ci_patch_metadata(metadata_raw)
+    if (metadata.get("pull_request") != str(pull_number)
+        or metadata.get("head_sha") != p["expected_head_sha"]
+        or metadata.get("head_branch") != branch
+        or metadata.get("workflow_run_id") != str(p["expected_source_run_id"])):
+        raise TaskError("formatter artifact metadata does not bind to this exact PR, branch, head, and source run")
+    paths = _validate_ci_patch_paths(patch, p["allowed_path_prefix"])
+    if not paths:
+        raise TaskError("formatter patch contains no allowed file changes")
+    commit_name, commit_email = _maintainer_commit_identity(client, request, pull, default_branch, actor_id, actor_login)
+
+    with tempfile.TemporaryDirectory(prefix="gateway-ci-patch-") as temp:
+        root = Path(temp).resolve()
+        worktree = root / "repo"
+        env = os.environ.copy()
+        env["GIT_TERMINAL_PROMPT"] = "0"
+        env["GIT_CONFIG_COUNT"] = "1"
+        env["GIT_CONFIG_KEY_0"] = "http.https://github.com/.extraheader"
+        env["GIT_CONFIG_VALUE_0"] = "AUTHORIZATION: basic " + base64.b64encode(
+            ("x-access-token:" + token).encode("utf-8")
+        ).decode("ascii")
+
+        def git(args: list[str], *, cwd: Path | None = None, timeout: int = 180) -> str:
+            try:
+                result = subprocess.run(
+                    ["git", *args], cwd=str(cwd) if cwd else None, env=env,
+                    check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    text=True, timeout=timeout,
+                )
+                return result.stdout.strip()
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise TaskError("guarded formatter patch Git operation failed; no force push or protection bypass was attempted") from exc
+
+        git(["clone", "--depth", "1", "--single-branch", "--branch", branch,
+             "https://github.com/" + request.repository + ".git", str(worktree)], timeout=240)
+        cloned_sha = git(["rev-parse", "HEAD"], cwd=worktree)
+        if cloned_sha != p["expected_head_sha"]:
+            raise TaskError("PR branch moved during clone; refusing to apply a stale formatter patch")
+        patch_file = root / "formatter.patch"
+        patch_file.write_bytes(patch)
+        git(["apply", "--check", str(patch_file)], cwd=worktree)
+        git(["apply", str(patch_file)], cwd=worktree)
+        changed = git(["diff", "--name-only"], cwd=worktree).splitlines()
+        if sorted(changed) != paths:
+            raise TaskError("applied formatter patch changed a file set different from its validated manifest")
+        git(["diff", "--check"], cwd=worktree)
+        git(["config", "user.name", commit_name], cwd=worktree)
+        git(["config", "user.email", commit_email], cwd=worktree)
+        git(["add", "--", *paths], cwd=worktree)
+        message = "style(mobile): apply exact-head formatter artifact\n\n" + request_marker + "\n" + digest_marker
+        git(["commit", "-m", message.split("\n")[0], "-m", request_marker, "-m", digest_marker], cwd=worktree)
+        new_sha = git(["rev-parse", "HEAD"], cwd=worktree)
+
+        latest = client.get(pull_path)
+        latest_head = latest.get("head") if isinstance(latest, dict) else {}
+        if latest.get("state") != "open" or latest.get("merged") is True or latest_head.get("sha") != p["expected_head_sha"] or latest_head.get("ref") != branch:
+            raise TaskError("PR head changed immediately before push; refusing to write")
+        git(["push", "origin", "HEAD:refs/heads/" + branch], cwd=worktree, timeout=240)
+
+    readback = client.get(pull_path)
+    readback_head = readback.get("head") if isinstance(readback, dict) else {}
+    if readback.get("state") != "open" or readback.get("merged") is True or readback_head.get("sha") != new_sha or readback_head.get("ref") != branch:
+        raise TaskError("formatter patch push did not pass exact PR-head read-after-write verification")
+
+    checks: list[dict[str, Any]] = []
+    terminal = False
+    for attempt in range(60):
+        checks = client.paginate(repo + "/commits/" + new_sha + "/check-runs?per_page=100")
+        if checks and all(item.get("status") == "completed" for item in checks):
+            terminal = True
+            break
+        if attempt < 59:
+            time.sleep(5)
+    check_summary = [{
+        "name": item.get("name"), "status": item.get("status"),
+        "conclusion": item.get("conclusion"), "url": item.get("html_url"),
+    } for item in checks]
+    failed = [item for item in checks if item.get("status") == "completed"
+              and item.get("conclusion") not in {"success", "neutral", "skipped"}]
+    if terminal and failed:
+        status = "error"
+    elif terminal:
+        status = "ok"
+    else:
+        status = "partial"
+    return _result(op, status, {
+        "pull_number": pull_number, "branch": branch,
+        "previous_head_sha": p["expected_head_sha"], "head_sha": new_sha,
+        "artifact_id": p["artifact_id"], "artifact_run_id": p["artifact_run_id"],
+        "source_run_id": p["expected_source_run_id"], "patch_sha256": p["patch_sha256"],
+        "metadata_sha256": p["metadata_sha256"], "changed_paths": paths,
+        "change_count": len(paths), "non_force_push": True,
+        "default_branch_untouched": True, "readback_verified": True,
+        "checks_terminal": terminal, "checks": check_summary,
+        "patch_artifact": patch_source, "metadata_artifact": metadata_source,
+    })
 
 def _environment_config_sha256(environment: dict[str, Any]) -> str:
     visible = {
@@ -879,6 +1112,9 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         )
         status = "ok" if qualification.get("qualified") is True else "error"
         return _result(op, status, {"qualification": qualification})
+
+    if op == "rest.pull_requests.apply_artifact_patch":
+        return _apply_ci_patch_artifact(client, request, token, actor_id=actor_id, actor_login=actor_login)
 
     if op == "rest.pull_requests.update_branch":
         pull_number = p["pull_number"]
