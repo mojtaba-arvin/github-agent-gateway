@@ -1107,6 +1107,8 @@ class ArtifactBackedReleaseUploadTests(unittest.TestCase):
             {**params, "expected_current_default_branch": "refs/heads/main"},
             {**params, "default_branch": "main//other"},
             {**params, "default_branch": "main/../other"},
+            {**params, "default_branch": "main..other"},
+            {**params, "default_branch": "branch."},
             {**params, "default_branch": "main/"},
             {**params, "expected_target_sha": "A" * 40},
             {**params, "expected_target_sha": "not-a-sha"},
