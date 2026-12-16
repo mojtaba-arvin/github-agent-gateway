@@ -1085,11 +1085,11 @@
         "checks:read",
         "actions:read for workflow/job correlation"
       ],
-      "api_surface": "GET /repos/{owner}/{repo}/check-runs; GET /repos/{owner}/{repo}/commits/{ref}/check-runs",
+      "api_surface": "GET /repos/{owner}/{repo}/check-runs; GET /repos/{owner}/{repo}/commits/{ref}/check-runs; GET /repos/{owner}/{repo}/check-suites/{check_suite_id}/check-runs",
       "required_behavior": "Normalize check runs, conclusions, timestamps, app identity, annotations, and links; correlate checks to exact commit and PR head.",
       "safety_constraints": "Do not treat skipped/neutral/queued as passed; reject stale-head evidence; distinguish unavailable data from no failures.",
       "acceptance_criteria": "Return all checks for exact SHA; demonstrate stale SHA is flagged; preserve failed, skipped, neutral, and missing states.",
-      "implementation_notes": "Check runs and bounded annotation collections are normalized for a supplied full commit SHA.",
+      "implementation_notes": "Commit-SHA check runs and bounded annotation collections are normalized; check-suite-ID listing is registered as read-only and awaits App-backed live acceptance.",
       "live_e2e_evidence": {
         "verified_operations": [
           "rest.check_runs.list",
