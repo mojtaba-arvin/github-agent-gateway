@@ -6,6 +6,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Fixed
+- Keep exact durable queue-worker recovery independent of an unavailable or sample-limited repository-wide stale-run inventory; defer broad cleanup without blocking a safe serialized wake-up.
+
 ### Changed
 - Advance GH-021 existing-adopter Template Update to the immutable Bootstrap `v0.1.0-dev.33` release commit `96b0a4d05886df910578b88ac9dab4d60afdb6b3`; keep legacy initial-adoption and self-adoption pins on dev19.
 
