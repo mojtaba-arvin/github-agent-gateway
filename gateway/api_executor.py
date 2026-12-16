@@ -609,7 +609,8 @@ def _maintainer_commit_identity(
     if not isinstance(policy_file, dict) or policy_file.get("encoding") != "base64" or not isinstance(policy_file.get("content"), str):
         raise TaskError("target COMMIT_IDENTITY.md policy could not be read from the default branch")
     try:
-        policy_text = base64.b64decode(policy_file["content"], validate=True).decode("utf-8")
+        encoded_policy = policy_file["content"].replace("\r", "").replace("\n", "")
+        policy_text = base64.b64decode(encoded_policy, validate=True).decode("utf-8")
     except (ValueError, UnicodeDecodeError) as exc:
         raise TaskError("target COMMIT_IDENTITY.md policy is not valid base64 UTF-8") from exc
     names = re.findall(r"(?m)^- Name: \x60([^\x60]+)\x60$", policy_text)
