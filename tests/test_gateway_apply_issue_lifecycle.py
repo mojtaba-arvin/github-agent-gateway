@@ -16,18 +16,22 @@ class GatewayApplyIssueLifecycleTests(unittest.TestCase):
         self.assertIn("always() && steps.publish-result.outcome == 'success'", step)
         self.assertIn("close_reason_for_result(result.get(\"status\"), result)", step)
         self.assertIn('"state=closed"', step)
-        self.assertIn('gateway-request', step)
-        self.assertIn('labels?per_page=100', step)
+        self.assertNotIn('gateway-request', step)
+        self.assertNotIn('labels?per_page=100', step)
         self.assertIn('state_reason={reason}', step)
+        queue_script = (ROOT / "scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        reconciliation = queue_script.split("reconciled=terminal_record", 1)[1].split('if scan_mode=="manual_review"', 1)[0]
+        self.assertIn("labels/gateway-request", reconciliation)
 
     def test_deterministic_terminal_failure_is_closed_after_failure_comment_publication(self):
-        step = self.workflow.split("      - name: Close the source Issue after a deterministic terminal failure", 1)[1].split("\n  privacy-cleanup:", 1)[0]
+        step = self.workflow.split("      - name: Close the source Issue after a deterministic terminal failure", 1)[1].split("\n      - name:", 1)[0]
         self.assertIn("steps.publish-failure.outcome == 'success'", step)
         self.assertIn("steps.execute.outcome == 'failure'", step)
         self.assertIn("steps.atomic-claim.outcome == 'failure'", step)
         self.assertIn("close_reason_for_failure(", step)
-        self.assertIn("gateway-request", step)
+        self.assertNotIn("gateway-request", step)
         self.assertIn("ERROR_CATEGORY:", step)
+        self.assertNotIn("labels?per_page=100", step)
         self.assertIn("ERROR_RETRYABLE:", step)
     def test_atomic_claim_duplicates_close_as_not_planned(self):
         step = self.workflow.split("      - name: Close the source Issue after a deterministic terminal failure", 1)[1].split("\n      - name:", 1)[0]
