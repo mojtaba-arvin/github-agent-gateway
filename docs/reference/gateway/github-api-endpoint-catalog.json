@@ -6,9 +6,9 @@
     "spec_url": "https://raw.githubusercontent.com/github/rest-api-description/main/descriptions/api.github.com/api.github.com.json",
     "api_version": "2022-11-28",
     "checked_at": "2026-12-10",
-    "validation": "Catalog contains 55 registered REST endpoint records. scripts/check_capability_openapi.py validates each canonical path/method against the latest published description.",
+    "validation": "Catalog contains 56 registered REST endpoint records. scripts/check_capability_openapi.py validates each canonical path/method against the latest published description.",
     "verified_openapi_version": "1.1.4",
-    "verified_endpoint_count": 55,
+    "verified_endpoint_count": 56,
     "verified_missing_endpoint_count": 0
   },
   "endpoints": [
@@ -405,6 +405,17 @@
       "status": "live_verified",
       "official_docs": "https://docs.github.com/en/rest/checks/runs#list-check-runs-for-a-git-reference",
       "notes": "Exact full commit SHA; normalized annotations."
+    },
+    {
+      "capability_id": "GH-009",
+      "api_kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/check-suites/{check_suite_id}/check-runs",
+      "permission": "checks:read",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/checks/suites#list-check-runs-in-a-check-suite",
+      "notes": "Read-only listing by exact positive check-suite ID; App-backed live acceptance pending."
     },
     {
       "capability_id": "GH-010",
