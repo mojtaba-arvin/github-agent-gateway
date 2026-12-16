@@ -157,6 +157,7 @@ class ApplyArtifactPatchGuardTests(unittest.TestCase):
             _apply_ci_patch_artifact(Client(), req, "app-token")
 
     def test_non_force_push_conflict_is_reported_without_retry_or_force(self):
+        """The target policy fixture mirrors GitHub Contents API base64 line wrapping."""
         req = request()
         new_sha = "c" * 40
         git_calls = []
@@ -169,8 +170,7 @@ class ApplyArtifactPatchGuardTests(unittest.TestCase):
                     return {"default_branch": "main"}
                 if path.endswith("/contents/COMMIT_IDENTITY.md?ref=main"):
                     policy = "\n".join(["# Commit identity and attribution policy", "", "For maintainer-directed AI-assisted work, use the following Git author identity only after confirming that the exact email is verified on the maintainer's GitHub account:", "", "- Name: " + chr(96) + "Mojtaba Arvin" + chr(96), "- Email: " + chr(96) + "m.arvin@live.com" + chr(96), ""])
-                    encoded = base64.b64encode(policy.encode()).decode()
-                    return {"encoding": "base64", "content": encoded[:40] + "\n" + encoded[40:]}
+                    return {"encoding": "base64", "content": base64.b64encode(policy.encode()).decode()[:60] + "\n" + base64.b64encode(policy.encode()).decode()[60:]}
                 if "/actions/runs/" in path:
                     return {
                         "repository": {"full_name": REPOSITORY},
