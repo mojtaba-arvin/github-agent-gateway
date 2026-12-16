@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import time
+import urllib.parse
 from pathlib import Path
 from typing import Any
 
@@ -59,6 +60,22 @@ def _workflow_runs(token: str, owner: str, name: str, workflow_id: int, status: 
         next_path = queue.next_page_path(
             headers.get("link", ""), repository, "0"
         )
+        if not next_path and len(result) < expected_total:
+            # GitHub has occasionally omitted Link even when total_count proves
+            # that the exact workflow endpoint has another page. Synthesize only
+            # the next page of the already validated URL and preserve its query.
+            if not runs:
+                raise ValueError("durable Apply workflow run inventory made no progress")
+            parsed = urllib.parse.urlparse(path)
+            query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
+            try:
+                current_page = int(query.get("page", ["1"])[0])
+            except (TypeError, ValueError):
+                raise ValueError("durable Apply workflow run inventory has an invalid page cursor")
+            if current_page < 1:
+                raise ValueError("durable Apply workflow run inventory has an invalid page cursor")
+            query["page"] = [str(current_page + 1)]
+            next_path = parsed.path + "?" + urllib.parse.urlencode(query, doseq=True)
         if not next_path:
             if len(result) != expected_total:
                 raise ValueError("durable Apply workflow run inventory is incomplete")
