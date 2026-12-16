@@ -375,7 +375,9 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
         self.apply_function.side_effect = RuntimeError(
             "existing PR read-back did not match the updated branch, head, and base"
         )
-        self.template_module.graphql_ref.return_value = {"target": {"oid": branch_sha}}
+        self.template_module.graphql_ref.side_effect = lambda _repository, ref_name: {
+            "target": {"oid": BASE if ref_name == "refs/heads/main" else branch_sha}
+        }
         self.template_module.graphql_commit.return_value = {
             "message": marker,
             "parents": {"nodes": [{"oid": context["head_sha"]}]},
@@ -416,7 +418,9 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
         self.bind_existing_pr_preview(context)
         branch_sha = "f" * 40
         self.apply_function.side_effect = RuntimeError("existing PR read-back failed")
-        self.template_module.graphql_ref.return_value = {"target": {"oid": branch_sha}}
+        self.template_module.graphql_ref.side_effect = lambda _repository, ref_name: {
+            "target": {"oid": BASE if ref_name == "refs/heads/main" else branch_sha}
+        }
         self.template_module.graphql_commit.return_value = {
             "message": "unrelated commit",
             "parents": {"nodes": [{"oid": context["head_sha"]}]},
