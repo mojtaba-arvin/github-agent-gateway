@@ -249,12 +249,12 @@ class GatewayQueueRecordTests(unittest.TestCase):
     def test_queue_workflow_dispatches_child_apply_runs_asynchronously(self):
         root=Path(__file__).resolve().parents[1]
         workflow=(root/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
-        discover=workflow.split("  discover:\\n",1)[1].split("  continue:\\n",1)[0]
-        continuation=workflow.split("  continue:\\n",1)[1]
+        discover=workflow.split("  discover:\n",1)[1].split("  continue:\n",1)[0]
+        continuation=workflow.split("  continue:\n",1)[1]
         apply=(root/".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
         self.assertIn("run: python scripts/dispatch_gateway_apply.py",discover)
         self.assertIn("timeout-minutes: 10",discover)
-        self.assertNotIn("  apply:\\n",workflow)
+        self.assertNotIn("  apply:\n",workflow)
         self.assertNotIn("matrix:",workflow)
         self.assertNotIn("uses: ./.github/workflows/gateway-inbox-apply.yml",workflow)
         self.assertIn("actions: write",discover)
