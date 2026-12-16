@@ -6,9 +6,11 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+## [0.1.0-rc.6] - 2026-12-16
+
 ### Changed
-- Advance GH-021 existing-adopter Template Update to the immutable Bootstrap `v0.1.0-dev.34` release commit `8d41897a096cb8377b26150914ca40a962114134`; keep legacy initial-adoption and self-adoption pins on dev19.
-- Record the preceding dev33 pin as superseded; legacy initial-adoption and self-adoption pins remain on dev19.
+- Advance GH-021 existing-adopter Template Update to preferred immutable Bootstrap `v0.1.0-dev.35` release commit `658b9304e98a5d6eb389ce047340d452b75ae507`; retain immutable dev34 commit `8d41897a096cb8377b26150914ca40a962114134` as an approved compatibility source. Legacy initial-adoption and self-adoption remain pinned to dev19.
+- Record the preceding dev33 Template Update pin as superseded; legacy initial-adoption and self-adoption pins remain on dev19.
 
 ### Added
 - Add GH-025 typed operations for the fixed non-secret NEW_WORK_PAUSED boolean process flag; generic Actions variable and all secret management remain excluded.
@@ -20,22 +22,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 - Keep exact durable queue-worker recovery independent of an unavailable or sample-limited repository-wide stale-run inventory; defer broad cleanup without blocking a safe serialized wake-up.
 - Dispatch admitted Apply workflows from the queue-discovery worker to remove the second runner-queue hop while preserving serialized leases and idempotent dispatch.
 - Fall back from an oversized GH-005 compare response to bounded tree-only proof without increasing the 1 MB response cap; return typed lifecycle-evidence failures when the fallback cannot complete.
-
-## [0.1.0-rc.5] - 2026-12-14
-
-### Changed
-- Advance GH-021 existing-adopter Template Update to the immutable Bootstrap `v0.1.0-dev.28` release commit after the current-pin reconciliation fix passed exact-head validation.
-
-### Fixed
-- Revalidate a draft Release's tag target, VERSION prerelease status, title, and matching changelog section before publication; verify the published metadata and tag target afterward.
-- Normalize only CR/LF transport line breaks in GitHub Contents Base64 before strict decoding; keep malformed Base64 and invalid UTF-8 release metadata fail-closed.
-- Serialize durable Inbox wake-ups after request persistence; inspect the exact Apply workflow's queued/in-progress state before dispatch and defer to the scheduled scanner when inspection is unavailable.
-- Validate version-tag names against `VERSION` at the exact target commit before creating `v*` tags.
-- Require target-scoped idempotency keys for tag and Release creation; verify existing tag targets, Release title/tag equality, prerelease metadata, matching CHANGELOG section, and exact read-after-write metadata before reporting success.
-- Keep requests in `MANUAL_REVIEW_REQUIRED` out of automatic Apply dispatch even when stale retry/initial-dispatch flags are present.
-
-### Changed
-- Pin existing-adopter Bootstrap Template Update to immutable Bootstrap v0.1.0-dev.27 release commit `f1ad259cac4a74cfc39487ad71dbdf4ba26925b6`; keep dev19 initial-adoption and self-adoption pins independent. Preserve historical dev22/dev26 acceptance evidence and the immutable dev25 publication.
+- Align GH-005 live-evidence documentation and contract assertions with the eight verified Gateway App-backed DISCARD retirements; retain the independent-consumer acceptance boundary.
 
 ## [0.1.0-rc.5] - 2026-12-14
 
@@ -44,20 +31,25 @@ The format follows the categories in the [Gateway product release policy](docs/p
 - Add batch-scoped GH-005 authorization so multi-branch cleanup remains bound to one reviewed target, default-branch SHA, and exact ref/SHA/disposition set.
 
 ### Changed
+- Advance GH-021 existing-adopter Template Update to the immutable Bootstrap `v0.1.0-dev.28` release commit after the current-pin reconciliation fix passed exact-head validation.
+- Pin existing-adopter Bootstrap Template Update to immutable Bootstrap v0.1.0-dev.27 release commit `f1ad259cac4a74cfc39487ad71dbdf4ba26925b6`; keep dev19 initial-adoption and self-adoption pins independent. Preserve historical dev22/dev26 acceptance evidence and the immutable dev25 publication.
 - Exclude only authenticated bot-authored, explicitly labeled machine-state index Issues from GH-005 linked-work checks; ordinary and unlabelled Issues remain blockers.
 - Preserve per-Issue benchmark diagnostics on failed parity runs and derive benchmark failure status from the canonical metrics counters.
+- Record bounded GH-021 App-backed Template Update Apply acceptance: PR creation and exact read-back succeeded for eight adopters using Bootstrap dev22: resilient-delivery #187, open-ielts-strategy #484, openstrategist #159, voxpipe #446, data-to-decision-copilot #389, health-monitoring-helmet #639, ghif #285, and agent-native #859. The Gateway self-target Preview remains fail-closed on three managed-path drift conflicts and performed no writes; GH-021 is not declared generally accepted.
 
 ### Fixed
+- Revalidate a draft Release's tag target, VERSION prerelease status, title, and matching changelog section before publication; verify the published metadata and tag target afterward.
+- Normalize only CR/LF transport line breaks in GitHub Contents Base64 before strict decoding; keep malformed Base64 and invalid UTF-8 release metadata fail-closed.
+- Serialize durable Inbox wake-ups after request persistence; inspect the exact Apply workflow's queued/in-progress state before dispatch and defer to the scheduled scanner when inspection is unavailable.
+- Validate version-tag names against `VERSION` at the exact target commit before creating `v*` tags.
+- Require target-scoped idempotency keys for tag and Release creation; verify existing tag targets, Release title/tag equality, prerelease metadata, matching CHANGELOG section, and exact read-after-write metadata before reporting success.
+- Keep requests in `MANUAL_REVIEW_REQUIRED` out of automatic Apply dispatch even when stale retry/initial-dispatch flags are present.
 - Classify duplicate atomic claims as deterministic not-planned outcomes, close their source Issues only after publishing the failure result, and remove the gateway-request label.
 - Quarantine ambiguous atomic-claim failures with exact request identity and digest evidence; disable automatic replay until manual review.
 - Read GraphQL error and rate-limit counters from the metrics source when determining queue-comment benchmark status.
 - Recognize branch content already merged through an associated PR to the current default branch, even when later commits edit the same file; require the merged commit to remain reachable and retain exact-SHA preflight.
 - Repair deterministic request-failure cleanup so terminal GH-005 failures can close the source Issue and remove the request label without a secondary exception.
 - Make the product release workflow accept the Gateway-injected request ID and expose it in the run name so GH-001 can correlate deliberate RC publication.
-
-### Changed
-- Record bounded GH-021 App-backed Template Update Apply acceptance: PR creation and exact read-back succeeded for eight adopters using Bootstrap dev22: resilient-delivery #187, open-ielts-strategy #484, openstrategist #159, voxpipe #446, data-to-decision-copilot #389, health-monitoring-helmet #639, ghif #285, and agent-native #859. The Gateway self-target Preview remains fail-closed on three managed-path drift conflicts and performed no writes; GH-021 is not declared generally accepted.
-
 
 ## [0.1.0-rc.4] - 2026-12-13
 
@@ -133,8 +125,3 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ### Fixed
 - Add `workflows` to the GH-022 `required_permissions` schema allowlist so workflow-file writes can be qualified before Apply.
 - Add regression coverage for GH-022 workflow permission qualification and update Bootstrap source-pin contract tests.
-
-## [Unreleased]
-
-### Fixed
-- Align GH-005 live-evidence documentation and contract assertions with the eight verified Gateway App-backed DISCARD retirements; retain the independent-consumer acceptance boundary.
