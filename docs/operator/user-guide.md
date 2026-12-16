@@ -155,6 +155,38 @@ The Gateway re-fetches the PR and rejects closed/merged PRs or a changed head SH
 
 **Semantics:** GitHub merges the latest base branch into the PR head. This operation is not a rebase, does not change the PR base, and does not force-push or rewrite the branch ref. GitHub merge conflicts are reported as a rejected update; resolve them through the repository's normal PR workflow.
 
+## Apply an exact-head CI formatter patch (GH-020)
+
+Use rest.pull_requests.apply_artifact_patch only for an existing same-repository mobile PR whose formatter artifact contains dart-format.patch and metadata.txt. The operation requires Actions:read, Checks:read, Contents:write, and Pull requests:read on the exact target installation.
+
+Required parameters bind the PR number, expected head SHA, expected branch, artifact ID, artifact-producing run ID, artifact name, originating formatter run ID, SHA-256 digests for both files, and one explicit workspace prefix. The operation re-fetches the PR and repository, verifies the artifact ID/name/expiry and both file digests, and requires metadata to match the exact PR, branch, head, and originating run. Only existing .dart files beneath the PR-specific apps/mobile-customer/ or apps/mobile-pro/ prefix are accepted; renames, additions, deletions, binary patches, traversal, and malformed diffs are rejected.
+
+The patch is checked and applied in a temporary checkout of the exact PR branch. Immediately before writing, the PR head is re-read. The operation uses an ordinary non-force Git push; it never writes the default branch and never requests a branch-protection bypass. A concurrent update or protected-branch rejection fails closed. The commit records the Gateway request ID and artifact digest so a retry can recognize an already-applied patch without applying it twice. The result includes the previous/new head SHA, artifact IDs/digests, exact changed-path manifest, read-after-write verification, and check-run terminal or pending evidence.
+
+Example for PR #889 (replace all values only with freshly inspected artifact metadata):
+
+    gateway-request:v1
+    {
+      "schema_version": 1,
+      "request_id": "gateway-20261216-formatter-889-0001",
+      "operation": "rest.pull_requests.apply_artifact_patch",
+      "target": {"repository": "mojtaba-arvin/ai-service-marketplace"},
+      "params": {
+        "pull_number": 889,
+        "expected_head_sha": "3ccf3d8a1d678d56ff06f621f4ae49095004b69b",
+        "expected_branch": "work/issue-338-execution",
+        "artifact_id": 16972322624,
+        "artifact_run_id": 49741859035,
+        "artifact_name": "dart-format-pr-889-run-49741457708",
+        "expected_source_run_id": 49741457708,
+        "patch_sha256": "c441158a04e544b9e68415ff7caa5f445890e03d25fe26a693948344cd08b4b3",
+        "metadata_sha256": "90ee5df8b8355429b08a2f302257b77f79f1710dba4c0b942d82a4ae3c75c634",
+        "allowed_path_prefix": "apps/mobile-customer/"
+      }
+    }
+
+The operation does not merge the PR. Keep the PR open and Draft until the resulting head's required checks reach terminal success and the normal review/merge gates pass.
+
 ## Manage deployment records (GH-010)
 
 The Gateway can create, list, retire, and delete deployment records and statuses. Deployment creation requires explicit `auto_merge` and `required_contexts` values so GitHub defaults cannot silently merge a branch. These operations are repository-scoped and require the App installation to grant Deployments: read or write as appropriate. To delete a record, first create an `inactive` status, then submit `rest.deployments.delete` with the exact deployment ID, expected source SHA, and expected environment. The Gateway re-reads the deployment and latest status, rejects a mismatch or active record, performs deletion, and verifies absence. This removes a Deployment record only; it does not delete a GitHub Environment or alter its protection rules. Never use this capability to make a failed deployment look successful.
