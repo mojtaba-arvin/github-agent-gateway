@@ -14,6 +14,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 - Add GH-025 typed operations for the fixed non-secret NEW_WORK_PAUSED boolean process flag; generic Actions variable and all secret management remain excluded.
 
 ### Fixed
+- Correlate asynchronous Apply results to both the exact parent queue run and the exact child Apply workflow run, so terminal results reconcile without conflating their independent run IDs.
 - Paginate the exact durable Apply workflow's queued and in-progress run inventories, validate every page and stable total, and fail closed on truncated, duplicate, or escaped pagination.
 - Keep exact durable queue-worker recovery independent of an unavailable or sample-limited repository-wide stale-run inventory; defer broad cleanup without blocking a safe serialized wake-up.
 - Dispatch admitted Apply workflows from the queue-discovery worker to remove the second runner-queue hop while preserving serialized leases and idempotent dispatch.
