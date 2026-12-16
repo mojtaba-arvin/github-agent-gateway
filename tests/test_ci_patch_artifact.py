@@ -339,6 +339,22 @@ class ApplyArtifactPatchGuardTests(unittest.TestCase):
         self.assertIn("HEAD:refs/heads/work/issue-338-execution", push)
 
 
+    def test_readback_rejects_a_closed_pr(self):
+        class Client:
+            def get(inner, path):
+                return {
+                    "state": "closed", "merged": False,
+                    "head": {"sha": "a" * 40, "ref": "work/issue-338-execution",
+                             "repo": {"full_name": REPOSITORY}},
+                }
+
+        with self.assertRaises(TaskError):
+            _wait_for_ci_patch_readback(
+                Client(), "/pulls/889", REPOSITORY, "work/issue-338-execution",
+                HEAD, "c" * 40, attempts=2,
+            )
+
+
 class ApplyArtifactPatchContractTests(unittest.TestCase):
     def test_operation_requests_only_the_required_scoped_permissions(self):
         req = request()
