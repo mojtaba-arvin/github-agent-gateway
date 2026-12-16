@@ -108,6 +108,19 @@ class StaleQueueWorkerRecoveryTests(unittest.TestCase):
         self.assertFalse(result["dispatch_required"])
         self.assertFalse(any(method == "POST" for method, _ in fake.calls))
 
+    def test_incomplete_exact_queue_inventory_fails_closed(self):
+        fake = FakeGitHub()
+        original = fake.__call__
+
+        def incomplete_api(token, method, path, payload=None):
+            if "/actions/workflows/77/runs?status=queued" in path:
+                return {"total_count": 2, "workflow_runs": [fake.run]}, {}
+            return original(token, method, path, payload)
+
+        with patch.object(queue, "api", side_effect=incomplete_api):
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                recover_queue_worker("token", "owner", "repo", queue.epoch("2026-12-16T06:16:00Z"))
+
     def test_recent_queued_worker_is_not_cancelled(self):
         fake = FakeGitHub()
         fake.run["created_at"] = RECENT
