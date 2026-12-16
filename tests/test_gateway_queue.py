@@ -249,18 +249,21 @@ class GatewayQueueRecordTests(unittest.TestCase):
     def test_queue_workflow_dispatches_child_apply_runs_asynchronously(self):
         root=Path(__file__).resolve().parents[1]
         workflow=(root/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
+        discover=workflow.split("  discover:\n",1)[1].split("  continue:\n",1)[0]
+        continuation=workflow.split("  continue:\n",1)[1]
         apply=(root/".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
-        self.assertIn("run: python scripts/dispatch_gateway_apply.py",workflow)
-        self.assertIn("timeout-minutes: 5",workflow)
+        self.assertIn("run: python scripts/dispatch_gateway_apply.py",discover)
+        self.assertIn("timeout-minutes: 10",discover)
+        self.assertNotIn("  apply:\n",workflow)
         self.assertNotIn("matrix:",workflow)
         self.assertNotIn("uses: ./.github/workflows/gateway-inbox-apply.yml",workflow)
-        self.assertIn("actions: write",workflow)
+        self.assertIn("actions: write",discover)
         self.assertIn("gateway-target-apply-",apply)
         self.assertIn("workflow_dispatch:",apply)
         self.assertIn("queue_attempt:",apply)
         self.assertIn("continue:",workflow)
-        self.assertIn("needs: [discover, apply]",workflow)
-        self.assertIn("always() && needs.discover.result == 'success'",workflow)
+        self.assertIn("needs: discover",continuation)
+        self.assertIn("always() && needs.discover.result == 'success'",continuation)
         self.assertIn("actions/workflows/gateway-inbox-queue.yml/dispatches",workflow)
         self.assertIn("gateway-target-workflow-observer.yml/dispatches",workflow)
         self.assertNotIn("wake-observer:",workflow)
@@ -936,7 +939,12 @@ class SerializedInboxSelfDispatchTests(unittest.TestCase):
         recovery = (root / ".github/workflows/gateway-inbox-recovery.yml").read_text(encoding="utf-8")
         self.assertNotIn("  recover:", workflow)
         self.assertNotIn("recovery-dispatch:", workflow)
-        self.assertIn("needs: [discover, apply]", workflow)
+        self.assertNotIn("\n  apply:", workflow)
+        self.assertIn("needs: discover", workflow)
+        discover = workflow.split("  discover:", 1)[1].split("  continue:", 1)[0]
+        self.assertIn("actions: write", discover)
+        self.assertIn("Dispatch admitted Apply requests asynchronously", discover)
+        self.assertIn("QUEUE: ${{ steps.scan.outputs.queue }}", discover)
         self.assertNotIn("needs.recover.result", workflow)
         continuation = workflow.split("  continue:", 1)[1]
         self.assertIn("queue_continuation_decision", continuation)

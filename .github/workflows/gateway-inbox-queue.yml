@@ -47,7 +47,7 @@ jobs:
     permissions:
       contents: read
       issues: write
-      actions: read
+      actions: write
       pull-requests: read
     outputs:
       queue: ${{ steps.scan.outputs.queue }}
@@ -69,33 +69,15 @@ jobs:
           QUEUE_SCAN_MODE: ${{ github.event.schedule == '13,43 * * * *' && 'orphan_reconcile' || inputs.scan_mode || 'active_queue' }}
           GATEWAY_ORPHAN_GRACE_MINUTES: ${{ inputs.orphan_grace_minutes || 10 }}
         run: python scripts/process_gateway_queue.py
-
-  apply:
-    needs: discover
-    if: needs.discover.outputs.queue != '[]' && needs.discover.outputs.queue != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: write
-    steps:
-      - name: Check out protected Gateway source for validated queue dispatch
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          ref: main
-          persist-credentials: false
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
       - name: Dispatch admitted Apply requests asynchronously
+        if: steps.scan.outputs.queue != '[]' && steps.scan.outputs.queue != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          QUEUE: ${{ needs.discover.outputs.queue }}
+          QUEUE: ${{ steps.scan.outputs.queue }}
         run: python scripts/dispatch_gateway_apply.py
 
   continue:
-    needs: [discover, apply]
+    needs: discover
     if: always() && needs.discover.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 3
