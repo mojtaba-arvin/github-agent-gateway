@@ -21,8 +21,11 @@ class QueueWakeupObservabilityTests(unittest.TestCase):
         self.assertEqual(classify_queued_workflow_run(
             3600,"pull_request",[],[],None,[]),"ambiguous")
         self.assertEqual(classify_queued_workflow_run(
-            3600,"workflow_dispatch",[{"state":"closed"}],[],None,[{"number":6710}]),
+            3600,"workflow_dispatch",[{"state":"closed"}],[],None,[{"number":6710,"state":"open"}]),
             "manual_review_required")
+        self.assertEqual(classify_queued_workflow_run(
+            3600,"workflow_dispatch",[{"state":"closed"}],[],None,[{"number":6710,"state":"closed"}]),
+            "stale_candidate")
         self.assertEqual(classify_queued_workflow_run(
             30,"workflow_dispatch",[],[],None,[]),"recent_queue_wait")
 
@@ -84,9 +87,10 @@ class QueueWakeupObservabilityTests(unittest.TestCase):
         with patch("scripts.process_gateway_queue.api", side_effect=[(payload,{}) for payload in payloads]):
             state=queue_workflow_state("token","mojtaba-arvin","github-agent-gateway",epoch("2026-12-15T16:00:00Z"))
         item=state["repository_queued_runs"]["inventory"][0]
-        self.assertEqual(item["classification"],"manual_review_required")
+        self.assertEqual(item["classification"],"stale_candidate")
         self.assertEqual(item["source_issues"][0]["number"],175)
         self.assertEqual(item["cancel_requests"][0]["number"],6710)
+        self.assertEqual(item["prior_cancel_request_numbers"],[6710])
         self.assertEqual(item["age_seconds"],3600)
 
     def test_queue_and_recovery_runner_states_are_observed_separately(self):
