@@ -69,6 +69,11 @@ on:
         description: Exact Gateway source SHA captured at queue admission
         required: true
         type: string
+      queue_attempt:
+        description: Original durable queue attempt number
+        required: false
+        default: "1"
+        type: string
 
 permissions:
   contents: read
