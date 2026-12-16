@@ -12,6 +12,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ### Added
 - Add GH-025 typed operations for the fixed non-secret NEW_WORK_PAUSED boolean process flag; generic Actions variable and all secret management remain excluded.
 
+### Fixed
+- Fall back from an oversized GH-005 compare response to bounded tree-only proof without increasing the 1 MB response cap; return typed lifecycle-evidence failures when the fallback cannot complete.
+
 ## [0.1.0-rc.5] - 2026-12-14
 
 ### Changed
