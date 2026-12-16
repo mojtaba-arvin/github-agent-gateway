@@ -194,40 +194,56 @@ class ApplyArtifactPatchGuardTests(unittest.TestCase):
         self.assertEqual(result["data"]["applied_request_id"], prior_id)
         self.assertTrue(result["data"]["patch_applied"])
 
-    def test_readback_waits_for_eventual_consistency(self):
-        observed = [HEAD, HEAD, "c" * 40]
-        calls = []
+    def test_readback_waits_for_both_branch_ref_and_pr_projection(self):
+        ref_path = "/repos/" + REPOSITORY + "/git/ref/heads/work/issue-338-execution"
+        ref_values = [HEAD, "c" * 40, "c" * 40]
+        pull_values = [HEAD, HEAD, "c" * 40]
+        ref_reads = []
+        pull_reads = []
 
         class Client:
             def get(inner, path):
-                sha = observed[min(len(calls), len(observed) - 1)]
-                calls.append(sha)
-                return {
-                    "state": "open", "merged": False,
-                    "head": {"sha": sha, "ref": "work/issue-338-execution",
-                             "repo": {"full_name": REPOSITORY}},
-                }
+                if path == ref_path:
+                    sha = ref_values[min(len(ref_reads), len(ref_values) - 1)]
+                    ref_reads.append(sha)
+                    return {"object": {"sha": sha}}
+                if path == "/pulls/889":
+                    sha = pull_values[min(len(pull_reads), len(pull_values) - 1)]
+                    pull_reads.append(sha)
+                    return {
+                        "state": "open", "merged": False,
+                        "head": {"sha": sha, "ref": "work/issue-338-execution",
+                                 "repo": {"full_name": REPOSITORY}},
+                    }
+                raise AssertionError(path)
 
         with patch("gateway.api_executor.time.sleep"):
             result = _wait_for_ci_patch_readback(
-                Client(), "/pulls/889", REPOSITORY, "work/issue-338-execution",
+                Client(), "/pulls/889", ref_path, REPOSITORY, "work/issue-338-execution",
                 HEAD, "c" * 40, attempts=4,
             )
         self.assertEqual(result["head"]["sha"], "c" * 40)
-        self.assertEqual(len(calls), 3)
+        self.assertEqual(len(ref_reads), 3)
+        self.assertEqual(len(pull_reads), 3)
 
-    def test_readback_rejects_a_concurrent_unrelated_head(self):
+    def test_readback_rejects_an_unexpected_branch_ref(self):
+        ref_path = "/repos/" + REPOSITORY + "/git/ref/heads/work/issue-338-execution"
+
         class Client:
             def get(inner, path):
-                return {
-                    "state": "open", "merged": False,
-                    "head": {"sha": "e" * 40, "ref": "work/issue-338-execution",
-                             "repo": {"full_name": REPOSITORY}},
-                }
+                if path == ref_path:
+                    return {"object": {"sha": "d" * 40}}
+                if path == "/pulls/889":
+                    return {
+                        "state": "open", "merged": False,
+                        "head": {"sha": "e" * 40, "ref": "work/issue-338-execution",
+                                 "repo": {"full_name": REPOSITORY}},
+                    }
+                raise AssertionError(path)
 
         with self.assertRaises(TaskError):
             _wait_for_ci_patch_readback(
-                Client(), "/pulls/889", REPOSITORY, "work/issue-338-execution",
+                Client(), "/pulls/889", ref_path, REPOSITORY, "work/issue-338-execution",
                 HEAD, "c" * 40, attempts=3,
             )
 
