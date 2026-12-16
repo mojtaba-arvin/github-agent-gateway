@@ -2162,7 +2162,6 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                     or pr.get("state") != "closed"
                     or base.get("ref") != default_branch
                     or base_repo.get("full_name") != repository.get("full_name")
-                    or not isinstance(head.get("ref"), str)
                     or not isinstance(head.get("sha"), str)
                     or not re.fullmatch(r"[0-9a-f]{40}", head["sha"])
                     or not isinstance(merge_sha, str)
