@@ -170,7 +170,10 @@ def classify_queued_workflow_run(age_seconds:int,event:str,source_issues:list[di
         cancel_requests:list[dict[str,Any]])->str:
     if age_seconds<STALE_QUEUED_RUN_AGE_SECONDS:
         return "recent_queue_wait"
-    if cancel_requests and any(item.get("state")!="closed" for item in cancel_requests):
+    if cancel_requests and (
+        any(item.get("state")!="closed" for item in cancel_requests)
+        or len(cancel_requests)>1
+    ):
         return "manual_review_required"
     if event=="pull_request":
         if source_prs:
