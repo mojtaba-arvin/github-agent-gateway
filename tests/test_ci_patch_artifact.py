@@ -1,6 +1,7 @@
 """Deterministic tests for exact-head CI formatter patch application."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import subprocess
 import unittest
@@ -102,6 +103,7 @@ class ApplyArtifactPatchGuardTests(unittest.TestCase):
                 "repo": {"full_name": REPOSITORY},
             },
             "base": {"ref": "main"},
+            "body": "## AI assistance\nMaintainer-directed AI-assisted work.\n<!-- maintainer-directed-ai-work -->",
         }
 
     def test_duplicate_request_is_idempotent_when_head_commit_has_both_markers(self):
@@ -138,7 +140,7 @@ class ApplyArtifactPatchGuardTests(unittest.TestCase):
                     return {"commit": {"message": "unrelated commit"}}
                 raise AssertionError(path)
 
-        result = _apply_ci_patch_artifact(Client(), req, "app-token")
+        result = _apply_ci_patch_artifact(Client(), req, "app-token", actor_id=6056661, actor_login="mojtaba-arvin")
         self.assertEqual(result["status"], "error")
         self.assertEqual(result["data"]["errors"][0]["code"], "STALE_HEAD")
 
@@ -165,6 +167,9 @@ class ApplyArtifactPatchGuardTests(unittest.TestCase):
                     return ApplyArtifactPatchGuardTests.pull(self)
                 if path == "/repos/" + REPOSITORY:
                     return {"default_branch": "main"}
+                if path.endswith("/contents/COMMIT_IDENTITY.md?ref=main"):
+                    policy = "# Commit identity and attribution policy\\n\\nFor maintainer-directed AI-assisted work, use the following Git author identity only after confirming that the exact email is verified on the maintainer's GitHub account:\\n\\n- Name: \\x60Mojtaba Arvin\\x60\\n- Email: \\x60m.arvin@live.com\\x60\\n"
+                    return {"encoding": "base64", "content": base64.b64encode(policy.encode()).decode()}
                 if "/actions/runs/" in path:
                     return {
                         "repository": {"full_name": REPOSITORY},
