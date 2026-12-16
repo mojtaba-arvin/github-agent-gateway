@@ -516,10 +516,18 @@ class RepositoryStaleRunCancellationTests(unittest.TestCase):
             "workflow_runs": [{"id": run_id} for run_id in range(1, 101)],
         }
         second = {"total_count": 101, "workflow_runs": []}
-        responses = [(first, {}), (second, {})]
-        with patch.object(queue, "api", side_effect=lambda *args: responses.pop(0)):
+        responses = [(first, {}), (second, {}), (first, {}), (second, {})]
+        calls = []
+
+        def fake_api(*args):
+            calls.append(args[2])
+            return responses.pop(0)
+
+        with patch.object(queue, "api", side_effect=fake_api), patch.object(queue.time, "sleep", return_value=None):
             with self.assertRaisesRegex(ValueError, "made no progress"):
                 _workflow_runs("token", "owner", "repo", 77, "queued")
+        self.assertEqual(len(calls), 4)
+        self.assertEqual(calls[0], calls[2])
 
     def test_workflow_run_inventory_rejects_foreign_pagination_host(self):
         payload = {"total_count": 2, "workflow_runs": [{"id": 1}]}
