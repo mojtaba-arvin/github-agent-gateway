@@ -201,7 +201,13 @@
                     "const": "template_update_preview"
                   },
                   "source_commit": {
-                    "const": "8d41897a096cb8377b26150914ca40a962114134"
+                    "type": "string",
+                    "enum": [
+                      "8d41897a096cb8377b26150914ca40a962114134",
+                      "658b9304e98a5d6eb389ce047340d452b75ae507"
+                    ],
+                    "pattern": "^[0-9a-f]{40}$",
+                    "description": "Exact approved immutable Bootstrap release SHA. Current source is dev35; dev34 remains supported for compatibility."
                   },
                   "existing_pr": {
                     "type": "object",
@@ -254,7 +260,13 @@
                     "const": "template_update_apply"
                   },
                   "source_commit": {
-                    "const": "8d41897a096cb8377b26150914ca40a962114134"
+                    "type": "string",
+                    "enum": [
+                      "8d41897a096cb8377b26150914ca40a962114134",
+                      "658b9304e98a5d6eb389ce047340d452b75ae507"
+                    ],
+                    "pattern": "^[0-9a-f]{40}$",
+                    "description": "Exact approved immutable Bootstrap release SHA. Current source is dev35; dev34 remains supported for compatibility."
                   },
                   "destination_base_sha": {
                     "type": "string",

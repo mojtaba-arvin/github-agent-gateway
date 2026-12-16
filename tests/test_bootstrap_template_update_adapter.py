@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
-from gateway.api_contract import BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT
+from gateway.api_contract import BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS
 from gateway.bootstrap_template_update import execute
 from gateway.task import TaskError
 
@@ -111,7 +111,7 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
 
     def execute_with_mocks(self, request):
         with patch("gateway.bootstrap_template_update._git", side_effect=lambda root, *args: (
-            BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT
+            request.params["source_commit"]
             if args[:2] == ("rev-parse", "HEAD")
             else "https://github.com/mojtaba-arvin/github-repository-bootstrap"
         )):
@@ -130,6 +130,16 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
                                 target_installation_id=189590100,
                                 target_repository_id=4242,
                             )
+
+    def test_historical_dev34_source_remains_supported(self):
+        historical_source = "8d41897a096cb8377b26150914ca40a962114134"
+        self.assertIn(historical_source, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS)
+        request = self.request("template_update_preview")
+        request.params["source_commit"] = historical_source
+        self.preview["source_commit"] = historical_source
+        result = self.execute_with_mocks(request)
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(self.preview_function.call_args.kwargs["source_commit"], historical_source)
 
     def test_preview_is_read_only_and_returns_bound_digest_and_key(self):
         result = self.execute_with_mocks(self.request("template_update_preview"))
