@@ -9,7 +9,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ## [0.1.0-rc.6] - 2026-12-16
 
 ### Changed
-- Advance GH-021 existing-adopter Template Update to the current immutable Bootstrap `v0.1.0-dev.35` release commit `658b9304e98a5d6eb389ce047340d452b75ae507`; retain the previously approved dev34 source `8d41897a096cb8377b26150914ca40a962114134` in the strict compatibility allowlist while keeping legacy initial-adoption and self-adoption pins on dev19.
+- Advance GH-021 existing-adopter Template Update to the current immutable Bootstrap `v0.1.0-dev.35` release commit `a9d05b6175bc092f911b7e2c4609b79d4ec4d5e9`; retain the previously approved dev34 source `8d41897a096cb8377b26150914ca40a962114134` in the strict compatibility allowlist while keeping legacy initial-adoption and self-adoption pins on dev19.
 - Keep all other retired Template Update source SHAs rejected; legacy initial-adoption and self-adoption pins remain independently pinned to dev19.
 
 ### Added
