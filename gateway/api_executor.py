@@ -2429,7 +2429,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             "replacement_pr_head_sha": replacement_pr_transfer_proof["pull_request_head_sha"] if replacement_pr_transfer_proof else (merged_pr_proof.get("pull_request_head_sha", "") if merged_pr_proof and merged_pr_proof.get("proof_type") == "replacement_pr_tree_content" else ""),
             "replacement_pr_path_evidence": replacement_pr_transfer_proof.get("path_evidence", []) if replacement_pr_transfer_proof else [],
             "transferred_to_open_pr": replacement_pr_transfer_proof is not None,
-            "preserved_on_default_branch": not unique_paths_discarded and replacement_pr_transfer_proof is None,
+            "preserved_on_default_branch": not unique_paths_discarded and not archive_tag_used and replacement_pr_transfer_proof is None,
             "unique_content_discarded": bool(unique_paths_discarded),
             "discarded_unique_paths": unique_paths_discarded,
             "changed_path_count": len(changed_paths),
