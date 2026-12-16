@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .api_contract import BOOTSTRAP_SOURCE_REPOSITORY, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT
+from .api_contract import BOOTSTRAP_SOURCE_REPOSITORY, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS
 from .bootstrap_adoption import (
     BootstrapAdapterError,
     _adapter_error,
@@ -101,7 +101,7 @@ def execute(
     source_commit = params.get("source_commit")
     if mode not in {"template_update_preview", "template_update_apply"}:
         raise TaskError("unsupported Gateway Template Update mode")
-    if source_commit != BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT:
+    if source_commit not in BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS:
         raise TaskError("request does not match the Gateway-approved immutable Template Update source revision")
     if not isinstance(target_app_token, str) or not target_app_token:
         raise TaskError("the target-scoped Gateway App installation token is unavailable")
