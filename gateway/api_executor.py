@@ -674,6 +674,10 @@ def _apply_ci_patch_artifact(client: GitHubClient, request: GatewayRequest, toke
         raise TaskError("formatter patch application must target a non-default PR branch")
     request_marker = "Gateway-Request-ID: " + request.request_id
     digest_marker = "Artifact-SHA256: " + p["patch_sha256"]
+    metadata_marker = "Metadata-SHA256: " + p["metadata_sha256"]
+    artifact_marker = "Artifact-ID: " + str(p["artifact_id"])
+    artifact_run_marker = "Artifact-Run-ID: " + str(p["artifact_run_id"])
+    source_run_marker = "Source-Run-ID: " + str(p["expected_source_run_id"])
     if current_sha != p["expected_head_sha"]:
         commit = client.get(repo + "/commits/" + current_sha)
         commit_data = (commit.get("commit") or {}) if isinstance(commit, dict) else {}
@@ -697,7 +701,11 @@ def _apply_ci_patch_artifact(client: GitHubClient, request: GatewayRequest, toke
             for item in commit_files if isinstance(item, dict)
         )
         parent_valid = len(parents) == 1 and parents[0].get("sha") == p["expected_head_sha"]
-        if prior_request and digest_marker in message and parent_valid and manifest_valid:
+        if (
+            prior_request and digest_marker in message and metadata_marker in message
+            and artifact_marker in message and artifact_run_marker in message
+            and source_run_marker in message and parent_valid and manifest_valid
+        ):
             commit_name, commit_email = _maintainer_commit_identity(
                 client, request, pull, default_branch, actor_id, actor_login
             )
@@ -800,10 +808,16 @@ def _apply_ci_patch_artifact(client: GitHubClient, request: GatewayRequest, toke
         git(["config", "user.name", commit_name], cwd=worktree)
         git(["config", "user.email", commit_email], cwd=worktree)
         git(["add", "--", *paths], cwd=worktree)
-        metadata_marker = "Metadata-SHA256: " + p["metadata_sha256"]
-        artifact_marker = "Artifact-ID: " + str(p["artifact_id"])
-        message = "chore(mobile): apply exact-head formatter artifact\n\n" + request_marker + "\n" + digest_marker + "\n" + metadata_marker + "\n" + artifact_marker
-        git(["commit", "-m", message.split("\n")[0], "-m", request_marker, "-m", digest_marker, "-m", metadata_marker, "-m", artifact_marker], cwd=worktree)
+        message = (
+            "chore(mobile): apply exact-head formatter artifact\n\n"
+            + request_marker + "\n" + digest_marker + "\n" + metadata_marker
+            + "\n" + artifact_marker + "\n" + artifact_run_marker + "\n" + source_run_marker
+        )
+        git([
+            "commit", "-m", message.split("\n")[0], "-m", request_marker,
+            "-m", digest_marker, "-m", metadata_marker, "-m", artifact_marker,
+            "-m", artifact_run_marker, "-m", source_run_marker,
+        ], cwd=worktree)
         new_sha = git(["rev-parse", "HEAD"], cwd=worktree)
 
         latest = client.get(pull_path)
