@@ -1,6 +1,6 @@
 name: Gateway Issue Inbox App execution
 
-run-name: Gateway Issue Inbox / ${{ inputs.request_id }}
+run-name: Gateway Issue Inbox / ${{ inputs.request_id }} / ${{ inputs.request_digest }}
 
 on:
   workflow_call:
@@ -36,6 +36,9 @@ on:
         required: true
         type: string
       queue_run_id:
+        required: true
+        type: string
+      preview_run_url:
         required: true
         type: string
   workflow_dispatch:
@@ -79,6 +82,10 @@ on:
         type: string
       queue_run_id:
         description: Exact parent Gateway queue workflow run ID
+        required: true
+        type: string
+      preview_run_url:
+        description: Exact Preview workflow run URL recorded at queue admission
         required: true
         type: string
 
@@ -549,6 +556,9 @@ jobs:
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           REQUEST_ID: ${{ inputs.request_id }}
           ACTOR_ID: ${{ inputs.actor_id }}
+          REQUEST_DIGEST: ${{ inputs.request_digest }}
+          TARGET_REPOSITORY: ${{ inputs.repository }}
+          PREVIEW_RUN_URL: ${{ inputs.preview_run_url }}
           QUEUE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ inputs.queue_run_id }}
           GATEWAY_APP_SLUG: ${{ steps.gateway-app-token.outputs.app-slug || steps.release-app-token.outputs.app-slug || steps.installation-token.outputs.app-slug || steps.app-token.outputs.app-slug }}
           RESULT_FILE: gateway-result.json
@@ -570,11 +580,14 @@ jobs:
               raise SystemExit("Gateway App slug is missing or malformed")
           body=("gateway-result:v1\n\n"
               f"Request: {os.environ['REQUEST_ID']}\n"
+              f"Request digest: {os.environ['REQUEST_DIGEST']}\n"
+              f"Target repository: {os.environ['TARGET_REPOSITORY']}\n"
+              f"Preview workflow run: {os.environ['PREVIEW_RUN_URL']}\n"
+              f"Queue workflow run: {os.environ['QUEUE_RUN_URL']}\n"
               f"Actor ID: {os.environ['ACTOR_ID']}\n"
               f"Gateway App: {app_slug}[bot]\n"
               f"Status: {result.get('status','unknown')}\n"
-              f"Workflow run: {os.environ['RUN_URL']}\n"
-              f"Queue workflow run: {os.environ['QUEUE_RUN_URL']}\n\nJSON result:\n"+rendered)
+              f"Workflow run: {os.environ['RUN_URL']}\n\nJSON result:\n"+rendered)
           Path("gateway-comment.txt").write_text(body,encoding="utf-8")
           PY
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-comment.txt)"
@@ -766,8 +779,11 @@ jobs:
           GH_TOKEN: ${{ steps.gateway-app-token.outputs.token || github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           REQUEST_ID: ${{ inputs.request_id }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REQUEST_DIGEST: ${{ inputs.request_digest }}
+          TARGET_REPOSITORY: ${{ inputs.repository }}
+          PREVIEW_RUN_URL: ${{ inputs.preview_run_url }}
           QUEUE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ inputs.queue_run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           EXECUTOR_OUTCOME: ${{ steps.execute.outcome || 'unknown' }}
           ERROR_CATEGORY: ${{ steps.atomic-claim.outputs.error_category || steps.execute.outputs.error_category || (steps.execute.outcome == 'failure' && 'EXECUTOR_FAILURE_UNCLASSIFIED' || steps.execute.outcome == 'success' && 'POST_EXECUTION_FAILURE' || steps.execute.outcome == 'skipped' && 'PRE_EXECUTION_FAILURE' || 'EXECUTOR_OUTCOME_AMBIGUOUS') }}
           ERROR_CODE: ${{ steps.atomic-claim.outputs.error_code || steps.execute.outputs.error_code }}
@@ -795,6 +811,9 @@ jobs:
           body = (
               "gateway-result:v1\n\n"
               f"Request: {os.environ['REQUEST_ID']}\n"
+              f"Request digest: {os.environ['REQUEST_DIGEST']}\n"
+              f"Target repository: {os.environ['TARGET_REPOSITORY']}\n"
+              f"Preview workflow run: {os.environ['PREVIEW_RUN_URL']}\n"
               "Status: failed\n"
               f"Workflow run: {os.environ['RUN_URL']}\n"
               f"Queue workflow run: {os.environ['QUEUE_RUN_URL']}\n\n"
