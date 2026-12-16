@@ -196,6 +196,7 @@ class OpenStrategistCollectionTests(unittest.TestCase):
     def test_source_permissions_are_read_only(self):
         self.assertTrue(collection.SOURCE_PERMISSIONS)
         self.assertTrue(all(value == "read" for value in collection.SOURCE_PERMISSIONS.values()))
+        self.assertEqual(collection.SOURCE_PERMISSIONS.get("checks"), "read")
 
     def test_invalid_app_configuration_is_rejected(self):
         with self.assertRaises(collection.CollectionError):
