@@ -122,7 +122,11 @@ class ApplyArtifactPatchGuardTests(unittest.TestCase):
         message = (
             "chore(mobile): apply exact-head formatter artifact\n\n"
             + "Gateway-Request-ID: " + prior_request_id + "\n\n"
-            + "Artifact-SHA256: " + req.params["patch_sha256"]
+            + "Artifact-SHA256: " + req.params["patch_sha256"] + "\n"
+            + "Metadata-SHA256: " + req.params["metadata_sha256"] + "\n"
+            + "Artifact-ID: " + str(req.params["artifact_id"]) + "\n"
+            + "Artifact-Run-ID: " + str(req.params["artifact_run_id"]) + "\n"
+            + "Source-Run-ID: " + str(req.params["expected_source_run_id"])
         )
         identity = {"name": "Mojtaba Arvin", "email": "m.arvin@live.com"}
         return {
