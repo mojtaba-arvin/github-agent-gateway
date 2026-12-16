@@ -168,7 +168,7 @@ class ApplyArtifactPatchGuardTests(unittest.TestCase):
                 if path == "/repos/" + REPOSITORY:
                     return {"default_branch": "main"}
                 if path.endswith("/contents/COMMIT_IDENTITY.md?ref=main"):
-                    policy = "# Commit identity and attribution policy\\n\\nFor maintainer-directed AI-assisted work, use the following Git author identity only after confirming that the exact email is verified on the maintainer's GitHub account:\\n\\n- Name: \\x60Mojtaba Arvin\\x60\\n- Email: \\x60m.arvin@live.com\\x60\\n"
+                    policy = "\n".join(["# Commit identity and attribution policy", "", "For maintainer-directed AI-assisted work, use the following Git author identity only after confirming that the exact email is verified on the maintainer's GitHub account:", "", "- Name: " + chr(96) + "Mojtaba Arvin" + chr(96), "- Email: " + chr(96) + "m.arvin@live.com" + chr(96), ""])
                     return {"encoding": "base64", "content": base64.b64encode(policy.encode()).decode()}
                 if "/actions/runs/" in path:
                     return {
