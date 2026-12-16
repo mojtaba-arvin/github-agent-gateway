@@ -2132,15 +2132,61 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                 base = pr.get("base") if isinstance(pr, dict) and isinstance(pr.get("base"), dict) else {}
                 base_repo = base.get("repo") if isinstance(base.get("repo"), dict) else {}
                 head = pr.get("head") if isinstance(pr, dict) and isinstance(pr.get("head"), dict) else {}
-                merge_sha = pr.get("merge_commit_sha") if isinstance(pr, dict) else None
+                head_repo = head.get("repo") if isinstance(head.get("repo"), dict) else {}
+                head_sha = head.get("sha")
                 if (
                     not isinstance(pr, dict)
                     or pr.get("number") != pr_number
-                    or not pr.get("merged_at")
                     or base.get("ref") != default_branch
                     or base_repo.get("full_name") != repository.get("full_name")
-                    or not isinstance(head.get("sha"), str)
-                    or not re.fullmatch(r"[0-9a-f]{40}", head["sha"])
+                    or not isinstance(head_sha, str)
+                    or not re.fullmatch(r"[0-9a-f]{40}", head_sha)
+                ):
+                    return None
+
+                if pr.get("state") == "open":
+                    head_branch = head.get("ref")
+                    if (
+                        head_repo.get("full_name") != repository.get("full_name")
+                        or not isinstance(head_branch, str)
+                        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}", head_branch)
+                        or "//" in head_branch
+                        or any(part in {".", ".."} for part in head_branch.split("/"))
+                        or any(char in head_branch for char in ("~", "^", ":"))
+                    ):
+                        return None
+                    head_ref = _call_with_stage(
+                        client, "replacement_open_pr_head_ref", client.get,
+                        repo + "/git/ref/heads/" + urllib.parse.quote(head_branch, safe="/"),
+                    )
+                    if (head_ref.get("object") or {}).get("sha") != head_sha:
+                        return None
+
+                    replacement_commit_tree_cache: dict[str, str] = {}
+                    replacement_tree_cache: dict[str, dict[str, tuple[str, str, str]]] = {}
+                    for changed_path in changed_paths:
+                        branch_entry = verified_path_entry(
+                            expected_sha, changed_path, "replacement_branch",
+                            branch_commit_tree_cache, branch_tree_cache,
+                        )
+                        replacement_entry = verified_path_entry(
+                            head_sha, changed_path, "replacement_open_pr_head",
+                            replacement_commit_tree_cache, replacement_tree_cache,
+                        )
+                        if branch_entry != replacement_entry:
+                            return None
+                    return {
+                        "pull_request_number": pr_number,
+                        "pull_request_head_sha": head_sha,
+                        "replacement_pr_head_branch": head_branch,
+                        "proof_type": "open_pr_tree_content",
+                        "pull_request_state": "open",
+                    }
+
+                merge_sha = pr.get("merge_commit_sha")
+                if (
+                    pr.get("state") != "closed"
+                    or not pr.get("merged_at")
                     or not isinstance(merge_sha, str)
                     or not re.fullmatch(r"[0-9a-f]{40}", merge_sha)
                 ):
@@ -2174,9 +2220,11 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                         return None
                 return {
                     "pull_request_number": pr_number,
-                    "pull_request_head_sha": head["sha"],
+                    "pull_request_head_sha": head_sha,
+                    "replacement_pr_head_branch": head.get("ref", ""),
                     "merge_commit_sha": merge_sha,
                     "proof_type": "replacement_pr_tree_content",
+                    "pull_request_state": "merged",
                 }
 
             replacement_pr_proof_attempted = False
@@ -2323,12 +2371,16 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             "ahead_by": ahead_by, "behind_by": behind_by, "history_only": history_only,
             "comparison_mode": comparison_mode,
             "changed_paths_preserved": not archive_tag_used and not unique_paths_discarded,
-            "merged_pr_content_preserved": merged_pr_proof is not None,
-            "merged_pr_number": merged_pr_proof["pull_request_number"] if merged_pr_proof else None,
-            "merged_pr_head_sha": merged_pr_proof["pull_request_head_sha"] if merged_pr_proof else "",
-            "merged_pr_merge_commit_sha": merged_pr_proof["merge_commit_sha"] if merged_pr_proof else "",
-            "replacement_pr_content_preserved": bool(merged_pr_proof and merged_pr_proof.get("proof_type") == "replacement_pr_tree_content"),
-            "replacement_pr_number": merged_pr_proof["pull_request_number"] if merged_pr_proof and merged_pr_proof.get("proof_type") == "replacement_pr_tree_content" else None,
+            "merged_pr_content_preserved": bool(merged_pr_proof and merged_pr_proof.get("proof_type") != "open_pr_tree_content"),
+            "merged_pr_number": merged_pr_proof["pull_request_number"] if merged_pr_proof and merged_pr_proof.get("proof_type") != "open_pr_tree_content" else None,
+            "merged_pr_head_sha": merged_pr_proof["pull_request_head_sha"] if merged_pr_proof and merged_pr_proof.get("proof_type") != "open_pr_tree_content" else "",
+            "merged_pr_merge_commit_sha": merged_pr_proof["merge_commit_sha"] if merged_pr_proof and merged_pr_proof.get("proof_type") != "open_pr_tree_content" else "",
+            "replacement_pr_content_preserved": bool(merged_pr_proof and merged_pr_proof.get("proof_type") in {"replacement_pr_tree_content", "open_pr_tree_content"}),
+            "replacement_pr_number": merged_pr_proof["pull_request_number"] if merged_pr_proof and merged_pr_proof.get("proof_type") in {"replacement_pr_tree_content", "open_pr_tree_content"} else None,
+            "replacement_pr_state": merged_pr_proof["pull_request_state"] if merged_pr_proof and merged_pr_proof.get("proof_type") in {"replacement_pr_tree_content", "open_pr_tree_content"} else "",
+            "replacement_pr_head_branch": merged_pr_proof["replacement_pr_head_branch"] if merged_pr_proof and merged_pr_proof.get("proof_type") in {"replacement_pr_tree_content", "open_pr_tree_content"} else "",
+            "replacement_pr_head_sha": merged_pr_proof["pull_request_head_sha"] if merged_pr_proof and merged_pr_proof.get("proof_type") in {"replacement_pr_tree_content", "open_pr_tree_content"} else "",
+            "transferred_to_open_pr": bool(merged_pr_proof and merged_pr_proof.get("proof_type") == "open_pr_tree_content"),
             "replacement_pr_merge_commit_sha": merged_pr_proof["merge_commit_sha"] if merged_pr_proof and merged_pr_proof.get("proof_type") == "replacement_pr_tree_content" else "",
             "unique_content_discarded": bool(unique_paths_discarded),
             "discarded_unique_paths": unique_paths_discarded,
