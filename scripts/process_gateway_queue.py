@@ -170,7 +170,7 @@ def classify_queued_workflow_run(age_seconds:int,event:str,source_issues:list[di
         cancel_requests:list[dict[str,Any]])->str:
     if age_seconds<STALE_QUEUED_RUN_AGE_SECONDS:
         return "recent_queue_wait"
-    if cancel_requests:
+    if cancel_requests and any(item.get("state")!="closed" for item in cancel_requests):
         return "manual_review_required"
     if event=="pull_request":
         if source_prs:
@@ -304,6 +304,7 @@ def repository_queued_run_inventory(token:str,owner:str,name:str,now:int,cancel_
                 entry["source_issues"]=source_issues[:10]
                 entry["source_prs"]=source_prs[:10]
                 entry["cancel_requests"]=cancel_requests[:10]
+                entry["prior_cancel_request_numbers"]=[item.get("number") for item in cancel_requests if item.get("state")=="closed"]
                 entry["branch_exists"]=branch_exists
                 entry["classification"]=classify_queued_workflow_run(
                     age or 0,event,source_issues,source_prs,branch_exists,cancel_requests)
