@@ -3825,7 +3825,7 @@ class ReplacementPrRefDeleteTests(unittest.TestCase):
     MERGE_TREE = "f" * 40
 
     class ReplacementPrClient(FakeClient):
-        def __init__(self, *, mismatch=False, merged=True, wrong_base=False):
+        def __init__(self, *, mismatch=False, merged=True, wrong_base=False, open_pr=False, stale_head=False, wrong_head_repo=False):
             super().__init__()
             self.BRANCH_SHA = ReplacementPrRefDeleteTests.BRANCH_SHA
             self.DEFAULT_SHA = ReplacementPrRefDeleteTests.DEFAULT_SHA
@@ -3836,6 +3836,9 @@ class ReplacementPrRefDeleteTests(unittest.TestCase):
             self.mismatch = mismatch
             self.merged = merged
             self.wrong_base = wrong_base
+            self.open_pr = open_pr
+            self.stale_head = stale_head
+            self.wrong_head_repo = wrong_head_repo
 
         def get(self, path):
             if path.endswith("/git/ref/heads/old-branch"):
@@ -3847,6 +3850,10 @@ class ReplacementPrRefDeleteTests(unittest.TestCase):
                 return {"object": {"sha": ReplacementPrRefDeleteTests.DEFAULT_SHA}}
             if path.endswith("/branches/old-branch"):
                 return {"name": "old-branch", "protected": False}
+            if path.endswith("/git/ref/heads/replacement-branch"):
+                return {"object": {"sha": "8" * 40 if self.stale_head else "9" * 40}}
+            if path.endswith("/git/commits/" + "9" * 40):
+                return {"sha": "9" * 40, "tree": {"sha": self.MERGE_TREE}}
             if path.endswith("/compare/main...old-branch"):
                 return {
                     "ahead_by": 2, "behind_by": 3,
@@ -3856,17 +3863,18 @@ class ReplacementPrRefDeleteTests(unittest.TestCase):
             if path.endswith("/pulls/630"):
                 return {
                     "number": 630,
-                    "state": "closed",
-                    "merged_at": "2026-12-15T00:00:00Z" if self.merged else None,
+                    "state": "open" if self.open_pr else "closed",
+                    "merged_at": None if self.open_pr or not self.merged else "2026-12-15T00:00:00Z",
                     "base": {
                         "ref": "main",
                         "repo": {"full_name": "example-org/example-repo" if not self.wrong_base else "other-org/other-repo"},
                     },
                     "head": {
                         "sha": "9" * 40,
-                        "repo": {"full_name": "example-org/replacement-branch"},
+                        "ref": "replacement-branch",
+                        "repo": {"full_name": "other-org/replacement-branch" if self.wrong_head_repo else "example-org/example-repo"},
                     },
-                    "merge_commit_sha": ReplacementPrRefDeleteTests.MERGE_SHA,
+                    "merge_commit_sha": None if self.open_pr else ReplacementPrRefDeleteTests.MERGE_SHA,
                 }
             if path.endswith("/compare/" + self.MERGE_SHA + "..." + self.DEFAULT_SHA):
                 return {
@@ -3941,6 +3949,34 @@ class ReplacementPrRefDeleteTests(unittest.TestCase):
         self.assertEqual(data["replacement_pr_number"], 630)
         self.assertEqual(data["replacement_pr_merge_commit_sha"], self.MERGE_SHA)
         self.assertTrue(client.deleted_ref)
+
+    def test_ref_delete_transfers_exact_content_to_open_replacement_pr_without_claiming_merge(self):
+        client = self.ReplacementPrClient(open_pr=True)
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.refs.delete", self._params()), "app-token")
+        data = result["data"]
+        self.assertTrue(client.deleted_ref)
+        self.assertTrue(data["replacement_pr_content_preserved"])
+        self.assertTrue(data["transferred_to_open_pr"])
+        self.assertFalse(data["merged_pr_content_preserved"])
+        self.assertEqual(data["replacement_pr_state"], "open")
+        self.assertEqual(data["replacement_pr_number"], 630)
+        self.assertEqual(data["replacement_pr_head_branch"], "replacement-branch")
+        self.assertEqual(data["replacement_pr_head_sha"], "9" * 40)
+        self.assertEqual(data["replacement_pr_merge_commit_sha"], "")
+        self.assertFalse(data["unique_content_discarded"])
+
+    def test_ref_delete_rejects_open_replacement_pr_with_mismatched_blob_or_stale_head(self):
+        for client in (
+            self.ReplacementPrClient(open_pr=True, mismatch=True),
+            self.ReplacementPrClient(open_pr=True, stale_head=True),
+            self.ReplacementPrClient(open_pr=True, wrong_head_repo=True),
+        ):
+            with self.subTest(client=client):
+                with patch("gateway.api_executor.GitHubClient", return_value=client):
+                    with self.assertRaisesRegex(TaskError, "branch has unique tree content not preserved"):
+                        execute(request("rest.refs.delete", self._params()), "app-token")
+                self.assertFalse(client.deleted_ref)
 
     def test_ref_delete_requires_replacement_pr_to_be_named_and_delete_disposition(self):
         client = self.ReplacementPrClient()
