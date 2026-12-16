@@ -869,7 +869,7 @@ def is_exact_preview_run(run:dict[str,Any]|None,repository:str,run_id:str,
     return (
         isinstance(run_repository,str)
         and run_repository.casefold()==repository.casefold()
-        and run.get("event")=="issues"
+        and run.get("event") in {"issues","issue_comment"}
         and run.get("display_title")==f"Gateway Issue Inbox preview / issue-{issue_number}"
         and run.get("head_sha")==expected_gateway_sha
     )
