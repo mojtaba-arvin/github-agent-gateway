@@ -6,6 +6,15 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+## [0.1.0-rc.7] - 2026-12-16
+
+### Added
+- Add GH-026 guarded repository default-branch update with exact current-default and target-SHA preconditions, single-field mutation, and independent read-back.
+
+### Changed
+- Publish the GH-026 operator contract in the Gateway skill, capability catalog, and target-agent template.
+
+
 ## [0.1.0-rc.6] - 2026-12-16
 
 ### Changed

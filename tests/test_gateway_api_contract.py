@@ -77,7 +77,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(template["version"], version)
 
     def test_enabled_capabilities_have_registered_operations_and_sensitive_admin_is_excluded(self):
-        self.assertEqual(set(CAPABILITY_TRANSPORTS), ({f"GH-{i:03d}" for i in range(1, 19)} - {"GH-011", "GH-015"}) | {"GH-019", "GH-020", "GH-021", "GH-022", "GH-023", "GH-024", "GH-025"})
+        self.assertEqual(set(CAPABILITY_TRANSPORTS), ({f"GH-{i:03d}" for i in range(1, 19)} - {"GH-011", "GH-015"}) | {"GH-019", "GH-020", "GH-021", "GH-022", "GH-023", "GH-024", "GH-025", "GH-026"})
         for capability_id, operations in CAPABILITY_TRANSPORTS.items():
             self.assertTrue(operations, capability_id)
             self.assertTrue(all(operation in OPERATIONS for operation in operations), capability_id)
@@ -1090,6 +1090,39 @@ class ArtifactBackedReleaseUploadTests(unittest.TestCase):
             with self.subTest(params=params), self.assertRaises(TaskError):
                 parse_request(body("rest.repository.auto_merge.update", params))
 
+    def test_repository_default_branch_update_requires_exact_preconditions_and_admin_permission(self):
+        params = {
+            "expected_current_default_branch": "research/reboot-core",
+            "default_branch": "main",
+            "expected_target_sha": SHA,
+        }
+        parsed = parse_request(body("rest.repository.default_branch.update", params))
+        self.assertEqual(parsed.permissions, {"administration": "write"})
+        self.assertEqual(parsed.spec.required, frozenset(params))
+        self.assertTrue(parsed.spec.high_risk)
+        self.assertEqual(CAPABILITY_TRANSPORTS["GH-026"], ("rest.repository.default_branch.update",))
+        for invalid in (
+            {},
+            {**params, "expected_current_default_branch": "../main"},
+            {**params, "expected_current_default_branch": "refs/heads/main"},
+            {**params, "default_branch": "main//other"},
+            {**params, "default_branch": "main/../other"},
+            {**params, "default_branch": "main..other"},
+            {**params, "default_branch": "branch."},
+            {**params, "default_branch": "main/"},
+            {**params, "expected_target_sha": "A" * 40},
+            {**params, "expected_target_sha": "not-a-sha"},
+            {**params, "private": True},
+        ):
+            with self.subTest(params=invalid), self.assertRaises(TaskError):
+                parse_request(body("rest.repository.default_branch.update", invalid))
+
+    def test_default_branch_operation_is_registered_in_both_protocol_schemas(self):
+        root = Path(__file__).resolve().parents[1]
+        for schema_path in ("schemas/gateway-request-v1.schema.json", "schemas/gateway-protocol-v1.schema.json"):
+            schema = json.loads((root / schema_path).read_text(encoding="utf-8"))
+            self.assertIn("rest.repository.default_branch.update", schema["properties"]["operation"]["enum"])
+
     def test_repository_metadata_update_accepts_homepage_field(self):
         parsed = parse_request(body("rest.repository.metadata.update", {
             "homepage": "https://example.com/project/",
@@ -1361,13 +1394,13 @@ class GatewaySelfPinTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         config = json.loads((root / ".github/agent-gateway.json").read_text(encoding="utf-8"))
         lock = json.loads((root / ".github/agent-gateway-skill.json").read_text(encoding="utf-8"))
-        self.assertEqual(config["gateway_ref"], "5081344d365878708b13098bc0664d2e11655649")
-        self.assertEqual(config["gateway_skill_version"], "0.1.0-rc.6")
+        self.assertEqual(config["gateway_ref"], "aa4152fa0b4193078e78c1803b32bb343f19f3f8")
+        self.assertEqual(config["gateway_skill_version"], "0.1.0-rc.7")
         self.assertEqual(lock["source"]["ref"], config["gateway_ref"])
         self.assertEqual(lock["version"], config["gateway_skill_version"])
-        self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), "0.1.0-rc.6")
+        self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), "0.1.0-rc.7")
         target_lock = json.loads((root / "templates/target-agent-skill.json").read_text(encoding="utf-8"))
-        self.assertEqual(target_lock["version"], "0.1.0-rc.6")
+        self.assertEqual(target_lock["version"], "0.1.0-rc.7")
 
 
 class GitTagRefValidationTests(unittest.TestCase):

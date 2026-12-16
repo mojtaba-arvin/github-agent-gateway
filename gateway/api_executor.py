@@ -2729,6 +2729,112 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             raise
         raise TaskError("environment still exists after deletion verification")
 
+    if op == "rest.repository.default_branch.update":
+        expected_current = p["expected_current_default_branch"]
+        requested_default = p["default_branch"]
+        expected_target_sha = p["expected_target_sha"]
+        if type(repository_id) is not int or repository_id <= 0:
+            raise TaskError("default-branch update requires a stable exact target repository ID")
+        current_default = target_info.get("default_branch")
+        if not isinstance(current_default, str) or current_default != expected_current:
+            return _result(op, "error", {
+                "request_id": request.request_id,
+                "repository_id": repository_id,
+                "expected_current_default_branch": expected_current,
+                "actual_current_default_branch": current_default,
+                "errors": [{
+                    "code": "STALE_DEFAULT_BRANCH",
+                    "message": "Repository default branch changed after preflight; inspect current metadata and submit a new request.",
+                }],
+            })
+        target_ref_path = repo + "/git/ref/heads/" + urllib.parse.quote(requested_default, safe="/")
+        expected_ref_name = "refs/heads/" + requested_default
+
+        def read_target_branch_sha() -> str:
+            ref_record = client.get(target_ref_path)
+            ref_object = ref_record.get("object") if isinstance(ref_record, dict) else None
+            ref_name = ref_record.get("ref") if isinstance(ref_record, dict) else None
+            branch_sha = ref_object.get("sha") if isinstance(ref_object, dict) else None
+            if ref_name != expected_ref_name:
+                raise TaskError("requested default branch lookup returned a different ref")
+            if not isinstance(branch_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", branch_sha):
+                raise TaskError("requested default branch does not resolve to a full commit SHA")
+            return branch_sha
+
+        observed_target_sha = read_target_branch_sha()
+        if observed_target_sha != expected_target_sha:
+            return _result(op, "error", {
+                "request_id": request.request_id,
+                "repository_id": repository_id,
+                "expected_current_default_branch": expected_current,
+                "default_branch": requested_default,
+                "expected_target_sha": expected_target_sha,
+                "actual_target_sha": observed_target_sha,
+                "errors": [{
+                    "code": "STALE_TARGET_SHA",
+                    "message": "Requested branch SHA changed after preflight; inspect the branch and submit a new request.",
+                }],
+            })
+
+        # Re-read both preconditions immediately before the single-field PATCH.
+        latest_repository = client.get(repo)
+        if (
+            not isinstance(latest_repository, dict)
+            or latest_repository.get("id") != repository_id
+            or str(latest_repository.get("full_name", "")).casefold() != request.repository.casefold()
+            or latest_repository.get("default_branch") != expected_current
+        ):
+            actual_default = latest_repository.get("default_branch") if isinstance(latest_repository, dict) else None
+            return _result(op, "error", {
+                "request_id": request.request_id,
+                "repository_id": repository_id,
+                "expected_current_default_branch": expected_current,
+                "actual_current_default_branch": actual_default,
+                "errors": [{
+                    "code": "STALE_DEFAULT_BRANCH",
+                    "message": "Repository identity or default branch changed during preflight; no mutation was attempted.",
+                }],
+            })
+        latest_target_sha = read_target_branch_sha()
+        if latest_target_sha != expected_target_sha:
+            return _result(op, "error", {
+                "request_id": request.request_id,
+                "repository_id": repository_id,
+                "default_branch": requested_default,
+                "expected_target_sha": expected_target_sha,
+                "actual_target_sha": latest_target_sha,
+                "errors": [{
+                    "code": "STALE_TARGET_SHA",
+                    "message": "Requested branch changed during preflight; no mutation was attempted.",
+                }],
+            })
+
+        changed = expected_current != requested_default
+        if changed:
+            client.request("PATCH", repo, {"default_branch": requested_default}, retryable=False)
+
+        readback_repository = client.get(repo)
+        readback_target_sha = read_target_branch_sha()
+        if (
+            not isinstance(readback_repository, dict)
+            or readback_repository.get("id") != repository_id
+            or str(readback_repository.get("full_name", "")).casefold() != request.repository.casefold()
+            or readback_repository.get("default_branch") != requested_default
+            or readback_target_sha != expected_target_sha
+        ):
+            raise TaskError("default-branch update did not match the requested repository, branch, or target SHA after read-back")
+        return _result(op, "ok", {
+            "request_id": request.request_id,
+            "repository_id": repository_id,
+            "previous_default_branch": expected_current,
+            "default_branch": requested_default,
+            "verified_target_sha": expected_target_sha,
+            "readback_default_branch": readback_repository["default_branch"],
+            "readback_target_sha": readback_target_sha,
+            "changed": changed,
+            "verified": True,
+        })
+
     if op == "rest.repository.metadata.get":
         # The target identity preflight already fetched this exact metadata snapshot.
         return _result(op,"ok",target_info)
