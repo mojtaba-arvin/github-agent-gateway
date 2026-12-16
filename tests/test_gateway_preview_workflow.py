@@ -34,15 +34,27 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
         wake = preview.split("  wake_queue:", 1)[1]
         self.assertIn("group: gateway-inbox-queue-wakeup", wake)
         self.assertIn("cancel-in-progress: false", wake)
-        self.assertIn("count_runs queued", wake)
-        self.assertIn("count_runs in_progress", wake)
+        self.assertIn("actions: write", wake)
+        self.assertIn("contents: read", wake)
+        self.assertIn("issues: read", wake)
+        self.assertIn("pull-requests: read", wake)
+        self.assertIn("python scripts/recover_stale_queue_runs.py", wake)
         self.assertIn("if: steps.queue-state.outputs.dispatch_required == 'true'", wake)
-        self.assertIn("if ! queued_count=", wake)
-        self.assertIn("if ! running_count=", wake)
-        self.assertIn("skipping wake-up", wake)
-        self.assertIn("scheduled scanner remains the recovery path", wake)
+        self.assertNotIn("count_runs queued", wake)
         self.assertIn('cron: "*/5 * * * *"', queue)
         self.assertIn("cancel-in-progress: false", queue)
+
+    def test_stale_queue_recovery_is_bounded_and_fails_closed(self):
+        root = Path(__file__).resolve().parents[1]
+        script = (root / "scripts/recover_stale_queue_runs.py").read_text(encoding="utf-8")
+        queue = (root / "scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        self.assertIn("STALE_QUEUED_RUN_AGE_SECONDS", script)
+        self.assertIn("cancel_verified_stale_queued_run", script)
+        self.assertIn("dispatch_required", script)
+        self.assertIn("total != len(runs)", script)
+        self.assertIn('if jobs:', queue)
+        self.assertIn('latest.get("conclusion")=="cancelled"', queue)
+        self.assertIn("cancel_stale:bool=False", queue)
 
     def test_queue_wakeup_coalescing_cannot_drop_durable_requests(self):
         root = Path(__file__).resolve().parents[1]

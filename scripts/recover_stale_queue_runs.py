@@ -1,0 +1,118 @@
+"""Safely reconcile stale queued Actions runs before waking the durable Gateway queue."""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts import process_gateway_queue as queue
+
+
+def _workflow_runs(token: str, owner: str, name: str, workflow_id: int, status: str) -> list[dict[str, Any]]:
+    payload, _ = queue.api(
+        token,
+        "GET",
+        f"/repos/{owner}/{name}/actions/workflows/{workflow_id}/runs?status={status}&per_page=100",
+    )
+    runs = payload.get("workflow_runs") if isinstance(payload, dict) else None
+    total = payload.get("total_count") if isinstance(payload, dict) else None
+    if not isinstance(runs, list) or any(not isinstance(run, dict) for run in runs):
+        raise ValueError("durable Apply workflow run inventory is malformed")
+    if type(total) is not int or total != len(runs):
+        raise ValueError("durable Apply workflow run inventory is incomplete")
+    return runs
+
+
+def recover_queue_worker(token: str, owner: str, name: str, now: int) -> dict[str, Any]:
+    workflow, _ = queue.api(token, "GET", f"/repos/{owner}/{name}/actions/workflows/gateway-inbox-queue.yml")
+    workflow_id = workflow.get("id") if isinstance(workflow, dict) else None
+    if type(workflow_id) is not int or workflow_id <= 0:
+        raise ValueError("the exact durable Apply workflow identity is unavailable")
+    if workflow.get("path") != ".github/workflows/gateway-inbox-queue.yml":
+        raise ValueError("the durable Apply workflow path does not match the protected contract")
+
+    queued = _workflow_runs(token, owner, name, workflow_id, "queued")
+    in_progress = _workflow_runs(token, owner, name, workflow_id, "in_progress")
+    cancelled: list[int] = []
+    skipped: list[dict[str, Any]] = []
+    for run in queued:
+        run_id = run.get("id")
+        created_at = run.get("created_at")
+        try:
+            age = max(0, now - queue.epoch(str(created_at or "")))
+        except Exception:
+            skipped.append({"run_id": run_id, "reason": "unknown_age"})
+            continue
+        if age < queue.STALE_QUEUED_RUN_AGE_SECONDS:
+            continue
+        outcome = queue.cancel_verified_stale_queued_run(token, owner, name, run, now)
+        if outcome == "cancelled_verified":
+            cancelled.append(run_id)
+        elif outcome not in {"assigned_jobs", "state_changed", "recent_after_recheck", "terminal_race"}:
+            skipped.append({"run_id": run_id, "reason": outcome})
+
+    queued_after = _workflow_runs(token, owner, name, workflow_id, "queued")
+    in_progress_after = _workflow_runs(token, owner, name, workflow_id, "in_progress")
+    return {
+        "workflow_id": workflow_id,
+        "queued_before": len(queued),
+        "in_progress_before": len(in_progress),
+        "cancelled_run_ids": cancelled,
+        "skipped": skipped,
+        "queued_after": len(queued_after),
+        "in_progress_after": len(in_progress_after),
+        "dispatch_required": not queued_after and not in_progress_after,
+    }
+
+
+def main() -> int:
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    repository = os.environ.get("GITHUB_REPOSITORY", "")
+    if not token or repository.count("/") != 1:
+        raise SystemExit("Gateway queue recovery requires the repository-scoped Actions token")
+    owner, name = repository.split("/", 1)
+    now = int(time.time())
+
+    repository_inventory = queue.repository_queued_run_inventory(
+        token, owner, name, now, cancel_stale=True
+    )
+    if repository_inventory.get("available") is not True:
+        raise SystemExit("Repository-wide stale-run inventory is incomplete; queue wake-up remains deferred")
+
+    queue_worker = recover_queue_worker(token, owner, name, now)
+    summary = {
+        "repository_stale_inventory": repository_inventory,
+        "queue_worker_recovery": queue_worker,
+    }
+    output_path = os.environ.get("GITHUB_OUTPUT")
+    if output_path:
+        with open(output_path, "a", encoding="utf-8") as output:
+            output.write(f"dispatch_required={'true' if queue_worker['dispatch_required'] else 'false'}\n")
+            output.write("cancelled_run_ids=" + ",".join(
+                str(item) for item in repository_inventory.get("cancelled_run_ids", [])
+                + queue_worker["cancelled_run_ids"]
+            ) + "\n")
+            output.write(f"queued_remaining={queue_worker['queued_after']}\n")
+            output.write(f"in_progress_remaining={queue_worker['in_progress_after']}\n")
+    summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary_path:
+        with open(summary_path, "a", encoding="utf-8") as summary_file:
+            summary_file.write("### Stale Actions run reconciliation\n\n")
+            summary_file.write(f"- Repository-wide stale runs cancelled and verified: {len(repository_inventory.get('cancelled_run_ids', []))}\n")
+            summary_file.write(f"- Durable queue runs cancelled and verified: {len(queue_worker['cancelled_run_ids'])}\n")
+            summary_file.write(f"- Queue runs still queued: {queue_worker['queued_after']}\n")
+            summary_file.write(f"- Queue runs in progress: {queue_worker['in_progress_after']}\n")
+            summary_file.write(f"- One replacement queue scan required: {queue_worker['dispatch_required']}\n")
+    print(json.dumps(summary, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

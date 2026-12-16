@@ -56,13 +56,14 @@ No API reduction is accepted if it makes an ambiguous request eligible for repla
 - Record the current runner/job/run metadata plus bounded queued/in-progress/waiting/pending/requested run counts for both queue and recovery workflows. These observations are diagnostic only and never authorize or suppress Apply.
 - A regression test must model a due request while recovery is queued and prove exactly one continuation decision is produced independently of recovery status.
 
-### 6. Inventory stale repository-wide queued runs without automatic cancellation
+### 6. Inventory and safely reconcile stale repository-wide queued runs
 
 - Every queue observation includes a bounded repository-wide queued-run inventory (up to 100 observed, 10 reported) with run ID, workflow, event, branch, creation time, and age.
 - Source association is attempted for at most the three oldest runs beyond the five-minute threshold. Pull-request runs are linked by exact head branch; issue-comment runs by exact display title; workflow-dispatch runs by their run ID and Gateway request marker.
 - A run is a stale candidate only when its associated source Issue/PR is terminal or its source branch is missing and no active source remains. Open source work is active; missing or conflicting evidence is ambiguous.
-- Any existing GH-002 cancellation request is surfaced as manual-review-required, including pending and failed attempts. A 409 conflict is terminal evidence: re-read the exact run and preconditions before considering another request.
-- Inventory is diagnostic only. It never automatically cancels, force-cancels, or suppresses a valid queue scan, recovery run, or manual-review workflow. Cancellation remains a separate GH-002 request and must be verified by reading the exact run ID back as completed/cancelled.
+- Automatic cancellation is permitted only for a stale candidate whose exact run is still queued, whose identity and creation time are unchanged on read-back, whose job inventory is complete and contains zero assigned jobs, and which has no pending/failed GH-002 cancellation request. The executor reads the exact run ID back and records cancellation only after GitHub reports completed/cancelled. Assigned jobs, state changes, 409 conflicts, incomplete evidence, and ambiguous sources remain untouched for manual review.
+- Repository-wide cancellation excludes the current Apply queue, lease-recovery, and manual-review workflows. The Preview wake path separately reconciles only the exact durable Apply workflow: a queued run older than five minutes may be cancelled only when its exact workflow identity is revalidated and it has zero assigned jobs. In-progress runs and queued runs with jobs remain active and suppress another wake-up.
+- After cancellation, re-read queued and in-progress runs for the exact durable Apply workflow. Dispatch exactly one replacement queue scan only when both inventories are empty; otherwise preserve the current serialized worker and defer to the scheduled scanner. Never force-cancel or create overlapping Apply workers.
 
 ## Initial live baseline
 

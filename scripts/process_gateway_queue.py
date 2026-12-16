@@ -173,13 +173,20 @@ def classify_queued_workflow_run(age_seconds:int,event:str,source_issues:list[di
     if cancel_requests:
         return "manual_review_required"
     if event=="pull_request":
-        if any(item.get("state")=="open" for item in source_prs):
-            return "active"
-        if source_prs or branch_exists is False:
+        if source_prs:
+            if any(item.get("state")=="open" for item in source_prs):
+                return "active"
+            if all(item.get("state")=="closed" for item in source_prs):
+                return "stale_candidate"
+            return "ambiguous"
+        if branch_exists is False:
             return "stale_candidate"
         return "ambiguous"
     if source_issues:
-        return "active" if any(item.get("state")=="open" for item in source_issues) else "stale_candidate"
+        if any(item.get("state")=="open" for item in source_issues):
+            return "active"
+        if all(item.get("state")=="closed" for item in source_issues):
+            return "stale_candidate"
     return "ambiguous"
 
 def _search_queued_run_issues(token:str,owner:str,name:str,query:str)->list[dict[str,Any]]:
@@ -195,8 +202,39 @@ def _queued_run_issue_summary(item:dict[str,Any])->dict[str,Any]:
         "state":item.get("state") if item.get("state") in {"open","closed"} else "unknown",
         "is_pull_request":isinstance(item.get("pull_request"),dict)}
 
-def repository_queued_run_inventory(token:str,owner:str,name:str,now:int)->dict[str,Any]:
-    """Bounded, read-only inventory; classification never authorizes cancellation."""
+def cancel_verified_stale_queued_run(token:str,owner:str,name:str,run:dict[str,Any],now:int)->str:
+    run_id=run.get("id")
+    if type(run_id) is not int or run_id<=0 or run.get("status")!="queued":
+        return "invalid_or_nonqueued"
+    created_at=run.get("created_at")
+    if not isinstance(created_at,str) or now-epoch(created_at)<STALE_QUEUED_RUN_AGE_SECONDS:
+        return "recent_or_unknown_age"
+    jobs_payload,_=api(token,"GET",f"/repos/{owner}/{name}/actions/runs/{run_id}/jobs?per_page=100")
+    jobs=jobs_payload.get("jobs") if isinstance(jobs_payload,dict) else None
+    jobs_total=jobs_payload.get("total_count") if isinstance(jobs_payload,dict) else None
+    if not isinstance(jobs,list) or type(jobs_total) is not int or jobs_total!=len(jobs):
+        raise ValueError("stale queued run job inventory is incomplete")
+    if jobs:
+        return "assigned_jobs"
+    live,_=api(token,"GET",f"/repos/{owner}/{name}/actions/runs/{run_id}")
+    identity=("workflow_id","path","event","head_branch","created_at")
+    if live.get("status")!="queued" or any(live.get(key)!=run.get(key) for key in identity):
+        return "state_changed"
+    if now-epoch(str(live.get("created_at") or ""))<STALE_QUEUED_RUN_AGE_SECONDS:
+        return "recent_after_recheck"
+    api(token,"POST",f"/repos/{owner}/{name}/actions/runs/{run_id}/cancel")
+    for _ in range(6):
+        latest,_=api(token,"GET",f"/repos/{owner}/{name}/actions/runs/{run_id}")
+        if latest.get("status")=="completed":
+            return "cancelled_verified" if latest.get("conclusion")=="cancelled" else "terminal_race"
+        if latest.get("status")!="queued":
+            return "state_changed"
+        time.sleep(1)
+    raise ValueError("stale queued run cancellation was not verified")
+
+
+def repository_queued_run_inventory(token:str,owner:str,name:str,now:int,cancel_stale:bool=False)->dict[str,Any]:
+    """Bounded inventory; optional cancellation requires terminal source evidence and zero assigned jobs."""
     try:
         payload,_=api(token,"GET",f"/repos/{owner}/{name}/actions/runs?status=queued&per_page={MAX_REPOSITORY_QUEUED_RUNS}")
         runs=payload.get("workflow_runs") if isinstance(payload,dict) else None
@@ -269,6 +307,10 @@ def repository_queued_run_inventory(token:str,owner:str,name:str,now:int)->dict[
                 entry["branch_exists"]=branch_exists
                 entry["classification"]=classify_queued_workflow_run(
                     age or 0,event,source_issues,source_prs,branch_exists,cancel_requests)
+                if cancel_stale and entry["classification"]=="stale_candidate" and run_id is not None:
+                    entry["cancellation"]=cancel_verified_stale_queued_run(token,owner,name,run,now)
+                    if entry["cancellation"]=="cancelled_verified":
+                        entry["classification"]="stale_cancelled"
             inventory.append(entry)
         ages=[age for age,_ in observed if age is not None]
         oldest=max(ages) if ages else None
@@ -276,6 +318,7 @@ def repository_queued_run_inventory(token:str,owner:str,name:str,now:int)->dict[
         return {"available":True,"observed_runs":len(runs),"total_count":total if type(total) is int else None,
             "sample_limited":type(total) is int and total>len(runs),"oldest_queued_age_seconds":oldest,
             "oldest_queued_run_id":oldest_run,"inventory":inventory,
+            "cancelled_run_ids":[item["run_id"] for item in inventory if item.get("cancellation")=="cancelled_verified"],
             "inventory_limit":MAX_REPOSITORY_RUN_INVENTORY,"source_lookup_limit":MAX_STALE_RUN_SOURCE_LOOKUPS}
     except QueueAPIError as exc:
         return {"available":False,"http_status":exc.status,"error":"repository queued-run inventory unavailable"}
