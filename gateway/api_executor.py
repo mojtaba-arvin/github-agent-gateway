@@ -582,7 +582,46 @@ def _validate_ci_patch_paths(patch: bytes, allowed_prefix: str) -> list[str]:
     return sorted(paths)
 
 
-def _apply_ci_patch_artifact(client: GitHubClient, request: GatewayRequest, token: str) -> dict[str, Any]:
+def _maintainer_commit_identity(
+    client: GitHubClient, request: GatewayRequest, pull: dict[str, Any],
+    default_branch: str, actor_id: int | None, actor_login: str | None,
+) -> tuple[str, str]:
+    """Resolve identity only from the authenticated Gateway actor map and target policy."""
+    if type(actor_id) is not int or actor_id <= 0 or not isinstance(actor_login, str):
+        raise TaskError("authenticated Gateway actor identity is required for a maintainer-directed patch commit")
+    identity_path = Path(__file__).resolve().parents[1] / ".github" / "actor-commit-identities.json"
+    try:
+        identity_doc = json.loads(identity_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise TaskError("Gateway trusted actor commit-identity map is unavailable or malformed") from exc
+    actors = identity_doc.get("actors") if isinstance(identity_doc, dict) else None
+    identity = actors.get(str(actor_id)) if isinstance(actors, dict) else None
+    if (not isinstance(identity, dict) or identity.get("login", "").casefold() != actor_login.casefold()
+            or not isinstance(identity.get("name"), str) or not identity["name"].strip()
+            or not isinstance(identity.get("email"), str)
+            or not re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]+", identity["email"])):
+        raise TaskError("authenticated Gateway actor has no exact trusted commit identity")
+    pr_body = pull.get("body") if isinstance(pull.get("body"), str) else ""
+    if "<!-- maintainer-directed-ai-work -->" not in pr_body or "## AI assistance" not in pr_body:
+        raise TaskError("target PR must disclose maintainer-directed AI assistance before applying an implementation patch")
+    policy_path = f"{_repo_path(request)}/contents/COMMIT_IDENTITY.md?ref={urllib.parse.quote(default_branch, safe='')}"
+    policy_file = client.get(policy_path)
+    if not isinstance(policy_file, dict) or policy_file.get("encoding") != "base64" or not isinstance(policy_file.get("content"), str):
+        raise TaskError("target COMMIT_IDENTITY.md policy could not be read from the default branch")
+    try:
+        policy_text = base64.b64decode(policy_file["content"], validate=True).decode("utf-8")
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise TaskError("target COMMIT_IDENTITY.md policy is not valid base64 UTF-8") from exc
+    names = re.findall(r"(?m)^- Name: \x60([^\x60]+)\x60$", policy_text)
+    emails = re.findall(r"(?m)^- Email: \x60([^\x60]+)\x60$", policy_text)
+    if len(names) != 1 or len(emails) != 1:
+        raise TaskError("target commit identity policy does not declare one exact maintainer name and email")
+    if (identity["name"] != names[0] or identity["email"].casefold() != emails[0].casefold()
+            or "verified on the maintainer's GitHub account" not in policy_text):
+        raise TaskError("trusted Gateway actor identity does not match the target's verified maintainer identity policy")
+    return identity["name"], identity["email"]
+
+def _apply_ci_patch_artifact(client: GitHubClient, request: GatewayRequest, token: str, *, actor_id: int | None, actor_login: str | None) -> dict[str, Any]:
     p = request.params
     op = request.operation
     repo = _repo_path(request)
@@ -640,6 +679,7 @@ def _apply_ci_patch_artifact(client: GitHubClient, request: GatewayRequest, toke
     paths = _validate_ci_patch_paths(patch, p["allowed_path_prefix"])
     if not paths:
         raise TaskError("formatter patch contains no allowed file changes")
+    commit_name, commit_email = _maintainer_commit_identity(client, request, pull, default_branch, actor_id, actor_login)
 
     with tempfile.TemporaryDirectory(prefix="gateway-ci-patch-") as temp:
         root = Path(temp).resolve()
@@ -676,8 +716,8 @@ def _apply_ci_patch_artifact(client: GitHubClient, request: GatewayRequest, toke
         if sorted(changed) != paths:
             raise TaskError("applied formatter patch changed a file set different from its validated manifest")
         git(["diff", "--check"], cwd=worktree)
-        git(["config", "user.name", "mojtaba-repository-automation[bot]"], cwd=worktree)
-        git(["config", "user.email", "365439602+mojtaba-repository-automation[bot]@users.noreply.github.com"], cwd=worktree)
+        git(["config", "user.name", commit_name], cwd=worktree)
+        git(["config", "user.email", commit_email], cwd=worktree)
         git(["add", "--", *paths], cwd=worktree)
         message = "style(mobile): apply exact-head formatter artifact\n\n" + request_marker + "\n" + digest_marker
         git(["commit", "-m", message.split("\n")[0], "-m", request_marker, "-m", digest_marker], cwd=worktree)
@@ -1074,7 +1114,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         return _result(op, status, {"qualification": qualification})
 
     if op == "rest.pull_requests.apply_artifact_patch":
-        return _apply_ci_patch_artifact(client, request, token)
+        return _apply_ci_patch_artifact(client, request, token, actor_id=actor_id, actor_login=actor_login)
 
     if op == "rest.pull_requests.update_branch":
         pull_number = p["pull_number"]
