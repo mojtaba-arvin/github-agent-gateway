@@ -28,6 +28,23 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
 
     def test_only_success_closes_as_completed(self):
         self.assertEqual(close_reason_for_result("ok"), "completed")
+        self.assertEqual(close_reason_for_result("success"), "completed")
+
+    def test_stale_head_is_terminal_no_write_attempt_not_planned(self):
+        result = {"status": "error", "operation": "rest.pull_requests.update_branch",
+                  "data": {"expected_head_sha": "a" * 40, "actual_head_sha": "b" * 40,
+                           "errors": [{"code": "STALE_HEAD", "message": "refresh preflight"}]}}
+        self.assertEqual(close_reason_for_result("error", result), "not_planned")
+
+    def test_all_stale_precondition_codes_are_terminal_no_write_attempts(self):
+        for code in ("STALE_HEAD", "STALE_BRANCH_SHA", "STALE_DEFAULT_BRANCH_SHA"):
+            with self.subTest(code=code):
+                result = {"data": {"errors": [{"code": code}]}}
+                self.assertEqual(close_reason_for_result("error", result), "not_planned")
+
+    def test_unknown_error_remains_open(self):
+        result = {"data": {"errors": [{"code": "UPSTREAM_ERROR"}]}}
+        self.assertIsNone(close_reason_for_result("error", result))
 
     def test_explicit_cancellation_is_not_planned(self):
         self.assertEqual(close_reason_for_result("cancelled"), "not_planned")

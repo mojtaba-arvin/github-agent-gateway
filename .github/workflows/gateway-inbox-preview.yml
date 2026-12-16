@@ -4,6 +4,8 @@ run-name: Gateway Issue Inbox preview / issue-${{ github.event.issue.number }}
 on:
   issues:
     types: [opened]
+  issue_comment:
+    types: [created]
 
 permissions:
   contents: read
@@ -24,7 +26,11 @@ jobs:
     if: >-
       github.event.issue.pull_request == null &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
-      contains(github.event.issue.body || '', 'gateway-request:v1')
+      contains(github.event.issue.body || '', 'gateway-request:v1') &&
+      (
+        (github.event_name == 'issues' && github.event.action == 'opened') ||
+        (github.event_name == 'issue_comment' && github.event.comment.body == '/gateway retry' && github.event.comment.user.id == github.event.issue.user.id)
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -45,16 +51,29 @@ jobs:
 
       - name: Extract the request without logging its contents
         id: extract-request
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           python - <<'PY'
-          import json, os
+          import json, os, subprocess
           from pathlib import Path
           event=json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
           issue=event["issue"]
-          if "pull_request" in issue or issue.get("state") != "open":
-              raise SystemExit("Gateway requests must be open Issues, not pull requests")
-          Path("gateway-request.txt").write_text(issue.get("body") or "",encoding="utf-8")
+          if "pull_request" in issue:
+              raise SystemExit("Gateway requests must be Issues, not pull requests")
+          if event.get("action") == "created":
+              comment=event.get("comment") or {}
+              if comment.get("body") != "/gateway retry" or str((comment.get("user") or {}).get("id")) != str((issue.get("user") or {}).get("id")):
+                  raise SystemExit("Only the original request author may explicitly resubmit with /gateway retry")
+              if issue.get("state") != "open":
+                  subprocess.run(["gh","api","--method","PATCH",f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{issue['number']}", "-f","state=open"],check=True,stdout=subprocess.DEVNULL)
+          elif issue.get("state") != "open":
+              raise SystemExit("Gateway requests must be open Issues")
+          body=issue.get("body") or ""
+          if "gateway-request:v1" not in body:
+              raise SystemExit("Gateway request envelope is missing")
+          Path("gateway-request.txt").write_text(body,encoding="utf-8")
           PY
 
       - name: Validate envelope, schema, and operation parameters
@@ -211,7 +230,7 @@ jobs:
           ERROR_MESSAGE: ${{ steps.contract.outputs.error_message || steps.request.outputs.error_message || steps.duplicate-validation.outputs.error_message || 'Request validation or target eligibility failed.' }}
         run: |
           set -euo pipefail
-          body=$(printf 'gateway-preview:v1\n\nStatus: REJECTED\nstage: %s\nfield: %s\ncode: %s\nmessage: %s' "$ERROR_STAGE" "$ERROR_FIELD" "$ERROR_CODE" "$ERROR_MESSAGE")
+          body=$(printf 'gateway-preview:v1\n\nStatus: REJECTED\nstage: %s\nfield: %s\ncode: %s\nmessage: %s\n\nCorrect the request body (use a new request_id when replacing an already admitted attempt), then comment exactly /gateway retry. Only the original Issue author can trigger a resubmission.' "$ERROR_STAGE" "$ERROR_FIELD" "$ERROR_CODE" "$ERROR_MESSAGE")
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$body"
           case "$ERROR_CODE" in
             DUPLICATE_VALIDATION_INCOMPLETE|DUPLICATE_VALIDATION_LIMIT_EXCEEDED|GITHUB_API_ERROR|GITHUB_UPSTREAM_ERROR|GITHUB_TRANSPORT_ERROR|RATE_LIMITED)

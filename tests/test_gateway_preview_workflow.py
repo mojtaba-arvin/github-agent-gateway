@@ -4,6 +4,16 @@ import unittest
 
 
 class GatewayPreviewWorkflowTests(unittest.TestCase):
+    def test_rejected_request_can_be_corrected_and_resubmitted_by_original_actor(self):
+        workflow = Path(__file__).resolve().parents[1] / ".github/workflows/gateway-inbox-preview.yml"
+        content = workflow.read_text(encoding="utf-8")
+        self.assertIn("issue_comment:", content)
+        self.assertIn("types: [created]", content)
+        self.assertIn("github.event.comment.body == '/gateway retry'", content)
+        self.assertIn("github.event.comment.user.id == github.event.issue.user.id", content)
+        self.assertIn("state=open", content)
+        self.assertIn("Correct the request body", content)
+
     def test_preview_admission_concurrency_is_scoped_per_issue(self):
         workflow = Path(__file__).resolve().parents[1] / ".github/workflows/gateway-inbox-preview.yml"
         content = workflow.read_text(encoding="utf-8")
