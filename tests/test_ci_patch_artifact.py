@@ -200,8 +200,12 @@ class ApplyArtifactPatchGuardTests(unittest.TestCase):
                     return ApplyArtifactPatchGuardTests.pull(self, head="b" * 40)
                 if path == "/repos/" + REPOSITORY:
                     return {"default_branch": "main"}
-                if path.endswith("/commits/" + "b" * 40):
-                    return {"commit": {"message": "unrelated commit"}}
+                if "/compare/" in path:
+                    return {"ahead_by": 1, "behind_by": 0, "commits": [{
+                        "sha": "b" * 40,
+                        "commit": {"message": "unrelated commit"},
+                        "parents": [{"sha": HEAD}],
+                    }]}
                 raise AssertionError(path)
 
         result = _apply_ci_patch_artifact(Client(), req, "app-token", actor_id=6056661, actor_login="mojtaba-arvin")
