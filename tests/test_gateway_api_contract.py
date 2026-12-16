@@ -1505,7 +1505,7 @@ class BootstrapExistingAdoptionPrContractTests(unittest.TestCase):
 
     def test_existing_pr_preview_is_read_only_and_binds_exact_identity(self):
         request = self.request("template_update_preview")
-        expected = {"contents": "read", "issues": "read", "pull_requests": "read"}
+        expected = {"contents": "read", "issues": "read", "pull_requests": "read", "administration": "read"}
         self.assertEqual(request.permissions, expected)
         self.assertEqual(required_permissions_for_request(request), expected)
         self.assertEqual(request.params["existing_pr"], self.context)
@@ -1514,7 +1514,7 @@ class BootstrapExistingAdoptionPrContractTests(unittest.TestCase):
 
     def test_existing_pr_apply_uses_only_minimum_pr_update_permissions(self):
         request = self.request("template_update_apply")
-        expected = {"contents": "write", "workflows": "write", "issues": "read", "pull_requests": "read"}
+        expected = {"contents": "write", "workflows": "write", "issues": "read", "pull_requests": "read", "administration": "read"}
         self.assertEqual(request.permissions, expected)
         self.assertEqual(required_permissions_for_request(request), expected)
         self.assertTrue(request.spec.high_risk)
