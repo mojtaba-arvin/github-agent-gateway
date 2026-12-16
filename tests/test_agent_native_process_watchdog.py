@@ -144,3 +144,15 @@ def test_legacy_first_recovery_run_uses_the_pre_upgrade_correlation_id():
     ]
     assert matching_recovery_run(runs, request_id)["id"] == 49822899602
     assert matching_recovery_run(runs, recovery_dispatch_id(request_id, 1)) is None
+
+
+
+def test_watchdog_run_name_is_safe_for_schedule_and_manual_dispatch():
+    from pathlib import Path
+
+    workflow = (Path(__file__).resolve().parents[1] /
+                ".github/workflows/agent-native-process-watchdog.yml").read_text(encoding="utf-8")
+    assert "run-name: Agent Native process watchdog / ${{ github.event_name }} / ${{ github.run_id }}" in workflow
+    assert "inputs.gateway_request_id" not in workflow
+    assert 'cron: "*/5 * * * *"' in workflow
+    assert "  workflow_dispatch:" in workflow
