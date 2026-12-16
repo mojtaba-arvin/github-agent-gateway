@@ -547,6 +547,9 @@ class GatewayRequestContractTests(unittest.TestCase):
         parsed = parse_request(body("rest.request", {"method": "GET", "path": "/deployments"}))
         self.assertEqual(parsed.permissions, {"deployments": "read"})
         self.assertTrue(parsed.spec.collection)
+        suite = parse_request(body("rest.request", {"method": "GET", "path": "/check-suites/134340597358/check-runs"}))
+        self.assertEqual(suite.permissions, {"checks": "read"})
+        self.assertTrue(suite.spec.collection)
         status_write=parse_request(body("rest.deployment_statuses.create",{"deployment_id":2,"state":"inactive","description":"retired"}))
         self.assertEqual(status_write.permissions,{"deployments":"write"})
         self.assertTrue(status_write.spec.high_risk)
@@ -585,6 +588,7 @@ class GatewayRequestContractTests(unittest.TestCase):
             {"method": "GET", "path": "/repos/other/repo/issues"},
             {"method": "DELETE", "path": "/issues/1"},
             {"method": "GET", "path": "/issues/../secrets"},
+            {"method": "GET", "path": "/check-suites/0/check-runs"},
             {"method": "GET", "path": "/issues/%2e%2e/secrets"},
             {"method": "POST", "path": "/issues", "body": {"title": "x", "token": "secret"}},
             {"method": "GET", "path": "/issues", "query": {"access_token": "secret"}},
