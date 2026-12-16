@@ -55,7 +55,7 @@ jobs:
       - name: Check out protected Gateway source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: main
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -73,35 +73,30 @@ jobs:
   apply:
     needs: discover
     if: needs.discover.outputs.queue != '[]' && needs.discover.outputs.queue != ''
-    # Bounded parallelism is safe because each batch admits at most one request per target repository.
-    strategy:
-      fail-fast: false
-      max-parallel: 5
-      matrix:
-        request: ${{ fromJSON(needs.discover.outputs.queue) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
-      issues: write
       actions: write
-    uses: ./.github/workflows/gateway-inbox-apply.yml
-    with:
-      issue_number: ${{ matrix.request.issue_number }}
-      request_id: ${{ matrix.request.request_id }}
-      request_digest: ${{ matrix.request.request_digest }}
-      actor_id: ${{ matrix.request.actor_id }}
-      repository: ${{ matrix.request.repository }}
-      idempotency_key: ${{ matrix.request.idempotency_key }}
-      operation: ${{ matrix.request.operation }}
-      queue_attempt: ${{ matrix.request.queue_attempt }}
-      gateway_sha: ${{ matrix.request.gateway_sha }}
-    secrets: inherit
+    steps:
+      - name: Check out protected Gateway source for validated queue dispatch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Dispatch admitted Apply requests asynchronously
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUEUE: ${{ needs.discover.outputs.queue }}
+        run: python scripts/dispatch_gateway_apply.py
 
   continue:
     needs: [discover, apply]
-    if: >-
-      always() &&
-      needs.discover.outputs.queue != '[]' &&
-      needs.discover.outputs.queue != ''
+    if: always() && needs.discover.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
@@ -146,15 +141,8 @@ jobs:
           DISPATCHED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
           echo "Next serialized queue scan dispatch accepted at ${DISPATCHED_AT}; current run ${QUEUE_RUN_ID}."
           echo "- Next serialized queue scan dispatch accepted at ${DISPATCHED_AT} (source run ${QUEUE_RUN_ID})." >> "$GITHUB_STEP_SUMMARY"
-  wake-observer:
-    needs: [discover, apply, continue]
-    if: always() && needs.discover.result == 'success'
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    permissions:
-      actions: write
-    steps:
-      - name: Wake target lifecycle observer after queue reconciliation
+      - name: Dispatch target lifecycle observer without holding queue serialization
+        if: always() && needs.discover.result == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           QUEUE_RUN_ID: ${{ github.run_id }}
@@ -162,4 +150,4 @@ jobs:
           set -euo pipefail
           gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/gateway-target-workflow-observer.yml/dispatches" \
             -f ref=main -f "inputs[gateway_request_id]=queue-completion-$QUEUE_RUN_ID" >/dev/null
-          echo "Target lifecycle observer dispatched after durable queue reconciliation."
+          echo "Target lifecycle observer dispatched asynchronously after queue reconciliation."
