@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""Independent, bounded watchdog for Agent Native's scheduled acceptance workflow.
+
+The Gateway GitHub App token is scoped to the Agent Native repository. Gateway's
+own GITHUB_TOKEN is used only for append-only audit comments on issue #7506.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
+import json
+import os
+import re
+import sys
+import time
+from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+API = "https://api.github.com"
+TARGET = "mojtaba-arvin/agent-native"
+GATEWAY = "mojtaba-arvin/github-agent-gateway"
+TRACKING_ISSUE = 7506
+TARGET_REF = "research/reboot-core"
+NIGHTLY_WORKFLOW = "nightly-acceptance.yml"
+RECOVERY_WORKFLOW = "process-recovery-preflight.yml"
+SCHEDULE_HOUR_UTC = 3
+SCHEDULE_MINUTE_UTC = 17
+SCHEDULE_GRACE_MINUTES = 30
+MAX_ATTEMPTS = 3
+REQUEST_RE = re.compile(r"^[A-Za-z0-9._:-]{8,128}$")
+MARKER_RE = re.compile(r"<!-- agent-native-watchdog:v1 request_id=([A-Za-z0-9._:-]{8,128}) status=([a-z_]+) -->")
+
+
+class ApiError(RuntimeError):
+    def __init__(self, status: int, headers: Any, message: str):
+        super().__init__(message)
+        self.status = status
+        self.headers = headers
+
+
+def request_json(method: str, path: str, token: str, payload: dict[str, Any] | None = None):
+    data = None if payload is None else json.dumps(payload, separators=(",", ":")).encode()
+    request = Request(API + path, data=data, method=method, headers={
+        "Accept": "application/vnd.github+json",
+        "Authorization": "Bearer " + token,
+        "X-GitHub-Api-Version": "2022-11-28",
+        **({"Content-Type": "application/json"} if data is not None else {}),
+    })
+    try:
+        with urlopen(request, timeout=25) as response:
+            raw = response.read()
+            return (json.loads(raw) if raw else None), response.headers
+    except HTTPError as exc:
+        detail = exc.read(2000).decode("utf-8", "replace")
+        raise ApiError(exc.code, exc.headers, detail) from exc
+    except (TimeoutError, URLError) as exc:
+        raise ApiError(503, {}, type(exc).__name__) from exc
+
+
+def latest_schedule_run(runs: list[dict[str, Any]]) -> dict[str, Any] | None:
+    return max(runs, key=lambda item: item.get("created_at", ""), default=None)
+
+
+def request_identifier(run: dict[str, Any] | None, now: datetime) -> str:
+    if run is None:
+        return "an-nightly-missed-" + now.strftime("%Y%m%d")
+    return f"an-nightly-{run['id']}-attempt-{run.get('run_attempt', 1)}"
+
+
+def decide_trigger(now: datetime, scheduled_runs: list[dict[str, Any]],
+                   latest_job_count: int | None) -> tuple[str, dict[str, Any]] | None:
+    """Return one recovery trigger; only zero-job startup failures or missed cron."""
+    latest = latest_schedule_run(scheduled_runs)
+    if latest is not None:
+        conclusion = latest.get("conclusion")
+        if conclusion == "startup_failure" or (conclusion == "failure" and latest_job_count == 0):
+            return "startup_failure", latest
+        created = datetime.fromisoformat(latest["created_at"].replace("Z", "+00:00"))
+        if created.astimezone(timezone.utc).date() == now.astimezone(timezone.utc).date():
+            return None
+
+    due = now.astimezone(timezone.utc).replace(
+        hour=SCHEDULE_HOUR_UTC, minute=SCHEDULE_MINUTE_UTC, second=0, microsecond=0
+    ) + timedelta(minutes=SCHEDULE_GRACE_MINUTES)
+    if now.astimezone(timezone.utc) >= due:
+        return "missed_schedule", latest or {}
+    return None
+
+
+def is_transient(error: ApiError) -> bool:
+    if error.status in {408, 425, 429, 500, 502, 503, 504}:
+        return True
+    if error.status == 403:
+        return str(error.headers.get("X-RateLimit-Remaining", "")) == "0"
+    return False
+
+
+def retry_delay(error: ApiError, attempt: int) -> int:
+    retry_after = error.headers.get("Retry-After")
+    if retry_after:
+        try:
+            return min(120, max(1, int(retry_after)))
+        except ValueError:
+            try:
+                target = parsedate_to_datetime(retry_after)
+                return min(120, max(1, int((target - datetime.now(timezone.utc)).total_seconds())))
+            except (TypeError, ValueError):
+                pass
+    return min(60, 2 ** (attempt - 1) * 5)
+
+
+def audit(token: str, request_id: str, status: str, message: str) -> None:
+    marker = f"<!-- agent-native-watchdog:v1 request_id={request_id} status={status} -->"
+    body = marker + "\n\n" + message
+    request_json("POST", f"/repos/{GATEWAY}/issues/{TRACKING_ISSUE}/comments", token,
+                 {"body": body})
+
+
+def existing_audit(token: str, request_id: str) -> list[str]:
+    comments, _ = request_json(
+        "GET", f"/repos/{GATEWAY}/issues/{TRACKING_ISSUE}/comments?per_page=100", token
+    )
+    states: list[str] = []
+    for comment in comments or []:
+        match = MARKER_RE.search(comment.get("body") or "")
+        if match and match.group(1) == request_id:
+            states.append(match.group(2))
+    return states
+
+
+def dispatch_recovery(target_token: str, request_id: str, source_sha: str) -> None:
+    request_json("POST", f"/repos/{TARGET}/actions/workflows/{RECOVERY_WORKFLOW}/dispatches",
+                 target_token, {
+                     "ref": TARGET_REF,
+                     "inputs": {
+                         "recovery_request_id": request_id,
+                         "source_sha": source_sha,
+                     },
+                 })
+
+
+def main() -> int:
+    gateway_token = os.environ["GITHUB_TOKEN"]
+    target_token = os.environ["TARGET_GITHUB_TOKEN"]
+    now = datetime.now(timezone.utc)
+
+    runs, _ = request_json(
+        "GET",
+        f"/repos/{TARGET}/actions/workflows/{NIGHTLY_WORKFLOW}/runs?event=schedule&per_page=20",
+        target_token,
+    )
+    latest = latest_schedule_run(runs.get("workflow_runs", []))
+    job_count = None
+    if latest is not None and (
+        latest.get("conclusion") == "startup_failure" or latest.get("conclusion") == "failure"
+    ):
+        jobs, _ = request_json(
+            "GET", f"/repos/{TARGET}/actions/runs/{latest['id']}/jobs?per_page=100", target_token
+        )
+        job_count = len(jobs.get("jobs", []))
+
+    decision = decide_trigger(now, runs.get("workflow_runs", []), job_count)
+    if decision is None:
+        print("No eligible Agent Native recovery trigger.")
+        return 0
+
+    reason, source_run = decision
+    request_id = request_identifier(source_run or None, now)
+    if not REQUEST_RE.fullmatch(request_id):
+        raise RuntimeError("generated recovery request identifier failed validation")
+
+    states = existing_audit(gateway_token, request_id)
+    if "accepted" in states:
+        print(f"Recovery already accepted for {request_id}; suppressing duplicate.")
+        return 0
+
+    recovery_runs, _ = request_json(
+        "GET", f"/repos/{TARGET}/actions/workflows/{RECOVERY_WORKFLOW}/runs?per_page=100",
+        target_token,
+    )
+    if any(request_id in (item.get("display_title") or "") for item in recovery_runs.get("workflow_runs", [])):
+        audit(gateway_token, request_id, "accepted",
+              "An existing recovery workflow run carries this exact correlation ID; duplicate dispatch suppressed.")
+        return 0
+
+    attempts_used = sum(1 for state in states if state in {"attempt", "retryable_failure"})
+    if attempts_used >= MAX_ATTEMPTS:
+        print(f"Retry budget exhausted for {request_id}; escalation remains recorded.")
+        return 1
+
+    branch, _ = request_json("GET", f"/repos/{TARGET}/branches/{TARGET_REF}", target_token)
+    source_sha = branch["commit"]["sha"]
+    source_run_id = source_run.get("id") if source_run else "none"
+    source_sha_observed = source_run.get("head_sha", "none") if source_run else "none"
+    audit(gateway_token, request_id, "detected",
+          f"Detected {reason}. Scheduled run: {source_run_id}. Observed source SHA: {source_sha_observed}. "
+          f"Recovery ref: {TARGET_REF}; current ref SHA: {source_sha}.")
+    for attempt in range(attempts_used + 1, MAX_ATTEMPTS + 1):
+        audit(gateway_token, request_id, "attempt",
+              f"Dispatch attempt {attempt}/{MAX_ATTEMPTS} for read-only process recovery preflight.")
+        try:
+            dispatch_recovery(target_token, request_id, source_sha)
+            audit(gateway_token, request_id, "accepted",
+                  f"GitHub accepted workflow_dispatch for {RECOVERY_WORKFLOW} on {TARGET_REF} at {source_sha}. "
+                  "This is process preflight evidence only; it is not a scheduled acceptance pass.")
+            print(f"Accepted recovery dispatch: {request_id} ({reason})")
+            return 0
+        except ApiError as error:
+            retryable = is_transient(error)
+            audit(gateway_token, request_id, "retryable_failure" if retryable else "terminal_failure",
+                  f"Dispatch attempt {attempt} returned HTTP {error.status}; retryable={str(retryable).lower()}. "
+                  "Response details are intentionally not copied to the audit comment.")
+            if not retryable or attempt == MAX_ATTEMPTS:
+                return 1
+            delay = retry_delay(error, attempt)
+            print(f"Transient dispatch error HTTP {error.status}; retrying after {delay}s.")
+            time.sleep(delay)
+    return 1
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except (ApiError, KeyError, ValueError, RuntimeError) as error:
+        print(f"::error::Agent Native watchdog failed: {type(error).__name__}", file=sys.stderr)
+        raise SystemExit(1)
