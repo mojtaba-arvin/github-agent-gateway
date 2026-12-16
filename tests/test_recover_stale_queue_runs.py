@@ -144,6 +144,39 @@ class RepositoryStaleRunCancellationTests(unittest.TestCase):
         self.assertEqual(result["inventory"][0]["classification"], "stale_cancelled")
         self.assertIn(("POST", "/repos/owner/repo/actions/runs/42/cancel"), calls)
 
+    def test_unknown_source_state_is_ambiguous_and_never_cancelled(self):
+        run = {
+            "id": 44,
+            "workflow_id": 88,
+            "path": ".github/workflows/repository-policy.yml",
+            "event": "pull_request",
+            "head_branch": "uncertain-branch",
+            "created_at": OLD,
+            "status": "queued",
+            "name": "Repository policy",
+            "display_title": "Repository policy / pull/125",
+        }
+        calls = []
+
+        def fake_api(token, method, path, payload=None):
+            calls.append((method, path))
+            if path == "/repos/owner/repo/actions/runs?status=queued&per_page=100":
+                return {"total_count": 1, "workflow_runs": [run]}, {}
+            if path.startswith("/search/issues?"):
+                return {"items": []}, {}
+            if path.startswith("/repos/owner/repo/pulls?"):
+                return [{"number": 125, "title": "Unknown", "state": "unknown", "merged_at": None}], {}
+            raise AssertionError(f"Unexpected GitHub API call: {method} {path}")
+
+        with patch.object(queue, "api", side_effect=fake_api):
+            result = queue.repository_queued_run_inventory(
+                "token", "owner", "repo", queue.epoch("2026-12-16T06:16:00Z"), cancel_stale=True
+            )
+        self.assertTrue(result["available"])
+        self.assertEqual(result["cancelled_run_ids"], [])
+        self.assertEqual(result["inventory"][0]["classification"], "ambiguous")
+        self.assertFalse(any(method == "POST" for method, _ in calls))
+
     def test_open_or_ambiguous_source_remains_untouched(self):
         run = {
             "id": 43,
