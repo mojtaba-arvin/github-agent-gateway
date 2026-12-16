@@ -2010,6 +2010,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             }
 
         merged_pr_proof = None
+        replacement_pr_transfer_proof: dict[str, Any] | None = None
         if changed_paths and (history_only or comparison_mode == "tree_only"):
             def merged_pr_content_proof() -> dict[str, Any] | None:
                 # A branch commit can be fully merged by PR even after the default branch
@@ -2161,7 +2162,6 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                     or pr.get("state") != "closed"
                     or base.get("ref") != default_branch
                     or base_repo.get("full_name") != repository.get("full_name")
-                    or head_repo.get("full_name") != repository.get("full_name")
                     or not isinstance(head.get("ref"), str)
                     or not isinstance(head.get("sha"), str)
                     or not re.fullmatch(r"[0-9a-f]{40}", head["sha"])
@@ -2259,7 +2259,6 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                 }
 
             replacement_pr_proof_attempted = False
-            replacement_pr_transfer_proof: dict[str, Any] | None = None
             for path in changed_paths:
                 default_entry = verified_path_entry(
                     expected_default_sha, path, "default_branch",
