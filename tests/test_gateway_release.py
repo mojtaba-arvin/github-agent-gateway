@@ -110,7 +110,7 @@ class GatewayReleaseValidationTests(unittest.TestCase):
     def test_rejects_category_without_user_facing_bullet(self) -> None:
         changelog = "# Changelog\n\n## [1.2.0] - 2026-12-12\n### Fixed\n"
         with self.assertRaisesRegex(ReleaseValidationError, "user-facing bullet"):
-            validate_release("1.2.0", "v1.2.0", self.changelog)
+            validate_release("1.2.0", "v1.2.0", changelog)
 
 
 if __name__ == "__main__":
