@@ -585,12 +585,14 @@ def parse_result(body:str)->dict[str,str]|None:
     if not isinstance(body,str) or not body.startswith("gateway-result:v1"):
         return None
     fields={}
-    for key in ("Request","Status","Workflow run"):
+    for key in ("Request","Status","Workflow run","Queue workflow run"):
         match=re.search(r"(?m)^"+re.escape(key)+r":\s*(.*?)\s*$",body)
         if match: fields[key]=match.group(1)
     if not fields.get("Request") or not fields.get("Workflow run") or fields.get("Status") not in {"ok","error","failed","dispatched","dispatched_unmatched","already_dispatched","partial","rejected","duplicate"}:
         return None
     parsed={"request_id":fields["Request"],"status":fields["Status"],"workflow_run":fields.get("Workflow run","")}
+    if fields.get("Queue workflow run"):
+        parsed["queue_workflow_run"]=fields["Queue workflow run"]
     payload_marker="JSON result:"
     if payload_marker in body:
         encoded=body.split(payload_marker,1)[1].strip()
@@ -820,6 +822,52 @@ def inspect_queue_run(token:str,repository:str,run_id:str)->dict[str,Any]|None:
     try: run,_=api(token,"GET",f"/repos/{owner}/{name}/actions/runs/{run_id}")
     except QueueAPIError: return None
     return run if is_exact_queue_run(run,repository,run_id) else None
+
+def is_exact_apply_run(run:dict[str,Any]|None,repository:str,run_id:str)->bool:
+    if not isinstance(run,dict) or not isinstance(run_id,str) or not run_id.isdigit(): return False
+    if run.get("id")!=int(run_id) or run.get("path") not in {".github/workflows/gateway-inbox-apply.yml",".github/workflows/gateway-inbox-apply.yml@refs/heads/main"}: return False
+    run_repository=(run.get("repository") or {}).get("full_name")
+    return not run_repository or run_repository.lower()==repository.lower()
+
+def inspect_apply_run(token:str,repository:str,run_id:str)->dict[str,Any]|None:
+    if not isinstance(run_id,str) or not run_id.isdigit(): return None
+    owner,name=repository.split("/",1)
+    METRICS["actions_run_lookups"]+=1
+    try: run,_=api(token,"GET",f"/repos/{owner}/{name}/actions/runs/{run_id}")
+    except QueueAPIError: return None
+    return run if is_exact_apply_run(run,repository,run_id) else None
+
+def verified_result_comments_for_record(token:str,repository:str,record:dict[str,Any],
+        comments:list[dict[str,Any]],server_url:str="https://github.com")->list[dict[str,Any]]:
+    """Bind a terminal Apply result to both its parent queue run and its own exact workflow run."""
+    queue_run_id=str(record.get("queue_run_id") or "")
+    if not queue_run_id.isdigit() or inspect_queue_run(token,repository,queue_run_id) is None:
+        return []
+    queue_run_url=record.get("queue_run_url")
+    if queue_run_url:
+        recorded_queue_id=parse_actions_run_id(queue_run_url,repository,server_url)
+        if recorded_queue_id!=queue_run_id:
+            return []
+    verified=[]
+    checked_apply_runs:set[str]=set()
+    for comment,header in matching_results(comments,str(record.get("request_id") or "")):
+        result_run_id=parse_actions_run_id(header.get("workflow_run",""),repository,server_url)
+        if not result_run_id:
+            continue
+        correlated_queue_url=header.get("queue_workflow_run")
+        if correlated_queue_url:
+            correlated_queue_id=parse_actions_run_id(correlated_queue_url,repository,server_url)
+            if correlated_queue_id!=queue_run_id:
+                continue
+        if result_run_id==queue_run_id:
+            verified.append(comment)
+            continue
+        if result_run_id not in checked_apply_runs:
+            checked_apply_runs.add(result_run_id)
+            if inspect_apply_run(token,repository,result_run_id) is None:
+                continue
+        verified.append(comment)
+    return verified
 def write_output(items:list[dict[str,str]])->None:
     target=os.environ.get("GITHUB_OUTPUT")
     if target:
@@ -1190,16 +1238,9 @@ def main()->int:
         seen_request_ids.setdefault(request.request_id,active_identity)
         if idempotency_scope is not None:
             seen_idempotency.setdefault(idempotency_scope,active_identity)
-        verified_result_comments=[]
-        checked_run_ids=set()
-        for result_comment,result_header in matching_results(comments,request.request_id):
-            result_run_id=parse_actions_run_id(result_header["workflow_run"],repository,os.environ.get("GITHUB_SERVER_URL","https://github.com"))
-            if not result_run_id: continue
-            if record.get("queue_run_id") and str(record["queue_run_id"])!=result_run_id: continue
-            if result_run_id not in checked_run_ids:
-                checked_run_ids.add(result_run_id)
-                if inspect_queue_run(token,repository,result_run_id) is None: continue
-            verified_result_comments.append(result_comment)
+        verified_result_comments=verified_result_comments_for_record(
+            token,repository,record,comments,os.environ.get("GITHUB_SERVER_URL","https://github.com")
+        )
         reconciled=terminal_record(record,verified_result_comments)
         if reconciled is not None:
             if reconciled!=record:
@@ -1360,7 +1401,7 @@ def main()->int:
         if batch_authorization is not None:
             record["batch_authorization"]=batch_authorization
         api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
-        ready.append({"issue_number":str(issue["number"]),"request_id":request.request_id,"request_digest":digest,"actor_id":str(actor["id"]),"repository":request.repository,"idempotency_key":str(request.params.get("idempotency_key","")),"operation":request.operation,"queue_attempt":str(record["attempt"]),"gateway_sha":admitted_sha,"self_dispatches_inbox":is_serialized_inbox_self_dispatch(request,repository)})
+        ready.append({"issue_number":str(issue["number"]),"request_id":request.request_id,"request_digest":digest,"actor_id":str(actor["id"]),"repository":request.repository,"idempotency_key":str(request.params.get("idempotency_key","")),"operation":request.operation,"queue_attempt":str(record["attempt"]),"queue_run_id":queue_run_id,"gateway_sha":admitted_sha,"self_dispatches_inbox":is_serialized_inbox_self_dispatch(request,repository)})
         try: selected_wait_seconds.append(max(0,now-epoch(str(issue.get("created_at","")))))
         except (ValueError,OverflowError): pass
         summary.append(f"Issue #{issue['number']}: scheduled Apply attempt {record['attempt']} with {lease_minutes}-minute lease.")
