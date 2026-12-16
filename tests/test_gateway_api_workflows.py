@@ -171,15 +171,15 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("id: gateway-app-token",self.preview)
     def test_apply_dispatcher_has_only_gateway_actions_permission(self):
         queue=(ROOT/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
-        dispatcher=queue.split("  apply:\\n",1)[1].split("  continue:\\n",1)[0]
+        dispatcher=queue.split("  apply:\n",1)[1].split("  continue:\n",1)[0]
         self.assertIn("runs-on: ubuntu-latest",dispatcher)
         self.assertIn("contents: read",dispatcher)
         self.assertIn("actions: write",dispatcher)
         self.assertNotIn("issues: write",dispatcher)
         self.assertIn("scripts/dispatch_gateway_apply.py",dispatcher)
         self.assertNotIn("uses: ./.github/workflows/gateway-inbox-apply.yml",dispatcher)
-        self.assertIn("issues: write", self.apply.split("  execute:\\n",1)[1].split("  privacy-cleanup:\\n",1)[0])
-        self.assertIn("issues: write", self.apply.split("  privacy-cleanup:\\n",1)[1])
+        self.assertIn("issues: write", self.apply.split("  execute:\n",1)[1].split("  privacy-cleanup:\n",1)[0])
+        self.assertIn("issues: write", self.apply.split("  privacy-cleanup:\n",1)[1])
         self.assertIn("actions: write", self.apply.split("  privacy-cleanup:\\n",1)[1])
         self.assertNotIn("uses: ./.github/workflows/gateway-inbox-apply.yml", self.preview)
     def test_apply_uses_gateway_repo_secret_without_environment_gate(self):
