@@ -484,6 +484,32 @@ class RepositoryStaleRunCancellationTests(unittest.TestCase):
         self.assertIn("per_page=100", calls[1])
         self.assertIn("page=2", calls[1])
 
+    def test_workflow_run_inventory_restarts_exact_query_after_transient_empty_page(self):
+        full_page = {
+            "total_count": 101,
+            "workflow_runs": [{"id": run_id} for run_id in range(1, 101)],
+        }
+        empty_page = {"total_count": 101, "workflow_runs": []}
+        stable_page = {
+            "total_count": 100,
+            "workflow_runs": [{"id": run_id} for run_id in range(1, 101)],
+        }
+        responses = [(full_page, {}), (empty_page, {}), (stable_page, {})]
+        calls = []
+
+        def fake_api(token, method, path, payload=None):
+            calls.append(path)
+            return responses.pop(0)
+
+        with patch.object(queue, "api", side_effect=fake_api), patch.object(queue.time, "sleep", return_value=None):
+            runs = _workflow_runs("token", "owner", "repo", 77, "in_progress")
+
+        self.assertEqual([run["id"] for run in runs], list(range(1, 101)))
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(calls[0], calls[2])
+        self.assertIn("status=in_progress", calls[0])
+        self.assertIn("page=2", calls[1])
+
     def test_workflow_run_inventory_fails_closed_when_missing_link_page_makes_no_progress(self):
         first = {
             "total_count": 101,
