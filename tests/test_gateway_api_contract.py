@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import unittest
 
-from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, CAPABILITY_TRANSPORTS, MARKER, OPERATIONS, PERMISSION_INPUTS, parse_request, permission_outputs, required_permissions_for_request, template_update_idempotency_key
+from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, CAPABILITY_TRANSPORTS, MARKER, OPERATIONS, PERMISSION_INPUTS, parse_request, permission_outputs, required_permissions_for_request, template_update_idempotency_key
 from gateway.api_executor import GitHubClient, TaskError, _run_name_contains_request_input, _workflow_declares_dispatch_input
 
 REPOSITORY = "example-org/example-repo"
@@ -23,7 +23,8 @@ def body(operation: str, params: dict, *, repository: str = REPOSITORY, request_
 class GatewayRequestContractTests(unittest.TestCase):
     def test_gh021_uses_bootstrap_revision_with_optional_process_label(self):
         self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
-        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "8d41897a096cb8377b26150914ca40a962114134")
+        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "658b9304e98a5d6eb389ce047340d452b75ae507")
+        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, frozenset({"8d41897a096cb8377b26150914ca40a962114134", "658b9304e98a5d6eb389ce047340d452b75ae507"}))
 
     def test_gateway_failure_close_preserves_request_index_until_reconciliation(self):
         root = Path(__file__).resolve().parents[1]
@@ -1606,6 +1607,23 @@ class BootstrapTemplateUpdateContractTests(unittest.TestCase):
             )
         with self.assertRaises(TaskError):
             self.make_request("template_update_preview", profile="standard-agent")
+
+    def test_template_update_accepts_dev34_compatibility_and_dev35_current_source(self):
+        for source_commit in BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS:
+            with self.subTest(source_commit=source_commit):
+                preview = self.make_request("template_update_preview", source_commit=source_commit)
+                self.assertEqual(preview.params["source_commit"], source_commit)
+                base_sha = "b" * 40
+                digest = "c" * 64
+                key = template_update_idempotency_key(REPOSITORY, source_commit, base_sha, digest)
+                apply = self.make_request(
+                    "template_update_apply",
+                    source_commit=source_commit,
+                    destination_base_sha=base_sha,
+                    plan_digest=digest,
+                    idempotency_key=key,
+                )
+                self.assertEqual(apply.params["source_commit"], source_commit)
 
     def test_template_update_rejects_unpinned_source_commit(self):
         params = {
