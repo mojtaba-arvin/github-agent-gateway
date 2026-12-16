@@ -3970,3 +3970,198 @@ class ReplacementPrRefDeleteTests(unittest.TestCase):
                         execute(request("rest.refs.delete", self._params()), "app-token")
                 self.assertFalse(client.deleted_ref)
 
+
+    def test_ref_delete_transfers_exact_content_to_open_replacement_pr(self):
+        class OpenReplacementPrClient(self.ReplacementPrClient):
+            HEAD_SHA = "9" * 40
+            HEAD_TREE = "7" * 40
+
+            def __init__(self, *, mismatch=False, stale_head=False, wrong_base=False):
+                super().__init__(merged=False, mismatch=mismatch, wrong_base=wrong_base)
+                self.stale_head = stale_head
+                self.pr_reads = 0
+
+            def get(self, path):
+                if path.endswith("/pulls/630"):
+                    self.pr_reads += 1
+                    head_sha = "8" * 40 if self.stale_head else self.HEAD_SHA
+                    return {
+                        "number": 630,
+                        "state": "open",
+                        "merged_at": None,
+                        "base": {
+                            "ref": "main",
+                            "repo": {"full_name": "other-org/other-repo" if self.wrong_base else "example-org/example-repo"},
+                        },
+                        "head": {
+                            "ref": "replacement-branch",
+                            "sha": head_sha,
+                            "repo": {"full_name": "example-org/example-repo"},
+                        },
+                        "merge_commit_sha": None,
+                    }
+                if path.endswith("/git/commits/" + self.HEAD_SHA):
+                    return {"sha": self.HEAD_SHA, "tree": {"sha": self.HEAD_TREE}}
+                if path.endswith("/git/trees/" + self.HEAD_TREE):
+                    return {"truncated": False, "tree": [
+                        {"path": "SKILL.md", "type": "blob", "mode": "100644", "sha": "1" * 40},
+                        {"path": "bootstrap-manifest.json", "type": "blob", "mode": "100644",
+                         "sha": "8" * 40 if self.mismatch else "2" * 40},
+                    ]}
+                return super().get(path)
+
+            def paginate(self, path):
+                if path.endswith("/pulls?state=open&per_page=100"):
+                    return [{"head": {"ref": "replacement-branch"}, "base": {"ref": "main"}}]
+                return super().paginate(path)
+
+        client = OpenReplacementPrClient()
+        params = self._params(
+            lifecycle_evidence=(
+                f"Exact target ref heads/old-branch at expected SHA {self.BRANCH_SHA}. "
+                f"Protected default branch main is {self.DEFAULT_SHA}. "
+                f"Replacement PR #630 branch replacement-branch head {client.HEAD_SHA}; "
+                "every changed path is byte-identical on the open replacement PR."
+            ),
+            replacement_pr_branch="replacement-branch",
+            replacement_pr_head_sha=client.HEAD_SHA,
+        )
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.refs.delete", params), "app-token")
+        data = result["data"]
+        self.assertTrue(data["replacement_pr_content_preserved"])
+        self.assertTrue(data["transferred_to_open_pr"])
+        self.assertFalse(data["merged_pr_content_preserved"])
+        self.assertFalse(data["preserved_on_default_branch"])
+        self.assertFalse(data["unique_content_discarded"])
+        self.assertEqual(data["replacement_pr_number"], 630)
+        self.assertEqual(data["replacement_pr_branch"], "replacement-branch")
+        self.assertEqual(data["replacement_pr_head_sha"], client.HEAD_SHA)
+        self.assertEqual(len(data["replacement_pr_path_evidence"]), 2)
+        self.assertTrue(client.deleted_ref)
+
+    def test_ref_delete_rejects_mismatched_stale_or_wrong_target_open_replacement_pr(self):
+        for client in (
+            self.ReplacementPrClient(merged=False),
+        ):
+            with self.subTest(client=client):
+                params = self._params(
+                    lifecycle_evidence=(
+                        f"Exact target ref heads/old-branch at expected SHA {self.BRANCH_SHA}; "
+                        f"replacement PR #630 branch replacement-branch head {'9' * 40}."
+                    ),
+                    replacement_pr_branch="replacement-branch",
+                    replacement_pr_head_sha="9" * 40,
+                )
+                with patch("gateway.api_executor.GitHubClient", return_value=client):
+                    with self.assertRaisesRegex(TaskError, "branch has unique tree content not preserved"):
+                        execute(request("rest.refs.delete", params), "app-token")
+                self.assertFalse(client.deleted_ref)
+
+        class OpenReplacementPrClient(self.ReplacementPrClient):
+            HEAD_SHA = "9" * 40
+            HEAD_TREE = "7" * 40
+
+            def __init__(self, *, mismatch=False, stale_head=False, wrong_base=False, wrong_branch=False):
+                super().__init__(merged=False, mismatch=mismatch, wrong_base=wrong_base)
+                self.stale_head = stale_head
+                self.wrong_branch = wrong_branch
+
+            def get(self, path):
+                if path.endswith("/pulls/630"):
+                    head_sha = "8" * 40 if self.stale_head else self.HEAD_SHA
+                    return {
+                        "number": 630,
+                        "state": "open",
+                        "merged_at": None,
+                        "base": {"ref": "main", "repo": {"full_name": "other-org/other-repo" if self.wrong_base else "example-org/example-repo"}},
+                        "head": {
+                            "ref": "wrong-branch" if self.wrong_branch else "replacement-branch",
+                            "sha": head_sha,
+                            "repo": {"full_name": "example-org/example-repo"},
+                        },
+                        "merge_commit_sha": None,
+                    }
+                if path.endswith("/git/commits/" + self.HEAD_SHA):
+                    return {"sha": self.HEAD_SHA, "tree": {"sha": self.HEAD_TREE}}
+                if path.endswith("/git/trees/" + self.HEAD_TREE):
+                    return {"truncated": False, "tree": [
+                        {"path": "SKILL.md", "type": "blob", "mode": "100644", "sha": "1" * 40},
+                        {"path": "bootstrap-manifest.json", "type": "blob", "mode": "100644",
+                         "sha": "8" * 40 if self.mismatch else "2" * 40},
+                    ]}
+                return super().get(path)
+
+            def paginate(self, path):
+                if path.endswith("/pulls?state=open&per_page=100"):
+                    return [{"head": {"ref": "replacement-branch"}, "base": {"ref": "main"}}]
+                return super().paginate(path)
+
+        for client in (
+            OpenReplacementPrClient(mismatch=True),
+            OpenReplacementPrClient(stale_head=True),
+            OpenReplacementPrClient(wrong_base=True),
+            OpenReplacementPrClient(wrong_branch=True),
+        ):
+            with self.subTest(client=client):
+                params = self._params(
+                    lifecycle_evidence=(
+                        f"Exact target ref heads/old-branch at expected SHA {self.BRANCH_SHA}; "
+                        f"replacement PR #630 branch replacement-branch head {client.HEAD_SHA}."
+                    ),
+                    replacement_pr_branch="replacement-branch",
+                    replacement_pr_head_sha=client.HEAD_SHA,
+                )
+                with patch("gateway.api_executor.GitHubClient", return_value=client):
+                    with self.assertRaisesRegex(TaskError, "branch has unique tree content not preserved"):
+                        execute(request("rest.refs.delete", params), "app-token")
+                self.assertFalse(client.deleted_ref)
+
+    def test_ref_delete_rechecks_open_replacement_pr_head_before_delete(self):
+        class HeadChangesAfterProof(self.ReplacementPrClient):
+            HEAD_SHA = "9" * 40
+            HEAD_TREE = "7" * 40
+
+            def __init__(self):
+                super().__init__(merged=False)
+                self.pr_reads = 0
+
+            def get(self, path):
+                if path.endswith("/pulls/630"):
+                    self.pr_reads += 1
+                    head_sha = self.HEAD_SHA if self.pr_reads == 1 else "8" * 40
+                    return {
+                        "number": 630,
+                        "state": "open",
+                        "merged_at": None,
+                        "base": {"ref": "main", "repo": {"full_name": "example-org/example-repo"}},
+                        "head": {"ref": "replacement-branch", "sha": head_sha, "repo": {"full_name": "example-org/example-repo"}},
+                        "merge_commit_sha": None,
+                    }
+                if path.endswith("/git/commits/" + self.HEAD_SHA):
+                    return {"sha": self.HEAD_SHA, "tree": {"sha": self.HEAD_TREE}}
+                if path.endswith("/git/trees/" + self.HEAD_TREE):
+                    return {"truncated": False, "tree": [
+                        {"path": "SKILL.md", "type": "blob", "mode": "100644", "sha": "1" * 40},
+                        {"path": "bootstrap-manifest.json", "type": "blob", "mode": "100644", "sha": "2" * 40},
+                    ]}
+                return super().get(path)
+
+            def paginate(self, path):
+                if path.endswith("/pulls?state=open&per_page=100"):
+                    return [{"head": {"ref": "replacement-branch"}, "base": {"ref": "main"}}]
+                return super().paginate(path)
+
+        client = HeadChangesAfterProof()
+        params = self._params(
+            lifecycle_evidence=(
+                f"Exact target ref heads/old-branch at expected SHA {self.BRANCH_SHA}; "
+                f"replacement PR #630 branch replacement-branch head {client.HEAD_SHA}."
+            ),
+            replacement_pr_branch="replacement-branch",
+            replacement_pr_head_sha=client.HEAD_SHA,
+        )
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "replacement PR head or transferred path content changed"):
+                execute(request("rest.refs.delete", params), "app-token")
+        self.assertFalse(client.deleted_ref)
