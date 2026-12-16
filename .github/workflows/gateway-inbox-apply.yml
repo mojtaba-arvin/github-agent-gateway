@@ -810,7 +810,7 @@ jobs:
         run: |
           set -euo pipefail
           python - <<'PY'
-          import json, os, subprocess, sys
+          import os, subprocess, sys
           sys.path.insert(0, '.gateway-lifecycle-policy')
           from gateway.issue_lifecycle import close_reason_for_failure
           reason=close_reason_for_failure(
