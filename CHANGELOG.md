@@ -6,6 +6,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Changed
+- Advance GH-021 existing-adopter Template Update to the immutable Bootstrap `v0.1.0-dev.32` release commit `28edc2a0ce83f8130cbd0b57afe374a945fa3c68`; keep legacy initial-adoption and self-adoption pins on dev19.
+
 ### Added
 - Add GH-025 typed operations for the fixed non-secret NEW_WORK_PAUSED boolean process flag; generic Actions variable and all secret management remain excluded.
 
