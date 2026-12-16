@@ -79,7 +79,9 @@ class CanonicalContractTests(unittest.TestCase):
     def test_durable_queue_dispatches_lifecycle_observer_from_continuation(self):
         workflow = (ROOT / ".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
         continuation = workflow.split("  continue:", 1)[1]
-        self.assertIn("needs: [discover, apply]", workflow)
+        self.assertIn("needs: discover", continuation)
+        self.assertNotIn("needs: [discover, apply]", workflow)
+        self.assertNotIn("  apply:", workflow)
         self.assertIn("if: always() && needs.discover.result == 'success'", continuation)
         self.assertIn("      actions: write", continuation)
         self.assertIn("actions/workflows/gateway-target-workflow-observer.yml/dispatches", continuation)
