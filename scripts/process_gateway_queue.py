@@ -851,12 +851,113 @@ def inspect_apply_run(token:str,repository:str,run_id:str,request_id:str,request
     except QueueAPIError: return None
     return run if is_exact_apply_run(run,repository,run_id,request_id,request_digest) else None
 
+def is_exact_legacy_apply_run(run:dict[str,Any]|None,repository:str,run_id:str,request_id:str)->bool:
+    if not isinstance(run,dict) or not isinstance(run_id,str) or not run_id.isdigit(): return False
+    if run.get("id")!=int(run_id) or run.get("event")!="workflow_dispatch": return False
+    if run.get("path") not in {".github/workflows/gateway-inbox-apply.yml",".github/workflows/gateway-inbox-apply.yml@refs/heads/main"}: return False
+    run_repository=(run.get("repository") or {}).get("full_name")
+    return bool(run_repository and run_repository.casefold()==repository.casefold()
+        and run.get("display_title")==f"Gateway Issue Inbox / {request_id}")
+
+def inspect_legacy_apply_run(token:str,repository:str,run_id:str,request_id:str)->dict[str,Any]|None:
+    if not isinstance(run_id,str) or not run_id.isdigit(): return None
+    owner,name=repository.split("/",1)
+    METRICS["actions_run_lookups"]+=1
+    try: run,_=api(token,"GET",f"/repos/{owner}/{name}/actions/runs/{run_id}")
+    except QueueAPIError: return None
+    return run if is_exact_legacy_apply_run(run,repository,run_id,request_id) else None
+
+def is_exact_preview_run(run:dict[str,Any]|None,repository:str,run_id:str,issue_number:int)->bool:
+    if not isinstance(run,dict) or not isinstance(run_id,str) or not run_id.isdigit(): return False
+    if run.get("id")!=int(run_id) or run.get("event") not in {"issues","issue_comment"}: return False
+    if str(run.get("path") or "").split("@",1)[0]!=".github/workflows/gateway-inbox-preview.yml": return False
+    run_repository=(run.get("repository") or {}).get("full_name")
+    return bool(run_repository and run_repository.casefold()==repository.casefold()
+        and run.get("display_title")==f"Gateway Issue Inbox preview / issue-{issue_number}")
+
+def inspect_preview_run(token:str,repository:str,run_id:str,issue_number:int)->dict[str,Any]|None:
+    if not isinstance(run_id,str) or not run_id.isdigit(): return None
+    owner,name=repository.split("/",1)
+    METRICS["actions_run_lookups"]+=1
+    try: run,_=api(token,"GET",f"/repos/{owner}/{name}/actions/runs/{run_id}")
+    except QueueAPIError: return None
+    return run if is_exact_preview_run(run,repository,run_id,issue_number) else None
+
+def payload_targets_repository(payload:Any,expected_target:str)->bool:
+    if not isinstance(expected_target,str): return False
+    if isinstance(payload,dict):
+        target=payload.get("target")
+        if isinstance(target,dict) and str(target.get("repository") or "").casefold()==expected_target.casefold():
+            return True
+        if str(payload.get("target_repository") or "").casefold()==expected_target.casefold():
+            return True
+        if str(payload.get("repository") or "").casefold()==expected_target.casefold():
+            return True
+        return any(payload_targets_repository(value,expected_target) for value in payload.values())
+    if isinstance(payload,list):
+        return any(payload_targets_repository(value,expected_target) for value in payload)
+    return False
+
+def apply_runs_for_record(token:str,repository:str,repository_id:str,queue_run:dict[str,Any],
+        record:dict[str,Any])->tuple[list[dict[str,Any]],bool]:
+    owner,name=repository.split("/",1)
+    query={"event":"workflow_dispatch","per_page":100}
+    created_at=queue_run.get("created_at")
+    if isinstance(created_at,str) and created_at:
+        query["created"]=">="+created_at
+    path=f"/repos/{owner}/{name}/actions/workflows/gateway-inbox-apply.yml/runs?"+urllib.parse.urlencode(query)
+    try:
+        runs,complete=workflow_run_pages(token,path,repository,repository_id)
+    except (QueueAPIError,ValueError,TypeError):
+        return [],False
+    request_id=str(record.get("request_id") or "")
+    digest=str(record.get("request_digest") or "")
+    matches=[]
+    for run in runs:
+        run_id=str(run.get("id",""))
+        if is_exact_apply_run(run,repository,run_id,request_id,digest) or is_exact_legacy_apply_run(run,repository,run_id,request_id):
+            matches.append(run)
+    return matches,complete
+
+def recovery_dispatch_action(record:dict[str,Any],queue_run:dict[str,Any]|None,
+        apply_runs:list[dict[str,Any]],inventory_complete:bool)->str:
+    active={"queued","in_progress","waiting","requested","pending"}
+    if any(run.get("status") in active for run in apply_runs):
+        return "extend"
+    if apply_runs:
+        return "manual_review"
+    if not isinstance(queue_run,dict):
+        return "manual_review"
+    if queue_run.get("status") in active:
+        return "extend"
+    if queue_run.get("status")!="completed":
+        return "manual_review"
+    if queue_run.get("conclusion") not in {"failure","cancelled","timed_out"}:
+        return "manual_review"
+    if record.get("dispatch_authorized") is not False or not inventory_complete:
+        return "manual_review"
+    return "requeue"
+
+def requeue_failed_dispatch(record:dict[str,Any],now_epoch:int)->dict[str,Any]:
+    updated=dict(record)
+    attempt=record.get("attempt",0)
+    if type(attempt) is not int or attempt<0: attempt=0
+    retry_at=datetime.fromtimestamp(now_epoch,timezone.utc).replace(microsecond=0).isoformat().replace("+00:00","Z")
+    updated.update(status="queued",retry_safe=True,attempt=attempt+1,
+        queue_reason="recovery_dispatch_not_accepted",retry_at=retry_at,
+        reason="the parent queue run failed, the workflow dispatch was not accepted, and complete exact-identity Apply-run inventory found no child run; safe to retry")
+    for key in ("queue_run_id","queue_run_url","lease_until","lease_minutes","dispatch_authorized"):
+        updated.pop(key,None)
+    return updated
+
 def verified_result_comments_for_record(token:str,repository:str,record:dict[str,Any],
-        comments:list[dict[str,Any]],server_url:str="https://github.com")->list[dict[str,Any]]:
-    """Accept terminal results only when every immutable request and run identity agrees."""
+        comments:list[dict[str,Any]],server_url:str="https://github.com",
+        issue_number:int|None=None)->list[dict[str,Any]]:
+    """Accept exact modern results and narrowly verified legacy results from pre-correlation Apply runs."""
     matches=matching_results(comments,str(record.get("request_id") or ""))
     if not matches:
         return []
+    request_id=str(record.get("request_id") or "")
     queue_run_id=str(record.get("queue_run_id") or "")
     if not queue_run_id.isdigit() or inspect_queue_run(token,repository,queue_run_id) is None:
         return []
@@ -878,6 +979,22 @@ def verified_result_comments_for_record(token:str,repository:str,record:dict[str
         result_run_id=parse_actions_run_id(header.get("workflow_run",""),repository,server_url)
         if not result_run_id:
             continue
+        correlation_fields=(header.get("request_digest"),header.get("target_repository"),
+            header.get("preview_workflow_run"),header.get("queue_workflow_run"))
+        if not any(correlation_fields):
+            # Legacy results are accepted only when request, target, preview, parent queue,
+            # and the exact legacy Apply run name all agree.
+            if issue_number is None or not payload_targets_repository(header.get("payload"),expected_target):
+                continue
+            if inspect_preview_run(token,repository,preview_run_id,issue_number) is None:
+                continue
+            if result_run_id!=queue_run_id:
+                if result_run_id not in checked_apply_runs:
+                    checked_apply_runs.add(result_run_id)
+                    if inspect_legacy_apply_run(token,repository,result_run_id,request_id) is None:
+                        continue
+            verified.append(comment)
+            continue
         correlated_queue_id=parse_actions_run_id(header.get("queue_workflow_run",""),repository,server_url)
         if correlated_queue_id!=queue_run_id:
             continue
@@ -892,7 +1009,7 @@ def verified_result_comments_for_record(token:str,repository:str,record:dict[str
             continue
         if result_run_id not in checked_apply_runs:
             checked_apply_runs.add(result_run_id)
-            if inspect_apply_run(token,repository,result_run_id,str(record.get("request_id") or ""),expected_digest) is None:
+            if inspect_apply_run(token,repository,result_run_id,request_id,expected_digest) is None:
                 continue
         verified.append(comment)
     return verified
@@ -1267,7 +1384,7 @@ def main()->int:
         if idempotency_scope is not None:
             seen_idempotency.setdefault(idempotency_scope,active_identity)
         verified_result_comments=verified_result_comments_for_record(
-            token,repository,record,comments,os.environ.get("GITHUB_SERVER_URL","https://github.com")
+            token,repository,record,comments,os.environ.get("GITHUB_SERVER_URL","https://github.com"),issue["number"]
         )
         reconciled=terminal_record(record,verified_result_comments)
         if reconciled is not None:
@@ -1320,8 +1437,34 @@ def main()->int:
                 continue
             try: expired=not isinstance(record.get("lease_until"),str) or epoch(record["lease_until"])<=now
             except (ValueError,OverflowError): expired=True
-            if expired:
+            run=None
+            if record.get("dispatch_authorized") is False:
                 run=inspect_queue_run(token,repository,str(record.get("queue_run_id","")))
+                if isinstance(run,dict) and run.get("status")=="completed":
+                    apply_runs,inventory_complete=apply_runs_for_record(token,repository,repository_id,run,record)
+                    action=recovery_dispatch_action(record,run,apply_runs,inventory_complete)
+                    if action=="requeue":
+                        updated=requeue_failed_dispatch(record,now)
+                        api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(updated)})
+                        summary.append(f"Issue #{issue['number']}: failed queue dispatch had no accepted Apply child run; safely requeued for a new attempt.")
+                        continue
+                    if action=="extend":
+                        record["lease_until"]=(datetime.now(timezone.utc)+timedelta(minutes=20)).replace(microsecond=0).isoformat().replace("+00:00","Z")
+                        record["reason"]="an exact Apply child run is still active; lease extended without replay"
+                        api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
+                        summary.append(f"Issue #{issue['number']}: exact Apply child run is active; lease extended.")
+                        continue
+                    if expired:
+                        conclusion=run.get("conclusion") or run.get("status") or "unavailable"
+                        record["status"]="manual_review"
+                        record["reason"]=f"queue run {record.get('queue_run_id','unknown')} ended ({conclusion}) but exact Apply-run inventory was incomplete or ambiguous; automatic replay was withheld"
+                        api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
+                        index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
+                        summary.append(f"Issue #{issue['number']}: failed dispatch could not be safely retried ({conclusion}); manual review required.")
+                    continue
+            if expired:
+                if run is None:
+                    run=inspect_queue_run(token,repository,str(record.get("queue_run_id","")))
                 if lease_run_action(run)=="extend":
                     record["lease_until"]=(datetime.now(timezone.utc)+timedelta(minutes=20)).replace(microsecond=0).isoformat().replace("+00:00","Z")
                     record["reason"]="queue workflow run is still active; lease extended without replay"
