@@ -612,13 +612,6 @@ jobs:
                   f"repos/{repository}/issues/{issue_number}",
                   "-f","state=closed","-f",f"state_reason={reason}"],check=True,
                   stdout=subprocess.DEVNULL)
-              labels=json.loads(subprocess.check_output(
-                  ["gh","api",f"repos/{repository}/issues/{issue_number}/labels?per_page=100"],
-                  text=True))
-              if any(item.get("name") == "gateway-request" for item in labels if isinstance(item, dict)):
-                  subprocess.run(["gh","api","--method","DELETE",
-                      f"repos/{repository}/issues/{issue_number}/labels/gateway-request"],
-                      check=True,stdout=subprocess.DEVNULL)
           PY
 
       - name: Explain safe resubmission after a stale precondition
@@ -708,13 +701,6 @@ jobs:
                   f"repos/{repository}/issues/{issue_number}",
                   "-f","state=closed","-f",f"state_reason={reason}"],check=True,
                   stdout=subprocess.DEVNULL)
-              labels=json.loads(subprocess.check_output(
-                  ["gh","api",f"repos/{repository}/issues/{issue_number}/labels?per_page=100"],
-                  text=True))
-              if any(item.get("name")=="gateway-request" for item in labels if isinstance(item,dict)):
-                  subprocess.run(["gh","api","--method","DELETE",
-                      f"repos/{repository}/issues/{issue_number}/labels/gateway-request"],
-                      check=True,stdout=subprocess.DEVNULL)
           PY
 
       - name: Queue an explicitly rate-limited request for scheduled retry
@@ -843,7 +829,7 @@ jobs:
         run: |
           set -euo pipefail
           python - <<'PY'
-          import json, os, subprocess, sys
+          import os, subprocess, sys
           sys.path.insert(0, '.gateway-lifecycle-policy')
           from gateway.issue_lifecycle import close_reason_for_failure
           reason=close_reason_for_failure(
@@ -857,13 +843,6 @@ jobs:
                   f"repos/{repository}/issues/{issue_number}",
                   "-f","state=closed","-f",f"state_reason={reason}"],check=True,
                   stdout=subprocess.DEVNULL)
-              labels=json.loads(subprocess.check_output(
-                  ["gh","api",f"repos/{repository}/issues/{issue_number}/labels?per_page=100"],
-                  text=True))
-              if any(item.get("name")=="gateway-request" for item in labels if isinstance(item,dict)):
-                  subprocess.run(["gh","api","--method","DELETE",
-                      f"repos/{repository}/issues/{issue_number}/labels/gateway-request"],
-                      check=True,stdout=subprocess.DEVNULL)
           PY
 
       - name: Quarantine ambiguous atomic-claim failures
