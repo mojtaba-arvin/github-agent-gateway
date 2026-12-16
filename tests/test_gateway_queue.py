@@ -900,6 +900,18 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertFalse(is_exact_apply_run(wrong_run, "mojtaba-arvin/github-agent-gateway", "42", "gateway-test", "a" * 64))
         with patch("scripts.process_gateway_queue.inspect_queue_run", return_value=queue_run), patch("scripts.process_gateway_queue.inspect_apply_run", return_value=None):
             self.assertEqual(verified_result_comments_for_record("token", "mojtaba-arvin/github-agent-gateway", record, [comment()]), [])
+        queue_native = comment()
+        queue_native["body"] = queue_native["body"].replace(
+            "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/42",
+            "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/41")
+        with patch("scripts.process_gateway_queue.inspect_queue_run", return_value=queue_run):
+            self.assertEqual(verified_result_comments_for_record("token", "mojtaba-arvin/github-agent-gateway", record, [queue_native]), [queue_native])
+        mismatched_parent = comment()
+        mismatched_parent["body"] = mismatched_parent["body"].replace(
+            "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/41",
+            "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/99")
+        with patch("scripts.process_gateway_queue.inspect_queue_run", return_value=queue_run):
+            self.assertEqual(verified_result_comments_for_record("token", "mojtaba-arvin/github-agent-gateway", record, [mismatched_parent]), [])
 
     def test_verified_success_result_closes_issue_with_shared_lifecycle_reason(self):
         from gateway.issue_lifecycle import close_reason_for_result
