@@ -157,6 +157,7 @@ class ApplyArtifactPatchGuardTests(unittest.TestCase):
             _apply_ci_patch_artifact(Client(), req, "app-token")
 
     def test_non_force_push_conflict_is_reported_without_retry_or_force(self):
+        """The target policy fixture mirrors GitHub Contents API base64 line wrapping."""
         req = request()
         new_sha = "c" * 40
         git_calls = []
