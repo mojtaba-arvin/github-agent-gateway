@@ -68,7 +68,7 @@ class GitHubResponseTooLargeTests(unittest.TestCase):
                 return Response()
 
         path = "/repos/example-org/example-repo/compare/main...large-branch"
-        with patch("gateway.api_executor.urllib.request.build_opener", return_value=Opener()), \\
+        with patch("gateway.api_executor.urllib.request.build_opener", return_value=Opener()), \
              patch("gateway.api_executor.record_api_request"):
             client = GitHubClient("token")
             with self.assertRaises(GitHubResponseTooLarge) as raised:
