@@ -211,6 +211,8 @@ class ApplyArtifactPatchGuardTests(unittest.TestCase):
             with self.assertRaises(TaskError):
                 _apply_ci_patch_artifact(Client(), req, "app-token", actor_id=6056661, actor_login="mojtaba-arvin")
         push = next(item for item in git_calls if item[1:3] == ["push", "origin"])
+        commit = next(item for item in git_calls if item[1:2] == ["commit"])
+        self.assertIn("chore(mobile): apply exact-head formatter artifact", commit)
         self.assertNotIn("--force", push)
         self.assertIn("HEAD:refs/heads/work/issue-338-execution", push)
 
