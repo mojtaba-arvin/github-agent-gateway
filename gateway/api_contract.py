@@ -1076,12 +1076,14 @@ BOOTSTRAP_EXISTING_PR_PREVIEW_PERMISSIONS = {
     "contents": "read",
     "issues": "read",
     "pull_requests": "read",
+    "administration": "read",
 }
 BOOTSTRAP_EXISTING_PR_APPLY_PERMISSIONS = {
     "contents": "write",
     "workflows": "write",
     "issues": "read",
     "pull_requests": "read",
+    "administration": "read",
 }
 
 
