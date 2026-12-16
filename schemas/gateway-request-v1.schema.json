@@ -623,6 +623,14 @@
                 "type": "integer",
                 "minimum": 1
               },
+              "replacement_pr_branch": {
+                "type": "string",
+                "pattern": "^(?!/)(?!.*//)(?!.*\\.\\.)(?!.*(?:^|/)\\.)(?!.*(?:^|/)[^/]*\\.lock(?:/|$))(?!.*@\\{)(?!.*[/.]$)[A-Za-z0-9][A-Za-z0-9._/-]{0,239}$"
+              },
+              "replacement_pr_head_sha": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{40}$"
+              },
               "archive_tag": {
                 "type": "string",
                 "pattern": "^archive/[A-Za-z0-9._/-]{1,240}$"
