@@ -2148,6 +2148,8 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                     head_branch = head.get("ref")
                     if (
                         head_repo.get("full_name") != repository.get("full_name")
+                        or p.get("replacement_pr_head_branch") != head_branch
+                        or p.get("replacement_pr_head_sha") != head_sha
                         or not isinstance(head_branch, str)
                         or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}", head_branch)
                         or "//" in head_branch
@@ -2361,6 +2363,43 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             repo + "/git/ref/" + urllib.parse.quote(ref, safe="/"))
         if latest.get("object", {}).get("sha") != expected_sha:
             raise TaskError("branch SHA changed during preflight; refusing deletion")
+        if merged_pr_proof and merged_pr_proof.get("proof_type") == "open_pr_tree_content":
+            replacement_number = merged_pr_proof["pull_request_number"]
+            replacement_branch = merged_pr_proof["replacement_pr_head_branch"]
+            replacement_sha = merged_pr_proof["pull_request_head_sha"]
+            latest_replacement_pr = _call_with_stage(
+                client, "pre_delete_replacement_pr_revalidation", client.get,
+                repo + "/pulls/" + str(replacement_number),
+            )
+            latest_base = latest_replacement_pr.get("base") if isinstance(latest_replacement_pr, dict) else {}
+            latest_base_repo = latest_base.get("repo") if isinstance(latest_base, dict) else {}
+            latest_head = latest_replacement_pr.get("head") if isinstance(latest_replacement_pr, dict) else {}
+            latest_head_repo = latest_head.get("repo") if isinstance(latest_head, dict) else {}
+            if (
+                not isinstance(latest_replacement_pr, dict)
+                or latest_replacement_pr.get("number") != replacement_number
+                or latest_replacement_pr.get("state") != "open"
+                or latest_base.get("ref") != default_branch
+                or latest_base_repo.get("full_name") != repository.get("full_name")
+                or latest_head.get("ref") != replacement_branch
+                or latest_head.get("sha") != replacement_sha
+                or latest_head_repo.get("full_name") != repository.get("full_name")
+            ):
+                raise TaskError(
+                    "open replacement PR changed after content verification; refusing deletion",
+                    stage="pre_delete_replacement_pr_revalidation",
+                    code="REPLACEMENT_PR_HEAD_CHANGED",
+                )
+            latest_replacement_ref = _call_with_stage(
+                client, "pre_delete_replacement_pr_head_ref_revalidation", client.get,
+                repo + "/git/ref/heads/" + urllib.parse.quote(replacement_branch, safe="/"),
+            )
+            if (latest_replacement_ref.get("object") or {}).get("sha") != replacement_sha:
+                raise TaskError(
+                    "open replacement PR head ref changed after content verification; refusing deletion",
+                    stage="pre_delete_replacement_pr_head_ref_revalidation",
+                    code="REPLACEMENT_PR_HEAD_CHANGED",
+                )
         _call_with_stage(client, "delete_ref", client.request, "DELETE", repo + "/git/refs/" + urllib.parse.quote(ref, safe="/"))
         ref_path = repo + "/git/ref/" + urllib.parse.quote(ref, safe="/")
         _verify_ref_absent(client, ref_path, "branch ref", "read_after_delete")
