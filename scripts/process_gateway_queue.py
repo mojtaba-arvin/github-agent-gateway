@@ -750,8 +750,14 @@ def finalize_duplicate_request(token:str,owner:str,name:str,repository:str,issue
     record.update(status="failed",terminal_status="duplicate",
         reason=f"duplicate of earlier active request Issue #{duplicate_issue_number}",
         terminal_at=datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00","Z"))
-    body=("gateway-result:v1\n\n"+f"Request: {request_id}\nStatus: duplicate\n"
-        f"Workflow run: {run_url}\nDisposition: duplicate of Issue #{duplicate_issue_number}\n"
+    body=("gateway-result:v1\n\n"+f"Request: {request_id}\n"
+        f"Request digest: {record.get('request_digest','')}\n"
+        f"Target repository: {record.get('repository','')}\n"
+        f"Preview workflow run: {record.get('preview_run','')}\n"
+        "Status: duplicate\n"
+        f"Workflow run: {run_url}\n"
+        f"Queue workflow run: {run_url}\n"
+        f"Disposition: duplicate of Issue #{duplicate_issue_number}\n"
         "No target workflow was dispatched for this duplicate request.")
     result,_=api(token,"POST",f"/repos/{owner}/{name}/issues/{issue['number']}/comments",{"body":body})
     record["terminal_result_comment_id"]=str(result.get("id","")) if isinstance(result,dict) else ""
@@ -873,10 +879,7 @@ def verified_result_comments_for_record(token:str,repository:str,record:dict[str
         if not result_run_id:
             continue
         correlated_queue_id=parse_actions_run_id(header.get("queue_workflow_run",""),repository,server_url)
-        if correlated_queue_id and correlated_queue_id!=queue_run_id:
-            continue
-        if result_run_id==queue_run_id:
-            verified.append(comment)
+        if correlated_queue_id!=queue_run_id:
             continue
         if header.get("request_digest")!=expected_digest:
             continue
@@ -884,7 +887,8 @@ def verified_result_comments_for_record(token:str,repository:str,record:dict[str
             continue
         if parse_actions_run_id(header.get("preview_workflow_run",""),repository,server_url)!=preview_run_id:
             continue
-        if not correlated_queue_id or correlated_queue_id!=queue_run_id:
+        if result_run_id==queue_run_id:
+            verified.append(comment)
             continue
         if result_run_id not in checked_apply_runs:
             checked_apply_runs.add(result_run_id)
