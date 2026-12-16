@@ -932,10 +932,11 @@ def recovery_dispatch_action(record:dict[str,Any],queue_run:dict[str,Any]|None,
         return "extend"
     if queue_run.get("status")!="completed":
         return "manual_review"
-    if queue_run.get("conclusion") not in {"failure","cancelled","timed_out"}:
-        return "manual_review"
+    # A queue worker can finish successfully after handling a rejected Apply dispatch.
+    # dispatch_authorized=False plus a complete empty child-run inventory is the safety proof.
     if record.get("dispatch_authorized") is not False or not inventory_complete:
         return "manual_review"
+    # The parent conclusion is not evidence that a rejected child dispatch ran.
     return "requeue"
 
 def requeue_failed_dispatch(record:dict[str,Any],now_epoch:int)->dict[str,Any]:
