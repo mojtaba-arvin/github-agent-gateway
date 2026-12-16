@@ -621,7 +621,7 @@ def _maintainer_commit_identity(
         raise TaskError("trusted Gateway actor identity does not match the target's verified maintainer identity policy")
     return identity["name"], identity["email"]
 
-def _apply_ci_patch_artifact(client: GitHubClient, request: GatewayRequest, token: str, *, actor_id: int | None, actor_login: str | None) -> dict[str, Any]:
+def _apply_ci_patch_artifact(client: GitHubClient, request: GatewayRequest, token: str, *, actor_id: int | None = None, actor_login: str | None = None) -> dict[str, Any]:
     p = request.params
     op = request.operation
     repo = _repo_path(request)
