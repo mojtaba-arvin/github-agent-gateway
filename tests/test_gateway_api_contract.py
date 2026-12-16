@@ -1394,13 +1394,13 @@ class GatewaySelfPinTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         config = json.loads((root / ".github/agent-gateway.json").read_text(encoding="utf-8"))
         lock = json.loads((root / ".github/agent-gateway-skill.json").read_text(encoding="utf-8"))
-        self.assertEqual(config["gateway_ref"], "5081344d365878708b13098bc0664d2e11655649")
-        self.assertEqual(config["gateway_skill_version"], "0.1.0-rc.6")
+        self.assertEqual(config["gateway_ref"], "8559424bdc7328c49cde0119c15b41e557c0521e")
+        self.assertEqual(config["gateway_skill_version"], "0.1.0-rc.7")
         self.assertEqual(lock["source"]["ref"], config["gateway_ref"])
         self.assertEqual(lock["version"], config["gateway_skill_version"])
-        self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), "0.1.0-rc.6")
+        self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), "0.1.0-rc.7")
         target_lock = json.loads((root / "templates/target-agent-skill.json").read_text(encoding="utf-8"))
-        self.assertEqual(target_lock["version"], "0.1.0-rc.6")
+        self.assertEqual(target_lock["version"], "0.1.0-rc.7")
 
 
 class GitTagRefValidationTests(unittest.TestCase):
