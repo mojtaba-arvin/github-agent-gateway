@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from scripts import process_gateway_queue as queue
-from scripts.recover_stale_queue_runs import _workflow_runs, recover_queue_worker, reconcile_recovery
+from scripts.recover_stale_queue_runs import WORKFLOW_RUN_PAGE_SIZE, _workflow_runs, recover_queue_worker, reconcile_recovery
 
 
 OLD = "2026-12-16T05:00:00Z"
@@ -130,7 +130,8 @@ class StaleQueueWorkerRecoveryTests(unittest.TestCase):
 
         def filtered_api(token, method, path, payload=None):
             if "/actions/workflows/77/runs?status=queued" in path:
-                return {"total_count": 2, "workflow_runs": [fake.run]}, {}
+                runs = [fake.run] if fake.run["status"] == "queued" else []
+                return {"total_count": 2, "workflow_runs": runs}, {}
             if "/actions/workflows/77/runs?status=in_progress" in path:
                 return {"total_count": 2, "workflow_runs": []}, {}
             return original(token, method, path, payload)
@@ -144,6 +145,8 @@ class StaleQueueWorkerRecoveryTests(unittest.TestCase):
         fake = FakeGitHub()
 
         def empty_filtered_api(token, method, path, payload=None):
+            if path.endswith("/actions/workflows/gateway-inbox-queue.yml"):
+                return fake.workflow, {}
             if "/actions/workflows/77/runs?status=queued" in path:
                 return {"total_count": 1, "workflow_runs": []}, {}
             if "/actions/workflows/77/runs?status=in_progress" in path:
