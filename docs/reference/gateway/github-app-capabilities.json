@@ -2112,7 +2112,7 @@
             "values": {
               "contract_version": 1,
               "operation": "template_update_preview",
-              "source_commit": "8d41897a096cb8377b26150914ca40a962114134"
+              "source_commit": "658b9304e98a5d6eb389ce047340d452b75ae507"
             },
             "permissions": {
               "contents": "read"
@@ -2130,7 +2130,11 @@
               "contents": "read",
               "issues": "read",
               "pull_requests": "read"
-            }
+            },
+            "allowed_source_commits": [
+              "8d41897a096cb8377b26150914ca40a962114134",
+              "658b9304e98a5d6eb389ce047340d452b75ae507"
+            ]
           },
           "apply": {
             "required": [
@@ -2144,7 +2148,7 @@
             "values": {
               "contract_version": 1,
               "operation": "template_update_apply",
-              "source_commit": "8d41897a096cb8377b26150914ca40a962114134"
+              "source_commit": "658b9304e98a5d6eb389ce047340d452b75ae507"
             },
             "constraints": {
               "destination_base_sha": "exact 40-character SHA returned by READY Preview",
@@ -2172,7 +2176,11 @@
               "pull_requests": "read",
               "workflows": "write"
             },
-            "existing_pr_apply_behavior": "Update the exact existing PR branch in place using a non-force fast-forward ref update and a merge commit with parents [original PR head SHA, current default-branch SHA]. Do not create a new Issue, branch, or PR."
+            "existing_pr_apply_behavior": "Update the exact existing PR branch in place using a non-force fast-forward ref update and a merge commit with parents [original PR head SHA, current default-branch SHA]. Do not create a new Issue, branch, or PR.",
+            "allowed_source_commits": [
+              "8d41897a096cb8377b26150914ca40a962114134",
+              "658b9304e98a5d6eb389ce047340d452b75ae507"
+            ]
           }
         }
       },
