@@ -3,7 +3,7 @@ import hashlib, json, unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 from pathlib import Path
-from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages, queue_continuation_decision, next_scheduled_queue_scan, queue_decision_record, runner_state_snapshot, queue_workflow_state, classify_queued_workflow_run, verified_result_comments_for_record, is_exact_apply_run, is_exact_legacy_apply_run, is_exact_preview_run, payload_targets_repository, recovery_dispatch_action, requeue_failed_dispatch
+from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages, queue_continuation_decision, next_scheduled_queue_scan, queue_decision_record, runner_state_snapshot, queue_workflow_state, classify_queued_workflow_run, verified_result_comments_for_record, is_exact_apply_run, is_exact_legacy_apply_run, is_exact_preview_run, payload_targets_repository, recovery_dispatch_action, requeue_failed_dispatch, inspect_preview_run, inspect_legacy_apply_run, is_exact_legacy_recovery_apply_run, legacy_gh022_payload_matches
 
 class QueueWakeupObservabilityTests(unittest.TestCase):
     def test_next_scheduled_queue_scan_reports_the_next_configured_utc_boundary(self):
@@ -913,6 +913,134 @@ class GatewayQueueRecordTests(unittest.TestCase):
         with patch("scripts.process_gateway_queue.inspect_queue_run", return_value=queue_run):
             self.assertEqual(verified_result_comments_for_record("token", "mojtaba-arvin/github-agent-gateway", record, [mismatched_parent]), [])
 
+    def test_queue_native_terminal_result_requires_exact_request_identity(self):
+        record = {
+            "request_id": "gateway-test",
+            "request_digest": "a" * 64,
+            "repository": "mojtaba-arvin/video-service",
+            "preview_run": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/40",
+            "queue_run_id": "41",
+            "queue_run_url": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/41",
+        }
+        queue_run = {"id": 41, "path": ".github/workflows/gateway-inbox-queue.yml",
+            "repository": {"full_name": "mojtaba-arvin/github-agent-gateway"}}
+        for status in ("duplicate", "ok"):
+            body = chr(10).join([
+                "gateway-result:v1", "", "Request: gateway-test",
+                "Request digest: " + "a" * 64, "Target repository: mojtaba-arvin/video-service",
+                "Preview workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/40",
+                f"Status: {status}",
+                "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/41",
+                "Queue workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/41",
+            ])
+            comment = {"id": 93, "user": {"login": "github-actions[bot]"}, "body": body}
+            with patch("scripts.process_gateway_queue.inspect_queue_run", return_value=queue_run):
+                verified = verified_result_comments_for_record("token", "mojtaba-arvin/github-agent-gateway", record, [comment])
+            self.assertEqual(verified, [comment])
+
+    def test_legacy_gh022_result_reconciles_only_with_exact_preview_queue_and_apply_identity(self):
+        repository = "mojtaba-arvin/github-agent-gateway"
+        target = "mojtaba-arvin/voxpipe"
+        request_id = "voxpipe-legacy-qualify"
+        gateway_sha = "b" * 40
+        record = {
+            "request_id": request_id, "request_digest": "a" * 64, "repository": target,
+            "operation": "gateway.instance.qualify", "gateway_sha": gateway_sha,
+            "execution_gateway_sha": gateway_sha,
+            "preview_run": f"https://github.com/{repository}/actions/runs/40",
+            "queue_run_id": "41", "queue_run_url": f"https://github.com/{repository}/actions/runs/41",
+        }
+        payload = {
+            "request_id": request_id, "repository": target,
+            "operation": "gateway.instance.qualify", "capability_id": "GH-022", "status": "ok",
+            "data": {"qualification": {
+                "qualified": True, "status": "GATEWAY_INSTANCE_QUALIFIED",
+                "attestation": {
+                    "target": {"repository": target, "repository_id": 123},
+                    "gateway": {"repository": repository, "repository_id": 456},
+                },
+            }},
+        }
+        body = chr(10).join([
+            "gateway-result:v1", "", f"Request: {request_id}", "Status: ok",
+            f"Workflow run: https://github.com/{repository}/actions/runs/42",
+            "", "JSON result:", json.dumps(payload),
+        ])
+        comment = {"id": 94, "user": {"login": "github-actions[bot]"}, "body": body}
+        queue_run = {"id": 41, "path": ".github/workflows/gateway-inbox-queue.yml",
+            "repository": {"full_name": repository}, "created_at": "2026-12-16T07:01:00Z"}
+        preview_run = {"id": 40, "path": ".github/workflows/gateway-inbox-preview.yml",
+            "event": "issues", "display_title": "Gateway Issue Inbox preview / issue-99",
+            "head_sha": gateway_sha, "repository": {"full_name": repository},
+            "created_at": "2026-12-16T07:00:00Z"}
+        apply_run = {"id": 42, "path": ".github/workflows/gateway-inbox-apply.yml",
+            "event": "workflow_dispatch", "display_title": f"Gateway Issue Inbox / {request_id}",
+            "head_sha": gateway_sha, "status": "completed", "conclusion": "success",
+            "repository": {"full_name": repository}, "created_at": "2026-12-16T07:02:00Z"}
+        with patch("scripts.process_gateway_queue.inspect_queue_run", return_value=queue_run), \
+             patch("scripts.process_gateway_queue.inspect_preview_run", return_value=preview_run) as inspect_preview, \
+             patch("scripts.process_gateway_queue.inspect_legacy_apply_run", return_value=apply_run) as inspect_apply:
+            verified = verified_result_comments_for_record("token", repository, record, [comment], issue_number=99)
+        self.assertEqual(verified, [comment])
+        inspect_preview.assert_called_once_with("token", repository, "40", 99, gateway_sha)
+        inspect_apply.assert_called_once_with("token", repository, "42", request_id, gateway_sha)
+
+    def test_legacy_gh022_result_rejects_mismatched_target_and_optional_run_headers(self):
+        repository = "mojtaba-arvin/github-agent-gateway"
+        target = "mojtaba-arvin/voxpipe"
+        request_id = "voxpipe-legacy-qualify"
+        gateway_sha = "b" * 40
+        record = {
+            "request_id": request_id, "request_digest": "a" * 64, "repository": target,
+            "operation": "gateway.instance.qualify", "gateway_sha": gateway_sha,
+            "execution_gateway_sha": gateway_sha,
+            "preview_run": f"https://github.com/{repository}/actions/runs/40",
+            "queue_run_id": "41", "queue_run_url": f"https://github.com/{repository}/actions/runs/41",
+        }
+        payload = {
+            "request_id": request_id, "repository": "mojtaba-arvin/other",
+            "operation": "gateway.instance.qualify", "capability_id": "GH-022", "status": "ok",
+            "data": {"qualification": {"qualified": True, "status": "GATEWAY_INSTANCE_QUALIFIED",
+                "attestation": {"target": {"repository": "mojtaba-arvin/other", "repository_id": 123},
+                    "gateway": {"repository": repository, "repository_id": 456}}}},
+        }
+        def result_comment(extra=()):
+            body = chr(10).join([
+                "gateway-result:v1", "", f"Request: {request_id}", *extra, "Status: ok",
+                f"Workflow run: https://github.com/{repository}/actions/runs/42", "",
+                "JSON result:", json.dumps(payload),
+            ])
+            return {"id": 95, "user": {"login": "github-actions[bot]"}, "body": body}
+        queue_run = {"id": 41, "path": ".github/workflows/gateway-inbox-queue.yml",
+            "repository": {"full_name": repository}}
+        with patch("scripts.process_gateway_queue.inspect_queue_run", return_value=queue_run), \
+             patch("scripts.process_gateway_queue.inspect_preview_run") as inspect_preview, \
+             patch("scripts.process_gateway_queue.inspect_legacy_apply_run") as inspect_apply:
+            self.assertEqual(verified_result_comments_for_record("token", repository, record, [result_comment()], issue_number=99), [])
+            mismatched_header = result_comment((f"Queue workflow run: https://github.com/{repository}/actions/runs/99",))
+            self.assertEqual(verified_result_comments_for_record("token", repository, record, [mismatched_header], issue_number=99), [])
+        inspect_preview.assert_not_called()
+        inspect_apply.assert_not_called()
+
+    def test_legacy_run_identity_requires_exact_issue_request_and_admitted_sha(self):
+        repository = "mojtaba-arvin/github-agent-gateway"
+        preview = {"id": 40, "path": ".github/workflows/gateway-inbox-preview.yml",
+            "event": "issues", "display_title": "Gateway Issue Inbox preview / issue-99",
+            "head_sha": "b" * 40, "repository": {"full_name": repository}}
+        apply = {"id": 42, "path": ".github/workflows/gateway-inbox-apply.yml",
+            "event": "workflow_dispatch", "display_title": "Gateway Issue Inbox / legacy-request",
+            "head_sha": "b" * 40, "status": "completed", "conclusion": "success",
+            "repository": {"full_name": repository}}
+        self.assertTrue(is_exact_preview_run(preview, repository, "40", 99, "b" * 40))
+        self.assertFalse(is_exact_preview_run({**preview, "display_title": "Gateway Issue Inbox preview / issue-98"}, repository, "40", 99, "b" * 40))
+        self.assertFalse(is_exact_preview_run({**preview, "head_sha": "c" * 40}, repository, "40", 99, "b" * 40))
+        self.assertTrue(is_exact_legacy_apply_run(apply, repository, "42", "legacy-request", "b" * 40))
+        self.assertFalse(is_exact_legacy_apply_run({**apply, "display_title": "Gateway Issue Inbox / another-request"}, repository, "42", "legacy-request", "b" * 40))
+        self.assertFalse(is_exact_legacy_apply_run({**apply, "head_sha": "c" * 40}, repository, "42", "legacy-request", "b" * 40))
+        self.assertFalse(is_exact_legacy_apply_run({**apply, "repository": {"full_name": "other/repo"}}, repository, "42", "legacy-request", "b" * 40))
+
+
+
     def test_verified_success_result_closes_issue_with_shared_lifecycle_reason(self):
         from gateway.issue_lifecycle import close_reason_for_result
         with patch("scripts.process_gateway_queue.api") as api_mock:
@@ -939,70 +1067,11 @@ class GatewayQueueRecordTests(unittest.TestCase):
 if __name__=="__main__":
     unittest.main()
 
-class LegacyTerminalResultRecoveryTests(unittest.TestCase):
-    def test_legacy_result_requires_exact_parent_preview_apply_and_target(self):
-        repository="mojtaba-arvin/github-agent-gateway"
-        target="mojtaba-arvin/health-monitoring-helmet"
-        record={
-            "request_id":"legacy-helmet-qualify",
-            "request_digest":"a"*64,
-            "repository":target,
-            "queue_run_id":"41",
-            "queue_run_url":f"https://github.com/{repository}/actions/runs/41",
-            "preview_run":f"https://github.com/{repository}/actions/runs/43",
-        }
-        payload={"capability_id":"GH-022","data":{"qualification":{"attestation":{"target":{"repository":target}}}}}
-        body="\n".join([
-            "gateway-result:v1","",
-            "Request: legacy-helmet-qualify",
-            "Actor ID: 6056661",
-            "Gateway App: mojtaba-repository-automation[bot]",
-            "Status: ok",
-            f"Workflow run: https://github.com/{repository}/actions/runs/42",
-            "JSON result:",
-            json.dumps(payload),
-        ])
-        comment={"id":92,"user":{"login":"github-actions[bot]"},"body":body}
-        queue_run={"id":41,"path":".github/workflows/gateway-inbox-queue.yml",
-            "repository":{"full_name":repository}}
-        preview_run={"id":43,"path":".github/workflows/gateway-inbox-preview.yml",
-            "event":"issue_comment","display_title":"Gateway Issue Inbox preview / issue-6942",
-            "repository":{"full_name":repository}}
-        apply_run={"id":42,"path":".github/workflows/gateway-inbox-apply.yml",
-            "event":"workflow_dispatch","display_title":"Gateway Issue Inbox / legacy-helmet-qualify",
-            "repository":{"full_name":repository}}
-        with patch("scripts.process_gateway_queue.inspect_queue_run",return_value=queue_run), \
-             patch("scripts.process_gateway_queue.inspect_preview_run",return_value=preview_run), \
-             patch("scripts.process_gateway_queue.inspect_legacy_apply_run",return_value=apply_run):
-            self.assertEqual(verified_result_comments_for_record(
-                "token",repository,record,[comment],"https://github.com",6942),[comment])
-        wrong_target={**payload,"data":{"qualification":{"attestation":{"target":{"repository":"mojtaba-arvin/other"}}}}}
-        wrong_comment={**comment,"body":body.replace(json.dumps(payload),json.dumps(wrong_target))}
-        with patch("scripts.process_gateway_queue.inspect_queue_run",return_value=queue_run), \
-             patch("scripts.process_gateway_queue.inspect_preview_run",return_value=preview_run), \
-             patch("scripts.process_gateway_queue.inspect_legacy_apply_run",return_value=apply_run):
-            self.assertEqual(verified_result_comments_for_record(
-                "token",repository,record,[wrong_comment],"https://github.com",6942),[])
-        with patch("scripts.process_gateway_queue.inspect_queue_run",return_value=queue_run), \
-             patch("scripts.process_gateway_queue.inspect_preview_run",return_value=preview_run), \
-             patch("scripts.process_gateway_queue.inspect_legacy_apply_run",return_value=None):
-            self.assertEqual(verified_result_comments_for_record(
-                "token",repository,record,[comment],"https://github.com",6942),[])
-
-    def test_legacy_apply_and_preview_run_names_are_exact(self):
-        repository="mojtaba-arvin/github-agent-gateway"
-        apply={"id":42,"event":"workflow_dispatch","path":".github/workflows/gateway-inbox-apply.yml",
-            "display_title":"Gateway Issue Inbox / legacy-helmet-qualify",
-            "repository":{"full_name":repository}}
-        preview={"id":43,"event":"issue_comment","path":".github/workflows/gateway-inbox-preview.yml",
-            "display_title":"Gateway Issue Inbox preview / issue-6942",
-            "repository":{"full_name":repository}}
-        self.assertTrue(is_exact_legacy_apply_run(apply,repository,"42","legacy-helmet-qualify"))
-        self.assertFalse(is_exact_legacy_apply_run({**apply,"display_title":"Gateway Issue Inbox / another-request"},repository,"42","legacy-helmet-qualify"))
-        self.assertTrue(is_exact_preview_run(preview,repository,"43",6942))
-        self.assertFalse(is_exact_preview_run({**preview,"display_title":"Gateway Issue Inbox preview / issue-6943"},repository,"43",6942))
+class PayloadTargetCompatibilityTests(unittest.TestCase):
+    def test_payload_targets_repository_is_case_insensitive(self):
         self.assertTrue(payload_targets_repository({"data":{"target":{"repository":"Owner/Repo"}}},"owner/repo"))
         self.assertFalse(payload_targets_repository({"data":{"target":{"repository":"Owner/Other"}}},"owner/repo"))
+
 
 class FailedDispatchRecoveryTests(unittest.TestCase):
     def test_only_unaccepted_failed_dispatch_with_complete_empty_inventory_is_requeued(self):
