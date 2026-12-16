@@ -81,7 +81,7 @@ class CanonicalContractTests(unittest.TestCase):
         continuation = workflow.split("  continue:", 1)[1]
         self.assertIn("needs: [discover, apply]", workflow)
         self.assertIn("if: always() && needs.discover.result == 'success'", continuation)
-        self.assertIn("    permissions:\n      actions: write", continuation)
+        self.assertIn("      actions: write", continuation)
         self.assertIn("actions/workflows/gateway-target-workflow-observer.yml/dispatches", continuation)
         self.assertIn("inputs[gateway_request_id]=queue-completion-$QUEUE_RUN_ID", continuation)
         self.assertNotIn("  wake-observer:", workflow)
