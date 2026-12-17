@@ -101,6 +101,8 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("--exact-source-repository-ids", workflow)
         self.assertIn("--exact-object-numbers", workflow)
         self.assertIn("--exact-workflow-run-ids", workflow)
+        self.assertIn('branch="feat/issue-69-exact-evidence-run-${GITHUB_RUN_ID}"', workflow)
+        self.assertNotIn('branch="feat/exact-github-evidence-run-', workflow)
         self.assertIn("policy-gate", workflow)
         self.assertIn("rev-parse \"origin/main:$path\"", workflow)
 
