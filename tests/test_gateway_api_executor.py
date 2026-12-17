@@ -3863,6 +3863,7 @@ class ReplacementPrRefDeleteTests(unittest.TestCase):
                         "repo": {"full_name": "example-org/example-repo" if not self.wrong_base else "other-org/other-repo"},
                     },
                     "head": {
+                        "ref": "replacement-branch",
                         "sha": "9" * 40,
                         "repo": {"full_name": "example-org/replacement-branch"},
                     },
