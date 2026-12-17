@@ -27,12 +27,12 @@ class GatewayReleaseValidationTests(unittest.TestCase):
 - Reject an invalid authorization boundary.
 """
 
-    def test_repository_candidate_metadata_validates_as_a_prerelease(self) -> None:
+    def test_repository_stable_release_metadata_validates(self) -> None:
         root = Path(__file__).resolve().parents[1]
         version = (root / "VERSION").read_text(encoding="utf-8").strip()
         changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
         validated, notes = validate_release(version, "v" + version, changelog)
-        self.assertEqual(validated, "0.1.0-rc.8")
+        self.assertEqual(validated, "0.1.0")
         self.assertIn("### Changed", notes)
 
     def test_repository_candidate_cli_validates_temporary_release_fixture(self) -> None:

@@ -147,6 +147,31 @@ If any check fails, correct source data or regenerate the identifier and validat
 - Never request PATs, App private keys, installation tokens, or secret values from the user.
 - Owner-run commands are exceptional: reserve them for genuine owner-local actions or an explicitly authorized fallback. Explain why the connected integration and Gateway cannot perform the operation; do not leave agent-owned preparation unfinished.
 
+## Bootstrap initial adoption and self-adoption
+
+These are separate GH-021 operations with independent immutable Bootstrap source pins. Never substitute one route's source SHA for another.
+
+### Legacy initial adoption — Bootstrap dev19
+
+Use only when the destination does not contain a valid Bootstrap manifest. The immutable source is Bootstrap v0.1.0-dev.19 at `5a970416f0ad503f5f91aca231ab87ec5e30e6cb`.
+
+1. Run `bootstrap.adoption` Preview with `contract_version: 1`, `operation: "preview"`, the exact dev19 `source_commit`, and `profile: "standard-agent"`.
+2. Continue only on `READY`, `writes_performed=false`, and a `READY` read-only Gateway Child result. Review destination base, composite plan digest, ownership, path decisions, and package closure.
+3. Apply only with the exact source, profile, Preview destination base, Preview plan digest, and a new unique idempotency key. Required Apply scopes are Contents:write, Workflows:write, Issues:write, and Pull requests:write.
+4. If destination preflight reports unsupported Issue-title policy, disabled Issues, path drift, package closure errors, or another conflict, do not bypass it or write directly. Preserve the target and stop before mutation.
+
+### Canonical self-adoption — Bootstrap dev39
+
+Use only for `mojtaba-arvin/github-repository-bootstrap`. The source is the immutable v0.1.0-dev.39 Release commit `f86f6faaf069fbe7cd93a09f551dd294aa63e5cb`; it is not the legacy dev19 initial-adoption source or the dev39 Template Update source.
+
+1. Preview with `bootstrap.self_adoption`, `operation: "preview"`, the exact dev39 `source_commit`, and a distinct immutable `candidate_commit` descended from that release and created after its publication.
+2. Continue only on `READY`, `no_writes=true`, and a manifest-only plan for `bootstrap-manifest.json`.
+3. Apply with the exact Preview source, candidate, destination base, plan digest, and a new unique idempotency key. The executor revalidates release ancestry and the exact destination snapshot, uses trusted-actor commit identity, and creates a reviewable manifest-only PR; it never writes the default branch. The operation-specific Apply scopes are Contents:write and Pull requests:write.
+
+### Existing-adopter Template Update
+
+Keep this route separate. New Preview/Apply requests use the current immutable Bootstrap dev39 Template Update source `855b8b796a7ecb782570266475470bb7037714dc` and the `template_update_preview` / `template_update_apply` operation names below.
+
 ## Shared Bootstrap template updates
 
 For an existing schema-v2 Bootstrap adopter, agents MUST use the configured central Gateway's GH-021 Template Update Preview/Apply mode. Do not dispatch `.github/workflows/template-update.yml`; it is a read-only deprecation shim. Do not use the destination's `GITHUB_TOKEN`, a target-local privileged workflow, or an improvised CLI/API fallback for agent-driven updates.
