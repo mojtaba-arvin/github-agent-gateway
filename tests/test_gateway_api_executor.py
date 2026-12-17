@@ -1152,7 +1152,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         client=OrphanedQueuedRun()
         with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep"):
             result=execute(request("workflow.run.cancel", {"run_id":123}),"app-token")
-        self.assertEqual(result["status"],"ok")
+        self.assertEqual(result["status"],"cancelled")
         self.assertTrue(result["data"]["cancelled"])
         self.assertTrue(any(method == "POST" and path.endswith("/actions/runs/123/force-cancel")
                             for method,path,_,_ in client.calls))
@@ -1188,11 +1188,45 @@ class P0WorkflowExecutionTests(unittest.TestCase):
                 execute(request("workflow.run.cancel", {"run_id":123}),"app-token")
         self.assertFalse(client.force_cancelled)
 
+    def test_workflow_cancel_returns_partial_when_run_remains_active(self):
+        class SlowCancellation(FakeClient):
+            def request(self, method, path, payload=None, **kwargs):
+                if path.endswith("/actions/runs/123/cancel"):
+                    self.calls.append((method, path, payload, kwargs))
+                    return None, {}
+                return super().request(method, path, payload, **kwargs)
+
+        client = SlowCancellation()
+        with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep"):
+            result = execute(request("workflow.run.cancel", {"run_id": 123}), "app-token")
+        self.assertEqual(result["status"], "partial")
+        self.assertFalse(result["data"]["cancelled"])
+        self.assertEqual(result["data"]["status"], "in_progress")
+        self.assertIn("has not reached a terminal state", result["warning"])
+        self.assertEqual(sum(1 for method, path, _, _ in client.calls if path.endswith("/cancel")), 1)
+
+    def test_workflow_cancel_reports_non_cancelled_terminal_run_as_ok(self):
+        class AlreadySuccessful(FakeClient):
+            def get(self, path):
+                if path.endswith("/actions/runs/123"):
+                    return {"id": 123, "status": "completed", "conclusion": "success",
+                            "head_sha": SHA, "head_branch": "main",
+                            "html_url": "https://github.com/example-org/example-repo/actions/runs/123"}
+                return super().get(path)
+
+        client = AlreadySuccessful()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("workflow.run.cancel", {"run_id": 123}), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertFalse(result["data"]["cancelled"])
+        self.assertEqual(result["data"]["conclusion"], "success")
+        self.assertFalse(any(method == "POST" and path.endswith("/cancel") for method, path, _, _ in client.calls))
+
     def test_workflow_cancel_waits_for_cancelled_terminal_conclusion(self):
         client=FakeClient()
         with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep"):
             result=execute(request("workflow.run.cancel", {"run_id":123}),"app-token")
-        self.assertEqual(result["status"],"ok")
+        self.assertEqual(result["status"],"cancelled")
         self.assertTrue(result["data"]["cancelled"])
         self.assertEqual(result["data"]["conclusion"],"cancelled")
 
