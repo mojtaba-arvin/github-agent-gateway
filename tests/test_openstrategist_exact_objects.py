@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import unittest
+from pathlib import Path
 
 from scripts.openstrategist_exact_objects import (
     _evidence,
@@ -87,6 +88,21 @@ class MinimizedMetadataTests(unittest.TestCase):
             "exact source object is not available to the installed App",
         )
         self.assertNotIn("private payload", _safe_error(RuntimeError("private payload")))
+
+
+class WorkflowContractTests(unittest.TestCase):
+    def test_gateway_workflow_exposes_exact_mode_and_pins_reviewed_collector_source(self):
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github/workflows/openstrategist-evidence-ingestion.yml").read_text(encoding="utf-8")
+        self.assertIn("exact_source_repository_ids", workflow)
+        self.assertIn("exact_object_numbers", workflow)
+        self.assertIn("exact_workflow_run_ids", workflow)
+        self.assertIn("ref: b8e0ac3c63f82fb6b7d714c8f4868aff1b89c5bb", workflow)
+        self.assertIn("--exact-source-repository-ids", workflow)
+        self.assertIn("--exact-object-numbers", workflow)
+        self.assertIn("--exact-workflow-run-ids", workflow)
+        self.assertIn("policy-gate", workflow)
+        self.assertIn("git rev-parse \"origin/main:$path\"", workflow)
 
 
 class DeterministicEvidenceTests(unittest.TestCase):
