@@ -1510,7 +1510,24 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         if not isinstance(run, dict):
             raise TaskError("workflow run response is invalid")
         if op.endswith(".cancel") and run.get("status") != "completed":
-            client.request("POST", run_path + "/cancel")
+            try:
+                client.request("POST", run_path + "/cancel")
+            except GitHubAPIError as exc:
+                if exc.status != 409:
+                    raise
+                # GitHub can leave a workflow run orphaned in queued state before it
+                # ever receives a job. The normal cancel endpoint then returns 409.
+                # Force-cancel is permitted only after an exact fresh read-back proves
+                # that this same run is still queued and has no jobs to interrupt.
+                run = client.get(run_path)
+                if not isinstance(run, dict):
+                    raise TaskError("workflow run response became invalid during cancellation preflight")
+                if run.get("status") != "queued":
+                    raise
+                jobs_before_force_cancel = client.paginate(f"{repo}/actions/runs/{run_id}/jobs")
+                if jobs_before_force_cancel:
+                    raise
+                client.request("POST", run_path + "/force-cancel")
             for _ in range(15):
                 time.sleep(2)
                 run=client.get(run_path)

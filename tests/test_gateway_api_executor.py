@@ -1107,6 +1107,78 @@ class P0WorkflowExecutionTests(unittest.TestCase):
                             for method, path, _, _ in client.calls))
 
 
+    def test_workflow_cancel_force_cancels_only_orphaned_queued_run_with_zero_jobs(self):
+        class OrphanedQueuedRun(FakeClient):
+            def __init__(self):
+                super().__init__()
+                self.force_cancelled = False
+
+            def get(self, path):
+                if path.endswith("/actions/runs/123"):
+                    return {
+                        "id": 123,
+                        "status": "completed" if self.force_cancelled else "queued",
+                        "conclusion": "cancelled" if self.force_cancelled else None,
+                        "head_sha": SHA,
+                        "head_branch": "main",
+                        "html_url": "https://github.com/example-org/example-repo/actions/runs/123",
+                    }
+                return super().get(path)
+
+            def paginate(self, path):
+                if path.endswith("/actions/runs/123/jobs"):
+                    return []
+                return super().paginate(path)
+
+            def request(self, method, path, payload=None, **kwargs):
+                if path.endswith("/actions/runs/123/cancel"):
+                    self.calls.append((method, path, payload, kwargs))
+                    raise GitHubAPIError(409, "Cannot cancel a workflow run that has not been queued yet.")
+                if path.endswith("/actions/runs/123/force-cancel"):
+                    self.calls.append((method, path, payload, kwargs))
+                    self.force_cancelled = True
+                    return None, {}
+                return super().request(method, path, payload, **kwargs)
+
+        client=OrphanedQueuedRun()
+        with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep"):
+            result=execute(request("workflow.run.cancel", {"run_id":123}),"app-token")
+        self.assertEqual(result["status"],"ok")
+        self.assertTrue(result["data"]["cancelled"])
+        self.assertTrue(any(method == "POST" and path.endswith("/actions/runs/123/force-cancel")
+                            for method,path,_,_ in client.calls))
+
+    def test_workflow_cancel_does_not_force_cancel_queued_run_with_jobs(self):
+        class QueuedRunWithJobs(FakeClient):
+            def __init__(self):
+                super().__init__()
+                self.force_cancelled = False
+
+            def get(self, path):
+                if path.endswith("/actions/runs/123"):
+                    return {"id":123,"status":"queued","conclusion":None,"head_sha":SHA,
+                            "head_branch":"main","html_url":"https://github.com/example-org/example-repo/actions/runs/123"}
+                return super().get(path)
+
+            def paginate(self, path):
+                if path.endswith("/actions/runs/123/jobs"):
+                    return [{"id":456,"name":"execute","status":"queued","conclusion":None}]
+                return super().paginate(path)
+
+            def request(self, method, path, payload=None, **kwargs):
+                if path.endswith("/actions/runs/123/cancel"):
+                    self.calls.append((method,path,payload,kwargs))
+                    raise GitHubAPIError(409,"conflict")
+                if path.endswith("/actions/runs/123/force-cancel"):
+                    self.force_cancelled = True
+                return super().request(method,path,payload,**kwargs)
+
+        client=QueuedRunWithJobs()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaises(GitHubAPIError):
+                execute(request("workflow.run.cancel", {"run_id":123}),"app-token")
+        self.assertFalse(client.force_cancelled)
+
     def test_workflow_cancel_waits_for_cancelled_terminal_conclusion(self):
         client=FakeClient()
         with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep"):
