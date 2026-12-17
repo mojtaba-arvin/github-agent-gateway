@@ -20,6 +20,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ### Fixed
 - Permit self-adoption Apply to bind the exact newer destination SHA returned by Preview instead of incorrectly requiring it to equal the immutable source Release SHA; retain candidate ancestry, plan digest, and destination revalidation.
 - Require exact replacement-PR content-transfer evidence and revalidate the replacement PR head before branch deletion.
+- Align GH-005 live-evidence documentation and contract assertions with the eight verified Gateway App-backed DISCARD retirements while retaining the independent-consumer acceptance boundary.
 
 ## [0.1.0-rc.8] - 2026-12-17
 
@@ -114,9 +115,40 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ### Added
 - Provide a GitHub App-backed Issue Inbox for versioned, schema-validated requests, authenticated actor checks, exact target identity/visibility checks, and auditable terminal results.
 - Add a durable queue with bounded admission, FIFO ordering, per-target serialization, rate-limit-aware retries, exact request digests, idempotency checks, and manual review for ambiguous writes.
-- Expose registered GitHub REST and GraphQL operations with strict request schemas and operation-scoped App permissions.
-- Add the first source-first product release lifecycle with a protected immutable-tag rule and a tag-bound GitHub Release workflow.
+- Expose registered GitHub capabilities for workflow dispatch and run diagnostics, bounded REST and repository-scoped GraphQL operations, repository metadata, labels and milestones, governance inspection and approved mutation, refs and tags, Releases, deployments, Environments, and public personal-owner installation inventory.
+- Add sanitized API-usage and queue-capacity evidence, including separate measurement of Gateway control-plane traffic and GitHub App installation-token operations.
+
+### Changed
+- Keep the Gateway GitHub-only: it does not provide a shell, general-purpose execution runtime, unrestricted REST proxy, or arbitrary GraphQL tunnel.
+- Use short-lived, minimum-permission GitHub App installation tokens for target operations; keep App credentials in protected Gateway Actions rather than consumer repositories. The installation-wide metadata-read token is a narrowly scoped exception for GH-023 public personal-owner inventory.
+- Preserve consumer-owned branch protection, rulesets, required checks, and approval policies; Gateway operations fail closed when identity, permissions, pagination, or read-back evidence is incomplete.
+- Treat branch deletion as non-atomic because GitHub does not expose compare-and-delete; require exact-SHA and lifecycle preflight, then verify the ref is absent.
+- Document bounded acceptance: GH-003 exposes only registered REST routes, with workflow-permission and immutable-release route acceptance still pending; GH-012 homepage URL support also awaits live acceptance.
+- Keep GH-018 Projects v2 Organization-only and not production-enabled without a qualifying Organization installation and permission grant.
+- Keep GH-021 Bootstrap initial adoption, self-adoption, and fresh current-source consumer acceptance explicitly pending; existing-adopter Template Update evidence remains limited to the recorded consumers and immutable source pins.
+- Preserve the GH-008 24 KB inline Issue upload limit; larger assets use verified workflow artifacts.
+- Identify this as a prerelease candidate, not a stable support-window or compatibility guarantee.
 
 ### Security
-- Use short-lived, single-repository GitHub App installation tokens; keep private keys in the protected GitHub Actions token-minting boundary and never accept caller-supplied credentials or arbitrary hosts.
+- Separate Gateway control-plane credentials from target execution credentials, redact credentials and private-target metadata from public results, and prohibit automatic replay after ambiguous or partial writes.
+- Restrict each capability to registered methods, paths, fields, and permission contracts; do not broaden App grants automatically.
 
+### Fixed
+- Add durable lifecycle reconciliation for trusted workflow results, bounded duplicate/idempotency validation, and GraphQL comment batching with complete REST-pagination fallback.
+- Improve queue telemetry to distinguish handled HTTP responses, unhandled API errors, transport errors, and rate-limit responses.
+- Filter GH-005 active workflow inventory server-side by active status with bounded 20-run pages, avoiding oversized full workflow-history responses.
+
+## [0.1.0-dev.40] - 2026-12-12
+
+### Added
+- Define a versioned Gateway product release lifecycle with a curated changelog, compatibility guidance, and deliberate GitHub Release publication.
+
+### Changed
+- Pin GH-021 initial adoption, self-adoption, and existing-adopter Template Update to immutable Bootstrap v0.1.0-dev.19; preserve the existing least-privilege permission model.
+- Align GH-021 capability catalog and operator documentation with the registered minimum permission sets, including `workflows:write` for Template Update and existing-PR Apply.
+- Record fresh GH-022 qualification evidence for the Bootstrap dev19 release path and PrefetchGuard existing-PR Apply scope.
+- Record live GH-007 protected-tag creation and GH-008 immutable Release publication evidence for Bootstrap dev19.
+
+### Fixed
+- Add `workflows` to the GH-022 `required_permissions` schema allowlist so workflow-file writes can be qualified before Apply.
+- Add regression coverage for GH-022 workflow permission qualification and update Bootstrap source-pin contract tests.
