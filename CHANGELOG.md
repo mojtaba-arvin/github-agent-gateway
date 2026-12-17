@@ -6,6 +6,22 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-17
+
+### Added
+- Publish the first stable Gateway product/control-plane release with the GitHub App Issue Inbox, durable serialized queue, strict typed request contracts, and source-first distribution model.
+- Complete the canonical Bootstrap dev39 self-adoption flow through a read-only immutable-Release Preview and a manifest-only PR that merged with exact manifest read-back.
+
+### Changed
+- Keep the three GH-021 Bootstrap routes independent: legacy initial adoption remains pinned to dev19, canonical self-adoption to immutable dev39 Release commit `f86f6faaf069fbe7cd93a09f551dd294aa63e5cb`, and existing-adopter Template Update to its separately approved dev39 source `855b8b796a7ecb782570266475470bb7037714dc`.
+- Report GH-021 as bounded: initial-adoption Preview and read-only child qualification are live verified, but initial-adoption Apply remains subject to destination Issue-title, Issues-enabled, ownership, and package-closure preconditions; existing-PR in-place update/replay remains pending.
+- Consume OpenStrategist preflight execution artifacts and persist correlated outcome records.
+
+### Fixed
+- Permit self-adoption Apply to bind the exact newer destination SHA returned by Preview instead of incorrectly requiring it to equal the immutable source Release SHA; retain candidate ancestry, plan digest, and destination revalidation.
+- Require exact replacement-PR content-transfer evidence and revalidate the replacement PR head before branch deletion.
+- Align GH-005 live-evidence documentation and contract assertions with the eight verified Gateway App-backed DISCARD retirements while retaining the independent-consumer acceptance boundary.
+
 ## [0.1.0-rc.8] - 2026-12-17
 
 ### Fixed
@@ -38,13 +54,17 @@ The format follows the categories in the [Gateway product release policy](docs/p
 - Bind asynchronous Apply terminal results to the exact request digest, target repository, Preview run, parent queue run, and request-specific child Apply run; reject cross-request queue-slot correlation.
 - Paginate the exact durable Apply workflow's queued and in-progress run inventories, validate every page and stable total, and fail closed on truncated, duplicate, or escaped pagination.
 - Keep exact durable queue-worker recovery independent of an unavailable or sample-limited repository-wide stale-run inventory; defer broad cleanup without blocking a safe serialized wake-up.
-- Dispatch admitted Apply workflows from the queue-discovery worker to remove the second runner-queue hop while preserving serialized leases and idempotent dispatch.
+- Dispatch admitted Apply workflows from the queue-discovery worker to remove the second runner-queue hop while preserving serialized dispatch.
 - Fall back from an oversized GH-005 compare response to bounded tree-only proof without increasing the 1 MB response cap; return typed lifecycle-evidence failures when the fallback cannot complete.
+
+### Changed
+- Record bounded GH-021 App-backed Template Update Apply acceptance: PR creation and exact read-back succeeded for eight adopters using Bootstrap dev22: resilient-delivery #187, open-ielts-strategy #484, openstrategist #159, voxpipe #446, data-to-decision-copilot #389, health-monitoring-helmet #639, ghif #285, and agent-native #859. The Gateway self-target Preview remains fail-closed on three managed-path drift conflicts and performed no writes; GH-021 is not declared generally accepted.
+
 
 ## [0.1.0-rc.5] - 2026-12-14
 
 ### Changed
-- Advance GH-021 existing-adopter Template Update to the immutable Bootstrap `v0.1.0-dev.28` release commit after the current-pin reconciliation fix passed exact-head validation.
+- Pin existing-adopter Bootstrap Template Update to immutable Bootstrap v0.1.0-dev.27 release commit `f1ad259cac4a74cfc39487ad71dbdf4ba26925b6`; keep dev19 initial-adoption and self-adoption pins independent. Preserve historical dev22/dev26 acceptance evidence and the immutable dev25 publication.
 
 ### Fixed
 - Revalidate a draft Release's tag target, VERSION prerelease status, title, and matching changelog section before publication; verify the published metadata and tag target afterward.
@@ -53,27 +73,6 @@ The format follows the categories in the [Gateway product release policy](docs/p
 - Validate version-tag names against `VERSION` at the exact target commit before creating `v*` tags.
 - Require target-scoped idempotency keys for tag and Release creation; verify existing tag targets, Release title/tag equality, prerelease metadata, matching CHANGELOG section, and exact read-after-write metadata before reporting success.
 - Keep requests in `MANUAL_REVIEW_REQUIRED` out of automatic Apply dispatch even when stale retry/initial-dispatch flags are present.
-
-### Changed
-- Pin existing-adopter Bootstrap Template Update to immutable Bootstrap v0.1.0-dev.27 release commit `f1ad259cac4a74cfc39487ad71dbdf4ba26925b6`; keep dev19 initial-adoption and self-adoption pins independent. Preserve historical dev22/dev26 acceptance evidence and the immutable dev25 publication.
-
-## [0.1.0-rc.5] - 2026-12-14
-
-### Added
-- Add durable queue reconciliation for rejected, duplicate, and orphaned requests, with atomic request/idempotency claims and explicit manual-review quarantine when claim admission is ambiguous.
-- Add batch-scoped GH-005 authorization so multi-branch cleanup remains bound to one reviewed target, default-branch SHA, and exact ref/SHA/disposition set.
-
-### Changed
-- Exclude only authenticated bot-authored, explicitly labeled machine-state index Issues from GH-005 linked-work checks; ordinary and unlabelled Issues remain blockers.
-- Preserve per-Issue benchmark diagnostics on failed parity runs and derive benchmark failure status from the canonical metrics counters.
-
-### Fixed
-- Classify duplicate atomic claims as deterministic not-planned outcomes, close their source Issues only after publishing the failure result, and remove the gateway-request label.
-- Quarantine ambiguous atomic-claim failures with exact request identity and digest evidence; disable automatic replay until manual review.
-- Read GraphQL error and rate-limit counters from the metrics source when determining queue-comment benchmark status.
-- Recognize branch content already merged through an associated PR to the current default branch, even when later commits edit the same file; require the merged commit to remain reachable and retain exact-SHA preflight.
-- Repair deterministic request-failure cleanup so terminal GH-005 failures can close the source Issue and remove the request label without a secondary exception.
-- Make the product release workflow accept the Gateway-injected request ID and expose it in the run name so GH-001 can correlate deliberate RC publication.
 
 ### Changed
 - Record bounded GH-021 App-backed Template Update Apply acceptance: PR creation and exact read-back succeeded for eight adopters using Bootstrap dev22: resilient-delivery #187, open-ielts-strategy #484, openstrategist #159, voxpipe #446, data-to-decision-copilot #389, health-monitoring-helmet #639, ghif #285, and agent-native #859. The Gateway self-target Preview remains fail-closed on three managed-path drift conflicts and performed no writes; GH-021 is not declared generally accepted.
@@ -99,7 +98,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ### Changed
 - Serialize queue admission, dispatch, recovery, and manual-review reconciliation more strictly; bound duplicate checks, comment reads, active-workflow inventory, and branch-tree inspection to reduce API cost and fail closed on incomplete evidence.
-- Align GH-005 lifecycle permissions and capability documentation with the executable preflight contract; preserve explicit pending status for the new unique-content discard path until live acceptance is complete.
+- Align GH-005 lifecycle permissions and capability documentation with the implemented preflight contract; preserve explicit pending status for the new unique-content discard path until live acceptance is complete.
 - Add queue-capacity, comment-read benchmark, and sanitized GitHub App API-usage evidence.
 - Keep Gateway at prerelease status; GH-005 unique-content discard remains code/contract tested but not live-accepted, and no stable support window is implied.
 
@@ -153,8 +152,3 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ### Fixed
 - Add `workflows` to the GH-022 `required_permissions` schema allowlist so workflow-file writes can be qualified before Apply.
 - Add regression coverage for GH-022 workflow permission qualification and update Bootstrap source-pin contract tests.
-
-## [Unreleased]
-
-### Fixed
-- Align GH-005 live-evidence documentation and contract assertions with the eight verified Gateway App-backed DISCARD retirements; retain the independent-consumer acceptance boundary.

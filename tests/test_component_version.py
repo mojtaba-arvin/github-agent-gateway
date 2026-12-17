@@ -16,7 +16,6 @@ class ComponentVersionTests(unittest.TestCase):
     def test_version_file_contains_semver(self):
         version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
         self.assertRegex(version, SEMVER.pattern)
-        self.assertIn("-", version, "unreleased Gateway versions must remain pre-release versions")
 
 
 if __name__ == "__main__":
