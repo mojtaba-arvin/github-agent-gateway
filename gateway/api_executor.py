@@ -1775,6 +1775,8 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                 raise TaskError("Pages site read-back did not confirm requested build_type")
             if "cname" in expected_body and readback.get("cname") != expected_body["cname"]:
                 raise TaskError("Pages site read-back did not confirm requested cname")
+            if "https_enforced" in expected_body and readback.get("https_enforced") is not expected_body["https_enforced"]:
+                raise TaskError("Pages site read-back did not confirm requested https_enforced state")
         return _result(op, "ok", {"method": method, "path": p["path"], "response": response,
                                  "readback": readback, "verified": True})
 

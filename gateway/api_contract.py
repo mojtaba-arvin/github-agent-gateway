@@ -17,12 +17,11 @@ MARKER = "gateway-request:v1"
 BOOTSTRAP_SOURCE_REPOSITORY = "mojtaba-arvin/github-repository-bootstrap"
 BOOTSTRAP_SOURCE_COMMIT = "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
 BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
-BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "855b8b796a7ecb782570266475470bb7037714dc"
+BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "39b749e51aeef586c893a0ffdf7b48bf69c0f819"
 BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
     "8d41897a096cb8377b26150914ca40a962114134",
     "2398ec4005e3a87c88fa6e07af683da70174623d",
     "7611a5c81fa3740fc9f0304093738dcd28a6dde4",
-    "39b749e51aeef586c893a0ffdf7b48bf69c0f819",
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
 })
 
@@ -192,7 +191,7 @@ _GENERIC_REST_ENDPOINTS = (
     ("GET", re.compile(r"^/check-suites/[1-9][0-9]*/check-runs$"), {"checks": "read"}, True, frozenset(), frozenset()),
     ("GET", re.compile(r"^/deployments$"), {"deployments": "read"}, True, frozenset(), frozenset()),
     ("POST", re.compile(r"^/pages$"), {"pages": "write", "administration": "write"}, False, frozenset({"build_type"}), frozenset({"build_type"})),
-    ("PUT", re.compile(r"^/pages$"), {"pages": "write", "administration": "write"}, False, frozenset({"build_type", "cname"}), frozenset({"build_type"})),
+    ("PUT", re.compile(r"^/pages$"), {"pages": "write", "administration": "write"}, False, frozenset({"build_type", "cname", "https_enforced"}), frozenset({"build_type"})),
     ("GET", re.compile(r"^/deployments/[1-9][0-9]*/statuses$"), {"deployments": "read"}, True, frozenset(), frozenset()),
     ("GET", re.compile(r"^/contents/[A-Za-z0-9._~/-]+$"), {"contents": "read"}, False, frozenset(), frozenset()),
     ("PUT", re.compile(r"^/contents/[A-Za-z0-9._~/-]+$"), {"contents": "write"}, False, frozenset({"message", "content", "sha", "branch", "committer", "author"}), frozenset({"message", "content"})),
@@ -250,6 +249,8 @@ def _resolve_generic_rest(params: dict[str, Any]) -> Operation:
                     or not re.fullmatch(r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}", cname)
                 ):
                     raise TaskError("Pages custom domain must be a valid DNS hostname or null")
+            if method == "PUT" and path == "/pages" and "https_enforced" in body and type(body["https_enforced"]) is not bool:
+                raise TaskError("Pages https_enforced must be a boolean")
             if method == "POST" and path == "/git/refs":
                 if (not isinstance(body.get("ref"), str) or not re.fullmatch(r"refs/heads/[A-Za-z0-9._/-]{1,200}", body["ref"])
                         or any(part in {"", ".", ".."} for part in body["ref"].split("/")[2:])
