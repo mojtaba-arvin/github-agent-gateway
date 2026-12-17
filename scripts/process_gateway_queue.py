@@ -951,6 +951,9 @@ def payload_targets_repository(payload:Any,expected_target:str)->bool:
 
 def apply_runs_for_record(token:str,repository:str,repository_id:str,queue_run:dict[str,Any],
         record:dict[str,Any])->tuple[list[dict[str,Any]],bool]:
+    expected_gateway_sha=queue_run.get("head_sha") if isinstance(queue_run,dict) else None
+    if not isinstance(expected_gateway_sha,str) or not re.fullmatch(r"[0-9a-f]{40}",expected_gateway_sha):
+        return [],False
     owner,name=repository.split("/",1)
     query={"event":"workflow_dispatch","per_page":100}
     created_at=queue_run.get("created_at")
