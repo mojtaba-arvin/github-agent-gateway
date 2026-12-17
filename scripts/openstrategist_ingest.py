@@ -387,7 +387,7 @@ def main() -> int:
             return 2
         args.summary_json.parent.mkdir(parents=True, exist_ok=True)
         args.summary_json.write_text(
-            json.dumps(summary, indent=2, sort_keys=True) + "\\n", encoding="utf-8"
+            json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
         args.summary_markdown.parent.mkdir(parents=True, exist_ok=True)
         args.summary_markdown.write_text(markdown_summary(summary), encoding="utf-8")
