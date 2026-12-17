@@ -627,6 +627,12 @@ class GatewayRequestContractTests(unittest.TestCase):
             with self.subTest(params=params), self.assertRaises(TaskError):
                 parse_request(body("rest.refs.delete", params))
 
+    def test_ref_delete_contract_allows_gateway_to_derive_no_linked_work_from_live_preflight(self):
+        params = self.branch_delete_params()
+        params.pop("confirm_no_linked_issue_work")
+        parsed = parse_request(body("rest.refs.delete", params))
+        self.assertNotIn("confirm_no_linked_issue_work", parsed.params)
+
     def test_ref_delete_accepts_explicit_replacement_pr_proof_reference(self):
         params = self.branch_delete_params(
             lifecycle_evidence=(
@@ -709,9 +715,12 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertIn("expected_archive_tag_sha", serialized)
         self.assertIn('"dependentRequired"', serialized)
 
-    def test_ref_delete_accepts_explicit_discard_and_rejects_missing_or_conflicting_confirmation(self):
+    def test_ref_delete_accepts_policy_driven_discard_and_rejects_conflicting_confirmation(self):
         params = self.branch_delete_params()
         params["lifecycle_disposition"] = "DISCARD"
+        parsed_without_prompt = parse_request(body("rest.refs.delete", params))
+        self.assertEqual(parsed_without_prompt.params["lifecycle_disposition"], "DISCARD")
+        params["confirm_unique_content_discard"] = False
         with self.assertRaises(TaskError):
             parse_request(body("rest.refs.delete", params))
         params["confirm_unique_content_discard"] = True
@@ -1729,7 +1738,7 @@ class GH005StandingLifecycleAuthorizationDocumentationTests(unittest.TestCase):
         self.assertIn("not prompts for repeated user approval", capability["safety_constraints"])
         self.assertIn("exact per-ref SHA", capability["implementation_notes"])
         self.assertIn("expected_default_branch_sha", OPERATIONS["rest.refs.delete"].required)
-        self.assertIn("confirm_no_linked_issue_work", OPERATIONS["rest.refs.delete"].required)
+        self.assertNotIn("confirm_no_linked_issue_work", OPERATIONS["rest.refs.delete"].required)
 
 
 if __name__ == "__main__":
