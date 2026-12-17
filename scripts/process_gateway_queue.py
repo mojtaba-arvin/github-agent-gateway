@@ -963,10 +963,15 @@ def apply_runs_for_record(token:str,repository:str,repository_id:str,queue_run:d
         return [],False
     request_id=str(record.get("request_id") or "")
     digest=str(record.get("request_digest") or "")
+    expected_gateway_sha=queue_run.get("head_sha") if isinstance(queue_run,dict) else None
+    if not isinstance(expected_gateway_sha,str) or not re.fullmatch(r"[0-9a-f]{40}",expected_gateway_sha):
+        return [],False
     matches=[]
     for run in runs:
         run_id=str(run.get("id",""))
-        if is_exact_apply_run(run,repository,run_id,request_id,digest) or is_exact_legacy_apply_run(run,repository,run_id,request_id):
+        if is_exact_apply_run(run,repository,run_id,request_id,digest) or is_exact_legacy_apply_run(
+            run,repository,run_id,request_id,expected_gateway_sha
+        ):
             matches.append(run)
     return matches,complete
 
