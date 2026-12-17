@@ -208,7 +208,8 @@
                       "8d41897a096cb8377b26150914ca40a962114134",
                       "2398ec4005e3a87c88fa6e07af683da70174623d",
                       "7611a5c81fa3740fc9f0304093738dcd28a6dde4",
-                      "39b749e51aeef586c893a0ffdf7b48bf69c0f819"
+                      "39b749e51aeef586c893a0ffdf7b48bf69c0f819",
+                      "855b8b796a7ecb782570266475470bb7037714dc"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
                     "description": "Exact approved immutable Bootstrap release SHA. Current source is dev39; dev34 remains supported for compatibility."
@@ -269,7 +270,8 @@
                       "8d41897a096cb8377b26150914ca40a962114134",
                       "2398ec4005e3a87c88fa6e07af683da70174623d",
                       "7611a5c81fa3740fc9f0304093738dcd28a6dde4",
-                      "39b749e51aeef586c893a0ffdf7b48bf69c0f819"
+                      "39b749e51aeef586c893a0ffdf7b48bf69c0f819",
+                      "855b8b796a7ecb782570266475470bb7037714dc"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
                     "description": "Exact approved immutable Bootstrap release SHA. Current source is dev39; dev34 remains supported for compatibility."
