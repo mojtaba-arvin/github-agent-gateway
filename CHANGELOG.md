@@ -6,10 +6,10 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+## [0.1.0-rc.8] - 2026-12-17
+
 ### Fixed
 - Distinguish branch content transferred byte-for-byte to an open replacement PR from content merged to the default branch or explicitly discarded; bind the exact replacement PR head and revalidate it before deletion.
-
-## [0.1.0-rc.8] - 2026-12-17
 
 ### Changed
 - Approve the mixed-bundle-capable Bootstrap dev39 source `855b8b796a7ecb782570266475470bb7037714dc` for GH-021 Template Update Preview/Apply; retain prior dev39 sources `39b749e51aeef586c893a0ffdf7b48bf69c0f819`, `7611a5c81fa3740fc9f0304093738dcd28a6dde4`, and `2398ec4005e3a87c88fa6e07af683da70174623d`, plus dev34, only for explicit compatibility.
