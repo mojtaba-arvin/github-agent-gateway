@@ -1201,6 +1201,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
             result = execute(request("workflow.run.cancel", {"run_id": 123}), "app-token")
         self.assertEqual(result["status"], "partial")
         self.assertFalse(result["data"]["cancelled"])
+        self.assertEqual(result["data"]["outcome"], "cancellation_pending")
         self.assertEqual(result["data"]["status"], "in_progress")
         self.assertIn("has not reached a terminal state", result["warning"])
         self.assertEqual(sum(1 for method, path, _, _ in client.calls if path.endswith("/cancel")), 1)
@@ -1219,6 +1220,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
             result = execute(request("workflow.run.cancel", {"run_id": 123}), "app-token")
         self.assertEqual(result["status"], "ok")
         self.assertFalse(result["data"]["cancelled"])
+        self.assertEqual(result["data"]["outcome"], "already_terminal")
         self.assertEqual(result["data"]["conclusion"], "success")
         self.assertFalse(any(method == "POST" and path.endswith("/cancel") for method, path, _, _ in client.calls))
 
@@ -1228,6 +1230,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
             result=execute(request("workflow.run.cancel", {"run_id":123}),"app-token")
         self.assertEqual(result["status"],"cancelled")
         self.assertTrue(result["data"]["cancelled"])
+        self.assertEqual(result["data"]["outcome"], "cancelled")
         self.assertEqual(result["data"]["conclusion"],"cancelled")
 
 
