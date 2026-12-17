@@ -376,6 +376,7 @@ def main() -> int:
                 repository_ids=exact_repository_ids,
                 object_numbers=exact_object_numbers,
                 workflow_run_ids=exact_workflow_run_ids,
+                existing_checkpoints_dir=args.existing_checkpoints_dir,
                 run_id=str(args.run_id),
                 run_attempt=str(args.run_attempt),
             )
