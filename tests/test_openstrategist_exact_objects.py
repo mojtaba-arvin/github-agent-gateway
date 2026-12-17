@@ -218,6 +218,7 @@ class ExactPullRequestCollectionRegressionTests(unittest.TestCase):
         fake_source = FakeSourceClient()
         fake_app = FakeAppClient()
         collector_source = """import hashlib, json
+NORMALIZER_VERSION = "1"
 def utc_now():
     return "2026-12-17T07:00:00Z"
 def source_ref(repository_name, repository_id):
