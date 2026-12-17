@@ -1,0 +1,267 @@
+"""Consume an exact OpenStrategist preflight artifact and persist its result via a PR."""
+from __future__ import annotations
+import hashlib, json, os, re, subprocess, sys, tempfile, time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+TARGET = "mojtaba-arvin/openstrategist"
+TARGET_ID = 1484734686
+OWNER_ID = 6056661
+OWNER_LOGIN = "mojtaba-arvin"
+PREFLIGHT = ".github/workflows/execution-controller.yml"
+DOWNSTREAM = ".github/workflows/openstrategist-evidence-processing.yml"
+DOWNSTREAM_ID = "openstrategist-evidence-processing.yml"
+OBSERVER = ".github/workflows/execution-outcome-observation.yml"
+OBSERVER_ID = "execution-outcome-observation.yml"
+MAX_ARTIFACT_BYTES = 2_000_000
+
+class ConsumerError(RuntimeError):
+    pass
+
+def need(ok: bool, code: str) -> None:
+    if not ok:
+        raise ConsumerError(code)
+
+def gh(args: list[str], cwd: Path | None = None, payload: dict[str, Any] | None = None) -> Any:
+    command = ["gh", "api", *args]
+    stdin = None
+    if payload is not None:
+        command += ["--input", "-"]
+        stdin = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
+    result = subprocess.run(command, cwd=cwd, input=stdin, text=True, capture_output=True,
+                            env=os.environ.copy(), check=False)
+    if result.returncode:
+        raise ConsumerError("github_api_failed:" + " ".join(args[:2]))
+    try:
+        return json.loads(result.stdout)
+    except json.JSONDecodeError:
+        raise ConsumerError("github_api_invalid_json") from None
+
+def cli(args: list[str], cwd: Path | None = None, timeout: int = 120) -> str:
+    result = subprocess.run(["gh", *args], cwd=cwd, text=True, capture_output=True,
+                            env=os.environ.copy(), check=False, timeout=timeout)
+    if result.returncode:
+        raise ConsumerError("github_cli_failed:" + " ".join(args[:3]))
+    return result.stdout.strip()
+
+def validate_plan(plan: dict[str, Any], request: dict[str, Any] | None,
+                  expected_request_id: str, expected_head_sha: str) -> str:
+    need(plan.get("schema_version") == "1.1", "unsupported_plan_schema")
+    need(re.fullmatch(r"execution:sha256:[0-9a-f]{64}", str(plan.get("execution_id", ""))) is not None,
+         "invalid_execution_id")
+    need(isinstance(plan.get("decision_id"), str) and bool(plan["decision_id"]), "missing_decision_id")
+    repo, actor, audit = plan.get("repository") or {}, plan.get("actor") or {}, plan.get("audit") or {}
+    need(repo.get("id") == TARGET_ID and repo.get("full_name") == TARGET and repo.get("owner_id") == OWNER_ID,
+         "preflight_repository_identity_mismatch")
+    need(actor.get("id") == OWNER_ID and actor.get("login") == OWNER_LOGIN, "preflight_actor_mismatch")
+    need(plan.get("action") == "workflow.dispatch" and plan.get("base_sha") == expected_head_sha,
+         "preflight_action_or_sha_mismatch")
+    need(audit.get("gateway_request_id") == expected_request_id, "preflight_request_id_mismatch")
+    need(audit.get("repository_id") == TARGET_ID, "preflight_audit_repository_mismatch")
+    if plan.get("disposition") == "denied":
+        need((plan.get("decision") or {}).get("allowed") is False, "denied_plan_allowed")
+        need(plan.get("route") == "none" and plan.get("gateway_request") is None and request is None,
+             "denied_plan_contains_dispatch")
+        return "denied"
+    need(plan.get("disposition") == "authorized_pending_execution", "unsupported_plan_disposition")
+    need((plan.get("decision") or {}).get("allowed") is True and plan.get("route") == "gateway",
+         "authorized_plan_invalid")
+    need(isinstance(request, dict), "authorized_plan_request_missing")
+    need(request.get("execution_id") == plan.get("execution_id"), "request_execution_id_mismatch")
+    need(request.get("plan_sha256") == plan.get("_plan_sha256"), "request_plan_digest_mismatch")
+    payload = request.get("request")
+    need(payload == plan.get("gateway_request"), "request_payload_mismatch")
+    need(payload.get("operation") == "workflow.dispatch"
+         and (payload.get("target") or {}).get("repository") == TARGET, "downstream_target_mismatch")
+    params = payload.get("params") or {}
+    need(params.get("workflow") == DOWNSTREAM and params.get("ref") == "main"
+         and params.get("request_id_input") == "gateway_request_id", "downstream_workflow_not_allowlisted")
+    inputs = params.get("inputs") or {}
+    need(set(inputs) == {"process_repository_corpus","persist_ledger","persist_decision_proposals","verification_nonce"},
+         "downstream_input_allowlist_mismatch")
+    need(inputs.get("process_repository_corpus") == "true"
+         and inputs.get("persist_ledger") == "false"
+         and inputs.get("persist_decision_proposals") == "false", "downstream_persistence_forbidden")
+    need(re.fullmatch(r"[A-Za-z0-9._-]{1,64}", str(inputs.get("verification_nonce",""))) is not None,
+         "invalid_verification_nonce")
+    need(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,127}", str(payload.get("request_id",""))) is not None,
+         "invalid_downstream_request_id")
+    return "authorized"
+
+def wait_run(workflow: str, request_id: str, sha: str, cwd: Path, timeout: int = 600) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        workflow_id = DOWNSTREAM_ID if workflow == DOWNSTREAM else workflow
+        data = gh([f"repos/{TARGET}/actions/workflows/{workflow_id}/runs?event=workflow_dispatch&branch=main&per_page=100"], cwd)
+        runs = data.get("workflow_runs") if isinstance(data, dict) else None
+        need(isinstance(runs, list), "workflow_run_inventory_invalid")
+        found = [r for r in runs if r.get("path","").split("@",1)[0] == workflow
+                 and r.get("event") == "workflow_dispatch" and r.get("head_branch") == "main"
+                 and r.get("head_sha") == sha and request_id in str(r.get("display_title") or r.get("name") or "")]
+        need(len(found) <= 1, "ambiguous_workflow_run")
+        if found and found[0].get("status") == "completed":
+            return found[0]
+        time.sleep(5)
+    raise ConsumerError("workflow_run_timeout")
+
+def main() -> int:
+    target_dir = Path(os.environ["OPENSTRATEGIST_DIR"])
+    run_id = int(os.environ["PREFLIGHT_RUN_ID"])
+    expected_request_id = os.environ["EXPECTED_PREFLIGHT_REQUEST_ID"]
+    outer_request_id = os.environ["GATEWAY_REQUEST_ID"]
+    run = gh([f"repos/{TARGET}/actions/runs/{run_id}"], target_dir)
+    need(run.get("id") == run_id and run.get("path","").split("@",1)[0] == PREFLIGHT,
+         "preflight_run_identity_mismatch")
+    need(run.get("event") == "workflow_dispatch" and run.get("head_branch") == "main",
+         "preflight_not_gateway_dispatched_on_main")
+    need(run.get("status") == "completed" and run.get("conclusion") == "success",
+         "preflight_run_not_successful")
+    head_sha = run.get("head_sha")
+    need(re.fullmatch(r"[0-9a-f]{40}", str(head_sha or "")) is not None, "preflight_head_sha_invalid")
+    artifact_name = f"execution-preflight-{run_id}"
+    listing = gh([f"repos/{TARGET}/actions/runs/{run_id}/artifacts?per_page=100"], target_dir)
+    artifacts = [a for a in listing.get("artifacts",[]) if a.get("name") == artifact_name]
+    need(len(artifacts) == 1, "exact_preflight_artifact_missing_or_ambiguous")
+    artifact = artifacts[0]
+    need(artifact.get("expired") is False and type(artifact.get("size_in_bytes")) is int
+         and 0 < artifact["size_in_bytes"] <= MAX_ARTIFACT_BYTES, "preflight_artifact_invalid")
+    with tempfile.TemporaryDirectory(prefix="openstrategist-preflight-") as temp:
+        cli(["run","download",str(run_id),"--repo",TARGET,"--name",artifact_name,"--dir",temp], target_dir)
+        files = {p.name:p for p in Path(temp).rglob("*") if p.is_file()}
+        need("execution-plan.json" in files and set(files).issubset({"execution-plan.json","gateway-request.json"}),
+             "preflight_artifact_file_set_invalid")
+        plan_bytes = files["execution-plan.json"].read_bytes()
+        plan = json.loads(plan_bytes)
+        request_file = json.loads(files["gateway-request.json"].read_text()) if "gateway-request.json" in files else None
+        plan["_plan_sha256"] = hashlib.sha256(plan_bytes).hexdigest()
+        disposition = validate_plan(plan, request_file, expected_request_id, head_sha)
+        plan.pop("_plan_sha256", None)
+        result = {
+            "preflight_run_id": run_id, "preflight_run_url": run.get("html_url"),
+            "preflight_head_sha": head_sha, "artifact_id": artifact.get("id"),
+            "artifact_name": artifact_name, "execution_plan_sha256": hashlib.sha256(plan_bytes).hexdigest(),
+            "preflight_disposition": disposition, "decision": plan.get("decision"),
+        }
+        checks = [{"name":"execution-preflight","status":"completed","conclusion":"success",
+                   "run_id":run_id,"head_sha":head_sha,"html_url":run.get("html_url")}]
+        record_disposition = "not_executed"
+        target_run = None
+        if disposition == "authorized":
+            payload = request_file["request"]
+            params = payload["params"]
+            ref = gh([f"repos/{TARGET}/git/ref/heads/main"], target_dir)
+            live_sha = (ref.get("object") or {}).get("sha")
+            need(live_sha == plan.get("base_sha"), "stale_main_sha_before_dispatch")
+            inputs = dict(params["inputs"])
+            inputs[params["request_id_input"]] = payload["request_id"]
+            gh([f"repos/{TARGET}/actions/workflows/{DOWNSTREAM_ID}/dispatches"], target_dir,
+               {"ref":params["ref"],"inputs":inputs})
+            target_run = wait_run(params["workflow"], payload["request_id"], live_sha, target_dir)
+            record_disposition = "executed" if target_run.get("conclusion") == "success" else "failed"
+            result.update({
+                "downstream_request_id":payload["request_id"],
+                "downstream_workflow_path":params["workflow"],
+                "downstream_run_id":target_run.get("id"),"downstream_run_url":target_run.get("html_url"),
+                "downstream_run_attempt":target_run.get("run_attempt"),
+                "downstream_head_sha":target_run.get("head_sha"),
+                "downstream_conclusion":target_run.get("conclusion"),
+                "downstream_created_at":target_run.get("created_at"),
+            })
+            checks.append({"name":"downstream-evidence-processing","status":target_run.get("status"),
+                           "conclusion":target_run.get("conclusion"),"run_id":target_run.get("id"),
+                           "head_sha":target_run.get("head_sha"),"html_url":target_run.get("html_url")})
+
+        sys.path.insert(0,str(target_dir))
+        from scripts.execution_controller import append_execution_record, build_execution_record
+        ledger_path = target_dir / "data/executions/ledger.json"
+        ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00","Z")
+        record_result = {**result, "execution_record_id":plan["execution_id"]}
+        record = build_execution_record(
+            plan,timestamp=now,disposition=record_disposition,result=record_result,
+            stop_or_rollback_status="policy_denied" if disposition=="denied" else (
+                "completed" if record_disposition=="executed" else "execution_failed"),
+            head_sha=target_run.get("head_sha") if target_run else plan.get("head_sha"),checks=checks,
+        )
+        updated = append_execution_record(ledger,record)
+        pr = None
+        if updated != ledger:
+            ledger_path.write_text(json.dumps(updated,ensure_ascii=False,indent=2,sort_keys=True)+"\n")
+            branch = "gateway/execution-" + plan["execution_id"].split(":")[-1][:16]
+            subprocess.run(["git","checkout","-b",branch],cwd=target_dir,check=True,capture_output=True,text=True)
+            subprocess.run(["git","config","user.name","github-actions[bot]"],cwd=target_dir,check=True)
+            subprocess.run(["git","config","user.email","41898282+github-actions[bot]@users.noreply.github.com"],cwd=target_dir,check=True)
+            subprocess.run(["git","add","data/executions/ledger.json"],cwd=target_dir,check=True)
+            subprocess.run(["git","commit","-m","feat(execution): record Gateway execution outcome"],cwd=target_dir,check=True,capture_output=True,text=True)
+            subprocess.run(["git","push","origin",branch],cwd=target_dir,check=True,capture_output=True,text=True)
+            body=("## Summary\n- Append the exact-SHA Gateway preflight and terminal result to the immutable Execution Ledger.\n"
+                  "- A denied plan is recorded only as not_executed; denied plans are never dispatched.\n"
+                  "- Execution and outcome observation remain separate.\n\n"
+                  f"Execution ID: {plan['execution_id']}\nProposal: {plan['proposal_id']}\nDecision: {plan['decision_id']}\n"
+                  f"Disposition: {record_disposition}\n\nRefs #70, #71, #227.")
+            url=cli(["pr","create","--repo",TARGET,"--base","main","--head",branch,
+                     "--title","feat(execution): record Gateway execution outcome","--body",body],target_dir)
+            number=int(re.search(r"/pull/([0-9]+)",url).group(1))
+            cli(["pr","merge",str(number),"--repo",TARGET,"--auto","--squash"],target_dir)
+            pr={"number":number,"url":url,"branch":branch}
+            deadline=time.monotonic()+1200
+            while time.monotonic()<deadline:
+                live=gh([f"repos/{TARGET}/pulls/{number}"],target_dir)
+                if live.get("merged") is True:
+                    merge_sha=live.get("merge_commit_sha")
+                    break
+                need(live.get("state")=="open","execution_record_pr_closed_without_merge")
+                time.sleep(10)
+            else:
+                raise ConsumerError("execution_record_pr_merge_timeout")
+        else:
+            merge_sha=(gh([f"repos/{TARGET}/git/ref/heads/main"],target_dir).get("object") or {}).get("sha")
+        subprocess.run(["git","fetch","origin","main:refs/remotes/origin/main"],cwd=target_dir,check=True,capture_output=True,text=True)
+        persisted=subprocess.run(["git","show","origin/main:data/executions/ledger.json"],cwd=target_dir,
+                                 check=True,capture_output=True,text=True).stdout
+        records=json.loads(persisted).get("records",[])
+        found=[x for x in records if x.get("execution_id")==plan["execution_id"]]
+        need(len(found)==1 and found[0]==record,"execution_record_readback_mismatch")
+        result.update({"execution_record_id":plan["execution_id"],"record_pull_request":pr,
+                       "execution_record_merge_sha":merge_sha,"execution_record_readback":"verified"})
+        if True:
+            # The observer is push-triggered by the merged Execution Ledger change.
+            deadline=time.monotonic()+600
+            observer=None
+            while time.monotonic()<deadline:
+                data=gh([f"repos/{TARGET}/actions/workflows/{OBSERVER_ID}/runs?branch=main&per_page=50"],target_dir)
+                found=[x for x in data.get("workflow_runs",[]) if x.get("path","").split("@",1)[0]==OBSERVER
+                       and x.get("head_sha")==merge_sha and x.get("event")=="push"]
+                need(len(found)<=1,"ambiguous_observer_run")
+                if found and found[0].get("status")=="completed":
+                    observer=found[0]; break
+                time.sleep(5)
+            need(observer is not None,"observer_run_timeout")
+            result.update({"observer_run_id":observer.get("id"),"observer_run_url":observer.get("html_url"),
+                           "observer_conclusion":observer.get("conclusion")})
+            if observer.get("conclusion")=="success":
+                with tempfile.TemporaryDirectory(prefix="openstrategist-outcome-") as outdir:
+                    cli(["run","download",str(observer["id"]),"--repo",TARGET,
+                         "--name",f"execution-outcomes-{observer['id']}","--dir",outdir],target_dir)
+                    candidates=list(Path(outdir).rglob("outcome-evaluation.json"))
+                    need(len(candidates)==1,"outcome_evaluation_artifact_missing")
+                    result["outcome_evaluation"]=json.loads(candidates[0].read_text(encoding="utf-8"))
+            else:
+                result["outcome_evaluation"]={"classification":"inconclusive","reason":"observer_failed"}
+        else:
+            result["outcome_evaluation"]={"classification":"not_evaluated","reason":"no downstream action dispatched"}
+        final={"schema_version":1,"status":"success","operation":"openstrategist.execution.consume",
+               "request_id":outer_request_id,"target_repository":TARGET,"data":result}
+        Path(os.environ["RESULT_FILE"]).write_text(json.dumps(final,ensure_ascii=False,indent=2,sort_keys=True)+"\n")
+        print(json.dumps({"status":"success","execution_id":plan["execution_id"],
+                          "disposition":record_disposition,"record_readback":"verified",
+                          "observer_run_id":result.get("observer_run_id")},sort_keys=True))
+    return 0
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except (ConsumerError,OSError,ValueError,KeyError,subprocess.SubprocessError) as exc:
+        print(json.dumps({"status":"error","reason":str(exc)[:240]},sort_keys=True))
+        raise SystemExit(1)
