@@ -147,12 +147,14 @@ jobs:
             branch="feat/exact-github-evidence-run-${GITHUB_RUN_ID}"
             exact_refs="$(jq -r '[.results[].exact_object_numbers[]?, .results[].workflow_run_ids[]?] | unique | map("#" + tostring) | join(", ")' "$SUMMARY_JSON")"
             if [ -n "$exact_refs" ]; then
-              printf '\\nRefs %s.\\n' "$exact_refs" >> "$SUMMARY_MARKDOWN"
+              echo "" >> "$SUMMARY_MARKDOWN"
+              echo "Refs $exact_refs." >> "$SUMMARY_MARKDOWN"
             fi
             pr_title="feat(ingestion): collect exact historical GitHub objects"
           else
             branch="feat/issue-36-evidence-ingestion-run-${GITHUB_RUN_ID}"
-            printf '\\nRefs #36.\\n' >> "$SUMMARY_MARKDOWN"
+            echo "" >> "$SUMMARY_MARKDOWN"
+            echo "Refs #36." >> "$SUMMARY_MARKDOWN"
             pr_title="feat(ingestion): ingest public github evidence batch"
           fi
           mkdir -p "$DESTINATION_DIR/data/ingestion/github" "$DESTINATION_DIR/data/source-candidates/github"
