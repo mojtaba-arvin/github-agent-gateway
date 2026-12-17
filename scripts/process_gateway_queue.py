@@ -969,7 +969,9 @@ def apply_runs_for_record(token:str,repository:str,repository_id:str,queue_run:d
     matches=[]
     for run in runs:
         run_id=str(run.get("id",""))
-        if is_exact_apply_run(run,repository,run_id,request_id,digest) or is_exact_legacy_apply_run(run,repository,run_id,request_id):
+        if is_exact_apply_run(run,repository,run_id,request_id,digest) or is_exact_legacy_apply_run(
+            run,repository,run_id,request_id,expected_gateway_sha
+        ):
             matches.append(run)
     return matches,complete
 
