@@ -687,8 +687,6 @@ def parse_request(body: str) -> GatewayRequest:
         else:
             if set(params) != {"contract_version","operation","source_commit","candidate_commit","destination_base_sha","plan_digest","idempotency_key"}:
                 raise TaskError("Apply requires the exact Preview base SHA, plan digest, and idempotency key")
-            if params.get("destination_base_sha") != params["source_commit"]:
-                raise TaskError("Apply destination_base_sha must equal the released source commit; self-adoption cannot downgrade")
             if not isinstance(params.get("destination_base_sha"), str) or not re.fullmatch(r"[0-9a-f]{40}", params["destination_base_sha"]):
                 raise TaskError("destination_base_sha must be a full lowercase 40-character SHA")
             if not isinstance(params.get("plan_digest"), str) or not re.fullmatch(r"[0-9a-f]{64}", params["plan_digest"]):
