@@ -177,15 +177,15 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
 
 
     def test_gh021_engines_use_separate_immutable_source_pins(self):
-        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "a9d05b6175bc092f911b7e2c4609b79d4ec4d5e9")
-        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, frozenset({"8d41897a096cb8377b26150914ca40a962114134", "a9d05b6175bc092f911b7e2c4609b79d4ec4d5e9"}))
+        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "2398ec4005e3a87c88fa6e07af683da70174623d")
+        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, frozenset({"8d41897a096cb8377b26150914ca40a962114134", "2398ec4005e3a87c88fa6e07af683da70174623d"}))
         self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
         self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
         schema_text = (Path(__file__).resolve().parents[1] / "schemas/gateway-request-v1.schema.json").read_text(encoding="utf-8")
         self.assertEqual(schema_text.count(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT), 2)
         self.assertEqual(schema_text.count("8d41897a096cb8377b26150914ca40a962114134"), 2)
 
-    def test_template_update_accepts_dev34_and_dev38_only(self):
+    def test_template_update_accepts_dev34_and_dev39_only(self):
         for source in BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS:
             with self.subTest(source=source):
                 request = parse_request(make({
@@ -194,7 +194,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
                     "source_commit": source,
                 }))
                 self.assertEqual(request.params["source_commit"], source)
-        for source in ("f" * 40, "0" * 40):
+        for source in ("f" * 40, "0" * 40, "a9d05b6175bc092f911b7e2c4609b79d4ec4d5e9"):
             with self.subTest(unapproved_source=source), self.assertRaises(TaskError):
                 parse_request(make({
                     "contract_version": 1,
