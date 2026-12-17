@@ -232,6 +232,7 @@ def _status_contexts(
             statusCheckRollup {
               state
               contexts(first: 100) {
+                totalCount
                 nodes {
                   __typename
                   ... on StatusContext {
@@ -278,6 +279,12 @@ def _status_contexts(
             raise CollectionError("statusCheckRollup pagination metadata is missing")
         has_next = page_info["hasNextPage"]
         nodes = contexts["nodes"]
+        total_context_count = contexts.get("totalCount")
+        rollup_state = rollup.get("state")
+        if type(total_context_count) is not int or total_context_count < len(nodes):
+            raise CollectionError("statusCheckRollup total context count is invalid")
+        if not isinstance(rollup_state, str) or not rollup_state:
+            raise CollectionError("statusCheckRollup state is missing")
         status_nodes = [node for node in nodes if isinstance(node, dict) and node.get("__typename") == "StatusContext"]
         status = "partial" if has_next else "complete_for_declared_scope"
         if has_next:
@@ -291,6 +298,30 @@ def _status_contexts(
             status=status, reason=reason,
             cursor=page_info.get("endCursor") if has_next else None,
         ))
+        rollup_item = {
+            "id": f"status-check-rollup:{head_sha}",
+            "context": "__status_check_rollup__",
+            "state": rollup_state,
+            "created_at": observed_at,
+            "updated_at": observed_at,
+            "sha": head_sha,
+        }
+        rollup_record = _evidence(
+            collector, repository_id, "commit_status", rollup_item,
+            project_id=project_id, observed_at=observed_at,
+            coverage_status=status, coverage_reason=reason,
+            extra_payload={
+                "snapshot_type": "status_check_rollup",
+                "rollup_state": rollup_state,
+                "total_rollup_context_count": total_context_count,
+                "status_context_count_on_page": len(status_nodes),
+                "status_contexts_complete": not has_next,
+                "status_contexts_empty": bool(not has_next and not status_nodes),
+                "exact_head_sha": head_sha,
+            },
+        )
+        if rollup_record:
+            evidence.append(rollup_record)
         for node in status_nodes:
             if not all(isinstance(node.get(key), str) and node.get(key) for key in ("id", "context", "state", "createdAt")):
                 raise CollectionError("statusCheckRollup returned a malformed StatusContext")
