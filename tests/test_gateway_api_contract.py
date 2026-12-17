@@ -1401,8 +1401,8 @@ class GatewaySelfPinTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         config = json.loads((root / ".github/agent-gateway.json").read_text(encoding="utf-8"))
         lock = json.loads((root / ".github/agent-gateway-skill.json").read_text(encoding="utf-8"))
-        self.assertEqual(config["gateway_ref"], "147c80b5b09f210029a7af55487219fc58cb8c01")
-        self.assertEqual(config["gateway_skill_version"], "0.1.0-rc.8")
+        self.assertEqual(config["gateway_ref"], "aa4152fa0b4193078e78c1803b32bb343f19f3f8")
+        self.assertEqual(config["gateway_skill_version"], "0.1.0-rc.7")
         self.assertEqual(lock["source"]["ref"], config["gateway_ref"])
         self.assertEqual(lock["version"], config["gateway_skill_version"])
         self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), "0.1.0-rc.8")
