@@ -328,7 +328,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         variants = adoption["then"]["properties"]["params"]["oneOf"]
         preview = next(item for item in variants if item["properties"]["operation"]["const"] == "template_update_preview")
         apply = next(item for item in variants if item["properties"]["operation"]["const"] == "template_update_apply")
-        expected_sources = ["8d41897a096cb8377b26150914ca40a962114134", "2398ec4005e3a87c88fa6e07af683da70174623d", "7611a5c81fa3740fc9f0304093738dcd28a6dde4", BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT]
+        expected_sources = ["8d41897a096cb8377b26150914ca40a962114134", "2398ec4005e3a87c88fa6e07af683da70174623d", "7611a5c81fa3740fc9f0304093738dcd28a6dde4", "39b749e51aeef586c893a0ffdf7b48bf69c0f819", BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT]
         self.assertEqual(preview["properties"]["source_commit"]["enum"], expected_sources)
         self.assertEqual(apply["properties"]["source_commit"]["enum"], expected_sources)
         existing_pr = preview["properties"]["existing_pr"]
