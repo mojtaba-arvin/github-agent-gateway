@@ -14,6 +14,21 @@ on:
         required: false
         default: ""
         type: string
+      exact_source_repository_ids:
+        description: JSON array of allowlisted public source repository IDs for exact-object collection
+        required: false
+        default: ""
+        type: string
+      exact_object_numbers:
+        description: JSON array of exact Issue or Pull Request numbers
+        required: false
+        default: ""
+        type: string
+      exact_workflow_run_ids:
+        description: JSON array of exact Actions workflow run IDs
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -39,7 +54,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: mojtaba-arvin/openstrategist
-          ref: 2b0baa9f02a7ad63ca5c5b2bbb590659a91ff51a
+          ref: b8e0ac3c63f82fb6b7d714c8f4868aff1b89c5bb
           path: openstrategist-source
           persist-credentials: false
 
@@ -90,6 +105,9 @@ jobs:
           GITHUB_RUN_ID: ${{ github.run_id }}
           GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
           GITHUB_RUN_NUMBER: ${{ github.run_number }}
+          EXACT_SOURCE_REPOSITORY_IDS: ${{ inputs.exact_source_repository_ids }}
+          EXACT_OBJECT_NUMBERS: ${{ inputs.exact_object_numbers }}
+          EXACT_WORKFLOW_RUN_IDS: ${{ inputs.exact_workflow_run_ids }}
           OUTPUT_DIR: ${{ runner.temp }}/openstrategist-ingestion
           SUMMARY_JSON: ${{ runner.temp }}/openstrategist-ingestion-summary.json
           SUMMARY_MARKDOWN: ${{ runner.temp }}/openstrategist-ingestion-summary.md
@@ -105,7 +123,10 @@ jobs:
             --batch-size 25 \
             --run-number "$GITHUB_RUN_NUMBER" \
             --run-id "$GITHUB_RUN_ID" \
-            --run-attempt "$GITHUB_RUN_ATTEMPT"
+            --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --exact-source-repository-ids "$EXACT_SOURCE_REPOSITORY_IDS" \
+            --exact-object-numbers "$EXACT_OBJECT_NUMBERS" \
+            --exact-workflow-run-ids "$EXACT_WORKFLOW_RUN_IDS"
 
       - name: Persist accepted bundles through a reviewed destination PR
         if: steps.collect.outcome == 'success'
