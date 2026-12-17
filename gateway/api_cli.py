@@ -11,6 +11,7 @@ import sys
 from .api_contract import MARKER, PERMISSION_INPUTS, parse_request, permission_outputs, request_digest
 from .api_executor import GitHubAPIError, execute
 from .api_usage import ApiUsageCollector, capture_api_usage
+from .owner_standing_authorization import owner_standing_authorization
 from .rate_limit import retry_at_iso, safe_rate_limit_headers
 from .protocol import build_protocol_result
 from .task import TaskError
@@ -242,6 +243,7 @@ def validate(args: argparse.Namespace) -> int:
     digest=request_digest(body)
     if args.expected_digest and digest != args.expected_digest:
         raise TaskError("request body changed after the preview event")
+    standing_authorization = owner_standing_authorization(args.actor_id, args.actor_login, request.repository) if request.operation == "rest.refs.delete" else None
     values={
         "request_id":request.request_id,
         "operation":request.operation,
@@ -254,6 +256,8 @@ def validate(args: argparse.Namespace) -> int:
     }
     if args.actor_login:
         values["actor_login"] = args.actor_login
+    if standing_authorization is not None:
+        values["owner_standing_authorization"] = json.dumps(standing_authorization, sort_keys=True, separators=(",", ":"))
     if request.operation == "rest.installation.repositories.list":
         values["installation_owner"] = request.params["owner_login"]
     if request.operation in {"bootstrap.adoption", "bootstrap.self_adoption"}:
@@ -313,6 +317,7 @@ def run_execute(args: argparse.Namespace) -> int:
             raise TaskError("Gateway App identity or installation ID output is unavailable") from exc
         if target_app_id <= 0 or target_installation_id <= 0:
             raise TaskError("Gateway App identity or installation ID output is invalid")
+    standing_authorization = owner_standing_authorization(actor_id_int, actor_login, request.repository) if request.operation == "rest.refs.delete" else None
     usage = ApiUsageCollector(request.operation, request.spec.capability_id)
     try:
         with capture_api_usage(usage):
@@ -323,6 +328,7 @@ def run_execute(args: argparse.Namespace) -> int:
                     gateway_token=os.environ.get("GATEWAY_DISCOVERY_TOKEN"),
                     target_app_id=target_app_id,
                     target_installation_id=target_installation_id,
+                    owner_standing_authorization=standing_authorization,
                 ))
             except Exception as exc:
                 exc.operation = request.operation
