@@ -196,10 +196,11 @@ class ExactPullRequestCollectionRegressionTests(unittest.TestCase):
                         "pushed_at": "2026-12-17T06:00:00Z",
                     }, {})
                 if path == f"/repos/{full_name}/issues/226":
-                    return ({"id": 1234, "number": 226, "pull_request": {}}, {})
+                    return ({"id": 1234, "node_id": "PR_kwDOWH9A3s8AAAABXXh3qA", "number": 226, "pull_request": {}}, {})
                 if path == f"/repos/{full_name}/pulls/226":
                     return ({
-                        "id": 1234,
+                        "id": 5678,
+                        "node_id": "PR_kwDOWH9A3s8AAAABXXh3qA",
                         "number": 226,
                         "base": {"ref": "main", "repo": {"id": repository_id}},
                         "head": {"sha": head_sha},
