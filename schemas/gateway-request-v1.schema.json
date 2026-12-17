@@ -206,7 +206,8 @@
                     "type": "string",
                     "enum": [
                       "8d41897a096cb8377b26150914ca40a962114134",
-                      "2398ec4005e3a87c88fa6e07af683da70174623d"
+                      "2398ec4005e3a87c88fa6e07af683da70174623d",
+                      "7611a5c81fa3740fc9f0304093738dcd28a6dde4"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
                     "description": "Exact approved immutable Bootstrap release SHA. Current source is dev39; dev34 remains supported for compatibility."
@@ -265,7 +266,8 @@
                     "type": "string",
                     "enum": [
                       "8d41897a096cb8377b26150914ca40a962114134",
-                      "2398ec4005e3a87c88fa6e07af683da70174623d"
+                      "2398ec4005e3a87c88fa6e07af683da70174623d",
+                      "7611a5c81fa3740fc9f0304093738dcd28a6dde4"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
                     "description": "Exact approved immutable Bootstrap release SHA. Current source is dev39; dev34 remains supported for compatibility."
