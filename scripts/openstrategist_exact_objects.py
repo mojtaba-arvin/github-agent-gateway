@@ -349,6 +349,26 @@ def _status_contexts(
         return 0
 
 
+def _exact_failure_details(
+    coverage: list[dict[str, Any]], primary_collected: int, expected_count: int
+) -> dict[str, str]:
+    if primary_collected >= expected_count:
+        return {}
+    reasons = list(dict.fromkeys(
+        item.get("reason", "").strip()
+        for item in coverage
+        if isinstance(item, dict)
+        and item.get("status") in ("unavailable", "unknown", "partial")
+        and isinstance(item.get("reason"), str)
+        and item.get("reason", "").strip()
+    ))
+    reason = "; ".join(reasons)[:240] or "No primary evidence record was produced for the exact object."
+    return {
+        "failure_code": "exact_object_unavailable" if primary_collected == 0 else "exact_collection_partial",
+        "failure_reason": reason,
+    }
+
+
 def collect_exact_objects(
     *,
     app_client: GitHubAppClient,
@@ -648,6 +668,9 @@ def collect_exact_objects(
                 "workflow_run_ids": workflow_run_ids,
             }
             result.update(results_item)
+            result.update(_exact_failure_details(
+                coverage, primary_collected, len(object_numbers) + len(workflow_run_ids)
+            ))
             total_evidence += len(evidence)
         except (CollectionError, OSError, ValueError, json.JSONDecodeError) as exc:
             result["failure_code"] = "exact_collection_failed"
