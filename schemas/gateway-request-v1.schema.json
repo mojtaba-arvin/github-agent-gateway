@@ -462,7 +462,7 @@
                     "const": "preview"
                   },
                   "source_commit": {
-                    "const": "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
+                    "const": "a9d05b6175bc092f911b7e2c4609b79d4ec4d5e9"
                   },
                   "candidate_commit": {
                     "type": "string",
@@ -490,14 +490,14 @@
                     "const": "apply"
                   },
                   "source_commit": {
-                    "const": "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
+                    "const": "a9d05b6175bc092f911b7e2c4609b79d4ec4d5e9"
                   },
                   "candidate_commit": {
                     "type": "string",
                     "pattern": "^[0-9a-f]{40}$"
                   },
                   "destination_base_sha": {
-                    "const": "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
+                    "const": "a9d05b6175bc092f911b7e2c4609b79d4ec4d5e9"
                   },
                   "plan_digest": {
                     "type": "string",
