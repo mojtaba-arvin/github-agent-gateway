@@ -344,6 +344,8 @@ class FakeClient:
             self.pages_site["build_type"] = (payload or {}).get("build_type")
             if payload and "cname" in payload:
                 self.pages_site["cname"] = payload["cname"]
+            if payload and "https_enforced" in payload:
+                self.pages_site["https_enforced"] = payload["https_enforced"]
             self.pages_site["status"] = "built"
             return {"status": "created" if method == "POST" else "updated"}, {}
         if path.endswith("/labels") and method == "POST":
@@ -828,13 +830,14 @@ class GenericRestPagesExecutionTests(unittest.TestCase):
             }), "app-token")
             updated = execute(request("rest.request", {
                 "method": "PUT", "path": "/pages",
-                "body": {"build_type": "workflow", "cname": "agentnative.cv"},
+                "body": {"build_type": "workflow", "cname": "agentnative.cv", "https_enforced": True},
             }), "app-token")
         self.assertTrue(created["data"]["verified"])
         self.assertTrue(updated["data"]["verified"])
         self.assertEqual(created["data"]["readback"]["build_type"], "workflow")
         self.assertEqual(updated["data"]["readback"]["build_type"], "workflow")
         self.assertEqual(updated["data"]["readback"]["cname"], "agentnative.cv")
+        self.assertIs(updated["data"]["readback"]["https_enforced"], True)
         self.assertIn("/repos/example-org/example-repo/pages", client.get_calls)
 
     def test_pages_create_fails_closed_when_readback_does_not_match(self):
