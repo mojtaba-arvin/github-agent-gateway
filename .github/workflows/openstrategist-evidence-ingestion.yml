@@ -14,6 +14,21 @@ on:
         required: false
         default: ""
         type: string
+      exact_source_repository_ids:
+        description: JSON array of allowlisted public source repository IDs for exact-object collection
+        required: false
+        default: ""
+        type: string
+      exact_object_numbers:
+        description: JSON array of exact Issue or Pull Request numbers
+        required: false
+        default: ""
+        type: string
+      exact_workflow_run_ids:
+        description: JSON array of exact Actions workflow run IDs
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -39,7 +54,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: mojtaba-arvin/openstrategist
-          ref: 2b0baa9f02a7ad63ca5c5b2bbb590659a91ff51a
+          ref: b8e0ac3c63f82fb6b7d714c8f4868aff1b89c5bb
           path: openstrategist-source
           persist-credentials: false
 
@@ -90,6 +105,9 @@ jobs:
           GITHUB_RUN_ID: ${{ github.run_id }}
           GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
           GITHUB_RUN_NUMBER: ${{ github.run_number }}
+          EXACT_SOURCE_REPOSITORY_IDS: ${{ inputs.exact_source_repository_ids }}
+          EXACT_OBJECT_NUMBERS: ${{ inputs.exact_object_numbers }}
+          EXACT_WORKFLOW_RUN_IDS: ${{ inputs.exact_workflow_run_ids }}
           OUTPUT_DIR: ${{ runner.temp }}/openstrategist-ingestion
           SUMMARY_JSON: ${{ runner.temp }}/openstrategist-ingestion-summary.json
           SUMMARY_MARKDOWN: ${{ runner.temp }}/openstrategist-ingestion-summary.md
@@ -105,7 +123,10 @@ jobs:
             --batch-size 25 \
             --run-number "$GITHUB_RUN_NUMBER" \
             --run-id "$GITHUB_RUN_ID" \
-            --run-attempt "$GITHUB_RUN_ATTEMPT"
+            --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --exact-source-repository-ids "$EXACT_SOURCE_REPOSITORY_IDS" \
+            --exact-object-numbers "$EXACT_OBJECT_NUMBERS" \
+            --exact-workflow-run-ids "$EXACT_WORKFLOW_RUN_IDS"
 
       - name: Persist accepted bundles through a reviewed destination PR
         if: steps.collect.outcome == 'success'
@@ -113,6 +134,7 @@ jobs:
           GH_TOKEN: ${{ steps.destination-token.outputs.token }}
           OUTPUT_DIR: ${{ runner.temp }}/openstrategist-ingestion
           SUMMARY_MARKDOWN: ${{ runner.temp }}/openstrategist-ingestion-summary.md
+          SUMMARY_JSON: ${{ runner.temp }}/openstrategist-ingestion-summary.json
           DESTINATION_DIR: ${{ github.workspace }}/openstrategist-destination
         run: |
           set -euo pipefail
@@ -120,7 +142,21 @@ jobs:
             echo "No evidence or candidate state changes were produced; no destination PR is needed."
             exit 0
           fi
-          branch="feat/issue-36-evidence-ingestion-run-${GITHUB_RUN_ID}"
+          collection_mode="$(jq -r '.collection_mode // "batch"' "$SUMMARY_JSON")"
+          if [ "$collection_mode" = "exact_object" ]; then
+            branch="feat/exact-github-evidence-run-${GITHUB_RUN_ID}"
+            exact_refs="$(jq -r '[.results[].exact_object_numbers[]?, .results[].workflow_run_ids[]?] | unique | map("#" + tostring) | join(", ")' "$SUMMARY_JSON")"
+            if [ -n "$exact_refs" ]; then
+              echo "" >> "$SUMMARY_MARKDOWN"
+              echo "Refs $exact_refs." >> "$SUMMARY_MARKDOWN"
+            fi
+            pr_title="feat(ingestion): collect exact historical GitHub objects"
+          else
+            branch="feat/issue-36-evidence-ingestion-run-${GITHUB_RUN_ID}"
+            echo "" >> "$SUMMARY_MARKDOWN"
+            echo "Refs #36." >> "$SUMMARY_MARKDOWN"
+            pr_title="feat(ingestion): ingest public github evidence batch"
+          fi
           mkdir -p "$DESTINATION_DIR/data/ingestion/github" "$DESTINATION_DIR/data/source-candidates/github"
           while IFS= read -r -d '' bundle_path; do
             repository_id="$(basename "$(dirname "$bundle_path")")"
@@ -152,12 +188,11 @@ jobs:
           fi
           git -C "$DESTINATION_DIR" commit -m "feat(ingestion): append github evidence batch"
           git -C "$DESTINATION_DIR" push --set-upstream origin "$branch"
-          printf '\nRefs #36.\n' >> "$SUMMARY_MARKDOWN"
           pr_url="$(gh pr create \
             --repo mojtaba-arvin/openstrategist \
             --base main \
             --head "$branch" \
-            --title "feat(ingestion): ingest public github evidence batch" \
+            --title "$pr_title" \
             --body-file "$SUMMARY_MARKDOWN")"
           echo "Created destination PR: $pr_url"
           pr_head_sha="$(gh pr view "$pr_url" --repo mojtaba-arvin/openstrategist --json headRefOid --jq .headRefOid)"
