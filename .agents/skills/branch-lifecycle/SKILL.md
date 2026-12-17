@@ -186,3 +186,12 @@ Check agent-customizations/skills/branch-lifecycle.md; if present, load it under
 ### Machine-maintained pending-work indexes
 
 Do not close or edit a repository's machine-maintained pending-work index merely to unblock branch deletion. GH-005 excludes only bot-authored Issues carrying the exact `bootstrap:state` or `gateway:state` label from the linked-Issue blocker; it records the excluded count. Human-authored Issues and bot Issues without those exact labels remain blockers and must be resolved normally.
+
+
+## Owner standing authorization and autonomous continuation
+
+For targets covered by the Gateway `owner-branch-lifecycle-authorization:v1` [Owner Standing Authorization](../../../docs/security/owner-standing-branch-lifecycle-authorization.md), do not request per-branch, per-batch, or repeated GH-005 race-risk confirmation. The owner's standing authorization covers routine merge, repair, obsolete-work closure, and guarded terminal-branch deletion within its exact owner scope. Gateway creates and pins internal authorization records; agents do not create user-facing confirmation Issues for this purpose.
+
+This policy does not bypass target protections or live safety checks. Re-read the exact SHA immediately before deletion, reject default/protected refs and active dependencies, serialize mutations, require read-after-delete verification, and verify authoritative absence after deletion. If a guard fails, mark only that disposition blocked and continue independent branches and roadmap work. Do not ask the owner to repeat an acknowledgement already captured by policy.
+
+When useful unique changes exist, port them to a reviewed PR and merge after required checks. Do not silently discard ambiguous or useful content. Treat non-atomic SHA preflight/delete as a once-acknowledged, mitigated race, never as atomic. A policy-level acknowledgement replaces repeated batch acknowledgement; Gateway remains responsible for creating any internal request records required by its executor.

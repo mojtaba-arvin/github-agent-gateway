@@ -75,3 +75,8 @@ The Apply executor then independently checks the live default-branch name and SH
 ## Machine-maintained state indexes
 
 The GH-005 open-Issue dependency scan ignores only Issues authored by `github-actions[bot]` that carry one of the exact machine-state labels `bootstrap:state` or `gateway:state`. These Issues are indexes, not user-owned lifecycle work; they may list orphaned branch refs and SHAs as part of reconciliation. The exception is deliberately narrow: human-authored Issues with those labels and bot-authored Issues without one of those labels remain blockers. Open PRs, ordinary Issues, linked work, and all other GH-005 preflight guards remain unchanged.
+
+
+## Owner standing authorization (v1)
+
+For repositories explicitly covered by the protected Gateway owner policy, the authorization Issue described above is an internal execution record, not a user confirmation step. Gateway must create and close it, pin its body digest, and generate the exact child request set automatically from live inventory. The owner's non-atomic SHA-preflight/delete acknowledgement is recorded once in the standing policy; never ask for it again per target repository, batch, or branch. Every child still receives the independent live GH-005 preflight and terminal read-back described above. This policy does not expand target scope, override protections, or authorize ambiguous loss of useful unique content. See [Owner Standing Authorization](owner-standing-branch-lifecycle-authorization.md).
