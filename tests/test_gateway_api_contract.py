@@ -1438,7 +1438,7 @@ class GatewaySelfPinTests(unittest.TestCase):
         self.assertRegex(source_ref, r"^[0-9a-f]{40}$")
         self.assertEqual(lock["source"]["ref"], source_ref)
         self.assertEqual(lock["version"], config["gateway_skill_version"])
-        self.assertRegex(lock["version"], r"^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$")
+        self.assertRegex(lock["version"], r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
         target_lock = json.loads((root / "templates/target-agent-skill.json").read_text(encoding="utf-8"))
         self.assertEqual(target_lock["version"], (root / "VERSION").read_text(encoding="utf-8").strip())
 
