@@ -627,6 +627,12 @@ class GatewayRequestContractTests(unittest.TestCase):
             with self.subTest(params=params), self.assertRaises(TaskError):
                 parse_request(body("rest.refs.delete", params))
 
+    def test_ref_delete_contract_allows_gateway_to_derive_no_linked_work_from_live_preflight(self):
+        params = self.branch_delete_params()
+        params.pop("confirm_no_linked_issue_work")
+        parsed = parse_request(body("rest.refs.delete", params))
+        self.assertNotIn("confirm_no_linked_issue_work", parsed.params)
+
     def test_ref_delete_accepts_explicit_replacement_pr_proof_reference(self):
         params = self.branch_delete_params(
             lifecycle_evidence=(
