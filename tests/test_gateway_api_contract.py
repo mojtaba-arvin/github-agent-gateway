@@ -71,6 +71,19 @@ class GatewayRequestContractTests(unittest.TestCase):
             schema = json.loads((root / schema_path).read_text(encoding="utf-8"))
             self.assertIn("rest.repository.auto_merge.update", schema["properties"]["operation"]["enum"])
 
+    def test_gh024_repository_auto_merge_is_documented_in_canonical_skill(self):
+        root = Path(__file__).resolve().parents[1]
+        skill = (root / "skills/github-agent-gateway/SKILL.md").read_text(encoding="utf-8")
+        catalog = json.loads((root / "docs/reference/gateway/github-app-capabilities.json").read_text(encoding="utf-8"))
+        capability = next(item for item in catalog["capabilities"] if item["id"] == "GH-024")
+        self.assertIn("rest.repository.auto_merge.update", capability["operations"])
+        self.assertIn("## Repository Auto-merge setting (GH-024)", skill)
+        self.assertIn('"allow_auto_merge": true', skill)
+        self.assertIn("administration:write", skill)
+        self.assertIn("independent read-back", skill)
+        self.assertIn("separate from enabling Auto-merge on an individual pull request", skill)
+        self.assertIn("reviewed Skill/lock upgrade", skill)
+
     def test_gateway_version_matches_target_skill_template_version(self):
         root = Path(__file__).resolve().parents[1]
         version = (root / "VERSION").read_text(encoding="utf-8").strip()
