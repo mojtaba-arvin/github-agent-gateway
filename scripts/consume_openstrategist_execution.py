@@ -229,7 +229,7 @@ def main() -> int:
         need(len(found)==1 and found[0]==record,"execution_record_readback_mismatch")
         result.update({"execution_record_id":plan["execution_id"],"record_pull_request":pr,
                        "execution_record_merge_sha":merge_sha,"execution_record_readback":"verified"})
-        if True:
+        if disposition == "denied" or record_disposition in {"executed", "failed"}:
             # The observer is push-triggered by the merged Execution Ledger change.
             deadline=time.monotonic()+600
             observer=None
