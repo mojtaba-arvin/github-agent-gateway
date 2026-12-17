@@ -1834,7 +1834,7 @@
       "id": "GH-021",
       "name": "Bootstrap adoption, existing-adopter Template Update, and self-adoption",
       "priority": "P1",
-      "status": "code_implemented_pending_live_app_acceptance",
+      "status": "live_e2e_verified_bounded_catalog",
       "owner_surface": "github_agent_gateway",
       "authentication": "authenticated_gateway_issue_actor_and_single_repository_github_app_installation_access_token",
       "required_permissions": [
@@ -1858,16 +1858,18 @@
       "required_behavior": "Qualify the pinned Gateway source and exact target App installation through GH-022 before Preview/Apply. Build the Gateway BOOTSTRAP_CHILD v1 plan from exactly the three manifest-declared Gateway files, then adapt it to schemas/bootstrap-adoption-child-v1.schema.json for the pinned Bootstrap contract. Preview is read-only and returns Bootstrap's composite_plan_digest. Apply requires that exact READY digest and destination SHA plus an idempotency key; Bootstrap creates the tracking Issue, adoption commit/branch, and PR with the same single-repository App Installation Token, then verifies PR/tree/file modes/content digests by read-back. Existing schema-v2 adopters use the credential-agnostic Bootstrap template_update_contract Preview/Apply API. When existing_pr is supplied, Preview verifies the exact open PR, tracking Issue, head branch/SHA, current default branch SHA, merge base, per-path merge evidence, repository merge methods, and active base-branch rulesets. Apply revalidates the same binding and updates that same PR branch with a policy-compatible commit: a single parent (the exact original PR head) when the destination base is already an ancestor; a two-parent commit only when the target's active merge policy permits it. Rebase-only/linear-history-incompatible non-ancestor updates fail in Preview before writes. After a successful branch update, the Gateway performs bounded read-after-write reconciliation of the exact branch ref, PR, linked Issue, commit marker, parent list, destination base, and planned file tree; it never replays Apply.",
       "safety_constraints": "No caller-supplied actor, credential, token, URL, host, shell command, or arbitrary API operation. The App private key is consumed only by actions/create-github-app-token; the short-lived token is scoped to the exact target and is never placed in the request, result, destination, log, or artifact. Enforce GH_TOKEN == GH_APP_TOKEN before Bootstrap invokes GitHub CLI. Actor is derived from the authenticated Gateway Issue event and checked against trusted-actor policy. Reject private/internal/unknown targets before public Inbox writes. Require the exact existing App grants, including administration:read only for existing-PR ruleset inspection; never broaden permissions. The child is read-only with all execution flags false; Bootstrap alone performs Issue, Git Database, branch, and PR writes. Serialize Apply per target, reject replayed request IDs/idempotency keys, fail closed on stale destination/plan, never write the default branch or force-update refs, and report PARTIAL with structured expected-versus-observed state after ambiguous post-write failure. Existing-adoption PR updates must never write the default branch or force-update refs. Three-way content, deletion/modification, unsupported-mode, file-inventory, merge-policy, or incompatible-parentage conflicts fail closed before writes. Apply is idempotent for the exact Preview digest and idempotency key; a replay verifies the exact commit marker and policy-compatible parent list and performs no additional writes. A successful write followed by transient PR/ref propagation delay is reconciled with bounded read-only polling and exact planned-tree verification; Apply is never replayed to repair read-back.",
       "acceptance_criteria": "Contract tests prove strict Preview/Apply schemas and dynamic minimum permissions, including administration:read only for existing-PR ruleset inspection. Conformance tests prove canonical plan digest parity, read-only Preview, stale-base/digest rejection, replay rejection, partial-failure reconciliation, and exact read-back. Live acceptance separately proves trusted actor, privacy preflight, exact App installation/permissions, no-write Preview, PR-only Apply, and target read-back. Existing-adoption PR acceptance proves exact PR/Issue/branch/head/base binding, live default-base and merge-base binding, repository merge-method and active ruleset inspection, single-parent updates when base is already an ancestor, merge-only/squash-only/rebase-only/mixed method behavior, precise no-write Preview conflicts for incompatible parentage, bounded post-write reconciliation of branch/PR/Issue/commit/tree, no default-branch writes, no force updates, no new Issue/branch/PR, least App permissions, and idempotent Apply replay.",
-      "implementation_notes": "Gateway control-plane VERSION is 0.1.0-rc.8; legacy initial-adoption mode of bootstrap.adoption remains pinned to Bootstrap source 5a970416f0ad503f5f91aca231ab87ec5e30e6cb (VERSION 0.1.0-dev.19); existing schema-v2 Template Update historically used the separate immutable dev22 Release source 537eb3b35929b50f100d617149b301c7ba2368df. Existing schema-v2 manifests route through the ownership-aware composite Template Update Preview/Apply contract; destinations without a manifest retain initial-adoption behavior. Preview returns Bootstrap's independent SHA-256 audit status, per-file before/after hashes, and a per-path ownership map with the exact destination base SHA and composite digest. Apply revalidates the same digest/base and creates one issue-linked PR with exact read-back. bootstrap.self_adoption is pinned to the immutable Bootstrap v0.1.0-dev.19 Release SHA 5a970416f0ad503f5f91aca231ab87ec5e30e6cb; GitHub reports immutable:true. The self-adoption executor verifies the exact source checkout, immutable Release tag, later candidate ancestry and timestamp, then injects the Gateway target-scoped App HTTP client into the pinned Bootstrap engine. Apply forwards commit author/committer metadata only from the trusted actor map and fails closed if identity is unavailable. Preview is read-only; Apply writes only bootstrap-manifest.json through a PR. GITHUB_TOKEN remains limited to target-local workflows, read-only policy checks, and Gateway-source reads; Gateway-owned privileged control-plane operations use the scoped App installation token. Existing schema-v2 Template Update adapter uses a strict immutable Bootstrap source allowlist: current dev39 source SHA 855b8b796a7ecb782570266475470bb7037714dc, with previous dev39 source SHAs 39b749e51aeef586c893a0ffdf7b48bf69c0f819, 7611a5c81fa3740fc9f0304093738dcd28a6dde4, and 2398ec4005e3a87c88fa6e07af683da70174623d and previously approved dev34 release SHA 8d41897a096cb8377b26150914ca40a962114134 retained for compatibility; it invokes template_update_contract.py through the Gateway-owned API adapter. The existing-adoption PR extension uses the same contract with an exact existing_pr binding; its minimum permissions are contents:write, workflows:write, issues:read, pull_requests:read, and administration:read for repository merge-method/ruleset inspection. The managed target-local workflow remains a read-only deprecation shim.",
+      "implementation_notes": "Gateway control-plane stable candidate is 0.1.0. Keep the three Bootstrap execution routes independent: legacy initial adoption remains pinned to immutable Bootstrap v0.1.0-dev.19 commit 5a970416f0ad503f5f91aca231ab87ec5e30e6cb; canonical self-adoption is pinned to immutable Bootstrap v0.1.0-dev.39 Release commit f86f6faaf069fbe7cd93a09f551dd294aa63e5cb; existing-adopter Template Update uses its separate approved immutable dev39 source 855b8b796a7ecb782570266475470bb7037714dc, with historical dev39/dev34 revisions retained only for explicit compatibility. Legacy initial adoption is only for destinations without a valid Bootstrap manifest. Its dev19 Preview is read-only and returns the composite plan digest and exact destination base. Live Preview #7942 on mojtaba-arvin/m3u8 returned READY with no writes and a READY read-only Gateway Child qualification. Its Apply attempt #7967 was blocked before any mutation because the destination had no supported GitHub Issue title convention and Issues were disabled. A second Preview #7968 on django-api-versioning was blocked before writes by destination-owned path drift and missing package/dependency closure. These are target-specific fail-closed outcomes; initial-adoption Apply is not claimed generally live-accepted. Self-adoption is restricted to the canonical Bootstrap repository. It verifies the immutable dev39 GitHub Release, exact source checkout, a distinct candidate descended from the release and published after it, and an exact destination snapshot. Preview #7957 returned READY with only bootstrap-manifest.json in the write set and no writes. Apply #7964 created PR #744; that PR merged at 66ae9f0c6672d5aa416937b6e15b92d3904ba40e, and main read-back confirms template_provenance.status=SELF_ADOPTED, source release v0.1.0-dev.39, and only the manifest changed. Existing schema-v2 adopters continue through the separately pinned ownership-aware Template Update Preview/Apply contract. Current new-work source is Bootstrap dev39 commit 855b8b796a7ecb782570266475470bb7037714dc; historical dev39 revisions 39b749e51aeef586c893a0ffdf7b48bf69c0f819, 7611a5c81fa3740fc9f0304093738dcd28a6dde4, and 2398ec4005e3a87c88fa6e07af683da70174623d plus dev34 8d41897a096cb8377b26150914ca40a962114134 remain compatibility-only. Initial-adoption Preview uses contents:read, issues:read, and pull_requests:read; its Apply requests contents:write, workflows:write, issues:write, and pull_requests:write. Self-adoption Preview uses contents:read; its Apply requests contents:write and pull_requests:write and uses trusted-actor commit identity. Template Update and existing-PR modes retain their operation-specific least-privilege scopes. No route writes directly to a destination default branch or force-updates a ref.",
       "live_e2e_evidence": {
         "verified_operations": [
-          "bootstrap.adoption.template_update_apply"
+          "bootstrap.adoption.template_update_apply",
+          "bootstrap.adoption.initial_adoption_preview",
+          "bootstrap.self_adoption.preview",
+          "bootstrap.self_adoption.apply"
         ],
         "pending_acceptance": [
-          "Legacy initial-adoption Preview and Apply with exact PR/tree/blob read-back",
-          "Separate bootstrap.self_adoption Preview and Apply",
-          "Target privacy and installation permission gates across all supported adoption modes",
-          "Existing-adopter Template Update Preview and existing-PR in-place Apply with exact PR/Issue/head/base/merge-base binding and idempotent replay"
+          "Legacy initial-adoption Apply on a target with Issues enabled, a supported issue-title convention, and conflict-free Bootstrap package/dependency closure; the m3u8 and django-api-versioning attempts were safely blocked before writes for target-specific preconditions.",
+          "Existing-adopter Template Update existing-PR in-place Apply and idempotent replay with exact PR/Issue/head/base/merge-base binding.",
+          "Complete target privacy and installation permission gates across all adoption modes."
         ],
         "evidence": [
           {
@@ -2006,6 +2008,82 @@
               ".agents/skills/branch-lifecycle/references/branch-disposition-playbook.md",
               "docs/architecture/template-maintenance.md"
             ]
+          },
+          {
+            "target_repository": "mojtaba-arvin/m3u8",
+            "source_issue": 7942,
+            "preview_workflow_run": 50059881644,
+            "operation": "bootstrap.adoption",
+            "adoption_mode": "initial_adoption_preview",
+            "source_commit": "5a970416f0ad503f5f91aca231ab87ec5e30e6cb",
+            "destination_base_sha": "9ee00b8bf12cbb26286e179a42acf62a42514a8f",
+            "plan_digest": "b3153deaed62569732a64ab099bd5fd6e2f3ad585ef906342460f89028c8dbe8",
+            "gateway_child_validation": "READY",
+            "gateway_child_commit": "2c05d343d76b5b9e471a19e5457df49227f9c3e4",
+            "target_installation_id": 189590100,
+            "no_writes": true,
+            "result": "READY"
+          },
+          {
+            "target_repository": "mojtaba-arvin/m3u8",
+            "source_issue": 7967,
+            "apply_workflow_run": 50064933660,
+            "operation": "bootstrap.adoption",
+            "adoption_mode": "initial_adoption_apply",
+            "source_commit": "5a970416f0ad503f5f91aca231ab87ec5e30e6cb",
+            "destination_base_sha": "9ee00b8bf12cbb26286e179a42acf62a42514a8f",
+            "plan_digest": "b3153deaed62569732a64ab099bd5fd6e2f3ad585ef906342460f89028c8dbe8",
+            "result": "BLOCKED_DESTINATION_PREFLIGHT",
+            "error_code": "DESTINATION_ISSUE_TITLE_CONTRACT_UNSUPPORTED",
+            "no_writes": true
+          },
+          {
+            "target_repository": "mojtaba-arvin/django-api-versioning",
+            "source_issue": 7968,
+            "preview_workflow_run": 50065756446,
+            "operation": "bootstrap.adoption",
+            "adoption_mode": "initial_adoption_preview",
+            "source_commit": "5a970416f0ad503f5f91aca231ab87ec5e30e6cb",
+            "result": "BLOCKED_DESTINATION_PATH_COLLISION",
+            "conflicting_paths": [
+              ".github/agent-tasks/inspect.sh",
+              "docs/architecture/adoption-execution-contract.md",
+              "schemas/adoption-execution-v1.schema.json"
+            ],
+            "no_writes": true
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-repository-bootstrap",
+            "source_issue": 7957,
+            "preview_workflow_run": 50062420307,
+            "operation": "bootstrap.self_adoption",
+            "source_commit": "f86f6faaf069fbe7cd93a09f551dd294aa63e5cb",
+            "candidate_commit": "0331c6f2e8fa098ef4d1199d74405e5a69e05970",
+            "destination_base_sha": "0331c6f2e8fa098ef4d1199d74405e5a69e05970",
+            "plan_digest": "729b293faae0ed387e31e66e700a7ac7423aa4ea96465f7d2a8146f7b6c965e0",
+            "changed_paths": [
+              "bootstrap-manifest.json"
+            ],
+            "no_writes": true,
+            "result": "READY"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-repository-bootstrap",
+            "source_issue": 7964,
+            "apply_workflow_run": 50063393401,
+            "operation": "bootstrap.self_adoption",
+            "source_commit": "f86f6faaf069fbe7cd93a09f551dd294aa63e5cb",
+            "candidate_commit": "0331c6f2e8fa098ef4d1199d74405e5a69e05970",
+            "destination_base_sha": "0331c6f2e8fa098ef4d1199d74405e5a69e05970",
+            "plan_digest": "729b293faae0ed387e31e66e700a7ac7423aa4ea96465f7d2a8146f7b6c965e0",
+            "pull_request_number": 744,
+            "head_sha": "75607a5f62a74e0a56d23e4d0da1cf2bff7606fc",
+            "merge_commit_sha": "66ae9f0c6672d5aa416937b6e15b92d3904ba40e",
+            "verified_paths": [
+              "bootstrap-manifest.json"
+            ],
+            "read_back_verified": true,
+            "result": "MERGED"
           }
         ]
       },
