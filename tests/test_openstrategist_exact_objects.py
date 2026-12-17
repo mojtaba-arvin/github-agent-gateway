@@ -13,6 +13,7 @@ from scripts.openstrategist_exact_objects import (
     _linked_prs_from_timeline,
     _milestone,
     _safe_error,
+    collect_exact_objects,
     parse_exact_ids,
 )
 
@@ -285,8 +286,8 @@ def deduplicate_evidence(items):
 
         class FakeClient:
             def request(self, method, path, payload=None):
-                self.assertEqual(method, "POST")
-                self.assertEqual(path, "/graphql")
+                assert method == "POST"
+                assert path == "/graphql"
                 return ({"data": {"repository": {"object": {
                     "oid": "b" * 40,
                     "statusCheckRollup": {
