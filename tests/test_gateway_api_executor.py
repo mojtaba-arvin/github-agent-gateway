@@ -4294,3 +4294,56 @@ class ReplacementPrRefDeleteTests(unittest.TestCase):
             with self.assertRaisesRegex(TaskError, "replacement PR head or transferred path content changed"):
                 execute(request("rest.refs.delete", params), "app-token")
         self.assertFalse(client.deleted_ref)
+
+
+    def test_ref_delete_rejects_open_replacement_pr_closed_before_delete(self):
+        class ClosedBeforeDelete(self.ReplacementPrClient):
+            HEAD_SHA = "9" * 40
+            HEAD_TREE = "7" * 40
+
+            def __init__(self):
+                super().__init__(merged=False)
+                self.pr_reads = 0
+
+            def get(self, path):
+                if path.endswith("/pulls/630"):
+                    self.pr_reads += 1
+                    return {
+                        "number": 630,
+                        "state": "closed" if self.pr_reads > 1 else "open",
+                        "merged_at": None,
+                        "base": {"ref": "main", "repo": {"full_name": "example-org/example-repo"}},
+                        "head": {
+                            "ref": "replacement-branch",
+                            "sha": self.HEAD_SHA,
+                            "repo": {"full_name": "example-org/example-repo"},
+                        },
+                        "merge_commit_sha": None,
+                    }
+                if path.endswith("/git/commits/" + self.HEAD_SHA):
+                    return {"sha": self.HEAD_SHA, "tree": {"sha": self.HEAD_TREE}}
+                if path.endswith("/git/trees/" + self.HEAD_TREE):
+                    return {"truncated": False, "tree": [
+                        {"path": "SKILL.md", "type": "blob", "mode": "100644", "sha": "1" * 40},
+                        {"path": "bootstrap-manifest.json", "type": "blob", "mode": "100644", "sha": "2" * 40},
+                    ]}
+                return super().get(path)
+
+            def paginate(self, path):
+                if path.endswith("/pulls?state=open&per_page=100"):
+                    return [{"head": {"ref": "replacement-branch"}, "base": {"ref": "main"}}]
+                return super().paginate(path)
+
+        client = ClosedBeforeDelete()
+        params = self._params(
+            lifecycle_evidence=(
+                f"Exact target ref heads/old-branch at expected SHA {self.BRANCH_SHA}; "
+                f"replacement PR #630 branch replacement-branch head {client.HEAD_SHA}."
+            ),
+            replacement_pr_branch="replacement-branch",
+            replacement_pr_head_sha=client.HEAD_SHA,
+        )
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "replacement PR head or transferred path content changed"):
+                execute(request("rest.refs.delete", params), "app-token")
+        self.assertFalse(client.deleted_ref)
