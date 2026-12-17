@@ -29,6 +29,11 @@ except ModuleNotFoundError:
         is_recently_active_public_repository,
     )
 
+try:
+    from scripts.openstrategist_exact_objects import collect_exact_objects, parse_exact_ids
+except ModuleNotFoundError:
+    from openstrategist_exact_objects import collect_exact_objects, parse_exact_ids
+
 MAX_BATCH_SIZE = 25
 DESTINATION_REPOSITORY = "mojtaba-arvin/openstrategist"
 EVIDENCE_ROOT = "data/ingestion/github"
@@ -324,9 +329,25 @@ def main() -> int:
     parser.add_argument("--run-number", type=int, default=1)
     parser.add_argument("--run-id", default=os.environ.get("GITHUB_RUN_ID", "local"))
     parser.add_argument("--run-attempt", default=os.environ.get("GITHUB_RUN_ATTEMPT", "1"))
+    parser.add_argument("--exact-source-repository-ids", default="")
+    parser.add_argument("--exact-object-numbers", default="")
+    parser.add_argument("--exact-workflow-run-ids", default="")
     args = parser.parse_args()
     if not 1 <= args.batch_size <= MAX_BATCH_SIZE:
         parser.error(f"--batch-size must be between 1 and {MAX_BATCH_SIZE}")
+
+    try:
+        exact_repository_ids = parse_exact_ids(
+            args.exact_source_repository_ids, field="--exact-source-repository-ids", maximum=25
+        )
+        exact_object_numbers = parse_exact_ids(
+            args.exact_object_numbers, field="--exact-object-numbers"
+        )
+        exact_workflow_run_ids = parse_exact_ids(
+            args.exact_workflow_run_ids, field="--exact-workflow-run-ids"
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
 
     app_id = os.environ.get("GATEWAY_APP_ID", "")
     private_key = os.environ.get("GATEWAY_APP_PRIVATE_KEY", "")
@@ -344,6 +365,38 @@ def main() -> int:
         for repository in installation["repositories"]
     ]
     repositories.sort(key=lambda item: (item["repository_id"], item["full_name"].lower()))
+
+    if exact_repository_ids or exact_object_numbers or exact_workflow_run_ids:
+        try:
+            summary = collect_exact_objects(
+                app_client=app_client,
+                inventory=inventory,
+                collector_root=args.collector_root,
+                output_dir=args.output_dir,
+                repository_ids=exact_repository_ids,
+                object_numbers=exact_object_numbers,
+                workflow_run_ids=exact_workflow_run_ids,
+                run_id=str(args.run_id),
+                run_attempt=str(args.run_attempt),
+            )
+            for bundle_path in sorted((args.output_dir / "bundles").glob("**/*.json")):
+                audit_bundle_file(bundle_path, args.collector_root)
+        except (CollectionError, OSError, ValueError, json.JSONDecodeError) as exc:
+            print(f"ERROR: exact-object collection failed ({safe_failure_code(exc)})", file=sys.stderr)
+            return 2
+        args.summary_json.parent.mkdir(parents=True, exist_ok=True)
+        args.summary_json.write_text(
+            json.dumps(summary, indent=2, sort_keys=True) + "\\n", encoding="utf-8"
+        )
+        args.summary_markdown.parent.mkdir(parents=True, exist_ok=True)
+        args.summary_markdown.write_text(markdown_summary(summary), encoding="utf-8")
+        print(
+            f"OpenStrategist exact collection: repositories={summary['selected']} "
+            f"succeeded={summary['succeeded']} failed={summary['failed']} "
+            f"evidence={summary['evidence_count']}"
+        )
+        return 0 if summary["failed"] == 0 else 2
+
     selected = select_batch(repositories, args.run_number, args.batch_size)
     args.output_dir.mkdir(parents=True, exist_ok=True)
     (args.output_dir / "bundles").mkdir(exist_ok=True)
