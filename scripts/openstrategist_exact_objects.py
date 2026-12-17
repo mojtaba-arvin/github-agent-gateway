@@ -461,10 +461,15 @@ def collect_exact_objects(
                             raise CollectionError("exact pull-request locator returned an invalid object")
                         pr_base = obj.get("base") if isinstance(obj.get("base"), dict) else {}
                         base_repo = pr_base.get("repo") if isinstance(pr_base.get("repo"), dict) else {}
+                        issue_node_id = issue.get("node_id")
                         if (
-                            obj.get("id") != issue.get("id")
+                            not isinstance(issue_node_id, str)
+                            or not issue_node_id
+                            or obj.get("node_id") != issue_node_id
+                            or issue.get("number") != number
                             or obj.get("number") != number
-                            or (isinstance(base_repo, dict) and base_repo.get("id") not in (None, repository_id))
+                            or not isinstance(base_repo, dict)
+                            or base_repo.get("id") != repository_id
                         ):
                             raise CollectionError("exact pull-request locator returned a different repository object")
                         kind = "pull_request"
