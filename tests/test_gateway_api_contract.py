@@ -1703,6 +1703,78 @@ class WorkflowDispatchInputAndIdempotencyContractTests(unittest.TestCase):
         with self.assertRaises(TaskError):
             parse_request(body("workflow.dispatch", {**base, "inputs": {"payload": "x" * 65_536}}))
 
+    def _openstrategist_context(self, request_id="openstrategist-preflight-20261217-02"):
+        return {
+            "proposal_id": "decision-proposal:sha256:" + "a" * 64,
+            "project_id": "project-openstrategist-demo",
+            "workflow": ".github/workflows/openstrategist-evidence-processing.yml",
+            "ref": "main",
+            "workflow_inputs": {
+                "process_repository_corpus": "true",
+                "persist_ledger": "false",
+                "persist_decision_proposals": "false",
+                "verification_nonce": "falsification-20261217-02",
+            },
+            "gateway_request_id": request_id,
+            "request_id": request_id,
+            "idempotency_key": request_id,
+            "source_sha": "a" * 40,
+            "base_sha": "b" * 40,
+            "changed_paths": [".github/workflows/execution-controller.yml"],
+            "input_evidence_ids": ["github:sha256:" + "c" * 64],
+            "hypothesis_ids": ["sbd-hypothesis:sha256:" + "d" * 64],
+            "measurement_contracts": [{"metric": "x" * 1400}],
+        }
+
+    def test_openstrategist_preflight_accepts_bounded_large_read_only_context(self):
+        request_id = "openstrategist-preflight-20261217-02"
+        context = json.dumps(self._openstrategist_context(request_id))
+        self.assertGreater(len(context), 1024)
+        parsed = parse_request(body("workflow.dispatch", {
+            "workflow": ".github/workflows/execution-controller.yml",
+            "ref": "main", "inputs": {"execution_context_json": context},
+            "request_id_input": "gateway_request_id",
+            "source_issue_number_input": "gateway_source_issue_number",
+            "actor_id_input": "gateway_requester_id",
+            "actor_login_input": "gateway_requester_login",
+            "idempotency_key": request_id,
+        }, repository="mojtaba-arvin/openstrategist", request_id=request_id))
+        self.assertEqual(parsed.params["inputs"]["execution_context_json"], context)
+
+    def test_openstrategist_preflight_rejects_persistence_and_mismatched_request(self):
+        request_id = "openstrategist-preflight-20261217-02"
+        context = self._openstrategist_context(request_id)
+        context["workflow_inputs"]["persist_ledger"] = "true"
+        params = {
+            "workflow": ".github/workflows/execution-controller.yml", "ref": "main",
+            "inputs": {"execution_context_json": json.dumps(context)},
+            "request_id_input": "gateway_request_id",
+            "source_issue_number_input": "gateway_source_issue_number",
+            "actor_id_input": "gateway_requester_id",
+            "actor_login_input": "gateway_requester_login",
+            "idempotency_key": request_id,
+        }
+        with self.assertRaises(TaskError):
+            parse_request(body("workflow.dispatch", params, repository="mojtaba-arvin/openstrategist", request_id=request_id))
+        context = self._openstrategist_context(request_id)
+        context["gateway_request_id"] = "different-request-123456"
+        params["inputs"]["execution_context_json"] = json.dumps(context)
+        with self.assertRaises(TaskError):
+            parse_request(body("workflow.dispatch", params, repository="mojtaba-arvin/openstrategist", request_id=request_id))
+
+    def test_large_context_is_not_allowed_for_other_repositories_or_workflows(self):
+        request_id = "openstrategist-preflight-20261217-02"
+        context = json.dumps(self._openstrategist_context(request_id))
+        params = {
+            "workflow": ".github/workflows/execution-controller.yml", "ref": "main",
+            "inputs": {"execution_context_json": context}, "request_id_input": "gateway_request_id",
+        }
+        with self.assertRaises(TaskError):
+            parse_request(body("workflow.dispatch", params, repository="example-org/example-repo", request_id=request_id))
+        params["workflow"] = "other-workflow.yml"
+        with self.assertRaises(TaskError):
+            parse_request(body("workflow.dispatch", params, repository="mojtaba-arvin/openstrategist", request_id=request_id))
+
     def test_dispatch_idempotency_key_is_optional_and_validated(self):
         base = {"workflow": "ci.yml", "ref": "main", "inputs": {}, "request_id_input": "gateway_request_id"}
         self.assertEqual(parse_request(body("workflow.dispatch", base)).params["workflow"], "ci.yml")
