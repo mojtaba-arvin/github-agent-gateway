@@ -15,6 +15,7 @@ from scripts.openstrategist_exact_objects import (
     _safe_error,
     collect_exact_objects,
     parse_exact_ids,
+    _exact_failure_details,
 )
 
 
@@ -154,6 +155,23 @@ class DeterministicEvidenceTests(unittest.TestCase):
         self.assertEqual(first["source"]["object_id"], "6916813665")
         self.assertEqual(first["provenance"]["capture_method"], "github_actions")
 
+
+    def test_exact_collection_failure_preserves_sanitized_coverage_reason(self):
+        unavailable = _exact_failure_details(
+            [{"status": "unavailable", "reason": "HTTP 404 (not found or not authorized)"}],
+            primary_collected=0,
+            expected_count=1,
+        )
+        self.assertEqual(unavailable["failure_code"], "exact_object_unavailable")
+        self.assertEqual(unavailable["failure_reason"], "HTTP 404 (not found or not authorized)")
+
+        partial = _exact_failure_details(
+            [{"status": "partial", "reason": "check-run pagination is capped at one exact response page"}],
+            primary_collected=1,
+            expected_count=2,
+        )
+        self.assertEqual(partial["failure_code"], "exact_collection_partial")
+        self.assertIn("one exact response page", partial["failure_reason"])
 
 class ExactPullRequestCollectionRegressionTests(unittest.TestCase):
     def test_pull_request_base_metadata_does_not_overwrite_repository_api_path(self):
