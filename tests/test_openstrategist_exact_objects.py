@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from scripts.openstrategist_exact_objects import (
     _evidence,
@@ -11,6 +13,7 @@ from scripts.openstrategist_exact_objects import (
     _linked_prs_from_timeline,
     _milestone,
     _safe_error,
+    collect_exact_objects,
     parse_exact_ids,
 )
 
@@ -150,6 +153,188 @@ class DeterministicEvidenceTests(unittest.TestCase):
         self.assertIsNone(first["occurred_at"])
         self.assertEqual(first["source"]["object_id"], "6916813665")
         self.assertEqual(first["provenance"]["capture_method"], "github_actions")
+
+
+class ExactPullRequestCollectionRegressionTests(unittest.TestCase):
+    def test_pull_request_base_metadata_does_not_overwrite_repository_api_path(self):
+        repository_id = 1484734686
+        full_name = "mojtaba-arvin/openstrategist"
+        head_sha = "a" * 40
+
+        class FakeSourceClient:
+            def __init__(self):
+                self.paths = []
+
+            def request(self, method, path, payload=None):
+                self.paths.append((method, path, payload))
+                if path == f"/repositories/{repository_id}":
+                    return ({
+                        "id": repository_id,
+                        "full_name": full_name,
+                        "private": False,
+                        "visibility": "public",
+                        "fork": False,
+                        "archived": False,
+                        "pushed_at": "2026-12-17T06:00:00Z",
+                    }, {})
+                if path == f"/repos/{full_name}/issues/226":
+                    return ({"id": 1234, "number": 226, "pull_request": {}}, {})
+                if path == f"/repos/{full_name}/pulls/226":
+                    return ({
+                        "id": 1234,
+                        "number": 226,
+                        "base": {"ref": "main", "repo": {"id": repository_id}},
+                        "head": {"sha": head_sha},
+                    }, {})
+                if path == f"/repos/{full_name}/actions/runs?head_sha={head_sha}&per_page=100":
+                    return ({"workflow_runs": []}, {})
+                if path == f"/repos/{full_name}/commits/{head_sha}/check-runs?per_page=100":
+                    return ({"check_runs": [{
+                        "id": 77, "name": "policy-gate", "status": "completed",
+                        "conclusion": "success", "head_sha": head_sha,
+                        "app": {"slug": "github-actions"},
+                    }]}, {})
+                if path == "/graphql":
+                    return ({"data": {"repository": {"object": {
+                        "oid": head_sha,
+                        "statusCheckRollup": {
+                            "state": "SUCCESS",
+                            "contexts": {"nodes": [{
+                                "__typename": "StatusContext",
+                                "id": "MDQ6U3RhdHVzQ29udGV4dDox",
+                                "context": "legacy-policy-gate",
+                                "state": "SUCCESS",
+                                "createdAt": "2026-12-17T06:00:00Z",
+                            }], "pageInfo": {"hasNextPage": False, "endCursor": None}},
+                        },
+                    }}}}, {})
+                raise AssertionError(f"unexpected GitHub API path: {path}")
+
+        class FakeAppClient:
+            def create_installation_token(self, installation_id, *, repository_ids=None):
+                self.asserted_scope = repository_ids
+                return "short-lived-token"
+
+        fake_source = FakeSourceClient()
+        fake_app = FakeAppClient()
+        collector_source = """import hashlib, json
+NORMALIZER_VERSION = "1"
+def utc_now():
+    return "2026-12-17T07:00:00Z"
+def source_ref(repository_name, repository_id):
+    return {"provider": "github", "repository": repository_name, "repository_id": repository_id}
+def query_provenance(repository_id, scope, request_url, **kwargs):
+    return {"repository_id": repository_id, "scope": scope, "request_url": request_url, **kwargs}
+def make_evidence(repository_id, kind, item, **kwargs):
+    return {"evidence_id": "placeholder", "source": {"object_id": str(item["id"])}, "provenance": {"payload_digest": "placeholder"}, "payload": {"kind": kind}}
+def canonical_json(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"))
+def sha256_text(value):
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+def deduplicate_evidence(items):
+    return items
+"""
+        schema = {
+            "type": "object",
+            "required": ["bundle_id", "schema_version", "project_id", "created_at", "collector", "coverage", "evidence"],
+            "properties": {
+                "bundle_id": {"type": "string"},
+                "schema_version": {"type": "string"},
+                "project_id": {"type": "string"},
+                "created_at": {"type": "string"},
+                "collector": {"type": "object"},
+                "coverage": {"type": "array"},
+                "evidence": {"type": "array"},
+            },
+            "additionalProperties": True,
+        }
+        class FakeValidator:
+            def __init__(self, schema_value):
+                self.schema = schema_value
+            def iter_errors(self, payload_value):
+                return []
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "scripts").mkdir()
+            (root / "schemas").mkdir()
+            (root / "scripts" / "github_collector.py").write_text(collector_source, encoding="utf-8")
+            (root / "schemas" / "evidence-bundle.schema.json").write_text(json.dumps(schema), encoding="utf-8")
+            output = root / "output"
+            with patch("scripts.openstrategist_exact_objects.GitHubAppClient", return_value=fake_source), patch.dict(
+                "sys.modules", {"jsonschema": type("FakeJsonSchema", (), {"Draft202012Validator": FakeValidator})}
+            ):
+                summary = collect_exact_objects(
+                    app_client=fake_app,
+                    inventory={"installations": [{
+                        "installation_id": 88,
+                        "repositories": [{"repository_id": repository_id, "full_name": full_name}],
+                    }]},
+                    collector_root=root,
+                    output_dir=output,
+                    repository_ids=[repository_id],
+                    object_numbers=[226],
+                    workflow_run_ids=[],
+                    existing_checkpoints_dir=None,
+                    run_id="49993311625",
+                    run_attempt="1",
+                )
+
+        self.assertEqual(summary["succeeded"], 1)
+        self.assertEqual(summary["evidence_count"], 3)
+        paths = [path for _, path, _ in fake_source.paths]
+        self.assertIn(f"/repos/{full_name}/commits/{head_sha}/check-runs?per_page=100", paths)
+        graphql_call = next(call for call in fake_source.paths if call[1] == "/graphql")
+        self.assertEqual(graphql_call[0], "POST")
+        self.assertEqual(graphql_call[2]["variables"], {
+            "owner": "mojtaba-arvin", "name": "openstrategist", "sha": head_sha,
+        })
+
+    def test_empty_status_rollup_is_explicit_not_unavailable(self):
+        from scripts.openstrategist_exact_objects import _status_contexts
+
+        class FakeClient:
+            def request(self, method, path, payload=None):
+                assert method == "POST"
+                assert path == "/graphql"
+                return ({"data": {"repository": {"object": {
+                    "oid": "b" * 40,
+                    "statusCheckRollup": {
+                        "state": "EXPECTED",
+                        "contexts": {"nodes": [], "pageInfo": {"hasNextPage": False, "endCursor": None}},
+                    },
+                }}}}, {})
+
+        class FakeCollector:
+            @staticmethod
+            def utc_now():
+                return "2026-12-17T07:00:00Z"
+            @staticmethod
+            def source_ref(repository_name, repository_id):
+                return {"repository": repository_name, "repository_id": repository_id}
+            @staticmethod
+            def query_provenance(repository_id, scope, request_url, **kwargs):
+                return {"repository_id": repository_id, "scope": scope, "request_url": request_url, **kwargs}
+            @staticmethod
+            def make_evidence(*args, **kwargs):
+                raise AssertionError("an empty status rollup must not fabricate a status context")
+            @staticmethod
+            def canonical_json(value):
+                return json.dumps(value, sort_keys=True, separators=(",", ":"))
+            @staticmethod
+            def sha256_text(value):
+                return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+        coverage, evidence = [], []
+        count = _status_contexts(
+            FakeClient(), FakeCollector(), "mojtaba-arvin/openstrategist",
+            1484734686, "github-repository-1484734686",
+            "2026-12-17T07:00:00Z", "b" * 40, coverage, evidence,
+        )
+        self.assertEqual(count, 0)
+        self.assertEqual(evidence, [])
+        self.assertEqual(coverage[0]["status"], "complete_for_declared_scope")
+        self.assertIn("explicit empty-context result", coverage[0]["reason"])
 
 
 if __name__ == "__main__":

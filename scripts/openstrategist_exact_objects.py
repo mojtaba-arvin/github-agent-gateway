@@ -211,6 +211,113 @@ def _check_runs(
         return []
 
 
+def _status_contexts(
+    client: GitHubAppClient,
+    collector: Any,
+    full_name: str,
+    repository_id: int,
+    project_id: str,
+    observed_at: str,
+    head_sha: str,
+    coverage: list[dict[str, Any]],
+    evidence: list[dict[str, Any]],
+) -> int:
+    owner, name = full_name.split("/", 1)
+    query = """
+    query($owner: String!, $name: String!, $sha: GitObjectID!) {
+      repository(owner: $owner, name: $name) {
+        object(oid: $sha) {
+          ... on Commit {
+            oid
+            statusCheckRollup {
+              state
+              contexts(first: 100) {
+                nodes {
+                  __typename
+                  ... on StatusContext {
+                    id
+                    context
+                    state
+                    createdAt
+                  }
+                }
+                pageInfo {
+                  hasNextPage
+                  endCursor
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    """
+    request_url = "https://api.github.com/graphql"
+    scope = f"exact:commit_statuses:{head_sha}"
+    try:
+        payload, _ = client.request(
+            "POST",
+            "/graphql",
+            {"query": query, "variables": {"owner": owner, "name": name, "sha": head_sha}},
+        )
+        if not isinstance(payload, dict) or payload.get("errors"):
+            raise CollectionError("GitHub statusCheckRollup query failed")
+        data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+        repository = data.get("repository") if isinstance(data.get("repository"), dict) else {}
+        commit = repository.get("object") if isinstance(repository.get("object"), dict) else {}
+        if commit.get("oid") != head_sha:
+            raise CollectionError("statusCheckRollup returned a different commit")
+        rollup = commit.get("statusCheckRollup")
+        if not isinstance(rollup, dict):
+            raise CollectionError("statusCheckRollup is unavailable for the exact commit")
+        contexts = rollup.get("contexts")
+        if not isinstance(contexts, dict) or not isinstance(contexts.get("nodes"), list):
+            raise CollectionError("statusCheckRollup contexts are malformed")
+        page_info = contexts.get("pageInfo")
+        if not isinstance(page_info, dict) or type(page_info.get("hasNextPage")) is not bool:
+            raise CollectionError("statusCheckRollup pagination metadata is missing")
+        has_next = page_info["hasNextPage"]
+        nodes = contexts["nodes"]
+        status_nodes = [node for node in nodes if isinstance(node, dict) and node.get("__typename") == "StatusContext"]
+        status = "partial" if has_next else "complete_for_declared_scope"
+        if has_next:
+            reason = "statusCheckRollup contexts are capped at one exact response page"
+        elif not status_nodes:
+            reason = "statusCheckRollup returned zero StatusContext nodes; explicit empty-context result"
+        else:
+            reason = None
+        coverage.append(_coverage(
+            collector, full_name, repository_id, scope, request_url,
+            status=status, reason=reason,
+            cursor=page_info.get("endCursor") if has_next else None,
+        ))
+        for node in status_nodes:
+            if not all(isinstance(node.get(key), str) and node.get(key) for key in ("id", "context", "state", "createdAt")):
+                raise CollectionError("statusCheckRollup returned a malformed StatusContext")
+            item = {
+                "id": node["id"],
+                "context": node["context"],
+                "state": node["state"],
+                "created_at": node["createdAt"],
+                "updated_at": node["createdAt"],
+                "sha": head_sha,
+            }
+            record = _evidence(
+                collector, repository_id, "commit_status", item,
+                project_id=project_id, observed_at=observed_at,
+                coverage_status=status, coverage_reason=reason,
+            )
+            if record:
+                evidence.append(record)
+        return len(status_nodes)
+    except (CollectionError, ValueError) as exc:
+        coverage.append(_coverage(
+            collector, full_name, repository_id, scope, request_url,
+            status="unavailable", reason=_safe_error(exc),
+        ))
+        return 0
+
+
 def collect_exact_objects(
     *,
     app_client: GitHubAppClient,
@@ -283,26 +390,26 @@ def collect_exact_objects(
                 or metadata.get("full_name") != full_name
             ):
                 raise CollectionError("exact source repository identity or public visibility changed")
-            base = f"/repos/{full_name}"
+            repository_api_path = f"/repos/{full_name}"
             observed_at = collector.utc_now()
             evidence: list[dict[str, Any]] = []
             coverage: list[dict[str, Any]] = []
             primary_collected = 0
 
             for number in object_numbers:
-                issue_path = f"{base}/issues/{number}"
+                issue_path = f"{repository_api_path}/issues/{number}"
                 issue_url = "https://api.github.com" + issue_path
                 try:
                     issue, _ = source_client.request("GET", issue_path)
                     if not isinstance(issue, dict) or type(issue.get("id")) is not int:
                         raise CollectionError("exact issue locator returned an invalid object")
                     if "pull_request" in issue:
-                        object_path = f"{base}/pulls/{number}"
+                        object_path = f"{repository_api_path}/pulls/{number}"
                         obj, _ = source_client.request("GET", object_path)
                         if not isinstance(obj, dict):
                             raise CollectionError("exact pull-request locator returned an invalid object")
-                        base = obj.get("base") if isinstance(obj.get("base"), dict) else {}
-                        base_repo = base.get("repo") if isinstance(base.get("repo"), dict) else {}
+                        pr_base = obj.get("base") if isinstance(obj.get("base"), dict) else {}
+                        base_repo = pr_base.get("repo") if isinstance(pr_base.get("repo"), dict) else {}
                         if (
                             obj.get("id") != issue.get("id")
                             or obj.get("number") != number
@@ -320,7 +427,7 @@ def collect_exact_objects(
                         linked_runs: list[dict[str, Any]] = []
                         linked_checks: list[dict[str, Any]] = []
                         if isinstance(head_sha, str) and len(head_sha) == 40:
-                            runs_path = f"{base}/actions/runs?head_sha={head_sha}&per_page=100"
+                            runs_path = f"{repository_api_path}/actions/runs?head_sha={head_sha}&per_page=100"
                             runs_url = "https://api.github.com" + runs_path
                             try:
                                 runs_payload, runs_headers = source_client.request("GET", runs_path)
@@ -342,10 +449,14 @@ def collect_exact_objects(
                                 coverage.append(_coverage(collector, full_name, repository_id, f"exact:pull_request:{number}:workflow_runs", runs_url, status=status, reason=reason, cursor="page=1" if runs_headers.get("link") else None))
                             except CollectionError as exc:
                                 coverage.append(_coverage(collector, full_name, repository_id, f"exact:pull_request:{number}:workflow_runs", runs_url, status="unavailable", reason=_safe_error(exc)))
-                            checks_path = f"{base}/commits/{head_sha}/check-runs?per_page=100"
+                            checks_path = f"{repository_api_path}/commits/{head_sha}/check-runs?per_page=100"
                             linked_checks = _check_runs(
                                 source_client, collector, full_name, repository_id, project_id,
                                 observed_at, checks_path, coverage, evidence,
+                            )
+                            _status_contexts(
+                                source_client, collector, full_name, repository_id, project_id,
+                                observed_at, head_sha, coverage, evidence,
                             )
                         extra["linked_workflow_runs"] = linked_runs
                         extra["linked_check_runs"] = linked_checks
@@ -357,7 +468,7 @@ def collect_exact_objects(
                             "milestone": _milestone(obj),
                             "linked_pull_requests": [],
                         }
-                        timeline_path = f"{base}/issues/{number}/timeline?per_page=100"
+                        timeline_path = f"{repository_api_path}/issues/{number}/timeline?per_page=100"
                         timeline_url = "https://api.github.com" + timeline_path
                         try:
                             events, timeline_headers = source_client.request("GET", timeline_path)
@@ -387,7 +498,7 @@ def collect_exact_objects(
                     ))
 
             for run_id_value in workflow_run_ids:
-                run_path = f"{base}/actions/runs/{run_id_value}"
+                run_path = f"{repository_api_path}/actions/runs/{run_id_value}"
                 run_url = "https://api.github.com" + run_path
                 try:
                     run, _ = source_client.request("GET", run_path)
@@ -399,7 +510,7 @@ def collect_exact_objects(
                     check_suite = run.get("check_suite_id")
                     linked_checks: list[dict[str, Any]] = []
                     if type(check_suite) is int and check_suite > 0:
-                        checks_path = f"{base}/check-suites/{check_suite}/check-runs?per_page=100"
+                        checks_path = f"{repository_api_path}/check-suites/{check_suite}/check-runs?per_page=100"
                         linked_checks = _check_runs(
                             source_client, collector, full_name, repository_id, project_id,
                             observed_at, checks_path, coverage, evidence,
