@@ -1165,7 +1165,14 @@ def validate_batch_authorization(token:str,owner:str,name:str,request:Any,actor:
             actor_id = int(actor_id)
         except (TypeError, ValueError):
             actor_id = None
-        return owner_standing_authorization(actor_id, actor.get("login"), request.repository)
+        standing = owner_standing_authorization(actor_id, actor.get("login"), request.repository)
+        if standing is not None:
+            return standing
+        if params.get("confirm_no_linked_issue_work") is not True:
+            raise ValueError("GH-005 requires the owner standing policy or explicit no-linked-work confirmation")
+        if params.get("lifecycle_disposition") == "DISCARD" and params.get("confirm_unique_content_discard") is not True:
+            raise ValueError("GH-005 DISCARD requires the owner standing policy or explicit unique-content discard confirmation")
+        return None
     if type(issue_number) is not int or issue_number<=0:
         raise ValueError("batch authorization Issue number is missing or invalid")
     if not isinstance(body_digest,str) or not re.fullmatch(r"[0-9a-f]{64}",body_digest):
