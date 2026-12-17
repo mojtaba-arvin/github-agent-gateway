@@ -1769,9 +1769,12 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             else:
                 raise TaskError("generic REST resource still exists after deletion")
         if p["path"] == "/pages" and method in {"POST", "PUT"}:
-            expected_build_type = (p.get("body") or {}).get("build_type")
+            expected_body = p.get("body") or {}
+            expected_build_type = expected_body.get("build_type")
             if not isinstance(readback, dict) or readback.get("build_type") != expected_build_type:
                 raise TaskError("Pages site read-back did not confirm requested build_type")
+            if "cname" in expected_body and readback.get("cname") != expected_body["cname"]:
+                raise TaskError("Pages site read-back did not confirm requested cname")
         return _result(op, "ok", {"method": method, "path": p["path"], "response": response,
                                  "readback": readback, "verified": True})
 

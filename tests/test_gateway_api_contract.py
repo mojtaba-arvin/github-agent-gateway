@@ -1384,7 +1384,15 @@ class PagesEndpointTests(unittest.TestCase):
                 self.assertEqual(PERMISSION_INPUTS["pages"], "pages")
                 self.assertEqual(PERMISSION_INPUTS["actions_variables"], "actions-variables")
 
+        custom_domain = parse_request(body("rest.request", {
+            "method": "PUT", "path": "/pages",
+            "body": {"build_type": "workflow", "cname": "agentnative.cv"},
+        }))
+        self.assertEqual(custom_domain.permissions, {"pages": "write", "administration": "write"})
+
         invalid = [
+            {"method": "POST", "path": "/pages", "body": {"build_type": "workflow", "cname": "agentnative.cv"}},
+            {"method": "PUT", "path": "/pages", "body": {"build_type": "workflow", "cname": "not a domain"}},
             {"method": "POST", "path": "/pages", "body": {"build_type": "legacy"}},
             {"method": "POST", "path": "/pages", "body": {"build_type": "workflow", "source": {"branch": "main", "path": "/"}}},
             {"method": "PUT", "path": "/pages", "body": {"build_type": "legacy"}},
