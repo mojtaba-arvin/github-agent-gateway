@@ -1543,9 +1543,13 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
         if op.endswith(".cancel"):
             data["cancelled"] = run.get("status") == "completed" and run.get("conclusion") == "cancelled"
             if run.get("status") != "completed":
+                data["outcome"] = "cancellation_pending"
                 return _result(op,"partial",data,
                     warning="GitHub accepted the cancellation request, but the run has not reached a terminal state yet.")
+            if data["cancelled"]:
+                data["outcome"] = "cancelled"
             if not data["cancelled"] and run.get("conclusion") != "cancelled":
+                data["outcome"] = "already_terminal"
                 return _result(op,"ok",data,
                     warning="The workflow run completed without a cancelled conclusion.")
         if op.endswith(".cancel") and data["cancelled"]:
