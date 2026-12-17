@@ -6,6 +6,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Fixed
+- Distinguish branch content transferred byte-for-byte to an open replacement PR from content merged to the default branch or explicitly discarded; bind the exact replacement PR head and revalidate it before deletion.
+
 ## [0.1.0-rc.7] - 2026-12-16
 
 ### Added
