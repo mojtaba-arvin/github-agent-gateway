@@ -50,7 +50,6 @@ def validate_plan(plan: dict[str, Any], request: dict[str, Any] | None,
     need(plan.get("schema_version") == "1.1", "unsupported_plan_schema")
     need(re.fullmatch(r"execution:sha256:[0-9a-f]{64}", str(plan.get("execution_id", ""))) is not None,
          "invalid_execution_id")
-    need(isinstance(plan.get("decision_id"), str) and bool(plan["decision_id"]), "missing_decision_id")
     repo, actor, audit = plan.get("repository") or {}, plan.get("actor") or {}, plan.get("audit") or {}
     need(repo.get("id") == TARGET_ID and repo.get("full_name") == TARGET and repo.get("owner_id") == OWNER_ID,
          "preflight_repository_identity_mismatch")
@@ -65,6 +64,7 @@ def validate_plan(plan: dict[str, Any], request: dict[str, Any] | None,
              "denied_plan_contains_dispatch")
         return "denied"
     need(plan.get("disposition") == "authorized_pending_execution", "unsupported_plan_disposition")
+    need(isinstance(plan.get("decision_id"), str) and bool(plan["decision_id"]), "missing_decision_id")
     need((plan.get("decision") or {}).get("allowed") is True and plan.get("route") == "gateway",
          "authorized_plan_invalid")
     need(isinstance(request, dict), "authorized_plan_request_missing")
@@ -133,6 +133,10 @@ def main() -> int:
              "preflight_artifact_file_set_invalid")
         plan_bytes = files["execution-plan.json"].read_bytes()
         plan = json.loads(plan_bytes)
+        from jsonschema import Draft202012Validator, FormatChecker
+        plan_schema = json.loads((target_dir / "schemas/execution-plan-v1.schema.json").read_text(encoding="utf-8"))
+        plan_errors = list(Draft202012Validator(plan_schema, format_checker=FormatChecker()).iter_errors(plan))
+        need(not plan_errors, "execution_plan_schema_validation_failed")
         request_file = json.loads(files["gateway-request.json"].read_text()) if "gateway-request.json" in files else None
         plan["_plan_sha256"] = hashlib.sha256(plan_bytes).hexdigest()
         disposition = validate_plan(plan, request_file, expected_request_id, head_sha)
