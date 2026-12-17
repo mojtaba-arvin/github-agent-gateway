@@ -1324,10 +1324,11 @@ class BatchAuthorizationTests(unittest.TestCase):
             repository="another-owner/example-repo",
             params={"ref": "heads/fix/one", "expected_sha": "b" * 40},
         )
-        self.assertIsNone(validate_batch_authorization(
-            "token", "gateway-owner", "gateway", request,
-            {"id": 6056661, "login": "mojtaba-arvin"},
-        ))
+        with self.assertRaisesRegex(ValueError, "requires the owner standing policy or explicit no-linked-work confirmation"):
+            validate_batch_authorization(
+                "token", "gateway-owner", "gateway", request,
+                {"id": 6056661, "login": "mojtaba-arvin"},
+            )
 
     def test_exact_closed_batch_record_authorizes_one_matching_child(self):
         result = self.verify()
