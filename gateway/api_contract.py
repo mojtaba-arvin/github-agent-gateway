@@ -541,6 +541,100 @@ def _validate_observation_id(value: Any) -> None:
     raise TaskError(message, stage="request_validation", field=field, code="INVALID_IDENTIFIER_FORMAT")
 
 
+
+def _validate_openstrategist_preflight_context(raw: Any, request_id: str) -> None:
+    if not isinstance(raw, str) or len(raw) > 16_000:
+        raise TaskError("OpenStrategist execution context must be a string no larger than 16 KB",
+                        stage="request_validation", field="params.inputs.execution_context_json",
+                        code="INVALID_FIELD_VALUE")
+    try:
+        context = json.loads(raw)
+    except json.JSONDecodeError:
+        raise TaskError("OpenStrategist execution context must be valid JSON",
+                        stage="request_validation", field="params.inputs.execution_context_json",
+                        code="INVALID_FIELD_VALUE") from None
+    required = {
+        "proposal_id", "project_id", "workflow", "ref", "workflow_inputs",
+        "gateway_request_id", "request_id", "idempotency_key", "source_sha",
+        "base_sha", "changed_paths", "input_evidence_ids", "hypothesis_ids",
+        "measurement_contracts",
+    }
+    if not isinstance(context, dict) or set(context) != required:
+        raise TaskError("OpenStrategist execution context has an invalid field set",
+                        stage="request_validation", field="params.inputs.execution_context_json",
+                        code="INVALID_FIELD_VALUE")
+    if (
+        context.get("workflow") != ".github/workflows/openstrategist-evidence-processing.yml"
+        or context.get("ref") != "main"
+        or context.get("gateway_request_id") != request_id
+        or context.get("request_id") != request_id
+        or context.get("idempotency_key") != request_id
+        or not re.fullmatch(r"decision-proposal:sha256:[0-9a-f]{64}", str(context.get("proposal_id", "")))
+        or not re.fullmatch(r"project-[a-z0-9-]{1,96}", str(context.get("project_id", "")))
+        or not re.fullmatch(r"[0-9a-f]{40}", str(context.get("source_sha", "")))
+        or not re.fullmatch(r"[0-9a-f]{40}", str(context.get("base_sha", "")))
+    ):
+        raise TaskError("OpenStrategist execution context is not bound to the exact protected workflow and request",
+                        stage="request_validation", field="params.inputs.execution_context_json",
+                        code="INVALID_FIELD_VALUE")
+    workflow_inputs = context.get("workflow_inputs")
+    if (
+        not isinstance(workflow_inputs, dict)
+        or set(workflow_inputs) != {
+            "process_repository_corpus", "persist_ledger",
+            "persist_decision_proposals", "verification_nonce",
+        }
+        or workflow_inputs.get("process_repository_corpus") != "true"
+        or workflow_inputs.get("persist_ledger") != "false"
+        or workflow_inputs.get("persist_decision_proposals") != "false"
+        or not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", str(workflow_inputs.get("verification_nonce", "")))
+    ):
+        raise TaskError("OpenStrategist preflight may dispatch only the bounded read-only falsification inputs",
+                        stage="request_validation", field="params.inputs.execution_context_json",
+                        code="INVALID_FIELD_VALUE")
+    for field, limit in (("changed_paths", 100), ("input_evidence_ids", 100), ("hypothesis_ids", 20),
+                         ("measurement_contracts", 10)):
+        value = context.get(field)
+        if not isinstance(value, list) or not value or len(value) > limit:
+            raise TaskError(f"OpenStrategist execution context field {field} is invalid",
+                            stage="request_validation", field="params.inputs.execution_context_json",
+                            code="INVALID_FIELD_VALUE")
+    if any(not isinstance(path, str) or not path or path.startswith("/") or "\\" in path
+           or any(part in {"", ".", ".."} for part in path.split("/"))
+           for path in context["changed_paths"]):
+        raise TaskError("OpenStrategist changed_paths must be safe relative repository paths",
+                        stage="request_validation", field="params.inputs.execution_context_json",
+                        code="INVALID_FIELD_VALUE")
+    if any(not isinstance(value, str) or len(value) > 256 for value in
+           context["input_evidence_ids"] + context["hypothesis_ids"]):
+        raise TaskError("OpenStrategist evidence and hypothesis IDs must be bounded strings",
+                        stage="request_validation", field="params.inputs.execution_context_json",
+                        code="INVALID_FIELD_VALUE")
+    if any(not isinstance(contract, dict) for contract in context["measurement_contracts"]):
+        raise TaskError("OpenStrategist measurement contracts must be JSON objects",
+                        stage="request_validation", field="params.inputs.execution_context_json",
+                        code="INVALID_FIELD_VALUE")
+
+    def contains_sensitive_material(value: Any) -> bool:
+        if isinstance(value, dict):
+            for key, item in value.items():
+                if re.search(r"(secret|token|password|private.?key|credential)", str(key), re.I):
+                    return True
+                if contains_sensitive_material(item):
+                    return True
+        elif isinstance(value, list):
+            return any(contains_sensitive_material(item) for item in value)
+        elif isinstance(value, str):
+            if re.search(r"(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)", value):
+                return True
+        return False
+
+    if contains_sensitive_material(context):
+        raise TaskError("OpenStrategist execution context must not contain credentials or secrets",
+                        stage="request_validation", field="params.inputs.execution_context_json",
+                        code="INVALID_FIELD_VALUE")
+
+
 def parse_request(body: str) -> GatewayRequest:
     if not isinstance(body, str) or len(body.encode("utf-8")) > MAX_BODY_BYTES:
         raise TaskError("Gateway request must be text no larger than 60 KB")
@@ -1025,6 +1119,16 @@ def parse_request(body: str) -> GatewayRequest:
             raise TaskError("workflow inputs must be a JSON object")
         if "inputs" in params and any(re.search(r"(secret|token|password|private.?key|credential)",key,re.I) for key in params["inputs"]):
             raise TaskError("workflow inputs must not carry credentials or secrets")
+        openstrategist_preflight = (
+            repository == "mojtaba-arvin/openstrategist"
+            and params.get("workflow") == ".github/workflows/execution-controller.yml"
+        )
+        if openstrategist_preflight and set(params.get("inputs", {})) != {"execution_context_json"}:
+            raise TaskError("OpenStrategist preflight dispatch requires only execution_context_json")
+        if openstrategist_preflight:
+            _validate_openstrategist_preflight_context(
+                params["inputs"].get("execution_context_json"), rid
+            )
         if "inputs" in params and (
             len(params["inputs"]) > 25
             or any(
@@ -1032,7 +1136,9 @@ def parse_request(body: str) -> GatewayRequest:
                 or value is None
                 or isinstance(value, (dict, list))
                 or not isinstance(value, (str, bool, int, float))
-                or (isinstance(value, str) and len(value) > 1024)
+                or (isinstance(value, str) and len(value) > (
+                    16_000 if openstrategist_preflight and key == "execution_context_json" else 1024
+                ))
                 or (isinstance(value, float) and not math.isfinite(value))
                 for key, value in params["inputs"].items()
             )
