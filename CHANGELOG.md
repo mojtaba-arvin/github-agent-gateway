@@ -12,7 +12,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ## [0.1.0-rc.8] - 2026-12-17
 
 ### Changed
-- Approve corrected Bootstrap dev39 source `7611a5c81fa3740fc9f0304093738dcd28a6dde4` for GH-021 Template Update Preview/Apply; retain prior dev39 `2398ec4005e3a87c88fa6e07af683da70174623d` and dev34 only for explicit compatibility.
+- Approve final corrected Bootstrap dev39 source `39b749e51aeef586c893a0ffdf7b48bf69c0f819` for GH-021 Template Update Preview/Apply; retain prior dev39 sources `7611a5c81fa3740fc9f0304093738dcd28a6dde4` and `2398ec4005e3a87c88fa6e07af683da70174623d`, plus dev34, only for explicit compatibility.
 - Refresh the canonical Gateway Skill and machine-readable contract to use dev39 for new Template Update requests; keep legacy initial-adoption and self-adoption pins unchanged.
 
 ## [0.1.0-rc.7] - 2026-12-16
