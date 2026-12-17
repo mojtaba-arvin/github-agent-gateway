@@ -93,7 +93,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: gateway-target-apply-${{ inputs.repository }}
+  # Exact run cancellation must not wait behind the stale target-apply run it is meant to cancel.
+  # All other operations remain serialized per target repository.
+  group: ${{ inputs.operation == 'workflow.run.cancel' && format('gateway-target-cancel-{0}', inputs.repository) || format('gateway-target-apply-{0}', inputs.repository) }}
   cancel-in-progress: false
 
 jobs:
