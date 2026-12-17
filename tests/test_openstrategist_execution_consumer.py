@@ -14,6 +14,9 @@ class ConsumerValidationTests(unittest.TestCase):
         }
     def test_denied_plan_has_no_route_or_request(self):
         self.assertEqual(validate_plan(self.plan(),None,"preflight-12345678","b"*40),"denied")
+    def test_denied_plan_without_decision_record_id_is_still_recordable(self):
+        plan=self.plan(); plan["decision_id"]=None
+        self.assertEqual(validate_plan(plan,None,"preflight-12345678","b"*40),"denied")
     def test_denied_plan_with_request_is_rejected(self):
         plan=self.plan(); plan["gateway_request"]={}
         with self.assertRaises(ConsumerError):
