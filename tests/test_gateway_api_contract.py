@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 import unittest
 
@@ -1429,17 +1430,21 @@ class PagesEndpointTests(unittest.TestCase):
 
 
 class GatewaySelfPinTests(unittest.TestCase):
-    def test_self_consumer_locator_and_lock_match_the_current_immutable_source_snapshot(self):
+    def test_self_consumer_locator_and_lock_match_their_immutable_source_snapshot(self):
         root = Path(__file__).resolve().parents[1]
         config = json.loads((root / ".github/agent-gateway.json").read_text(encoding="utf-8"))
         lock = json.loads((root / ".github/agent-gateway-skill.json").read_text(encoding="utf-8"))
-        self.assertEqual(config["gateway_ref"], "aa4152fa0b4193078e78c1803b32bb343f19f3f8")
-        self.assertEqual(config["gateway_skill_version"], "0.1.0-rc.7")
-        self.assertEqual(lock["source"]["ref"], config["gateway_ref"])
+        source_ref = config["gateway_ref"]
+        self.assertRegex(source_ref, r"^[0-9a-f]{40}$")
+        self.assertEqual(lock["source"]["ref"], source_ref)
         self.assertEqual(lock["version"], config["gateway_skill_version"])
-        self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), "0.1.0")
+        source_version = subprocess.check_output(
+            ["git", "show", f"{source_ref}:VERSION"], cwd=root, text=True
+        ).strip()
+        self.assertEqual(lock["version"], source_version)
+        subprocess.run(["git", "merge-base", "--is-ancestor", source_ref, "HEAD"], cwd=root, check=True)
         target_lock = json.loads((root / "templates/target-agent-skill.json").read_text(encoding="utf-8"))
-        self.assertEqual(target_lock["version"], "0.1.0")
+        self.assertEqual(target_lock["version"], (root / "VERSION").read_text(encoding="utf-8").strip())
 
 
 class GitTagRefValidationTests(unittest.TestCase):
