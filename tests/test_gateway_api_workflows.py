@@ -399,7 +399,9 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn('params.get("operation") in {"apply", "template_update_apply"}',helper)
         self.assertIn('params.get("idempotency_key") == idempotency_key',helper)
         self.assertIn("DUPLICATE_IDEMPOTENCY_KEY",helper)
-        self.assertIn("gateway-target-apply-${{ inputs.repository }}",self.apply)
+        self.assertIn("inputs.operation == 'workflow.run.cancel'",self.apply)
+        self.assertIn("gateway-target-cancel-{0}",self.apply)
+        self.assertIn("gateway-target-apply-{0}",self.apply)
         self.assertIn("IDEMPOTENCY_KEY: ${{ steps.request.outputs.idempotency_key }}",self.preview)
 
     def test_bootstrap_adoption_checks_out_only_the_gateway_approved_source(self):
