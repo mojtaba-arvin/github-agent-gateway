@@ -300,8 +300,8 @@ def markdown_summary(summary: dict[str, Any]) -> str:
         "",
         "## Per-source result",
         "",
-        "| Repository ID | Public repository | Result | Evidence | Coverage gaps | Failure code |",
-        "|---:|---|---|---:|---:|---|",
+        "| Repository ID | Public repository | Result | Evidence | Coverage gaps | Failure code | Failure detail |",
+        "|---:|---|---|---:|---:|---|---|",
     ]
     for item in summary["results"]:
         name = item.get("full_name", "unknown")
@@ -309,9 +309,10 @@ def markdown_summary(summary: dict[str, Any]) -> str:
             label = f"[{name}](https://github.com/{name})"
         else:
             label = "unavailable"
+        detail = str(item.get("failure_reason") or "—").replace("|", "/").replace("\\n", " ").replace("\\r", " ")[:160]
         lines.append(
             f"| {item.get('repository_id', '—')} | {label} | {item['status']} | "
-            f"{item.get('evidence_count', 0)} | {item.get('coverage_gaps', 0)} | {item.get('failure_code', '—')} |"
+            f"{item.get('evidence_count', 0)} | {item.get('coverage_gaps', 0)} | {item.get('failure_code', '—')} | {detail} |"
         )
     lines.extend(["", "Only public, non-fork, non-archived repositories pushed within the previous 14 days are eligible. Only minimized metadata and evidence are included; no source code, free-text Issue/PR content, credentials, or private payloads are exported.", ""])
     return "\n".join(lines)
