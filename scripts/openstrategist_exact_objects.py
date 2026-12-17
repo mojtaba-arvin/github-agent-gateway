@@ -5,6 +5,7 @@ The collector exports minimized structured metadata; it never exports free text.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -219,6 +220,7 @@ def collect_exact_objects(
     repository_ids: list[int],
     object_numbers: list[int],
     workflow_run_ids: list[int],
+    existing_checkpoints_dir: Path | None,
     run_id: str,
     run_attempt: str,
 ) -> dict[str, Any]:
@@ -297,10 +299,12 @@ def collect_exact_objects(
                     if "pull_request" in issue:
                         object_path = f"{base}/pulls/{number}"
                         obj, _ = source_client.request("GET", object_path)
-                        base_repo = obj.get("base", {}).get("repo", {}) if isinstance(obj.get("base"), dict) else {}
+                        if not isinstance(obj, dict):
+                            raise CollectionError("exact pull-request locator returned an invalid object")
+                        base = obj.get("base") if isinstance(obj.get("base"), dict) else {}
+                        base_repo = base.get("repo") if isinstance(base.get("repo"), dict) else {}
                         if (
-                            not isinstance(obj, dict)
-                            or obj.get("id") != issue.get("id")
+                            obj.get("id") != issue.get("id")
                             or obj.get("number") != number
                             or (isinstance(base_repo, dict) and base_repo.get("id") not in (None, repository_id))
                         ):
@@ -466,6 +470,28 @@ def collect_exact_objects(
             repo_output.mkdir(parents=True, exist_ok=True)
             bundle_path = repo_output / f"exact-{bundle_id.split(':')[-1]}.json"
             bundle_path.write_text(json.dumps(bundle, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            checkpoint_path = output_dir / "checkpoints" / f"{repository_id}.json"
+            existing_checkpoint_path = (
+                existing_checkpoints_dir / f"{repository_id}.json"
+                if existing_checkpoints_dir is not None else None
+            )
+            existing_checkpoint = None
+            if existing_checkpoint_path is not None and existing_checkpoint_path.is_file():
+                existing_checkpoint = json.loads(existing_checkpoint_path.read_text(encoding="utf-8"))
+            checkpoint = existing_checkpoint if (
+                isinstance(existing_checkpoint, dict)
+                and existing_checkpoint.get("bundle_id") == bundle_id
+            ) else {
+                "schema_version": 1,
+                "repository_id": str(repository_id),
+                "project_id": project_id,
+                "bundle_id": bundle_id,
+                "evidence_count": len(evidence),
+                "last_changed_run_id": str(run_id),
+            }
+            checkpoint_path.write_text(
+                json.dumps(checkpoint, indent=2, sort_keys=True) + "\\n", encoding="utf-8"
+            )
             results_item = {
                 "status": (
                     "collected" if primary_collected == len(object_numbers) + len(workflow_run_ids)
@@ -475,7 +501,7 @@ def collect_exact_objects(
                 "exact_objects_collected": primary_collected,
                 "coverage_gaps": sum(item["status"] in ("partial", "unavailable", "unknown") for item in coverage),
                 "bundle_id": bundle_id,
-                "bundle_sha256": __import__("hashlib").sha256(bundle_path.read_bytes()).hexdigest(),
+                "bundle_sha256": hashlib.sha256(bundle_path.read_bytes()).hexdigest(),
                 "exact_object_numbers": object_numbers,
                 "workflow_run_ids": workflow_run_ids,
             }
