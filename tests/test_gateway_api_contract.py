@@ -76,7 +76,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         skill = (root / "skills/github-agent-gateway/SKILL.md").read_text(encoding="utf-8")
         catalog = json.loads((root / "docs/reference/gateway/github-app-capabilities.json").read_text(encoding="utf-8"))
         capability = next(item for item in catalog["capabilities"] if item["id"] == "GH-024")
-        self.assertIn("rest.repository.auto_merge.update", capability["operations"])
+        self.assertIn("rest.repository.auto_merge.update", capability["live_e2e_evidence"]["verified_operations"])
         self.assertIn("## Repository Auto-merge setting (GH-024)", skill)
         self.assertIn('"allow_auto_merge": true', skill)
         self.assertIn("administration:write", skill)
