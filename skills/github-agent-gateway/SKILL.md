@@ -348,3 +348,12 @@ The request must bind exactly:
 The Gateway verifies the exact target repository identity, current default branch, target ref existence, and target SHA. It re-reads both the current default and target ref immediately before writing, then patches only `default_branch`. It independently reads back repository metadata and the target ref and reports success only when both the new default and target SHA match exactly. A stale default or target SHA returns a structured error without mutation.
 
 This is a high-risk repository administration operation requiring `administration:write` and an allowlisted authenticated actor. It does not update or delete refs, change rulesets or branch protections, bypass PR requirements, force-push, or mutate any other repository setting. Never use a PAT or direct API fallback; submit it through the normal Gateway Issue Inbox and verify the final result comment and independent target read-back.
+
+
+## Owner standing authorization for GH-005
+
+For the configured owner and repositories owned by that exact account, Gateway loads the protected `config/owner-standing-branch-policy.json` and verifies the authenticated Issue actor ID/login plus the target repository owner. A successful match creates an internal policy attestation bound to the policy version and SHA-256 digest. Agents must not create or close a batch authorization Issue and must not send `batch_authorization_issue_number`, `batch_authorization_sha256`, `batch_authorization_default_branch`, `confirm_no_linked_issue_work`, or repeated race acknowledgements for covered targets.
+
+The Apply executor derives linked-work safety from its complete live PR/Issue/workflow preflight. It still requires the exact branch SHA and default-branch SHA, rejects default/protected refs and active dependencies, checks unique tree content, revalidates both SHAs immediately before delete, serializes each ref mutation, and verifies read-after-delete. The policy records the non-atomic SHA-preflight/delete limitation once; it does not make the GitHub endpoint atomic.
+
+For `DISCARD`, the policy removes the repeated confirmation flag, not the evidence requirement: the lifecycle evidence must explain why the unique content is obsolete, superseded, duplicated, unwanted, or already integrated. A target outside the exact owner scope remains subject to the existing explicit single-ref or closed-batch authorization path. Repository protections, privacy checks, and permissions always take precedence.
