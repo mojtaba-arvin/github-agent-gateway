@@ -23,7 +23,7 @@ This standing authorization is not permission to discard useful or ambiguous wor
 Standing authorization never overrides:
 
 1. The default branch, protected branches, rulesets, required reviews, required checks, environment protections, or repository-local stronger controls.
-2. Exact full ref and 40-character expected SHA; re-read immediately before delete and abort/reclassify if it changed.
+2. The exact full ref and 40-character expected SHA; re-read immediately before delete and abort/reclassify if it changed.
 3. Complete branch and open-PR inventories, direct PR-head ref lookups, and active workflow/checkpoint/dependency checks.
 4. Serial mutation per target repository/ref, idempotent request handling, and authoritative read-after-delete verification.
 5. The privacy boundary: public Gateway Inbox receives only positively verified public target metadata. Private or unknown targets use a configured private Gateway or remain queued without exposing identifiers.
