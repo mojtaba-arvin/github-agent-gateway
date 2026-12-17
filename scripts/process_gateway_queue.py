@@ -1159,6 +1159,19 @@ def validate_batch_authorization(token:str,owner:str,name:str,request:Any,actor:
     issue_number=params.get("batch_authorization_issue_number")
     body_digest=params.get("batch_authorization_sha256")
     if issue_number is None and body_digest is None:
+        from gateway.owner_standing_authorization import owner_standing_authorization
+        actor_id = actor.get("id")
+        try:
+            actor_id = int(actor_id)
+        except (TypeError, ValueError):
+            actor_id = None
+        standing = owner_standing_authorization(actor_id, actor.get("login"), request.repository)
+        if standing is not None:
+            return standing
+        if params.get("confirm_no_linked_issue_work") is not True:
+            raise ValueError("GH-005 requires the owner standing policy or explicit no-linked-work confirmation")
+        if params.get("lifecycle_disposition") == "DISCARD" and params.get("confirm_unique_content_discard") is not True:
+            raise ValueError("GH-005 DISCARD requires the owner standing policy or explicit unique-content discard confirmation")
         return None
     if type(issue_number) is not int or issue_number<=0:
         raise ValueError("batch authorization Issue number is missing or invalid")
@@ -1655,7 +1668,10 @@ def main()->int:
             queue_run_id=queue_run_id,queue_run_url=queue_run_url,lease_minutes=lease_minutes,
             lease_until=(datetime.now(timezone.utc)+timedelta(minutes=lease_minutes)).replace(microsecond=0).isoformat().replace("+00:00","Z"))
         if batch_authorization is not None:
-            record["batch_authorization"]=batch_authorization
+            if batch_authorization.get("authorization_type") == "owner_standing_policy":
+                record["owner_standing_authorization"] = batch_authorization
+            else:
+                record["batch_authorization"]=batch_authorization
         api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
         ready.append({"issue_number":str(issue["number"]),"request_id":request.request_id,"request_digest":digest,"actor_id":str(actor["id"]),"repository":request.repository,"idempotency_key":str(request.params.get("idempotency_key","")),"operation":request.operation,"queue_attempt":str(record["attempt"]),"queue_run_id":queue_run_id,"preview_run_url":record.get("preview_run",""),"gateway_sha":admitted_sha,"self_dispatches_inbox":is_serialized_inbox_self_dispatch(request,repository)})
         try: selected_wait_seconds.append(max(0,now-epoch(str(issue.get("created_at","")))))
