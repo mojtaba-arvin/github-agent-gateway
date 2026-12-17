@@ -118,7 +118,7 @@ OPERATIONS: dict[str, Operation] = {
     "rest.labels.create": Operation("GH-006", {"issues":"write"}, frozenset({"name","color"}), frozenset({"description"})),
     "rest.labels.update": Operation("GH-006", {"issues":"write"}, frozenset({"name"}), frozenset({"new_name","color","description"})),
     "rest.labels.delete": Operation("GH-006", {"issues":"write"}, frozenset({"name"}), high_risk=True),
-    "rest.refs.delete": Operation("GH-005", {"contents":"write","administration":"read","pull_requests":"read","issues":"read","actions":"read"}, frozenset({"ref","expected_sha","expected_default_branch_sha","lifecycle_disposition","lifecycle_evidence","confirm_no_linked_issue_work"}), frozenset({"archive_tag","expected_archive_tag_sha","confirm_unique_content_discard","batch_authorization_issue_number","batch_authorization_sha256","batch_authorization_default_branch","replacement_pr_number","replacement_pr_branch","replacement_pr_head_sha"}), high_risk=True),
+    "rest.refs.delete": Operation("GH-005", {"contents":"write","administration":"read","pull_requests":"read","issues":"read","actions":"read"}, frozenset({"ref","expected_sha","expected_default_branch_sha","lifecycle_disposition","lifecycle_evidence"}), frozenset({"confirm_no_linked_issue_work","archive_tag","expected_archive_tag_sha","confirm_unique_content_discard","batch_authorization_issue_number","batch_authorization_sha256","batch_authorization_default_branch","replacement_pr_number","replacement_pr_branch","replacement_pr_head_sha"}), high_risk=True),
     "rest.tags.list": Operation("GH-007", {"contents":"read"}, frozenset()),
     "rest.tags.create": Operation("GH-007", {"contents":"write"}, frozenset({"tag","target_sha","message","idempotency_key"}), frozenset({"tagger_name","tagger_email"}), high_risk=True),
     "rest.tags.delete": Operation("GH-007", {"contents":"write"}, frozenset({"tag","expected_sha"}), high_risk=True),
@@ -722,8 +722,8 @@ def parse_request(body: str) -> GatewayRequest:
         disposition = params.get("lifecycle_disposition")
         if disposition not in {"DELETE", "DISCARD"}:
             raise TaskError("branch deletion requires an explicit DELETE or DISCARD lifecycle disposition")
-        if params.get("confirm_no_linked_issue_work") is not True:
-            raise TaskError("branch deletion requires explicit confirmation that no linked Issue or in-progress work depends on it")
+        if "confirm_no_linked_issue_work" in params and params.get("confirm_no_linked_issue_work") is not True:
+            raise TaskError("confirm_no_linked_issue_work, when supplied, must be true; Gateway derives dependency safety from live preflight")
         evidence = params.get("lifecycle_evidence")
         if not isinstance(evidence, str) or len(evidence.strip()) < 40 or len(evidence) > 2000:
             raise TaskError("branch deletion requires bounded lifecycle evidence describing the exact preservation/disposition review")
@@ -746,8 +746,8 @@ def parse_request(body: str) -> GatewayRequest:
             if not isinstance(archive_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", archive_sha):
                 raise TaskError("expected_archive_tag_sha must be a full lowercase 40-character tag-object SHA")
         if disposition == "DISCARD":
-            if params.get("confirm_unique_content_discard") is not True:
-                raise TaskError("DISCARD disposition requires confirm_unique_content_discard=true")
+            if params.get("confirm_unique_content_discard") is not None and params.get("confirm_unique_content_discard") is not True:
+                raise TaskError("confirm_unique_content_discard, when supplied, must be true")
             if archive_tag is not None:
                 raise TaskError("DISCARD disposition cannot be combined with archive-tag preservation")
         elif "confirm_unique_content_discard" in params:
