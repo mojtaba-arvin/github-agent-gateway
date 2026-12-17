@@ -490,7 +490,7 @@ def collect_exact_objects(
                 "last_changed_run_id": str(run_id),
             }
             checkpoint_path.write_text(
-                json.dumps(checkpoint, indent=2, sort_keys=True) + "\\n", encoding="utf-8"
+                json.dumps(checkpoint, indent=2, sort_keys=True) + "\n", encoding="utf-8"
             )
             results_item = {
                 "status": (
