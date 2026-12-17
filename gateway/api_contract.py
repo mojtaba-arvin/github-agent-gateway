@@ -246,7 +246,7 @@ def _resolve_generic_rest(params: dict[str, Any]) -> Operation:
                 if cname is not None and (
                     not isinstance(cname, str)
                     or len(cname) > 253
-                    or not re.fullmatch(r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z]{2,63}", cname)
+                    or not re.fullmatch(r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}", cname)
                 ):
                     raise TaskError("Pages custom domain must be a valid DNS hostname or null")
             if method == "POST" and path == "/git/refs":
