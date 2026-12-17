@@ -199,7 +199,7 @@ class ExactPullRequestCollectionRegressionTests(unittest.TestCase):
                         "oid": head_sha,
                         "statusCheckRollup": {
                             "state": "SUCCESS",
-                            "contexts": {"nodes": [{
+                            "contexts": {"totalCount": 1, "nodes": [{
                                 "__typename": "StatusContext",
                                 "id": "MDQ6U3RhdHVzQ29udGV4dDox",
                                 "context": "legacy-policy-gate",
@@ -281,7 +281,7 @@ def deduplicate_evidence(items):
                 )
 
         self.assertEqual(summary["succeeded"], 1)
-        self.assertEqual(summary["evidence_count"], 3)
+        self.assertEqual(summary["evidence_count"], 4)
         paths = [path for _, path, _ in fake_source.paths]
         self.assertIn(f"/repos/{full_name}/commits/{head_sha}/check-runs?per_page=100", paths)
         graphql_call = next(call for call in fake_source.paths if call[1] == "/graphql")
@@ -300,8 +300,8 @@ def deduplicate_evidence(items):
                 return ({"data": {"repository": {"object": {
                     "oid": "b" * 40,
                     "statusCheckRollup": {
-                        "state": "EXPECTED",
-                        "contexts": {"nodes": [], "pageInfo": {"hasNextPage": False, "endCursor": None}},
+                        "state": "SUCCESS",
+                        "contexts": {"totalCount": 5, "nodes": [], "pageInfo": {"hasNextPage": False, "endCursor": None}},
                     },
                 }}}}, {})
 
@@ -315,9 +315,21 @@ def deduplicate_evidence(items):
             @staticmethod
             def query_provenance(repository_id, scope, request_url, **kwargs):
                 return {"repository_id": repository_id, "scope": scope, "request_url": request_url, **kwargs}
+            NORMALIZER_VERSION = "test"
             @staticmethod
-            def make_evidence(*args, **kwargs):
-                raise AssertionError("an empty status rollup must not fabricate a status context")
+            def make_evidence(repository_id, kind, item, **kwargs):
+                return {
+                    "evidence_id": "placeholder",
+                    "source": {"object_id": str(item["id"])},
+                    "provenance": {"payload_digest": "placeholder"},
+                    "payload": {
+                        "context": item.get("context"),
+                        "state": item.get("state"),
+                        "created_at": item.get("created_at"),
+                        "updated_at": item.get("updated_at"),
+                        "sha": item.get("sha"),
+                    },
+                }
             @staticmethod
             def canonical_json(value):
                 return json.dumps(value, sort_keys=True, separators=(",", ":"))
@@ -332,9 +344,16 @@ def deduplicate_evidence(items):
             "2026-12-17T07:00:00Z", "b" * 40, coverage, evidence,
         )
         self.assertEqual(count, 0)
-        self.assertEqual(evidence, [])
+        self.assertEqual(len(evidence), 1)
         self.assertEqual(coverage[0]["status"], "complete_for_declared_scope")
         self.assertIn("explicit empty-context result", coverage[0]["reason"])
+        self.assertEqual(evidence[0]["payload"]["snapshot_type"], "status_check_rollup")
+        self.assertEqual(evidence[0]["payload"]["rollup_state"], "SUCCESS")
+        self.assertEqual(evidence[0]["payload"]["total_rollup_context_count"], 5)
+        self.assertEqual(evidence[0]["payload"]["status_context_count_on_page"], 0)
+        self.assertTrue(evidence[0]["payload"]["status_contexts_complete"])
+        self.assertTrue(evidence[0]["payload"]["status_contexts_empty"])
+        self.assertEqual(evidence[0]["payload"]["exact_head_sha"], "b" * 40)
 
 
 if __name__ == "__main__":
