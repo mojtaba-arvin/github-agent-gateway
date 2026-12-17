@@ -1044,7 +1044,7 @@ def _changelog_heading_at_commit(client: GitHubClient, repo: str, commit_sha: st
     return matches[0]
 
 
-def execute(request: GatewayRequest, token: str, *, source_issue_number: int | None = None, actor_id: int | None = None, actor_login: str | None = None, gateway_token: str | None = None, target_app_id: int | None = None, target_installation_id: int | None = None) -> dict[str, Any]:
+def execute(request: GatewayRequest, token: str, *, source_issue_number: int | None = None, actor_id: int | None = None, actor_login: str | None = None, gateway_token: str | None = None, target_app_id: int | None = None, target_installation_id: int | None = None, owner_standing_authorization: dict[str, Any] | None = None) -> dict[str, Any]:
     client = GitHubClient(token)
     p = request.params
     repo = _repo_path(request)
@@ -2302,7 +2302,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                 if default_entry != branch_entry:
                     if archive_tag_proof is not None:
                         archive_tag_used = True
-                    elif p.get("lifecycle_disposition") == "DISCARD" and p.get("confirm_unique_content_discard") is True:
+                    elif p.get("lifecycle_disposition") == "DISCARD" and (p.get("confirm_unique_content_discard") is True or owner_standing_authorization is not None):
                         unique_paths_discarded.append(path)
                     else:
                         if merged_pr_proof is None:
@@ -2411,10 +2411,15 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             )
             if any(run.get("status") in set(active_workflow_statuses) for run in workflow_runs):
                 raise TaskError("branch has an active or pending workflow run")
-        if p.get("lifecycle_disposition") not in {"DELETE", "DISCARD"} or p.get("confirm_no_linked_issue_work") is not True:
-            raise TaskError("explicit DELETE/DISCARD disposition and no-linked-work confirmation are required")
-        if p.get("lifecycle_disposition") == "DISCARD" and p.get("confirm_unique_content_discard") is not True:
-            raise TaskError("explicit unique-content discard confirmation is required")
+        if p.get("lifecycle_disposition") not in {"DELETE", "DISCARD"}:
+            raise TaskError("explicit DELETE/DISCARD lifecycle disposition is required")
+        if owner_standing_authorization is None and p.get("confirm_no_linked_issue_work") is not True:
+            raise TaskError("no-linked-work confirmation is required outside the owner standing authorization scope")
+        if p.get("lifecycle_disposition") == "DISCARD":
+            if owner_standing_authorization is None and p.get("confirm_unique_content_discard") is not True:
+                raise TaskError("explicit unique-content discard confirmation is required outside the owner standing authorization scope")
+            if owner_standing_authorization is not None and not any(word in str(p.get("lifecycle_evidence", "")).casefold() for word in ("obsolete", "superseded", "duplicated", "unwanted", "already integrated")):
+                raise TaskError("owner-authorized DISCARD requires lifecycle evidence explaining why unique content is obsolete, superseded, duplicated, unwanted, or already integrated")
         # GitHub does not offer a conditional delete; revalidate both immutable preconditions immediately before mutation.
         latest_default = _call_with_stage(client, "pre_delete_default_branch_revalidation", client.get,
             repo + "/git/ref/" + urllib.parse.quote(default_ref, safe="/"))
@@ -2470,6 +2475,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
             "branch_inventory_complete": True, "open_issue_inventory_complete": True,
             "active_workflow_inventory_complete": True,
             "atomic_sha_guard": False, "expected_sha_guard": True,
+            "owner_standing_authorization": owner_standing_authorization,
         })
 
     if op.startswith("rest.tags."):

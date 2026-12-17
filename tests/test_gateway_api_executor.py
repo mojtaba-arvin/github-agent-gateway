@@ -1264,6 +1264,29 @@ class P1RestCapabilityTests(unittest.TestCase):
             execute(request("rest.refs.delete", params), "app-token")
 
     @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_owner_standing_policy_allows_guarded_delete_without_confirmation_fields(self):
+        params = delete_params()
+        params.pop("confirm_no_linked_issue_work")
+        attestation = {
+            "authorization_type": "owner_standing_policy",
+            "policy_version": "owner-branch-lifecycle-authorization:v1",
+            "policy_sha256": "d" * 64,
+            "owner_id": 6056661,
+            "owner_login": "mojtaba-arvin",
+            "target_owner_login": "mojtaba-arvin",
+            "non_atomic_sha_preflight_acknowledged": True,
+        }
+        result = execute(
+            request("rest.refs.delete", params),
+            "app-token",
+            actor_id=6056661,
+            actor_login="mojtaba-arvin",
+            owner_standing_authorization=attestation,
+        )
+        self.assertEqual(result["data"]["deleted_ref"], "heads/old-branch")
+        self.assertEqual(result["data"]["owner_standing_authorization"], attestation)
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_safe_ref_delete_rejects_protection_and_verifies_absence(self):
         result = execute(request("rest.refs.delete", delete_params()), "app-token")
         self.assertEqual(result["data"]["deleted_ref"], "heads/old-branch")
@@ -1592,12 +1615,22 @@ class P1RestCapabilityTests(unittest.TestCase):
         params = delete_params(expected_sha=branch_sha)
         params.update(
             lifecycle_disposition="DISCARD",
-            confirm_unique_content_discard=True,
-            lifecycle_evidence="Owner explicitly discards unique-work.py on old-branch at " + branch_sha + "; no active linked work remains.",
+            lifecycle_evidence="Unique content unique-work.py is obsolete and no longer wanted on old-branch at " + branch_sha + "; no active linked work remains.",
         )
         client = DiscardedUniqueCommits()
         with patch("gateway.api_executor.GitHubClient", return_value=client):
-            result = execute(request("rest.refs.delete", params), "app-token")
+            result = execute(
+                request("rest.refs.delete", params), "app-token",
+                owner_standing_authorization={
+                    "authorization_type": "owner_standing_policy",
+                    "policy_version": "owner-branch-lifecycle-authorization:v1",
+                    "policy_sha256": "d" * 64,
+                    "owner_id": 6056661,
+                    "owner_login": "mojtaba-arvin",
+                    "target_owner_login": "mojtaba-arvin",
+                    "non_atomic_sha_preflight_acknowledged": True,
+                },
+            )
         self.assertEqual(result["data"]["deleted_ref"], "heads/old-branch")
         self.assertEqual(result["data"]["lifecycle_disposition"], "DISCARD")
         self.assertTrue(result["data"]["unique_content_discarded"])

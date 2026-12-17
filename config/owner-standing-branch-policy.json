@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "policy_version": "owner-branch-lifecycle-authorization:v1",
+  "enabled": true,
+  "owner_id": 6056661,
+  "owner_login": "mojtaba-arvin",
+  "target_owner_login": "mojtaba-arvin",
+  "allowed_operations": [
+    "rest.refs.delete"
+  ],
+  "non_atomic_sha_preflight_acknowledged": true
+}

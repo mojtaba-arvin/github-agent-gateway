@@ -1305,6 +1305,30 @@ class BatchAuthorizationTests(unittest.TestCase):
                 "token", "gateway-owner", "gateway", request, {"id": 7}
             )
 
+    def test_owner_standing_policy_replaces_user_auth_issue_for_owned_target(self):
+        request = SimpleNamespace(
+            operation="rest.refs.delete",
+            repository="mojtaba-arvin/example-repo",
+            params={"ref": "heads/fix/one", "expected_sha": "b" * 40},
+        )
+        result = validate_batch_authorization(
+            "token", "gateway-owner", "gateway", request,
+            {"id": 6056661, "login": "mojtaba-arvin"},
+        )
+        self.assertEqual(result["authorization_type"], "owner_standing_policy")
+        self.assertEqual(result["policy_version"], "owner-branch-lifecycle-authorization:v1")
+
+    def test_owner_standing_policy_does_not_cover_other_repository_owners(self):
+        request = SimpleNamespace(
+            operation="rest.refs.delete",
+            repository="another-owner/example-repo",
+            params={"ref": "heads/fix/one", "expected_sha": "b" * 40},
+        )
+        self.assertIsNone(validate_batch_authorization(
+            "token", "gateway-owner", "gateway", request,
+            {"id": 6056661, "login": "mojtaba-arvin"},
+        ))
+
     def test_exact_closed_batch_record_authorizes_one_matching_child(self):
         result = self.verify()
         self.assertEqual(result["issue_number"], 321)
