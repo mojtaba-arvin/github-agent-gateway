@@ -7,9 +7,12 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
-from openstrategist_collection import CollectionError, GitHubAppClient, is_recently_active_public_repository
+try:
+    from scripts.openstrategist_collection import CollectionError, GitHubAppClient, is_recently_active_public_repository
+except ModuleNotFoundError:
+    from openstrategist_collection import CollectionError, GitHubAppClient, is_recently_active_public_repository
 
 
 MAX_EXACT_REPOSITORIES = 25
@@ -164,7 +167,7 @@ def _check_runs(
     evidence: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     url = "https://api.github.com" + check_runs_path
-    scope = "exact:check_runs:" + check_runs_path.rsplit("/", 1)[-1].split("?", 1)[0]
+    scope = "exact:check_runs:" + check_runs_path.split("/check-runs", 1)[0].rsplit("/", 1)[-1]
     try:
         payload, headers = client.request("GET", check_runs_path)
         items = payload.get("check_runs", []) if isinstance(payload, dict) else []
@@ -282,6 +285,7 @@ def collect_exact_objects(
             observed_at = collector.utc_now()
             evidence: list[dict[str, Any]] = []
             coverage: list[dict[str, Any]] = []
+            primary_collected = 0
 
             for number in object_numbers:
                 issue_path = f"{base}/issues/{number}"
@@ -293,6 +297,14 @@ def collect_exact_objects(
                     if "pull_request" in issue:
                         object_path = f"{base}/pulls/{number}"
                         obj, _ = source_client.request("GET", object_path)
+                        base_repo = obj.get("base", {}).get("repo", {}) if isinstance(obj.get("base"), dict) else {}
+                        if (
+                            not isinstance(obj, dict)
+                            or obj.get("id") != issue.get("id")
+                            or obj.get("number") != number
+                            or (isinstance(base_repo, dict) and base_repo.get("id") not in (None, repository_id))
+                        ):
+                            raise CollectionError("exact pull-request locator returned a different repository object")
                         kind = "pull_request"
                         object_url = "https://api.github.com" + object_path
                         extra = {
@@ -359,6 +371,7 @@ def collect_exact_objects(
                     )
                     if record:
                         evidence.append(record)
+                        primary_collected += 1
                     coverage.append(_coverage(
                         collector, full_name, repository_id, f"exact:{kind}:{number}",
                         object_url, status="complete_for_declared_scope", reason=None,
@@ -376,6 +389,9 @@ def collect_exact_objects(
                     run, _ = source_client.request("GET", run_path)
                     if not isinstance(run, dict) or run.get("id") != run_id_value:
                         raise CollectionError("exact workflow-run locator returned a different object")
+                    run_repository = run.get("repository") if isinstance(run.get("repository"), dict) else {}
+                    if run_repository.get("id") not in (None, repository_id):
+                        raise CollectionError("exact workflow-run locator belongs to a different repository")
                     check_suite = run.get("check_suite_id")
                     linked_checks: list[dict[str, Any]] = []
                     if type(check_suite) is int and check_suite > 0:
@@ -411,6 +427,7 @@ def collect_exact_objects(
                     )
                     if record:
                         evidence.append(record)
+                        primary_collected += 1
                     coverage.append(_coverage(
                         collector, full_name, repository_id, f"exact:workflow_run:{run_id_value}",
                         run_url, status="complete_for_declared_scope", reason=None,
@@ -450,8 +467,12 @@ def collect_exact_objects(
             bundle_path = repo_output / f"exact-{bundle_id.split(':')[-1]}.json"
             bundle_path.write_text(json.dumps(bundle, indent=2, sort_keys=True) + "\n", encoding="utf-8")
             results_item = {
-                "status": "collected" if evidence else "unavailable",
+                "status": (
+                    "collected" if primary_collected == len(object_numbers) + len(workflow_run_ids)
+                    else "partial" if primary_collected else "unavailable"
+                ),
                 "evidence_count": len(evidence),
+                "exact_objects_collected": primary_collected,
                 "coverage_gaps": sum(item["status"] in ("partial", "unavailable", "unknown") for item in coverage),
                 "bundle_id": bundle_id,
                 "bundle_sha256": __import__("hashlib").sha256(bundle_path.read_bytes()).hexdigest(),
