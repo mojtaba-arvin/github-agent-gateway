@@ -120,7 +120,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
 
 
     def test_self_adoption_preview_is_read_only_and_target_bound(self):
-        self.assertEqual(SELF_SOURCE, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
+        self.assertEqual(SELF_SOURCE, "a9d05b6175bc092f911b7e2c4609b79d4ec4d5e9")
         req=parse_request(make_self({"contract_version":1,"operation":"preview",
             "source_commit":SELF_SOURCE,"candidate_commit":"d"*40}))
         self.assertEqual(req.spec.capability_id,"GH-021")
