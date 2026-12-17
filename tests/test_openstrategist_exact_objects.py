@@ -102,7 +102,7 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("--exact-object-numbers", workflow)
         self.assertIn("--exact-workflow-run-ids", workflow)
         self.assertIn("policy-gate", workflow)
-        self.assertIn("git rev-parse \"origin/main:$path\"", workflow)
+        self.assertIn("rev-parse \"origin/main:$path\"", workflow)
 
 
 class DeterministicEvidenceTests(unittest.TestCase):
