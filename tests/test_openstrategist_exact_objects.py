@@ -248,6 +248,12 @@ def deduplicate_evidence(items):
             },
             "additionalProperties": True,
         }
+        class FakeValidator:
+            def __init__(self, schema_value):
+                self.schema = schema_value
+            def iter_errors(self, payload_value):
+                return []
+
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             (root / "scripts").mkdir()
@@ -255,7 +261,9 @@ def deduplicate_evidence(items):
             (root / "scripts" / "github_collector.py").write_text(collector_source, encoding="utf-8")
             (root / "schemas" / "evidence-bundle.schema.json").write_text(json.dumps(schema), encoding="utf-8")
             output = root / "output"
-            with patch("scripts.openstrategist_exact_objects.GitHubAppClient", return_value=fake_source):
+            with patch("scripts.openstrategist_exact_objects.GitHubAppClient", return_value=fake_source), patch.dict(
+                "sys.modules", {"jsonschema": type("FakeJsonSchema", (), {"Draft202012Validator": FakeValidator})}
+            ):
                 summary = collect_exact_objects(
                     app_client=fake_app,
                     inventory={"installations": [{
