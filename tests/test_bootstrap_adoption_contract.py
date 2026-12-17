@@ -194,7 +194,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
                     "source_commit": source,
                 }))
                 self.assertEqual(request.params["source_commit"], source)
-        for source in ("f" * 40, "0" * 40, "2398ec4005e3a87c88fa6e07af683da70174623d"):
+        for source in ("f" * 40, "0" * 40, "a9d05b6175bc092f911b7e2c4609b79d4ec4d5e9"):
             with self.subTest(unapproved_source=source), self.assertRaises(TaskError):
                 parse_request(make({
                     "contract_version": 1,
