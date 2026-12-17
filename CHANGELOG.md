@@ -6,6 +6,11 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+## [0.1.1-rc.1] - 2026-12-17
+
+### Fixed
+- Publish the GH-024 repository Auto-merge consumer contract: require explicit administrator authorization, exact-target GH-022 qualification with `administration:write`, a compatible immutable Skill pin, terminal request correlation, and independent target read-back. Clarify that repository-level enablement is separate from per-PR Auto-merge and preserves all other repository governance settings.
+
 ## [0.1.0] - 2026-12-17
 
 ### Added
