@@ -62,8 +62,8 @@ def select_batch(repositories: list[dict[str, Any]], run_number: int, batch_size
 def collector_environment(token: str) -> dict[str, str]:
     environment = os.environ.copy()
     for key in (
-        "OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY",
-        "OPENSTRATEGIST_COLLECTOR_APP_ID",
+        "GATEWAY_APP_PRIVATE_KEY",
+        "GATEWAY_APP_ID",
         "GITHUB_TOKEN",
         "ACTIONS_RUNTIME_TOKEN",
         "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
@@ -77,8 +77,8 @@ def collector_environment(token: str) -> dict[str, str]:
 def audit_bundle_file(bundle_path: Path, collector_root: Path) -> None:
     environment = os.environ.copy()
     for key in (
-        "OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY",
-        "OPENSTRATEGIST_COLLECTOR_APP_ID",
+        "GATEWAY_APP_PRIVATE_KEY",
+        "GATEWAY_APP_ID",
         "GH_TOKEN",
         "GITHUB_TOKEN",
         "ACTIONS_RUNTIME_TOKEN",
@@ -328,8 +328,8 @@ def main() -> int:
     if not 1 <= args.batch_size <= MAX_BATCH_SIZE:
         parser.error(f"--batch-size must be between 1 and {MAX_BATCH_SIZE}")
 
-    app_id = os.environ.get("OPENSTRATEGIST_COLLECTOR_APP_ID", "")
-    private_key = os.environ.get("OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY", "")
+    app_id = os.environ.get("GATEWAY_APP_ID", "")
+    private_key = os.environ.get("GATEWAY_APP_PRIVATE_KEY", "")
     try:
         app_jwt = create_app_jwt(app_id, private_key)
         app_client = GitHubAppClient(app_jwt)

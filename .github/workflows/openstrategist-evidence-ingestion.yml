@@ -79,14 +79,14 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install pinned App and schema validation dependencies
+      - name: Install pinned Gateway App and schema validation dependencies
         run: python -m pip install --disable-pip-version-check PyJWT==2.10.1 cryptography==51.0.1 jsonschema==4.23.0
 
       - name: Discover, collect, and validate bounded public evidence
         id: collect
         env:
-          OPENSTRATEGIST_COLLECTOR_APP_ID: ${{ vars.OPENSTRATEGIST_COLLECTOR_APP_ID }}
-          OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY: ${{ secrets.OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY }}
+          GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}
+          GATEWAY_APP_PRIVATE_KEY: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
           GITHUB_RUN_ID: ${{ github.run_id }}
           GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
           GITHUB_RUN_NUMBER: ${{ github.run_number }}

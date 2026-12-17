@@ -14,15 +14,15 @@ from scripts.openstrategist_ingest import audit_bundle_file, checkpoint_for, col
 class ExactRepositoryTokenTests(unittest.TestCase):
     def test_collector_subprocess_receives_only_the_exact_source_token(self):
         with patch.dict(os.environ, {
-            "OPENSTRATEGIST_COLLECTOR_APP_ID": "app-id",
-            "OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY": "private-key",
+            "GATEWAY_APP_ID": "app-id",
+            "GATEWAY_APP_PRIVATE_KEY": "private-key",
             "GH_TOKEN": "old-token",
         }, clear=True):
             environment = collector_environment("exact-source-token")
         self.assertEqual(environment["GH_TOKEN"], "exact-source-token")
         self.assertEqual(environment["GITHUB_ACTIONS"], "true")
-        self.assertNotIn("OPENSTRATEGIST_COLLECTOR_APP_ID", environment)
-        self.assertNotIn("OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY", environment)
+        self.assertNotIn("GATEWAY_APP_ID", environment)
+        self.assertNotIn("GATEWAY_APP_PRIVATE_KEY", environment)
         self.assertNotIn("GITHUB_TOKEN", environment)
         self.assertNotIn("ACTIONS_RUNTIME_TOKEN", environment)
         self.assertNotIn("ACTIONS_ID_TOKEN_REQUEST_TOKEN", environment)
@@ -228,8 +228,8 @@ class SafeBundleFilenameTests(unittest.TestCase):
 class SafeFailureCodeTests(unittest.TestCase):
     def test_privacy_audit_is_run_before_destination_persistence(self):
         with patch.dict(os.environ, {
-            "OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY": "private-key",
-            "OPENSTRATEGIST_COLLECTOR_APP_ID": "app-id",
+            "GATEWAY_APP_PRIVATE_KEY": "private-key",
+            "GATEWAY_APP_ID": "app-id",
             "GH_TOKEN": "source-token",
             "GITHUB_TOKEN": "workflow-token",
             "ACTIONS_RUNTIME_TOKEN": "runtime-token",
@@ -244,7 +244,7 @@ class SafeFailureCodeTests(unittest.TestCase):
         self.assertEqual(kwargs["timeout"], 60)
         self.assertNotIn("GH_TOKEN", kwargs["env"])
         self.assertNotIn("GITHUB_TOKEN", kwargs["env"])
-        self.assertNotIn("OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY", kwargs["env"])
+        self.assertNotIn("GATEWAY_APP_PRIVATE_KEY", kwargs["env"])
         self.assertNotIn("ACTIONS_RUNTIME_TOKEN", kwargs["env"])
         self.assertNotIn("ACTIONS_ID_TOKEN_REQUEST_TOKEN", kwargs["env"])
 

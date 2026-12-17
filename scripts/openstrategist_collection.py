@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Discover public repositories installed on the read-only OpenStrategist Collector App.
+"""Discover public repositories installed on the read-only Gateway App.
 
 This stage inventories installation scope only. It never writes to source repositories
 and never emits installation tokens or private repository metadata.
@@ -26,7 +26,7 @@ except ImportError:  # Tests can exercise contracts without installing the optio
 
 API_ROOT = "https://api.github.com"
 API_VERSION = "2022-11-28"
-USER_AGENT = "OpenStrategist-Gateway-Collector"
+USER_AGENT = "OpenStrategist-Gateway"
 SOURCE_PERMISSIONS = {
     "actions": "read",
     "checks": "read",
@@ -80,11 +80,11 @@ def normalize_private_key(private_key: str) -> str:
 
 def create_app_jwt(app_id: str, private_key: str, *, now: int | None = None) -> str:
     if not app_id.isdigit() or not private_key.strip():
-        raise CollectionError("Collector App identity is not configured")
+        raise CollectionError("Gateway App identity is not configured")
     normalized_key = normalize_private_key(private_key)
     if "-----BEGIN " not in normalized_key or "PRIVATE KEY-----" not in normalized_key:
         raise CollectionError(
-            "Collector App private key is not PEM-formatted; replace the secret with the App's complete PEM private key"
+            "Gateway App private key is not PEM-formatted; replace the secret with the App's complete PEM private key"
         )
     issued_at = int(time.time()) if now is None else now
     payload = {"iat": issued_at - 60, "exp": issued_at + 540, "iss": app_id}
@@ -95,11 +95,11 @@ def create_app_jwt(app_id: str, private_key: str, *, now: int | None = None) -> 
     except Exception as exc:
         # Never include the exception message: crypto libraries may include key material.
         raise CollectionError(
-            "Collector App private key could not be parsed or used for RS256 signing "
+            "Gateway App private key could not be parsed or used for RS256 signing "
             f"(crypto_error={type(exc).__name__}); verify the complete PEM secret and matching App ID"
         ) from None
     if not isinstance(token, str) or not token:
-        raise CollectionError("Collector App authentication token was empty")
+        raise CollectionError("Gateway App authentication token was empty")
     return token
 
 class GitHubAppClient:
@@ -294,8 +294,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
-    app_id = os.environ.get("OPENSTRATEGIST_COLLECTOR_APP_ID", "")
-    private_key = os.environ.get("OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY", "")
+    app_id = os.environ.get("GATEWAY_APP_ID", "")
+    private_key = os.environ.get("GATEWAY_APP_PRIVATE_KEY", "")
     try:
         app_jwt = create_app_jwt(app_id, private_key)
         inventory = discover_public_repositories(GitHubAppClient(app_jwt))

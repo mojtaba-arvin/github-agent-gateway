@@ -19,9 +19,9 @@ class OpenStrategistDiscoveryWorkflowTests(unittest.TestCase):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("permissions:\n  contents: read", workflow)
         self.assertNotIn("contents: write", workflow)
-        self.assertIn("vars.OPENSTRATEGIST_COLLECTOR_APP_ID", workflow)
-        self.assertIn("secrets.OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY", workflow)
-        self.assertNotIn("OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY", workflow.split("run: |", 1)[-1])
+        self.assertIn("vars.GATEWAY_APP_ID", workflow)
+        self.assertIn("secrets.GATEWAY_APP_PRIVATE_KEY", workflow)
+        self.assertNotIn("GATEWAY_APP_PRIVATE_KEY", workflow.split("run: |", 1)[-1])
 
     def test_workflow_uploads_only_short_lived_public_inventory(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
@@ -51,7 +51,7 @@ class OpenStrategistDiscoveryWorkflowTests(unittest.TestCase):
         self.assertIn("persist-credentials: true", workflow)
         self.assertNotIn("OPENSTRATEGIST_EVIDENCE_WRITER_TOKEN", workflow)
         self.assertIn("repositories: openstrategist", workflow)
-        self.assertIn("OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY", workflow)
+        self.assertIn("GATEWAY_APP_PRIVATE_KEY", workflow)
         self.assertIn("GATEWAY_APP_PRIVATE_KEY", workflow)
         ingestion_script = (ROOT / "scripts/openstrategist_ingest.py").read_text(encoding="utf-8")
         self.assertIn("audit_evidence_bundle.py", ingestion_script)
@@ -82,7 +82,8 @@ class OpenStrategistDiscoveryWorkflowTests(unittest.TestCase):
         self.assertIn("SOURCE_ACTIVITY_WINDOW = timedelta(days=14)", script)
         self.assertIn('"private")', script)
         self.assertNotIn("contents: write", script)
-        self.assertNotIn("GATEWAY_APP_PRIVATE_KEY", script)
+        self.assertIn('"checks": "read"', script)
+        self.assertIn("GATEWAY_APP_PRIVATE_KEY", script)
 
 
 if __name__ == "__main__":

@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   discover:
-    if: vars.OPENSTRATEGIST_COLLECTOR_APP_ID != ''
+    if: vars.GATEWAY_APP_ID != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -31,13 +31,13 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install pinned Collector App JWT dependency
+      - name: Install pinned Gateway App JWT dependency
         run: python -m pip install --disable-pip-version-check --requirement requirements-collection.txt
 
       - name: Discover installed public repositories
         env:
-          OPENSTRATEGIST_COLLECTOR_APP_ID: ${{ vars.OPENSTRATEGIST_COLLECTOR_APP_ID }}
-          OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY: ${{ secrets.OPENSTRATEGIST_COLLECTOR_APP_PRIVATE_KEY }}
+          GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}
+          GATEWAY_APP_PRIVATE_KEY: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
           INVENTORY_PATH: ${{ runner.temp }}/openstrategist-public-source-inventory.json
         run: |
           set -euo pipefail
