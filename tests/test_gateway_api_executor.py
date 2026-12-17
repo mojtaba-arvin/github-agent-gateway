@@ -339,8 +339,12 @@ class FakeClient:
             self.milestone_deleted = True
             return None, {}
         if path.endswith("/pages") and method in {"POST", "PUT"}:
-            self.pages_site = {"html_url": "https://example-org.github.io/example-repo/",
-                               "build_type": (payload or {}).get("build_type"), "status": "built"}
+            if self.pages_site is None:
+                self.pages_site = {"html_url": "https://example-org.github.io/example-repo/", "cname": None}
+            self.pages_site["build_type"] = (payload or {}).get("build_type")
+            if payload and "cname" in payload:
+                self.pages_site["cname"] = payload["cname"]
+            self.pages_site["status"] = "built"
             return {"status": "created" if method == "POST" else "updated"}, {}
         if path.endswith("/labels") and method == "POST":
             return {"name": "bug", "color": "ff0000"}, {}
@@ -823,12 +827,14 @@ class GenericRestPagesExecutionTests(unittest.TestCase):
                 "method": "POST", "path": "/pages", "body": {"build_type": "workflow"},
             }), "app-token")
             updated = execute(request("rest.request", {
-                "method": "PUT", "path": "/pages", "body": {"build_type": "workflow"},
+                "method": "PUT", "path": "/pages",
+                "body": {"build_type": "workflow", "cname": "agentnative.cv"},
             }), "app-token")
         self.assertTrue(created["data"]["verified"])
         self.assertTrue(updated["data"]["verified"])
         self.assertEqual(created["data"]["readback"]["build_type"], "workflow")
         self.assertEqual(updated["data"]["readback"]["build_type"], "workflow")
+        self.assertEqual(updated["data"]["readback"]["cname"], "agentnative.cv")
         self.assertIn("/repos/example-org/example-repo/pages", client.get_calls)
 
     def test_pages_create_fails_closed_when_readback_does_not_match(self):
