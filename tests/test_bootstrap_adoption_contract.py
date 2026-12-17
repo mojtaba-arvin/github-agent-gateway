@@ -127,10 +127,10 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         self.assertEqual(req.permissions,{"contents":"read"})
         self.assertFalse(req.spec.high_risk)
 
-    def test_self_adoption_apply_uses_minimum_permissions_and_exact_base(self):
+    def test_self_adoption_apply_uses_minimum_permissions_and_accepts_newer_destination(self):
         req=parse_request(make_self({"contract_version":1,"operation":"apply",
             "source_commit":SELF_SOURCE,"candidate_commit":"d"*40,
-            "destination_base_sha":SELF_SOURCE,"plan_digest":DIGEST,
+            "destination_base_sha":BASE,"plan_digest":DIGEST,
             "idempotency_key":"self-adoption-0001"}))
         self.assertEqual(req.permissions,{"contents":"write","pull_requests":"write"})
         self.assertNotIn("issues", req.permissions)
@@ -152,9 +152,9 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         with self.assertRaises(TaskError):
             parse_request(make_self(dict(params,candidate_commit=SELF_SOURCE)))
 
-    def test_self_adoption_apply_rejects_destination_that_could_downgrade(self):
+    def test_self_adoption_apply_rejects_malformed_destination_sha(self):
         params={"contract_version":1,"operation":"apply","source_commit":SELF_SOURCE,
-            "candidate_commit":"d"*40,"destination_base_sha":"e"*40,
+            "candidate_commit":"d"*40,"destination_base_sha":"not-a-sha",
             "plan_digest":DIGEST,"idempotency_key":"self-adoption-0001"}
         with self.assertRaises(TaskError):
             parse_request(make_self(params))
@@ -167,7 +167,8 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         self.assertEqual(branch["then"]["properties"]["target"]["properties"]["repository"]["const"],"mojtaba-arvin/github-repository-bootstrap")
         variants=branch["then"]["properties"]["params"]["oneOf"]
         self.assertEqual(variants[0]["properties"]["source_commit"]["const"],SELF_SOURCE)
-        self.assertEqual(variants[1]["properties"]["destination_base_sha"]["const"],SELF_SOURCE)
+        self.assertEqual(variants[1]["properties"]["destination_base_sha"]["type"],"string")
+        self.assertEqual(variants[1]["properties"]["destination_base_sha"]["pattern"],"^[0-9a-f]{40}$")
 
     def test_profile_and_unknown_source_fields_fail_closed(self):
         with self.assertRaises(TaskError):
