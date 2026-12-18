@@ -4642,3 +4642,37 @@ class BootstrapRepositoryAdministrationAuditTests(unittest.TestCase):
         result = audit(self.make_request(), client=client, target_info=self.target_info(), repository_id=4242)
         self.assertEqual(result["data"]["status"], "MATCH")
         self.assertEqual(result["data"]["observed"]["branch_protection_state"], "NOT_CONFIGURED")
+
+
+class BootstrapRepositoryAdministrationAuditRoutingTests(unittest.TestCase):
+    def test_audit_mode_uses_gateway_owned_read_only_adapter(self):
+        class TargetClient:
+            expected_repository_id = None
+
+            def get(self, path):
+                self.path = path
+                return {
+                    "full_name": REPO,
+                    "id": 4242,
+                    "default_branch": "main",
+                    "allow_auto_merge": True,
+                    "delete_branch_on_merge": True,
+                    "allow_merge_commit": True,
+                    "allow_rebase_merge": False,
+                    "allow_squash_merge": True,
+                }
+
+        req = request("bootstrap.adoption", {
+            "contract_version": 1,
+            "operation": "repository_admin_audit",
+            "merged_pr_number": 42,
+            "merge_sha": SHA,
+        })
+        expected = {"operation": "bootstrap.adoption", "status": "ok", "data": {"mode": "repository_admin_audit"}}
+        with patch("gateway.api_executor.GitHubClient", return_value=TargetClient()) as client_factory:
+            with patch("gateway.bootstrap_repository_admin.execute", return_value=expected) as adapter:
+                result = execute(req, "target-installation-token")
+        self.assertEqual(result, expected)
+        self.assertEqual(adapter.call_args.kwargs["repository_id"], 4242)
+        self.assertEqual(adapter.call_args.kwargs["target_info"]["full_name"], REPO)
+        self.assertIs(adapter.call_args.kwargs["client"], client_factory.return_value)
