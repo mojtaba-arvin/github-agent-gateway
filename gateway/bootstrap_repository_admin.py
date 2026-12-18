@@ -103,13 +103,15 @@ def execute(
             or pull.get("merged") is not True
             or pull.get("merge_commit_sha") != merge_sha
             or base_repo.get("full_name", "").casefold() != request.repository.casefold()
-            or base.get("ref") != default_branch
+            or not isinstance(base.get("ref"), str)
+            or not base.get("ref")
         ):
             return _audit_result(request, "UNKNOWN", {
                 "reason": "MERGED_PR_BINDING_MISMATCH",
                 "target_repository": target_name,
                 "target_repository_id": repository_id,
                 "default_branch": default_branch,
+                "merged_pr_base_branch": base.get("ref"),
                 "merged_pr_number": pr_number,
                 "expected_merge_sha": merge_sha,
                 "observed_pr_state": pull.get("state"),
@@ -203,6 +205,7 @@ def execute(
         "target_repository_id": repository_id,
         "default_branch": default_branch,
         "merged_pr_number": pr_number,
+        "merged_pr_base_branch": base.get("ref"),
         "merge_sha": merge_sha,
         "manifest_blob_sha": contents.get("sha"),
         "gateway_sha": gateway_sha,
