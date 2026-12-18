@@ -6,6 +6,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Documentation
+- Record the merged Bootstrap Gateway Child rc.4 pin and the completed 11-target GH-021 audit/evidence acceptance.
+
 ## [0.1.1-rc.4] - 2026-12-18
 
 ### Fixed
