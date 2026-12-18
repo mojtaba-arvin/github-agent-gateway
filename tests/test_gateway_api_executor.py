@@ -4545,7 +4545,7 @@ class BootstrapRepositoryAdministrationAuditTests(unittest.TestCase):
                 return self.pull
             if path == f"/repos/{REPO}/commits/{SHA}":
                 return {"sha": SHA}
-            if path == f"/repos/{REPO}/contents/bootstrap-manifest.json?ref=main":
+            if path == f"/repos/{REPO}/contents/bootstrap-manifest.json?ref={SHA}":
                 raw = json.dumps(self.manifest).encode("utf-8")
                 return {
                     "encoding": "base64",
