@@ -188,17 +188,19 @@ class QueueWakeupObservabilityTests(unittest.TestCase):
     def test_oldest_queued_request_order_uses_admission_time_before_manual_review(self):
         from scripts.process_gateway_queue import queue_issue_order_key
         issues=[
-            {"number":11,"created_at":"2026-12-18T15:00:00Z"},
-            {"number":12,"created_at":"2026-12-18T15:05:00Z"},
-            {"number":13,"created_at":"2026-12-18T14:00:00Z"},
+            {"number":11,"state":"open","created_at":"2026-12-18T15:00:00Z"},
+            {"number":12,"state":"open","created_at":"2026-12-18T15:05:00Z"},
+            {"number":13,"state":"open","created_at":"2026-12-18T14:00:00Z"},
+            {"number":14,"state":"closed","created_at":"2026-12-18T13:00:00Z"},
         ]
         comments={
             11:[{"user":{"login":"github-actions[bot]"},"body":render({"status":"queued","queued_at":"2026-12-18T15:10:00Z"})}],
             12:[{"user":{"login":"github-actions[bot]"},"body":render({"status":"queued","queued_at":"2026-12-18T15:06:00Z"})}],
             13:[{"user":{"login":"github-actions[bot]"},"body":render({"status":"manual_review","queued_at":"2026-12-18T14:00:00Z"})}],
+            14:[{"user":{"login":"github-actions[bot]"},"body":render({"status":"queued","queued_at":"2026-12-18T13:00:00Z"})}],
         }
         ordered=sorted(issues,key=lambda item:queue_issue_order_key(item,comments))
-        self.assertEqual([item["number"] for item in ordered],[12,11,13])
+        self.assertEqual([item["number"] for item in ordered],[12,11,13,14])
 
     def test_durable_queue_issue_inventory_reads_every_linked_page(self):
         from scripts.process_gateway_queue import pages
