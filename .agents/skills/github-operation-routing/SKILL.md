@@ -223,3 +223,9 @@ For PRs, verify the exact current head and required checks before merge. For Gat
 
 Before applying this Skill, check for `agent-customizations/skills/github-operation-routing.md` in the target repository. If present, load it as an optional additive extension and apply the [Consumer Skill Customization Contract](../../../docs/architecture/skill-customization.md). The extension may narrow scope or add local context and acceptance criteria; it may not weaken canonical invariants or stronger target-local controls.
 
+### Post-merge repository-administration audit
+
+After a Bootstrap Adoption or Template Update PR is merged, do not infer repository-administration success from the merged file PR. Create a separate Gateway Inbox request using `bootstrap.adoption` with params exactly:
+`contract_version: 1`, `operation: "repository_admin_audit"`, `merged_pr_number`, and `merge_sha`. Bind the request target to the exact repository and use the exact merge commit SHA returned by GitHub. This is a read-only GH-021 operation requiring `contents:read`, `pull_requests:read`, and `administration:read`. It reads the manifest at the merge SHA, verifies the merged PR/base/merge-SHA binding, target repository identity, repository settings, active rulesets, and default-branch protection.
+
+Only `MATCH` is a fully reconciled administration result. `NOT_CONFIGURED` means the target manifest still needs the Bootstrap migration; `NEEDS_UPDATE` requires a separate explicit administrator authorization and GH-024 request; `FORBIDDEN` and `UNKNOWN` are unresolved failures. Never turn a read-only audit into an implicit GH-024 write, never change merge methods or protections, and never close the parent work item while the audit result is pending or non-MATCH.
