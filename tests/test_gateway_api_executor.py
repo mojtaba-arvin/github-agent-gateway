@@ -1241,6 +1241,7 @@ class P1RestCapabilityTests(unittest.TestCase):
 
         class NestedReleaseRef(FakeClient):
             def get(self, path):
+                self.get_calls.append(path)
                 if path.endswith("/git/ref/heads/" + encoded):
                     if self.deleted_ref:
                         raise GitHubAPIError(404, "not found")
@@ -1437,7 +1438,8 @@ class P1RestCapabilityTests(unittest.TestCase):
 
         class PrefixRelatedIssue(FakeClient):
             def get(self, path):
-                if path.endswith("/git/ref/heads/" + target_branch):
+                self.get_calls.append(path)
+                if path.endswith("/git/ref/heads/" + target_branch.replace("/", "%2F")):
                     if self.deleted_ref:
                         raise GitHubAPIError(404, "not found")
                     return {"object": {"sha": SHA}}
@@ -1448,7 +1450,7 @@ class P1RestCapabilityTests(unittest.TestCase):
                 return super().get(path)
 
             def request(self, method, path, payload=None, **kwargs):
-                if method == "DELETE" and path.endswith("/git/refs/heads/" + target_branch):
+                if method == "DELETE" and path.endswith("/git/refs/heads/" + target_branch.replace("/", "%2F")):
                     self.deleted_ref = True
                     return None, {}
                 return super().request(method, path, payload, **kwargs)
@@ -2151,6 +2153,7 @@ class P1RestCapabilityTests(unittest.TestCase):
                 return super().paginate(path)
 
             def get(self, path):
+                self.get_calls.append(path)
                 if path.endswith("/git/ref/tags/" + encoded):
                     if self.deleted_tag:
                         raise GitHubAPIError(404, "not found")
