@@ -33,6 +33,17 @@ class ManualReviewReconciliationTests(unittest.TestCase):
         self.assertIn("QUEUE_SCAN_MODE: terminal_recovery", content)
         self.assertIn("if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'", content)
 
+    def test_bootstrap_post_merge_audit_is_scheduled_and_scoped_to_exact_target(self):
+        workflow = Path(__file__).resolve().parents[1] / ".github/workflows/gateway-bootstrap-post-merge-audit.yml"
+        content = workflow.read_text(encoding="utf-8")
+        self.assertIn('cron: "*/15 * * * *"', content)
+        self.assertIn("permission-contents: write", content)
+        self.assertIn("permission-pull-requests: read", content)
+        self.assertIn("permission-administration: read", content)
+        self.assertIn("matrix.target_repository_name", content)
+        self.assertIn("SOURCE_ISSUE_NUMBER", content)
+        self.assertIn("reconcile_bootstrap_post_merge_audit.py reconcile", content)
+
     def test_schedule_runs_full_manual_review_scan(self):
         with patch.dict(os.environ, {
             "GITHUB_EVENT_NAME": "schedule",
