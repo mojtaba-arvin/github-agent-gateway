@@ -108,7 +108,7 @@ class Operation:
 # The registry is the only public API surface. Callers never submit an HTTP method,
 # URL, host, arbitrary GraphQL document, Authorization header, or token.
 OPERATIONS: dict[str, Operation] = {
-    "bootstrap.adoption": Operation("GH-021", {"contents":"read","issues":"read","pull_requests":"read"}, frozenset({"contract_version","operation","source_commit","profile"}), frozenset({"destination_base_sha","plan_digest","idempotency_key"})),
+    "bootstrap.adoption": Operation("GH-021", {"administration":"read","contents":"read","issues":"read","pull_requests":"read"}, frozenset({"contract_version","operation","source_commit","profile"}), frozenset({"destination_base_sha","plan_digest","idempotency_key"})),
     "bootstrap.self_adoption": Operation("GH-021", {"contents":"read"}, frozenset({"contract_version","operation","source_commit","candidate_commit"}), frozenset({"destination_base_sha","plan_digest","idempotency_key"})),
     "gateway.instance.qualify": Operation("GH-022", {"metadata":"read"}, frozenset({"instance_config","required_permissions"})),
     "rest.installation.repositories.list": Operation("GH-023", {"metadata":"read"}, frozenset({"owner_id","owner_login","observation_id"})),
