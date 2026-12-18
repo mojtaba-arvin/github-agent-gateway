@@ -129,8 +129,6 @@ class GatewayInstanceQualificationTests(unittest.TestCase):
                 return ({"sha": "a" * 40}, {})
             if path == "/repos/target/project":
                 return ({"id": 98765, "full_name": "target/project", "visibility": "private"}, {})
-            if path == "/installation/repositories?per_page=100":
-                return ({"repositories": [{"id": 98765, "full_name": "target/project"}]}, {})
             raise AssertionError("unexpected discovery GET " + path)
         api_get.side_effect = get
         read_text.side_effect = ["1.2.3", "# canonical skill", '{"capabilities":[]}', "# routing document"]
@@ -148,7 +146,8 @@ class GatewayInstanceQualificationTests(unittest.TestCase):
         self.assertEqual(result["installation"]["installation_id"], 444)
         calls = [call.args[0] for call in api_get.call_args_list]
         self.assertNotIn("/installation", calls)
-        self.assertIn("/installation/repositories?per_page=100", calls)
+        self.assertNotIn("/installation/repositories?per_page=100", calls)
+        self.assertIn("/repos/target/project", calls)
         self.assertEqual(result["installation"]["permissions"], {
             "metadata": "read", "contents": "read", "administration": "read",
         })
@@ -159,7 +158,7 @@ class GatewayInstanceQualificationTests(unittest.TestCase):
 
     @patch("gateway.instance._read_text_file")
     @patch("gateway.instance._api_get")
-    def test_live_discovery_rejects_target_missing_from_installation_scope(self, api_get, read_text):
+    def test_live_discovery_uses_exact_target_token_without_installation_wide_listing(self, api_get, read_text):
         def get(path, token):
             if path == "/repositories/12345":
                 return ({"id": 12345, "full_name": "operator/gateway", "visibility": "private"}, {})
@@ -169,8 +168,6 @@ class GatewayInstanceQualificationTests(unittest.TestCase):
                 return ({"sha": "a" * 40}, {})
             if path == "/repos/target/project":
                 return ({"id": 98765, "full_name": "target/project", "visibility": "private"}, {})
-            if path == "/installation/repositories?per_page=100":
-                return ({"repositories": []}, {})
             raise AssertionError("unexpected discovery GET " + path)
         api_get.side_effect = get
         read_text.side_effect = ["1.2.3", "# canonical skill", '{"capabilities":[]}', "# routing document"]
@@ -183,12 +180,13 @@ class GatewayInstanceQualificationTests(unittest.TestCase):
             target_installation_id=444,
             expected_target_repository_id=98765,
         )
-        self.assertFalse(result["qualified"])
-        self.assertEqual(result["status"], GATEWAY_INSTALLATION_NOT_VERIFIED)
-        self.assertEqual(result["stage"], "app_installation")
+        self.assertTrue(result["qualified"])
         calls = [call.args[0] for call in api_get.call_args_list]
         self.assertNotIn("/installation", calls)
-        self.assertIn("/installation/repositories?per_page=100", calls)
+        self.assertNotIn("/installation/repositories?per_page=100", calls)
+        target_calls = [call for call in api_get.call_args_list if call.args[0] == "/repos/target/project"]
+        self.assertEqual(len(target_calls), 1)
+        self.assertEqual(target_calls[0].args[1], "target-installation-token")
 
     @patch("gateway.instance._read_text_file")
     @patch("gateway.instance._api_get")

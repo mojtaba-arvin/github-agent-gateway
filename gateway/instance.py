@@ -637,21 +637,13 @@ def discover_gateway_instance(
             or target.get("id") != expected_target_repository_id
         ):
             return _failure(GATEWAY_IDENTITY_MISMATCH, "The live target repository ID does not match the Bootstrap child request.", stage="target_identity")
-        repositories, _ = _api_get("/installation/repositories?per_page=100", target_app_token)
     except DiscoveryAPIError as exc:
         code = GATEWAY_PERMISSION_INSUFFICIENT if exc.status == 403 else GATEWAY_INSTALLATION_NOT_VERIFIED
-        return _failure(code, "The exact target repository or its App installation could not be verified.", stage="app_installation")
+        return _failure(code, "The exact target repository could not be read with its single-repository App token.", stage="app_installation")
     except (RuntimeError, ValueError):
-        return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED, "The target App installation evidence could not be read.", stage="app_installation")
+        return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED, "The target App token could not verify the exact target repository.", stage="app_installation")
 
-    installed_repositories = repositories.get("repositories") if isinstance(repositories, dict) else None
     target_id = target.get("id") if isinstance(target, dict) else None
-    included = isinstance(installed_repositories, list) and any(
-        isinstance(item, dict) and type(item.get("id")) is int and item.get("id") == target_id
-        for item in installed_repositories
-    )
-    if not included:
-        return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED, "The App installation token is not scoped to the exact target repository.", stage="app_installation")
 
     evidence = {
         "gateway_repository": gateway,
