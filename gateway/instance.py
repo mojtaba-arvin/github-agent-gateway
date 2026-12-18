@@ -569,11 +569,10 @@ def discover_gateway_instance(
 
     gateway_token may be omitted only when the selected Gateway is publicly
     readable. target_app_token is the short-lived single-repository token minted
-    by the protected workflow. Its App ID and installation ID outputs are
-    checked against the operator config, while /installation/repositories
-    verifies that the exact target repository is in scope. Successful token
-    creation with the explicit permission map is the permission-grant evidence.
-    This function performs GETs only and never submits an Inbox Issue.
+    by the protected workflow. The authenticated /installation response verifies
+    its exact App ID, installation ID, and actually granted permission map;
+    /installation/repositories verifies that the exact target repository is in
+    scope. This function performs GETs only and never submits an Inbox Issue.
     """
     normalized, failure = _valid_config(config)
     if failure:
@@ -629,6 +628,22 @@ def discover_gateway_instance(
         return _failure(GATEWAY_REF_NOT_VERIFIED, "The pinned Gateway source revision could not be verified.", stage="source_revision")
 
     try:
+        installation, _ = _api_get("/installation", target_app_token)
+        if (
+            not isinstance(installation, dict)
+            or type(installation.get("id")) is not int
+            or installation.get("id") != target_installation_id
+            or type(installation.get("app_id")) is not int
+            or installation.get("app_id") != target_app_id
+        ):
+            return _failure(GATEWAY_INSTALLATION_NOT_VERIFIED,
+                "The authenticated token's live installation identity does not match the protected token-mint outputs.",
+                stage="app_installation")
+        installation_permissions = installation.get("permissions")
+        if not isinstance(installation_permissions, dict):
+            return _failure(GATEWAY_PERMISSION_INSUFFICIENT,
+                "The authenticated installation did not expose its actual granted permission map.",
+                stage="app_installation")
         target_path = _repo_path(target_repository)
         target, _ = _api_get(target_path, target_app_token)
         if expected_target_repository_id is not None and (
@@ -669,7 +684,7 @@ def discover_gateway_instance(
             "app_id": target_app_id,
             "installation_id": target_installation_id,
             "repository_id": target_id,
-            "permissions": {"metadata": "read", **(required_permissions or {})},
+            "permissions": installation_permissions,
         },
     }
     return qualify_gateway_instance(config, evidence, required_permissions=required_permissions)
