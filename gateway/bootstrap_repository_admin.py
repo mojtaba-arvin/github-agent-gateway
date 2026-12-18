@@ -33,6 +33,8 @@ def _audit_result(request: Any, state: str, data: dict[str, Any]) -> dict[str, A
         "status": state,
         "audit_status": audit_status,
         "request_id": request.request_id,
+        "idempotency_key": hashlib.sha256(idempotency_payload).hexdigest(),
+        "observed_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         **data,
     }
     return _result("bootstrap.adoption", "ok", payload)
