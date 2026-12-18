@@ -1,3 +1,8 @@
+## 0.1.1-rc.4
+
+- Request the Contents:write token scope required by GitHub to read merge-related repository settings in the strictly read-only GH-021 audit.
+- Keep Template Update source commits explicitly allowlisted in code while validating their SHA format in the request schema.
+
 # Changelog
 
 All notable user-facing changes to GitHub Agent Gateway are documented here. Entries describe product impact and compatibility, not merely commit history.
