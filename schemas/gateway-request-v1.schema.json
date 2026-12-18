@@ -368,7 +368,8 @@
                   "destination_base_sha",
                   "audit_issue_number",
                   "audit_request_id",
-                  "audit_idempotency_key"
+                  "audit_idempotency_key",
+                  "idempotency_key"
                 ],
                 "properties": {
                   "contract_version": {
@@ -411,6 +412,12 @@
                   "tracking_issue_number": {
                     "type": "integer",
                     "minimum": 1
+                  },
+                  "idempotency_key": {
+                    "type": "string",
+                    "minLength": 40,
+                    "maxLength": 128,
+                    "pattern": "^repository-admin-record-v1:[0-9a-f]{64}$"
                   }
                 }
               }
