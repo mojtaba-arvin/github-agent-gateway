@@ -8,8 +8,10 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [0.1.1-rc.4] - 2026-12-18
 
-### Changed
+### Fixed
 - Approve the exact immutable Bootstrap source commit `84514874908d5c7c8ef37d07a4058dd477c853fe` for Template Update Preview/Apply while retaining all previous source pins.
+
+### Changed
 - Keep the request schema, runtime allowlist, machine-readable capability catalog, and generated target skill lock aligned at Gateway 0.1.1-rc.4.
 
 ## [0.1.1-rc.3] - 2026-12-18
