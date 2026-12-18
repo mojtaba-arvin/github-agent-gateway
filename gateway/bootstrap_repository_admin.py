@@ -95,7 +95,7 @@ def execute(
             })
 
         contents = client.get(
-            f"{repo_path}/contents/bootstrap-manifest.json?ref={default_branch}"
+            f"{repo_path}/contents/bootstrap-manifest.json?ref={merge_sha}"
         )
         if not isinstance(contents, dict) or contents.get("encoding") != "base64":
             raise ValueError("target manifest content response is incomplete")
@@ -139,7 +139,7 @@ def execute(
         branch_protection_state = "CONFIGURED"
         try:
             branch_protection = client.get(
-                f"{repo_path}/branches/{quote(default_branch, safe="")}/protection"
+                f"{repo_path}/branches/{quote(default_branch, safe='')}/protection"
             )
         except GitHubAPIError as exc:
             if exc.status == 404:
