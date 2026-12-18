@@ -12,6 +12,8 @@ OWNER_LOGIN = "mojtaba-arvin"
 PREFLIGHT = ".github/workflows/execution-controller.yml"
 DOWNSTREAM = ".github/workflows/openstrategist-evidence-processing.yml"
 DOWNSTREAM_ID = "openstrategist-evidence-processing.yml"
+COLLECTOR = ".github/workflows/collect-github-evidence.yml"
+COLLECTOR_ID = "collect-github-evidence.yml"
 OBSERVER = ".github/workflows/execution-outcome-observation.yml"
 OBSERVER_ID = "execution-outcome-observation.yml"
 MAX_ARTIFACT_BYTES = 2_000_000
@@ -75,16 +77,28 @@ def validate_plan(plan: dict[str, Any], request: dict[str, Any] | None,
     need(payload.get("operation") == "workflow.dispatch"
          and (payload.get("target") or {}).get("repository") == TARGET, "downstream_target_mismatch")
     params = payload.get("params") or {}
-    need(params.get("workflow") == DOWNSTREAM and params.get("ref") == "main"
+    workflow = params.get("workflow")
+    need(workflow in {DOWNSTREAM, COLLECTOR} and params.get("ref") == "main"
          and params.get("request_id_input") == "gateway_request_id", "downstream_workflow_not_allowlisted")
     inputs = params.get("inputs") or {}
-    need(set(inputs) == {"process_repository_corpus","persist_ledger","persist_decision_proposals","verification_nonce"},
-         "downstream_input_allowlist_mismatch")
-    need(inputs.get("process_repository_corpus") == "true"
-         and inputs.get("persist_ledger") == "false"
-         and inputs.get("persist_decision_proposals") == "false", "downstream_persistence_forbidden")
-    need(re.fullmatch(r"[A-Za-z0-9._-]{1,64}", str(inputs.get("verification_nonce",""))) is not None,
-         "invalid_verification_nonce")
+    if workflow == DOWNSTREAM:
+        need(set(inputs) == {"process_repository_corpus","persist_ledger","persist_decision_proposals","verification_nonce"},
+             "downstream_input_allowlist_mismatch")
+        need(inputs.get("process_repository_corpus") == "true"
+             and inputs.get("persist_ledger") == "false"
+             and inputs.get("persist_decision_proposals") == "false", "downstream_persistence_forbidden")
+        need(re.fullmatch(r"[A-Za-z0-9._-]{1,64}", str(inputs.get("verification_nonce",""))) is not None,
+             "invalid_verification_nonce")
+    else:
+        need(set(inputs) == {"mapping_path","max_pages_per_endpoint"},
+             "collector_input_allowlist_mismatch")
+        need(inputs.get("mapping_path") == "data/projects/collector-map.json",
+             "collector_mapping_path_not_allowlisted")
+        try:
+            page_limit = int(inputs.get("max_pages_per_endpoint", ""))
+        except (TypeError, ValueError):
+            page_limit = 0
+        need(1 <= page_limit <= 10, "collector_page_limit_invalid")
     need(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,127}", str(payload.get("request_id",""))) is not None,
          "invalid_downstream_request_id")
     return "authorized"
@@ -92,7 +106,8 @@ def validate_plan(plan: dict[str, Any], request: dict[str, Any] | None,
 def wait_run(workflow: str, request_id: str, sha: str, cwd: Path, timeout: int = 600) -> dict[str, Any]:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        workflow_id = DOWNSTREAM_ID if workflow == DOWNSTREAM else workflow
+        workflow_id = {DOWNSTREAM: DOWNSTREAM_ID, COLLECTOR: COLLECTOR_ID}.get(workflow)
+        need(workflow_id is not None, "downstream_workflow_not_allowlisted")
         data = gh([f"repos/{TARGET}/actions/workflows/{workflow_id}/runs?event=workflow_dispatch&branch=main&per_page=100"], cwd)
         runs = data.get("workflow_runs") if isinstance(data, dict) else None
         need(isinstance(runs, list), "workflow_run_inventory_invalid")
@@ -106,11 +121,12 @@ def wait_run(workflow: str, request_id: str, sha: str, cwd: Path, timeout: int =
     raise ConsumerError("workflow_run_timeout")
 
 
-def select_existing_downstream_run(runs: list[dict[str, Any]], request_id: str,
-                                   expected_sha: str) -> dict[str, Any] | None:
+def select_existing_workflow_run(runs: list[dict[str, Any]], request_id: str,
+                                   expected_sha: str, workflow: str) -> dict[str, Any] | None:
+    need(workflow in {DOWNSTREAM, COLLECTOR}, "downstream_workflow_not_allowlisted")
     matches = [
         run for run in runs
-        if run.get("path", "").split("@", 1)[0] == DOWNSTREAM
+        if run.get("path", "").split("@", 1)[0] == workflow
         and run.get("event") == "workflow_dispatch"
         and run.get("head_branch") == "main"
         and request_id in str(run.get("display_title") or run.get("name") or "")
@@ -123,12 +139,19 @@ def select_existing_downstream_run(runs: list[dict[str, Any]], request_id: str,
     return matches[0]
 
 
+def select_existing_downstream_run(runs: list[dict[str, Any]], request_id: str,
+                                   expected_sha: str) -> dict[str, Any] | None:
+    return select_existing_workflow_run(runs, request_id, expected_sha, DOWNSTREAM)
+
+
 def find_existing_downstream_run(request_id: str, expected_sha: str,
-                                 cwd: Path) -> dict[str, Any] | None:
-    data = gh([f"repos/{TARGET}/actions/workflows/{DOWNSTREAM_ID}/runs?event=workflow_dispatch&branch=main&per_page=100"], cwd)
+                                 cwd: Path, workflow: str = DOWNSTREAM) -> dict[str, Any] | None:
+    workflow_id = {DOWNSTREAM: DOWNSTREAM_ID, COLLECTOR: COLLECTOR_ID}.get(workflow)
+    need(workflow_id is not None, "downstream_workflow_not_allowlisted")
+    data = gh([f"repos/{TARGET}/actions/workflows/{workflow_id}/runs?event=workflow_dispatch&branch=main&per_page=100"], cwd)
     runs = data.get("workflow_runs") if isinstance(data, dict) else None
     need(isinstance(runs, list), "workflow_run_inventory_invalid")
-    return select_existing_downstream_run(runs, request_id, expected_sha)
+    return select_existing_workflow_run(runs, request_id, expected_sha, workflow)
 
 
 def ensure_execution_id_not_recorded(ledger: dict[str, Any], execution_id: str) -> None:
@@ -190,14 +213,17 @@ def main() -> int:
         if disposition == "authorized":
             payload = request_file["request"]
             params = payload["params"]
-            existing_run = find_existing_downstream_run(payload["request_id"], plan["base_sha"], target_dir)
+            workflow = params["workflow"]
+            workflow_id = {DOWNSTREAM: DOWNSTREAM_ID, COLLECTOR: COLLECTOR_ID}.get(workflow)
+            need(workflow_id is not None, "downstream_workflow_not_allowlisted")
+            existing_run = find_existing_downstream_run(payload["request_id"], plan["base_sha"], target_dir, workflow)
             if existing_run is None:
                 ref = gh([f"repos/{TARGET}/git/ref/heads/main"], target_dir)
                 live_sha = (ref.get("object") or {}).get("sha")
                 need(live_sha == plan.get("base_sha"), "stale_main_sha_before_dispatch")
                 inputs = dict(params["inputs"])
                 inputs[params["request_id_input"]] = payload["request_id"]
-                gh([f"repos/{TARGET}/actions/workflows/{DOWNSTREAM_ID}/dispatches"], target_dir,
+                gh([f"repos/{TARGET}/actions/workflows/{workflow_id}/dispatches"], target_dir,
                    {"ref":params["ref"],"inputs":inputs})
             target_run = wait_run(params["workflow"], payload["request_id"], plan["base_sha"], target_dir)
             record_disposition = "executed" if target_run.get("conclusion") == "success" else "failed"
