@@ -105,6 +105,39 @@ def wait_run(workflow: str, request_id: str, sha: str, cwd: Path, timeout: int =
         time.sleep(5)
     raise ConsumerError("workflow_run_timeout")
 
+
+def select_existing_downstream_run(runs: list[dict[str, Any]], request_id: str,
+                                   expected_sha: str) -> dict[str, Any] | None:
+    matches = [
+        run for run in runs
+        if run.get("path", "").split("@", 1)[0] == DOWNSTREAM
+        and run.get("event") == "workflow_dispatch"
+        and run.get("head_branch") == "main"
+        and request_id in str(run.get("display_title") or run.get("name") or "")
+    ]
+    need(len(matches) <= 1, "ambiguous_workflow_run")
+    if not matches:
+        return None
+    need(matches[0].get("head_sha") == expected_sha,
+         "downstream_request_id_reused_with_different_sha")
+    return matches[0]
+
+
+def find_existing_downstream_run(request_id: str, expected_sha: str,
+                                 cwd: Path) -> dict[str, Any] | None:
+    data = gh([f"repos/{TARGET}/actions/workflows/{DOWNSTREAM_ID}/runs?event=workflow_dispatch&branch=main&per_page=100"], cwd)
+    runs = data.get("workflow_runs") if isinstance(data, dict) else None
+    need(isinstance(runs, list), "workflow_run_inventory_invalid")
+    return select_existing_downstream_run(runs, request_id, expected_sha)
+
+
+def ensure_execution_id_not_recorded(ledger: dict[str, Any], execution_id: str) -> None:
+    records = ledger.get("records") if isinstance(ledger, dict) else None
+    need(isinstance(records, list), "execution_ledger_invalid")
+    need(not any(item.get("execution_id") == execution_id for item in records if isinstance(item, dict)),
+         "execution_record_already_exists")
+
+
 def main() -> int:
     target_dir = Path(os.environ["OPENSTRATEGIST_DIR"])
     run_id = int(os.environ["PREFLIGHT_RUN_ID"])
@@ -149,19 +182,24 @@ def main() -> int:
         }
         checks = [{"name":"execution-preflight","status":"completed","conclusion":"success",
                    "run_id":run_id,"head_sha":head_sha,"html_url":run.get("html_url")}]
+        ledger_path = target_dir / "data/executions/ledger.json"
+        ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+        ensure_execution_id_not_recorded(ledger, plan["execution_id"])
         record_disposition = "not_executed"
         target_run = None
         if disposition == "authorized":
             payload = request_file["request"]
             params = payload["params"]
-            ref = gh([f"repos/{TARGET}/git/ref/heads/main"], target_dir)
-            live_sha = (ref.get("object") or {}).get("sha")
-            need(live_sha == plan.get("base_sha"), "stale_main_sha_before_dispatch")
-            inputs = dict(params["inputs"])
-            inputs[params["request_id_input"]] = payload["request_id"]
-            gh([f"repos/{TARGET}/actions/workflows/{DOWNSTREAM_ID}/dispatches"], target_dir,
-               {"ref":params["ref"],"inputs":inputs})
-            target_run = wait_run(params["workflow"], payload["request_id"], live_sha, target_dir)
+            existing_run = find_existing_downstream_run(payload["request_id"], plan["base_sha"], target_dir)
+            if existing_run is None:
+                ref = gh([f"repos/{TARGET}/git/ref/heads/main"], target_dir)
+                live_sha = (ref.get("object") or {}).get("sha")
+                need(live_sha == plan.get("base_sha"), "stale_main_sha_before_dispatch")
+                inputs = dict(params["inputs"])
+                inputs[params["request_id_input"]] = payload["request_id"]
+                gh([f"repos/{TARGET}/actions/workflows/{DOWNSTREAM_ID}/dispatches"], target_dir,
+                   {"ref":params["ref"],"inputs":inputs})
+            target_run = wait_run(params["workflow"], payload["request_id"], plan["base_sha"], target_dir)
             record_disposition = "executed" if target_run.get("conclusion") == "success" else "failed"
             result.update({
                 "downstream_request_id":payload["request_id"],
@@ -178,8 +216,6 @@ def main() -> int:
 
         sys.path.insert(0,str(target_dir))
         from scripts.execution_controller import append_execution_record, build_execution_record
-        ledger_path = target_dir / "data/executions/ledger.json"
-        ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
         now = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00","Z")
         record_result = {**result, "execution_record_id":plan["execution_id"]}
         record = build_execution_record(
