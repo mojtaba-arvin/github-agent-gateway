@@ -234,27 +234,37 @@ def execute(request: Any, *, client: Any, gateway_token: str | None,
     refs_path = repo_path + "/git/ref/heads/" + quote(branch, safe="/")
     try:
         client.request("POST", repo_path + "/git/refs", {"ref": "refs/heads/" + branch, "sha": base_sha})
+        branch_needs_commit = True
     except GitHubAPIError as exc:
         if exc.status != 422:
             raise
         existing_ref = client.get(refs_path)
-        if existing_ref.get("object", {}).get("sha") != base_sha:
-            raise TaskError("deterministic evidence branch exists with conflicting content")
-    payload = {
-        "message": "chore(repository-admin): record verified audit evidence",
-        "content": base64.b64encode(canonical.encode("utf-8")).decode("ascii"),
-        "sha": contents["sha"],
-        "branch": branch,
-    }
-    client.request("PUT", repo_path + "/contents/" + MANIFEST_PATH, payload)
+        existing_head = existing_ref.get("object", {}).get("sha")
+        if not isinstance(existing_head, str) or not re.fullmatch(r"[0-9a-f]{40}", existing_head):
+            raise TaskError("deterministic evidence branch has no valid head SHA")
+        existing_file = client.get(repo_path + "/contents/" + MANIFEST_PATH + "?ref=" + quote(branch, safe=""))
+        if existing_file.get("encoding") != "base64" or not isinstance(existing_file.get("content"), str):
+            raise TaskError("existing deterministic evidence branch has no readable manifest")
+        existing_bytes = base64.b64decode(existing_file["content"], validate=False)
+        if existing_bytes.decode("utf-8") != canonical:
+            raise TaskError("deterministic evidence branch exists with conflicting manifest content")
+        branch_needs_commit = False
+    if branch_needs_commit:
+        payload = {
+            "message": "chore(repository-admin): record verified audit evidence",
+            "content": base64.b64encode(canonical.encode("utf-8")).decode("ascii"),
+            "sha": contents["sha"],
+            "branch": branch,
+        }
+        client.request("PUT", repo_path + "/contents/" + MANIFEST_PATH, payload)
     pr_body = (
-        "## Summary\n"
-        "- Record terminal GH-021 administrative audit evidence in the Bootstrap manifest.\n"
-        "- Re-read target settings, rulesets, and default-branch protection independently.\n"
-        "- No repository settings or protections are changed.\n\n"
-        f"{marker}\n\n"
-        f"Audit issue: https://github.com/{GATEWAY_REPOSITORY}/issues/{p['audit_issue_number']}\n"
-        f"Related to {p.get('tracking_issue_number', '')}\n"
+        "## Summary\\n"
+        "- Record terminal GH-021 administrative audit evidence in the Bootstrap manifest.\\n"
+        "- Re-read target settings, rulesets, and default-branch protection independently.\\n"
+        "- No repository settings or protections are changed.\\n\\n"
+        f"{marker}\\n\\n"
+        f"Audit issue: https://github.com/{GATEWAY_REPOSITORY}/issues/{p['audit_issue_number']}\\n"
+        + (f"Related to #{p['tracking_issue_number']}\\n" if p.get("tracking_issue_number") else "")
     )
     pr_payload = {
         "title": "chore(repository-admin): record verified audit evidence",
