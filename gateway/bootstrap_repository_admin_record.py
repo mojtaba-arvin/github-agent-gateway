@@ -48,8 +48,8 @@ def _audit_from_issue(gateway_client: Any, issue_number: int, expected_request_i
                       merged_pr_number: int, merge_sha: str) -> dict[str, Any]:
     issue_path = f"/repos/{GATEWAY_REPOSITORY}/issues/{issue_number}"
     issue = gateway_client.get(issue_path)
-    if not isinstance(issue, dict) or "pull_request" in issue or issue.get("state") != "open":
-        raise TaskError("audit evidence issue must be an open Gateway Issue")
+    if not isinstance(issue, dict) or "pull_request" in issue or issue.get("state") not in {"open", "closed"}:
+        raise TaskError("audit evidence source must be a Gateway Issue, not a pull request")
     body = issue.get("body")
     if not isinstance(body, str) or not body.startswith("gateway-request:v1"):
         raise TaskError("audit issue does not contain a Gateway request envelope")
