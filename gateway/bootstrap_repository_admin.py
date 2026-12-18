@@ -6,6 +6,7 @@ import hashlib
 import json
 from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import quote
 
 from .api_executor import GitHubAPIError, _result
 
@@ -138,7 +139,7 @@ def execute(
         branch_protection_state = "CONFIGURED"
         try:
             branch_protection = client.get(
-                f"{repo_path}/branches/{default_branch}/protection"
+                f"{repo_path}/branches/{quote(default_branch, safe="")}/protection"
             )
         except GitHubAPIError as exc:
             if exc.status == 404:
