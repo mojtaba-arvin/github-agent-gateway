@@ -112,7 +112,7 @@ The lock's `source.ref` and `.github/agent-gateway.json` `gateway_ref` must alwa
 2. Replace its source-ref placeholder with the exact qualified 40-character Gateway commit SHA and set `version` to that commit's `VERSION`.
 3. Set `source.ref` to exactly the same SHA written to `.github/agent-gateway.json` `gateway_ref`.
 4. Keep the configured repository reference pointed at `.github/agent-gateway.json#gateway_repository`; do not duplicate an owner/name value or default it to the upstream repository.
-5. Add a compact root `AGENTS.md` instruction to read this lock and load the canonical Skill at the exact configured repository/ref/path before Gateway lifecycle work. Preserve unrelated instructions. The installed routing block in `templates/agent-capabilities.md` contains the same rule.
+5. Add a compact root `AGENTS.md` instruction to read this lock and load the canonical Skill at the exact configured repository/ref/path before Gateway lifecycle work. Preserve unrelated instructions. The canonical installed routing document in `.github/agent-capabilities.md` contains the same rule.
 
 ### Existing-consumer migration (lock not yet installed)
 
