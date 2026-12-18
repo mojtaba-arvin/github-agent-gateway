@@ -54,6 +54,7 @@ def execute(
     repository_id: int,
     target_app_id: int | None,
     target_installation_id: int | None,
+    gateway_sha: str | None = None,
 ) -> dict[str, Any]:
     """Verify a merged content PR, then read the exact target manifest and admin state.
 
@@ -61,6 +62,12 @@ def execute(
     repository settings, rulesets, branch protection, refs, or manifest contents.
     """
     repo_path = f"/repos/{request.repository}"
+    if not isinstance(gateway_sha, str) or len(gateway_sha) != 40 or any(ch not in "0123456789abcdef" for ch in gateway_sha):
+        return _audit_result(request, "UNKNOWN", {
+            "reason": "GATEWAY_SOURCE_SHA_UNAVAILABLE",
+            "target_repository": request.repository,
+            "target_repository_id": repository_id,
+        })
     target_name = str(target_info.get("full_name") or "")
     target_id = target_info.get("id")
     default_branch = target_info.get("default_branch")
@@ -112,7 +119,7 @@ def execute(
             "target_repository": target_name,
             "target_repository_id": repository_id,
         })
-    required_permissions = {"contents": "read", "pull_requests": "read", "administration": "read"}
+    required_permissions = {"contents": "write", "pull_requests": "read", "administration": "read"}
     missing_permissions = {
         permission: level for permission, level in required_permissions.items()
         if not _permission_satisfies(installation_permissions.get(permission), level)
@@ -208,6 +215,9 @@ def execute(
             for item in rulesets
             if item.get("enforcement") == "active"
         ]
+        rulesets_sha256 = hashlib.sha256(
+            json.dumps(rulesets, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        ).hexdigest()
         branch_protection = None
         branch_protection_state = "CONFIGURED"
         try:
@@ -239,6 +249,11 @@ def execute(
         "merged_pr_number": pr_number,
         "merge_sha": merge_sha,
         "manifest_blob_sha": contents.get("sha"),
+        "gateway_sha": gateway_sha,
+        "rulesets_sha256": rulesets_sha256,
+        "rulesets": "PRESERVED",
+        "branch_protection_state": branch_protection_state,
+        "settings": observed_settings,
         "file_sync_status": "MERGED_VERIFIED",
         "observed": {
             "settings": observed_settings,
@@ -247,6 +262,21 @@ def execute(
             "branch_protection": branch_protection,
         },
     }
+    required_observations = (
+        observed_settings["allow_auto_merge"],
+        observed_settings["delete_branch_on_merge"],
+        observed_settings["allow_merge_commit"],
+        observed_settings["allow_rebase_merge"],
+        observed_settings["allow_squash_merge"],
+    )
+    if any(type(value) is not bool for value in required_observations):
+        return _audit_result(request, "UNKNOWN", {
+            **evidence,
+            "reason": "INCOMPLETE_REPOSITORY_SETTINGS_READ",
+            "desired": admin.get("desired") if isinstance(admin, dict) else None,
+            "administration_status": "UNKNOWN",
+        })
+
     if not isinstance(admin, dict) or not isinstance(admin.get("desired"), dict):
         return _audit_result(request, "NOT_CONFIGURED", {
             **evidence,
