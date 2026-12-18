@@ -1,11 +1,39 @@
 from __future__ import annotations
+import ast
 import hashlib, json, unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 from pathlib import Path
-from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages, queue_continuation_decision, next_scheduled_queue_scan, queue_decision_record, runner_state_snapshot, queue_workflow_state, classify_queued_workflow_run, verified_result_comments_for_record, is_exact_apply_run, is_exact_legacy_apply_run, is_exact_preview_run, payload_targets_repository, recovery_dispatch_action, requeue_failed_dispatch, inspect_preview_run, inspect_legacy_apply_run, is_exact_legacy_recovery_apply_run, legacy_gh022_payload_matches
+from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages, queue_continuation_decision, next_scheduled_queue_scan, queue_lag_warning, queue_decision_record, runner_state_snapshot, queue_workflow_state, classify_queued_workflow_run, verified_result_comments_for_record, is_exact_apply_run, is_exact_legacy_apply_run, is_exact_preview_run, payload_targets_repository, recovery_dispatch_action, requeue_failed_dispatch, inspect_preview_run, inspect_legacy_apply_run, is_exact_legacy_recovery_apply_run, legacy_gh022_payload_matches
 
 class QueueWakeupObservabilityTests(unittest.TestCase):
+    def test_queue_lag_warning_is_thresholded_and_does_not_recommend_serialization_bypass(self):
+        self.assertIsNone(queue_lag_warning(None))
+        self.assertIsNone(queue_lag_warning(899))
+        warning=queue_lag_warning(900)
+        self.assertIn("waited 900s",warning)
+        self.assertIn("runner_state",warning)
+        self.assertIn("do not bypass target serialization",warning)
+
+    def test_main_initializes_lag_warning_before_metrics_serialization(self):
+        source = Path(__file__).resolve().parents[1] / "scripts/process_gateway_queue.py"
+        tree = ast.parse(source.read_text(encoding="utf-8"))
+        main = next(
+            node for node in tree.body
+            if isinstance(node, ast.FunctionDef) and node.name == "main"
+        )
+
+        def assignment_line(name):
+            matches = [
+                node.lineno for node in ast.walk(main)
+                if isinstance(node, ast.Assign)
+                and any(isinstance(target, ast.Name) and target.id == name for target in node.targets)
+            ]
+            self.assertEqual(len(matches), 1)
+            return matches[0]
+
+        self.assertLess(assignment_line("lag_warning"), assignment_line("metrics"))
+
     def test_next_scheduled_queue_scan_reports_the_next_configured_utc_boundary(self):
         self.assertEqual(next_scheduled_queue_scan(epoch("2026-12-15T15:37:42Z")), "2026-12-15T15:40:00Z")
         self.assertEqual(next_scheduled_queue_scan(epoch("2026-12-15T15:42:00Z")), "2026-12-15T15:43:00Z")
