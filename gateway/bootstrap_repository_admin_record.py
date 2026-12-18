@@ -1,0 +1,276 @@
+"""Record terminal GH-021 evidence in a target manifest through a normal PR.
+
+Gateway owns audit retrieval, exact-target read-back, branch/PR transport and
+idempotency. The pinned Bootstrap helper is pure and only normalizes evidence.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import re
+import sys
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
+
+from .api_executor import GitHubAPIError, _result
+from .task import TaskError
+
+GATEWAY_REPOSITORY = "mojtaba-arvin/github-agent-gateway"
+MANIFEST_PATH = "bootstrap-manifest.json"
+
+
+def _terminal_result(comments: list[dict[str, Any]], request_id: str) -> tuple[dict[str, Any], str]:
+    matches = []
+    for comment in comments:
+        body = comment.get("body")
+        if not isinstance(body, str) or "gateway-result:v1" not in body:
+            continue
+        marker = "JSON result:"
+        if marker not in body:
+            continue
+        raw = body.split(marker, 1)[1].strip()
+        try:
+            parsed = json.loads(raw)
+        except (TypeError, ValueError):
+            continue
+        if isinstance(parsed, dict) and parsed.get("request_id") == request_id:
+            matches.append((parsed, raw))
+    if len(matches) != 1:
+        raise TaskError("exact audit request must have exactly one terminal Gateway result")
+    return matches[0]
+
+
+def _audit_from_issue(gateway_client: Any, issue_number: int, expected_request_id: str,
+                      expected_idempotency_key: str, repository: str,
+                      merged_pr_number: int, merge_sha: str) -> dict[str, Any]:
+    issue_path = f"/repos/{GATEWAY_REPOSITORY}/issues/{issue_number}"
+    issue = gateway_client.get(issue_path)
+    if not isinstance(issue, dict) or "pull_request" in issue or issue.get("state") != "open":
+        raise TaskError("audit evidence issue must be an open Gateway Issue")
+    body = issue.get("body")
+    if not isinstance(body, str) or not body.startswith("gateway-request:v1"):
+        raise TaskError("audit issue does not contain a Gateway request envelope")
+    try:
+        envelope = json.loads(body.split("\n", 1)[1])
+    except (IndexError, ValueError):
+        raise TaskError("audit issue request envelope is malformed") from None
+    if (
+        envelope.get("request_id") != expected_request_id
+        or envelope.get("operation") != "bootstrap.adoption"
+        or envelope.get("target", {}).get("repository", "").casefold() != repository.casefold()
+        or envelope.get("params", {}).get("operation") != "repository_admin_audit"
+        or envelope.get("params", {}).get("merged_pr_number") != merged_pr_number
+        or envelope.get("params", {}).get("merge_sha") != merge_sha
+    ):
+        raise TaskError("audit issue is not bound to the exact target, merged PR, SHA and request")
+    comments = gateway_client.paginate(issue_path + "/comments?per_page=100")
+    result, raw = _terminal_result(comments, expected_request_id)
+    data = result.get("data")
+    if (
+        result.get("status") != "ok"
+        or result.get("operation") != "bootstrap.adoption"
+        or result.get("repository", "").casefold() != repository.casefold()
+        or not isinstance(data, dict)
+        or data.get("mode") != "repository_admin_audit"
+        or data.get("request_id") != expected_request_id
+        or data.get("idempotency_key") != expected_idempotency_key
+        or data.get("target_repository", "").casefold() != repository.casefold()
+        or data.get("merged_pr_number") != merged_pr_number
+        or data.get("merge_sha") != merge_sha
+    ):
+        raise TaskError("terminal GH-021 result does not match the exact record request")
+    return data
+
+
+def _read_branch_protection(client: Any, repository_path: str, branch: str) -> tuple[str, Any]:
+    try:
+        value = client.get(repository_path + "/branches/" + quote(branch, safe="") + "/protection")
+        return "CONFIGURED", value
+    except GitHubAPIError as exc:
+        if exc.status == 404:
+            return "NOT_CONFIGURED", None
+        raise
+
+
+def _load_recorder() -> Any:
+    root_value = os.environ.get("BOOTSTRAP_SOURCE_ROOT")
+    if not isinstance(root_value, str) or not root_value:
+        raise TaskError("pinned Bootstrap source checkout is unavailable")
+    root = Path(root_value).resolve()
+    helper_dir = root / "scripts" / "github-repository-bootstrap"
+    if not helper_dir.is_dir():
+        raise TaskError("pinned Bootstrap evidence recorder is unavailable")
+    sys.path.insert(0, str(helper_dir))
+    try:
+        import repository_admin_evidence
+    except Exception as exc:
+        raise TaskError("pinned Bootstrap evidence recorder could not be imported") from exc
+    return repository_admin_evidence.record_repository_admin_evidence
+
+
+def execute(request: Any, *, client: Any, gateway_token: str | None,
+            target_info: dict[str, Any], repository_id: int) -> dict[str, Any]:
+    p = request.params
+    repository = request.repository
+    repo_path = f"/repos/{repository}"
+    if not isinstance(gateway_token, str) or not gateway_token:
+        raise TaskError("Gateway issue-read token is unavailable")
+    if (
+        target_info.get("full_name", "").casefold() != repository.casefold()
+        or type(target_info.get("id")) is not int
+        or target_info.get("id") != repository_id
+    ):
+        raise TaskError("target repository identity does not match the authenticated installation")
+    default_branch = target_info.get("default_branch")
+    if not isinstance(default_branch, str) or not default_branch:
+        raise TaskError("target default branch is unavailable")
+    current = client.get(repo_path)
+    if current.get("full_name", "").casefold() != repository.casefold() or current.get("id") != repository_id:
+        raise TaskError("independent repository read-back returned a different target")
+    base_commit = client.get(repo_path + "/commits/" + quote(default_branch, safe=""))
+    base_sha = base_commit.get("sha")
+    if base_sha != p["destination_base_sha"]:
+        raise TaskError("target default branch changed after the record request was prepared")
+
+    gateway_client = type(client)(gateway_token)
+    audit = _audit_from_issue(
+        gateway_client, p["audit_issue_number"], p["audit_request_id"],
+        p["audit_idempotency_key"], repository, p["merged_pr_number"], p["merge_sha"],
+    )
+    if (
+        audit.get("target_repository_id") != repository_id
+        or audit.get("default_branch") != default_branch
+        or audit.get("manifest_blob_sha") is None
+    ):
+        raise TaskError("terminal audit evidence does not match the authenticated target repository")
+
+    settings = {
+        "allow_auto_merge": current.get("allow_auto_merge"),
+        "delete_branch_on_merge": current.get("delete_branch_on_merge"),
+        "allow_merge_commit": current.get("allow_merge_commit"),
+        "allow_rebase_merge": current.get("allow_rebase_merge"),
+        "allow_squash_merge": current.get("allow_squash_merge"),
+    }
+    rulesets = client.paginate(repo_path + "/rulesets?per_page=100")
+    rulesets_sha256 = hashlib.sha256(
+        json.dumps(rulesets, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    ).hexdigest()
+    branch_state, branch_protection = _read_branch_protection(client, repo_path, default_branch)
+    observed = audit.get("observed") if isinstance(audit.get("observed"), dict) else {}
+    if (
+        settings != audit.get("settings")
+        or rulesets_sha256 != audit.get("rulesets_sha256")
+        or branch_state != audit.get("branch_protection_state")
+    ):
+        raise TaskError("independent administrative read-back differs from the terminal GH-021 audit")
+
+    contents = client.get(repo_path + "/contents/" + MANIFEST_PATH + "?ref=" + quote(default_branch, safe=""))
+    if contents.get("encoding") != "base64" or not isinstance(contents.get("content"), str):
+        raise TaskError("current target manifest is not a readable base64 content object")
+    manifest_bytes = base64.b64decode(contents["content"], validate=False)
+    manifest = json.loads(manifest_bytes.decode("utf-8"))
+    if (
+        not isinstance(manifest, dict)
+        or manifest.get("repository", "").casefold() != repository.casefold()
+        or contents.get("sha") is None
+    ):
+        raise TaskError("current target manifest identity or blob SHA is invalid")
+    if contents.get("sha") != audit.get("manifest_blob_sha"):
+        raise TaskError("manifest changed since the terminal audit; a fresh GH-021 audit is required")
+
+    record = {
+        "repository": repository,
+        "status": audit["status"],
+        "audit_status": audit["audit_status"],
+        "merged_pr_number": p["merged_pr_number"],
+        "merge_sha": p["merge_sha"],
+        "request_id": p["audit_request_id"],
+        "idempotency_key": p["audit_idempotency_key"],
+        "observed_at": audit["observed_at"],
+        "manifest_blob_sha": contents["sha"],
+        "gateway_sha": audit["gateway_sha"],
+        "rulesets_sha256": rulesets_sha256,
+        "target_repository_id": repository_id,
+        "settings": settings,
+        "rulesets": audit["rulesets"],
+        "branch_protection_state": branch_state,
+    }
+    recorder = _load_recorder()
+    updated_manifest = recorder(manifest, record)
+    if updated_manifest == manifest:
+        return _result("bootstrap.adoption", "already_applied", {
+            "mode": "repository_admin_record", "repository": repository,
+            "audit_request_id": p["audit_request_id"], "mutation_performed": False,
+            "reason": "MANIFEST_ALREADY_CONTAINS_EXACT_AUDIT_EVIDENCE",
+        })
+
+    canonical = json.dumps(updated_manifest, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+    key = hashlib.sha256(
+        (repository.casefold() + "|" + p["merge_sha"] + "|" + p["audit_idempotency_key"]).encode("utf-8")
+    ).hexdigest()[:16]
+    branch = "automation/repository-admin-evidence-" + key
+    marker = f"Gateway-Repository-Admin-Record: {repository}:{p['merge_sha']}:{p['audit_idempotency_key']}"
+    owner = repository.split("/", 1)[0]
+    existing_prs = client.paginate(repo_path + f"/pulls?state=all&base={quote(default_branch, safe='')}&per_page=100")
+    matching = [
+        item for item in existing_prs
+        if item.get("head", {}).get("ref") == branch
+        and marker in str(item.get("body") or "")
+    ]
+    if len(matching) > 1:
+        raise TaskError("conflicting duplicate manifest evidence PRs exist")
+    if matching:
+        pr = matching[0]
+        return _result("bootstrap.adoption", "already_applied", {
+            "mode": "repository_admin_record", "repository": repository,
+            "pull_request_number": pr.get("number"), "pull_request_url": pr.get("html_url"),
+            "base_sha": p["destination_base_sha"], "head_sha": pr.get("head", {}).get("sha"),
+            "audit_request_id": p["audit_request_id"], "mutation_performed": False,
+        })
+
+    refs_path = repo_path + "/git/ref/heads/" + quote(branch, safe="/")
+    try:
+        client.request("POST", repo_path + "/git/refs", {"ref": "refs/heads/" + branch, "sha": base_sha})
+    except GitHubAPIError as exc:
+        if exc.status != 422:
+            raise
+        existing_ref = client.get(refs_path)
+        if existing_ref.get("object", {}).get("sha") != base_sha:
+            raise TaskError("deterministic evidence branch exists with conflicting content")
+    payload = {
+        "message": "chore(repository-admin): record verified audit evidence",
+        "content": base64.b64encode(canonical.encode("utf-8")).decode("ascii"),
+        "sha": contents["sha"],
+        "branch": branch,
+    }
+    client.request("PUT", repo_path + "/contents/" + MANIFEST_PATH, payload)
+    pr_body = (
+        "## Summary\n"
+        "- Record terminal GH-021 administrative audit evidence in the Bootstrap manifest.\n"
+        "- Re-read target settings, rulesets, and default-branch protection independently.\n"
+        "- No repository settings or protections are changed.\n\n"
+        f"{marker}\n\n"
+        f"Audit issue: https://github.com/{GATEWAY_REPOSITORY}/issues/{p['audit_issue_number']}\n"
+        f"Related to {p.get('tracking_issue_number', '')}\n"
+    )
+    pr_payload = {
+        "title": "chore(repository-admin): record verified audit evidence",
+        "head": branch,
+        "base": default_branch,
+        "body": pr_body,
+        "maintainer_can_modify": False,
+    }
+    pr, _ = client.request("POST", repo_path + "/pulls", pr_payload, retryable=False)
+    if not isinstance(pr, dict) or type(pr.get("number")) is not int or not pr.get("html_url"):
+        raise TaskError("manifest evidence pull request creation returned an incomplete response")
+    return _result("bootstrap.adoption", "ok", {
+        "mode": "repository_admin_record", "repository": repository,
+        "pull_request_number": pr["number"], "pull_request_url": pr["html_url"],
+        "base_sha": p["destination_base_sha"], "head_sha": pr.get("head", {}).get("sha"),
+        "audit_request_id": p["audit_request_id"], "audit_idempotency_key": p["audit_idempotency_key"],
+        "terminal_audit_status": audit["status"], "mutation_performed": False,
+        "target_manifest_updated": True,
+    })
