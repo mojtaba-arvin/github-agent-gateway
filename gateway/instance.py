@@ -365,7 +365,7 @@ def build_bootstrap_adoption_child_result(
     expected = {
         ".github/agent-gateway.json": "templates/target-agent-gateway.json",
         ".github/agent-gateway-skill.json": "templates/target-agent-skill.json",
-        ".github/agent-capabilities.md": "templates/agent-capabilities.md",
+        ".github/agent-capabilities.md": ".github/agent-capabilities.md",
     }
     planned_files = child_plan.get("files")
     if not isinstance(planned_files, list) or len(planned_files) != len(expected):
