@@ -107,5 +107,50 @@ class BootstrapRepositoryAdminTests(unittest.TestCase):
         self.assertEqual(data["merged_pr_base_branch"], "develop")
 
 
+    def test_incomplete_repository_settings_read_is_unknown_even_for_legacy_manifest(self):
+        class LegacyManifestAuditClient(AuditClient):
+            def __init__(self):
+                super().__init__()
+                manifest = {
+                    "repository": "mojtaba-arvin/resilient-delivery",
+                    "schema_version": 2,
+                    "repository_administration": {"desired": None},
+                }
+                self.manifest = base64.b64encode(json.dumps(manifest).encode()).decode()
+
+        result = execute(request(), client=LegacyManifestAuditClient(),
+            target_info={"full_name": "mojtaba-arvin/resilient-delivery", "id": 123, "default_branch": "main",
+                "allow_auto_merge": None, "delete_branch_on_merge": True, "allow_merge_commit": True,
+                "allow_rebase_merge": True, "allow_squash_merge": True},
+            repository_id=123, target_app_id=77, target_installation_id=55, gateway_sha=GATEWAY_SHA)
+        data = result["data"]
+        self.assertEqual((data["audit_status"], data["status"]), ("UNKNOWN", "UNKNOWN"))
+        self.assertEqual(data["reason"], "INCOMPLETE_REPOSITORY_SETTINGS_READ")
+        self.assertIsNone(data["desired"])
+        self.assertIsNone(data["observed"]["settings"]["allow_auto_merge"])
+
+    def test_complete_settings_read_with_legacy_manifest_is_not_configured(self):
+        class LegacyManifestAuditClient(AuditClient):
+            def __init__(self):
+                super().__init__()
+                manifest = {
+                    "repository": "mojtaba-arvin/resilient-delivery",
+                    "schema_version": 2,
+                    "repository_administration": {"desired": None},
+                }
+                self.manifest = base64.b64encode(json.dumps(manifest).encode()).decode()
+
+        result = execute(request(), client=LegacyManifestAuditClient(),
+            target_info={"full_name": "mojtaba-arvin/resilient-delivery", "id": 123, "default_branch": "main",
+                "allow_auto_merge": True, "delete_branch_on_merge": False, "allow_merge_commit": True,
+                "allow_rebase_merge": True, "allow_squash_merge": True},
+            repository_id=123, target_app_id=77, target_installation_id=55, gateway_sha=GATEWAY_SHA)
+        data = result["data"]
+        self.assertEqual((data["audit_status"], data["status"]), ("NOT_CONFIGURED", "NOT_CONFIGURED"))
+        self.assertEqual(data["reason"], "LEGACY_MANIFEST_HAS_NO_REPOSITORY_ADMINISTRATION_CONTRACT")
+        self.assertIsNone(data["desired"])
+        self.assertTrue(all(type(value) is bool for value in data["observed"]["settings"].values()))
+
+
 if __name__ == "__main__":
     unittest.main()
