@@ -12,9 +12,14 @@ OWNER_LOGIN = "mojtaba-arvin"
 PREFLIGHT = ".github/workflows/execution-controller.yml"
 DOWNSTREAM = ".github/workflows/openstrategist-evidence-processing.yml"
 DOWNSTREAM_ID = "openstrategist-evidence-processing.yml"
+COLLECTOR = ".github/workflows/collect-github-evidence.yml"
+COLLECTOR_ID = "collect-github-evidence.yml"
 OBSERVER = ".github/workflows/execution-outcome-observation.yml"
 OBSERVER_ID = "execution-outcome-observation.yml"
 MAX_ARTIFACT_BYTES = 2_000_000
+PR_MERGE_TIMEOUT_SECONDS = 2_700
+COLLECTOR_RUN_TIMEOUT_SECONDS = 1_260
+OBSERVER_RUN_TIMEOUT_SECONDS = 1_260
 
 class ConsumerError(RuntimeError):
     pass
@@ -75,24 +80,39 @@ def validate_plan(plan: dict[str, Any], request: dict[str, Any] | None,
     need(payload.get("operation") == "workflow.dispatch"
          and (payload.get("target") or {}).get("repository") == TARGET, "downstream_target_mismatch")
     params = payload.get("params") or {}
-    need(params.get("workflow") == DOWNSTREAM and params.get("ref") == "main"
+    workflow = params.get("workflow")
+    need(workflow in {DOWNSTREAM, COLLECTOR} and params.get("ref") == "main"
          and params.get("request_id_input") == "gateway_request_id", "downstream_workflow_not_allowlisted")
     inputs = params.get("inputs") or {}
-    need(set(inputs) == {"process_repository_corpus","persist_ledger","persist_decision_proposals","verification_nonce"},
-         "downstream_input_allowlist_mismatch")
-    need(inputs.get("process_repository_corpus") == "true"
-         and inputs.get("persist_ledger") == "false"
-         and inputs.get("persist_decision_proposals") == "false", "downstream_persistence_forbidden")
-    need(re.fullmatch(r"[A-Za-z0-9._-]{1,64}", str(inputs.get("verification_nonce",""))) is not None,
-         "invalid_verification_nonce")
+    if workflow == DOWNSTREAM:
+        need(set(inputs) == {"process_repository_corpus","persist_ledger","persist_decision_proposals","verification_nonce"},
+             "downstream_input_allowlist_mismatch")
+        need(inputs.get("process_repository_corpus") == "true"
+             and inputs.get("persist_ledger") == "false"
+             and inputs.get("persist_decision_proposals") == "false", "downstream_persistence_forbidden")
+        need(re.fullmatch(r"[A-Za-z0-9._-]{1,64}", str(inputs.get("verification_nonce",""))) is not None,
+             "invalid_verification_nonce")
+    else:
+        need(set(inputs) == {"mapping_path","max_pages_per_endpoint"},
+             "collector_input_allowlist_mismatch")
+        need(inputs.get("mapping_path") == "data/projects/collector-map.json",
+             "collector_mapping_path_not_allowlisted")
+        try:
+            page_limit = int(inputs.get("max_pages_per_endpoint", ""))
+        except (TypeError, ValueError):
+            page_limit = 0
+        need(1 <= page_limit <= 10, "collector_page_limit_invalid")
     need(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,127}", str(payload.get("request_id",""))) is not None,
          "invalid_downstream_request_id")
     return "authorized"
 
-def wait_run(workflow: str, request_id: str, sha: str, cwd: Path, timeout: int = 600) -> dict[str, Any]:
+def wait_run(workflow: str, request_id: str, sha: str, cwd: Path, timeout: int | None = None) -> dict[str, Any]:
+    if timeout is None:
+        timeout = COLLECTOR_RUN_TIMEOUT_SECONDS if workflow == COLLECTOR else 600
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        workflow_id = DOWNSTREAM_ID if workflow == DOWNSTREAM else workflow
+        workflow_id = {DOWNSTREAM: DOWNSTREAM_ID, COLLECTOR: COLLECTOR_ID}.get(workflow)
+        need(workflow_id is not None, "downstream_workflow_not_allowlisted")
         data = gh([f"repos/{TARGET}/actions/workflows/{workflow_id}/runs?event=workflow_dispatch&branch=main&per_page=100"], cwd)
         runs = data.get("workflow_runs") if isinstance(data, dict) else None
         need(isinstance(runs, list), "workflow_run_inventory_invalid")
@@ -104,6 +124,47 @@ def wait_run(workflow: str, request_id: str, sha: str, cwd: Path, timeout: int =
             return found[0]
         time.sleep(5)
     raise ConsumerError("workflow_run_timeout")
+
+
+def select_existing_workflow_run(runs: list[dict[str, Any]], request_id: str,
+                                   expected_sha: str, workflow: str) -> dict[str, Any] | None:
+    need(workflow in {DOWNSTREAM, COLLECTOR}, "downstream_workflow_not_allowlisted")
+    matches = [
+        run for run in runs
+        if run.get("path", "").split("@", 1)[0] == workflow
+        and run.get("event") == "workflow_dispatch"
+        and run.get("head_branch") == "main"
+        and request_id in str(run.get("display_title") or run.get("name") or "")
+    ]
+    need(len(matches) <= 1, "ambiguous_workflow_run")
+    if not matches:
+        return None
+    need(matches[0].get("head_sha") == expected_sha,
+         "downstream_request_id_reused_with_different_sha")
+    return matches[0]
+
+
+def select_existing_downstream_run(runs: list[dict[str, Any]], request_id: str,
+                                   expected_sha: str) -> dict[str, Any] | None:
+    return select_existing_workflow_run(runs, request_id, expected_sha, DOWNSTREAM)
+
+
+def find_existing_downstream_run(request_id: str, expected_sha: str,
+                                 cwd: Path, workflow: str = DOWNSTREAM) -> dict[str, Any] | None:
+    workflow_id = {DOWNSTREAM: DOWNSTREAM_ID, COLLECTOR: COLLECTOR_ID}.get(workflow)
+    need(workflow_id is not None, "downstream_workflow_not_allowlisted")
+    data = gh([f"repos/{TARGET}/actions/workflows/{workflow_id}/runs?event=workflow_dispatch&branch=main&per_page=100"], cwd)
+    runs = data.get("workflow_runs") if isinstance(data, dict) else None
+    need(isinstance(runs, list), "workflow_run_inventory_invalid")
+    return select_existing_workflow_run(runs, request_id, expected_sha, workflow)
+
+
+def ensure_execution_id_not_recorded(ledger: dict[str, Any], execution_id: str) -> None:
+    records = ledger.get("records") if isinstance(ledger, dict) else None
+    need(isinstance(records, list), "execution_ledger_invalid")
+    need(not any(item.get("execution_id") == execution_id for item in records if isinstance(item, dict)),
+         "execution_record_already_exists")
+
 
 def main() -> int:
     target_dir = Path(os.environ["OPENSTRATEGIST_DIR"])
@@ -149,19 +210,27 @@ def main() -> int:
         }
         checks = [{"name":"execution-preflight","status":"completed","conclusion":"success",
                    "run_id":run_id,"head_sha":head_sha,"html_url":run.get("html_url")}]
+        ledger_path = target_dir / "data/executions/ledger.json"
+        ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+        ensure_execution_id_not_recorded(ledger, plan["execution_id"])
         record_disposition = "not_executed"
         target_run = None
         if disposition == "authorized":
             payload = request_file["request"]
             params = payload["params"]
-            ref = gh([f"repos/{TARGET}/git/ref/heads/main"], target_dir)
-            live_sha = (ref.get("object") or {}).get("sha")
-            need(live_sha == plan.get("base_sha"), "stale_main_sha_before_dispatch")
-            inputs = dict(params["inputs"])
-            inputs[params["request_id_input"]] = payload["request_id"]
-            gh([f"repos/{TARGET}/actions/workflows/{DOWNSTREAM_ID}/dispatches"], target_dir,
-               {"ref":params["ref"],"inputs":inputs})
-            target_run = wait_run(params["workflow"], payload["request_id"], live_sha, target_dir)
+            workflow = params["workflow"]
+            workflow_id = {DOWNSTREAM: DOWNSTREAM_ID, COLLECTOR: COLLECTOR_ID}.get(workflow)
+            need(workflow_id is not None, "downstream_workflow_not_allowlisted")
+            existing_run = find_existing_downstream_run(payload["request_id"], plan["base_sha"], target_dir, workflow)
+            if existing_run is None:
+                ref = gh([f"repos/{TARGET}/git/ref/heads/main"], target_dir)
+                live_sha = (ref.get("object") or {}).get("sha")
+                need(live_sha == plan.get("base_sha"), "stale_main_sha_before_dispatch")
+                inputs = dict(params["inputs"])
+                inputs[params["request_id_input"]] = payload["request_id"]
+                gh([f"repos/{TARGET}/actions/workflows/{workflow_id}/dispatches"], target_dir,
+                   {"ref":params["ref"],"inputs":inputs})
+            target_run = wait_run(params["workflow"], payload["request_id"], plan["base_sha"], target_dir)
             record_disposition = "executed" if target_run.get("conclusion") == "success" else "failed"
             result.update({
                 "downstream_request_id":payload["request_id"],
@@ -178,8 +247,6 @@ def main() -> int:
 
         sys.path.insert(0,str(target_dir))
         from scripts.execution_controller import append_execution_record, build_execution_record
-        ledger_path = target_dir / "data/executions/ledger.json"
-        ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
         now = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00","Z")
         record_result = {**result, "execution_record_id":plan["execution_id"]}
         record = build_execution_record(
@@ -209,7 +276,7 @@ def main() -> int:
             number=int(re.search(r"/pull/([0-9]+)",url).group(1))
             cli(["pr","merge",str(number),"--repo",TARGET,"--auto","--squash"],target_dir)
             pr={"number":number,"url":url,"branch":branch}
-            deadline=time.monotonic()+1200
+            deadline=time.monotonic()+PR_MERGE_TIMEOUT_SECONDS
             while time.monotonic()<deadline:
                 live=gh([f"repos/{TARGET}/pulls/{number}"],target_dir)
                 if live.get("merged") is True:
@@ -231,7 +298,7 @@ def main() -> int:
                        "execution_record_merge_sha":merge_sha,"execution_record_readback":"verified"})
         if disposition == "denied" or record_disposition in {"executed", "failed"}:
             # The observer is push-triggered by the merged Execution Ledger change.
-            deadline=time.monotonic()+600
+            deadline=time.monotonic()+OBSERVER_RUN_TIMEOUT_SECONDS
             observer=None
             while time.monotonic()<deadline:
                 data=gh([f"repos/{TARGET}/actions/workflows/{OBSERVER_ID}/runs?branch=main&per_page=50"],target_dir)

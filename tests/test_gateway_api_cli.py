@@ -156,7 +156,7 @@ class RepositoryAdministrationAuditCliTests(unittest.TestCase):
             values = output.read_text(encoding="utf-8")
         self.assertEqual(result, 0)
         self.assertIn("permission_administration=read", values)
-        self.assertIn("permission_contents=read", values)
+        self.assertIn("permission_contents=write", values)
         self.assertIn("permission_pull_requests=read", values)
         self.assertIn("source_commit=", values)
 

@@ -1,33 +1,173 @@
 import unittest
-from scripts.consume_openstrategist_execution import ConsumerError, validate_plan
+
+from scripts.consume_openstrategist_execution import (
+    ConsumerError,
+    PR_MERGE_TIMEOUT_SECONDS,
+    COLLECTOR_RUN_TIMEOUT_SECONDS,
+    OBSERVER_RUN_TIMEOUT_SECONDS,
+    ensure_execution_id_not_recorded,
+    select_existing_downstream_run,
+    select_existing_workflow_run,
+    validate_plan,
+)
+
 
 class ConsumerValidationTests(unittest.TestCase):
+    def test_execution_record_pr_wait_allows_policy_checks_to_finish_within_job_timeout(self):
+        self.assertGreater(PR_MERGE_TIMEOUT_SECONDS, 20 * 60)
+        self.assertLess(PR_MERGE_TIMEOUT_SECONDS, 90 * 60)
+
+    def test_collector_and_observer_wait_budgets_cover_their_workflow_timeouts(self):
+        self.assertEqual(COLLECTOR_RUN_TIMEOUT_SECONDS, 21 * 60)
+        self.assertEqual(OBSERVER_RUN_TIMEOUT_SECONDS, 21 * 60)
+
     def plan(self, disposition="denied"):
         return {
-            "schema_version":"1.1","execution_id":"execution:sha256:"+"a"*64,
-            "decision_id":"decision-current","proposal_id":"proposal-current","action":"workflow.dispatch",
-            "repository":{"id":1484734686,"full_name":"mojtaba-arvin/openstrategist","owner_id":6056661},
-            "actor":{"id":6056661,"login":"mojtaba-arvin"},"base_sha":"b"*40,
-            "disposition":disposition,"decision":{"allowed":disposition!="denied","reason":"measurement_window_expired"},
-            "route":"none" if disposition=="denied" else "gateway","gateway_request":None,
-            "audit":{"gateway_request_id":"preflight-12345678","repository_id":1484734686}
+            "schema_version": "1.1",
+            "execution_id": "execution:sha256:" + "a" * 64,
+            "decision_id": "decision-current",
+            "proposal_id": "proposal-current",
+            "action": "workflow.dispatch",
+            "repository": {
+                "id": 1484734686,
+                "full_name": "mojtaba-arvin/openstrategist",
+                "owner_id": 6056661,
+            },
+            "actor": {"id": 6056661, "login": "mojtaba-arvin"},
+            "base_sha": "b" * 40,
+            "disposition": disposition,
+            "decision": {"allowed": disposition != "denied", "reason": "measurement_window_expired"},
+            "route": "none" if disposition == "denied" else "gateway",
+            "gateway_request": None,
+            "audit": {"gateway_request_id": "preflight-12345678", "repository_id": 1484734686},
         }
+
     def test_denied_plan_has_no_route_or_request(self):
-        self.assertEqual(validate_plan(self.plan(),None,"preflight-12345678","b"*40),"denied")
+        self.assertEqual(validate_plan(self.plan(), None, "preflight-12345678", "b" * 40), "denied")
+
     def test_denied_plan_without_decision_record_id_is_still_recordable(self):
-        plan=self.plan(); plan["decision_id"]=None
-        self.assertEqual(validate_plan(plan,None,"preflight-12345678","b"*40),"denied")
+        plan = self.plan()
+        plan["decision_id"] = None
+        self.assertEqual(validate_plan(plan, None, "preflight-12345678", "b" * 40), "denied")
+
     def test_denied_plan_with_request_is_rejected(self):
-        plan=self.plan(); plan["gateway_request"]={}
+        plan = self.plan()
+        plan["gateway_request"] = {}
         with self.assertRaises(ConsumerError):
-            validate_plan(plan,{"request":{}},"preflight-12345678","b"*40)
+            validate_plan(plan, {"request": {}}, "preflight-12345678", "b" * 40)
+
     def test_wrong_request_id_is_rejected(self):
         with self.assertRaises(ConsumerError):
-            validate_plan(self.plan(),None,"other-request-123456","b"*40)
-    def test_wrong_repository_is_rejected(self):
-        plan=self.plan(); plan["repository"]["id"]=1
-        with self.assertRaises(ConsumerError):
-            validate_plan(plan,None,"preflight-12345678","b"*40)
+            validate_plan(self.plan(), None, "other-request-123456", "b" * 40)
 
-if __name__=="__main__":
+    def test_wrong_repository_is_rejected(self):
+        plan = self.plan()
+        plan["repository"]["id"] = 1
+        with self.assertRaises(ConsumerError):
+            validate_plan(plan, None, "preflight-12345678", "b" * 40)
+
+    def test_existing_downstream_run_is_reused_without_a_second_dispatch(self):
+        run = {
+            "path": ".github/workflows/openstrategist-evidence-processing.yml",
+            "event": "workflow_dispatch",
+            "head_branch": "main",
+            "head_sha": "b" * 40,
+            "display_title": "OpenStrategist evidence processing / downstream-12345678 / nonce",
+        }
+        self.assertEqual(select_existing_downstream_run([run], "downstream-12345678", "b" * 40), run)
+
+    def test_missing_downstream_run_allows_first_dispatch(self):
+        self.assertIsNone(select_existing_downstream_run([], "downstream-12345678", "b" * 40))
+
+    def test_reused_downstream_request_id_with_different_sha_fails_closed(self):
+        run = {
+            "path": ".github/workflows/openstrategist-evidence-processing.yml",
+            "event": "workflow_dispatch",
+            "head_branch": "main",
+            "head_sha": "c" * 40,
+            "display_title": "OpenStrategist evidence processing / downstream-12345678 / nonce",
+        }
+        with self.assertRaises(ConsumerError):
+            select_existing_downstream_run([run], "downstream-12345678", "b" * 40)
+
+    def test_ambiguous_downstream_request_id_fails_closed(self):
+        run = {
+            "path": ".github/workflows/openstrategist-evidence-processing.yml",
+            "event": "workflow_dispatch",
+            "head_branch": "main",
+            "head_sha": "b" * 40,
+            "display_title": "OpenStrategist evidence processing / downstream-12345678 / nonce",
+        }
+        with self.assertRaises(ConsumerError):
+            select_existing_downstream_run([run, dict(run)], "downstream-12345678", "b" * 40)
+
+    def test_existing_execution_record_blocks_replay_before_dispatch(self):
+        ledger = {"records": [{"execution_id": "execution:sha256:" + "a" * 64}]}
+        with self.assertRaises(ConsumerError):
+            ensure_execution_id_not_recorded(ledger, "execution:sha256:" + "a" * 64)
+
+    def authorized_plan(self, workflow, inputs):
+        plan = self.plan("authorized_pending_execution")
+        plan["gateway_request"] = {
+            "request_id": "downstream-12345678",
+            "operation": "workflow.dispatch",
+            "target": {"repository": "mojtaba-arvin/openstrategist"},
+            "params": {
+                "workflow": workflow,
+                "ref": "main",
+                "request_id_input": "gateway_request_id",
+                "inputs": inputs,
+            },
+        }
+        plan["_plan_sha256"] = "f" * 64
+        request = {
+            "execution_id": plan["execution_id"],
+            "plan_sha256": "f" * 64,
+            "request": plan["gateway_request"],
+        }
+        return plan, request
+
+    def test_authorized_collector_request_accepts_only_bounded_mapping_inputs(self):
+        plan, request = self.authorized_plan(
+            ".github/workflows/collect-github-evidence.yml",
+            {"mapping_path": "data/projects/collector-map.json", "max_pages_per_endpoint": "1"},
+        )
+        self.assertEqual(validate_plan(plan, request, "preflight-12345678", "b" * 40), "authorized")
+
+    def test_collector_request_rejects_unapproved_mapping_or_extra_inputs(self):
+        for inputs in (
+            {"mapping_path": "data/other-map.json", "max_pages_per_endpoint": "1"},
+            {"mapping_path": "data/projects/collector-map.json", "max_pages_per_endpoint": "1", "extra": "true"},
+        ):
+            plan, request = self.authorized_plan(".github/workflows/collect-github-evidence.yml", inputs)
+            with self.assertRaises(ConsumerError):
+                validate_plan(plan, request, "preflight-12345678", "b" * 40)
+
+    def test_collector_request_rejects_page_limit_outside_one_to_ten(self):
+        plan, request = self.authorized_plan(
+            ".github/workflows/collect-github-evidence.yml",
+            {"mapping_path": "data/projects/collector-map.json", "max_pages_per_endpoint": "11"},
+        )
+        with self.assertRaises(ConsumerError):
+            validate_plan(plan, request, "preflight-12345678", "b" * 40)
+
+    def test_existing_collector_run_is_reused_and_sha_bound(self):
+        run = {
+            "path": ".github/workflows/collect-github-evidence.yml",
+            "event": "workflow_dispatch",
+            "head_branch": "main",
+            "head_sha": "b" * 40,
+            "display_title": "Collect GitHub evidence / downstream-12345678",
+        }
+        self.assertEqual(
+            select_existing_workflow_run([run], "downstream-12345678", "b" * 40,
+                                          ".github/workflows/collect-github-evidence.yml"),
+            run,
+        )
+        with self.assertRaises(ConsumerError):
+            select_existing_workflow_run([run], "downstream-12345678", "c" * 40,
+                                          ".github/workflows/collect-github-evidence.yml")
+
+
+if __name__ == "__main__":
     unittest.main()

@@ -24,7 +24,7 @@ MANIFEST = {
     "bootstrap_child_files": [
         {"source": "templates/target-agent-gateway.json", "destination": ".github/agent-gateway.json", "kind": "central_gateway_locator"},
         {"source": "templates/target-agent-skill.json", "destination": ".github/agent-gateway-skill.json", "kind": "generated_skill_lock", "generated_fields": ["source.ref", "version"]},
-        {"source": "templates/agent-capabilities.md", "destination": ".github/agent-capabilities.md", "kind": "capability_documentation"},
+        {"source": ".github/agent-capabilities.md", "destination": ".github/agent-capabilities.md", "kind": "capability_documentation"},
     ],
     "bootstrap_child_invariants": {
         "parent_owned_destinations": [
@@ -93,7 +93,7 @@ class BootstrapChildSourceBundleTests(unittest.TestCase):
                 "tree": [
                     {"path": "templates/target-agent-gateway.json", "type": "blob", "mode": "100644"},
                     {"path": "templates/target-agent-skill.json", "type": "blob", "mode": "100644"},
-                    {"path": "templates/agent-capabilities.md", "type": "blob", "mode": "100644"},
+                    {"path": ".github/agent-capabilities.md", "type": "blob", "mode": "100644"},
                 ],
             }, {})
         raise AssertionError(f"unexpected source API path: {path}")

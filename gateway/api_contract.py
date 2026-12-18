@@ -17,13 +17,14 @@ MARKER = "gateway-request:v1"
 BOOTSTRAP_SOURCE_REPOSITORY = "mojtaba-arvin/github-repository-bootstrap"
 BOOTSTRAP_SOURCE_COMMIT = "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
 BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = "f86f6faaf069fbe7cd93a09f551dd294aa63e5cb"
-BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "7cff4fc14c81933641b7f87359b30574382e6f47"
+BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "653aa7f005ee95a56cbf709ace7608cde36ac82a"
 BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
     "8d41897a096cb8377b26150914ca40a962114134",
     "2398ec4005e3a87c88fa6e07af683da70174623d",
     "7611a5c81fa3740fc9f0304093738dcd28a6dde4",
     "39b749e51aeef586c893a0ffdf7b48bf69c0f819",
     "855b8b796a7ecb782570266475470bb7037714dc",
+    "7cff4fc14c81933641b7f87359b30574382e6f47",
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
 })
 
@@ -1246,7 +1247,10 @@ def required_permissions_for_request(request: GatewayRequest) -> dict[str, str]:
     if request.operation == "bootstrap.adoption":
         mode = request.params.get("operation")
         if mode == "repository_admin_audit":
-            return {"contents": "read", "pull_requests": "read", "administration": "read"}
+            # GitHub's Get a repository endpoint exposes merge-related settings only
+            # when the token has both Contents:read and Contents:write. The audit
+            # executor remains strictly read-only and never uses this scope to mutate.
+            return {"contents": "write", "pull_requests": "read", "administration": "read"}
         if mode == "template_update_apply":
             return dict(
                 BOOTSTRAP_EXISTING_PR_APPLY_PERMISSIONS

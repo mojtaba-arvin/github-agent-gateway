@@ -236,7 +236,7 @@
           "enum": [
             "templates/target-agent-gateway.json",
             "templates/target-agent-skill.json",
-            "templates/agent-capabilities.md"
+            ".github/agent-capabilities.md"
           ]
         },
         "owner": { "const": "externally-managed" },

@@ -6,13 +6,19 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+## [0.1.1-rc.3] - 2026-12-18
+
+### Fixed
+- Source Bootstrap child routing updates from the canonical `.github/agent-capabilities.md` at the exact Gateway commit; keep `templates/agent-capabilities.md` as a fresh-install starter template only.
+- Validate the parent adapter's child-file digest against the exact canonical routing source path declared by the immutable Gateway manifest.
+
 ## [0.1.1-rc.2] - 2026-12-18
 
 ### Added
 - Add a read-only GH-021 post-merge repository-administration audit bound to the exact target repository, merged PR, and merge SHA; report MATCH/NEEDS_UPDATE/NOT_CONFIGURED/FORBIDDEN/UNKNOWN without invoking GH-024 or changing repository governance.
 
 ### Changed
-- Approve Bootstrap source `7cff4fc14c81933641b7f87359b30574382e6f47` for new Template Update requests; retain the earlier dev39 and dev34 commits as compatibility-only pins.
+- Approve Bootstrap source `653aa7f005ee95a56cbf709ace7608cde36ac82a` for new Template Update requests; retain `7cff4fc14c81933641b7f87359b30574382e6f47` and the earlier dev39/dev34 commits as compatibility-only pins.
 
 ### Fixed
 - Keep the Template Update source allowlist synchronized across the runtime contract, request schema, and machine-readable capability catalog; retain prior immutable source compatibility.

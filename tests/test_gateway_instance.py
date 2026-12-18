@@ -313,7 +313,7 @@ class GatewayInstanceQualificationTests(unittest.TestCase):
         raw_files = [
             (".github/agent-gateway.json", "templates/target-agent-gateway.json", b'{"gateway_ref":"pin"}'),
             (".github/agent-gateway-skill.json", "templates/target-agent-skill.json", b'{"version":"1.2.3"}'),
-            (".github/agent-capabilities.md", "templates/agent-capabilities.md", b"# capability catalog\n"),
+            (".github/agent-capabilities.md", ".github/agent-capabilities.md", b"# capability catalog\n"),
         ]
         source_files = [
             {

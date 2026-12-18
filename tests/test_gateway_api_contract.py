@@ -25,8 +25,8 @@ class GatewayRequestContractTests(unittest.TestCase):
     def test_gh021_uses_bootstrap_revision_with_optional_process_label(self):
         self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
         self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "f86f6faaf069fbe7cd93a09f551dd294aa63e5cb")
-        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "7cff4fc14c81933641b7f87359b30574382e6f47")
-        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, frozenset({"8d41897a096cb8377b26150914ca40a962114134", "2398ec4005e3a87c88fa6e07af683da70174623d", "7611a5c81fa3740fc9f0304093738dcd28a6dde4", "39b749e51aeef586c893a0ffdf7b48bf69c0f819", "855b8b796a7ecb782570266475470bb7037714dc", "7cff4fc14c81933641b7f87359b30574382e6f47"}))
+        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "653aa7f005ee95a56cbf709ace7608cde36ac82a")
+        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, frozenset({"8d41897a096cb8377b26150914ca40a962114134", "2398ec4005e3a87c88fa6e07af683da70174623d", "7611a5c81fa3740fc9f0304093738dcd28a6dde4", "39b749e51aeef586c893a0ffdf7b48bf69c0f819", "855b8b796a7ecb782570266475470bb7037714dc", "7cff4fc14c81933641b7f87359b30574382e6f47", "653aa7f005ee95a56cbf709ace7608cde36ac82a"}))
 
     def test_gateway_failure_close_preserves_request_index_until_reconciliation(self):
         root = Path(__file__).resolve().parents[1]
@@ -699,6 +699,9 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertIn("batch_authorization_issue_number", serialized)
         self.assertIn("batch_authorization_sha256", serialized)
         self.assertIn("batch_authorization_default_branch", serialized)
+        ref_delete = next(item for item in schema["allOf"] if item.get("if", {}).get("properties", {}).get("operation", {}).get("const") == "rest.refs.delete")
+        confirmation = ref_delete["then"]["properties"]["params"]["properties"]["confirm_no_linked_issue_work"]
+        self.assertIs(confirmation.get("const"), True)
         self.assertIn('"dependentRequired"', serialized)
 
     def test_ref_delete_accepts_archive_proof_only_as_a_complete_pair(self):
@@ -1845,11 +1848,11 @@ class RepositoryAdministrationAuditContractTests(unittest.TestCase):
 
     def test_audit_is_read_only_and_requires_exact_merge_binding(self):
         request = self.make_request()
-        expected = {"contents": "read", "pull_requests": "read", "administration": "read"}
+        audit_permissions = {"contents": "write", "pull_requests": "read", "administration": "read"}
         self.assertEqual(request.spec.capability_id, "GH-021")
         self.assertFalse(request.spec.high_risk)
-        self.assertEqual(request.permissions, expected)
-        self.assertEqual(required_permissions_for_request(request), expected)
+        self.assertEqual(request.permissions, audit_permissions)
+        self.assertEqual(required_permissions_for_request(request), audit_permissions)
 
     def test_audit_rejects_missing_extra_and_malformed_fields(self):
         base = {
