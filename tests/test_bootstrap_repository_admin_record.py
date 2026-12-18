@@ -10,7 +10,7 @@ from gateway.api_contract import (
     parse_request,
     required_permissions_for_request,
 )
-from gateway.bootstrap_repository_admin_record import _record_prs_path
+from gateway.bootstrap_repository_admin_record import _manifest_commit_payload, _record_branch_name, _record_prs_path
 from gateway.task import TaskError
 
 
@@ -105,6 +105,18 @@ class RepositoryAdminRecordContractTests(unittest.TestCase):
         self.assertIn("head=mojtaba-arvin%3Achore%2Fissue-8245-repository-admin-evidence-1234567890abcdef", path)
         self.assertIn("base=main", path)
         self.assertIn("per_page=10", path)
+
+    def test_record_branch_is_bound_to_request_idempotency_key(self):
+        first = _record_branch_name("mojtaba-arvin/resilient-delivery", "a" * 40, "repository-admin-record-v1:" + "1" * 64)
+        second = _record_branch_name("mojtaba-arvin/resilient-delivery", "a" * 40, "repository-admin-record-v1:" + "2" * 64)
+        self.assertNotEqual(first, second)
+        self.assertTrue(first.startswith("chore/issue-8245-repository-admin-evidence-"))
+
+    def test_manifest_commit_uses_verified_maintainer_identity(self):
+        payload = _manifest_commit_payload("{\\n  \"repository\": \"example\"\\n}\\n", "a" * 40, "chore/issue-8245-repository-admin-evidence-1234567890abcdef")
+        self.assertEqual(payload["author"], {"name": "Mojtaba Arvin", "email": "m.arvin@live.com"})
+        self.assertEqual(payload["committer"], payload["author"])
+        self.assertEqual(payload["sha"], "a" * 40)
 
 
 if __name__ == "__main__":
