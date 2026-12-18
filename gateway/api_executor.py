@@ -1155,7 +1155,7 @@ def _version_marker_at_commit(client: GitHubClient, repo: str, commit_sha: str) 
 
 
 def _resolve_tag_commit(client: GitHubClient, repo: str, tag_name: str) -> str:
-    ref_path = repo + "/git/ref/tags/" + urllib.parse.quote(tag_name, safe="/")
+    ref_path = repo + "/git/ref/tags/" + urllib.parse.quote(tag_name, safe="")
     tag_ref = client.get(ref_path)
     obj = tag_ref.get("object") if isinstance(tag_ref, dict) else None
     if not isinstance(obj, dict) or not isinstance(obj.get("sha"), str):
@@ -2650,7 +2650,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
             return _result(op, "ok", client.paginate(repo + "/tags"))
         tag = _segment(p["tag"], "tag")
         ref = "tags/" + p["tag"]
-        ref_path = repo + "/git/ref/" + urllib.parse.quote(ref, safe="/")
+        ref_path = repo + "/git/ref/" + urllib.parse.quote(ref, safe="")
         if op.endswith(".create"):
             try:
                 client.get(ref_path)
