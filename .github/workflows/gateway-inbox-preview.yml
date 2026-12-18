@@ -255,7 +255,7 @@ jobs:
                   "gateway-inbox:v1\n" + json.dumps(record, sort_keys=True, indent=2),
                   encoding="utf-8",
               )
-              PY
+          PY
               gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-inbox-diagnosis.txt)"
               echo "Admission outcome is uncertain; request moved to manual review without Apply replay."
               ;;

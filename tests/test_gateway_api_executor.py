@@ -4746,3 +4746,122 @@ class BootstrapRepositoryAdministrationAuditRoutingTests(unittest.TestCase):
         self.assertEqual(adapter.call_args.kwargs["target_installation_id"], 444)
         self.assertEqual(adapter.call_args.kwargs["target_info"]["full_name"], REPO)
         self.assertIs(adapter.call_args.kwargs["client"], client_factory.return_value)
+
+
+class MutationLifecycleEvidenceTests(unittest.TestCase):
+    class Response:
+        def __init__(self, status, body):
+            self.status = status
+            self.headers = {"Content-Type": "application/json"}
+            self.body = body
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self, limit=-1):
+            return self.body if limit < 0 else self.body[:limit]
+
+    class Opener:
+        def __init__(self, outcomes):
+            self.outcomes = list(outcomes)
+        def open(self, request, timeout=0):
+            outcome = self.outcomes.pop(0)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+    def test_successful_mutation_records_safe_digest_and_readback(self):
+        opener = self.Opener([
+            self.Response(200, b'{"allow_auto_merge":true}'),
+            self.Response(200, b'{"allow_auto_merge":true}'),
+        ])
+        client = GitHubClient("test-token")
+        with patch("gateway.api_executor.urllib.request.build_opener", return_value=opener):
+            client.request("PATCH", "/repos/example-org/example-repo", {"allow_auto_merge": True})
+            client.request("GET", "/repos/example-org/example-repo")
+        evidence = client.mutation_evidence[0]
+        self.assertEqual(evidence["outcome"], "accepted")
+        self.assertTrue(evidence["accepted"])
+        self.assertEqual(evidence["http_status"], 200)
+        self.assertEqual(len(evidence["request_sha256"]), 64)
+        self.assertNotIn("allow_auto_merge", json.dumps(evidence))
+        self.assertEqual(evidence["readbacks"][0]["observation"], "read")
+        self.assertEqual(evidence["readbacks"][0]["http_status"], 200)
+
+    def test_accepted_mutation_with_malformed_response_is_recorded_as_unreadable(self):
+        opener = self.Opener([self.Response(200, b"not-json")])
+        client = GitHubClient("test-token")
+        with patch("gateway.api_executor.urllib.request.build_opener", return_value=opener):
+            with self.assertRaises(json.JSONDecodeError):
+                client.request("POST", "/repos/example-org/example-repo/issues", {"title": "test"})
+        evidence = client.mutation_evidence[0]
+        self.assertEqual(evidence["outcome"], "accepted_unreadable")
+        self.assertTrue(evidence["accepted"])
+        self.assertEqual(evidence["http_status"], 200)
+
+    def test_validation_rejection_is_typed_and_not_accepted(self):
+        import io
+        import urllib.error
+        error = urllib.error.HTTPError(
+            "https://api.github.com/repos/example-org/example-repo",
+            422, "Validation Failed", {"Content-Type": "application/json"}, io.BytesIO(b'{"message":"invalid"}')
+        )
+        client = GitHubClient("test-token")
+        with patch("gateway.api_executor.urllib.request.build_opener", return_value=self.Opener([error])):
+            with self.assertRaises(GitHubAPIError):
+                client.request("POST", "/repos/example-org/example-repo/issues", {"title": "test"})
+        evidence = client.mutation_evidence[0]
+        self.assertEqual(evidence["outcome"], "rejected")
+        self.assertFalse(evidence["accepted"])
+        self.assertEqual(evidence["http_status"], 422)
+
+    def test_transport_timeout_after_send_is_unconfirmed_and_not_retry_safe(self):
+        import urllib.error
+        client = GitHubClient("test-token")
+        with patch("gateway.api_executor.urllib.request.build_opener", return_value=self.Opener([urllib.error.URLError("timed out")])):
+            with self.assertRaises(RuntimeError):
+                client.request("POST", "/repos/example-org/example-repo/issues", {"title": "test"})
+        evidence = client.mutation_evidence[0]
+        self.assertEqual(evidence["outcome"], "unconfirmed_transport_error")
+        self.assertIsNone(evidence["accepted"])
+        self.assertFalse(evidence["retry_safe"])
+
+    def test_delete_readback_404_is_preserved_as_a_terminal_observation(self):
+        import io
+        import urllib.error
+        deleted = self.Response(204, b"")
+        missing = urllib.error.HTTPError(
+            "https://api.github.com/repos/example-org/example-repo/git/ref/heads/old",
+            404, "Not Found", {"Content-Type": "application/json"}, io.BytesIO(b'{"message":"Not Found"}')
+        )
+        client = GitHubClient("test-token")
+        with patch("gateway.api_executor.urllib.request.build_opener", return_value=self.Opener([deleted, missing])):
+            client.request("DELETE", "/repos/example-org/example-repo/git/refs/heads/old")
+            with self.assertRaises(GitHubAPIError):
+                client.request("GET", "/repos/example-org/example-repo/git/ref/heads/old")
+        evidence = client.mutation_evidence[0]
+        self.assertEqual(evidence["outcome"], "accepted")
+        self.assertEqual(evidence["readbacks"][0]["observation"], "not_found")
+        self.assertEqual(evidence["readbacks"][0]["http_status"], 404)
+
+
+    def test_graphql_query_is_not_recorded_as_a_mutation(self):
+        opener = self.Opener([self.Response(200, b'{"data":{"viewer":{"login":"example"}}}')])
+        client = GitHubClient("test-token")
+        with patch("gateway.api_executor.urllib.request.build_opener", return_value=opener):
+            client.request("POST", "/graphql", {"query": "query { viewer { login } }", "variables": {}})
+        self.assertEqual(client.mutation_evidence, [])
+        self.assertFalse(client.mutation_succeeded)
+
+    def test_graphql_mutation_errors_are_marked_unconfirmed(self):
+        from gateway.api_executor import _graphql
+        opener = self.Opener([self.Response(200, b'{"errors":[{"message":"mutation rejected"}]}')])
+        client = GitHubClient("test-token")
+        with patch("gateway.api_executor.urllib.request.build_opener", return_value=opener):
+            with self.assertRaises(GitHubAPIError):
+                _graphql(client, "mutation { updateSomething }", {})
+        evidence = client.mutation_evidence[0]
+        self.assertEqual(evidence["outcome"], "unconfirmed_graphql_errors")
+        self.assertIsNone(evidence["accepted"])
+        self.assertEqual(evidence["error_code"], "GRAPHQL_ERRORS")
+        self.assertEqual(evidence["error_count"], 1)

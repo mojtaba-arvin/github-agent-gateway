@@ -803,6 +803,7 @@ jobs:
           ERROR_RETRYABLE: ${{ steps.atomic-claim.outputs.error_retryable || steps.execute.outputs.error_retryable || 'false' }}
           ERROR_ACCEPTED_PERMISSIONS: ${{ steps.execute.outputs.error_accepted_permissions }}
           ERROR_SUMMARY: ${{ steps.atomic-claim.outputs.error_summary || steps.execute.outputs.error_summary || (steps.execute.outcome == 'failure' && 'The executor failed without publishing structured diagnostics. Inspect the exact workflow step; do not retry an ambiguous Apply.' || steps.execute.outcome == 'success' && 'The executor completed but a later result-publication step failed; treat the outcome as ambiguous and do not retry.' || steps.execute.outcome == 'skipped' && 'Execution stopped before the registered executor ran. Inspect the first failed preflight or validation step.' || 'The executor outcome could not be established; do not retry.') }}
+          ERROR_MUTATION_EVIDENCE: ${{ steps.execute.outputs.error_mutation_evidence || '[]' }}
         run: |
           set -euo pipefail
           python - <<'PY'
@@ -817,6 +818,7 @@ jobs:
               ("Retryable", os.environ.get("ERROR_RETRYABLE", "false")),
               ("Accepted permissions", os.environ.get("ERROR_ACCEPTED_PERMISSIONS", "")),
               ("Recommended action", os.environ.get("ERROR_SUMMARY", "Execution failed.")),
+              ("Mutation evidence", os.environ.get("ERROR_MUTATION_EVIDENCE", "[]")),
           ]
           details = "\n".join(f"{label}: {value}" for label, value in fields if value)
           body = (
