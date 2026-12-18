@@ -1633,10 +1633,6 @@ def main()->int:
             note_due_not_selected(issue,record,"maximum batch size reached; deferred to next queue drain",due=True)
             summary.append(f"Issue #{issue['number']}: due request deferred because the current batch is full.")
             continue
-        if slot_disposition=="target_serialization":
-            summary.append(f"Issue #{issue['number']}: another request for this target is already in the batch; deferred to the next drain.")
-            note_due_not_selected(issue,record,"another request for this target is already in the current batch")
-            continue
         batch_authorization=None
         if request.operation=="rest.refs.delete":
             try:
