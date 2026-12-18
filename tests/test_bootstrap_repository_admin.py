@@ -88,5 +88,23 @@ class BootstrapRepositoryAdminTests(unittest.TestCase):
         self.assertEqual(result["data"]["reason"], "GATEWAY_SOURCE_SHA_UNAVAILABLE")
 
 
+    def test_audit_accepts_valid_merged_pr_into_non_default_branch(self):
+        class DevelopMergeAuditClient(AuditClient):
+            def get(self, path):
+                result = super().get(path)
+                if path.endswith("/pulls/12"):
+                    result["base"]["ref"] = "develop"
+                return result
+        result = execute(request(), client=DevelopMergeAuditClient(),
+            target_info={"full_name": "mojtaba-arvin/resilient-delivery", "id": 123, "default_branch": "main",
+                "allow_auto_merge": True, "delete_branch_on_merge": True, "allow_merge_commit": True,
+                "allow_rebase_merge": True, "allow_squash_merge": True},
+            repository_id=123, target_app_id=77, target_installation_id=55, gateway_sha=GATEWAY_SHA)
+        data = result["data"]
+        self.assertEqual((data["audit_status"], data["status"]), ("OBSERVED", "MATCH"))
+        self.assertEqual(data["default_branch"], "main")
+        self.assertEqual(data["merged_pr_base_branch"], "develop")
+
+
 if __name__ == "__main__":
     unittest.main()
