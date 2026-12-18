@@ -2014,13 +2014,24 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         if authorized_default_branch is not None and default_branch != authorized_default_branch:
             raise TaskError("live default-branch name differs from the batch authorization; refresh the authorization before deletion")
         current = _call_with_stage(client, "branch_ref_lookup", client.get,
-            repo + "/git/ref/" + urllib.parse.quote(ref, safe="/"))
+            repo + "/git/ref/" + urllib.parse.quote(ref, safe=""))
         expected_sha = p["expected_sha"].lower()
-        if current.get("object", {}).get("sha") != expected_sha:
-            raise TaskError("branch SHA differs from expected_sha; inspect the current ref and submit a fresh request with its exact SHA.", stage="branch_ref_precondition", field="params.expected_sha", code="STALE_BRANCH_SHA")
+        current_object = current.get("object") if isinstance(current, dict) else None
+        observed_sha = current_object.get("sha") if isinstance(current_object, dict) else None
+        observed_sha_value = (
+            observed_sha
+            if isinstance(observed_sha, str) and re.fullmatch(r"[0-9a-f]{40}", observed_sha)
+            else "<missing-or-invalid>"
+        )
+        if observed_sha_value != expected_sha:
+            raise TaskError(
+                f"branch SHA differs for ref {ref}: expected {expected_sha}, observed {observed_sha_value}; "
+                "inspect the current ref and submit a fresh request with its exact SHA.",
+                stage="branch_ref_precondition", field="params.expected_sha", code="STALE_BRANCH_SHA",
+            )
         default_ref = "heads/" + default_branch
         default_current = _call_with_stage(client, "default_branch_ref_lookup", client.get,
-            repo + "/git/ref/" + urllib.parse.quote(default_ref, safe="/"))
+            repo + "/git/ref/" + urllib.parse.quote(default_ref, safe=""))
         expected_default_sha = p["expected_default_branch_sha"]
         if default_current.get("object", {}).get("sha") != expected_default_sha:
             raise TaskError("default branch SHA changed after lifecycle review; refresh the default-branch inventory and submit a fresh request with the current SHA.", stage="branch_ref_precondition", field="params.expected_default_branch_sha", code="STALE_DEFAULT_BRANCH_SHA")
@@ -2039,8 +2050,8 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         tree_lookup_count = 0
         changed_paths = []
         compare_path = (
-            repo + "/compare/" + urllib.parse.quote(default_branch, safe="/")
-            + "..." + urllib.parse.quote(branch, safe="/")
+            repo + "/compare/" + urllib.parse.quote(default_branch, safe="")
+            + "..." + urllib.parse.quote(branch, safe="")
         )
         try:
             compare = _call_with_stage(
