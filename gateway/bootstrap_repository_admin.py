@@ -177,8 +177,6 @@ def execute(
         "merged_pr_number": pr_number,
         "merge_sha": merge_sha,
         "manifest_blob_sha": contents.get("sha"),
-        "request_id": request.request_id,
-        "observed_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         "file_sync_status": "MERGED_VERIFIED",
         "observed": {
             "settings": observed_settings,
@@ -236,7 +234,6 @@ def execute(
         },
         "comparison": matches,
         "administration_status": state,
-        "idempotency_key": hashlib.sha256(idempotency_payload).hexdigest(),
         "mutation_performed": False,
         "gh024_requested": False,
     })
