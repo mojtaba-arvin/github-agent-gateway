@@ -298,6 +298,18 @@ def _bootstrap_child_owners(source_root: Path) -> dict[str, str]:
     return owners
 
 
+def _gateway_child_source_matches(destination: str, source_path: Any, expected_source: str) -> bool:
+    """Accept the one historical capability-document source path without widening destinations."""
+    return (
+        source_path == expected_source
+        or (
+            destination == ".github/agent-capabilities.md"
+            and source_path == "templates/agent-capabilities.md"
+            and expected_source == ".github/agent-capabilities.md"
+        )
+    )
+
+
 def _gateway_child_files(
     gateway_source: dict[str, Any],
     gateway_token: str | None,
@@ -315,9 +327,9 @@ def _gateway_child_files(
     )
     manifest = json.loads(manifest_text)
     expected = {
-        ".github/agent-gateway.json": ("templates/target-agent-gateway.json", "central_gateway_locator"),
-        ".github/agent-gateway-skill.json": ("templates/target-agent-skill.json", "generated_skill_lock"),
-        ".github/agent-capabilities.md": (".github/agent-capabilities.md", "capability_documentation"),
+        ".github/agent-gateway.json": (("templates/target-agent-gateway.json",), "central_gateway_locator"),
+        ".github/agent-gateway-skill.json": (("templates/target-agent-skill.json",), "generated_skill_lock"),
+        ".github/agent-capabilities.md": ((".github/agent-capabilities.md", "templates/agent-capabilities.md"), "capability_documentation"),
     }
     declared = manifest.get("bootstrap_child_files") if isinstance(manifest, dict) else None
     if (not isinstance(manifest, dict) or manifest.get("schema_version") != 1
@@ -368,10 +380,16 @@ def _gateway_child_files(
     }
 
     result: list[dict[str, Any]] = []
-    for destination, (expected_source, expected_kind) in expected.items():
+    for destination, (expected_sources, expected_kind) in expected.items():
         declaration = declared_by_destination[destination]
         source_path = declaration.get("source")
-        if source_path != expected_source or declaration.get("kind") != expected_kind:
+        if (
+            not any(
+                _gateway_child_source_matches(destination, source_path, expected_source)
+                for expected_source in expected_sources
+            )
+            or declaration.get("kind") != expected_kind
+        ):
             raise ValueError("pinned Gateway child source mapping differs from the Bootstrap contract")
         if destination == ".github/agent-gateway-skill.json":
             if declaration.get("generated_fields") != ["source.ref", "version"]:
