@@ -167,7 +167,7 @@ class QueueWakeupObservabilityTests(unittest.TestCase):
         ]}
         second={"total_count":3,"workflow_runs":[
             {"id":9003,"name":"Gateway Issue Inbox preview / oldest","event":"issues","head_branch":"main",
-             "created_at":"2026-12-18T17:55:00Z"},
+             "created_at":"2026-12-18T17:56:00Z"},
         ]}
         link={"link":'<https://api.github.com/repos/mojtaba-arvin/github-agent-gateway/actions/runs?status=queued&per_page=100&page=2>; rel="next"'}
         empty={"total_count":0,"workflow_runs":[]}
@@ -183,7 +183,7 @@ class QueueWakeupObservabilityTests(unittest.TestCase):
         self.assertTrue(inventory["pagination_complete"])
         self.assertEqual(inventory["pages_observed"],2)
         self.assertEqual(inventory["oldest_queued_run_id"],9003)
-        self.assertEqual(inventory["oldest_queued_age_seconds"],300)
+        self.assertEqual(inventory["oldest_queued_age_seconds"],240)
 
     def test_oldest_queued_request_order_uses_admission_time_before_manual_review(self):
         from scripts.process_gateway_queue import queue_issue_order_key
