@@ -65,6 +65,7 @@ jobs:
     permissions:
       contents: read
       issues: write
+      actions: write
     steps:
       - name: Check out protected Gateway source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -94,9 +95,15 @@ jobs:
           permission-metadata: read
           permission-actions: read
       - name: Observe and persist target workflow state
+        id: observe
         env:
           GH_TOKEN: ${{ github.token }}
           GH_APP_TOKEN: ${{ steps.target-app-token.outputs.token }}
           GATEWAY_REPOSITORY: ${{ github.repository }}
           RECORD_JSON: ${{ toJson(matrix.target) }}
         run: python scripts/observe_target_workflows.py observe
+      - name: Wake the serialized Apply queue after a newly observed terminal target result
+        if: steps.observe.outputs.queue_wakeup == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/gateway-inbox-queue.yml/dispatches" -f ref=main -f "inputs[gateway_request_id]=queue-target-terminal-${{ matrix.target.issue_number }}-${{ github.run_id }}" >/dev/null
