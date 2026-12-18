@@ -752,7 +752,7 @@ def parse_request(body: str) -> GatewayRequest:
         elif mode == "repository_admin_record":
             allowed = {"contract_version", "operation", "source_commit", "merged_pr_number", "merge_sha",
                        "destination_base_sha", "audit_issue_number", "audit_request_id", "audit_idempotency_key",
-                       "tracking_issue_number"}
+                       "idempotency_key", "tracking_issue_number"}
             required = allowed - {"tracking_issue_number"}
             if set(params) - allowed or required - set(params):
                 raise TaskError("Repository administration record requires the exact source, target base, merged PR, and terminal audit binding")
@@ -770,6 +770,11 @@ def parse_request(body: str) -> GatewayRequest:
                 raise TaskError("audit_request_id must be a valid Gateway request ID")
             if not isinstance(params.get("audit_idempotency_key"), str) or not re.fullmatch(r"[0-9a-f]{64}", params["audit_idempotency_key"]):
                 raise TaskError("audit_idempotency_key must be a full lowercase SHA-256 digest")
+            expected_record_key = "repository-admin-record-v1:" + hashlib.sha256(
+                (repository.casefold() + "|" + params["merge_sha"] + "|" + params["audit_idempotency_key"]).encode("utf-8")
+            ).hexdigest()
+            if params.get("idempotency_key") != expected_record_key:
+                raise TaskError("idempotency_key must bind the exact target, merge SHA, and terminal audit key")
         elif mode == "repository_admin_audit":
             if set(params) != {"contract_version", "operation", "merged_pr_number", "merge_sha"}:
                 raise TaskError("Repository administration audit requires only contract_version, operation, merged_pr_number, and merge_sha")
@@ -938,7 +943,8 @@ def parse_request(body: str) -> GatewayRequest:
                 "GH-021",
                 {"contents": "write", "pull_requests": "write", "administration": "read"},
                 frozenset({"contract_version", "operation", "source_commit", "merged_pr_number", "merge_sha",
-                           "destination_base_sha", "audit_issue_number", "audit_request_id", "audit_idempotency_key"}),
+                           "destination_base_sha", "audit_issue_number", "audit_request_id", "audit_idempotency_key",
+                           "idempotency_key"}),
                 optional=frozenset({"tracking_issue_number"}),
             )
         elif mode == "template_update_preview":
