@@ -15,8 +15,8 @@ import sys
 import time
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
 from urllib.parse import quote
+from urllib.request import Request, urlopen
 
 API = "https://api.github.com"
 TARGET = "mojtaba-arvin/agent-native"
