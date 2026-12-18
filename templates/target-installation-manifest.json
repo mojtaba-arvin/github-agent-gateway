@@ -15,7 +15,7 @@
       "kind": "workflow"
     },
     {
-      "source": "templates/agent-capabilities.md",
+      "source": ".github/agent-capabilities.md",
       "destination": ".github/agent-capabilities.md",
       "kind": "capability_documentation"
     },
@@ -102,7 +102,7 @@
       ]
     },
     {
-      "source": "templates/agent-capabilities.md",
+      "source": ".github/agent-capabilities.md",
       "destination": ".github/agent-capabilities.md",
       "kind": "capability_documentation"
     }

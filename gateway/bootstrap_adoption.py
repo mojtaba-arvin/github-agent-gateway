@@ -317,7 +317,7 @@ def _gateway_child_files(
     expected = {
         ".github/agent-gateway.json": ("templates/target-agent-gateway.json", "central_gateway_locator"),
         ".github/agent-gateway-skill.json": ("templates/target-agent-skill.json", "generated_skill_lock"),
-        ".github/agent-capabilities.md": ("templates/agent-capabilities.md", "capability_documentation"),
+        ".github/agent-capabilities.md": (".github/agent-capabilities.md", "capability_documentation"),
     }
     declared = manifest.get("bootstrap_child_files") if isinstance(manifest, dict) else None
     if (not isinstance(manifest, dict) or manifest.get("schema_version") != 1
@@ -462,7 +462,7 @@ def _validate_bootstrap_child_cli_result(
     expected_paths = {
         ".github/agent-gateway.json": "templates/target-agent-gateway.json",
         ".github/agent-gateway-skill.json": "templates/target-agent-skill.json",
-        ".github/agent-capabilities.md": "templates/agent-capabilities.md",
+        ".github/agent-capabilities.md": ".github/agent-capabilities.md",
     }
     expected_top_level = {
         "contract", "status", "qualified", "gateway", "source", "target",
