@@ -140,22 +140,26 @@ def execute(request: Any, *, client: Any, gateway_token: str | None,
     ]
     if len(matching) > 1:
         raise TaskError("conflicting duplicate manifest evidence PRs exist")
+    merged_record_pr = False
     if matching:
         pr = matching[0]
-        if pr.get("state") != "open" or pr.get("merged") is True:
-            raise TaskError("the deterministic evidence PR was closed without a current manifest read-back")
-        return _result("bootstrap.adoption", "already_applied", {
-            "mode": "repository_admin_record", "repository": repository,
-            "pull_request_number": pr.get("number"), "pull_request_url": pr.get("html_url"),
-            "base_sha": pr.get("base", {}).get("sha"), "head_sha": pr.get("head", {}).get("sha"),
-            "audit_request_id": p["audit_request_id"], "mutation_performed": False,
-        })
+        if pr.get("merged") is True:
+            merged_record_pr = True
+        elif pr.get("state") == "open":
+            return _result("bootstrap.adoption", "already_applied", {
+                "mode": "repository_admin_record", "repository": repository,
+                "pull_request_number": pr.get("number"), "pull_request_url": pr.get("html_url"),
+                "base_sha": pr.get("base", {}).get("sha"), "head_sha": pr.get("head", {}).get("sha"),
+                "audit_request_id": p["audit_request_id"], "mutation_performed": False,
+            })
+        else:
+            raise TaskError("the deterministic evidence PR was closed without being merged")
     current = client.get(repo_path)
     if current.get("full_name", "").casefold() != repository.casefold() or current.get("id") != repository_id:
         raise TaskError("independent repository read-back returned a different target")
     base_commit = client.get(repo_path + "/commits/" + quote(default_branch, safe=""))
     base_sha = base_commit.get("sha")
-    if base_sha != p["destination_base_sha"]:
+    if base_sha != p["destination_base_sha"] and not merged_record_pr:
         raise TaskError("target default branch changed after the record request was prepared")
 
     gateway_client = type(client)(gateway_token)
