@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
 from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, required_permissions_for_request
-from gateway.bootstrap_adoption import execute, _target_snapshot_matches, _bootstrap_client_context, _build_child_result, _run_pinned_gateway_child_cli, _adapter_error, _gateway_source_from_contract_result, _gateway_child_source_matches
+from gateway.bootstrap_adoption import BootstrapAdapterError, execute, _target_snapshot_matches, _bootstrap_client_context, _build_child_result, _run_pinned_gateway_child_cli, _adapter_error, _gateway_source_from_contract_result, _gateway_child_source_matches
 
 BASE="b"*40
 DIGEST="c"*64
@@ -620,6 +620,19 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         self.assertEqual(result.error_code, "GITHUB_HTTP_422")
         self.assertIn("[redacted credential-bearing exception detail]", result.summary)
         self.assertNotIn(secret, result.summary)
+
+    def test_typed_bootstrap_qualification_error_preserves_exact_category_and_code(self):
+        error = BootstrapAdapterError(
+            "GATEWAY_QUALIFICATION_FAILED",
+            "gateway_child_qualification",
+            "The pinned Gateway or its App installation could not be qualified for this exact target.",
+            error_code="GATEWAY_SOURCE_READ_UNAVAILABLE",
+        )
+        mapped = _adapter_error(error, "bootstrap_preview")
+        self.assertIs(mapped, error)
+        self.assertEqual(mapped.category, "GATEWAY_QUALIFICATION_FAILED")
+        self.assertEqual(mapped.stage, "gateway_child_qualification")
+        self.assertEqual(mapped.error_code, "GATEWAY_SOURCE_READ_UNAVAILABLE")
 
     def test_unexpected_preview_exception_includes_safe_diagnostic(self):
         failure = _adapter_error(
