@@ -699,6 +699,9 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertIn("batch_authorization_issue_number", serialized)
         self.assertIn("batch_authorization_sha256", serialized)
         self.assertIn("batch_authorization_default_branch", serialized)
+        ref_delete = next(item for item in schema["allOf"] if item.get("if", {}).get("properties", {}).get("operation", {}).get("const") == "rest.refs.delete")
+        confirmation = ref_delete["then"]["properties"]["params"]["properties"]["confirm_no_linked_issue_work"]
+        self.assertIs(confirmation.get("const"), True)
         self.assertIn('"dependentRequired"', serialized)
 
     def test_ref_delete_accepts_archive_proof_only_as_a_complete_pair(self):
