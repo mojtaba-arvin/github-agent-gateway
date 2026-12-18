@@ -1,0 +1,88 @@
+from __future__ import annotations
+
+import base64
+import json
+import unittest
+from types import SimpleNamespace
+
+from gateway.api_executor import GitHubAPIError
+from gateway.bootstrap_repository_admin import execute
+
+MERGE_SHA = "a" * 40
+GATEWAY_SHA = "b" * 40
+
+
+class AuditClient:
+    def __init__(self, permissions=None):
+        self.permissions = permissions or {"contents": "write", "pull_requests": "read", "administration": "read"}
+        manifest = {
+            "repository": "mojtaba-arvin/resilient-delivery",
+            "schema_version": 2,
+            "repository_administration": {"desired": {
+                "allow_auto_merge": True, "delete_branch_on_merge": True,
+                "merge_methods": "PRESERVE_EXISTING", "rulesets": "PRESERVE_EXISTING",
+            }},
+        }
+        self.manifest = base64.b64encode(json.dumps(manifest).encode()).decode()
+
+    def request(self, method, path):
+        return ({"id": 55, "app_id": 77, "permissions": self.permissions}, {})
+
+    def get(self, path):
+        if path.endswith("/pulls/12"):
+            return {"state": "closed", "merged": True, "merge_commit_sha": MERGE_SHA,
+                    "base": {"ref": "main", "repo": {"full_name": "mojtaba-arvin/resilient-delivery"}}}
+        if path.endswith("/commits/" + MERGE_SHA):
+            return {"sha": MERGE_SHA}
+        if "/contents/bootstrap-manifest.json?" in path:
+            return {"encoding": "base64", "content": self.manifest, "sha": "c" * 40}
+        if path.endswith("/protection"):
+            raise GitHubAPIError(404, "Branch protection not configured")
+        raise AssertionError(path)
+
+    def paginate(self, path):
+        return [{"id": 4, "name": "required-checks", "enforcement": "active", "rules": []}]
+
+
+def request():
+    return SimpleNamespace(request_id="audit-request-01",
+        repository="mojtaba-arvin/resilient-delivery",
+        params={"merged_pr_number": 12, "merge_sha": MERGE_SHA})
+
+
+class BootstrapRepositoryAdminTests(unittest.TestCase):
+    def test_audit_emits_normalized_evidence(self):
+        result = execute(request(), client=AuditClient(),
+            target_info={"full_name": "mojtaba-arvin/resilient-delivery", "id": 123, "default_branch": "main",
+                "allow_auto_merge": True, "delete_branch_on_merge": True, "allow_merge_commit": True,
+                "allow_rebase_merge": True, "allow_squash_merge": True},
+            repository_id=123, target_app_id=77, target_installation_id=55, gateway_sha=GATEWAY_SHA)
+        data = result["data"]
+        self.assertEqual((data["audit_status"], data["status"]), ("OBSERVED", "MATCH"))
+        self.assertTrue(data["settings"]["allow_auto_merge"])
+        self.assertEqual(data["branch_protection_state"], "NOT_CONFIGURED")
+        self.assertEqual(data["rulesets"], "PRESERVED")
+        self.assertEqual(data["gateway_sha"], GATEWAY_SHA)
+        self.assertEqual(len(data["rulesets_sha256"]), 64)
+        self.assertEqual(data["manifest_blob_sha"], "c" * 40)
+        self.assertFalse(data["mutation_performed"])
+        self.assertFalse(data["gh024_requested"])
+
+    def test_missing_contents_write_is_forbidden(self):
+        client = AuditClient({"contents": "read", "pull_requests": "read", "administration": "read"})
+        result = execute(request(), client=client,
+            target_info={"full_name": "mojtaba-arvin/resilient-delivery", "id": 123, "default_branch": "main"},
+            repository_id=123, target_app_id=77, target_installation_id=55, gateway_sha=GATEWAY_SHA)
+        self.assertEqual(result["data"]["status"], "FORBIDDEN")
+        self.assertIn("contents", result["data"]["missing_permissions"])
+
+    def test_missing_gateway_sha_is_unknown(self):
+        result = execute(request(), client=AuditClient(),
+            target_info={"full_name": "mojtaba-arvin/resilient-delivery", "id": 123, "default_branch": "main"},
+            repository_id=123, target_app_id=77, target_installation_id=55, gateway_sha=None)
+        self.assertEqual(result["data"]["status"], "UNKNOWN")
+        self.assertEqual(result["data"]["reason"], "GATEWAY_SOURCE_SHA_UNAVAILABLE")
+
+
+if __name__ == "__main__":
+    unittest.main()
