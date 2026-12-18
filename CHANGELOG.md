@@ -1,6 +1,5 @@
 # Changelog
 
-- Set the default GH-021 Template Update source to Bootstrap main commit `f915df7610efad69b31a718ff2a5350e41de9617`, whose schema accepts legacy repository-administration observations. Keep prior default `653aa7f005ee95a56cbf709ace7608cde36ac82a` and earlier RC3/dev39/dev34 source SHAs as compatibility-only pins.
 
 All notable user-facing changes to GitHub Agent Gateway are documented here. Entries describe product impact and compatibility, not merely commit history.
 
@@ -14,7 +13,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ## [0.1.1-rc.4] - 2026-12-18
 
 ### Fixed
-- Retain the exact immutable Bootstrap source commit `84514874908d5c7c8ef37d07a4058dd477c853fe` as a compatibility-only GH-021 pin for previously admitted Preview/Apply pairs; the primary source for new Template Update requests remains `653aa7f005ee95a56cbf709ace7608cde36ac82a`.
+- Use Bootstrap main commit `7bd2cdee2d3b89c762b50ed0cc1c8e611951138f` as the primary immutable GH-021 Template Update source for new Preview/Apply pairs. Retain `f915df7610efad69b31a718ff2a5350e41de9617` and `653aa7f005ee95a56cbf709ace7608cde36ac82a` as compatibility-only pins, and retain `84514874908d5c7c8ef37d07a4058dd477c853fe` only for previously admitted Preview/Apply pairs.
 
 ### Changed
 - Keep the request schema, runtime allowlist, machine-readable capability catalog, and generated target skill lock aligned at Gateway 0.1.1-rc.4.
