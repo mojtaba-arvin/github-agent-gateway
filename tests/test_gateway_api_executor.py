@@ -4678,6 +4678,34 @@ class BootstrapRepositoryAdministrationAuditTests(unittest.TestCase):
         self.assertEqual(result["data"]["observed"]["branch_protection_state"], "NOT_CONFIGURED")
 
 
+
+    def test_missing_administration_read_returns_forbidden_before_repository_reads(self):
+        from gateway.bootstrap_repository_admin import execute as audit
+        client = self.Client(installation_permissions={
+            "metadata": "read", "contents": "read", "pull_requests": "read"
+        })
+        result = audit(
+            self.make_request(), client=client, target_info=self.target_info(), repository_id=4242,
+            target_app_id=67890, target_installation_id=444,
+        )
+        self.assertEqual(result["data"]["status"], "FORBIDDEN")
+        self.assertEqual(result["data"]["reason"], "MISSING_REQUIRED_INSTALLATION_PERMISSION")
+        self.assertEqual(result["data"]["missing_permissions"], {"administration": "read"})
+        self.assertEqual(client.get_calls, [])
+        self.assertEqual(client.paginate_calls, [])
+
+    def test_audit_rejects_mismatched_installation_identity(self):
+        from gateway.bootstrap_repository_admin import execute as audit
+        client = self.Client(installation_id=445)
+        result = audit(
+            self.make_request(), client=client, target_info=self.target_info(), repository_id=4242,
+            target_app_id=67890, target_installation_id=444,
+        )
+        self.assertEqual(result["data"]["status"], "UNKNOWN")
+        self.assertEqual(result["data"]["reason"], "TARGET_INSTALLATION_IDENTITY_MISMATCH")
+        self.assertEqual(client.get_calls, [])
+
+
 class BootstrapRepositoryAdministrationAuditRoutingTests(unittest.TestCase):
     def test_audit_mode_uses_gateway_owned_read_only_adapter(self):
         class TargetClient:
