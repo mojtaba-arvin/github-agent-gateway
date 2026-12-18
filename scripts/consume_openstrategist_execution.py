@@ -146,28 +146,26 @@ def execution_records_match(existing: dict[str, Any], expected: dict[str, Any]) 
     return stable_existing == stable_expected
 
 
-def git_output(args: list[str], cwd: Path) -> str:
-    result = subprocess.run(["git", *args], cwd=cwd, text=True, capture_output=True,
-                            env=os.environ.copy(), check=False)
-    if result.returncode:
-        raise ConsumerError("git_command_failed:" + " ".join(args[:2]))
-    return result.stdout.strip()
-
-
 def find_execution_record_commit_sha(execution_id: str, cwd: Path) -> str:
-    git_output(["fetch", "origin", "main:refs/remotes/origin/main"], cwd)
-    commits = git_output([
-        "log", "origin/main", "-S", execution_id, "--format=%H", "--", "data/executions/ledger.json"
-    ], cwd).splitlines()
-    need(bool(commits), "execution_record_commit_missing")
-    commit_sha = commits[0]
-    persisted = json.loads(git_output([
-        "show", f"{commit_sha}:data/executions/ledger.json"
-    ], cwd))
-    found = [item for item in persisted.get("records", [])
-             if isinstance(item, dict) and item.get("execution_id") == execution_id]
-    need(len(found) == 1, "execution_record_commit_readback_failed")
-    return commit_sha
+    commits = gh([f"repos/{TARGET}/commits?path=data/executions/ledger.json&per_page=100"], cwd)
+    need(isinstance(commits, list), "execution_record_commit_inventory_invalid")
+    candidates = [
+        item for item in commits
+        if isinstance(item, dict)
+        and isinstance(item.get("sha"), str)
+        and (item.get("commit") or {}).get("message", "").splitlines()[0]
+            == "feat(execution): record gateway execution outcome"
+    ]
+    matches = []
+    for item in candidates:
+        detail = gh([f"repos/{TARGET}/commits/{item['sha']}"], cwd)
+        files = detail.get("files") if isinstance(detail, dict) else None
+        need(isinstance(files, list), "execution_record_commit_files_invalid")
+        if any(file.get("filename") == "data/executions/ledger.json"
+               and execution_id in str(file.get("patch") or "") for file in files):
+            matches.append(item["sha"])
+    need(len(matches) == 1, "execution_record_commit_missing_or_ambiguous")
+    return matches[0]
 
 
 def main() -> int:
