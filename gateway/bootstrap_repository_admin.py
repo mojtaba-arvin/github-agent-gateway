@@ -262,6 +262,21 @@ def execute(
             "branch_protection": branch_protection,
         },
     }
+    required_observations = (
+        observed_settings["allow_auto_merge"],
+        observed_settings["delete_branch_on_merge"],
+        observed_settings["allow_merge_commit"],
+        observed_settings["allow_rebase_merge"],
+        observed_settings["allow_squash_merge"],
+    )
+    if any(type(value) is not bool for value in required_observations):
+        return _audit_result(request, "UNKNOWN", {
+            **evidence,
+            "reason": "INCOMPLETE_REPOSITORY_SETTINGS_READ",
+            "desired": admin.get("desired") if isinstance(admin, dict) else None,
+            "administration_status": "UNKNOWN",
+        })
+
     if not isinstance(admin, dict) or not isinstance(admin.get("desired"), dict):
         return _audit_result(request, "NOT_CONFIGURED", {
             **evidence,
