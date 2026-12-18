@@ -8,7 +8,7 @@ import sys
 import urllib.parse
 from typing import Any
 
-from scripts.process_gateway_queue import api, matching_results
+from scripts.process_gateway_queue import QueueAPIError, api, matching_results
 
 REQUEST_MARKER = "gateway-request:v1"
 AUDIT_MARKER = "gateway-post-merge-audit:v1"
@@ -219,8 +219,9 @@ def _post_merge_audit_result(token: str, owner: str, name: str, issue_number: in
             {"state": "closed", "state_reason": "completed"})
         try:
             api(token, "DELETE", f"/repos/{owner}/{name}/issues/{issue_number}/labels/gateway-manual-review")
-        except Exception:
-            pass
+        except QueueAPIError as exc:
+            if exc.status != 404:
+                raise
 
 
 def reconcile() -> None:
@@ -278,12 +279,26 @@ def reconcile() -> None:
     found = []
     if isinstance(search, dict):
         found = [item for item in search.get("items", []) if isinstance(item, dict) and "pull_request" not in item]
+    if len(found) > 1:
+        raise ValueError("duplicate post-merge audit request identities were found")
     if found:
         audit_issue_number = found[0].get("number")
         audit_issue, _ = api(token, "GET", f"/repos/{owner}/{name}/issues/{audit_issue_number}")
         existing = parse_request_body(audit_issue.get("body") if isinstance(audit_issue, dict) else None)
-        if not isinstance(existing, dict) or existing.get("request_id") != audit_request_id:
-            raise ValueError("existing audit request identity does not match")
+        expected_params = {
+            "contract_version": 1,
+            "operation": "repository_admin_audit",
+            "merged_pr_number": context["pull_request_number"],
+            "merge_sha": merge_sha,
+        }
+        if (
+            not isinstance(existing, dict)
+            or existing.get("request_id") != audit_request_id
+            or existing.get("operation") != "bootstrap.adoption"
+            or (existing.get("target") or {}).get("repository") != target
+            or existing.get("params") != expected_params
+        ):
+            raise ValueError("existing audit request identity or exact merge binding does not match")
     else:
         created, _ = api(token, "POST", f"/repos/{owner}/{name}/issues", {
             "title": f"[Gateway Request] post-merge repository administration audit for {target} PR #{context['pull_request_number']}",
