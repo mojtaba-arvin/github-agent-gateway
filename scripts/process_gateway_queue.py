@@ -1134,6 +1134,16 @@ def reserve_target_repository(selected:set[str],repository:str)->bool:
     selected.add(key)
     return True
 
+def queue_batch_slot_disposition(ready_count:int,selected:set[str],repository:str)->str:
+    """Reserve a bounded batch slot and one mutation per target, returning a stable deferral reason."""
+    if type(ready_count) is not int or ready_count<0:
+        raise ValueError("ready count must be a non-negative integer")
+    if ready_count>=MAX_BATCH:
+        return "batch_limit"
+    if not reserve_target_repository(selected,repository):
+        return "target_serialization"
+    return "selected"
+
 def dispatch_is_authorized(record:dict[str,Any])->bool:
     """Manual-review states can never be made dispatchable by stale authorization flags."""
     if not isinstance(record,dict) or record.get("status") in {"manual_review","MANUAL_REVIEW_REQUIRED"}:
@@ -1616,9 +1626,14 @@ def main()->int:
             summary.append(f"Issue #{issue['number']}: invalid retry timestamp quarantined for manual review.")
             note_due_not_selected(issue,record,"retry timestamp is invalid",due=False)
             continue
-        if len(ready)>=MAX_BATCH:
+        slot_disposition=queue_batch_slot_disposition(len(ready),ready_repositories,request.repository)
+        if slot_disposition=="batch_limit":
             note_due_not_selected(issue,record,"maximum batch size reached; deferred to next queue drain",due=True)
             summary.append(f"Issue #{issue['number']}: due request deferred because the current batch is full.")
+            continue
+        if slot_disposition=="target_serialization":
+            summary.append(f"Issue #{issue['number']}: another request for this target is already in the batch; deferred to the next drain.")
+            note_due_not_selected(issue,record,"another request for this target is already in the current batch")
             continue
         batch_authorization=None
         if request.operation=="rest.refs.delete":
@@ -1654,10 +1669,6 @@ def main()->int:
             index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
             summary.append(f"Issue #{issue['number']}: maximum retry count reached; manual review required.")
             note_due_not_selected(issue,record,"maximum automatic retry count reached")
-            continue
-        if not reserve_target_repository(ready_repositories,request.repository):
-            summary.append(f"Issue #{issue['number']}: another request for this target is already in the batch; deferred to the next drain.")
-            note_due_not_selected(issue,record,"another request for this target is already in the current batch")
             continue
         try:
             admitted_sha=admitted_gateway_revision(record)
