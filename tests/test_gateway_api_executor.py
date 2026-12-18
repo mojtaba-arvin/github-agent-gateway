@@ -4503,11 +4503,19 @@ class ReplacementPrRefDeleteTests(unittest.TestCase):
 class BootstrapRepositoryAdministrationAuditTests(unittest.TestCase):
     class Client:
         def __init__(self, *, auto_merge=True, delete_branch=True, include_contract=True,
-                     pr_merge_sha=SHA, rulesets_forbidden=False, branch_protection_404=False):
+                     pr_merge_sha=SHA, rulesets_forbidden=False, branch_protection_404=False,
+                     installation_permissions=None, installation_id=444, app_id=67890):
             self.get_calls = []
             self.paginate_calls = []
             self.rulesets_forbidden = rulesets_forbidden
             self.branch_protection_404 = branch_protection_404
+            self.installation = {
+                "id": installation_id,
+                "app_id": app_id,
+                "permissions": installation_permissions or {
+                    "metadata": "read", "contents": "read", "pull_requests": "read", "administration": "read"
+                },
+            }
             self.manifest = {
                 "schema_version": 2,
                 "repository": REPO,
@@ -4538,6 +4546,11 @@ class BootstrapRepositoryAdministrationAuditTests(unittest.TestCase):
                 "allow_rebase_merge": False,
                 "allow_squash_merge": True,
             }
+
+        def request(self, method, path):
+            if method == "GET" and path == "/installation":
+                return self.installation, {}
+            raise AssertionError(f"unexpected request: {method} {path}")
 
         def get(self, path):
             self.get_calls.append(path)
@@ -4589,7 +4602,7 @@ class BootstrapRepositoryAdministrationAuditTests(unittest.TestCase):
     def test_exact_merged_target_returns_match_without_mutation(self):
         from gateway.bootstrap_repository_admin import execute as audit
         client = self.Client()
-        result = audit(self.make_request(), client=client, target_info=self.target_info(), repository_id=4242)
+        result = audit(self.make_request(), client=client, target_info=self.target_info(), repository_id=4242, target_app_id=67890, target_installation_id=444)
         data = result["data"]
         self.assertEqual(data["status"], "MATCH")
         self.assertEqual(data["audit_status"], "OBSERVED")
@@ -4612,7 +4625,7 @@ class BootstrapRepositoryAdministrationAuditTests(unittest.TestCase):
     def test_false_auto_merge_returns_needs_update_without_mutation(self):
         from gateway.bootstrap_repository_admin import execute as audit
         client = self.Client(auto_merge=False)
-        result = audit(self.make_request(), client=client, target_info=self.target_info(allow_auto_merge=False), repository_id=4242)
+        result = audit(self.make_request(), client=client, target_info=self.target_info(allow_auto_merge=False), repository_id=4242, target_app_id=67890, target_installation_id=444)
         self.assertEqual(result["data"]["status"], "NEEDS_UPDATE")
         self.assertEqual(result["data"]["audit_status"], "OBSERVED")
         self.assertEqual(result["data"]["comparison"]["allow_auto_merge"], False)
@@ -4622,7 +4635,7 @@ class BootstrapRepositoryAdministrationAuditTests(unittest.TestCase):
     def test_missing_legacy_contract_is_not_configured_not_success(self):
         from gateway.bootstrap_repository_admin import execute as audit
         client = self.Client(include_contract=False)
-        result = audit(self.make_request(), client=client, target_info=self.target_info(), repository_id=4242)
+        result = audit(self.make_request(), client=client, target_info=self.target_info(), repository_id=4242, target_app_id=67890, target_installation_id=444)
         self.assertEqual(result["data"]["status"], "NOT_CONFIGURED")
         self.assertEqual(result["data"]["audit_status"], "NOT_CONFIGURED")
         self.assertEqual(result["data"]["administration_status"], "NOT_CONFIGURED")
@@ -4630,19 +4643,19 @@ class BootstrapRepositoryAdministrationAuditTests(unittest.TestCase):
     def test_stale_merge_sha_and_target_identity_return_unknown(self):
         from gateway.bootstrap_repository_admin import execute as audit
         client = self.Client(pr_merge_sha="b" * 40)
-        result = audit(self.make_request(), client=client, target_info=self.target_info(), repository_id=4242)
+        result = audit(self.make_request(), client=client, target_info=self.target_info(), repository_id=4242, target_app_id=67890, target_installation_id=444)
         self.assertEqual(result["data"]["status"], "UNKNOWN")
         self.assertEqual(result["data"]["audit_status"], "UNKNOWN")
         self.assertEqual(result["data"]["reason"], "MERGED_PR_BINDING_MISMATCH")
         wrong_target = self.target_info(full_name="another-owner/repo")
-        result = audit(self.make_request(), client=client, target_info=wrong_target, repository_id=4242)
+        result = audit(self.make_request(), client=client, target_info=wrong_target, repository_id=4242, target_app_id=67890, target_installation_id=444)
         self.assertEqual(result["data"]["status"], "UNKNOWN")
         self.assertEqual(result["data"]["reason"], "TARGET_IDENTITY_MISMATCH")
 
     def test_forbidden_ruleset_read_is_not_reported_as_match(self):
         from gateway.bootstrap_repository_admin import execute as audit
         client = self.Client(rulesets_forbidden=True)
-        result = audit(self.make_request(), client=client, target_info=self.target_info(), repository_id=4242)
+        result = audit(self.make_request(), client=client, target_info=self.target_info(), repository_id=4242, target_app_id=67890, target_installation_id=444)
         self.assertEqual(result["data"]["status"], "FORBIDDEN")
         self.assertEqual(result["data"]["audit_status"], "FORBIDDEN")
         self.assertEqual(result["data"]["reason"], "ADMINISTRATION_READ_FAILED")
@@ -4650,8 +4663,8 @@ class BootstrapRepositoryAdministrationAuditTests(unittest.TestCase):
     def test_same_request_and_target_produce_stable_retry_key(self):
         from gateway.bootstrap_repository_admin import execute as audit
         request = self.make_request()
-        first = audit(request, client=self.Client(), target_info=self.target_info(), repository_id=4242)["data"]
-        second = audit(request, client=self.Client(), target_info=self.target_info(), repository_id=4242)["data"]
+        first = audit(request, client=self.Client(), target_info=self.target_info(), repository_id=4242, target_app_id=67890, target_installation_id=444)["data"]
+        second = audit(request, client=self.Client(), target_info=self.target_info(), repository_id=4242, target_app_id=67890, target_installation_id=444)["data"]
         self.assertEqual(first["idempotency_key"], second["idempotency_key"])
         self.assertEqual(first["request_id"], second["request_id"])
         self.assertEqual(first["merge_sha"], second["merge_sha"])
@@ -4659,7 +4672,7 @@ class BootstrapRepositoryAdministrationAuditTests(unittest.TestCase):
     def test_absent_branch_protection_is_observed_without_mutation(self):
         from gateway.bootstrap_repository_admin import execute as audit
         client = self.Client(branch_protection_404=True)
-        result = audit(self.make_request(), client=client, target_info=self.target_info(), repository_id=4242)
+        result = audit(self.make_request(), client=client, target_info=self.target_info(), repository_id=4242, target_app_id=67890, target_installation_id=444)
         self.assertEqual(result["data"]["status"], "MATCH")
         self.assertEqual(result["data"]["audit_status"], "OBSERVED")
         self.assertEqual(result["data"]["observed"]["branch_protection_state"], "NOT_CONFIGURED")
@@ -4692,8 +4705,10 @@ class BootstrapRepositoryAdministrationAuditRoutingTests(unittest.TestCase):
         expected = {"operation": "bootstrap.adoption", "status": "ok", "data": {"mode": "repository_admin_audit"}}
         with patch("gateway.api_executor.GitHubClient", return_value=TargetClient()) as client_factory:
             with patch("gateway.bootstrap_repository_admin.execute", return_value=expected) as adapter:
-                result = execute(req, "target-installation-token")
+                result = execute(req, "target-installation-token", target_app_id=67890, target_installation_id=444)
         self.assertEqual(result, expected)
         self.assertEqual(adapter.call_args.kwargs["repository_id"], 4242)
+        self.assertEqual(adapter.call_args.kwargs["target_app_id"], 67890)
+        self.assertEqual(adapter.call_args.kwargs["target_installation_id"], 444)
         self.assertEqual(adapter.call_args.kwargs["target_info"]["full_name"], REPO)
         self.assertIs(adapter.call_args.kwargs["client"], client_factory.return_value)
