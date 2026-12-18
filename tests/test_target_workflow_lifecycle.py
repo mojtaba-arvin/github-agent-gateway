@@ -37,6 +37,19 @@ class TargetWorkflowLifecycleContractTests(unittest.TestCase):
         self.assertIn("- Gateway target lifecycle smoke",workflow)
         self.assertIn("- completed",workflow)
 
+    def test_new_terminal_target_observation_wakes_serialized_apply_queue_once(self):
+        source = (ROOT / "scripts/observe_target_workflows.py").read_text(encoding="utf-8")
+        workflow = (ROOT / ".github/workflows/gateway-target-workflow-observer.yml").read_text(encoding="utf-8")
+        self.assertIn('write_output("queue_wakeup", "false")', source)
+        self.assertIn('write_output("queue_wakeup", "true")', source)
+        self.assertIn("actions: write", workflow)
+        self.assertIn("id: observe", workflow)
+        self.assertIn("steps.observe.outputs.queue_wakeup == 'true'", workflow)
+        self.assertIn("gateway-inbox-queue.yml/dispatches", workflow)
+        self.assertIn("queue-target-terminal-", workflow)
+        queue = (ROOT / ".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
+        self.assertIn("cancel-in-progress: false", queue)
+
     def test_observer_manual_dispatch_is_request_correlated_for_gateway(self):
         workflow = (ROOT / ".github/workflows/gateway-target-workflow-observer.yml").read_text(encoding="utf-8")
         self.assertIn("run-name: Gateway target workflow lifecycle observer / " + "$" + "{{ inputs.gateway_request_id }}", workflow)
