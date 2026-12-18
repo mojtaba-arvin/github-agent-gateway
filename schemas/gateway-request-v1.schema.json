@@ -676,6 +676,10 @@
               "expected_archive_tag_sha": {
                 "type": "string",
                 "pattern": "^[0-9a-f]{40}$"
+              },
+              "confirm_no_linked_issue_work": {
+                "const": true,
+                "description": "Explicit caller confirmation that linked Issue work was reviewed; Gateway still independently verifies linked work before deletion."
               }
             },
             "dependentRequired": {
