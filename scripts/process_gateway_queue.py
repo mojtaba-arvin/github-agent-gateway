@@ -275,11 +275,35 @@ def cancel_verified_stale_queued_run(token:str,owner:str,name:str,run:dict[str,A
 def repository_queued_run_inventory(token:str,owner:str,name:str,now:int,cancel_stale:bool=False)->dict[str,Any]:
     """Bounded inventory; optional cancellation requires terminal source evidence and zero assigned jobs."""
     try:
-        payload,_=api(token,"GET",f"/repos/{owner}/{name}/actions/runs?status=queued&per_page={MAX_REPOSITORY_QUEUED_RUNS}")
-        runs=payload.get("workflow_runs") if isinstance(payload,dict) else None
-        total=payload.get("total_count") if isinstance(payload,dict) else None
-        if not isinstance(runs,list) or any(not isinstance(run,dict) for run in runs):
-            raise ValueError("repository queued-run inventory is malformed")
+        path=f"/repos/{owner}/{name}/actions/runs?status=queued&per_page={MAX_REPOSITORY_QUEUED_RUNS}"
+        runs=[]; total=None; pages_observed=0; pagination_complete=False
+        total_consistent=True; duplicate_run_ids=False; seen_run_ids=set()
+        for _ in range(MAX_WORKFLOW_RUN_PAGES):
+            payload,headers=api(token,"GET",path)
+            page_runs=payload.get("workflow_runs") if isinstance(payload,dict) else None
+            page_total=payload.get("total_count") if isinstance(payload,dict) else None
+            if not isinstance(page_runs,list) or any(not isinstance(run,dict) for run in page_runs):
+                raise ValueError("repository queued-run inventory is malformed")
+            if pages_observed==0:
+                total=page_total
+            elif page_total!=total:
+                total_consistent=False
+            for run in page_runs:
+                run_id=run.get("id")
+                if type(run_id) is int:
+                    if run_id in seen_run_ids:
+                        duplicate_run_ids=True
+                        continue
+                    seen_run_ids.add(run_id)
+                runs.append(run)
+            pages_observed+=1
+            if len(runs)>MAX_ISSUES:
+                raise ValueError("repository queued-run inventory exceeded its safety limit")
+            next_path=next_page_path(headers.get("link",""),f"{owner}/{name}",repository_id)
+            if not next_path:
+                pagination_complete=True
+                break
+            path=next_path
         observed=[]
         for run in runs:
             try: age=max(0,now-epoch(str(run.get("created_at") or "")))
@@ -357,9 +381,12 @@ def repository_queued_run_inventory(token:str,owner:str,name:str,now:int,cancel_
         ages=[age for age,_ in observed if age is not None]
         oldest=max(ages) if ages else None
         oldest_run=next((run.get("id") for age,run in observed if age==oldest),None) if oldest is not None else None
-        sample_limited=type(total) is not int or total!=len(runs)
+        sample_limited=(not pagination_complete or not total_consistent or duplicate_run_ids
+            or type(total) is not int or total!=len(runs))
         return {"available":True,"observed_runs":len(runs),"total_count":total if type(total) is int else None,
-            "sample_limited":sample_limited,"cleanup_deferred":bool(cancel_stale and sample_limited),
+            "sample_limited":sample_limited,"pagination_complete":pagination_complete,
+            "pages_observed":pages_observed,"total_count_consistent":total_consistent,
+            "duplicate_run_ids":duplicate_run_ids,"cleanup_deferred":bool(cancel_stale and sample_limited),
             "oldest_queued_age_seconds":oldest,"oldest_queued_run_id":oldest_run,"inventory":inventory,
             "cancelled_run_ids":[item["run_id"] for item in inventory if item.get("cancellation")=="cancelled_verified"],
             "inventory_limit":MAX_REPOSITORY_RUN_INVENTORY,"source_lookup_limit":MAX_STALE_RUN_SOURCE_LOOKUPS}
