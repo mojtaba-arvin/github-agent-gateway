@@ -4498,3 +4498,147 @@ class ReplacementPrRefDeleteTests(unittest.TestCase):
             with self.assertRaisesRegex(TaskError, "replacement PR head or transferred path content changed"):
                 execute(request("rest.refs.delete", params), "app-token")
         self.assertFalse(client.deleted_ref)
+
+
+class BootstrapRepositoryAdministrationAuditTests(unittest.TestCase):
+    class Client:
+        def __init__(self, *, auto_merge=True, delete_branch=True, include_contract=True,
+                     pr_merge_sha=SHA, rulesets_forbidden=False, branch_protection_404=False):
+            self.get_calls = []
+            self.paginate_calls = []
+            self.rulesets_forbidden = rulesets_forbidden
+            self.branch_protection_404 = branch_protection_404
+            self.manifest = {
+                "schema_version": 2,
+                "repository": REPO,
+            }
+            if include_contract:
+                self.manifest["repository_administration"] = {
+                    "contract_version": 1,
+                    "desired": {
+                        "allow_auto_merge": True,
+                        "delete_branch_on_merge": True,
+                        "merge_methods": "PRESERVE_EXISTING",
+                        "rulesets": "PRESERVE_EXISTING",
+                    },
+                }
+            self.pull = {
+                "state": "closed",
+                "merged": True,
+                "merge_commit_sha": pr_merge_sha,
+                "base": {"ref": "main", "repo": {"full_name": REPO}},
+            }
+            self.metadata = {
+                "full_name": REPO,
+                "id": 4242,
+                "default_branch": "main",
+                "allow_auto_merge": auto_merge,
+                "delete_branch_on_merge": delete_branch,
+                "allow_merge_commit": True,
+                "allow_rebase_merge": False,
+                "allow_squash_merge": True,
+            }
+
+        def get(self, path):
+            self.get_calls.append(path)
+            if path == f"/repos/{REPO}/pulls/42":
+                return self.pull
+            if path == f"/repos/{REPO}/commits/{SHA}":
+                return {"sha": SHA}
+            if path == f"/repos/{REPO}/contents/bootstrap-manifest.json?ref=main":
+                raw = json.dumps(self.manifest).encode("utf-8")
+                return {
+                    "encoding": "base64",
+                    "content": base64.b64encode(raw).decode("ascii"),
+                    "sha": "manifest-blob-sha",
+                }
+            if path == f"/repos/{REPO}/branches/main/protection":
+                if self.branch_protection_404:
+                    raise GitHubAPIError(404, "Not Found")
+                return {"required_status_checks": {"strict": True}, "required_pull_request_reviews": {"required_approving_review_count": 1}}
+            raise AssertionError(f"unexpected GET path: {path}")
+
+        def paginate(self, path):
+            self.paginate_calls.append(path)
+            if self.rulesets_forbidden:
+                raise GitHubAPIError(403, "Resource not accessible by integration")
+            return [{"id": 10, "name": "protect-main", "target": "branch", "enforcement": "active"}]
+
+    def make_request(self):
+        return request("bootstrap.adoption", {
+            "contract_version": 1,
+            "operation": "repository_admin_audit",
+            "merged_pr_number": 42,
+            "merge_sha": SHA,
+        })
+
+    def target_info(self, **overrides):
+        value = {
+            "full_name": REPO,
+            "id": 4242,
+            "default_branch": "main",
+            "allow_auto_merge": True,
+            "delete_branch_on_merge": True,
+            "allow_merge_commit": True,
+            "allow_rebase_merge": False,
+            "allow_squash_merge": True,
+        }
+        value.update(overrides)
+        return value
+
+    def test_exact_merged_target_returns_match_without_mutation(self):
+        from gateway.bootstrap_repository_admin import execute as audit
+        client = self.Client()
+        result = audit(self.make_request(), client=client, target_info=self.target_info(), repository_id=4242)
+        data = result["data"]
+        self.assertEqual(data["status"], "MATCH")
+        self.assertEqual(data["administration_status"], "MATCH")
+        self.assertEqual(data["file_sync_status"], "MERGED_VERIFIED")
+        self.assertEqual(data["merge_sha"], SHA)
+        self.assertEqual(data["manifest_blob_sha"], "manifest-blob-sha")
+        self.assertEqual(data["observed"]["active_rulesets"][0]["id"], 10)
+        self.assertEqual(data["observed"]["branch_protection_state"], "CONFIGURED")
+        self.assertFalse(data["mutation_performed"])
+        self.assertFalse(data["gh024_requested"])
+        self.assertEqual(client.paginate_calls, [f"/repos/{REPO}/rulesets?per_page=100"])
+
+    def test_false_auto_merge_returns_needs_update_without_mutation(self):
+        from gateway.bootstrap_repository_admin import execute as audit
+        client = self.Client(auto_merge=False)
+        result = audit(self.make_request(), client=client, target_info=self.target_info(allow_auto_merge=False), repository_id=4242)
+        self.assertEqual(result["data"]["status"], "NEEDS_UPDATE")
+        self.assertEqual(result["data"]["comparison"]["allow_auto_merge"], False)
+        self.assertFalse(result["data"]["mutation_performed"])
+        self.assertFalse(result["data"]["gh024_requested"])
+
+    def test_missing_legacy_contract_is_not_configured_not_success(self):
+        from gateway.bootstrap_repository_admin import execute as audit
+        client = self.Client(include_contract=False)
+        result = audit(self.make_request(), client=client, target_info=self.target_info(), repository_id=4242)
+        self.assertEqual(result["data"]["status"], "NOT_CONFIGURED")
+        self.assertEqual(result["data"]["administration_status"], "NOT_CONFIGURED")
+
+    def test_stale_merge_sha_and_target_identity_return_unknown(self):
+        from gateway.bootstrap_repository_admin import execute as audit
+        client = self.Client(pr_merge_sha="b" * 40)
+        result = audit(self.make_request(), client=client, target_info=self.target_info(), repository_id=4242)
+        self.assertEqual(result["data"]["status"], "UNKNOWN")
+        self.assertEqual(result["data"]["reason"], "MERGED_PR_BINDING_MISMATCH")
+        wrong_target = self.target_info(full_name="another-owner/repo")
+        result = audit(self.make_request(), client=client, target_info=wrong_target, repository_id=4242)
+        self.assertEqual(result["data"]["status"], "UNKNOWN")
+        self.assertEqual(result["data"]["reason"], "TARGET_IDENTITY_MISMATCH")
+
+    def test_forbidden_ruleset_read_is_not_reported_as_match(self):
+        from gateway.bootstrap_repository_admin import execute as audit
+        client = self.Client(rulesets_forbidden=True)
+        result = audit(self.make_request(), client=client, target_info=self.target_info(), repository_id=4242)
+        self.assertEqual(result["data"]["status"], "FORBIDDEN")
+        self.assertEqual(result["data"]["reason"], "ADMINISTRATION_READ_FAILED")
+
+    def test_absent_branch_protection_is_observed_without_mutation(self):
+        from gateway.bootstrap_repository_admin import execute as audit
+        client = self.Client(branch_protection_404=True)
+        result = audit(self.make_request(), client=client, target_info=self.target_info(), repository_id=4242)
+        self.assertEqual(result["data"]["status"], "MATCH")
+        self.assertEqual(result["data"]["observed"]["branch_protection_state"], "NOT_CONFIGURED")
