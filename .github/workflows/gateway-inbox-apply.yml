@@ -303,6 +303,7 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-metadata: read
           permission-contents: read
+          permission-issues: read
 
       - name: Mint installation-wide metadata-read token for GH-023 only
         id: installation-token
