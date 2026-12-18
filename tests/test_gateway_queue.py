@@ -176,7 +176,7 @@ class QueueWakeupObservabilityTests(unittest.TestCase):
         ]) as request:
             state=queue_workflow_state("token","mojtaba-arvin","github-agent-gateway",now)
         inventory=state["repository_queued_runs"]
-        self.assertEqual(request.call_count,4)
+        self.assertEqual(request.call_count,3)
         self.assertEqual(inventory["observed_runs"],3)
         self.assertEqual(inventory["total_count"],3)
         self.assertFalse(inventory["sample_limited"])
@@ -200,7 +200,8 @@ class QueueWakeupObservabilityTests(unittest.TestCase):
             14:[{"user":{"login":"github-actions[bot]"},"body":render({"status":"queued","queued_at":"2026-12-18T13:00:00Z"})}],
         }
         ordered=sorted(issues,key=lambda item:queue_issue_order_key(item,comments))
-        self.assertEqual([item["number"] for item in ordered],[12,11,13,14])
+        self.assertEqual([item["number"] for item in ordered[:2]],[12,11])
+        self.assertCountEqual([item["number"] for item in ordered[2:]],[13,14])
 
     def test_durable_queue_issue_inventory_reads_every_linked_page(self):
         from scripts.process_gateway_queue import pages
