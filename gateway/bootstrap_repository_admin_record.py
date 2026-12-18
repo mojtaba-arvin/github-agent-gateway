@@ -140,26 +140,45 @@ def execute(request: Any, *, client: Any, gateway_token: str | None,
     ]
     if len(matching) > 1:
         raise TaskError("conflicting duplicate manifest evidence PRs exist")
-    merged_record_pr = False
     if matching:
         pr = matching[0]
         if pr.get("merged") is True:
-            merged_record_pr = True
-        elif pr.get("state") == "open":
+            merged_manifest = client.get(repo_path + "/contents/" + MANIFEST_PATH + "?ref=" + quote(default_branch, safe=""))
+            if merged_manifest.get("encoding") != "base64" or not isinstance(merged_manifest.get("content"), str):
+                raise TaskError("merged evidence PR has no readable default-branch manifest")
+            merged_data = json.loads(base64.b64decode(merged_manifest["content"], validate=False).decode("utf-8"))
+            admin = merged_data.get("repository_administration") if isinstance(merged_data, dict) else None
+            observed_state = admin.get("observed") if isinstance(admin, dict) else None
+            evidence = observed_state.get("evidence") if isinstance(observed_state, dict) else None
+            if (
+                not isinstance(evidence, dict)
+                or evidence.get("audit_idempotency_key") != p["audit_idempotency_key"]
+                or evidence.get("source_merge_sha") != p["merge_sha"]
+                or evidence.get("source_merged_pr_number") != p["merged_pr_number"]
+                or evidence.get("audit_request_id") != p["audit_request_id"]
+            ):
+                raise TaskError("merged evidence PR is not reflected in the current target manifest")
+            return _result("bootstrap.adoption", "already_applied", {
+                "mode": "repository_admin_record", "repository": repository,
+                "pull_request_number": pr.get("number"), "pull_request_url": pr.get("html_url"),
+                "base_sha": pr.get("base", {}).get("sha"), "head_sha": pr.get("head", {}).get("sha"),
+                "audit_request_id": p["audit_request_id"], "mutation_performed": False,
+                "target_manifest_updated": True,
+            })
+        if pr.get("state") == "open":
             return _result("bootstrap.adoption", "already_applied", {
                 "mode": "repository_admin_record", "repository": repository,
                 "pull_request_number": pr.get("number"), "pull_request_url": pr.get("html_url"),
                 "base_sha": pr.get("base", {}).get("sha"), "head_sha": pr.get("head", {}).get("sha"),
                 "audit_request_id": p["audit_request_id"], "mutation_performed": False,
             })
-        else:
-            raise TaskError("the deterministic evidence PR was closed without being merged")
+        raise TaskError("the deterministic evidence PR was closed without being merged")
     current = client.get(repo_path)
     if current.get("full_name", "").casefold() != repository.casefold() or current.get("id") != repository_id:
         raise TaskError("independent repository read-back returned a different target")
     base_commit = client.get(repo_path + "/commits/" + quote(default_branch, safe=""))
     base_sha = base_commit.get("sha")
-    if base_sha != p["destination_base_sha"] and not merged_record_pr:
+    if base_sha != p["destination_base_sha"]:
         raise TaskError("target default branch changed after the record request was prepared")
 
     gateway_client = type(client)(gateway_token)
