@@ -771,7 +771,7 @@ def parse_request(body: str) -> GatewayRequest:
             if not isinstance(params.get("audit_idempotency_key"), str) or not re.fullmatch(r"[0-9a-f]{64}", params["audit_idempotency_key"]):
                 raise TaskError("audit_idempotency_key must be a full lowercase SHA-256 digest")
             expected_record_key = "repository-admin-record-v1:" + hashlib.sha256(
-                (repository.casefold() + "|" + params["merge_sha"] + "|" + params["audit_idempotency_key"]).encode("utf-8")
+                (repository.casefold() + "|" + params["merge_sha"] + "|" + params["audit_idempotency_key"] + "|" + rid).encode("utf-8")
             ).hexdigest()
             if params.get("idempotency_key") != expected_record_key:
                 raise TaskError("idempotency_key must bind the exact target, merge SHA, and terminal audit key")
