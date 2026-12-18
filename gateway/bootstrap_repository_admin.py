@@ -18,9 +18,20 @@ def _failure_state(exc: Exception) -> str:
 
 
 def _audit_result(request: Any, state: str, data: dict[str, Any]) -> dict[str, Any]:
+    params = request.params
+    idempotency_payload = (
+        f"{request.repository.casefold()}|{request.request_id}|"
+        f"{params.get('merged_pr_number')}|{params.get('merge_sha')}"
+    ).encode("utf-8")
+    audit_status = (
+        "OBSERVED" if state in {"MATCH", "NEEDS_UPDATE"}
+        else "NOT_CONFIGURED" if state == "NOT_CONFIGURED"
+        else state
+    )
     payload = {
         "mode": "repository_admin_audit",
         "status": state,
+        "audit_status": audit_status,
         "request_id": request.request_id,
         **data,
     }
@@ -215,9 +226,6 @@ def execute(
         "delete_branch_on_merge": observed_settings["delete_branch_on_merge"] is expected_delete_branch,
     }
     state = "MATCH" if all(matches.values()) else "NEEDS_UPDATE"
-    idempotency_payload = (
-        f"{request.repository.casefold()}|{repository_id}|{request.request_id}|{pr_number}|{merge_sha}"
-    ).encode("utf-8")
     return _audit_result(request, state, {
         **evidence,
         "desired": {
