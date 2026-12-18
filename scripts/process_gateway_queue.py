@@ -178,7 +178,7 @@ def queue_issue_order_key(issue:dict[str,Any],comments_by_issue:dict[int,list[di
             parsed=parse_marker(body)
             if parsed is not None:
                 latest_record=parsed
-    if isinstance(latest_record,dict) and latest_record.get("status")=="queued":
+    if issue.get("state")=="open" and isinstance(latest_record,dict) and latest_record.get("status")=="queued":
         queued_at=latest_record.get("queued_at") or latest_record.get("admitted_at") or issue.get("created_at","")
         try:
             return (0,epoch(str(queued_at)),number)
