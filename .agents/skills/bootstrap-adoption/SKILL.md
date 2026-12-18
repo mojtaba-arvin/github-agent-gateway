@@ -111,6 +111,21 @@ The pinned Gateway capability document is the canonical home for the full **Requ
 
 This repository-content installation does not install a GitHub App, grant App permissions, enable Actions, provision credentials, or enroll trusted actors. Those remain explicit operator-side prerequisites and must be reported separately. Never place Gateway secrets or tokens in the target.
 
+## Post-merge repository-administration audit (GH-021)
+
+After every Adoption or Template Update content PR is merged, run a separate Gateway `repository_admin_audit` request for the exact target repository, merged PR number, and merge commit SHA. This is a read-only operation and is mandatory before the adoption/update can be reported as administratively reconciled.
+
+1. Submit `operation: "bootstrap.adoption"` with params `contract_version: 1`, `operation: "repository_admin_audit"`, `merged_pr_number`, and `merge_sha`. Bind a unique request ID to that exact target/PR/merge SHA; a retry may reuse it only for the same tuple.
+2. Require `file_sync_status=MERGED_VERIFIED` and inspect `audit_status`, target identity, manifest contract, repository settings, active rulesets, and default-branch protection. Record the request ID, merge SHA, observed timestamp, and exact read-back.
+3. Interpret results strictly:
+   - `MATCH`: desired and observed repository-administration state agree.
+   - `NOT_CONFIGURED`: legacy manifest lacks the contract; run Template Update Preview/Apply and merge its content PR, then audit the new merge.
+   - `NEEDS_UPDATE`: desired and observed settings differ. Do not mutate during audit.
+   - `FORBIDDEN` or `UNKNOWN`: the audit is incomplete; do not claim reconciliation.
+4. GH-024 is a separate, explicit administrator-authorized operation. Before any mutation, verify the exact target installation, current metadata, required `administration:write` permission, and explicit approval for that exact repository. Submit exactly one request, wait for its terminal result, then independently rerun GH-021. Record `APPLIED_VERIFIED` only when the independent read-back proves the desired setting; otherwise record `PARTIAL` with expected and observed values. Never replay GH-024 to repair ambiguous read-back.
+5. The fleet audit/report path starts with GH-023 `rest.installation.repositories.list`, paginates the full App installation inventory, and reads `bootstrap-manifest.json` at each repository's exact default-branch SHA. Include only configured schema-v2 Bootstrap adopters; exclude the Bootstrap source repository and repositories without a valid adopter manifest. For every included adopter, bind the latest relevant merged content PR and merge SHA, run GH-021, and write one report row with manifest/contract status, audit status, observed auto-merge and delete-branch settings, merge methods, active rulesets, branch protection, request ID, PR, and merge SHA. The report must preserve per-repository `NOT_CONFIGURED`, `NEEDS_UPDATE`, `FORBIDDEN`, and `UNKNOWN` outcomes; never aggregate them into a misleading fleet-wide success.
+6. Fleet audit is read-only. Do not dispatch GH-024 for a repository merely because it appears in the inventory or report. A `NEEDS_UPDATE` row remains pending until that exact target receives explicit administrator authorization.
+
 ## Retries and results
 - Issue without verified PR is not APPLIED; branch without verified PR is PARTIAL.
 - Never blindly retry ambiguous writes. Inspect marker, branch, parent/tree, PR, source/base pins and digests first. Reuse only an exact match; never overwrite divergent work.
