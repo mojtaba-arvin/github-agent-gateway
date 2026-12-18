@@ -4592,12 +4592,19 @@ class BootstrapRepositoryAdministrationAuditTests(unittest.TestCase):
         result = audit(self.make_request(), client=client, target_info=self.target_info(), repository_id=4242)
         data = result["data"]
         self.assertEqual(data["status"], "MATCH")
+        self.assertEqual(data["audit_status"], "OBSERVED")
         self.assertEqual(data["administration_status"], "MATCH")
+        self.assertEqual(data["request_id"], "gateway-test-request")
+        self.assertTrue(data["idempotency_key"])
+        self.assertTrue(data["observed_at"])
         self.assertEqual(data["file_sync_status"], "MERGED_VERIFIED")
         self.assertEqual(data["merge_sha"], SHA)
         self.assertEqual(data["manifest_blob_sha"], "manifest-blob-sha")
         self.assertEqual(data["observed"]["active_rulesets"][0]["id"], 10)
         self.assertEqual(data["observed"]["branch_protection_state"], "CONFIGURED")
+        self.assertEqual(data["observed"]["settings"]["allow_merge_commit"], True)
+        self.assertEqual(data["observed"]["settings"]["allow_rebase_merge"], False)
+        self.assertEqual(data["observed"]["settings"]["allow_squash_merge"], True)
         self.assertFalse(data["mutation_performed"])
         self.assertFalse(data["gh024_requested"])
         self.assertEqual(client.paginate_calls, [f"/repos/{REPO}/rulesets?per_page=100"])
@@ -4607,6 +4614,7 @@ class BootstrapRepositoryAdministrationAuditTests(unittest.TestCase):
         client = self.Client(auto_merge=False)
         result = audit(self.make_request(), client=client, target_info=self.target_info(allow_auto_merge=False), repository_id=4242)
         self.assertEqual(result["data"]["status"], "NEEDS_UPDATE")
+        self.assertEqual(result["data"]["audit_status"], "OBSERVED")
         self.assertEqual(result["data"]["comparison"]["allow_auto_merge"], False)
         self.assertFalse(result["data"]["mutation_performed"])
         self.assertFalse(result["data"]["gh024_requested"])
@@ -4616,6 +4624,7 @@ class BootstrapRepositoryAdministrationAuditTests(unittest.TestCase):
         client = self.Client(include_contract=False)
         result = audit(self.make_request(), client=client, target_info=self.target_info(), repository_id=4242)
         self.assertEqual(result["data"]["status"], "NOT_CONFIGURED")
+        self.assertEqual(result["data"]["audit_status"], "NOT_CONFIGURED")
         self.assertEqual(result["data"]["administration_status"], "NOT_CONFIGURED")
 
     def test_stale_merge_sha_and_target_identity_return_unknown(self):
@@ -4623,6 +4632,7 @@ class BootstrapRepositoryAdministrationAuditTests(unittest.TestCase):
         client = self.Client(pr_merge_sha="b" * 40)
         result = audit(self.make_request(), client=client, target_info=self.target_info(), repository_id=4242)
         self.assertEqual(result["data"]["status"], "UNKNOWN")
+        self.assertEqual(result["data"]["audit_status"], "UNKNOWN")
         self.assertEqual(result["data"]["reason"], "MERGED_PR_BINDING_MISMATCH")
         wrong_target = self.target_info(full_name="another-owner/repo")
         result = audit(self.make_request(), client=client, target_info=wrong_target, repository_id=4242)
@@ -4634,13 +4644,24 @@ class BootstrapRepositoryAdministrationAuditTests(unittest.TestCase):
         client = self.Client(rulesets_forbidden=True)
         result = audit(self.make_request(), client=client, target_info=self.target_info(), repository_id=4242)
         self.assertEqual(result["data"]["status"], "FORBIDDEN")
+        self.assertEqual(result["data"]["audit_status"], "FORBIDDEN")
         self.assertEqual(result["data"]["reason"], "ADMINISTRATION_READ_FAILED")
+
+    def test_same_request_and_target_produce_stable_retry_key(self):
+        from gateway.bootstrap_repository_admin import execute as audit
+        request = self.make_request()
+        first = audit(request, client=self.Client(), target_info=self.target_info(), repository_id=4242)["data"]
+        second = audit(request, client=self.Client(), target_info=self.target_info(), repository_id=4242)["data"]
+        self.assertEqual(first["idempotency_key"], second["idempotency_key"])
+        self.assertEqual(first["request_id"], second["request_id"])
+        self.assertEqual(first["merge_sha"], second["merge_sha"])
 
     def test_absent_branch_protection_is_observed_without_mutation(self):
         from gateway.bootstrap_repository_admin import execute as audit
         client = self.Client(branch_protection_404=True)
         result = audit(self.make_request(), client=client, target_info=self.target_info(), repository_id=4242)
         self.assertEqual(result["data"]["status"], "MATCH")
+        self.assertEqual(result["data"]["audit_status"], "OBSERVED")
         self.assertEqual(result["data"]["observed"]["branch_protection_state"], "NOT_CONFIGURED")
 
 
