@@ -161,7 +161,7 @@ class GatewayAutoMergeAuthorizationTests(unittest.TestCase):
         self.assertLess(serialized.index('"schema_version"'), serialized.index('"repository"'))
         self.assertLess(serialized.index('"repository"'), serialized.index('"verification"'))
         self.assertLess(serialized.index('"verification"'), serialized.index('"repository_administration"'))
-        self.assertTrue(serialized.endswith("\\n"))
+        self.assertTrue(serialized.endswith("\n"))
 
 
 if __name__ == "__main__":
