@@ -212,7 +212,8 @@
                       "7611a5c81fa3740fc9f0304093738dcd28a6dde4",
                       "39b749e51aeef586c893a0ffdf7b48bf69c0f819",
                       "855b8b796a7ecb782570266475470bb7037714dc",
-                      "7cff4fc14c81933641b7f87359b30574382e6f47"
+                      "7cff4fc14c81933641b7f87359b30574382e6f47",
+                      "653aa7f005ee95a56cbf709ace7608cde36ac82a"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
                     "description": "Exact approved immutable Bootstrap source SHA. Previous approved dev39 and dev34 commits remain compatibility-only."
@@ -275,7 +276,8 @@
                       "7611a5c81fa3740fc9f0304093738dcd28a6dde4",
                       "39b749e51aeef586c893a0ffdf7b48bf69c0f819",
                       "855b8b796a7ecb782570266475470bb7037714dc",
-                      "7cff4fc14c81933641b7f87359b30574382e6f47"
+                      "7cff4fc14c81933641b7f87359b30574382e6f47",
+                      "653aa7f005ee95a56cbf709ace7608cde36ac82a"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
                     "description": "Exact approved immutable Bootstrap source SHA. Previous approved dev39 and dev34 commits remain compatibility-only."
