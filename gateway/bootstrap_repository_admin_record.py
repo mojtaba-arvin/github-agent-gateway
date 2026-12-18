@@ -193,6 +193,29 @@ def _record_prs_path(repository: str, branch: str, default_branch: str) -> str:
     return f"/pulls?state=all&head={head}&base={base}&per_page=10"
 
 
+def _record_branch_name(repository: str, merge_sha: str, idempotency_key: str) -> str:
+    key = hashlib.sha256(
+        (repository.casefold() + "|" + merge_sha + "|" + idempotency_key).encode("utf-8")
+    ).hexdigest()[:16]
+    return "chore/issue-8245-repository-admin-evidence-" + key
+
+
+def _record_marker(repository: str, merge_sha: str, idempotency_key: str) -> str:
+    return f"Gateway-Repository-Admin-Record: {repository}:{merge_sha}:{idempotency_key}"
+
+
+def _manifest_commit_payload(canonical: str, manifest_sha: str, branch: str) -> dict[str, Any]:
+    identity = {"name": "Mojtaba Arvin", "email": "m.arvin@live.com"}
+    return {
+        "message": "chore(repository-admin): record verified audit evidence",
+        "content": base64.b64encode(canonical.encode("utf-8")).decode("ascii"),
+        "sha": manifest_sha,
+        "branch": branch,
+        "author": identity,
+        "committer": identity,
+    }
+
+
 def _serialize_manifest(manifest: dict[str, Any]) -> str:
     """Serialize without reordering repository-owned keys or rewriting the existing manifest."""
     return json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
@@ -230,11 +253,8 @@ def execute(request: Any, *, client: Any, gateway_token: str | None,
     default_branch = target_info.get("default_branch")
     if not isinstance(default_branch, str) or not default_branch:
         raise TaskError("target default branch is unavailable")
-    key = hashlib.sha256(
-        (repository.casefold() + "|" + p["merge_sha"] + "|" + p["audit_idempotency_key"]).encode("utf-8")
-    ).hexdigest()[:16]
-    branch = "chore/issue-8245-repository-admin-evidence-" + key
-    marker = f"Gateway-Repository-Admin-Record: {repository}:{p['merge_sha']}:{p['audit_idempotency_key']}"
+    branch = _record_branch_name(repository, p["merge_sha"], p["idempotency_key"])
+    marker = _record_marker(repository, p["merge_sha"], p["idempotency_key"])
     existing_prs = client.paginate(repo_path + _record_prs_path(repository, branch, default_branch))
     marker_matches = [
         item for item in existing_prs
@@ -401,12 +421,7 @@ def execute(request: Any, *, client: Any, gateway_token: str | None,
         else:
             raise TaskError("deterministic evidence branch exists with conflicting manifest content")
     if branch_needs_commit:
-        payload = {
-            "message": "chore(repository-admin): record verified audit evidence",
-            "content": base64.b64encode(canonical.encode("utf-8")).decode("ascii"),
-            "sha": contents["sha"],
-            "branch": branch,
-        }
+        payload = _manifest_commit_payload(canonical, contents["sha"], branch)
         client.request("PUT", repo_path + "/contents/" + MANIFEST_PATH, payload)
     pr_body = (
         "## Summary\\n"
