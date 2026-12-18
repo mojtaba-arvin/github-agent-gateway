@@ -7,6 +7,17 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+## [0.1.1-rc.5] - 2026-12-18
+
+### Fixed
+- Compute the queue-lag warning before building active-queue metrics so the durable Apply queue cannot fail with an uninitialized local (PR #8864).
+- Promote Bootstrap main commit `7bd2cdee2d3b89c762b50ed0cc1c8e611951138f` as the primary source for new Template Update requests (GH-021). Keep `653aa7f005ee95a56cbf709ace7608cde36ac82a`, `f915df7610efad69b31a718ff2a5350e41de9617`, and `84514874908d5c7c8ef37d07a4058dd477c853fe` as compatibility-only GH-021 pins.
+- Keep the consumer capabilities-document source at `templates/agent-capabilities.md`; never copy the Gateway repository's self-document into consumers.
+
+### Changed
+- Align the Gateway product version, target Skill template version, and release notes at `0.1.1-rc.5`.
+
+
 ### Fixed
 - Compute the queue-lag warning before building active-queue metrics so the durable Apply queue cannot fail with an uninitialized local.
 
