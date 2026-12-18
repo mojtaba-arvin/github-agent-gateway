@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from gateway.api_cli import _safe_execution_error, _safe_task_error, run_execute
+from gateway.api_cli import _safe_execution_error, _safe_task_error, run_execute, validate
 from gateway.api_executor import GitHubAPIError
 from gateway.task import TaskError
 
@@ -120,6 +120,45 @@ class SafeTaskErrorTests(unittest.TestCase):
         self.assertIn("retryable=false", message)
         self.assertNotIn("sensitive repository response body", message)
 
+
+
+class RepositoryAdministrationAuditCliTests(unittest.TestCase):
+    def test_validate_accepts_audit_without_source_commit_and_emits_admin_read(self):
+        payload = {
+            "schema_version": 1,
+            "request_id": "gateway-admin-audit-cli-test-01",
+            "operation": "bootstrap.adoption",
+            "target": {"repository": "mojtaba-arvin/agent-native"},
+            "params": {
+                "contract_version": 1,
+                "operation": "repository_admin_audit",
+                "merged_pr_number": 979,
+                "merge_sha": "a" * 40,
+            },
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            body = Path(directory) / "request.json"
+            policy = Path(directory) / "api-policy.json"
+            output = Path(directory) / "github-output"
+            body.write_text("gateway-request:v1\n" + json.dumps(payload), encoding="utf-8")
+            policy.write_text(json.dumps({"trusted_actor_ids": [6056661]}), encoding="utf-8")
+            args = argparse.Namespace(
+                body_file=str(body),
+                policy_file=str(policy),
+                actor_id=6056661,
+                actor_login="mojtaba-arvin",
+                expected_digest=None,
+                expected_request_id=None,
+                expected_repository=None,
+            )
+            with patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)}, clear=True):
+                result = validate(args)
+            values = output.read_text(encoding="utf-8")
+        self.assertEqual(result, 0)
+        self.assertIn("permission_administration=read", values)
+        self.assertIn("permission_contents=read", values)
+        self.assertIn("permission_pull_requests=read", values)
+        self.assertIn("source_commit=", values)
 
 if __name__ == "__main__":
     unittest.main()

@@ -266,7 +266,7 @@ def validate(args: argparse.Namespace) -> int:
     if request.operation == "rest.installation.repositories.list":
         values["installation_owner"] = request.params["owner_login"]
     if request.operation in {"bootstrap.adoption", "bootstrap.self_adoption"}:
-        values["source_commit"] = request.params["source_commit"]
+        values["source_commit"] = request.params.get("source_commit", "")
         values["candidate_commit"] = request.params.get("candidate_commit", "")
         values["idempotency_key"] = request.params.get("idempotency_key", "")
     elif request.operation == "workflow.dispatch":
