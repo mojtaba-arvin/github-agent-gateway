@@ -158,8 +158,7 @@ def execute(request: Any, *, client: Any, gateway_token: str | None,
     rulesets_sha256 = hashlib.sha256(
         json.dumps(rulesets, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     ).hexdigest()
-    branch_state, branch_protection = _read_branch_protection(client, repo_path, default_branch)
-    observed = audit.get("observed") if isinstance(audit.get("observed"), dict) else {}
+    branch_state, _ = _read_branch_protection(client, repo_path, default_branch)
     if (
         settings != audit.get("settings")
         or rulesets_sha256 != audit.get("rulesets_sha256")
@@ -211,9 +210,8 @@ def execute(request: Any, *, client: Any, gateway_token: str | None,
     key = hashlib.sha256(
         (repository.casefold() + "|" + p["merge_sha"] + "|" + p["audit_idempotency_key"]).encode("utf-8")
     ).hexdigest()[:16]
-    branch = "automation/repository-admin-evidence-" + key
+    branch = "chore/issue-8245-repository-admin-evidence-" + key
     marker = f"Gateway-Repository-Admin-Record: {repository}:{p['merge_sha']}:{p['audit_idempotency_key']}"
-    owner = repository.split("/", 1)[0]
     existing_prs = client.paginate(repo_path + f"/pulls?state=all&base={quote(default_branch, safe='')}&per_page=100")
     matching = [
         item for item in existing_prs
