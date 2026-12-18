@@ -1235,6 +1235,51 @@ class P0WorkflowExecutionTests(unittest.TestCase):
 
 
 class P1RestCapabilityTests(unittest.TestCase):
+    def test_nested_release_branch_delete_encodes_ref_and_verifies_absence(self):
+        branch = "release/0.1.1-rc.5"
+        encoded = "release%2F0.1.1-rc.5"
+
+        class NestedReleaseRef(FakeClient):
+            def get(self, path):
+                if path.endswith("/git/ref/heads/" + encoded):
+                    if self.deleted_ref:
+                        raise GitHubAPIError(404, "not found")
+                    return {"object": {"sha": SHA}}
+                if path.endswith("/branches/" + encoded):
+                    return {"name": branch, "protected": False}
+                if path.endswith("/compare/main..." + encoded):
+                    return {"status": "identical", "ahead_by": 0, "behind_by": 0, "commits": [], "files": []}
+                return super().get(path)
+
+            def paginate(self, path):
+                if path.endswith("/branches?per_page=100"):
+                    return [{"name": branch, "commit": {"sha": SHA}}]
+                return super().paginate(path)
+
+            def request(self, method, path, payload=None, **kwargs):
+                if method == "DELETE" and path.endswith("/git/refs/heads/" + encoded):
+                    self.calls.append((method, path, payload, kwargs))
+                    self.deleted_ref = True
+                    return None, {}
+                return super().request(method, path, payload, **kwargs)
+
+        client = NestedReleaseRef()
+        params = delete_params(ref="heads/" + branch)
+        params["lifecycle_evidence"] = (
+            f"Reviewed {branch} at {SHA}; no unique changes, linked issue work, or active workflows remain."
+        )
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.refs.delete", params), "app-token")
+
+        expected_ref_path = "/git/ref/heads/" + encoded
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"]["deleted_ref"], "heads/" + branch)
+        self.assertTrue(client.deleted_ref)
+        self.assertGreaterEqual(client.get_calls.count(REPO + expected_ref_path), 3)
+        self.assertTrue(any(path.endswith("/compare/main..." + encoded) for path in client.get_calls))
+        self.assertTrue(any(method == "DELETE" and path.endswith("/git/refs/heads/" + encoded)
+                            for method, path, _, _ in client.calls))
+
     def test_nested_release_ref_lookup_encodes_slashes_and_reports_observed_sha(self):
         observed_sha = "f" * 40
 
