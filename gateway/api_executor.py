@@ -38,6 +38,16 @@ MAX_BRANCH_DELETE_PATH_DEPTH = 32
 MACHINE_STATE_INDEX_LABELS = frozenset({"bootstrap:state", "gateway:state"})
 
 
+def _is_mutation_request(method: str, path: str, payload: Any) -> bool:
+    method_upper = method.upper()
+    if method_upper in {"GET", "HEAD", "OPTIONS"}:
+        return False
+    if path.rstrip("/") == "/graphql":
+        query = payload.get("query") if isinstance(payload, dict) else None
+        return isinstance(query, str) and re.match(r"^\s*mutation\b", query) is not None
+    return True
+
+
 def _is_machine_state_index_issue(issue: dict[str, Any]) -> bool:
     """Ignore only known bot-authored pending-work indexes, never ordinary bot Issues."""
     if not isinstance(issue, dict):
@@ -189,7 +199,7 @@ class GitHubClient:
                 content_type: str = "application/json", raw: bytes | None = None,
                 retryable: bool | None = None) -> tuple[Any, dict[str, str]]:
         method_upper = method.upper()
-        if method_upper in {"GET", "HEAD", "OPTIONS"}:
+        if not _is_mutation_request(method_upper, path, payload):
             try:
                 result = self._request(method, path, payload, host=host, content_type=content_type, raw=raw, retryable=retryable)
             except Exception as exc:
@@ -254,6 +264,15 @@ class GitHubClient:
             entry["outcome"] = "unconfirmed_transport_error"
             entry["accepted"] = None
 
+    def annotate_last_mutation(self, *, error_code: str, error_count: int = 0) -> None:
+        if self._pending_mutation_index is None:
+            return
+        entry = self.mutation_evidence[self._pending_mutation_index]
+        entry["outcome"] = "unconfirmed_graphql_errors"
+        entry["accepted"] = None
+        entry["error_code"] = error_code[:80]
+        entry["error_count"] = max(0, min(int(error_count), 100))
+
     def _record_readback(self, path: str, error: Exception | None) -> None:
         if self._pending_mutation_index is None:
             return
@@ -295,7 +314,7 @@ class GitHubClient:
         # A transport error or transient 5xx can occur after GitHub has already
         # applied a write. Retry only methods whose HTTP semantics are idempotent;
         # never replay POST/PATCH mutations implicitly.
-        retryable_request = (method.upper() in {"GET", "HEAD", "OPTIONS", "PUT", "DELETE"}) if retryable is None else retryable
+        retryable_request = ((not _is_mutation_request(method, path, payload)) or method.upper() in {"PUT", "DELETE"}) if retryable is None else retryable
         max_attempts = 3 if retryable_request else 1
         for attempt in range(max_attempts):
             started = time.monotonic()
@@ -327,7 +346,7 @@ class GitHubClient:
                             method.upper(), parsed_path.path, response_limit, len(body)
                         )
                     decoded = json.loads(body.decode("utf-8")) if body else None
-                    if method.upper() not in {"GET", "HEAD", "OPTIONS"}:
+                    if _is_mutation_request(method, path, payload):
                         self.mutation_succeeded = True
                     return decoded, response_headers
             except urllib.error.HTTPError as exc:
@@ -345,7 +364,7 @@ class GitHubClient:
                     elapsed_ms=int((time.monotonic() - started) * 1000), headers=exc.headers,
                 )
                 if is_rate_limit_response(exc.code, exc.headers, detail):
-                    raise GitHubAPIError(exc.code, detail, exc.headers, retry_safe=not self.mutation_succeeded) from exc
+                    raise GitHubAPIError(exc.code, detail, exc.headers, retry_safe=(not _is_mutation_request(method, path, payload) or not self.mutation_succeeded)) from exc
                 if retryable_request and exc.code in {502, 503, 504} and attempt + 1 < max_attempts:
                     delay = min(int(exc.headers.get("Retry-After", "2") or "2"), 10)
                     time.sleep(max(delay, 1))
