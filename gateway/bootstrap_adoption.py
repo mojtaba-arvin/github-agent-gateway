@@ -126,6 +126,8 @@ class BootstrapAdapterError(RuntimeError):
 
 def _adapter_error(exc: Exception, stage: str) -> BootstrapAdapterError:
     """Map Bootstrap failures to stable, allow-listed diagnostics."""
+    if isinstance(exc, BootstrapAdapterError):
+        return exc
     code = getattr(exc, "code", "")
     stable_errors = {
         "SOURCE_DEFAULT_BRANCH_REF_MISSING": ("SOURCE_VALIDATION_FAILED", "The Bootstrap default-branch tracking ref is missing from the exact source checkout."),

@@ -33,6 +33,29 @@ class ManualReviewReconciliationTests(unittest.TestCase):
         self.assertIn("QUEUE_SCAN_MODE: terminal_recovery", content)
         self.assertIn("if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'", content)
 
+    def test_manual_review_lifecycle_reconciliation_is_scheduled_and_scoped_to_exact_targets(self):
+        workflow = Path(__file__).resolve().parents[1] / ".github/workflows/gateway-bootstrap-post-merge-audit.yml"
+        content = workflow.read_text(encoding="utf-8")
+        self.assertIn('cron: "*/15 * * * *"', content)
+        self.assertIn("permission-contents: read", content)
+        self.assertIn("permission-pull-requests: read", content)
+        self.assertIn("permission-administration: read", content)
+        self.assertIn("permission-actions: read", content)
+        self.assertIn("matrix.kind == 'bootstrap_admin_audit'", content)
+        self.assertIn("matrix.kind == 'workflow_cancel_reconcile'", content)
+        self.assertIn("matrix.target_repository_name", content)
+        self.assertIn("SOURCE_ISSUE_NUMBER", content)
+        self.assertIn("reconcile_bootstrap_post_merge_audit.py reconcile", content)
+
+    def test_bootstrap_execution_mints_gateway_source_read_token_and_gates_dispatch_marker(self):
+        workflow = Path(__file__).resolve().parents[1] / ".github/workflows/gateway-inbox-apply.yml"
+        content = workflow.read_text(encoding="utf-8")
+        self.assertIn("id: gateway-source-read-token", content)
+        self.assertIn("permission-contents: read", content)
+        self.assertIn("GATEWAY_DISCOVERY_TOKEN: ${{ steps.gateway-source-read-token.outputs.token || steps.gateway-app-token.outputs.token }}", content)
+        self.assertIn("steps.gateway-source-read-token.outcome == 'success'", content)
+        self.assertIn("steps.validate-request.outputs.operation == 'workflow.dispatch'", content)
+
     def test_schedule_runs_full_manual_review_scan(self):
         with patch.dict(os.environ, {
             "GITHUB_EVENT_NAME": "schedule",
