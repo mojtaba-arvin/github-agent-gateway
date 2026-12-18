@@ -1,0 +1,66 @@
+from __future__ import annotations
+
+import json
+import unittest
+
+from gateway.api_contract import (
+    BOOTSTRAP_REPOSITORY_ADMIN_SOURCE_COMMIT,
+    MARKER,
+    parse_request,
+    required_permissions_for_request,
+)
+from gateway.task import TaskError
+
+
+class RepositoryAdminRecordContractTests(unittest.TestCase):
+    def request_body(self, params):
+        return MARKER + "\n" + json.dumps({
+            "schema_version": 1,
+            "request_id": "gateway-20261218-record-0001",
+            "operation": "bootstrap.adoption",
+            "target": {"repository": "mojtaba-arvin/resilient-delivery"},
+            "params": params,
+        })
+
+    def valid_params(self):
+        return {
+            "contract_version": 1,
+            "operation": "repository_admin_record",
+            "source_commit": BOOTSTRAP_REPOSITORY_ADMIN_SOURCE_COMMIT,
+            "merged_pr_number": 259,
+            "merge_sha": "a" * 40,
+            "destination_base_sha": "b" * 40,
+            "audit_issue_number": 8377,
+            "audit_request_id": "gateway-20261218-audit-retry2-resilient-delivery",
+            "audit_idempotency_key": "c" * 64,
+        }
+
+    def test_record_mode_uses_exact_minimum_target_permissions(self):
+        request = parse_request(self.request_body(self.valid_params()))
+        self.assertEqual(required_permissions_for_request(request), {
+            "contents": "write",
+            "pull_requests": "write",
+            "administration": "read",
+        })
+
+    def test_record_mode_rejects_unpinned_bootstrap_source(self):
+        params = self.valid_params()
+        params["source_commit"] = "d" * 40
+        with self.assertRaises(TaskError):
+            parse_request(self.request_body(params))
+
+    def test_record_mode_rejects_missing_exact_audit_binding(self):
+        params = self.valid_params()
+        del params["audit_idempotency_key"]
+        with self.assertRaises(TaskError):
+            parse_request(self.request_body(params))
+
+    def test_record_mode_rejects_invalid_default_branch_sha(self):
+        params = self.valid_params()
+        params["destination_base_sha"] = "not-a-sha"
+        with self.assertRaises(TaskError):
+            parse_request(self.request_body(params))
+
+
+if __name__ == "__main__":
+    unittest.main()
