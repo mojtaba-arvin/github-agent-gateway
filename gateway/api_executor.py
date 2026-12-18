@@ -1169,6 +1169,14 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
     if op == "bootstrap.adoption":
         if type(repository_id) is not int or repository_id <= 0:
             raise TaskError("App token did not resolve a stable target repository ID")
+        if p.get("operation") == "repository_admin_audit":
+            from .bootstrap_repository_admin import execute as execute_bootstrap_repository_admin_audit
+            return execute_bootstrap_repository_admin_audit(
+                request,
+                client=client,
+                target_info=target_info,
+                repository_id=repository_id,
+            )
         if p.get("operation") in {"template_update_preview", "template_update_apply"}:
             from .bootstrap_template_update import execute as execute_bootstrap_template_update
             return execute_bootstrap_template_update(

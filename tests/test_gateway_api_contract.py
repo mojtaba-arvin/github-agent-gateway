@@ -25,8 +25,8 @@ class GatewayRequestContractTests(unittest.TestCase):
     def test_gh021_uses_bootstrap_revision_with_optional_process_label(self):
         self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
         self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "f86f6faaf069fbe7cd93a09f551dd294aa63e5cb")
-        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "855b8b796a7ecb782570266475470bb7037714dc")
-        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, frozenset({"8d41897a096cb8377b26150914ca40a962114134", "2398ec4005e3a87c88fa6e07af683da70174623d", "7611a5c81fa3740fc9f0304093738dcd28a6dde4", "39b749e51aeef586c893a0ffdf7b48bf69c0f819", "855b8b796a7ecb782570266475470bb7037714dc"}))
+        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "7cff4fc14c81933641b7f87359b30574382e6f47")
+        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, frozenset({"8d41897a096cb8377b26150914ca40a962114134", "2398ec4005e3a87c88fa6e07af683da70174623d", "7611a5c81fa3740fc9f0304093738dcd28a6dde4", "39b749e51aeef586c893a0ffdf7b48bf69c0f819", "855b8b796a7ecb782570266475470bb7037714dc", "7cff4fc14c81933641b7f87359b30574382e6f47"}))
 
     def test_gateway_failure_close_preserves_request_index_until_reconciliation(self):
         root = Path(__file__).resolve().parents[1]
@@ -1830,3 +1830,40 @@ class GH005StandingLifecycleAuthorizationDocumentationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RepositoryAdministrationAuditContractTests(unittest.TestCase):
+    def make_request(self, **overrides):
+        params = {
+            "contract_version": 1,
+            "operation": "repository_admin_audit",
+            "merged_pr_number": 42,
+            "merge_sha": "a" * 40,
+        }
+        params.update(overrides)
+        return parse_request(body("bootstrap.adoption", params))
+
+    def test_audit_is_read_only_and_requires_exact_merge_binding(self):
+        request = self.make_request()
+        expected = {"contents": "read", "pull_requests": "read", "administration": "read"}
+        self.assertEqual(request.spec.capability_id, "GH-021")
+        self.assertFalse(request.spec.high_risk)
+        self.assertEqual(request.permissions, expected)
+        self.assertEqual(required_permissions_for_request(request), expected)
+
+    def test_audit_rejects_missing_extra_and_malformed_fields(self):
+        base = {
+            "contract_version": 1,
+            "operation": "repository_admin_audit",
+            "merged_pr_number": 42,
+            "merge_sha": "a" * 40,
+        }
+        for params in (
+            {key: value for key, value in base.items() if key != "merge_sha"},
+            {**base, "source_commit": "b" * 40},
+            {**base, "merged_pr_number": 0},
+            {**base, "merge_sha": "not-a-sha"},
+            {**base, "contract_version": True},
+        ):
+            with self.subTest(params=params), self.assertRaises(TaskError):
+                parse_request(body("bootstrap.adoption", params))

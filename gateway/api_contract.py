@@ -17,12 +17,13 @@ MARKER = "gateway-request:v1"
 BOOTSTRAP_SOURCE_REPOSITORY = "mojtaba-arvin/github-repository-bootstrap"
 BOOTSTRAP_SOURCE_COMMIT = "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
 BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = "f86f6faaf069fbe7cd93a09f551dd294aa63e5cb"
-BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "855b8b796a7ecb782570266475470bb7037714dc"
+BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "7cff4fc14c81933641b7f87359b30574382e6f47"
 BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
     "8d41897a096cb8377b26150914ca40a962114134",
     "2398ec4005e3a87c88fa6e07af683da70174623d",
     "7611a5c81fa3740fc9f0304093738dcd28a6dde4",
     "39b749e51aeef586c893a0ffdf7b48bf69c0f819",
+    "855b8b796a7ecb782570266475470bb7037714dc",
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
 })
 
@@ -744,6 +745,13 @@ def parse_request(body: str) -> GatewayRequest:
                 )
                 if params.get("idempotency_key") != expected_key:
                     raise TaskError("idempotency_key does not match the exact target/source/base/digest/existing-PR payload")
+        elif mode == "repository_admin_audit":
+            if set(params) != {"contract_version", "operation", "merged_pr_number", "merge_sha"}:
+                raise TaskError("Repository administration audit requires only contract_version, operation, merged_pr_number, and merge_sha")
+            if type(params.get("merged_pr_number")) is not int or params["merged_pr_number"] <= 0:
+                raise TaskError("merged_pr_number must be a positive integer")
+            if not isinstance(params.get("merge_sha"), str) or not re.fullmatch(r"[0-9a-f]{40}", params["merge_sha"]):
+                raise TaskError("merge_sha must be a full lowercase 40-character SHA")
         else:
             if mode not in {"preview", "apply"}:
                 raise TaskError("Bootstrap adoption operation must be preview or apply")
@@ -894,7 +902,13 @@ def parse_request(body: str) -> GatewayRequest:
                          frozenset({"instance_config", "required_permissions"}))
     elif operation == "bootstrap.adoption":
         mode = params["operation"]
-        if mode == "template_update_preview":
+        if mode == "repository_admin_audit":
+            spec = Operation(
+                "GH-021",
+                {"contents": "read", "pull_requests": "read", "administration": "read"},
+                frozenset({"contract_version", "operation", "merged_pr_number", "merge_sha"}),
+            )
+        elif mode == "template_update_preview":
             preview_permissions = {"contents": "read"}
             if params.get("existing_pr") is not None:
                 preview_permissions.update({"issues": "read", "pull_requests": "read"})
@@ -1231,6 +1245,8 @@ def required_permissions_for_request(request: GatewayRequest) -> dict[str, str]:
     """Return the exact target App scopes required by this registered operation mode."""
     if request.operation == "bootstrap.adoption":
         mode = request.params.get("operation")
+        if mode == "repository_admin_audit":
+            return {"contents": "read", "pull_requests": "read", "administration": "read"}
         if mode == "template_update_apply":
             return dict(
                 BOOTSTRAP_EXISTING_PR_APPLY_PERMISSIONS
