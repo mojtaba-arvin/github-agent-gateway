@@ -3,7 +3,11 @@ import unittest
 
 from scripts.agent_native_process_watchdog import (
     ApiError,
+    TARGET,
+    RECOVERY_WORKFLOW,
     decide_trigger,
+    dispatch_recovery,
+    target_default_branch,
     is_transient,
     request_identifier,
     parse_audit_states,
@@ -12,6 +16,56 @@ from scripts.agent_native_process_watchdog import (
     matching_recovery_run,
     classify_recovery_run,
 )
+
+
+def test_target_default_branch_is_discovered_from_live_repository_metadata():
+    from unittest.mock import patch
+
+    with patch(
+        "scripts.agent_native_process_watchdog.request_json",
+        return_value=({"default_branch": "main"}, {}),
+    ) as request:
+        assert target_default_branch("target-token") == "main"
+    request.assert_called_once_with("GET", f"/repos/{TARGET}", "target-token")
+
+
+def test_target_default_branch_fails_closed_when_metadata_has_no_default():
+    from unittest.mock import patch
+
+    with patch(
+        "scripts.agent_native_process_watchdog.request_json",
+        return_value=({"default_branch": ""}, {}),
+    ):
+        try:
+            target_default_branch("target-token")
+        except RuntimeError as error:
+            assert "did not expose a default branch" in str(error)
+        else:
+            raise AssertionError("missing default branch metadata must fail closed")
+
+
+def test_recovery_dispatch_uses_the_discovered_default_branch():
+    from unittest.mock import patch
+
+    with patch("scripts.agent_native_process_watchdog.request_json") as request:
+        dispatch_recovery(
+            "target-token",
+            "an-nightly-123-attempt-1-recovery-1",
+            "a" * 40,
+            "main",
+        )
+    request.assert_called_once_with(
+        "POST",
+        f"/repos/{TARGET}/actions/workflows/{RECOVERY_WORKFLOW}/dispatches",
+        "target-token",
+        {
+            "ref": "main",
+            "inputs": {
+                "recovery_request_id": "an-nightly-123-attempt-1-recovery-1",
+                "source_sha": "a" * 40,
+            },
+        },
+    )
 
 
 def test_zero_job_startup_failure_is_immediately_eligible():
