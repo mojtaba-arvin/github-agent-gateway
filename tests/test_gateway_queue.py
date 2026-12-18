@@ -320,7 +320,8 @@ class GatewayQueueRecordTests(unittest.TestCase):
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         workflow=(Path(__file__).resolve().parents[1]/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
         self.assertEqual(MAX_BATCH,5)
-        self.assertIn("if len(ready)>=MAX_BATCH:",source)
+        self.assertIn("queue_batch_slot_disposition(len(ready),None,request.repository)",source)
+        self.assertIn("queue_batch_slot_disposition(len(ready),ready_repositories,request.repository)",source)
         self.assertIn("maximum batch size reached; deferred to next queue drain",source)
         self.assertNotIn("if len(ready)>=MAX_BATCH: break",source)
         self.assertIn("ready_repositories",source)
@@ -348,6 +349,23 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertIn("execution_gateway_sha=current_sha",source)
         self.assertIn('"gateway_sha":admitted_sha',source)
         self.assertNotIn("attempt=attempt+1,gateway_sha=current_sha",source)
+    def test_forty_request_backlog_reports_exact_batch_and_target_deferrals(self):
+        same_target=set()
+        same_target_results=[queue_batch_slot_disposition(0 if i==0 else 1,same_target,"owner/hot") for i in range(40)]
+        self.assertEqual(same_target_results.count("selected"),1)
+        self.assertEqual(same_target_results.count("target_serialization"),39)
+        self.assertEqual(same_target_results.count("batch_limit"),0)
+
+        independent=set()
+        independent_results=[queue_batch_slot_disposition(i,independent,f"owner/repo-{i}") for i in range(40)]
+        self.assertEqual(independent_results.count("selected"),MAX_BATCH)
+        self.assertEqual(independent_results.count("batch_limit"),40-MAX_BATCH)
+        self.assertEqual(independent_results.count("target_serialization"),0)
+
+    def test_queue_batch_slot_rejects_malformed_ready_count(self):
+        with self.assertRaises(ValueError):
+            queue_batch_slot_disposition(-1,set(),"owner/repo")
+
     def test_batch_reserves_only_one_request_per_target(self):
         selected=set()
         self.assertTrue(reserve_target_repository(selected,"owner/one"))
