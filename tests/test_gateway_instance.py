@@ -158,9 +158,6 @@ class GatewayInstanceQualificationTests(unittest.TestCase):
 
     @patch("gateway.instance._read_text_file")
     @patch("gateway.instance._api_get")
-
-    @patch("gateway.instance._read_text_file")
-    @patch("gateway.instance._api_get")
     def test_live_discovery_rejects_ungranted_administration_read(self, api_get, read_text):
         def get(path, token):
             if path == "/repositories/12345":
@@ -191,6 +188,8 @@ class GatewayInstanceQualificationTests(unittest.TestCase):
         self.assertEqual(result["status"], GATEWAY_PERMISSION_INSUFFICIENT)
         self.assertEqual(result["stage"], "permissions")
 
+    @patch("gateway.instance._read_text_file")
+    @patch("gateway.instance._api_get")
     def test_live_discovery_rejects_bootstrap_target_id_mismatch_before_installation_scope(self, api_get, read_text):
         def get(path, token):
             if path == "/repositories/12345":
