@@ -2136,6 +2136,44 @@ class P1RestCapabilityTests(unittest.TestCase):
             result = execute(request("rest.labels.delete", {"name": "bug"}), "app-token")
         self.assertTrue(result["data"]["deleted"])
 
+    def test_nested_tag_delete_uses_tag_namespace_and_encodes_slashes(self):
+        tag = "release/0.1.1-rc.5"
+        encoded = "release%2F0.1.1-rc.5"
+
+        class NestedTagClient(FakeClient):
+            def __init__(self):
+                super().__init__()
+                self.deleted_tag = False
+
+            def paginate(self, path):
+                if path.endswith("/releases"):
+                    return []
+                return super().paginate(path)
+
+            def get(self, path):
+                if path.endswith("/git/ref/tags/" + encoded):
+                    if self.deleted_tag:
+                        raise GitHubAPIError(404, "not found")
+                    return {"object": {"sha": "b" * 40}}
+                return super().get(path)
+
+            def request(self, method, path, payload=None, **kwargs):
+                self.calls.append((method, path, payload, kwargs))
+                if method == "DELETE" and path.endswith("/git/refs/tags/" + encoded):
+                    self.deleted_tag = True
+                    return None, {}
+                return super().request(method, path, payload, **kwargs)
+
+        client = NestedTagClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.tags.delete", {"tag": tag, "expected_sha": "b" * 40}), "app-token")
+
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(client.deleted_tag)
+        self.assertTrue(any(path.endswith("/git/ref/tags/" + encoded) for path in client.get_calls))
+        self.assertTrue(any(method == "DELETE" and path.endswith("/git/refs/tags/" + encoded)
+                            for method, path, _, _ in client.calls))
+
     @patch("gateway.api_executor.time.sleep")
     def test_tag_delete_retries_stale_readback_without_replaying_delete(self, _sleep):
         class EventuallyConsistentTagClient(FakeClient):
