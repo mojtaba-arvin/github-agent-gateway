@@ -23,6 +23,8 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         gateway_source = {"repository": "mojtaba-arvin/github-agent-gateway"}
         self.assertIs(_gateway_source_from_contract_result((gateway_source, {})), gateway_source)
         self.assertIs(_gateway_source_from_contract_result((gateway_source, {}, {})), gateway_source)
+        with self.assertRaisesRegex(ValueError, "unsupported shape"):
+            _gateway_source_from_contract_result((gateway_source,))
 
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory()
