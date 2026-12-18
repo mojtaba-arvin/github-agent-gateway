@@ -405,6 +405,7 @@ def main() -> int:
             "error_category": "EXECUTOR_REJECTED" if args.command == "execute" else "REQUEST_REJECTED",
             "error_operation": getattr(exc, "operation", "") or "",
             "error_capability_id": getattr(exc, "capability_id", "") or "",
+            "error_mutation_evidence": json.dumps(getattr(exc, "mutation_evidence", []), ensure_ascii=False, sort_keys=True, separators=(",", ":")),
             "error_retryable": "false",
             "error_summary": message,
         })
