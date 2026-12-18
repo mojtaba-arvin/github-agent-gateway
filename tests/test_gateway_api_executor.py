@@ -4843,3 +4843,25 @@ class MutationLifecycleEvidenceTests(unittest.TestCase):
         self.assertEqual(evidence["outcome"], "accepted")
         self.assertEqual(evidence["readbacks"][0]["observation"], "not_found")
         self.assertEqual(evidence["readbacks"][0]["http_status"], 404)
+
+
+    def test_graphql_query_is_not_recorded_as_a_mutation(self):
+        opener = self.Opener([self.Response(200, b'{"data":{"viewer":{"login":"example"}}}')])
+        client = GitHubClient("test-token")
+        with patch("gateway.api_executor.urllib.request.build_opener", return_value=opener):
+            client.request("POST", "/graphql", {"query": "query { viewer { login } }", "variables": {}})
+        self.assertEqual(client.mutation_evidence, [])
+        self.assertFalse(client.mutation_succeeded)
+
+    def test_graphql_mutation_errors_are_marked_unconfirmed(self):
+        from gateway.api_executor import _graphql
+        opener = self.Opener([self.Response(200, b'{"errors":[{"message":"mutation rejected"}]}')])
+        client = GitHubClient("test-token")
+        with patch("gateway.api_executor.urllib.request.build_opener", return_value=opener):
+            with self.assertRaises(GitHubAPIError):
+                _graphql(client, "mutation { updateSomething }", {})
+        evidence = client.mutation_evidence[0]
+        self.assertEqual(evidence["outcome"], "unconfirmed_graphql_errors")
+        self.assertIsNone(evidence["accepted"])
+        self.assertEqual(evidence["error_code"], "GRAPHQL_ERRORS")
+        self.assertEqual(evidence["error_count"], 1)
