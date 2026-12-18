@@ -17,12 +17,6 @@ def _failure_state(exc: Exception) -> str:
     return "UNKNOWN"
 
 
-def _permission_satisfies(observed: Any, required: str) -> bool:
-    if required == "read":
-        return observed in {"read", "write"}
-    return observed == "write"
-
-
 def _audit_result(request: Any, state: str, data: dict[str, Any]) -> dict[str, Any]:
     params = request.params
     idempotency_payload = (
