@@ -8,7 +8,7 @@ ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from typing import Any
 from gateway.rate_limit import is_rate_limit_response
-from gateway.issue_lifecycle import close_reason_for_result
+from gateway.issue_lifecycle import close_reason_for_result, bootstrap_template_apply_waits_for_merge
 API="https://api.github.com"
 MARKER="gateway-queue:v1"
 INBOX_MARKER="gateway-inbox:v1"
@@ -782,9 +782,15 @@ def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str
         return updated
     comment,result=matches[-1]
     result_status=result["status"]
+    waiting_for_bootstrap_merge = (
+        result_status == "ok"
+        and bootstrap_template_apply_waits_for_merge(result.get("payload"))
+    )
     queue_status={"ok":"completed","error":"failed","failed":"failed",
         "dispatched":"completed","dispatched_unmatched":"manual_review","already_dispatched":"manual_review","partial":"manual_review",
         "rejected":"failed","duplicate":"failed"}[result_status]
+    if waiting_for_bootstrap_merge:
+        queue_status = "manual_review"
     updated.update(status=queue_status,terminal_status=result_status,
         terminal_result_comment_id=str(comment.get("id","")),
         terminal_result_url=comment.get("html_url") or comment.get("url") or "",
@@ -795,6 +801,12 @@ def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str
     updated.pop("lease_until",None)
     updated.pop("lease_minutes",None)
     updated.pop("dispatch_authorized",None)
+    if waiting_for_bootstrap_merge:
+        updated["reason"] = (
+            "Bootstrap Template Update PR #"
+            + str(result.get("payload", {}).get("data", {}).get("pull_request_number"))
+            + " is not complete until its exact merge and repository-administration audit are verified; automatic replay is disabled"
+        )
     if result_status in {"partial","dispatched_unmatched","already_dispatched","rejected","duplicate"}:
         updated["reason"]={
             "partial":"Apply published a partial result; automatic replay is prohibited",

@@ -1,0 +1,93 @@
+name: Gateway manual-review lifecycle reconciliation
+
+run-name: Gateway Bootstrap post-merge audit / ${{ github.event_name }}
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gateway-bootstrap-post-merge-administration-audit
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      matrix: ${{ steps.discover.outputs.matrix }}
+    steps:
+      - name: Check out protected Gateway source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Discover pending manual-review lifecycle reconciliations
+        id: discover
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python scripts/reconcile_bootstrap_post_merge_audit.py discover
+
+  audit:
+    needs: discover
+    if: needs.discover.outputs.matrix != '' && needs.discover.outputs.matrix != '{"include":[]}'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix: ${{ fromJSON(needs.discover.outputs.matrix) }}
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check out protected Gateway source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Mint exact target repository-administration audit token
+        id: admin-token
+        if: matrix.kind == 'bootstrap_admin_audit' && matrix.needs_target_read == true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ matrix.target_owner }}
+          repositories: ${{ matrix.target_repository_name }}
+          permission-contents: read
+          permission-pull-requests: read
+          permission-administration: read
+      - name: Mint exact target workflow-run read token
+        id: actions-token
+        if: matrix.kind == 'workflow_cancel_reconcile' && matrix.needs_target_read == true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ matrix.target_owner }}
+          repositories: ${{ matrix.target_repository_name }}
+          permission-actions: read
+      - name: Reconcile exact merged PR and repository administration state
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_TOKEN: ${{ steps.admin-token.outputs.token || steps.actions-token.outputs.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          SOURCE_ISSUE_NUMBER: ${{ matrix.source_issue_number }}
+        run: python scripts/reconcile_bootstrap_post_merge_audit.py reconcile

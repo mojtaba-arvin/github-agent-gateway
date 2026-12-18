@@ -754,6 +754,29 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertNotIn("lease_until",updated)
         self.assertNotIn("lease_minutes",updated)
 
+    def test_bootstrap_template_update_apply_waits_for_post_merge_admin_audit(self):
+        payload = {
+            "operation": "bootstrap.adoption",
+            "data": {
+                "template_update_mode": "apply",
+                "adoption_status": "PULL_REQUEST_CREATED",
+                "pull_request_number": 42,
+            },
+        }
+        body = "\n".join([
+            "gateway-result:v1", "", "Request: gateway-bootstrap-apply",
+            "Status: ok", "Workflow run: https://github.com/o/r/actions/runs/43",
+            "", "JSON result:", json.dumps(payload),
+        ])
+        updated = terminal_record(
+            {"status": "dispatching", "request_id": "gateway-bootstrap-apply", "lease_until": "2026-01-01T00:00:00Z"},
+            [{"id": 44, "user": {"login": "github-actions[bot]"}, "body": body}],
+        )
+        self.assertEqual(updated["status"], "manual_review")
+        self.assertIn("PR #42", updated["reason"])
+        self.assertEqual(updated["terminal_result_payload"], payload)
+        self.assertNotIn("lease_until", updated)
+
     def test_ambiguous_target_dispatch_results_require_manual_review(self):
         for status in ("dispatched_unmatched","already_dispatched"):
             record={"status":"dispatching","request_id":"gateway-test","lease_until":"2026-01-01T00:00:00Z"}

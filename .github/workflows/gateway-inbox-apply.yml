@@ -292,6 +292,18 @@ jobs:
           set -euo pipefail
           python .gateway-claim-controller/scripts/acquire_gateway_claim.py --body-file gateway-request.txt
 
+      - name: Mint a Gateway-scoped contents-read token for pinned source verification
+        id: gateway-source-read-token
+        if: steps.validate-request.outcome == 'success' && steps.duplicate-validation.outcome == 'success' && steps.atomic-claim.outcome == 'success' && steps.validate-request.outputs.operation == 'bootstrap.adoption'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-metadata: read
+          permission-contents: read
+
       - name: Mint installation-wide metadata-read token for GH-023 only
         id: installation-token
         if: steps.validate-request.outcome == 'success' && steps.duplicate-validation.outcome == 'success' && steps.atomic-claim.outcome == 'success' && steps.validate-request.outputs.operation == 'rest.installation.repositories.list'
@@ -441,12 +453,12 @@ jobs:
 
       - name: Execute only the registered GitHub API operation
         id: execute
-        if: success() && (steps.release-app-token.outcome == 'success' || steps.app-token.outcome == 'success' || steps.installation-token.outcome == 'success') && (steps.validate-request.outputs.operation != 'bootstrap.adoption' || steps.child-app-token.outcome == 'success') && (steps.validate-request.outputs.operation != 'rest.installation.repositories.list' || steps.app-installation-jwt.outcome == 'success')
+        if: success() && (steps.release-app-token.outcome == 'success' || steps.app-token.outcome == 'success' || steps.installation-token.outcome == 'success') && (steps.validate-request.outputs.operation != 'bootstrap.adoption' || (steps.child-app-token.outcome == 'success' && steps.gateway-source-read-token.outcome == 'success')) && (steps.validate-request.outputs.operation != 'rest.installation.repositories.list' || steps.app-installation-jwt.outcome == 'success')
         env:
           GH_APP_TOKEN: ${{ steps.release-app-token.outputs.token || steps.installation-token.outputs.token || steps.app-token.outputs.token }}
           GATEWAY_CHILD_APP_TOKEN: ${{ steps.child-app-token.outputs.token }}
           GH_TOKEN: ${{ steps.release-app-token.outputs.token || steps.installation-token.outputs.token || steps.app-token.outputs.token }}
-          GATEWAY_DISCOVERY_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
+          GATEWAY_DISCOVERY_TOKEN: ${{ steps.gateway-source-read-token.outputs.token || steps.gateway-app-token.outputs.token }}
           GATEWAY_APP_JWT: ${{ steps.app-installation-jwt.outputs.token }}
           GATEWAY_APP_ID: ${{ steps.release-app-token.outcome == 'success' && vars.GATEWAY_RELEASE_APP_ID || vars.GATEWAY_APP_ID }}
           GATEWAY_INSTALLATION_ID: ${{ steps.release-app-token.outputs.installation-id || steps.child-app-token.outputs.installation-id || steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id }}
@@ -471,7 +483,7 @@ jobs:
           retention-days: 30
 
       - name: Publish a separate trusted target workflow lifecycle marker
-        if: success() && steps.execute.outcome == 'success'
+        if: success() && steps.execute.outcome == 'success' && steps.validate-request.outputs.operation == 'workflow.dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}

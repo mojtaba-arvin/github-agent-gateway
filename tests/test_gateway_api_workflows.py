@@ -58,7 +58,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("actions/create-github-app-token@", queue)
         self.assertIn("issues: write", apply)
         self.assertIn('GH_TOKEN: ${{ github.token }}', apply)
-        self.assertIn('GATEWAY_DISCOVERY_TOKEN: ${{ steps.gateway-app-token.outputs.token }}', apply)
+        self.assertIn('GATEWAY_DISCOVERY_TOKEN: ${{ steps.gateway-source-read-token.outputs.token || steps.gateway-app-token.outputs.token }}', apply)
         self.assertIn('GH_APP_TOKEN: ${{ steps.release-app-token.outputs.token || steps.installation-token.outputs.token || steps.app-token.outputs.token }}', apply)
         self.assertIn('GH_TOKEN: ${{ steps.release-app-token.outputs.token || steps.installation-token.outputs.token || steps.app-token.outputs.token }}', apply)
         execute = apply.split("Execute only the registered GitHub API operation", 1)[1].split("Upload sanitized GitHub App API usage evidence", 1)[0]
@@ -90,7 +90,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("steps.release-app-token.outputs.token || steps.installation-token.outputs.token || steps.app-token.outputs.token",execute)
         self.assertIn("steps.release-app-token.outcome == 'success' && vars.GATEWAY_RELEASE_APP_ID || vars.GATEWAY_APP_ID",execute)
         self.assertIn("steps.release-app-token.outputs.installation-id || steps.child-app-token.outputs.installation-id",execute)
-        self.assertIn("GATEWAY_DISCOVERY_TOKEN: ${{ steps.gateway-app-token.outputs.token }}",execute)
+        self.assertIn("GATEWAY_DISCOVERY_TOKEN: ${{ steps.gateway-source-read-token.outputs.token || steps.gateway-app-token.outputs.token }}",execute)
 
     def test_visibility_preflight_uses_gateway_repo_scoped_actions_token(self):
         helper=(ROOT/"scripts/check_target_visibility.py").read_text(encoding="utf-8")
@@ -245,7 +245,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("steps.validate-request.outputs.operation == 'bootstrap.adoption'", child)
         self.assertNotIn("inputs.operation == 'bootstrap.self_adoption'", child)
         execute = self.apply.split("Execute only the registered GitHub API operation",1)[1].split("Publish the sanitized result",1)[0]
-        self.assertIn("steps.validate-request.outputs.operation != 'bootstrap.adoption' || steps.child-app-token.outcome == 'success'", execute)
+        self.assertIn("steps.validate-request.outputs.operation != 'bootstrap.adoption' || (steps.child-app-token.outcome == 'success' && steps.gateway-source-read-token.outcome == 'success')", execute)
         self.assertIn("GATEWAY_CHILD_APP_TOKEN: ${{ steps.child-app-token.outputs.token }}", execute)
 
     def test_child_token_installation_identity_is_checked_and_used(self):
@@ -299,7 +299,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("search/issues",self.apply)
         self.assertIn("Reject duplicate request IDs",self.apply)
         self.assertIn("GH_APP_TOKEN:",self.apply)
-        self.assertIn("GATEWAY_DISCOVERY_TOKEN: ${{ steps.gateway-app-token.outputs.token }}",self.apply)
+        self.assertIn("GATEWAY_DISCOVERY_TOKEN: ${{ steps.gateway-source-read-token.outputs.token || steps.gateway-app-token.outputs.token }}",self.apply)
         self.assertIn("GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}",self.apply)
         self.assertIn("GATEWAY_INSTALLATION_ID: ${{ steps.release-app-token.outputs.installation-id || steps.child-app-token.outputs.installation-id || steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id }}",self.apply)
         self.assertIn("GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}",self.apply)
@@ -418,7 +418,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         execute_step=self.apply.split("Execute only the registered GitHub API operation",1)[1].split("Publish the sanitized result",1)[0]
         self.assertIn("GH_APP_TOKEN: ${{ steps.release-app-token.outputs.token || steps.installation-token.outputs.token || steps.app-token.outputs.token }}",execute_step)
         self.assertIn("GH_TOKEN: ${{ steps.release-app-token.outputs.token || steps.installation-token.outputs.token || steps.app-token.outputs.token }}",execute_step)
-        self.assertIn("GATEWAY_DISCOVERY_TOKEN: ${{ steps.gateway-app-token.outputs.token }}",execute_step)
+        self.assertIn("GATEWAY_DISCOVERY_TOKEN: ${{ steps.gateway-source-read-token.outputs.token || steps.gateway-app-token.outputs.token }}",execute_step)
         adapter=(ROOT/"gateway/bootstrap_adoption.py").read_text(encoding="utf-8")
         self.assertIn('os.environ.get("GH_TOKEN") != target_app_token',adapter)
         self.assertIn('os.environ.get("GH_APP_TOKEN") != target_app_token',adapter)
@@ -501,5 +501,5 @@ class GatewayTemplateUpdateWorkflowTests(unittest.TestCase):
         self.assertIn('params.get("operation") in {"apply", "template_update_apply"}', helper)
         self.assertIn('params.get("idempotency_key") == idempotency_key', helper)
         self.assertIn("scripts/check_duplicate_request.py", apply)
-        self.assertIn("steps.validate-request.outputs.operation != 'bootstrap.adoption' || steps.child-app-token.outcome == 'success'", apply)
+        self.assertIn("steps.validate-request.outputs.operation != 'bootstrap.adoption' || (steps.child-app-token.outcome == 'success' && steps.gateway-source-read-token.outcome == 'success')", apply)
 
