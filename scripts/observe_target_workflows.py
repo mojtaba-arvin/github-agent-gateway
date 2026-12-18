@@ -513,6 +513,7 @@ def observe_command(record: dict[str, Any], gateway_repository: str) -> None:
         print(f"Issue #{issue['number']}: uncorrelated target marker disposition={disposition}.")
         return
     issue, comment, validated = load_record(gateway_token, gateway_repository, record)
+    write_output("queue_wakeup", "false")
     if validated["status"] in {"target_succeeded", "target_failed", "target_cancelled"}:
         marker = parse_json_marker(comment.get("body"), MARKER) or {}
         update_gateway_result_target_outcome(gateway_token, gateway_repository, validated["issue_number"], validated, validated["status"], marker.get("observed_conclusion"))
@@ -544,6 +545,8 @@ def observe_command(record: dict[str, Any], gateway_repository: str) -> None:
         disposition = apply_unavailable_manual_review(gateway_token, gateway_repository, issue)
     else:
         disposition = "active"
+    if status in {"target_succeeded", "target_failed", "target_cancelled"}:
+        write_output("queue_wakeup", "true")
     summary_line = f"- Issue #{validated['issue_number']}: **{status}** — {summary}; tracker={disposition} ([target run]({validated['run_url']}))"
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary_path:
