@@ -131,11 +131,43 @@ def find_existing_downstream_run(request_id: str, expected_sha: str,
     return select_existing_downstream_run(runs, request_id, expected_sha)
 
 
-def ensure_execution_id_not_recorded(ledger: dict[str, Any], execution_id: str) -> None:
+def find_existing_execution_record(ledger: dict[str, Any], execution_id: str) -> dict[str, Any] | None:
     records = ledger.get("records") if isinstance(ledger, dict) else None
     need(isinstance(records, list), "execution_ledger_invalid")
-    need(not any(item.get("execution_id") == execution_id for item in records if isinstance(item, dict)),
-         "execution_record_already_exists")
+    matches = [item for item in records if isinstance(item, dict) and item.get("execution_id") == execution_id]
+    need(len(matches) <= 1, "duplicate_execution_id")
+    return matches[0] if matches else None
+
+
+def execution_records_match(existing: dict[str, Any], expected: dict[str, Any]) -> bool:
+    volatile = {"recorded_at", "record_digest"}
+    stable_existing = {key: value for key, value in existing.items() if key not in volatile}
+    stable_expected = {key: value for key, value in expected.items() if key not in volatile}
+    return stable_existing == stable_expected
+
+
+def git_output(args: list[str], cwd: Path) -> str:
+    result = subprocess.run(["git", *args], cwd=cwd, text=True, capture_output=True,
+                            env=os.environ.copy(), check=False)
+    if result.returncode:
+        raise ConsumerError("git_command_failed:" + " ".join(args[:2]))
+    return result.stdout.strip()
+
+
+def find_execution_record_commit_sha(execution_id: str, cwd: Path) -> str:
+    git_output(["fetch", "origin", "main:refs/remotes/origin/main"], cwd)
+    commits = git_output([
+        "log", "origin/main", "-S", execution_id, "--format=%H", "--", "data/executions/ledger.json"
+    ], cwd).splitlines()
+    need(bool(commits), "execution_record_commit_missing")
+    commit_sha = commits[0]
+    persisted = json.loads(git_output([
+        "show", f"{commit_sha}:data/executions/ledger.json"
+    ], cwd))
+    found = [item for item in persisted.get("records", [])
+             if isinstance(item, dict) and item.get("execution_id") == execution_id]
+    need(len(found) == 1, "execution_record_commit_readback_failed")
+    return commit_sha
 
 
 def main() -> int:
@@ -184,22 +216,34 @@ def main() -> int:
                    "run_id":run_id,"head_sha":head_sha,"html_url":run.get("html_url")}]
         ledger_path = target_dir / "data/executions/ledger.json"
         ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
-        ensure_execution_id_not_recorded(ledger, plan["execution_id"])
+        existing_record = find_existing_execution_record(ledger, plan["execution_id"])
         record_disposition = "not_executed"
         target_run = None
         if disposition == "authorized":
             payload = request_file["request"]
             params = payload["params"]
             existing_run = find_existing_downstream_run(payload["request_id"], plan["base_sha"], target_dir)
-            if existing_run is None:
-                ref = gh([f"repos/{TARGET}/git/ref/heads/main"], target_dir)
-                live_sha = (ref.get("object") or {}).get("sha")
-                need(live_sha == plan.get("base_sha"), "stale_main_sha_before_dispatch")
-                inputs = dict(params["inputs"])
-                inputs[params["request_id_input"]] = payload["request_id"]
-                gh([f"repos/{TARGET}/actions/workflows/{DOWNSTREAM_ID}/dispatches"], target_dir,
-                   {"ref":params["ref"],"inputs":inputs})
-            target_run = wait_run(params["workflow"], payload["request_id"], plan["base_sha"], target_dir)
+            if existing_record is not None:
+                existing_result = existing_record.get("result") or {}
+                need(existing_record.get("disposition") in {"executed", "failed"}
+                     and existing_result.get("downstream_request_id") == payload["request_id"],
+                     "execution_record_conflict")
+                need(existing_run is not None, "existing_execution_downstream_missing")
+                if existing_run.get("status") != "completed":
+                    existing_run = wait_run(params["workflow"], payload["request_id"], plan["base_sha"], target_dir)
+                need(existing_run.get("id") == existing_result.get("downstream_run_id"),
+                     "existing_execution_downstream_mismatch")
+                target_run = existing_run
+            else:
+                if existing_run is None:
+                    ref = gh([f"repos/{TARGET}/git/ref/heads/main"], target_dir)
+                    live_sha = (ref.get("object") or {}).get("sha")
+                    need(live_sha == plan.get("base_sha"), "stale_main_sha_before_dispatch")
+                    inputs = dict(params["inputs"])
+                    inputs[params["request_id_input"]] = payload["request_id"]
+                    gh([f"repos/{TARGET}/actions/workflows/{DOWNSTREAM_ID}/dispatches"], target_dir,
+                       {"ref":params["ref"],"inputs":inputs})
+                target_run = wait_run(params["workflow"], payload["request_id"], plan["base_sha"], target_dir)
             record_disposition = "executed" if target_run.get("conclusion") == "success" else "failed"
             result.update({
                 "downstream_request_id":payload["request_id"],
@@ -224,9 +268,15 @@ def main() -> int:
                 "completed" if record_disposition=="executed" else "execution_failed"),
             head_sha=target_run.get("head_sha") if target_run else plan.get("head_sha"),checks=checks,
         )
-        updated = append_execution_record(ledger,record)
         pr = None
-        if updated != ledger:
+        if existing_record is not None:
+            need(execution_records_match(existing_record, record), "execution_record_conflict")
+            record = existing_record
+            merge_sha = find_execution_record_commit_sha(plan["execution_id"], target_dir)
+            record_status = "reused"
+        else:
+            updated = append_execution_record(ledger, record)
+            need(updated != ledger, "execution_record_append_failed")
             ledger_path.write_text(json.dumps(updated,ensure_ascii=False,indent=2,sort_keys=True)+"\n")
             branch = "feat/issue-227-execution-record-" + plan["execution_id"].split(":")[-1][:12]
             subprocess.run(["git","checkout","-b",branch],cwd=target_dir,check=True,capture_output=True,text=True)
@@ -255,8 +305,7 @@ def main() -> int:
                 time.sleep(10)
             else:
                 raise ConsumerError("execution_record_pr_merge_timeout")
-        else:
-            merge_sha=(gh([f"repos/{TARGET}/git/ref/heads/main"],target_dir).get("object") or {}).get("sha")
+            record_status = "created"
         subprocess.run(["git","fetch","origin","main:refs/remotes/origin/main"],cwd=target_dir,check=True,capture_output=True,text=True)
         persisted=subprocess.run(["git","show","origin/main:data/executions/ledger.json"],cwd=target_dir,
                                  check=True,capture_output=True,text=True).stdout
@@ -264,7 +313,7 @@ def main() -> int:
         found=[x for x in records if x.get("execution_id")==plan["execution_id"]]
         need(len(found)==1 and found[0]==record,"execution_record_readback_mismatch")
         result.update({"execution_record_id":plan["execution_id"],"record_pull_request":pr,
-                       "execution_record_merge_sha":merge_sha,"execution_record_readback":"verified"})
+                       "execution_record_merge_sha":merge_sha,"execution_record_readback":"verified","execution_record_status":record_status})
         if disposition == "denied" or record_disposition in {"executed", "failed"}:
             # The observer is push-triggered by the merged Execution Ledger change.
             deadline=time.monotonic()+600
