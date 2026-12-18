@@ -752,8 +752,8 @@ def parse_request(body: str) -> GatewayRequest:
         elif mode == "repository_admin_record":
             allowed = {"contract_version", "operation", "source_commit", "merged_pr_number", "merge_sha",
                        "destination_base_sha", "audit_issue_number", "audit_request_id", "audit_idempotency_key",
-                       "idempotency_key", "tracking_issue_number"}
-            required = allowed - {"tracking_issue_number"}
+                       "idempotency_key", "tracking_issue_number", "gh024_issue_number", "authorization_issue_number"}
+            required = allowed - {"tracking_issue_number", "gh024_issue_number", "authorization_issue_number"}
             if set(params) - allowed or required - set(params):
                 raise TaskError("Repository administration record requires the exact source, target base, merged PR, and terminal audit binding")
             if params.get("source_commit") != BOOTSTRAP_REPOSITORY_ADMIN_SOURCE_COMMIT:
@@ -766,6 +766,14 @@ def parse_request(body: str) -> GatewayRequest:
                     raise TaskError(f"{field} must be a positive integer")
             if "tracking_issue_number" in params and (type(params["tracking_issue_number"]) is not int or params["tracking_issue_number"] <= 0):
                 raise TaskError("tracking_issue_number must be a positive integer")
+            gh024_fields = {"gh024_issue_number", "authorization_issue_number"}
+            if bool(gh024_fields & set(params)) and not gh024_fields.issubset(params):
+                raise TaskError("GH-024 evidence requires both its request Issue and explicit authorization Issue")
+            if gh024_fields.issubset(params):
+                if any(type(params[field]) is not int or params[field] <= 0 for field in gh024_fields):
+                    raise TaskError("GH-024 request and authorization Issue numbers must be positive integers")
+                if params["gh024_issue_number"] != params["authorization_issue_number"]:
+                    raise TaskError("the GH-024 request Issue must itself be the explicit administrator authorization Issue")
             if not isinstance(params.get("audit_request_id"), str) or not REQUEST_ID_RE.fullmatch(params["audit_request_id"]):
                 raise TaskError("audit_request_id must be a valid Gateway request ID")
             if not isinstance(params.get("audit_idempotency_key"), str) or not re.fullmatch(r"[0-9a-f]{64}", params["audit_idempotency_key"]):
@@ -945,7 +953,7 @@ def parse_request(body: str) -> GatewayRequest:
                 frozenset({"contract_version", "operation", "source_commit", "merged_pr_number", "merge_sha",
                            "destination_base_sha", "audit_issue_number", "audit_request_id", "audit_idempotency_key",
                            "idempotency_key"}),
-                optional=frozenset({"tracking_issue_number"}),
+                optional=frozenset({"tracking_issue_number", "gh024_issue_number", "authorization_issue_number"}),
             )
         elif mode == "template_update_preview":
             preview_permissions = {"contents": "read"}

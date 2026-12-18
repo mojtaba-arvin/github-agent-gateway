@@ -48,6 +48,22 @@ class RepositoryAdminRecordContractTests(unittest.TestCase):
             "administration": "read",
         })
 
+
+    def test_record_mode_accepts_prior_gh024_only_with_explicit_same_issue_authorization(self):
+        params = self.valid_params()
+        params["gh024_issue_number"] = 8081
+        params["authorization_issue_number"] = 8081
+        request = parse_request(self.request_body(params))
+        self.assertEqual(required_permissions_for_request(request), {
+            "contents": "write", "pull_requests": "write", "administration": "read",
+        })
+
+    def test_record_mode_rejects_unpaired_gh024_authorization(self):
+        params = self.valid_params()
+        params["gh024_issue_number"] = 8081
+        with self.assertRaises(TaskError):
+            parse_request(self.request_body(params))
+
     def test_record_mode_rejects_unpinned_bootstrap_source(self):
         params = self.valid_params()
         params["source_commit"] = "d" * 40
