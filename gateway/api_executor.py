@@ -2014,7 +2014,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         if authorized_default_branch is not None and default_branch != authorized_default_branch:
             raise TaskError("live default-branch name differs from the batch authorization; refresh the authorization before deletion")
         current = _call_with_stage(client, "branch_ref_lookup", client.get,
-            repo + "/git/ref/" + urllib.parse.quote(ref, safe=""))
+            repo + "/git/ref/heads/" + urllib.parse.quote(branch, safe=""))
         expected_sha = p["expected_sha"].lower()
         current_object = current.get("object") if isinstance(current, dict) else None
         observed_sha = current_object.get("sha") if isinstance(current_object, dict) else None
@@ -2031,7 +2031,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
             )
         default_ref = "heads/" + default_branch
         default_current = _call_with_stage(client, "default_branch_ref_lookup", client.get,
-            repo + "/git/ref/" + urllib.parse.quote(default_ref, safe=""))
+            repo + "/git/ref/heads/" + urllib.parse.quote(default_branch, safe=""))
         expected_default_sha = p["expected_default_branch_sha"]
         if default_current.get("object", {}).get("sha") != expected_default_sha:
             raise TaskError("default branch SHA changed after lifecycle review; refresh the default-branch inventory and submit a fresh request with the current SHA.", stage="branch_ref_precondition", field="params.expected_default_branch_sha", code="STALE_DEFAULT_BRANCH_SHA")
