@@ -8,6 +8,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ## [Unreleased]
 
 ### Fixed
+- Approve the exact immutable Bootstrap PR #782 merge commit `bff8eb83638b51bce4c0461a912366bf074322fc` for the RC4 self-document to RC5 consumer-template migration.
+
+### Fixed
 - Approve the exact immutable Bootstrap commit containing the GH-021 Gateway child source-path compatibility fix, while retaining the allowlist for prior reviewed Template Update revisions.
 
 ## [0.1.1-rc.5] - 2026-12-18
