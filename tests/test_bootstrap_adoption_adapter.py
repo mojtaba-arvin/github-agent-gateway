@@ -12,13 +12,20 @@ from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
 from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, required_permissions_for_request
-from gateway.bootstrap_adoption import execute, _target_snapshot_matches, _bootstrap_client_context, _build_child_result, _run_pinned_gateway_child_cli, _adapter_error
+from gateway.bootstrap_adoption import execute, _target_snapshot_matches, _bootstrap_client_context, _build_child_result, _run_pinned_gateway_child_cli, _adapter_error, _gateway_source_from_contract_result
 
 BASE="b"*40
 DIGEST="c"*64
 GATEWAY_SHA="d"*40
 
 class BootstrapAdoptionAdapterTests(unittest.TestCase):
+    def test_gateway_source_contract_accepts_legacy_and_current_shapes(self):
+        gateway_source = {"repository": "mojtaba-arvin/github-agent-gateway"}
+        self.assertIs(_gateway_source_from_contract_result((gateway_source, {})), gateway_source)
+        self.assertIs(_gateway_source_from_contract_result((gateway_source, {}, {})), gateway_source)
+        with self.assertRaisesRegex(ValueError, "unsupported shape"):
+            _gateway_source_from_contract_result((gateway_source,))
+
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory()
         self.root=Path(self.temp.name)

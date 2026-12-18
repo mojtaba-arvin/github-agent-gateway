@@ -704,6 +704,16 @@ def _run_pinned_gateway_child_cli(
         return result
 
 
+def _gateway_source_from_contract_result(result: Any) -> dict[str, Any]:
+    """Accept legacy two-value and current three-value Bootstrap source contracts."""
+    if not isinstance(result, tuple) or len(result) not in (2, 3):
+        raise ValueError("Bootstrap source contract returned an unsupported shape")
+    gateway_source = result[0]
+    if not isinstance(gateway_source, dict):
+        raise ValueError("Bootstrap source contract did not return a Gateway source object")
+    return gateway_source
+
+
 def _build_child_result(
     request: GatewayRequest,
     source_root: Path,
@@ -721,8 +731,8 @@ def _build_child_result(
     )
 
     import adoption
-    gateway_source, _ = adoption.load_gateway_source_contract(
-        source_root, request.params["source_commit"]
+    gateway_source = _gateway_source_from_contract_result(
+        adoption.load_gateway_source_contract(source_root, request.params["source_commit"])
     )
     config = {
         "schema_version": 1,
