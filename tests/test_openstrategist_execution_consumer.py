@@ -1,5 +1,5 @@
 import unittest
-from scripts.consume_openstrategist_execution import ConsumerError, validate_plan
+from scripts.consume_openstrategist_execution import (\n    ConsumerError, ensure_execution_id_not_recorded, select_existing_downstream_run, validate_plan,\n)
 
 class ConsumerValidationTests(unittest.TestCase):
     def plan(self, disposition="denied"):
