@@ -744,6 +744,13 @@ def parse_request(body: str) -> GatewayRequest:
                 )
                 if params.get("idempotency_key") != expected_key:
                     raise TaskError("idempotency_key does not match the exact target/source/base/digest/existing-PR payload")
+        elif mode == "repository_admin_audit":
+            if set(params) != {"contract_version", "operation", "merged_pr_number", "merge_sha"}:
+                raise TaskError("Repository administration audit requires only contract_version, operation, merged_pr_number, and merge_sha")
+            if type(params.get("merged_pr_number")) is not int or params["merged_pr_number"] <= 0:
+                raise TaskError("merged_pr_number must be a positive integer")
+            if not isinstance(params.get("merge_sha"), str) or not re.fullmatch(r"[0-9a-f]{40}", params["merge_sha"]):
+                raise TaskError("merge_sha must be a full lowercase 40-character SHA")
         else:
             if mode not in {"preview", "apply"}:
                 raise TaskError("Bootstrap adoption operation must be preview or apply")
@@ -894,7 +901,13 @@ def parse_request(body: str) -> GatewayRequest:
                          frozenset({"instance_config", "required_permissions"}))
     elif operation == "bootstrap.adoption":
         mode = params["operation"]
-        if mode == "template_update_preview":
+        if mode == "repository_admin_audit":
+            spec = Operation(
+                "GH-021",
+                {"contents": "read", "pull_requests": "read", "administration": "read"},
+                frozenset({"contract_version", "operation", "merged_pr_number", "merge_sha"}),
+            )
+        elif mode == "template_update_preview":
             preview_permissions = {"contents": "read"}
             if params.get("existing_pr") is not None:
                 preview_permissions.update({"issues": "read", "pull_requests": "read"})
@@ -1231,6 +1244,8 @@ def required_permissions_for_request(request: GatewayRequest) -> dict[str, str]:
     """Return the exact target App scopes required by this registered operation mode."""
     if request.operation == "bootstrap.adoption":
         mode = request.params.get("operation")
+        if mode == "repository_admin_audit":
+            return {"contents": "read", "pull_requests": "read", "administration": "read"}
         if mode == "template_update_apply":
             return dict(
                 BOOTSTRAP_EXISTING_PR_APPLY_PERMISSIONS
