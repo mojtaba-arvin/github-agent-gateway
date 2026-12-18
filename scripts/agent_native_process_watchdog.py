@@ -15,13 +15,13 @@ import sys
 import time
 from typing import Any
 from urllib.error import HTTPError, URLError
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 API = "https://api.github.com"
 TARGET = "mojtaba-arvin/agent-native"
 GATEWAY = "mojtaba-arvin/github-agent-gateway"
 TRACKING_ISSUE = 7506
-TARGET_REF = "research/reboot-core"
 NIGHTLY_WORKFLOW = "nightly-acceptance.yml"
 RECOVERY_WORKFLOW = "process-recovery-preflight.yml"
 SCHEDULE_HOUR_UTC = 3
@@ -164,10 +164,18 @@ def classify_recovery_run(run: dict[str, Any], job_count: int | None = None) -> 
     return "terminal_failure"
 
 
-def dispatch_recovery(target_token: str, request_id: str, source_sha: str) -> None:
+def target_default_branch(target_token: str) -> str:
+    repository, _ = request_json("GET", f"/repos/{TARGET}", target_token)
+    default_branch = repository.get("default_branch")
+    if not isinstance(default_branch, str) or not default_branch.strip():
+        raise RuntimeError("Agent Native repository metadata did not expose a default branch")
+    return default_branch
+
+
+def dispatch_recovery(target_token: str, request_id: str, source_sha: str, target_ref: str) -> None:
     request_json("POST", f"/repos/{TARGET}/actions/workflows/{RECOVERY_WORKFLOW}/dispatches",
                  target_token, {
-                     "ref": TARGET_REF,
+                     "ref": target_ref,
                      "inputs": {
                          "recovery_request_id": request_id,
                          "source_sha": source_sha,
@@ -271,23 +279,25 @@ def main() -> int:
         print(f"Retry budget exhausted for {request_id}; escalation remains recorded.")
         return 1
 
-    branch, _ = request_json("GET", f"/repos/{TARGET}/branches/{TARGET_REF}", target_token)
+    target_ref = target_default_branch(target_token)
+    branch_path = quote(target_ref, safe="")
+    branch, _ = request_json("GET", f"/repos/{TARGET}/branches/{branch_path}", target_token)
     source_sha = branch["commit"]["sha"]
     source_run_id = source_run.get("id") if source_run else "none"
     source_sha_observed = source_run.get("head_sha", "none") if source_run else "none"
     if "detected" not in states:
         audit(gateway_token, request_id, "detected",
               f"Detected {reason}. Scheduled run: {source_run_id}. Observed source SHA: {source_sha_observed}. "
-              f"Recovery ref: {TARGET_REF}; current ref SHA: {source_sha}.")
+              f"Recovery ref: {target_ref}; current ref SHA: {source_sha}.")
     attempt = attempts_used + 1
     dispatch_id = recovery_dispatch_id(request_id, attempt)
     audit(gateway_token, request_id, "attempt",
           f"Dispatch attempt {attempt}/{MAX_ATTEMPTS}; recovery correlation ID: {dispatch_id}. "
           "Read-only process recovery preflight only.")
     try:
-        dispatch_recovery(target_token, dispatch_id, source_sha)
+        dispatch_recovery(target_token, dispatch_id, source_sha, target_ref)
         audit(gateway_token, request_id, "accepted",
-              f"GitHub accepted workflow_dispatch for {RECOVERY_WORKFLOW} on {TARGET_REF} at {source_sha}. "
+              f"GitHub accepted workflow_dispatch for {RECOVERY_WORKFLOW} on {target_ref} at {source_sha}. "
               f"Correlated recovery run ID: {dispatch_id}. This is process preflight evidence only; "
               "it is not a scheduled acceptance pass.")
         print(f"Accepted recovery dispatch: {dispatch_id} ({reason})")
@@ -308,6 +318,9 @@ def main() -> int:
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
-    except (ApiError, KeyError, ValueError, RuntimeError) as error:
+    except ApiError as error:
+        print(f"::error::Agent Native watchdog failed: GitHub API HTTP {error.status}", file=sys.stderr)
+        raise SystemExit(1)
+    except (KeyError, ValueError, RuntimeError) as error:
         print(f"::error::Agent Native watchdog failed: {type(error).__name__}", file=sys.stderr)
         raise SystemExit(1)
