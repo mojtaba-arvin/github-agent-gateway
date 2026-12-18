@@ -141,6 +141,18 @@ def queue_lag_warning(oldest_queued_age_seconds:int|None)->str|None:
         f"(warning threshold {QUEUE_LAG_WARNING_SECONDS}s). Inspect runner_state and per-target deferral reasons; "
         "do not bypass target serialization or dispatch overlapping mutations.")
 
+def queue_lag_summary_lines(warning:str|None)->list[str]:
+    """Return report lines for a queue-lag alert without mutating report state."""
+    if not warning:
+        return []
+    return ["## Queue lag alert","", "- WARNING: "+warning, ""]
+
+def write_queue_step_summary(report_lines:list[str])->None:
+    """Write the completed queue report once, after all summary sections are assembled."""
+    target=os.environ.get("GITHUB_STEP_SUMMARY")
+    if target:
+        Path(target).write_text("\n".join(report_lines)+"\n",encoding="utf-8")
+
 def queue_continuation_decision(queue:list[dict[str,Any]],discover_result:str,
         same_group_self_dispatch:bool=False,recovery_job_status:str|None=None)->dict[str,Any]:
     """Decide one continuation; recovery status is intentionally not a dependency."""
@@ -1739,14 +1751,11 @@ def main()->int:
             f"- REST comment pages: {METRICS['comments_pages']}",f"- GraphQL comment batches: {METRICS['graphql_comment_batches']}",
             f"- GraphQL comment point cost: {METRICS['graphql_comment_cost']}",f"- Rate-limit responses: {METRICS['rate_limit_responses']}",
             "", "No source Issue or target repository was modified."]
-        Path(target).write_text("\n".join(report)+"\n",encoding="utf-8")
+        write_queue_step_summary(report)
     if lag_warning:
         print(f"::warning title=Gateway Apply queue lag::{lag_warning}")
-        if target:
-            with Path(target).open("a",encoding="utf-8") as summary:
-                summary.write("\n## Queue lag alert\n\n- WARNING: "+lag_warning+"\n")
     if target and scan_mode!="inventory_only":
-        report=["# Gateway queue drain","",*(("- "+x) for x in summary), "",
+        report=["# Gateway queue drain","",*(("- "+x) for x in summary), "",*queue_lag_summary_lines(lag_warning),
             f"- Scanned Issues: {len(issues)}",f"- Selected requests: {len(ready)} / {MAX_BATCH}",
             f"- Queued requests seen: {queued_requests_seen}; due requests seen: {due_requests_seen}",
             f"- Oldest selected wait (seconds): {oldest_wait}",
