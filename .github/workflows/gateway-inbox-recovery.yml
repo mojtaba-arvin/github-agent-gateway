@@ -12,6 +12,11 @@ on:
         required: false
         default: scheduled
         type: string
+      gateway_reconcile_issue_number:
+        description: Optional Gateway request issue number to reconcile exactly one queue record; leave empty for the scheduled full scan
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -42,6 +47,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GATEWAY_REPOSITORY_ID: ${{ github.repository_id }}
-          QUEUE_SCAN_MODE: recovery_only
+          QUEUE_SCAN_MODE: ${{ inputs.gateway_reconcile_issue_number != '' && 'targeted_reconcile' || 'recovery_only' }}
+          GATEWAY_RECONCILE_ISSUE_NUMBER: ${{ inputs.gateway_reconcile_issue_number }}
           GATEWAY_RECOVERY_REQUEST_ID: ${{ inputs.gateway_recovery_request_id }}
         run: python scripts/process_gateway_queue.py
