@@ -165,6 +165,32 @@ def queue_continuation_decision(queue:list[dict[str,Any]],discover_result:str,
         return {"dispatch":False,"reason":"a same-group inbox dispatch is already pending"}
     return {"dispatch":True,"reason":"dispatch one next scan after the Apply batch"}
 
+def queue_issue_order_key(issue:dict[str,Any],comments_by_issue:dict[int,list[dict[str,Any]]])->tuple[int,int,int]:
+    """Prioritize queued requests by admission time; manual-review/history records cannot starve them."""
+    number=issue.get("number") if type(issue.get("number")) is int else 0
+    comments=comments_by_issue.get(number,[])
+    latest_record=None
+    for comment in comments:
+        if (comment.get("user") or {}).get("login")!="github-actions[bot]":
+            continue
+        body=str(comment.get("body") or "")
+        if body.startswith(MARKER):
+            parsed=parse_marker(body)
+            if parsed is not None:
+                latest_record=parsed
+    if issue.get("state")=="open" and isinstance(latest_record,dict) and latest_record.get("status")=="queued":
+        queued_at=latest_record.get("queued_at") or latest_record.get("admitted_at") or issue.get("created_at","")
+        try:
+            return (0,epoch(str(queued_at)),number)
+        except (ValueError,OverflowError):
+            pass
+    try:
+        created_at=epoch(str(issue.get("created_at") or ""))
+    except (ValueError,OverflowError):
+        created_at=0
+    return (1,created_at,number)
+
+
 def queue_decision_record(issue:dict[str,Any],reason:str,retry_at:Any=None)->dict[str,Any]|None:
     number=issue.get("number")
     if type(number) is not int or number<=0:
@@ -275,11 +301,36 @@ def cancel_verified_stale_queued_run(token:str,owner:str,name:str,run:dict[str,A
 def repository_queued_run_inventory(token:str,owner:str,name:str,now:int,cancel_stale:bool=False)->dict[str,Any]:
     """Bounded inventory; optional cancellation requires terminal source evidence and zero assigned jobs."""
     try:
-        payload,_=api(token,"GET",f"/repos/{owner}/{name}/actions/runs?status=queued&per_page={MAX_REPOSITORY_QUEUED_RUNS}")
-        runs=payload.get("workflow_runs") if isinstance(payload,dict) else None
-        total=payload.get("total_count") if isinstance(payload,dict) else None
-        if not isinstance(runs,list) or any(not isinstance(run,dict) for run in runs):
-            raise ValueError("repository queued-run inventory is malformed")
+        repository_id=os.environ.get("GATEWAY_REPOSITORY_ID","")
+        path=f"/repos/{owner}/{name}/actions/runs?status=queued&per_page={MAX_REPOSITORY_QUEUED_RUNS}"
+        runs=[]; total=None; pages_observed=0; pagination_complete=False
+        total_consistent=True; duplicate_run_ids=False; seen_run_ids=set()
+        for _ in range(MAX_WORKFLOW_RUN_PAGES):
+            payload,headers=api(token,"GET",path)
+            page_runs=payload.get("workflow_runs") if isinstance(payload,dict) else None
+            page_total=payload.get("total_count") if isinstance(payload,dict) else None
+            if not isinstance(page_runs,list) or any(not isinstance(run,dict) for run in page_runs):
+                raise ValueError("repository queued-run inventory is malformed")
+            if pages_observed==0:
+                total=page_total
+            elif page_total!=total:
+                total_consistent=False
+            for run in page_runs:
+                run_id=run.get("id")
+                if type(run_id) is int:
+                    if run_id in seen_run_ids:
+                        duplicate_run_ids=True
+                        continue
+                    seen_run_ids.add(run_id)
+                runs.append(run)
+            pages_observed+=1
+            if len(runs)>MAX_ISSUES:
+                raise ValueError("repository queued-run inventory exceeded its safety limit")
+            next_path=next_page_path(headers.get("link",""),f"{owner}/{name}",repository_id)
+            if not next_path:
+                pagination_complete=True
+                break
+            path=next_path
         observed=[]
         for run in runs:
             try: age=max(0,now-epoch(str(run.get("created_at") or "")))
@@ -357,9 +408,12 @@ def repository_queued_run_inventory(token:str,owner:str,name:str,now:int,cancel_
         ages=[age for age,_ in observed if age is not None]
         oldest=max(ages) if ages else None
         oldest_run=next((run.get("id") for age,run in observed if age==oldest),None) if oldest is not None else None
-        sample_limited=type(total) is not int or total!=len(runs)
+        sample_limited=(not pagination_complete or not total_consistent or duplicate_run_ids
+            or type(total) is not int or total!=len(runs))
         return {"available":True,"observed_runs":len(runs),"total_count":total if type(total) is int else None,
-            "sample_limited":sample_limited,"cleanup_deferred":bool(cancel_stale and sample_limited),
+            "sample_limited":sample_limited,"pagination_complete":pagination_complete,
+            "pages_observed":pages_observed,"total_count_consistent":total_consistent,
+            "duplicate_run_ids":duplicate_run_ids,"cleanup_deferred":bool(cancel_stale and sample_limited),
             "oldest_queued_age_seconds":oldest,"oldest_queued_run_id":oldest_run,"inventory":inventory,
             "cancelled_run_ids":[item["run_id"] for item in inventory if item.get("cancellation")=="cancelled_verified"],
             "inventory_limit":MAX_REPOSITORY_RUN_INVENTORY,"source_lookup_limit":MAX_STALE_RUN_SOURCE_LOOKUPS}
@@ -1345,6 +1399,7 @@ def main()->int:
         and (scan_mode not in {"active_queue","orphan_reconcile"} or "gateway-request" in {item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)})
         and (scan_mode!="manual_review" or (issue.get("state")=="open" and MANUAL_REVIEW_LABEL in {item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)} and "gateway-request" not in {item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}))]
     comments_by_issue=load_issue_comments(token,owner,name,repository,repository_id,comment_issues)
+    issues.sort(key=lambda item:queue_issue_order_key(item,comments_by_issue))
     try: orphan_grace_minutes=max(5,min(1440,int(os.environ.get("GATEWAY_ORPHAN_GRACE_MINUTES","10"))))
     except ValueError: orphan_grace_minutes=10
     now=int(datetime.now(timezone.utc).timestamp())
