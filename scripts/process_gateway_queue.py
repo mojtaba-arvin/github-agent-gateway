@@ -165,6 +165,32 @@ def queue_continuation_decision(queue:list[dict[str,Any]],discover_result:str,
         return {"dispatch":False,"reason":"a same-group inbox dispatch is already pending"}
     return {"dispatch":True,"reason":"dispatch one next scan after the Apply batch"}
 
+def queue_issue_order_key(issue:dict[str,Any],comments_by_issue:dict[int,list[dict[str,Any]]])->tuple[int,int,int]:
+    """Prioritize queued requests by admission time; manual-review/history records cannot starve them."""
+    number=issue.get("number") if type(issue.get("number")) is int else 0
+    comments=comments_by_issue.get(number,[])
+    latest_record=None
+    for comment in comments:
+        if (comment.get("user") or {}).get("login")!="github-actions[bot]":
+            continue
+        body=str(comment.get("body") or "")
+        if body.startswith(MARKER):
+            parsed=parse_marker(body)
+            if parsed is not None:
+                latest_record=parsed
+    if isinstance(latest_record,dict) and latest_record.get("status")=="queued":
+        queued_at=latest_record.get("queued_at") or latest_record.get("admitted_at") or issue.get("created_at","")
+        try:
+            return (0,epoch(str(queued_at)),number)
+        except (ValueError,OverflowError):
+            pass
+    try:
+        created_at=epoch(str(issue.get("created_at") or ""))
+    except (ValueError,OverflowError):
+        created_at=0
+    return (1,created_at,number)
+
+
 def queue_decision_record(issue:dict[str,Any],reason:str,retry_at:Any=None)->dict[str,Any]|None:
     number=issue.get("number")
     if type(number) is not int or number<=0:
@@ -1372,6 +1398,7 @@ def main()->int:
         and (scan_mode not in {"active_queue","orphan_reconcile"} or "gateway-request" in {item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)})
         and (scan_mode!="manual_review" or (issue.get("state")=="open" and MANUAL_REVIEW_LABEL in {item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)} and "gateway-request" not in {item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}))]
     comments_by_issue=load_issue_comments(token,owner,name,repository,repository_id,comment_issues)
+    issues.sort(key=lambda item:queue_issue_order_key(item,comments_by_issue))
     try: orphan_grace_minutes=max(5,min(1440,int(os.environ.get("GATEWAY_ORPHAN_GRACE_MINUTES","10"))))
     except ValueError: orphan_grace_minutes=10
     now=int(datetime.now(timezone.utc).timestamp())
