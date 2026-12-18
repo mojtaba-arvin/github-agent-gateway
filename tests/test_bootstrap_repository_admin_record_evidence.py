@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import unittest
 
-from gateway.bootstrap_repository_admin_record import _audit_from_issue, _gh024_from_issue, _terminal_result
+from gateway.bootstrap_repository_admin_record import _audit_from_issue, _gh024_from_issue, _serialize_manifest, _terminal_result
 from gateway.task import TaskError
 
 REPOSITORY = "mojtaba-arvin/resilient-delivery"
@@ -154,6 +154,14 @@ class GatewayAutoMergeAuthorizationTests(unittest.TestCase):
                 GatewayAutoMergeAuthorizationClient(), 8081, 8082, REPOSITORY, 6056661, True
             )
 
+
+    def test_manifest_serialization_preserves_existing_key_order(self):
+        manifest = {"schema_version": 2, "repository": REPOSITORY, "verification": {}, "repository_administration": {}}
+        serialized = _serialize_manifest(manifest)
+        self.assertLess(serialized.index('"schema_version"'), serialized.index('"repository"'))
+        self.assertLess(serialized.index('"repository"'), serialized.index('"verification"'))
+        self.assertLess(serialized.index('"verification"'), serialized.index('"repository_administration"'))
+        self.assertTrue(serialized.endswith("\\n"))
 
 
 if __name__ == "__main__":
