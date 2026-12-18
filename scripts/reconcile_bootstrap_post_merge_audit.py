@@ -254,7 +254,13 @@ def _post_merge_audit_result(token: str, owner: str, name: str, issue_number: in
             "status": status,
             "audit_status": data.get("audit_status"),
             "reason": data.get("reason"),
+            "administration_status": data.get("administration_status"),
+            "desired": data.get("desired"),
             "comparison": data.get("comparison"),
+            "evidence": data.get("evidence"),
+            "gateway_sha": data.get("gateway_sha"),
+            "mutation_performed": data.get("mutation_performed"),
+            "gh024_requested": data.get("gh024_requested"),
         }
         message = AUDIT_RESULT_MARKER + "\n" + json.dumps(summary, indent=2, sort_keys=True)
         if status == "MATCH":
