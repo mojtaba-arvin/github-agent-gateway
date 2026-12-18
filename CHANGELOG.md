@@ -13,7 +13,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ## [0.1.1-rc.4] - 2026-12-18
 
 ### Fixed
-- Use Bootstrap main commit `7bd2cdee2d3b89c762b50ed0cc1c8e611951138f` as the primary immutable GH-021 Template Update source for new Preview/Apply pairs. Retain `f915df7610efad69b31a718ff2a5350e41de9617` and `653aa7f005ee95a56cbf709ace7608cde36ac82a` as compatibility-only pins, and retain `84514874908d5c7c8ef37d07a4058dd477c853fe` only for previously admitted Preview/Apply pairs.
+- Use Bootstrap main commit `7bd2cdee2d3b89c762b50ed0cc1c8e611951138f` as the primary source for new Template Update requests. Retain `f915df7610efad69b31a718ff2a5350e41de9617` and `653aa7f005ee95a56cbf709ace7608cde36ac82a` as compatibility-only GH-021 pins, and retain `84514874908d5c7c8ef37d07a4058dd477c853fe` as a compatibility-only GH-021 pin for previously admitted Preview/Apply pairs.
 
 ### Changed
 - Keep the request schema, runtime allowlist, machine-readable capability catalog, and generated target skill lock aligned at Gateway 0.1.1-rc.4.
