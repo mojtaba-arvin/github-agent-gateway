@@ -114,3 +114,7 @@ Sanitized wait-time and drain telemetry
 - Load/recovery tests at realistic sustained queue volume.
 
 These are separately reviewable changes and must not weaken the initial queue safety boundary.
+
+## Terminal target completion wake-up
+
+When the target lifecycle observer verifies a newly terminal target workflow result, it dispatches one additional durable Apply queue scan. The queue workflow's existing concurrency group serializes this wake-up with scheduled and other event-driven scans. The observer emits no wake-up for an already-terminal marker, preventing a queue/observer dispatch loop. This shortens the gap between a target operation finishing and the next request for that same target becoming eligible without permitting overlapping target mutations.
