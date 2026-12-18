@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
 from gateway.api_contract import BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS
-from gateway.bootstrap_template_update import execute
+from gateway.bootstrap_template_update import execute, _call_with_template_update_source_compat
 from gateway.task import TaskError
 
 REPOSITORY = "example-org/example-repo"
@@ -23,6 +23,33 @@ CHILD_TOKEN = "separate-read-only-child-token"
 
 
 class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
+    def test_three_value_bootstrap_source_contract_is_adapted_and_restored(self):
+        adoption = types.ModuleType("adoption")
+        source = {"repository": "mojtaba-arvin/github-agent-gateway"}
+        capabilities = {"base": b"capabilities"}
+        routing = {"base": b"routing"}
+        original = lambda *_args, **_kwargs: (source, capabilities, routing)
+        adoption.load_gateway_source_contract = original
+        with patch.dict("sys.modules", {"adoption": adoption}):
+            result = _call_with_template_update_source_compat(
+                lambda: adoption.load_gateway_source_contract("root", "a" * 40)
+            )
+        self.assertEqual(result, (source, capabilities))
+        self.assertIs(adoption.load_gateway_source_contract, original)
+
+    def test_two_value_bootstrap_source_contract_remains_compatible(self):
+        adoption = types.ModuleType("adoption")
+        source = {"repository": "mojtaba-arvin/github-agent-gateway"}
+        capabilities = {"base": b"capabilities"}
+        original = lambda *_args, **_kwargs: (source, capabilities)
+        adoption.load_gateway_source_contract = original
+        with patch.dict("sys.modules", {"adoption": adoption}):
+            result = _call_with_template_update_source_compat(
+                lambda: adoption.load_gateway_source_contract("root", "a" * 40)
+            )
+        self.assertEqual(result, (source, capabilities))
+        self.assertIs(adoption.load_gateway_source_contract, original)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name) / "bootstrap-source"
