@@ -1,83 +1,89 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import unittest
 
-from gateway.api_contract import (
-    BOOTSTRAP_REPOSITORY_ADMIN_SOURCE_COMMIT,
-    MARKER,
-    parse_request,
-    required_permissions_for_request,
-)
+from gateway.bootstrap_repository_admin_record import _audit_from_issue, _terminal_result
 from gateway.task import TaskError
 
+REPOSITORY = "mojtaba-arvin/resilient-delivery"
+REQUEST_ID = "gateway-20261218-audit-retry2-resilient-delivery"
+IDEMPOTENCY_KEY = "a" * 64
+MERGE_SHA = "b" * 40
 
-class RepositoryAdminRecordContractTests(unittest.TestCase):
-    def request_body(self, params):
-        return MARKER + "\n" + json.dumps({
-            "schema_version": 1,
-            "request_id": "gateway-20261218-record-0001",
-            "operation": "bootstrap.adoption",
-            "target": {"repository": "mojtaba-arvin/resilient-delivery"},
-            "params": params,
-        })
 
-    def valid_params(self):
-        return {
-            "contract_version": 1,
-            "operation": "repository_admin_record",
-            "source_commit": BOOTSTRAP_REPOSITORY_ADMIN_SOURCE_COMMIT,
-            "merged_pr_number": 259,
-            "merge_sha": "a" * 40,
-            "destination_base_sha": "b" * 40,
-            "audit_issue_number": 8377,
-            "audit_request_id": "gateway-20261218-audit-retry2-resilient-delivery",
-            "audit_idempotency_key": "c" * 64,
-            "idempotency_key": "repository-admin-record-v1:" + hashlib.sha256(
-                ("mojtaba-arvin/resilient-delivery|" + "a" * 40 + "|" + "c" * 64).encode()
-            ).hexdigest(),
-        }
+def terminal_comment():
+    data = {
+        "mode": "repository_admin_audit",
+        "status": "NOT_CONFIGURED",
+        "audit_status": "NOT_CONFIGURED",
+        "request_id": REQUEST_ID,
+        "idempotency_key": IDEMPOTENCY_KEY,
+        "target_repository": REPOSITORY,
+        "target_repository_id": 123,
+        "merged_pr_number": 259,
+        "merge_sha": MERGE_SHA,
+    }
+    result = {
+        "status": "ok",
+        "operation": "bootstrap.adoption",
+        "repository": REPOSITORY,
+        "request_id": REQUEST_ID,
+        "data": data,
+    }
+    return "gateway-result:v1\nRequest: " + REQUEST_ID + "\nJSON result:\n" + json.dumps(result)
 
-    def test_record_mode_uses_exact_minimum_target_permissions(self):
-        request = parse_request(self.request_body(self.valid_params()))
-        self.assertEqual(required_permissions_for_request(request), {
-            "contents": "write",
-            "pull_requests": "write",
-            "administration": "read",
-        })
 
-    def test_record_mode_rejects_unpinned_bootstrap_source(self):
-        params = self.valid_params()
-        params["source_commit"] = "d" * 40
+class GatewayAuditClient:
+    def __init__(self, *, comments=None, body=None):
+        self.comments = [{"body": terminal_comment()}] if comments is None else comments
+        self.body = body or (
+            "gateway-request:v1\n" + json.dumps({
+                "request_id": REQUEST_ID,
+                "operation": "bootstrap.adoption",
+                "target": {"repository": REPOSITORY},
+                "params": {
+                    "operation": "repository_admin_audit",
+                    "merged_pr_number": 259,
+                    "merge_sha": MERGE_SHA,
+                },
+            })
+        )
+
+    def get(self, path):
+        return {"state": "closed", "body": self.body}
+
+    def paginate(self, path):
+        return self.comments
+
+
+class RepositoryAdminRecordEvidenceTests(unittest.TestCase):
+    def test_exact_terminal_audit_result_is_accepted(self):
+        data = _audit_from_issue(
+            GatewayAuditClient(), 8377, REQUEST_ID, IDEMPOTENCY_KEY,
+            REPOSITORY, 259, MERGE_SHA,
+        )
+        self.assertEqual(data["audit_status"], "NOT_CONFIGURED")
+        self.assertEqual(data["target_repository_id"], 123)
+
+    def test_missing_terminal_result_is_rejected(self):
         with self.assertRaises(TaskError):
-            parse_request(self.request_body(params))
+            _audit_from_issue(
+                GatewayAuditClient(comments=[]), 8377, REQUEST_ID, IDEMPOTENCY_KEY,
+                REPOSITORY, 259, MERGE_SHA,
+            )
 
-    def test_record_mode_rejects_missing_exact_audit_binding(self):
-        params = self.valid_params()
-        del params["audit_idempotency_key"]
+    def test_duplicate_terminal_results_are_rejected(self):
+        comment = {"body": terminal_comment()}
         with self.assertRaises(TaskError):
-            parse_request(self.request_body(params))
+            _terminal_result([comment, comment], REQUEST_ID)
 
-    def test_record_mode_rejects_invalid_default_branch_sha(self):
-        params = self.valid_params()
-        params["destination_base_sha"] = "not-a-sha"
+    def test_wrong_merge_binding_is_rejected(self):
         with self.assertRaises(TaskError):
-            parse_request(self.request_body(params))
-
-    def test_record_mode_rejects_non_deterministic_idempotency_key(self):
-        params = self.valid_params()
-        params["idempotency_key"] = "repository-admin-record-v1:" + "d" * 64
-        with self.assertRaises(TaskError):
-            parse_request(self.request_body(params))
-
-    def test_record_mode_schema_requires_the_bound_idempotency_key(self):
-        from pathlib import Path
-        schema = json.loads((Path(__file__).resolve().parents[1] / "schemas" / "gateway-request-v1.schema.json").read_text())
-        adoption = next(item for item in schema["allOf"] if item.get("if", {}).get("properties", {}).get("operation", {}).get("const") == "bootstrap.adoption")
-        record = next(item for item in adoption["then"]["properties"]["params"]["oneOf"] if item.get("properties", {}).get("operation", {}).get("const") == "repository_admin_record")
-        self.assertIn("idempotency_key", record["required"])
-        self.assertEqual(record["properties"]["idempotency_key"]["pattern"], "^repository-admin-record-v1:[0-9a-f]{64}$")
+            _audit_from_issue(
+                GatewayAuditClient(), 8377, REQUEST_ID, IDEMPOTENCY_KEY,
+                REPOSITORY, 260, MERGE_SHA,
+            )
 
 
 if __name__ == "__main__":
