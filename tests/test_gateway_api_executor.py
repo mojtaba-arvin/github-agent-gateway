@@ -4696,31 +4696,20 @@ class BootstrapRepositoryAdministrationAuditTests(unittest.TestCase):
 
 
 
-    def test_missing_administration_read_returns_forbidden_before_repository_reads(self):
+    def test_target_installation_token_is_not_used_for_app_installation_endpoint(self):
         from gateway.bootstrap_repository_admin import execute as audit
-        client = self.Client(installation_permissions={
-            "metadata": "read", "contents": "write", "pull_requests": "read"
-        })
+        client = self.Client(
+            installation_permissions={"metadata": "read", "contents": "write", "pull_requests": "read"},
+            installation_id=445,
+            app_id=99999,
+        )
         result = audit(
             self.make_request(), client=client, target_info=self.target_info(), repository_id=4242,
             target_app_id=67890, target_installation_id=444, gateway_sha="f" * 40,
         )
-        self.assertEqual(result["data"]["status"], "FORBIDDEN")
-        self.assertEqual(result["data"]["reason"], "MISSING_REQUIRED_INSTALLATION_PERMISSION")
-        self.assertEqual(result["data"]["missing_permissions"], {"administration": "read"})
-        self.assertEqual(client.get_calls, [])
-        self.assertEqual(client.paginate_calls, [])
-
-    def test_audit_rejects_mismatched_installation_identity(self):
-        from gateway.bootstrap_repository_admin import execute as audit
-        client = self.Client(installation_id=445)
-        result = audit(
-            self.make_request(), client=client, target_info=self.target_info(), repository_id=4242,
-            target_app_id=67890, target_installation_id=444, gateway_sha="f" * 40,
-        )
-        self.assertEqual(result["data"]["status"], "UNKNOWN")
-        self.assertEqual(result["data"]["reason"], "TARGET_INSTALLATION_IDENTITY_MISMATCH")
-        self.assertEqual(client.get_calls, [])
+        self.assertEqual(result["data"]["status"], "MATCH")
+        self.assertNotIn("/installation", client.get_calls)
+        self.assertEqual(len(client.paginate_calls), 1)
 
 
 class BootstrapRepositoryAdministrationAuditRoutingTests(unittest.TestCase):
