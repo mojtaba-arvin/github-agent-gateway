@@ -15,6 +15,7 @@ INBOX_MARKER="gateway-inbox:v1"
 TRUSTED_RESULT_AUTHORS={"github-actions[bot]","mojtaba-repository-automation[bot]"}
 MAX_ISSUES=1000
 MAX_BATCH=5
+QUEUE_LAG_WARNING_SECONDS=900
 # Keep each Actions run-list response below the Gateway API's 1 MiB response limit.
 ORPHAN_PREVIEW_RUN_PAGE_SIZE=20
 MAX_WORKFLOW_RUN_PAGES=10
@@ -131,6 +132,14 @@ def next_scheduled_queue_scan(now:int)->str:
         candidates=[next_hour.replace(minute=schedule_minutes[0])]
     scheduled=min(candidates)
     return scheduled.replace(microsecond=0).isoformat().replace("+00:00","Z")
+
+def queue_lag_warning(oldest_queued_age_seconds:int|None)->str|None:
+    """Return a sanitized alert when the oldest queued request exceeds the operational threshold."""
+    if type(oldest_queued_age_seconds) is not int or oldest_queued_age_seconds<QUEUE_LAG_WARNING_SECONDS:
+        return None
+    return (f"Oldest due Gateway Apply request has waited {oldest_queued_age_seconds}s "
+        f"(warning threshold {QUEUE_LAG_WARNING_SECONDS}s). Inspect runner_state and per-target deferral reasons; "
+        "do not bypass target serialization or dispatch overlapping mutations.")
 
 def queue_continuation_decision(queue:list[dict[str,Any]],discover_result:str,
         same_group_self_dispatch:bool=False,recovery_job_status:str|None=None)->dict[str,Any]:
@@ -1709,12 +1718,14 @@ def main()->int:
         "requests_selected":len(ready),"batch_limit":MAX_BATCH,
         "queued_requests_seen":queued_requests_seen,"due_requests_seen":due_requests_seen,
         "oldest_selected_wait_seconds":oldest_wait,"oldest_queued_age_seconds":oldest_queued_age,
+        "queue_lag_warning":lag_warning,
         "oldest_due_queue_age_seconds":oldest_due_queue_age,
         "due_requests_not_selected":due_not_selected,
         "due_requests_not_selected_omitted":max(0,due_requests_seen-len(ready)-len(due_not_selected)),
         "next_scan":next_scan,"runner_state":runner_state,"concurrency_state":concurrency_state,
         "manual_review_count":inventory_counts["manual_review"] if scan_mode=="inventory_only" else len(manual_reviews),
         "inventory_counts":inventory_counts if scan_mode=="inventory_only" else {}}
+    lag_warning=queue_lag_warning(oldest_queued_age)
     target=os.environ.get("GITHUB_STEP_SUMMARY")
     if target and scan_mode=="inventory_only":
         report=["# Gateway queue read-only inventory","",
@@ -1729,6 +1740,11 @@ def main()->int:
             f"- GraphQL comment point cost: {METRICS['graphql_comment_cost']}",f"- Rate-limit responses: {METRICS['rate_limit_responses']}",
             "", "No source Issue or target repository was modified."]
         Path(target).write_text("\n".join(report)+"\n",encoding="utf-8")
+    if lag_warning:
+        print(f"::warning title=Gateway Apply queue lag::{lag_warning}")
+        if target:
+            with Path(target).open("a",encoding="utf-8") as summary:
+                summary.write("\n## Queue lag alert\n\n- WARNING: "+lag_warning+"\n")
     if target and scan_mode!="inventory_only":
         report=["# Gateway queue drain","",*(("- "+x) for x in summary), "",
             f"- Scanned Issues: {len(issues)}",f"- Selected requests: {len(ready)} / {MAX_BATCH}",
