@@ -4640,6 +4640,23 @@ class BootstrapRepositoryAdministrationAuditTests(unittest.TestCase):
         self.assertEqual(result["data"]["audit_status"], "NOT_CONFIGURED")
         self.assertEqual(result["data"]["administration_status"], "NOT_CONFIGURED")
 
+    def test_legacy_manifest_with_incomplete_settings_is_unknown_not_not_configured(self):
+        from gateway.bootstrap_repository_admin import execute as audit
+        client = self.Client(include_contract=False)
+        incomplete = self.target_info(
+            allow_auto_merge=None,
+            delete_branch_on_merge=None,
+            allow_merge_commit=None,
+            allow_rebase_merge=None,
+            allow_squash_merge=None,
+        )
+        result = audit(
+            self.make_request(), client=client, target_info=incomplete, repository_id=4242,
+            target_app_id=67890, target_installation_id=444, gateway_sha="f" * 40,
+        )
+        self.assertEqual(result["data"]["status"], "UNKNOWN")
+        self.assertEqual(result["data"]["reason"], "INCOMPLETE_REPOSITORY_SETTINGS_READ")
+
     def test_stale_merge_sha_and_target_identity_return_unknown(self):
         from gateway.bootstrap_repository_admin import execute as audit
         client = self.Client(pr_merge_sha="b" * 40)
