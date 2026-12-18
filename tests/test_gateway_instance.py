@@ -186,7 +186,7 @@ class GatewayInstanceQualificationTests(unittest.TestCase):
         )
         self.assertFalse(result["qualified"])
         self.assertEqual(result["status"], GATEWAY_PERMISSION_INSUFFICIENT)
-        self.assertEqual(result["stage"], "permissions")
+        self.assertEqual(result["stage"], "app_permissions")
 
     @patch("gateway.instance._read_text_file")
     @patch("gateway.instance._api_get")
