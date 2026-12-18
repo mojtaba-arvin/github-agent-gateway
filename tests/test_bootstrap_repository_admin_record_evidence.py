@@ -92,7 +92,7 @@ class GatewayAutoMergeAuthorizationClient:
         self.issue = {
             "state": "closed",
             "user": {"id": author_id},
-            "body": "gateway-request:v1\\n" + json.dumps({
+            "body": "gateway-request:v1\n" + json.dumps({
                 "request_id": self.request_id,
                 "operation": "rest.repository.auto_merge.update",
                 "target": {"repository": REPOSITORY},
@@ -107,10 +107,10 @@ class GatewayAutoMergeAuthorizationClient:
             "data": {"verified": True, "allow_auto_merge": True} if status == "ok" else {},
         }
         body = (
-            "gateway-result:v1\\n\\nRequest: " + self.request_id + "\\n"
-            + ("Status: ok\\n" if status == "ok" else "Status: failed\\n")
-            + "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/123\\n"
-            + ("\\nJSON result:\\n" + json.dumps(result) if status == "ok" else "")
+            "gateway-result:v1\n\nRequest: " + self.request_id + "\n"
+            + ("Status: ok\n" if status == "ok" else "Status: failed\n")
+            + "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/123\n"
+            + ("\nJSON result:\n" + json.dumps(result) if status == "ok" else "")
         )
         self.comments = [{"id": 999, "body": body}]
 
