@@ -246,7 +246,7 @@ class GitHubClient:
             self.mutation_succeeded = True
             return
         entry["error_type"] = type(error).__name__
-        entry["retry_safe"] = bool(getattr(error, "retry_safe", False))
+        entry["retry_safe"] = bool(getattr(error, "retry_safe", False)) or (entry["method"] in {"PUT", "DELETE"} and not self.mutation_succeeded)
         if isinstance(status, int) and 200 <= status < 300:
             entry["outcome"] = "accepted_unreadable"
             entry["accepted"] = True
@@ -364,7 +364,8 @@ class GitHubClient:
                     elapsed_ms=int((time.monotonic() - started) * 1000), headers=exc.headers,
                 )
                 if is_rate_limit_response(exc.code, exc.headers, detail):
-                    raise GitHubAPIError(exc.code, detail, exc.headers, retry_safe=(not _is_mutation_request(method, path, payload) or not self.mutation_succeeded)) from exc
+                    retry_safe = not self.mutation_succeeded and (not _is_mutation_request(method, path, payload) or method.upper() in {"PUT", "DELETE"})
+                raise GitHubAPIError(exc.code, detail, exc.headers, retry_safe=retry_safe) from exc
                 if retryable_request and exc.code in {502, 503, 504} and attempt + 1 < max_attempts:
                     delay = min(int(exc.headers.get("Retry-After", "2") or "2"), 10)
                     time.sleep(max(delay, 1))
@@ -598,6 +599,10 @@ def _graphql(client: GitHubClient, query: str, variables: dict[str, Any]) -> dic
     if not isinstance(payload, dict):
         raise TaskError("GraphQL returned a non-object response")
     errors = payload.get("errors") or []
+    if errors and _is_mutation_request("POST", "/graphql", {"query": query}):
+        annotate = getattr(client, "annotate_last_mutation", None)
+        if callable(annotate):
+            annotate(error_code="GRAPHQL_ERRORS", error_count=len(errors))
     data = payload.get("data")
     if errors and not isinstance(data, dict):
         message = "; ".join(str(x.get("message", "GraphQL error")) for x in errors if isinstance(x, dict))
