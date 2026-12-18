@@ -2029,7 +2029,6 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                 "inspect the current ref and submit a fresh request with its exact SHA.",
                 stage="branch_ref_precondition", field="params.expected_sha", code="STALE_BRANCH_SHA",
             )
-        default_ref = "heads/" + default_branch
         default_current = _call_with_stage(client, "default_branch_ref_lookup", client.get,
             repo + "/git/ref/heads/" + urllib.parse.quote(default_branch, safe=""))
         expected_default_sha = p["expected_default_branch_sha"]
