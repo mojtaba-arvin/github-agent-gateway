@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import unittest
 
@@ -33,7 +34,7 @@ class RepositoryAdminRecordContractTests(unittest.TestCase):
             "audit_issue_number": 8377,
             "audit_request_id": "gateway-20261218-audit-retry2-resilient-delivery",
             "audit_idempotency_key": "c" * 64,
-            "idempotency_key": "repository-admin-record-v1:" + __import__("hashlib").sha256(
+            "idempotency_key": "repository-admin-record-v1:" + hashlib.sha256(
                 ("mojtaba-arvin/resilient-delivery|" + "a" * 40 + "|" + "c" * 64).encode()
             ).hexdigest(),
         }
@@ -63,6 +64,20 @@ class RepositoryAdminRecordContractTests(unittest.TestCase):
         params["destination_base_sha"] = "not-a-sha"
         with self.assertRaises(TaskError):
             parse_request(self.request_body(params))
+
+    def test_record_mode_rejects_non_deterministic_idempotency_key(self):
+        params = self.valid_params()
+        params["idempotency_key"] = "repository-admin-record-v1:" + "d" * 64
+        with self.assertRaises(TaskError):
+            parse_request(self.request_body(params))
+
+    def test_record_mode_schema_requires_the_bound_idempotency_key(self):
+        from pathlib import Path
+        schema = json.loads((Path(__file__).resolve().parents[1] / "schemas" / "gateway-request-v1.schema.json").read_text())
+        adoption = next(item for item in schema["allOf"] if item.get("if", {}).get("properties", {}).get("operation", {}).get("const") == "bootstrap.adoption")
+        record = next(item for item in adoption["then"]["properties"]["params"]["oneOf"] if item.get("properties", {}).get("operation", {}).get("const") == "repository_admin_record")
+        self.assertIn("idempotency_key", record["required"])
+        self.assertEqual(record["properties"]["idempotency_key"]["pattern"], "^repository-admin-record-v1:[0-9a-f]{64}$")
 
 
 if __name__ == "__main__":
