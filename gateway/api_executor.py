@@ -2686,7 +2686,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         releases = client.paginate(repo + "/releases")
         if any(item.get("tag_name") == p["tag"] for item in releases):
             raise TaskError("tag is referenced by a GitHub Release and cannot be deleted")
-        client.request("DELETE", repo + "/git/refs/tags/" + urllib.parse.quote(tag, safe=""))
+        client.request("DELETE", repo + "/git/refs/tags/" + tag)
         _verify_ref_absent(client, ref_path, "tag ref")
         return _result(op, "ok", {"deleted_tag":p["tag"],"previous_sha":p["expected_sha"]})
 
