@@ -327,8 +327,8 @@ def _gateway_child_files(
     )
     manifest = json.loads(manifest_text)
     expected = {
-        ".github/agent-gateway.json": ("templates/target-agent-gateway.json", "central_gateway_locator"),
-        ".github/agent-gateway-skill.json": ("templates/target-agent-skill.json", "generated_skill_lock"),
+        ".github/agent-gateway.json": (("templates/target-agent-gateway.json",), "central_gateway_locator"),
+        ".github/agent-gateway-skill.json": (("templates/target-agent-skill.json",), "generated_skill_lock"),
         ".github/agent-capabilities.md": ((".github/agent-capabilities.md", "templates/agent-capabilities.md"), "capability_documentation"),
     }
     declared = manifest.get("bootstrap_child_files") if isinstance(manifest, dict) else None
