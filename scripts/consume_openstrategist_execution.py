@@ -17,6 +17,7 @@ COLLECTOR_ID = "collect-github-evidence.yml"
 OBSERVER = ".github/workflows/execution-outcome-observation.yml"
 OBSERVER_ID = "execution-outcome-observation.yml"
 MAX_ARTIFACT_BYTES = 2_000_000
+PR_MERGE_TIMEOUT_SECONDS = 2_700
 
 class ConsumerError(RuntimeError):
     pass
@@ -271,7 +272,7 @@ def main() -> int:
             number=int(re.search(r"/pull/([0-9]+)",url).group(1))
             cli(["pr","merge",str(number),"--repo",TARGET,"--auto","--squash"],target_dir)
             pr={"number":number,"url":url,"branch":branch}
-            deadline=time.monotonic()+1200
+            deadline=time.monotonic()+PR_MERGE_TIMEOUT_SECONDS
             while time.monotonic()<deadline:
                 live=gh([f"repos/{TARGET}/pulls/{number}"],target_dir)
                 if live.get("merged") is True:
