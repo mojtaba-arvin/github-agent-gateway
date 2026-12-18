@@ -480,9 +480,12 @@ def _validate_bootstrap_child_cli_result(
     from .instance import _canonical_sha256, verify_qualification_attestation
 
     expected_paths = {
-        ".github/agent-gateway.json": "templates/target-agent-gateway.json",
-        ".github/agent-gateway-skill.json": "templates/target-agent-skill.json",
-        ".github/agent-capabilities.md": ".github/agent-capabilities.md",
+        ".github/agent-gateway.json": ("templates/target-agent-gateway.json",),
+        ".github/agent-gateway-skill.json": ("templates/target-agent-skill.json",),
+        ".github/agent-capabilities.md": (
+            ".github/agent-capabilities.md",
+            "templates/agent-capabilities.md",
+        ),
     }
     expected_top_level = {
         "contract", "status", "qualified", "gateway", "source", "target",
@@ -567,7 +570,7 @@ def _validate_bootstrap_child_cli_result(
             )
         source = source_by_path.get(path)
         if (not isinstance(source, dict)
-                or source.get("source_path") != expected_paths[path]
+                or source.get("source_path") not in expected_paths[path]
                 or source.get("owner") != "externally-managed"
                 or source.get("mode") != mode
                 or source.get("sha256") != digest

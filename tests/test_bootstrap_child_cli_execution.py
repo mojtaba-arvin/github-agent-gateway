@@ -238,6 +238,26 @@ class BootstrapChildCliExecutionTests(unittest.TestCase):
             _validate_bootstrap_child_cli_result(changed, qualified, source_file_metadata())
         self.assertEqual(caught.exception.error_code, "BOOTSTRAP_CHILD_FILES_INVALID")
 
+    def test_parent_accepts_consumer_template_source_for_capabilities_document(self):
+        _, qualified = qualification()
+        result = build_bootstrap_child_result(qualified, child_files())
+        metadata = source_file_metadata()
+        capabilities = next(
+            item for item in metadata if item["path"] == ".github/agent-capabilities.md"
+        )
+        capabilities["source_path"] = "templates/agent-capabilities.md"
+        _validate_bootstrap_child_cli_result(result, qualified, metadata)
+
+        invalid_metadata = [dict(item) for item in metadata]
+        invalid_capabilities = next(
+            item for item in invalid_metadata if item["path"] == ".github/agent-capabilities.md"
+        )
+        invalid_capabilities["source_path"] = "templates/unapproved-capabilities.md"
+        with self.assertRaises(BootstrapAdapterError) as caught:
+            _validate_bootstrap_child_cli_result(result, qualified, invalid_metadata)
+        self.assertEqual(caught.exception.error_code, "BOOTSTRAP_CHILD_FILES_INVALID")
+        self.assertEqual(caught.exception.stage, "gateway_child_source_readback")
+
     def test_parent_rejects_mismatched_aggregate_digest(self):
         _, qualified = qualification()
         result = build_bootstrap_child_result(qualified, child_files())
