@@ -90,8 +90,19 @@ class CanonicalContractTests(unittest.TestCase):
     def test_queue_recovery_is_a_separate_scheduled_workflow(self):
         recovery = (ROOT / ".github/workflows/gateway-inbox-recovery.yml").read_text(encoding="utf-8")
         self.assertIn('    - cron: "*/5 * * * *"', recovery)
-        self.assertIn("QUEUE_SCAN_MODE: recovery_only", recovery)
+        self.assertIn("&& 'targeted_reconcile' || 'recovery_only' }}", recovery)
         self.assertIn("group: gateway-inbox-lease-recovery", recovery)
+
+    def test_queue_recovery_supports_single_issue_targeted_reconciliation(self):
+        recovery = (ROOT / ".github/workflows/gateway-inbox-recovery.yml").read_text(encoding="utf-8")
+        processor = (ROOT / "scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        self.assertIn("gateway_reconcile_issue_number:", recovery)
+        self.assertIn('default: ""', recovery)
+        self.assertIn("GATEWAY_RECONCILE_ISSUE_NUMBER: ${{ inputs.gateway_reconcile_issue_number }}", recovery)
+        self.assertIn("GATEWAY_RECOVERY_REQUEST_ID: ${{ inputs.gateway_recovery_request_id }}", recovery)
+        self.assertIn('if scan_mode == "targeted_reconcile":', processor)
+        self.assertIn("targeted_reconciliation_issue()", processor)
+        self.assertIn("GATEWAY_RECONCILE_ISSUE_NUMBER", processor)
 
 
 
