@@ -1848,11 +1848,11 @@ class RepositoryAdministrationAuditContractTests(unittest.TestCase):
 
     def test_audit_is_read_only_and_requires_exact_merge_binding(self):
         request = self.make_request()
-        expected = {"contents": "read", "pull_requests": "read", "administration": "read"}
+        audit_permissions = {"contents": "write", "pull_requests": "read", "administration": "read"}
         self.assertEqual(request.spec.capability_id, "GH-021")
         self.assertFalse(request.spec.high_risk)
-        self.assertEqual(request.permissions, expected)
-        self.assertEqual(required_permissions_for_request(request), expected)
+        self.assertEqual(request.permissions, audit_permissions)
+        self.assertEqual(required_permissions_for_request(request), audit_permissions)
 
     def test_audit_rejects_missing_extra_and_malformed_fields(self):
         base = {

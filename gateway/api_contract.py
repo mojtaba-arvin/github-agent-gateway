@@ -1247,7 +1247,10 @@ def required_permissions_for_request(request: GatewayRequest) -> dict[str, str]:
     if request.operation == "bootstrap.adoption":
         mode = request.params.get("operation")
         if mode == "repository_admin_audit":
-            return {"contents": "read", "pull_requests": "read", "administration": "read"}
+            # GitHub's Get a repository endpoint exposes merge-related settings only
+            # when the token has both Contents:read and Contents:write. The audit
+            # executor remains strictly read-only and never uses this scope to mutate.
+            return {"contents": "write", "pull_requests": "read", "administration": "read"}
         if mode == "template_update_apply":
             return dict(
                 BOOTSTRAP_EXISTING_PR_APPLY_PERMISSIONS
