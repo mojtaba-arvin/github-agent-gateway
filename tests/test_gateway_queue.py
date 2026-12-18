@@ -4,7 +4,7 @@ import hashlib, json, tempfile, unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 from pathlib import Path
-from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages, queue_continuation_decision, next_scheduled_queue_scan, queue_lag_warning, queue_lag_summary_lines, write_queue_step_summary, queue_decision_record, runner_state_snapshot, queue_workflow_state, classify_queued_workflow_run, verified_result_comments_for_record, is_exact_apply_run, is_exact_legacy_apply_run, is_exact_preview_run, payload_targets_repository, recovery_dispatch_action, requeue_failed_dispatch, inspect_preview_run, inspect_legacy_apply_run, is_exact_legacy_recovery_apply_run, legacy_gh022_payload_matches
+from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, queue_batch_slot_disposition, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages, queue_continuation_decision, next_scheduled_queue_scan, queue_lag_warning, queue_lag_summary_lines, write_queue_step_summary, queue_decision_record, runner_state_snapshot, queue_workflow_state, classify_queued_workflow_run, verified_result_comments_for_record, is_exact_apply_run, is_exact_legacy_apply_run, is_exact_preview_run, payload_targets_repository, recovery_dispatch_action, requeue_failed_dispatch, inspect_preview_run, inspect_legacy_apply_run, is_exact_legacy_recovery_apply_run, legacy_gh022_payload_matches
 
 class QueueWakeupObservabilityTests(unittest.TestCase):
     def test_queue_lag_warning_is_thresholded_and_does_not_recommend_serialization_bypass(self):
@@ -413,7 +413,8 @@ class GatewayQueueRecordTests(unittest.TestCase):
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         workflow=(Path(__file__).resolve().parents[1]/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
         self.assertEqual(MAX_BATCH,5)
-        self.assertIn("if len(ready)>=MAX_BATCH:",source)
+        self.assertIn("queue_batch_slot_disposition(len(ready),None,request.repository)",source)
+        self.assertIn("queue_batch_slot_disposition(len(ready),ready_repositories,request.repository)",source)
         self.assertIn("maximum batch size reached; deferred to next queue drain",source)
         self.assertNotIn("if len(ready)>=MAX_BATCH: break",source)
         self.assertIn("ready_repositories",source)
@@ -1732,3 +1733,20 @@ class AsynchronousApplyDispatchTests(unittest.TestCase):
             "request_id": "failed-request",
             "error": "workflow_dispatch was not accepted",
         }])
+
+    def test_forty_request_backlog_reports_exact_batch_and_target_deferrals(self):
+        same_target=set()
+        same_target_results=[queue_batch_slot_disposition(0 if i==0 else 1,same_target,"owner/hot") for i in range(40)]
+        self.assertEqual(same_target_results.count("selected"),1)
+        self.assertEqual(same_target_results.count("target_serialization"),39)
+        self.assertEqual(same_target_results.count("batch_limit"),0)
+
+        independent=set()
+        independent_results=[queue_batch_slot_disposition(i,independent,f"owner/repo-{i}") for i in range(40)]
+        self.assertEqual(independent_results.count("selected"),MAX_BATCH)
+        self.assertEqual(independent_results.count("batch_limit"),40-MAX_BATCH)
+        self.assertEqual(independent_results.count("target_serialization"),0)
+
+    def test_queue_batch_slot_rejects_malformed_ready_count(self):
+        with self.assertRaises(ValueError):
+            queue_batch_slot_disposition(-1,set(),"owner/repo")
