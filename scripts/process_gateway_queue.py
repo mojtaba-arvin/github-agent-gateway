@@ -147,6 +147,12 @@ def queue_lag_summary_lines(warning:str|None)->list[str]:
         return []
     return ["## Queue lag alert","", "- WARNING: "+warning, ""]
 
+def write_queue_step_summary(report_lines:list[str])->None:
+    """Write the completed queue report once, after all summary sections are assembled."""
+    target=os.environ.get("GITHUB_STEP_SUMMARY")
+    if target:
+        Path(target).write_text("\n".join(report_lines)+"\n",encoding="utf-8")
+
 def queue_continuation_decision(queue:list[dict[str,Any]],discover_result:str,
         same_group_self_dispatch:bool=False,recovery_job_status:str|None=None)->dict[str,Any]:
     """Decide one continuation; recovery status is intentionally not a dependency."""
@@ -1745,7 +1751,7 @@ def main()->int:
             f"- REST comment pages: {METRICS['comments_pages']}",f"- GraphQL comment batches: {METRICS['graphql_comment_batches']}",
             f"- GraphQL comment point cost: {METRICS['graphql_comment_cost']}",f"- Rate-limit responses: {METRICS['rate_limit_responses']}",
             "", "No source Issue or target repository was modified."]
-        Path(target).write_text("\n".join(report)+"\n",encoding="utf-8")
+        write_queue_step_summary(report)
     if lag_warning:
         print(f"::warning title=Gateway Apply queue lag::{lag_warning}")
     if target and scan_mode!="inventory_only":
