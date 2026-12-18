@@ -1156,8 +1156,8 @@ def _changelog_heading_at_commit(client: GitHubClient, repo: str, commit_sha: st
     return matches[0]
 
 
-def execute(request: GatewayRequest, token: str, *, source_issue_number: int | None = None, actor_id: int | None = None, actor_login: str | None = None, gateway_token: str | None = None, target_app_id: int | None = None, target_installation_id: int | None = None, owner_standing_authorization: dict[str, Any] | None = None) -> dict[str, Any]:
-    client = GitHubClient(token)
+def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None = None, source_issue_number: int | None = None, actor_id: int | None = None, actor_login: str | None = None, gateway_token: str | None = None, target_app_id: int | None = None, target_installation_id: int | None = None, owner_standing_authorization: dict[str, Any] | None = None) -> dict[str, Any]:
+    client = client or GitHubClient(token)
     p = request.params
     repo = _repo_path(request)
     op = request.operation
