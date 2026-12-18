@@ -1240,7 +1240,7 @@ class P1RestCapabilityTests(unittest.TestCase):
 
         class NestedReleaseRef(FakeClient):
             def get(self, path):
-                if path.endswith("/git/ref/heads%2Frelease%2F0.1.1-rc.5"):
+                if path.endswith("/git/ref/heads/release%2F0.1.1-rc.5"):
                     self.nested_ref_path = path
                     return {"object": {"sha": observed_sha}}
                 return super().get(path)
@@ -1254,7 +1254,7 @@ class P1RestCapabilityTests(unittest.TestCase):
             with self.assertRaises(TaskError) as raised:
                 execute(request("rest.refs.delete", params), "app-token")
 
-        self.assertTrue(client.nested_ref_path.endswith("/git/ref/heads%2Frelease%2F0.1.1-rc.5"))
+        self.assertTrue(client.nested_ref_path.endswith("/git/ref/heads/release%2F0.1.1-rc.5"))
         self.assertEqual(raised.exception.stage, "branch_ref_precondition")
         self.assertEqual(raised.exception.code, "STALE_BRANCH_SHA")
         self.assertIn(f"expected {SHA}", str(raised.exception))
