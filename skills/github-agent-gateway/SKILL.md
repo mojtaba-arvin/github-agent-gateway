@@ -112,7 +112,7 @@ The lock's `source.ref` and `.github/agent-gateway.json` `gateway_ref` must alwa
 2. Replace its source-ref placeholder with the exact qualified 40-character Gateway commit SHA and set `version` to that commit's `VERSION`.
 3. Set `source.ref` to exactly the same SHA written to `.github/agent-gateway.json` `gateway_ref`.
 4. Keep the configured repository reference pointed at `.github/agent-gateway.json#gateway_repository`; do not duplicate an owner/name value or default it to the upstream repository.
-5. Add a compact root `AGENTS.md` instruction to read this lock and load the canonical Skill at the exact configured repository/ref/path before Gateway lifecycle work. Preserve unrelated instructions. The installed routing block in `templates/agent-capabilities.md` contains the same rule.
+5. Add a compact root `AGENTS.md` instruction to read this lock and load the canonical Skill at the exact configured repository/ref/path before Gateway lifecycle work. Preserve unrelated instructions. The canonical installed routing document in `.github/agent-capabilities.md` contains the same rule.
 
 ### Existing-consumer migration (lock not yet installed)
 
@@ -144,7 +144,7 @@ No scheduled cross-repository writer is installed. Consumers request UPGRADE whe
 
 For every standard installation, use the same canonical profile; do not vary actor model, permissions, task types, workflow, or generic scripts by project language.
 
-1. Copy `.github/agent-policy.example.json` (or its byte-identical `templates/target-agent-policy.json` mirror), `templates/target-agent-task.yml`, `templates/agent-capabilities.md`, `templates/target-agent-gateway.json`, `templates/target-agent-skill.json`, and all three `templates/agent-tasks/*.sh` files byte-for-byte from the qualified immutable Gateway source. Verify the template manifest and Gateway-local regression tests before installation; apply only the documented generated-field substitutions to the Skill lock.
+1. Copy `.github/agent-policy.example.json` (or its byte-identical `templates/target-agent-policy.json` mirror), `templates/target-agent-task.yml`, `.github/agent-capabilities.md`, `templates/target-agent-gateway.json`, `templates/target-agent-skill.json`, and all three `templates/agent-tasks/*.sh` files byte-for-byte from the qualified immutable Gateway source. Verify the template manifest and Gateway-local regression tests before installation; apply only the documented generated-field substitutions to the Skill lock.
 2. Set `.github/agent-gateway.json` `gateway_ref` to the exact qualified source SHA and use the authenticated owner's numeric GitHub actor ID. Do not accept actor identity from request bodies.
 3. Keep the task allowlist exactly `inspect`, `test`, and `build`; the task job has `contents: read` only.
 4. Add/update root `AGENTS.md` with a short, mandatory pointer to `.github/agent-capabilities.md`, `.github/agent-gateway.json`, and `.github/agent-gateway-skill.json`; require agents to read the canonical capability document before consequential operations. Keep the complete routing section only in `.github/agent-capabilities.md`. Preserve unrelated instructions and validate target-specific character limits.
