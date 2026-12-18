@@ -144,7 +144,7 @@ def execute(request: Any, *, client: Any, gateway_token: str | None,
         raise TaskError("conflicting duplicate manifest evidence PRs exist")
     if matching:
         pr = matching[0]
-        if pr.get("merged") is True:
+        if pr.get("merged") is True or pr.get("merged_at") is not None:
             merged_manifest = client.get(repo_path + "/contents/" + MANIFEST_PATH + "?ref=" + quote(default_branch, safe=""))
             if merged_manifest.get("encoding") != "base64" or not isinstance(merged_manifest.get("content"), str):
                 raise TaskError("merged evidence PR has no readable default-branch manifest")
