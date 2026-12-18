@@ -89,7 +89,7 @@ class BootstrapPostMergeAuditTests(unittest.TestCase):
             "target": {"repository": "target/project"},
             "params": {"run_id": run_id},
         }
-        issue = {"number": 8111, "body": "gateway-request:v1\\n" + json.dumps(request)}
+        issue = {"number": 8111, "body": "gateway-request:v1\n" + json.dumps(request)}
         result = {
             "operation": "workflow.run.cancel",
             "status": "partial",
@@ -102,7 +102,7 @@ class BootstrapPostMergeAuditTests(unittest.TestCase):
         comment = {
             "id": 789,
             "user": {"login": "github-actions[bot]"},
-            "body": "\\n".join([
+            "body": "\n".join([
                 "gateway-result:v1", "", "Request: " + request_id,
                 "Status: partial", "Workflow run: https://github.com/gateway/actions/runs/99",
                 "", "JSON result:", json.dumps(result),
