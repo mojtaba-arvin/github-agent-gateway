@@ -11,6 +11,7 @@ import json
 import os
 import re
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -85,6 +86,95 @@ def _audit_from_issue(gateway_client: Any, issue_number: int, expected_request_i
     return data
 
 
+def _gh024_from_issue(gateway_client: Any, issue_number: int, authorization_issue_number: int,
+                      repository: str, actor_id: int | None, readback_value: Any) -> dict[str, Any]:
+    if issue_number != authorization_issue_number or type(actor_id) is not int or actor_id <= 0:
+        raise TaskError("GH-024 requires an explicit authorization Issue authored by the authenticated Gateway actor")
+    issue_path = f"/repos/{GATEWAY_REPOSITORY}/issues/{issue_number}"
+    issue = gateway_client.get(issue_path)
+    user = issue.get("user") if isinstance(issue, dict) else {}
+    if (
+        not isinstance(issue, dict) or "pull_request" in issue
+        or issue.get("state") not in {"open", "closed"}
+        or type(user.get("id")) is not int or user.get("id") != actor_id
+    ):
+        raise TaskError("GH-024 authorization Issue identity or author is not verified")
+    body = issue.get("body")
+    if not isinstance(body, str) or not body.startswith("gateway-request:v1"):
+        raise TaskError("GH-024 authorization Issue has no Gateway request envelope")
+    try:
+        envelope = json.loads(body.split("\\n", 1)[1])
+    except (IndexError, ValueError):
+        raise TaskError("GH-024 authorization Issue envelope is malformed") from None
+    request_id = envelope.get("request_id")
+    if (
+        not isinstance(request_id, str)
+        or envelope.get("operation") != "rest.repository.auto_merge.update"
+        or envelope.get("target", {}).get("repository", "").casefold() != repository.casefold()
+        or envelope.get("params", {}).get("allow_auto_merge") is not True
+    ):
+        raise TaskError("GH-024 authorization Issue is not bound to the exact target and true setting")
+    comments = gateway_client.paginate(issue_path + "/comments?per_page=100")
+    matches = []
+    for comment in comments:
+        comment_body = comment.get("body")
+        if not isinstance(comment_body, str) or "gateway-result:v1" not in comment_body:
+            continue
+        if f"Request: {request_id}" not in comment_body:
+            continue
+        parsed = None
+        raw = comment_body
+        if "JSON result:" in comment_body:
+            raw = comment_body.split("JSON result:", 1)[1].strip()
+            try:
+                parsed = json.loads(raw)
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(parsed, dict) or parsed.get("request_id") != request_id:
+                continue
+            terminal_status = parsed.get("status")
+            data = parsed.get("data") if isinstance(parsed.get("data"), dict) else {}
+        else:
+            status_match = re.search(r"(?m)^Status: (failed|forbidden|unknown)$", comment_body)
+            if not status_match:
+                continue
+            terminal_status = status_match.group(1)
+            data = {}
+        run_match = re.search(r"(?m)^Workflow run: (https://\\S+)$", comment_body)
+        if not run_match:
+            continue
+        matches.append((comment, parsed, raw, terminal_status, data, run_match.group(1)))
+    if len(matches) != 1:
+        raise TaskError("GH-024 authorization Issue must have exactly one correlated terminal result")
+    comment, parsed, raw, terminal_status, data, run_url = matches[0]
+    if terminal_status == "ok":
+        if (
+            not isinstance(parsed, dict)
+            or parsed.get("operation") != "rest.repository.auto_merge.update"
+            or parsed.get("repository", "").casefold() != repository.casefold()
+            or data.get("verified") is not True
+            or data.get("allow_auto_merge") is not True
+        ):
+            raise TaskError("successful GH-024 result does not verify allow_auto_merge=true")
+    elif terminal_status not in {"failed", "forbidden", "unknown"}:
+        raise TaskError("GH-024 terminal result status is not recognized")
+    comment_id = comment.get("id")
+    if type(comment_id) is not int or comment_id <= 0:
+        raise TaskError("GH-024 terminal result comment identity is unavailable")
+    return {
+        "request_id": request_id,
+        "terminal_status": terminal_status,
+        "data": data,
+        "issue_number": issue_number,
+        "authorization_issue_number": authorization_issue_number,
+        "run_url": run_url,
+        "result_url": f"https://github.com/{GATEWAY_REPOSITORY}/issues/{issue_number}#issuecomment-{comment_id}",
+        "result_sha256": hashlib.sha256(raw.encode("utf-8")).hexdigest(),
+        "readback_value": readback_value if type(readback_value) is bool else None,
+        "readback_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+    }
+
+
 def _read_branch_protection(client: Any, repository_path: str, branch: str) -> tuple[str, Any]:
     try:
         value = client.get(repository_path + "/branches/" + quote(branch, safe="") + "/protection")
@@ -112,7 +202,7 @@ def _load_recorder() -> Any:
 
 
 def execute(request: Any, *, client: Any, gateway_token: str | None,
-            target_info: dict[str, Any], repository_id: int) -> dict[str, Any]:
+            target_info: dict[str, Any], repository_id: int, actor_id: int | None = None) -> dict[str, Any]:
     p = request.params
     repository = request.repository
     repo_path = f"/repos/{repository}"
@@ -254,8 +344,14 @@ def execute(request: Any, *, client: Any, gateway_token: str | None,
         "rulesets": audit["rulesets"],
         "branch_protection_state": branch_state,
     }
+    gh024_result = None
+    if p.get("gh024_issue_number") is not None:
+        gh024_result = _gh024_from_issue(
+            gateway_client, p["gh024_issue_number"], p["authorization_issue_number"],
+            repository, actor_id, settings.get("allow_auto_merge"),
+        )
     recorder = _load_recorder()
-    updated_manifest = recorder(manifest, record)
+    updated_manifest = recorder(manifest, record, gh024_result)
     if updated_manifest == manifest:
         return _result("bootstrap.adoption", "already_applied", {
             "mode": "repository_admin_record", "repository": repository,
