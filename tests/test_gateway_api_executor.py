@@ -4594,7 +4594,7 @@ class BootstrapRepositoryAdministrationAuditTests(unittest.TestCase):
         self.assertEqual(data["status"], "MATCH")
         self.assertEqual(data["audit_status"], "OBSERVED")
         self.assertEqual(data["administration_status"], "MATCH")
-        self.assertEqual(data["request_id"], "gateway-test-request")
+        self.assertEqual(data["request_id"], "gateway-20261207-acceptance")
         self.assertTrue(data["idempotency_key"])
         self.assertTrue(data["observed_at"])
         self.assertEqual(data["file_sync_status"], "MERGED_VERIFIED")
