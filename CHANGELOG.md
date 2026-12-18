@@ -15,6 +15,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 - Keep the request schema, runtime allowlist, machine-readable capability catalog, and generated target skill lock aligned at Gateway 0.1.1-rc.4.
 - Request the Contents:write token scope required by GitHub to read merge-related repository settings in the strictly read-only GH-021 audit.
 
+### Documentation
+- Record the merged Bootstrap Gateway Child rc.4 pin and the completed 11-target GH-021 audit/evidence acceptance.
+
 ## [0.1.1-rc.3] - 2026-12-18
 
 ### Fixed
