@@ -10,6 +10,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ### Fixed
 - Source Bootstrap child routing updates from the canonical `.github/agent-capabilities.md` at the exact Gateway commit; keep `templates/agent-capabilities.md` as a fresh-install starter template only.
+- Validate the parent adapter's child-file digest against the exact canonical routing source path declared by the immutable Gateway manifest.
 
 ## [0.1.1-rc.2] - 2026-12-18
 
