@@ -10,6 +10,7 @@ on:
 permissions:
   contents: read
 
+ # Keep issue-open and retry-comment previews from cancelling each other's queued run.
 concurrency:
   group: gateway-inbox-admission-${{ github.event.issue.number }}-${{ github.event_name }}
   cancel-in-progress: false
