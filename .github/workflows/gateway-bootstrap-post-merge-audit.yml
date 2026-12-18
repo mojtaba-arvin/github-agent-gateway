@@ -71,7 +71,7 @@ jobs:
           private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
           owner: ${{ matrix.target_owner }}
           repositories: ${{ matrix.target_repository_name }}
-          permission-contents: write
+          permission-contents: read
           permission-pull-requests: read
           permission-administration: read
       - name: Reconcile exact merged PR and repository administration state
