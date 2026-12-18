@@ -1276,7 +1276,7 @@ class P1RestCapabilityTests(unittest.TestCase):
         self.assertEqual(result["status"], "ok")
         self.assertEqual(result["data"]["deleted_ref"], "heads/" + branch)
         self.assertTrue(client.deleted_ref)
-        self.assertGreaterEqual(client.get_calls.count(REPO + expected_ref_path), 3)
+        self.assertGreaterEqual(sum(path.endswith(expected_ref_path) for path in client.get_calls), 3)
         self.assertTrue(any(path.endswith("/compare/main..." + encoded) for path in client.get_calls))
         self.assertTrue(any(method == "DELETE" and path.endswith("/git/refs/heads/" + encoded)
                             for method, path, _, _ in client.calls))
@@ -1445,7 +1445,7 @@ class P1RestCapabilityTests(unittest.TestCase):
                     return {"object": {"sha": SHA}}
                 if path.endswith("/branches/" + target_branch.replace("/", "%2F")):
                     return {"name": target_branch, "protected": False}
-                if path.endswith("/compare/main..." + target_branch):
+                if path.endswith("/compare/main..." + target_branch.replace("/", "%2F")):
                     return {"status": "identical", "ahead_by": 0, "behind_by": 0, "commits": [], "files": []}
                 return super().get(path)
 
