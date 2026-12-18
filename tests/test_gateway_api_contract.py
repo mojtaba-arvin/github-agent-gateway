@@ -34,7 +34,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         rc5 = changelog.split("## [0.1.1-rc.5]", 1)[1].split("\n## [", 1)[0]
         self.assertIn("compatibility-only GH-021 pin", rc5)
         self.assertIn("queue-lag warning", rc5)
-        self.assertIn("terminal", rc5)
+        self.assertIn("active-queue", rc5)
         self.assertIn(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, rc5)
         self.assertIn("primary source for new Template Update requests", rc5)
         self.assertIn("84514874908d5c7c8ef37d07a4058dd477c853fe", rc5)
