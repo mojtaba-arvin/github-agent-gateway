@@ -1750,3 +1750,10 @@ class AsynchronousApplyDispatchTests(unittest.TestCase):
     def test_queue_batch_slot_rejects_malformed_ready_count(self):
         with self.assertRaises(ValueError):
             queue_batch_slot_disposition(-1,set(),"owner/repo")
+
+
+    def test_preview_rejection_report_heredoc_closes_at_shell_column_zero(self):
+        workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
+        report = workflow.split('case "$ERROR_CODE" in', 1)[1].split("esac", 1)[0]
+        self.assertIn("\n          PY\n", report)
+        self.assertNotIn("\n              PY\n", report)
