@@ -1221,7 +1221,10 @@ class SerializedInboxSelfDispatchTests(unittest.TestCase):
         self.assertIn("Next serialized queue scan dispatch accepted at", continuation)
         self.assertNotIn("wake-observer:", workflow)
         self.assertIn('    - cron: "*/5 * * * *"', recovery)
-        self.assertIn("QUEUE_SCAN_MODE: recovery_only", recovery)
+        self.assertIn("gateway_reconcile_issue_number:", recovery)
+        self.assertIn("&& 'targeted_reconcile' || 'recovery_only' }}", recovery)
+        self.assertIn("GATEWAY_RECONCILE_ISSUE_NUMBER: ${{ inputs.gateway_reconcile_issue_number }}", recovery)
+        self.assertIn("GATEWAY_RECOVERY_REQUEST_ID: ${{ inputs.gateway_recovery_request_id }}", recovery)
         self.assertIn("group: gateway-inbox-lease-recovery", recovery)
     def test_active_queue_leaves_dispatching_lease_recovery_to_recovery_scan(self):
         root = Path(__file__).resolve().parents[1]
