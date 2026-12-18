@@ -1830,3 +1830,40 @@ class GH005StandingLifecycleAuthorizationDocumentationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RepositoryAdministrationAuditContractTests(unittest.TestCase):
+    def make_request(self, **overrides):
+        params = {
+            "contract_version": 1,
+            "operation": "repository_admin_audit",
+            "merged_pr_number": 42,
+            "merge_sha": "a" * 40,
+        }
+        params.update(overrides)
+        return parse_request(body("bootstrap.adoption", params))
+
+    def test_audit_is_read_only_and_requires_exact_merge_binding(self):
+        request = self.make_request()
+        expected = {"contents": "read", "pull_requests": "read", "administration": "read"}
+        self.assertEqual(request.spec.capability_id, "GH-021")
+        self.assertFalse(request.spec.high_risk)
+        self.assertEqual(request.permissions, expected)
+        self.assertEqual(required_permissions_for_request(request), expected)
+
+    def test_audit_rejects_missing_extra_and_malformed_fields(self):
+        base = {
+            "contract_version": 1,
+            "operation": "repository_admin_audit",
+            "merged_pr_number": 42,
+            "merge_sha": "a" * 40,
+        }
+        for params in (
+            {key: value for key, value in base.items() if key != "merge_sha"},
+            {**base, "source_commit": "b" * 40},
+            {**base, "merged_pr_number": 0},
+            {**base, "merge_sha": "not-a-sha"},
+            {**base, "contract_version": True},
+        ):
+            with self.subTest(params=params), self.assertRaises(TaskError):
+                parse_request(body("bootstrap.adoption", params))
