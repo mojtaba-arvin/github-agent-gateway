@@ -364,13 +364,13 @@ class GitHubClient:
                     elapsed_ms=int((time.monotonic() - started) * 1000), headers=exc.headers,
                 )
                 if is_rate_limit_response(exc.code, exc.headers, detail):
-                    retry_safe = not self.mutation_succeeded and (not _is_mutation_request(method, path, payload) or method.upper() in {"PUT", "DELETE"})
-                raise GitHubAPIError(exc.code, detail, exc.headers, retry_safe=retry_safe) from exc
+                    raise GitHubAPIError(exc.code, detail, exc.headers, retry_safe=not self.mutation_succeeded) from exc
                 if retryable_request and exc.code in {502, 503, 504} and attempt + 1 < max_attempts:
                     delay = min(int(exc.headers.get("Retry-After", "2") or "2"), 10)
                     time.sleep(max(delay, 1))
                     continue
-                raise GitHubAPIError(exc.code, detail, exc.headers, retry_safe=not self.mutation_succeeded) from exc
+                retry_safe = not self.mutation_succeeded and (not _is_mutation_request(method, path, payload) or method.upper() in {"PUT", "DELETE"})
+                raise GitHubAPIError(exc.code, detail, exc.headers, retry_safe=retry_safe) from exc
             except urllib.error.URLError as exc:
                 self._last_response_metadata = {
                     "http_status": None,
