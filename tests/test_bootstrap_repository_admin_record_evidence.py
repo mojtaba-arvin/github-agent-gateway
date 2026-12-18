@@ -51,7 +51,7 @@ class GatewayAuditClient:
         )
 
     def get(self, path):
-        return {"state": "open", "body": self.body}
+        return {"state": "closed", "body": self.body}
 
     def paginate(self, path):
         return self.comments
