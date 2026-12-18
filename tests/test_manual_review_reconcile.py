@@ -37,7 +37,7 @@ class ManualReviewReconciliationTests(unittest.TestCase):
         workflow = Path(__file__).resolve().parents[1] / ".github/workflows/gateway-bootstrap-post-merge-audit.yml"
         content = workflow.read_text(encoding="utf-8")
         self.assertIn('cron: "*/15 * * * *"', content)
-        self.assertIn("permission-contents: read", content)
+        self.assertIn("permission-contents: write", content)
         self.assertIn("permission-pull-requests: read", content)
         self.assertIn("permission-administration: read", content)
         self.assertIn("permission-actions: read", content)

@@ -17,7 +17,7 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
     def test_preview_admission_concurrency_is_scoped_per_issue(self):
         workflow = Path(__file__).resolve().parents[1] / ".github/workflows/gateway-inbox-preview.yml"
         content = workflow.read_text(encoding="utf-8")
-        self.assertIn("group: gateway-inbox-admission-${{ github.event.issue.number }}", content)
+        self.assertIn("group: gateway-inbox-admission-${{ github.event.issue.number }}-${{ github.event_name }}", content)
         self.assertIn("cancel-in-progress: false", content)
 
     def test_durable_queue_wakeup_is_serialized_and_checks_exact_workflow_state(self):

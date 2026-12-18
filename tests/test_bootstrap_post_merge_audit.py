@@ -4,6 +4,7 @@ import json
 import unittest
 
 from scripts.reconcile_bootstrap_post_merge_audit import (
+    audit_result_summary,
     build_audit_request,
     parse_request_body,
     template_update_context,
@@ -78,6 +79,37 @@ class BootstrapPostMergeAuditTests(unittest.TestCase):
         self.assertEqual(request["params"]["operation"], "repository_admin_audit")
         self.assertEqual(request["params"]["merged_pr_number"], 77)
         self.assertEqual(request["params"]["merge_sha"], merge_sha)
+
+    def test_audit_summary_preserves_complete_read_only_evidence(self):
+        context = {
+            "source_request_id": "gateway-source-1",
+            "target_repository": "target/project",
+            "pull_request_number": 77,
+        }
+        marker = {"merge_sha": "a" * 40}
+        evidence = {
+            "target_repository_id": 123,
+            "default_branch": "main",
+            "manifest_blob_sha": "b" * 40,
+            "gateway_sha": "c" * 40,
+            "rulesets_sha256": "d" * 64,
+            "file_sync_status": "MERGED_VERIFIED",
+        }
+        data = {
+            "audit_status": "OBSERVED",
+            "administration_status": "MATCH",
+            "desired": {"delete_branch_on_merge": True},
+            "comparison": {"delete_branch_on_merge": {"observed": True, "desired": True}},
+            "evidence": evidence,
+            "mutation_performed": False,
+            "gh024_requested": False,
+        }
+        summary = audit_result_summary(context, marker, 88, "gateway-audit-1", "MATCH", data)
+        self.assertEqual(summary["evidence"], evidence)
+        self.assertEqual(summary["gateway_sha"], "c" * 40)
+        self.assertFalse(summary["mutation_performed"])
+        self.assertFalse(summary["gh024_requested"])
+        self.assertEqual(summary["merge_sha"], "a" * 40)
 
     def test_partial_workflow_cancel_is_reconciled_only_for_exact_run_identity(self):
         request_id = "gateway-cancel-50089484334"
