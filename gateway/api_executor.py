@@ -1178,6 +1178,7 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                 repository_id=repository_id,
                 target_app_id=target_app_id,
                 target_installation_id=target_installation_id,
+                gateway_sha=os.environ.get("GITHUB_SHA"),
             )
         if p.get("operation") in {"template_update_preview", "template_update_apply"}:
             from .bootstrap_template_update import execute as execute_bootstrap_template_update
