@@ -142,6 +142,8 @@ def execute(
                 "name": item.get("name"),
                 "target": item.get("target"),
                 "enforcement": item.get("enforcement"),
+                "conditions": item.get("conditions"),
+                "rules": item.get("rules"),
             }
             for item in rulesets
             if item.get("enforcement") == "active"
