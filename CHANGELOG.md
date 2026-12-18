@@ -6,6 +6,11 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+## [0.1.1-rc.3] - 2026-12-18
+
+### Fixed
+- Source Bootstrap child routing updates from the canonical `.github/agent-capabilities.md` at the exact Gateway commit; keep `templates/agent-capabilities.md` for fresh installations only.
+
 ## [0.1.1-rc.2] - 2026-12-18
 
 ### Added
