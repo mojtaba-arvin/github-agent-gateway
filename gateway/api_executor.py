@@ -1180,6 +1180,15 @@ def execute(request: GatewayRequest, token: str, *, source_issue_number: int | N
                 target_installation_id=target_installation_id,
                 gateway_sha=os.environ.get("GITHUB_SHA"),
             )
+        if p.get("operation") == "repository_admin_record":
+            from .bootstrap_repository_admin_record import execute as execute_bootstrap_repository_admin_record
+            return execute_bootstrap_repository_admin_record(
+                request,
+                client=client,
+                gateway_token=gateway_token,
+                target_info=target_info,
+                repository_id=repository_id,
+            )
         if p.get("operation") in {"template_update_preview", "template_update_apply"}:
             from .bootstrap_template_update import execute as execute_bootstrap_template_update
             return execute_bootstrap_template_update(
