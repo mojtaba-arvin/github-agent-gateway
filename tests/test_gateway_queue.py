@@ -185,6 +185,32 @@ class QueueWakeupObservabilityTests(unittest.TestCase):
         self.assertEqual(inventory["oldest_queued_run_id"],9003)
         self.assertEqual(inventory["oldest_queued_age_seconds"],300)
 
+    def test_oldest_queued_request_order_uses_admission_time_before_manual_review(self):
+        from scripts.process_gateway_queue import queue_issue_order_key
+        issues=[
+            {"number":11,"created_at":"2026-12-18T15:00:00Z"},
+            {"number":12,"created_at":"2026-12-18T15:05:00Z"},
+            {"number":13,"created_at":"2026-12-18T14:00:00Z"},
+        ]
+        comments={
+            11:[{"user":{"login":"github-actions[bot]"},"body":render({"status":"queued","queued_at":"2026-12-18T15:10:00Z"})}],
+            12:[{"user":{"login":"github-actions[bot]"},"body":render({"status":"queued","queued_at":"2026-12-18T15:06:00Z"})}],
+            13:[{"user":{"login":"github-actions[bot]"},"body":render({"status":"manual_review","queued_at":"2026-12-18T14:00:00Z"})}],
+        }
+        ordered=sorted(issues,key=lambda item:queue_issue_order_key(item,comments))
+        self.assertEqual([item["number"] for item in ordered],[12,11,13])
+
+    def test_durable_queue_issue_inventory_reads_every_linked_page(self):
+        from scripts.process_gateway_queue import pages
+        repository="mojtaba-arvin/github-agent-gateway"
+        first=[{"number":10},{"number":11}]
+        second=[{"number":12}]
+        link={"link":'<https://api.github.com/repos/mojtaba-arvin/github-agent-gateway/issues?state=open&labels=gateway-request&per_page=100&page=2>; rel="next"'}
+        with patch("scripts.process_gateway_queue.api",side_effect=[(first,link),(second,{})]) as request:
+            issues=pages("token","/repos/mojtaba-arvin/github-agent-gateway/issues?state=open&labels=gateway-request&per_page=100",repository,"1485549376")
+        self.assertEqual([item["number"] for item in issues],[10,11,12])
+        self.assertEqual(request.call_count,2)
+
     def test_due_queue_continuation_is_dispatched_even_when_recovery_runner_is_queued(self):
         admitted = [{"issue_number": 6422, "self_dispatches_inbox": False}]
         decision = queue_continuation_decision(admitted, "success", recovery_job_status="queued")
