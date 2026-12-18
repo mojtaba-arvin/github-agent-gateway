@@ -10,6 +10,7 @@ from gateway.api_contract import (
     parse_request,
     required_permissions_for_request,
 )
+from gateway.bootstrap_repository_admin_record import _record_prs_path
 from gateway.task import TaskError
 
 
@@ -35,7 +36,7 @@ class RepositoryAdminRecordContractTests(unittest.TestCase):
             "audit_request_id": "gateway-20261218-audit-retry2-resilient-delivery",
             "audit_idempotency_key": "c" * 64,
             "idempotency_key": "repository-admin-record-v1:" + hashlib.sha256(
-                ("mojtaba-arvin/resilient-delivery|" + "a" * 40 + "|" + "c" * 64).encode()
+                ("mojtaba-arvin/resilient-delivery|" + "a" * 40 + "|" + "c" * 64 + "|gateway-20261218-record-0001").encode()
             ).hexdigest(),
         }
 
@@ -94,6 +95,16 @@ class RepositoryAdminRecordContractTests(unittest.TestCase):
         record = next(item for item in adoption["then"]["properties"]["params"]["oneOf"] if item.get("properties", {}).get("operation", {}).get("const") == "repository_admin_record")
         self.assertIn("idempotency_key", record["required"])
         self.assertEqual(record["properties"]["idempotency_key"]["pattern"], "^repository-admin-record-v1:[0-9a-f]{64}$")
+
+    def test_existing_record_pr_lookup_is_head_filtered_and_bounded(self):
+        path = _record_prs_path(
+            "mojtaba-arvin/resilient-delivery",
+            "chore/issue-8245-repository-admin-evidence-1234567890abcdef",
+            "main",
+        )
+        self.assertIn("head=mojtaba-arvin%3Achore%2Fissue-8245-repository-admin-evidence-1234567890abcdef", path)
+        self.assertIn("base=main", path)
+        self.assertIn("per_page=10", path)
 
 
 if __name__ == "__main__":
