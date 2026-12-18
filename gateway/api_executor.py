@@ -203,9 +203,9 @@ class GitHubClient:
             try:
                 result = self._request(method, path, payload, host=host, content_type=content_type, raw=raw, retryable=retryable)
             except Exception as exc:
-                self._record_readback(path, exc)
+                self._record_readback(method_upper, path, exc)
                 raise
-            self._record_readback(path, None)
+            self._record_readback(method_upper, path, None)
             return result
         request_bytes = raw if raw is not None else (None if payload is None else _json_bytes(payload))
         if len(self.mutation_evidence) >= 12:
@@ -273,7 +273,7 @@ class GitHubClient:
         entry["error_code"] = error_code[:80]
         entry["error_count"] = max(0, min(int(error_count), 100))
 
-    def _record_readback(self, path: str, error: Exception | None) -> None:
+    def _record_readback(self, method: str, path: str, error: Exception | None) -> None:
         if self._pending_mutation_index is None:
             return
         entry = self.mutation_evidence[self._pending_mutation_index]
@@ -284,7 +284,7 @@ class GitHubClient:
         metadata = self._last_response_metadata
         status = metadata.get("http_status")
         readbacks.append({
-            "method": "GET",
+            "method": method,
             "path": path[:500],
             "http_status": status,
             "response_sha256": metadata.get("response_sha256", ""),
