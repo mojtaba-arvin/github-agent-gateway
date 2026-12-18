@@ -158,6 +158,39 @@ class GatewayInstanceQualificationTests(unittest.TestCase):
 
     @patch("gateway.instance._read_text_file")
     @patch("gateway.instance._api_get")
+
+    @patch("gateway.instance._read_text_file")
+    @patch("gateway.instance._api_get")
+    def test_live_discovery_rejects_ungranted_administration_read(self, api_get, read_text):
+        def get(path, token):
+            if path == "/repositories/12345":
+                return ({"id": 12345, "full_name": "operator/gateway", "visibility": "private"}, {})
+            if path == "/repos/operator/gateway":
+                return ({"id": 12345, "full_name": "operator/gateway"}, {})
+            if path == "/repos/operator/gateway/commits/" + "a" * 40:
+                return ({"sha": "a" * 40}, {})
+            if path == "/installation":
+                return ({"id": 444, "app_id": 67890, "permissions": {"metadata": "read", "contents": "read", "pull_requests": "read"}}, {})
+            if path == "/repos/target/project":
+                return ({"id": 98765, "full_name": "target/project", "visibility": "private"}, {})
+            if path == "/installation/repositories?per_page=100":
+                return ({"repositories": [{"id": 98765, "full_name": "target/project"}]}, {})
+            raise AssertionError("unexpected discovery GET " + path)
+        api_get.side_effect = get
+        read_text.side_effect = ["1.2.3", "# canonical skill", '{"capabilities":[]}', "# routing document"]
+        result = discover_gateway_instance(
+            CONFIG, "target/project",
+            gateway_token="gateway-read-token",
+            target_app_token="target-installation-token",
+            required_permissions={"administration": "read"},
+            target_app_id=67890,
+            target_installation_id=444,
+            expected_target_repository_id=98765,
+        )
+        self.assertFalse(result["qualified"])
+        self.assertEqual(result["status"], GATEWAY_PERMISSION_INSUFFICIENT)
+        self.assertEqual(result["stage"], "permissions")
+
     def test_live_discovery_rejects_bootstrap_target_id_mismatch_before_installation_scope(self, api_get, read_text):
         def get(path, token):
             if path == "/repositories/12345":
