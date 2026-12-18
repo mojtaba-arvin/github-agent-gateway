@@ -6,6 +6,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Added
+- Add a read-only GH-021 post-merge repository-administration audit bound to the exact target repository, merged PR, and merge SHA; report MATCH/NEEDS_UPDATE/NOT_CONFIGURED/FORBIDDEN/UNKNOWN without invoking GH-024 or changing repository governance.
+
 ## [0.1.1-rc.1] - 2026-12-17
 
 ### Fixed
