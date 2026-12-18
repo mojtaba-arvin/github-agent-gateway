@@ -100,6 +100,7 @@ class GatewayAutoMergeAuthorizationClient:
             }),
         }
         result = {
+            "capability_id": "GH-024",
             "operation": "rest.repository.auto_merge.update",
             "repository": REPOSITORY,
             "request_id": self.request_id,
