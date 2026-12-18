@@ -7,6 +7,7 @@ from scripts.reconcile_bootstrap_post_merge_audit import (
     build_audit_request,
     parse_request_body,
     template_update_context,
+    workflow_cancel_context,
 )
 
 
@@ -77,6 +78,46 @@ class BootstrapPostMergeAuditTests(unittest.TestCase):
         self.assertEqual(request["params"]["operation"], "repository_admin_audit")
         self.assertEqual(request["params"]["merged_pr_number"], 77)
         self.assertEqual(request["params"]["merge_sha"], merge_sha)
+
+    def test_partial_workflow_cancel_is_reconciled_only_for_exact_run_identity(self):
+        request_id = "gateway-cancel-50089484334"
+        run_id = 50089484334
+        request = {
+            "schema_version": 1,
+            "request_id": request_id,
+            "operation": "workflow.run.cancel",
+            "target": {"repository": "target/project"},
+            "params": {"run_id": run_id},
+        }
+        issue = {"number": 8111, "body": "gateway-request:v1\\n" + json.dumps(request)}
+        result = {
+            "operation": "workflow.run.cancel",
+            "status": "partial",
+            "data": {
+                "run_id": run_id,
+                "status": "in_progress",
+                "outcome": "cancellation_pending",
+            },
+        }
+        comment = {
+            "id": 789,
+            "user": {"login": "github-actions[bot]"},
+            "body": "\\n".join([
+                "gateway-result:v1", "", "Request: " + request_id,
+                "Status: partial", "Workflow run: https://github.com/gateway/actions/runs/99",
+                "", "JSON result:", json.dumps(result),
+            ]),
+        }
+        context = workflow_cancel_context(issue, [comment])
+        self.assertEqual(context["kind"], "workflow_cancel_reconcile")
+        self.assertEqual(context["run_id"], run_id)
+        result["data"]["run_id"] = run_id + 1
+        comment["body"] = comment["body"].replace(json.dumps({
+            "operation": "workflow.run.cancel",
+            "status": "partial",
+            "data": {"run_id": run_id, "status": "in_progress", "outcome": "cancellation_pending"},
+        }), json.dumps(result))
+        self.assertIsNone(workflow_cancel_context(issue, [comment]))
 
     def test_invalid_merge_sha_is_rejected(self):
         with self.assertRaises(ValueError):
