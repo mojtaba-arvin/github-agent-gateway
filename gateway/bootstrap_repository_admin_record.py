@@ -135,11 +135,12 @@ def execute(request: Any, *, client: Any, gateway_token: str | None,
     existing_prs = client.paginate(repo_path + f"/pulls?state=all&base={quote(default_branch, safe='')}&per_page=100")
     matching = [
         item for item in existing_prs
-        if item.get("head", {}).get("ref") == branch
-        and marker in str(item.get("body") or "")
+        if marker in str(item.get("body") or "")
     ]
     if len(matching) > 1:
         raise TaskError("conflicting duplicate manifest evidence PRs exist")
+    if matching and matching[0].get("head", {}).get("ref") != branch:
+        raise TaskError("a conflicting manifest evidence PR exists on a non-deterministic branch")
     if matching:
         pr = matching[0]
         if pr.get("merged") is True:
