@@ -420,6 +420,14 @@
                     "minLength": 40,
                     "maxLength": 128,
                     "pattern": "^repository-admin-record-v1:[0-9a-f]{64}$"
+                  },
+                  "gh024_issue_number": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "authorization_issue_number": {
+                    "type": "integer",
+                    "minimum": 1
                   }
                 }
               }
