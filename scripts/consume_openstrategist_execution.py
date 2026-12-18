@@ -374,6 +374,7 @@ def main() -> int:
         Path(os.environ["RESULT_FILE"]).write_text(json.dumps(final,ensure_ascii=False,indent=2,sort_keys=True)+"\n")
         print(json.dumps({"status":"success","execution_id":plan["execution_id"],
                           "disposition":record_disposition,"record_readback":"verified",
+                          "execution_record_status":record_status,
                           "observer_run_id":result.get("observer_run_id")},sort_keys=True))
     return 0
 
