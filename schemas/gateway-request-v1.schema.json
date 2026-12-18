@@ -289,8 +289,7 @@
                       "3a46eef64de7932054916dcfe3acda0c2f6ae392",
                       "f915df7610efad69b31a718ff2a5350e41de9617",
                       "7bd2cdee2d3b89c762b50ed0cc1c8e611951138f",
-                      "e38363c597a69a708dc7bc90bfa69c313297e523",
-                      "bff8eb83638b51bce4c0461a912366bf074322fc"
+                      "e38363c597a69a708dc7bc90bfa69c313297e523"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
                     "description": "Exact approved immutable Bootstrap source SHA. Previous approved dev39 and dev34 commits remain compatibility-only.",
