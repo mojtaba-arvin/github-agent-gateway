@@ -304,6 +304,19 @@ jobs:
           permission-metadata: read
           permission-contents: read
 
+      - name: Mint a Gateway audit-issue read token for manifest recording
+        id: gateway-audit-read-token
+        if: steps.validate-request.outcome == 'success' && steps.duplicate-validation.outcome == 'success' && steps.atomic-claim.outcome == 'success' && steps.validate-request.outputs.operation == 'bootstrap.adoption' && steps.validate-request.outputs.bootstrap_mode == 'repository_admin_record'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-metadata: read
+          permission-contents: read
+          permission-issues: read
+
       - name: Mint installation-wide metadata-read token for GH-023 only
         id: installation-token
         if: steps.validate-request.outcome == 'success' && steps.duplicate-validation.outcome == 'success' && steps.atomic-claim.outcome == 'success' && steps.validate-request.outputs.operation == 'rest.installation.repositories.list'
@@ -458,7 +471,7 @@ jobs:
           GH_APP_TOKEN: ${{ steps.release-app-token.outputs.token || steps.installation-token.outputs.token || steps.app-token.outputs.token }}
           GATEWAY_CHILD_APP_TOKEN: ${{ steps.child-app-token.outputs.token }}
           GH_TOKEN: ${{ steps.release-app-token.outputs.token || steps.installation-token.outputs.token || steps.app-token.outputs.token }}
-          GATEWAY_DISCOVERY_TOKEN: ${{ steps.gateway-source-read-token.outputs.token || steps.gateway-app-token.outputs.token }}
+          GATEWAY_DISCOVERY_TOKEN: ${{ steps.gateway-audit-read-token.outputs.token || steps.gateway-source-read-token.outputs.token || steps.gateway-app-token.outputs.token }}
           GATEWAY_APP_JWT: ${{ steps.app-installation-jwt.outputs.token }}
           GATEWAY_APP_ID: ${{ steps.release-app-token.outcome == 'success' && vars.GATEWAY_RELEASE_APP_ID || vars.GATEWAY_APP_ID }}
           GATEWAY_INSTALLATION_ID: ${{ steps.release-app-token.outputs.installation-id || steps.child-app-token.outputs.installation-id || steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id }}

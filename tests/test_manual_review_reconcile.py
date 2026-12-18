@@ -52,7 +52,7 @@ class ManualReviewReconciliationTests(unittest.TestCase):
         content = workflow.read_text(encoding="utf-8")
         self.assertIn("id: gateway-source-read-token", content)
         self.assertIn("permission-contents: read", content)
-        self.assertIn("GATEWAY_DISCOVERY_TOKEN: ${{ steps.gateway-source-read-token.outputs.token || steps.gateway-app-token.outputs.token }}", content)
+        self.assertIn("GATEWAY_DISCOVERY_TOKEN: ${{ steps.gateway-audit-read-token.outputs.token || steps.gateway-source-read-token.outputs.token || steps.gateway-app-token.outputs.token }}", content)
         self.assertIn("steps.gateway-source-read-token.outcome == 'success'", content)
         self.assertIn("steps.validate-request.outputs.operation == 'workflow.dispatch'", content)
 
