@@ -3,6 +3,8 @@ import unittest
 from scripts.consume_openstrategist_execution import (
     ConsumerError,
     PR_MERGE_TIMEOUT_SECONDS,
+    COLLECTOR_RUN_TIMEOUT_SECONDS,
+    OBSERVER_RUN_TIMEOUT_SECONDS,
     ensure_execution_id_not_recorded,
     select_existing_downstream_run,
     select_existing_workflow_run,
@@ -14,6 +16,10 @@ class ConsumerValidationTests(unittest.TestCase):
     def test_execution_record_pr_wait_allows_policy_checks_to_finish_within_job_timeout(self):
         self.assertGreater(PR_MERGE_TIMEOUT_SECONDS, 20 * 60)
         self.assertLess(PR_MERGE_TIMEOUT_SECONDS, 90 * 60)
+
+    def test_collector_and_observer_wait_budgets_cover_their_workflow_timeouts(self):
+        self.assertEqual(COLLECTOR_RUN_TIMEOUT_SECONDS, 21 * 60)
+        self.assertEqual(OBSERVER_RUN_TIMEOUT_SECONDS, 21 * 60)
 
     def plan(self, disposition="denied"):
         return {

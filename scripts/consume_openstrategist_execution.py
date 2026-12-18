@@ -18,6 +18,8 @@ OBSERVER = ".github/workflows/execution-outcome-observation.yml"
 OBSERVER_ID = "execution-outcome-observation.yml"
 MAX_ARTIFACT_BYTES = 2_000_000
 PR_MERGE_TIMEOUT_SECONDS = 2_700
+COLLECTOR_RUN_TIMEOUT_SECONDS = 1_260
+OBSERVER_RUN_TIMEOUT_SECONDS = 1_260
 
 class ConsumerError(RuntimeError):
     pass
@@ -104,7 +106,9 @@ def validate_plan(plan: dict[str, Any], request: dict[str, Any] | None,
          "invalid_downstream_request_id")
     return "authorized"
 
-def wait_run(workflow: str, request_id: str, sha: str, cwd: Path, timeout: int = 600) -> dict[str, Any]:
+def wait_run(workflow: str, request_id: str, sha: str, cwd: Path, timeout: int | None = None) -> dict[str, Any]:
+    if timeout is None:
+        timeout = COLLECTOR_RUN_TIMEOUT_SECONDS if workflow == COLLECTOR else 600
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         workflow_id = {DOWNSTREAM: DOWNSTREAM_ID, COLLECTOR: COLLECTOR_ID}.get(workflow)
@@ -294,7 +298,7 @@ def main() -> int:
                        "execution_record_merge_sha":merge_sha,"execution_record_readback":"verified"})
         if disposition == "denied" or record_disposition in {"executed", "failed"}:
             # The observer is push-triggered by the merged Execution Ledger change.
-            deadline=time.monotonic()+600
+            deadline=time.monotonic()+OBSERVER_RUN_TIMEOUT_SECONDS
             observer=None
             while time.monotonic()<deadline:
                 data=gh([f"repos/{TARGET}/actions/workflows/{OBSERVER_ID}/runs?branch=main&per_page=50"],target_dir)
