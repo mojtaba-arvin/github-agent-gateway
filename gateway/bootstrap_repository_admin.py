@@ -17,6 +17,12 @@ def _failure_state(exc: Exception) -> str:
     return "UNKNOWN"
 
 
+def _permission_satisfies(observed: Any, required: str) -> bool:
+    if required == "read":
+        return observed in {"read", "write"}
+    return observed == "write"
+
+
 def _audit_result(request: Any, state: str, data: dict[str, Any]) -> dict[str, Any]:
     params = request.params
     idempotency_payload = (
@@ -46,6 +52,8 @@ def execute(
     client: Any,
     target_info: dict[str, Any],
     repository_id: int,
+    target_app_id: int | None,
+    target_installation_id: int | None,
 ) -> dict[str, Any]:
     """Verify a merged content PR, then read the exact target manifest and admin state.
 
@@ -67,6 +75,56 @@ def execute(
             "reason": "TARGET_IDENTITY_MISMATCH",
             "target_repository": request.repository,
             "target_repository_id": repository_id,
+        })
+
+    if type(target_app_id) is not int or target_app_id <= 0 or type(target_installation_id) is not int or target_installation_id <= 0:
+        return _audit_result(request, "UNKNOWN", {
+            "reason": "TARGET_INSTALLATION_IDENTITY_UNAVAILABLE",
+            "target_repository": target_name,
+            "target_repository_id": repository_id,
+        })
+    try:
+        installation, _ = client.request("GET", "/installation")
+    except Exception as exc:
+        return _audit_result(request, _failure_state(exc), {
+            "reason": "TARGET_INSTALLATION_READ_FAILED",
+            "target_repository": target_name,
+            "target_repository_id": repository_id,
+        })
+    if (
+        not isinstance(installation, dict)
+        or installation.get("id") != target_installation_id
+        or installation.get("app_id") != target_app_id
+    ):
+        return _audit_result(request, "UNKNOWN", {
+            "reason": "TARGET_INSTALLATION_IDENTITY_MISMATCH",
+            "target_repository": target_name,
+            "target_repository_id": repository_id,
+            "expected_app_id": target_app_id,
+            "observed_app_id": installation.get("app_id") if isinstance(installation, dict) else None,
+            "expected_installation_id": target_installation_id,
+            "observed_installation_id": installation.get("id") if isinstance(installation, dict) else None,
+        })
+    installation_permissions = installation.get("permissions")
+    if not isinstance(installation_permissions, dict):
+        return _audit_result(request, "UNKNOWN", {
+            "reason": "TARGET_INSTALLATION_PERMISSIONS_UNAVAILABLE",
+            "target_repository": target_name,
+            "target_repository_id": repository_id,
+        })
+    required_permissions = {"contents": "read", "pull_requests": "read", "administration": "read"}
+    missing_permissions = {
+        permission: level for permission, level in required_permissions.items()
+        if not _permission_satisfies(installation_permissions.get(permission), level)
+    }
+    if missing_permissions:
+        return _audit_result(request, "FORBIDDEN", {
+            "reason": "MISSING_REQUIRED_INSTALLATION_PERMISSION",
+            "target_repository": target_name,
+            "target_repository_id": repository_id,
+            "required_permissions": required_permissions,
+            "observed_installation_permissions": installation_permissions,
+            "missing_permissions": missing_permissions,
         })
 
     pr_number = request.params["merged_pr_number"]
