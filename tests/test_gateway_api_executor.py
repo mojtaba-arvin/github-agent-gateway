@@ -3248,7 +3248,7 @@ class GatewayInstanceQualificationExecutorTests(unittest.TestCase):
             "target-installation-token",
             gateway_token="gateway-read-token",
             target_app_id=6081322,
-            target_installation_id=444, gateway_sha="f" * 40,
+            target_installation_id=444,
         )
         self.assertEqual(result["status"], "ok")
         self.assertTrue(result["data"]["qualification"]["qualified"])
@@ -3279,7 +3279,7 @@ class GatewayInstanceQualificationExecutorTests(unittest.TestCase):
             "target-installation-token",
             gateway_token="gateway-read-token",
             target_app_id=6081322,
-            target_installation_id=444, gateway_sha="f" * 40,
+            target_installation_id=444,
         )
         self.assertEqual(result["status"], "error")
         self.assertEqual(result["data"]["qualification"]["status"], "GATEWAY_INSTALLATION_NOT_VERIFIED")
@@ -4699,7 +4699,7 @@ class BootstrapRepositoryAdministrationAuditTests(unittest.TestCase):
     def test_missing_administration_read_returns_forbidden_before_repository_reads(self):
         from gateway.bootstrap_repository_admin import execute as audit
         client = self.Client(installation_permissions={
-            "metadata": "read", "contents": "read", "pull_requests": "read"
+            "metadata": "read", "contents": "write", "pull_requests": "read"
         })
         result = audit(
             self.make_request(), client=client, target_info=self.target_info(), repository_id=4242,
