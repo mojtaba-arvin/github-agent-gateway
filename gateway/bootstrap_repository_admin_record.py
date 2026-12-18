@@ -95,6 +95,13 @@ def _read_branch_protection(client: Any, repository_path: str, branch: str) -> t
         raise
 
 
+def _record_prs_path(repository: str, branch: str, default_branch: str) -> str:
+    owner = repository.split("/", 1)[0]
+    head = quote(owner + ":" + branch, safe="")
+    base = quote(default_branch, safe="")
+    return f"/pulls?state=all&head={head}&base={base}&per_page=10"
+
+
 def _load_recorder() -> Any:
     root_value = os.environ.get("BOOTSTRAP_SOURCE_ROOT")
     if not isinstance(root_value, str) or not root_value:
@@ -132,7 +139,7 @@ def execute(request: Any, *, client: Any, gateway_token: str | None,
     ).hexdigest()[:16]
     branch = "chore/issue-8245-repository-admin-evidence-" + key
     marker = f"Gateway-Repository-Admin-Record: {repository}:{p['merge_sha']}:{p['audit_idempotency_key']}"
-    existing_prs = client.paginate(repo_path + f"/pulls?state=all&base={quote(default_branch, safe='')}&per_page=100")
+    existing_prs = client.paginate(repo_path + _record_prs_path(repository, branch, default_branch))
     marker_matches = [
         item for item in existing_prs
         if marker in str(item.get("body") or "")
