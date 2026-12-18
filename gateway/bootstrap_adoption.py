@@ -462,7 +462,7 @@ def _validate_bootstrap_child_cli_result(
     expected_paths = {
         ".github/agent-gateway.json": "templates/target-agent-gateway.json",
         ".github/agent-gateway-skill.json": "templates/target-agent-skill.json",
-        ".github/agent-capabilities.md": "templates/agent-capabilities.md",
+        ".github/agent-capabilities.md": ".github/agent-capabilities.md",
     }
     expected_top_level = {
         "contract", "status", "qualified", "gateway", "source", "target",
