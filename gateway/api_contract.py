@@ -31,6 +31,8 @@ BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
     "84514874908d5c7c8ef37d07a4058dd477c853fe",
     "3a46eef64de7932054916dcfe3acda0c2f6ae392",
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+    # Bootstrap PR #779: current manifest-declared Gateway child path compatibility.
+    "e38363c597a69a708dc7bc90bfa69c313297e523",
 })
 
 
