@@ -6,6 +6,11 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+## [0.1.1-rc.5] - 2026-12-18
+
+### Fixed
+- Qualify Gateway Child through the exact target-scoped App token and repository identity read; remove installation-wide repository enumeration from ordinary target qualification.
+
 ## [0.1.1-rc.4] - 2026-12-18
 
 ### Fixed
