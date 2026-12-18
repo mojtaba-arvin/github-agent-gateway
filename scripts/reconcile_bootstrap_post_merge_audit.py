@@ -220,6 +220,32 @@ def discover() -> dict[str, Any]:
     return matrix
 
 
+def audit_result_summary(context: dict[str, Any], marker: dict[str, Any],
+                         audit_issue_number: int, audit_request_id: str,
+                         status: str, data: dict[str, Any]) -> dict[str, Any]:
+    evidence = data.get("evidence")
+    if not isinstance(evidence, dict):
+        evidence = {}
+    return {
+        "source_request_id": context["source_request_id"],
+        "audit_request_id": audit_request_id,
+        "audit_issue_number": audit_issue_number,
+        "target_repository": context["target_repository"],
+        "pull_request_number": context["pull_request_number"],
+        "merge_sha": marker["merge_sha"],
+        "status": status,
+        "audit_status": data.get("audit_status"),
+        "reason": data.get("reason"),
+        "administration_status": data.get("administration_status"),
+        "desired": data.get("desired"),
+        "comparison": data.get("comparison"),
+        "evidence": evidence,
+        "gateway_sha": data.get("gateway_sha") or evidence.get("gateway_sha"),
+        "mutation_performed": data.get("mutation_performed", False),
+        "gh024_requested": data.get("gh024_requested", False),
+    }
+
+
 def _post_merge_audit_result(token: str, owner: str, name: str, issue_number: int,
                              comments: list[dict[str, Any]], context: dict[str, Any],
                              marker: dict[str, Any]) -> None:
@@ -244,24 +270,9 @@ def _post_merge_audit_result(token: str, owner: str, name: str, issue_number: in
         return
     existing_result_marker = _marker_payload(comments, AUDIT_RESULT_MARKER)
     if not isinstance(existing_result_marker, dict) or existing_result_marker.get("audit_request_id") != audit_request_id:
-        summary = {
-            "source_request_id": context["source_request_id"],
-            "audit_request_id": audit_request_id,
-            "audit_issue_number": audit_issue_number,
-            "target_repository": context["target_repository"],
-            "pull_request_number": context["pull_request_number"],
-            "merge_sha": marker["merge_sha"],
-            "status": status,
-            "audit_status": data.get("audit_status"),
-            "reason": data.get("reason"),
-            "administration_status": data.get("administration_status"),
-            "desired": data.get("desired"),
-            "comparison": data.get("comparison"),
-            "evidence": data.get("evidence"),
-            "gateway_sha": data.get("gateway_sha"),
-            "mutation_performed": data.get("mutation_performed"),
-            "gh024_requested": data.get("gh024_requested"),
-        }
+        summary = audit_result_summary(
+            context, marker, audit_issue_number, audit_request_id, status, data
+        )
         message = AUDIT_RESULT_MARKER + "\n" + json.dumps(summary, indent=2, sort_keys=True)
         if status == "MATCH":
             message += "\n\nPost-merge repository-administration audit returned MATCH. The exact merged PR and administrative state were read back; the source request is complete."
