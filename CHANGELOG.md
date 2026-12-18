@@ -6,8 +6,13 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+## [0.1.1-rc.2] - 2026-12-18
+
 ### Added
 - Add a read-only GH-021 post-merge repository-administration audit bound to the exact target repository, merged PR, and merge SHA; report MATCH/NEEDS_UPDATE/NOT_CONFIGURED/FORBIDDEN/UNKNOWN without invoking GH-024 or changing repository governance.
+
+### Changed
+- Approve Bootstrap source `7cff4fc14c81933641b7f87359b30574382e6f47` for new Template Update requests; retain the earlier dev39 and dev34 commits as compatibility-only pins.
 
 ## [0.1.1-rc.1] - 2026-12-17
 
