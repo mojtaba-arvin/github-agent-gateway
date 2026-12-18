@@ -1710,6 +1710,16 @@ class BootstrapTemplateUpdateContractTests(unittest.TestCase):
         self.assertEqual(request.spec.capability_id, "GH-021")
         self.assertEqual(request.params["source_commit"], params["source_commit"])
 
+    def test_template_update_accepts_rc5_manifest_migration_source(self):
+        params = {
+            "contract_version": 1,
+            "operation": "template_update_preview",
+            "source_commit": "bff8eb83638b51bce4c0461a912366bf074322fc",
+        }
+        request = parse_request(body("bootstrap.adoption", params))
+        self.assertEqual(request.spec.capability_id, "GH-021")
+        self.assertEqual(request.params["source_commit"], params["source_commit"])
+
     def test_template_update_rejects_unpinned_source_commit(self):
         params = {
             "contract_version": 1,
