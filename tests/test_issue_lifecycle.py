@@ -30,6 +30,23 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
         self.assertEqual(close_reason_for_result("ok"), "completed")
         self.assertEqual(close_reason_for_result("success"), "completed")
 
+    def test_template_update_apply_waits_for_exact_merge_and_admin_audit(self):
+        result = {
+            "operation": "bootstrap.adoption",
+            "data": {
+                "template_update_mode": "apply",
+                "adoption_status": "PULL_REQUEST_CREATED",
+                "pull_request_number": 42,
+            },
+        }
+        self.assertIsNone(close_reason_for_result("ok", result))
+        self.assertEqual(close_reason_for_result("ok"), "completed")
+        noop = {"operation": "bootstrap.adoption", "data": {
+            "template_update_mode": "apply", "adoption_status": "NOOP"
+        }}
+        self.assertEqual(close_reason_for_result("ok", noop), "completed")
+
+
     def test_stale_head_is_terminal_no_write_attempt_not_planned(self):
         result = {"status": "error", "operation": "rest.pull_requests.update_branch",
                   "data": {"expected_head_sha": "a" * 40, "actual_head_sha": "b" * 40,
