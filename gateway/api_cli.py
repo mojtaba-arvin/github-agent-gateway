@@ -269,6 +269,8 @@ def validate(args: argparse.Namespace) -> int:
         values["source_commit"] = request.params.get("source_commit", "")
         values["candidate_commit"] = request.params.get("candidate_commit", "")
         values["idempotency_key"] = request.params.get("idempotency_key", "")
+        if request.operation == "bootstrap.adoption":
+            values["bootstrap_mode"] = request.params.get("operation", "")
     elif request.operation == "workflow.dispatch":
         values["idempotency_key"] = request.params.get("idempotency_key", "")
     for permission,value in permission_outputs(request).items():
