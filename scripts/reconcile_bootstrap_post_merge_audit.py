@@ -146,6 +146,8 @@ def discover() -> dict[str, Any]:
         if context is None:
             continue
         marker = _marker_payload(comments, AUDIT_MARKER)
+        if marker is not None and marker.get("source_request_id") != context["source_request_id"]:
+            marker = None
         context["needs_target_read"] = marker is None
         if marker is not None:
             audit_number = marker.get("audit_issue_number")
@@ -192,7 +194,8 @@ def _post_merge_audit_result(token: str, owner: str, name: str, issue_number: in
     status = data.get("status")
     if status not in FINAL_AUDIT_STATUSES:
         return
-    if _marker_payload(comments, AUDIT_RESULT_MARKER) is None:
+    existing_result_marker = _marker_payload(comments, AUDIT_RESULT_MARKER)
+    if not isinstance(existing_result_marker, dict) or existing_result_marker.get("audit_request_id") != audit_request_id:
         summary = {
             "source_request_id": context["source_request_id"],
             "audit_request_id": audit_request_id,
@@ -233,6 +236,15 @@ def reconcile() -> None:
         return
     marker = _marker_payload(comments, AUDIT_MARKER)
     if marker is not None:
+        if (
+            marker.get("source_request_id") != context["source_request_id"]
+            or marker.get("target_repository") != context["target_repository"]
+            or marker.get("pull_request_number") != context["pull_request_number"]
+            or not isinstance(marker.get("merge_sha"), str)
+            or not re.fullmatch(r"[0-9a-f]{40}", marker["merge_sha"])
+        ):
+            print("Post-merge audit marker does not match the exact source request; no follow-up mutation performed.")
+            return
         _post_merge_audit_result(token, owner, name, issue_number, comments, context, marker)
         return
     target_token = os.environ.get("TARGET_TOKEN", "")
