@@ -33,6 +33,9 @@ class RepositoryAdminRecordContractTests(unittest.TestCase):
             "audit_issue_number": 8377,
             "audit_request_id": "gateway-20261218-audit-retry2-resilient-delivery",
             "audit_idempotency_key": "c" * 64,
+            "idempotency_key": "repository-admin-record-v1:" + __import__("hashlib").sha256(
+                ("mojtaba-arvin/resilient-delivery|" + "a" * 40 + "|" + "c" * 64).encode()
+            ).hexdigest(),
         }
 
     def test_record_mode_uses_exact_minimum_target_permissions(self):
