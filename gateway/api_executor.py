@@ -181,10 +181,103 @@ class GitHubClient:
         self.credential_kind = credential_kind
         self.expected_repository_id: int | None = None
         self.mutation_succeeded = False
+        self.mutation_evidence: list[dict[str, Any]] = []
+        self._pending_mutation_index: int | None = None
+        self._last_response_metadata: dict[str, Any] = {}
 
     def request(self, method: str, path: str, payload: Any = None, *, host: str = API,
                 content_type: str = "application/json", raw: bytes | None = None,
                 retryable: bool | None = None) -> tuple[Any, dict[str, str]]:
+        method_upper = method.upper()
+        if method_upper in {"GET", "HEAD", "OPTIONS"}:
+            try:
+                result = self._request(method, path, payload, host=host, content_type=content_type, raw=raw, retryable=retryable)
+            except Exception as exc:
+                self._record_readback(path, exc)
+                raise
+            self._record_readback(path, None)
+            return result
+        request_bytes = raw if raw is not None else (None if payload is None else _json_bytes(payload))
+        if len(self.mutation_evidence) >= 12:
+            return self._request(method, path, payload, host=host, content_type=content_type, raw=raw, retryable=retryable)
+        entry = {
+            "sequence": len(self.mutation_evidence) + 1,
+            "method": method_upper,
+            "path": path[:500],
+            "request_sha256": hashlib.sha256(request_bytes or b"").hexdigest(),
+            "outcome": "in_flight",
+            "accepted": None,
+            "http_status": None,
+            "response_sha256": "",
+            "elapsed_ms": None,
+            "retry_safe": False,
+            "error_type": "",
+            "readbacks": [],
+        }
+        self.mutation_evidence.append(entry)
+        self._pending_mutation_index = len(self.mutation_evidence) - 1
+        try:
+            result = self._request(method, path, payload, host=host, content_type=content_type, raw=raw, retryable=retryable)
+        except Exception as exc:
+            self._finish_mutation(entry, exc)
+            raise
+        self._finish_mutation(entry, None)
+        return result
+
+    def _finish_mutation(self, entry: dict[str, Any], error: Exception | None) -> None:
+        metadata = self._last_response_metadata
+        status = metadata.get("http_status")
+        entry["http_status"] = status
+        entry["response_sha256"] = metadata.get("response_sha256", "")
+        entry["elapsed_ms"] = metadata.get("elapsed_ms")
+        if error is None:
+            entry["outcome"] = "accepted"
+            entry["accepted"] = True
+            self.mutation_succeeded = True
+            return
+        entry["error_type"] = type(error).__name__
+        entry["retry_safe"] = bool(getattr(error, "retry_safe", False))
+        if isinstance(status, int) and 200 <= status < 300:
+            entry["outcome"] = "accepted_unreadable"
+            entry["accepted"] = True
+            self.mutation_succeeded = True
+        elif isinstance(status, int) and 400 <= status < 500:
+            entry["outcome"] = "rejected"
+            entry["accepted"] = False
+        elif status is not None:
+            entry["outcome"] = "unconfirmed_upstream_error"
+            entry["accepted"] = None
+        elif isinstance(error, TaskError):
+            entry["outcome"] = "rejected_before_send"
+            entry["accepted"] = False
+        else:
+            entry["outcome"] = "unconfirmed_transport_error"
+            entry["accepted"] = None
+
+    def _record_readback(self, path: str, error: Exception | None) -> None:
+        if self._pending_mutation_index is None:
+            return
+        entry = self.mutation_evidence[self._pending_mutation_index]
+        readbacks = entry["readbacks"]
+        if len(readbacks) >= 12:
+            entry["readbacks_truncated"] = True
+            return
+        metadata = self._last_response_metadata
+        status = metadata.get("http_status")
+        readbacks.append({
+            "method": "GET",
+            "path": path[:500],
+            "http_status": status,
+            "response_sha256": metadata.get("response_sha256", ""),
+            "elapsed_ms": metadata.get("elapsed_ms"),
+            "observation": "read" if error is None else "not_found" if status == 404 else "read_failed",
+            "error_type": "" if error is None else type(error).__name__,
+        })
+
+    def _request(self, method: str, path: str, payload: Any = None, *, host: str = API,
+                content_type: str = "application/json", raw: bytes | None = None,
+                retryable: bool | None = None) -> tuple[Any, dict[str, str]]:
+        self._last_response_metadata = {}
         if not path.startswith("/") or path.startswith("//") or ".." in path.split("/"):
             raise TaskError("unsafe API resource path")
         if host not in {API, UPLOAD_API}:
@@ -218,6 +311,12 @@ class GitHubClient:
                     response_limit = MAX_TREE_RESPONSE if nonrecursive_tree_read else MAX_RESPONSE
                     body = response.read(response_limit + 1)
                     response_headers = {k.lower(): v for k, v in getattr(response, "headers", {}).items()}
+                    self._last_response_metadata = {
+                        "http_status": getattr(response, "status", 200),
+                        "response_sha256": hashlib.sha256(body).hexdigest(),
+                        "elapsed_ms": int((time.monotonic() - started) * 1000),
+                        "response_size": len(body),
+                    }
                     record_api_request(
                         credential_kind=self.credential_kind, api_family=api_family, method=method,
                         endpoint=path, status_code=getattr(response, "status", 200),
@@ -232,7 +331,14 @@ class GitHubClient:
                         self.mutation_succeeded = True
                     return decoded, response_headers
             except urllib.error.HTTPError as exc:
-                detail = exc.read(MAX_RESPONSE).decode("utf-8", "replace")
+                detail_bytes = exc.read(MAX_RESPONSE)
+                detail = detail_bytes.decode("utf-8", "replace")
+                self._last_response_metadata = {
+                    "http_status": exc.code,
+                    "response_sha256": hashlib.sha256(detail_bytes).hexdigest(),
+                    "elapsed_ms": int((time.monotonic() - started) * 1000),
+                    "response_size": len(detail_bytes),
+                }
                 record_api_request(
                     credential_kind=self.credential_kind, api_family=api_family, method=method,
                     endpoint=path, status_code=exc.code,
@@ -246,6 +352,12 @@ class GitHubClient:
                     continue
                 raise GitHubAPIError(exc.code, detail, exc.headers, retry_safe=not self.mutation_succeeded) from exc
             except urllib.error.URLError as exc:
+                self._last_response_metadata = {
+                    "http_status": None,
+                    "response_sha256": "",
+                    "elapsed_ms": int((time.monotonic() - started) * 1000),
+                    "error_type": type(exc).__name__,
+                }
                 record_api_request(
                     credential_kind=self.credential_kind, api_family=api_family, method=method,
                     endpoint=path, status_code=None,
