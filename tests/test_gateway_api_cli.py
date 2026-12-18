@@ -140,7 +140,7 @@ class RepositoryAdministrationAuditCliTests(unittest.TestCase):
             body = Path(directory) / "request.json"
             policy = Path(directory) / "api-policy.json"
             output = Path(directory) / "github-output"
-            body.write_text("gateway-request:v1\\n" + json.dumps(payload), encoding="utf-8")
+            body.write_text("gateway-request:v1\n" + json.dumps(payload), encoding="utf-8")
             policy.write_text(json.dumps({"trusted_actor_ids": [6056661]}), encoding="utf-8")
             args = argparse.Namespace(
                 body_file=str(body),
