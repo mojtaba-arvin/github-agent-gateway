@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 
 from .api_contract import MARKER, PERMISSION_INPUTS, parse_request, permission_outputs, request_digest
-from .api_executor import GitHubAPIError, execute
+from .api_executor import GitHubAPIError, GitHubClient, execute
 from .api_usage import ApiUsageCollector, capture_api_usage
 from .owner_standing_authorization import owner_standing_authorization
 from .rate_limit import retry_at_iso, safe_rate_limit_headers
@@ -98,6 +98,7 @@ def _execution_error_details(exc: Exception) -> dict[str, str]:
         "operation": str(getattr(exc, "operation", "") or ""),
         "capability_id": str(getattr(exc, "capability_id", "") or ""),
         "field": str(getattr(exc, "field", "") or ""),
+        "mutation_evidence": json.dumps(getattr(exc, "mutation_evidence", []), ensure_ascii=False, sort_keys=True, separators=(",", ":")),
     }
     if type(exc).__name__ == "BootstrapAdapterError":
         details.update(
@@ -306,6 +307,7 @@ def run_execute(args: argparse.Namespace) -> int:
     token=os.environ.get("GH_APP_TOKEN","")
     if not token:
         raise TaskError("GH_APP_TOKEN is unavailable")
+    client=GitHubClient(token)
     source_issue_number=os.environ.get("GATEWAY_SOURCE_ISSUE_NUMBER")
     actor_id=os.environ.get("GATEWAY_ACTOR_ID")
     actor_login=os.environ.get("GATEWAY_ACTOR_LOGIN")
@@ -329,17 +331,21 @@ def run_execute(args: argparse.Namespace) -> int:
     try:
         with capture_api_usage(usage):
             try:
-                result=build_protocol_result(request,execute(
-                    request,token,source_issue_number=source_issue_number_int,
+                execution_data=execute(
+                    request,token,client=client,source_issue_number=source_issue_number_int,
                     actor_id=actor_id_int,actor_login=actor_login,
                     gateway_token=os.environ.get("GATEWAY_DISCOVERY_TOKEN"),
                     target_app_id=target_app_id,
                     target_installation_id=target_installation_id,
                     owner_standing_authorization=standing_authorization,
-                ))
+                )
+                if client.mutation_evidence:
+                    execution_data["mutation_evidence"] = client.mutation_evidence
+                result=build_protocol_result(request,execution_data)
             except Exception as exc:
                 exc.operation = request.operation
                 exc.capability_id = request.spec.capability_id
+                exc.mutation_evidence = client.mutation_evidence
                 raise
     finally:
         write_usage_artifact(usage)
@@ -436,6 +442,7 @@ def main() -> int:
                 "error_summary": details["summary"],
                 "error_operation": details.get("operation", ""),
                 "error_capability_id": details.get("capability_id", ""),
+                "error_mutation_evidence": details.get("mutation_evidence", "[]"),
             })
         print(f"GATEWAY_EXECUTION_FAILED: {_safe_execution_error(exc)}",file=sys.stderr)
         return 1
