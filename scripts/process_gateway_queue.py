@@ -301,6 +301,7 @@ def cancel_verified_stale_queued_run(token:str,owner:str,name:str,run:dict[str,A
 def repository_queued_run_inventory(token:str,owner:str,name:str,now:int,cancel_stale:bool=False)->dict[str,Any]:
     """Bounded inventory; optional cancellation requires terminal source evidence and zero assigned jobs."""
     try:
+        repository_id=os.environ.get("GATEWAY_REPOSITORY_ID","")
         path=f"/repos/{owner}/{name}/actions/runs?status=queued&per_page={MAX_REPOSITORY_QUEUED_RUNS}"
         runs=[]; total=None; pages_observed=0; pagination_complete=False
         total_consistent=True; duplicate_run_ids=False; seen_run_ids=set()
