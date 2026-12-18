@@ -170,7 +170,7 @@ Use only for `mojtaba-arvin/github-repository-bootstrap`. The source is the immu
 
 ### Existing-adopter Template Update
 
-Keep this route separate. New Preview/Apply requests use the current immutable Bootstrap Template Update source `7bd2cdee2d3b89c762b50ed0cc1c8e611951138f` (the source includes legacy repository-administration manifest migration) and the `template_update_preview` / `template_update_apply` operation names below. Previously approved source `7cff4fc14c81933641b7f87359b30574382e6f47` and earlier dev39/dev34 SHAs remain compatibility-only.
+Keep this route separate. New Preview/Apply requests use the current immutable Bootstrap Template Update source `7bd2cdee2d3b89c762b50ed0cc1c8e611951138f` (the source includes legacy repository-administration manifest migration) and the `template_update_preview` / `template_update_apply` operation names below. Previously approved source `7cff4fc14c81933641b7f87359b30574382e6f47`, earlier dev39/dev34 SHAs, RC4-to-RC5 migration source `bff8eb83638b51bce4c0461a912366bf074322fc`, and final-RC5 snapshot fix `701ac02bd2049019c01ac9ebf25c587f6ff518b9` remain compatibility-only.
 
 ## Shared Bootstrap template updates
 
