@@ -20,7 +20,7 @@ def _failure_state(exc: Exception) -> str:
 def _audit_result(request: Any, state: str, data: dict[str, Any]) -> dict[str, Any]:
     params = request.params
     idempotency_payload = (
-        f"{request.repository.casefold()}|{request.request_id}|"
+        f"{request.repository.casefold()}|{data.get('target_repository_id')}|{request.request_id}|"
         f"{params.get('merged_pr_number')}|{params.get('merge_sha')}"
     ).encode("utf-8")
     audit_status = (
