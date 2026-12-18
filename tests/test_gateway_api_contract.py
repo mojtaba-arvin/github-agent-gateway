@@ -28,19 +28,21 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "7bd2cdee2d3b89c762b50ed0cc1c8e611951138f")
         self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, frozenset({"8d41897a096cb8377b26150914ca40a962114134", "2398ec4005e3a87c88fa6e07af683da70174623d", "7611a5c81fa3740fc9f0304093738dcd28a6dde4", "39b749e51aeef586c893a0ffdf7b48bf69c0f819", "855b8b796a7ecb782570266475470bb7037714dc", "7cff4fc14c81933641b7f87359b30574382e6f47", "653aa7f005ee95a56cbf709ace7608cde36ac82a", "84514874908d5c7c8ef37d07a4058dd477c853fe", "3a46eef64de7932054916dcfe3acda0c2f6ae392", "f915df7610efad69b31a718ff2a5350e41de9617", "7bd2cdee2d3b89c762b50ed0cc1c8e611951138f"}))
 
-    def test_gh021_rc4_release_note_distinguishes_primary_and_compatibility_pins(self):
+    def test_gh021_rc5_release_note_distinguishes_primary_and_compatibility_pins(self):
         root = Path(__file__).resolve().parents[1]
         changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
-        rc4 = changelog.split("## [0.1.1-rc.4]", 1)[1].split("\n## [", 1)[0]
-        self.assertIn("compatibility-only GH-021 pin", rc4)
-        self.assertIn(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, rc4)
-        self.assertIn("primary source for new Template Update requests", rc4)
-        self.assertIn("84514874908d5c7c8ef37d07a4058dd477c853fe", rc4)
-        self.assertIn("653aa7f005ee95a56cbf709ace7608cde36ac82a", rc4)
-        self.assertIn("f915df7610efad69b31a718ff2a5350e41de9617", rc4)
-        self.assertIn("templates/agent-capabilities.md", rc4)
-        self.assertIn("never copy the Gateway repository's self-document", rc4)
-        self.assertNotIn("Approve the exact immutable Bootstrap source commit", rc4)
+        rc5 = changelog.split("## [0.1.1-rc.5]", 1)[1].split("\n## [", 1)[0]
+        self.assertIn("compatibility-only GH-021 pin", rc5)
+        self.assertIn("queue-lag warning", rc5)
+        self.assertIn("active-queue", rc5)
+        self.assertIn(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, rc5)
+        self.assertIn("primary source for new Template Update requests", rc5)
+        self.assertIn("84514874908d5c7c8ef37d07a4058dd477c853fe", rc5)
+        self.assertIn("653aa7f005ee95a56cbf709ace7608cde36ac82a", rc5)
+        self.assertIn("f915df7610efad69b31a718ff2a5350e41de9617", rc5)
+        self.assertIn("templates/agent-capabilities.md", rc5)
+        self.assertIn("never copy the Gateway repository's self-document", rc5)
+        self.assertNotIn("Approve the exact immutable Bootstrap source commit", rc5)
 
     def test_gateway_failure_close_preserves_request_index_until_reconciliation(self):
         root = Path(__file__).resolve().parents[1]
