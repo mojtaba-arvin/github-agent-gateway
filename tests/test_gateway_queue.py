@@ -763,7 +763,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
                 "pull_request_number": 42,
             },
         }
-        body = "\\n".join([
+        body = "\n".join([
             "gateway-result:v1", "", "Request: gateway-bootstrap-apply",
             "Status: ok", "Workflow run: https://github.com/o/r/actions/runs/43",
             "", "JSON result:", json.dumps(payload),
