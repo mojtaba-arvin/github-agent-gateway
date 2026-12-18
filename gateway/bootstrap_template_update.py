@@ -309,6 +309,32 @@ def _result(operation: str, status: str, data: dict[str, Any]) -> dict[str, Any]
     return protocol_result(operation, status, data)
 
 
+def _call_with_template_update_source_compat(callback: Any, *args: Any, **kwargs: Any) -> Any:
+    """Adapt Bootstrap's three-value source contract to Template Update's two-value consumer.
+
+    Initial adoption consumes all three values. The pinned Template Update consumer
+    intentionally uses only the Gateway identity and capability bases, but older
+    approved Bootstrap revisions still destructure exactly two values.
+    """
+    import adoption
+
+    loader = getattr(adoption, "load_gateway_source_contract", None)
+    if not callable(loader):
+        return callback(*args, **kwargs)
+
+    def compatible_loader(*loader_args: Any, **loader_kwargs: Any) -> Any:
+        result = loader(*loader_args, **loader_kwargs)
+        if isinstance(result, tuple) and len(result) == 3:
+            return result[0], result[1]
+        return result
+
+    adoption.load_gateway_source_contract = compatible_loader
+    try:
+        return callback(*args, **kwargs)
+    finally:
+        adoption.load_gateway_source_contract = loader
+
+
 def execute(
     request: Any,
     *,
@@ -416,7 +442,8 @@ def execute(
                 request, root, gateway_token, target_app_token, child_app_token,
                 target_app_id, target_installation_id, target_repository_id,
             )
-            preview = preview_template_update(
+            preview = _call_with_template_update_source_compat(
+                preview_template_update,
                 target_repository=request.repository,
                 source_commit=source_commit,
                 source_root=root,
@@ -514,7 +541,8 @@ def execute(
                     "writes_performed": False,
                 })
             try:
-                applied = apply_template_update(
+                applied = _call_with_template_update_source_compat(
+                    apply_template_update,
                     preview,
                     idempotency_key=idempotency_key,
                     source_root=root,
