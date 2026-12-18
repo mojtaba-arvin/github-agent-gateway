@@ -1235,6 +1235,77 @@ class P0WorkflowExecutionTests(unittest.TestCase):
 
 
 class P1RestCapabilityTests(unittest.TestCase):
+    def test_nested_release_branch_delete_encodes_ref_and_verifies_absence(self):
+        branch = "release/0.1.1-rc.5"
+        encoded = "release%2F0.1.1-rc.5"
+
+        class NestedReleaseRef(FakeClient):
+            def get(self, path):
+                self.get_calls.append(path)
+                if path.endswith("/git/ref/heads/" + encoded):
+                    if self.deleted_ref:
+                        raise GitHubAPIError(404, "not found")
+                    return {"object": {"sha": SHA}}
+                if path.endswith("/branches/" + encoded):
+                    return {"name": branch, "protected": False}
+                if path.endswith("/compare/main..." + encoded):
+                    return {"status": "identical", "ahead_by": 0, "behind_by": 0, "commits": [], "files": []}
+                return super().get(path)
+
+            def paginate(self, path):
+                if path.endswith("/branches?per_page=100"):
+                    return [{"name": branch, "commit": {"sha": SHA}}]
+                return super().paginate(path)
+
+            def request(self, method, path, payload=None, **kwargs):
+                if method == "DELETE" and path.endswith("/git/refs/heads/" + encoded):
+                    self.calls.append((method, path, payload, kwargs))
+                    self.deleted_ref = True
+                    return None, {}
+                return super().request(method, path, payload, **kwargs)
+
+        client = NestedReleaseRef()
+        params = delete_params(ref="heads/" + branch)
+        params["lifecycle_evidence"] = (
+            f"Reviewed {branch} at {SHA}; no unique changes, linked issue work, or active workflows remain."
+        )
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.refs.delete", params), "app-token")
+
+        expected_ref_path = "/git/ref/heads/" + encoded
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"]["deleted_ref"], "heads/" + branch)
+        self.assertTrue(client.deleted_ref)
+        self.assertGreaterEqual(sum(path.endswith(expected_ref_path) for path in client.get_calls), 3)
+        self.assertTrue(any(path.endswith("/compare/main..." + encoded) for path in client.get_calls))
+        self.assertTrue(any(method == "DELETE" and path.endswith("/git/refs/heads/" + encoded)
+                            for method, path, _, _ in client.calls))
+
+    def test_nested_release_ref_lookup_encodes_slashes_and_reports_observed_sha(self):
+        observed_sha = "f" * 40
+
+        class NestedReleaseRef(FakeClient):
+            def get(self, path):
+                if path.endswith("/git/ref/heads/release%2F0.1.1-rc.5"):
+                    self.nested_ref_path = path
+                    return {"object": {"sha": observed_sha}}
+                return super().get(path)
+
+        client = NestedReleaseRef()
+        params = delete_params(ref="heads/release/0.1.1-rc.5")
+        params["lifecycle_evidence"] = (
+            f"Reviewed release/0.1.1-rc.5 at {SHA}; no unique changes, linked issue work, or active workflows remain."
+        )
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaises(TaskError) as raised:
+                execute(request("rest.refs.delete", params), "app-token")
+
+        self.assertTrue(client.nested_ref_path.endswith("/git/ref/heads/release%2F0.1.1-rc.5"))
+        self.assertEqual(raised.exception.stage, "branch_ref_precondition")
+        self.assertEqual(raised.exception.code, "STALE_BRANCH_SHA")
+        self.assertIn(f"expected {SHA}", str(raised.exception))
+        self.assertIn(f"observed {observed_sha}", str(raised.exception))
+
     def test_ref_delete_attaches_fixed_stage_to_forbidden_api_error(self):
         class DeniedRulesets(FakeClient):
             def paginate(self, path):
@@ -1367,18 +1438,19 @@ class P1RestCapabilityTests(unittest.TestCase):
 
         class PrefixRelatedIssue(FakeClient):
             def get(self, path):
-                if path.endswith("/git/ref/heads/" + target_branch):
+                self.get_calls.append(path)
+                if path.endswith("/git/ref/heads/" + target_branch.replace("/", "%2F")):
                     if self.deleted_ref:
                         raise GitHubAPIError(404, "not found")
                     return {"object": {"sha": SHA}}
                 if path.endswith("/branches/" + target_branch.replace("/", "%2F")):
                     return {"name": target_branch, "protected": False}
-                if path.endswith("/compare/main..." + target_branch):
+                if path.endswith("/compare/main..." + target_branch.replace("/", "%2F")):
                     return {"status": "identical", "ahead_by": 0, "behind_by": 0, "commits": [], "files": []}
                 return super().get(path)
 
             def request(self, method, path, payload=None, **kwargs):
-                if method == "DELETE" and path.endswith("/git/refs/heads/" + target_branch):
+                if method == "DELETE" and path.endswith("/git/refs/heads/" + target_branch.replace("/", "%2F")):
                     self.deleted_ref = True
                     return None, {}
                 return super().request(method, path, payload, **kwargs)
@@ -2065,6 +2137,45 @@ class P1RestCapabilityTests(unittest.TestCase):
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             result = execute(request("rest.labels.delete", {"name": "bug"}), "app-token")
         self.assertTrue(result["data"]["deleted"])
+
+    def test_nested_tag_delete_uses_tag_namespace_and_encodes_slashes(self):
+        tag = "release/0.1.1-rc.5"
+        encoded = "release%2F0.1.1-rc.5"
+
+        class NestedTagClient(FakeClient):
+            def __init__(self):
+                super().__init__()
+                self.deleted_tag = False
+
+            def paginate(self, path):
+                if path.endswith("/releases"):
+                    return []
+                return super().paginate(path)
+
+            def get(self, path):
+                self.get_calls.append(path)
+                if path.endswith("/git/ref/tags/" + encoded):
+                    if self.deleted_tag:
+                        raise GitHubAPIError(404, "not found")
+                    return {"object": {"sha": "b" * 40}}
+                return super().get(path)
+
+            def request(self, method, path, payload=None, **kwargs):
+                self.calls.append((method, path, payload, kwargs))
+                if method == "DELETE" and path.endswith("/git/refs/tags/" + encoded):
+                    self.deleted_tag = True
+                    return None, {}
+                return super().request(method, path, payload, **kwargs)
+
+        client = NestedTagClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.tags.delete", {"tag": tag, "expected_sha": "b" * 40}), "app-token")
+
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(client.deleted_tag)
+        self.assertTrue(any(path.endswith("/git/ref/tags/" + encoded) for path in client.get_calls))
+        self.assertTrue(any(method == "DELETE" and path.endswith("/git/refs/tags/" + encoded)
+                            for method, path, _, _ in client.calls))
 
     @patch("gateway.api_executor.time.sleep")
     def test_tag_delete_retries_stale_readback_without_replaying_delete(self, _sleep):

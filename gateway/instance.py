@@ -363,9 +363,12 @@ def build_bootstrap_adoption_child_result(
         raise ValueError("Gateway BOOTSTRAP_CHILD must remain strictly read-only")
 
     expected = {
-        ".github/agent-gateway.json": "templates/target-agent-gateway.json",
-        ".github/agent-gateway-skill.json": "templates/target-agent-skill.json",
-        ".github/agent-capabilities.md": ".github/agent-capabilities.md",
+        ".github/agent-gateway.json": ("templates/target-agent-gateway.json",),
+        ".github/agent-gateway-skill.json": ("templates/target-agent-skill.json",),
+        ".github/agent-capabilities.md": (
+            ".github/agent-capabilities.md",
+            "templates/agent-capabilities.md",
+        ),
     }
     planned_files = child_plan.get("files")
     if not isinstance(planned_files, list) or len(planned_files) != len(expected):
@@ -394,7 +397,7 @@ def build_bootstrap_adoption_child_result(
         metadata = metadata_by_path[path]
         content = item.get("content")
         raw_content = metadata.get("content")
-        if (metadata.get("source_path") != expected[path]
+        if (metadata.get("source_path") not in expected[path]
                 or metadata.get("owner") != "externally-managed"
                 or metadata.get("mode") != item.get("mode")
                 or not isinstance(raw_content, bytes)

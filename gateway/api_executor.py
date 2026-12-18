@@ -1155,7 +1155,7 @@ def _version_marker_at_commit(client: GitHubClient, repo: str, commit_sha: str) 
 
 
 def _resolve_tag_commit(client: GitHubClient, repo: str, tag_name: str) -> str:
-    ref_path = repo + "/git/ref/tags/" + urllib.parse.quote(tag_name, safe="/")
+    ref_path = repo + "/git/ref/tags/" + urllib.parse.quote(tag_name, safe="")
     tag_ref = client.get(ref_path)
     obj = tag_ref.get("object") if isinstance(tag_ref, dict) else None
     if not isinstance(obj, dict) or not isinstance(obj.get("sha"), str):
@@ -2014,13 +2014,23 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         if authorized_default_branch is not None and default_branch != authorized_default_branch:
             raise TaskError("live default-branch name differs from the batch authorization; refresh the authorization before deletion")
         current = _call_with_stage(client, "branch_ref_lookup", client.get,
-            repo + "/git/ref/" + urllib.parse.quote(ref, safe="/"))
+            repo + "/git/ref/heads/" + urllib.parse.quote(branch, safe=""))
         expected_sha = p["expected_sha"].lower()
-        if current.get("object", {}).get("sha") != expected_sha:
-            raise TaskError("branch SHA differs from expected_sha; inspect the current ref and submit a fresh request with its exact SHA.", stage="branch_ref_precondition", field="params.expected_sha", code="STALE_BRANCH_SHA")
-        default_ref = "heads/" + default_branch
+        current_object = current.get("object") if isinstance(current, dict) else None
+        observed_sha = current_object.get("sha") if isinstance(current_object, dict) else None
+        observed_sha_value = (
+            observed_sha
+            if isinstance(observed_sha, str) and re.fullmatch(r"[0-9a-f]{40}", observed_sha)
+            else "<missing-or-invalid>"
+        )
+        if observed_sha_value != expected_sha:
+            raise TaskError(
+                f"branch SHA differs for ref {ref}: expected {expected_sha}, observed {observed_sha_value}; "
+                "inspect the current ref and submit a fresh request with its exact SHA.",
+                stage="branch_ref_precondition", field="params.expected_sha", code="STALE_BRANCH_SHA",
+            )
         default_current = _call_with_stage(client, "default_branch_ref_lookup", client.get,
-            repo + "/git/ref/" + urllib.parse.quote(default_ref, safe="/"))
+            repo + "/git/ref/heads/" + urllib.parse.quote(default_branch, safe=""))
         expected_default_sha = p["expected_default_branch_sha"]
         if default_current.get("object", {}).get("sha") != expected_default_sha:
             raise TaskError("default branch SHA changed after lifecycle review; refresh the default-branch inventory and submit a fresh request with the current SHA.", stage="branch_ref_precondition", field="params.expected_default_branch_sha", code="STALE_DEFAULT_BRANCH_SHA")
@@ -2039,8 +2049,8 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         tree_lookup_count = 0
         changed_paths = []
         compare_path = (
-            repo + "/compare/" + urllib.parse.quote(default_branch, safe="/")
-            + "..." + urllib.parse.quote(branch, safe="/")
+            repo + "/compare/" + urllib.parse.quote(default_branch, safe="")
+            + "..." + urllib.parse.quote(branch, safe="")
         )
         try:
             compare = _call_with_stage(
@@ -2579,11 +2589,11 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                 raise TaskError("owner-authorized DISCARD requires lifecycle evidence explaining why unique content is obsolete, superseded, duplicated, unwanted, or already integrated")
         # GitHub does not offer a conditional delete; revalidate both immutable preconditions immediately before mutation.
         latest_default = _call_with_stage(client, "pre_delete_default_branch_revalidation", client.get,
-            repo + "/git/ref/" + urllib.parse.quote(default_ref, safe="/"))
+            repo + "/git/ref/heads/" + urllib.parse.quote(default_branch, safe=""))
         if latest_default.get("object", {}).get("sha") != expected_default_sha:
             raise TaskError("default branch changed during lifecycle preflight; refusing deletion")
         latest = _call_with_stage(client, "pre_delete_ref_revalidation", client.get,
-            repo + "/git/ref/" + urllib.parse.quote(ref, safe="/"))
+            repo + "/git/ref/heads/" + urllib.parse.quote(branch, safe=""))
         if latest.get("object", {}).get("sha") != expected_sha:
             raise TaskError("branch SHA changed during preflight; refusing deletion")
         if replacement_pr_transfer_proof is not None:
@@ -2597,8 +2607,8 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     field="params.replacement_pr_head_sha",
                     code="STALE_REPLACEMENT_PR_HEAD",
                 )
-        _call_with_stage(client, "delete_ref", client.request, "DELETE", repo + "/git/refs/" + urllib.parse.quote(ref, safe="/"))
-        ref_path = repo + "/git/ref/" + urllib.parse.quote(ref, safe="/")
+        _call_with_stage(client, "delete_ref", client.request, "DELETE", repo + "/git/refs/heads/" + urllib.parse.quote(branch, safe=""))
+        ref_path = repo + "/git/ref/heads/" + urllib.parse.quote(branch, safe="")
         _verify_ref_absent(client, ref_path, "branch ref", "read_after_delete")
         return _result(op, "ok", {
             "deleted_ref": ref, "previous_sha": latest.get("object", {}).get("sha"),
@@ -2640,7 +2650,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
             return _result(op, "ok", client.paginate(repo + "/tags"))
         tag = _segment(p["tag"], "tag")
         ref = "tags/" + p["tag"]
-        ref_path = repo + "/git/ref/" + urllib.parse.quote(ref, safe="/")
+        ref_path = repo + "/git/ref/tags/" + urllib.parse.quote(p["tag"], safe="")
         if op.endswith(".create"):
             try:
                 client.get(ref_path)
@@ -2676,7 +2686,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         releases = client.paginate(repo + "/releases")
         if any(item.get("tag_name") == p["tag"] for item in releases):
             raise TaskError("tag is referenced by a GitHub Release and cannot be deleted")
-        client.request("DELETE", repo + "/git/refs/" + urllib.parse.quote(ref, safe="/"))
+        client.request("DELETE", repo + "/git/refs/tags/" + tag)
         _verify_ref_absent(client, ref_path, "tag ref")
         return _result(op, "ok", {"deleted_tag":p["tag"],"previous_sha":p["expected_sha"]})
 

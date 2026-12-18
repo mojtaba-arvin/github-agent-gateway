@@ -371,6 +371,34 @@ class GatewayInstanceQualificationTests(unittest.TestCase):
         self.assertIn("qualification", schema["required"])
         self.assertIn("target_scope", schema["required"])
 
+    def test_bootstrap_adoption_child_accepts_consumer_template_source_path(self):
+        qualified, gateway_source, target, source_files, child_plan = self._bootstrap_adoption_child_inputs()
+        consumer_source_files = [dict(item) for item in source_files]
+        capabilities = next(
+            item for item in consumer_source_files if item["path"] == ".github/agent-capabilities.md"
+        )
+        capabilities["source_path"] = "templates/agent-capabilities.md"
+        result = build_bootstrap_adoption_child_result(
+            qualified, child_plan, consumer_source_files,
+            gateway_source=gateway_source, target=target,
+            required_permissions={"contents": "read"},
+        )
+        self.assertEqual(result["status"], "READY")
+        output = next(item for item in result["files"] if item["path"] == ".github/agent-capabilities.md")
+        self.assertEqual(output["source_path"], "templates/agent-capabilities.md")
+
+        invalid_source_files = [dict(item) for item in consumer_source_files]
+        invalid_capabilities = next(
+            item for item in invalid_source_files if item["path"] == ".github/agent-capabilities.md"
+        )
+        invalid_capabilities["source_path"] = "templates/unapproved-capabilities.md"
+        with self.assertRaises(ValueError):
+            build_bootstrap_adoption_child_result(
+                qualified, child_plan, invalid_source_files,
+                gateway_source=gateway_source, target=target,
+                required_permissions={"contents": "read"},
+            )
+
     def test_bootstrap_adoption_child_rejects_digest_identity_and_permission_drift(self):
         qualified, gateway_source, target, source_files, child_plan = self._bootstrap_adoption_child_inputs()
         bad_digest = {**child_plan, "files_digest": {"algorithm": "sha256", "value": "0" * 64}}
