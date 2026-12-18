@@ -90,49 +90,11 @@ def execute(
             "target_repository": target_name,
             "target_repository_id": repository_id,
         })
-    try:
-        installation, _ = client.request("GET", "/installation")
-    except Exception as exc:
-        return _audit_result(request, _failure_state(exc), {
-            "reason": "TARGET_INSTALLATION_READ_FAILED",
-            "target_repository": target_name,
-            "target_repository_id": repository_id,
-        })
-    if (
-        not isinstance(installation, dict)
-        or installation.get("id") != target_installation_id
-        or installation.get("app_id") != target_app_id
-    ):
-        return _audit_result(request, "UNKNOWN", {
-            "reason": "TARGET_INSTALLATION_IDENTITY_MISMATCH",
-            "target_repository": target_name,
-            "target_repository_id": repository_id,
-            "expected_app_id": target_app_id,
-            "observed_app_id": installation.get("app_id") if isinstance(installation, dict) else None,
-            "expected_installation_id": target_installation_id,
-            "observed_installation_id": installation.get("id") if isinstance(installation, dict) else None,
-        })
-    installation_permissions = installation.get("permissions")
-    if not isinstance(installation_permissions, dict):
-        return _audit_result(request, "UNKNOWN", {
-            "reason": "TARGET_INSTALLATION_PERMISSIONS_UNAVAILABLE",
-            "target_repository": target_name,
-            "target_repository_id": repository_id,
-        })
-    required_permissions = {"contents": "write", "pull_requests": "read", "administration": "read"}
-    missing_permissions = {
-        permission: level for permission, level in required_permissions.items()
-        if not _permission_satisfies(installation_permissions.get(permission), level)
-    }
-    if missing_permissions:
-        return _audit_result(request, "FORBIDDEN", {
-            "reason": "MISSING_REQUIRED_INSTALLATION_PERMISSION",
-            "target_repository": target_name,
-            "target_repository_id": repository_id,
-            "required_permissions": required_permissions,
-            "observed_installation_permissions": installation_permissions,
-            "missing_permissions": missing_permissions,
-        })
+    # The target installation ID is supplied by the successful, repository-scoped
+    # create-github-app-token step. GET /installation requires App JWT authentication,
+    # not an installation token; attempting it with this client falsely classified
+    # every valid target token as UNKNOWN. Permission failures are classified at the
+    # exact repository reads below (rulesets, branch protection, contents, and PR).
 
     pr_number = request.params["merged_pr_number"]
     merge_sha = request.params["merge_sha"]
