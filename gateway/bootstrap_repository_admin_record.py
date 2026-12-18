@@ -127,6 +127,29 @@ def execute(request: Any, *, client: Any, gateway_token: str | None,
     default_branch = target_info.get("default_branch")
     if not isinstance(default_branch, str) or not default_branch:
         raise TaskError("target default branch is unavailable")
+    key = hashlib.sha256(
+        (repository.casefold() + "|" + p["merge_sha"] + "|" + p["audit_idempotency_key"]).encode("utf-8")
+    ).hexdigest()[:16]
+    branch = "chore/issue-8245-repository-admin-evidence-" + key
+    marker = f"Gateway-Repository-Admin-Record: {repository}:{p['merge_sha']}:{p['audit_idempotency_key']}"
+    existing_prs = client.paginate(repo_path + f"/pulls?state=all&base={quote(default_branch, safe='')}&per_page=100")
+    matching = [
+        item for item in existing_prs
+        if item.get("head", {}).get("ref") == branch
+        and marker in str(item.get("body") or "")
+    ]
+    if len(matching) > 1:
+        raise TaskError("conflicting duplicate manifest evidence PRs exist")
+    if matching:
+        pr = matching[0]
+        if pr.get("state") != "open" or pr.get("merged") is True:
+            raise TaskError("the deterministic evidence PR was closed without a current manifest read-back")
+        return _result("bootstrap.adoption", "already_applied", {
+            "mode": "repository_admin_record", "repository": repository,
+            "pull_request_number": pr.get("number"), "pull_request_url": pr.get("html_url"),
+            "base_sha": pr.get("base", {}).get("sha"), "head_sha": pr.get("head", {}).get("sha"),
+            "audit_request_id": p["audit_request_id"], "mutation_performed": False,
+        })
     current = client.get(repo_path)
     if current.get("full_name", "").casefold() != repository.casefold() or current.get("id") != repository_id:
         raise TaskError("independent repository read-back returned a different target")
@@ -207,28 +230,6 @@ def execute(request: Any, *, client: Any, gateway_token: str | None,
         })
 
     canonical = json.dumps(updated_manifest, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
-    key = hashlib.sha256(
-        (repository.casefold() + "|" + p["merge_sha"] + "|" + p["audit_idempotency_key"]).encode("utf-8")
-    ).hexdigest()[:16]
-    branch = "chore/issue-8245-repository-admin-evidence-" + key
-    marker = f"Gateway-Repository-Admin-Record: {repository}:{p['merge_sha']}:{p['audit_idempotency_key']}"
-    existing_prs = client.paginate(repo_path + f"/pulls?state=all&base={quote(default_branch, safe='')}&per_page=100")
-    matching = [
-        item for item in existing_prs
-        if item.get("head", {}).get("ref") == branch
-        and marker in str(item.get("body") or "")
-    ]
-    if len(matching) > 1:
-        raise TaskError("conflicting duplicate manifest evidence PRs exist")
-    if matching:
-        pr = matching[0]
-        return _result("bootstrap.adoption", "already_applied", {
-            "mode": "repository_admin_record", "repository": repository,
-            "pull_request_number": pr.get("number"), "pull_request_url": pr.get("html_url"),
-            "base_sha": p["destination_base_sha"], "head_sha": pr.get("head", {}).get("sha"),
-            "audit_request_id": p["audit_request_id"], "mutation_performed": False,
-        })
-
     refs_path = repo_path + "/git/ref/heads/" + quote(branch, safe="/")
     try:
         client.request("POST", repo_path + "/git/refs", {"ref": "refs/heads/" + branch, "sha": base_sha})
@@ -244,9 +245,12 @@ def execute(request: Any, *, client: Any, gateway_token: str | None,
         if existing_file.get("encoding") != "base64" or not isinstance(existing_file.get("content"), str):
             raise TaskError("existing deterministic evidence branch has no readable manifest")
         existing_bytes = base64.b64decode(existing_file["content"], validate=False)
-        if existing_bytes.decode("utf-8") != canonical:
+        if existing_bytes.decode("utf-8") == canonical:
+            branch_needs_commit = False
+        elif existing_file.get("sha") == contents.get("sha"):
+            branch_needs_commit = True
+        else:
             raise TaskError("deterministic evidence branch exists with conflicting manifest content")
-        branch_needs_commit = False
     if branch_needs_commit:
         payload = {
             "message": "chore(repository-admin): record verified audit evidence",
