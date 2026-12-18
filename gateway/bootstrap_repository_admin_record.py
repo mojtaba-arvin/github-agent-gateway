@@ -193,6 +193,11 @@ def _record_prs_path(repository: str, branch: str, default_branch: str) -> str:
     return f"/pulls?state=all&head={head}&base={base}&per_page=10"
 
 
+def _serialize_manifest(manifest: dict[str, Any]) -> str:
+    """Serialize without reordering repository-owned keys or rewriting the existing manifest."""
+    return json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
+
+
 def _load_recorder() -> Any:
     root_value = os.environ.get("BOOTSTRAP_SOURCE_ROOT")
     if not isinstance(root_value, str) or not root_value:
@@ -373,7 +378,7 @@ def execute(request: Any, *, client: Any, gateway_token: str | None,
             "reason": "MANIFEST_ALREADY_CONTAINS_EXACT_AUDIT_EVIDENCE",
         })
 
-    canonical = json.dumps(updated_manifest, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+    canonical = _serialize_manifest(updated_manifest)
     refs_path = repo_path + "/git/ref/heads/" + quote(branch, safe="/")
     try:
         client.request("POST", repo_path + "/git/refs", {"ref": "refs/heads/" + branch, "sha": base_sha})
