@@ -1728,6 +1728,7 @@ def main()->int:
         "recovery_group":"gateway-inbox-lease-recovery","cancel_in_progress":False,
         "workflow_runs":queue_workflow_state(token,owner,name,int(time.time()))}
     elapsed_ms=int((time.monotonic()-scan_started)*1000)
+    lag_warning=queue_lag_warning(oldest_queued_age)
     metrics={**METRICS,"scan_mode":scan_mode,"scan_elapsed_ms":elapsed_ms,"issues_scanned":len(issues),
         "requests_selected":len(ready),"batch_limit":MAX_BATCH,
         "queued_requests_seen":queued_requests_seen,"due_requests_seen":due_requests_seen,
@@ -1739,7 +1740,6 @@ def main()->int:
         "next_scan":next_scan,"runner_state":runner_state,"concurrency_state":concurrency_state,
         "manual_review_count":inventory_counts["manual_review"] if scan_mode=="inventory_only" else len(manual_reviews),
         "inventory_counts":inventory_counts if scan_mode=="inventory_only" else {}}
-    lag_warning=queue_lag_warning(oldest_queued_age)
     target=os.environ.get("GITHUB_STEP_SUMMARY")
     if target and scan_mode=="inventory_only":
         report=["# Gateway queue read-only inventory","",

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import ast
 import hashlib, json, unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -13,6 +14,25 @@ class QueueWakeupObservabilityTests(unittest.TestCase):
         self.assertIn("waited 900s",warning)
         self.assertIn("runner_state",warning)
         self.assertIn("do not bypass target serialization",warning)
+
+    def test_main_initializes_lag_warning_before_metrics_serialization(self):
+        source = Path(__file__).resolve().parents[1] / "scripts/process_gateway_queue.py"
+        tree = ast.parse(source.read_text(encoding="utf-8"))
+        main = next(
+            node for node in tree.body
+            if isinstance(node, ast.FunctionDef) and node.name == "main"
+        )
+
+        def assignment_line(name):
+            matches = [
+                node.lineno for node in ast.walk(main)
+                if isinstance(node, ast.Assign)
+                and any(isinstance(target, ast.Name) and target.id == name for target in node.targets)
+            ]
+            self.assertEqual(len(matches), 1)
+            return matches[0]
+
+        self.assertLess(assignment_line("lag_warning"), assignment_line("metrics"))
 
     def test_next_scheduled_queue_scan_reports_the_next_configured_utc_boundary(self):
         self.assertEqual(next_scheduled_queue_scan(epoch("2026-12-15T15:37:42Z")), "2026-12-15T15:40:00Z")

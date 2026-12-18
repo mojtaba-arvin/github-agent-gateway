@@ -6,10 +6,13 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Fixed
+- Compute the queue-lag warning before building active-queue metrics so the durable Apply queue cannot fail with an uninitialized local.
+
 ## [0.1.1-rc.4] - 2026-12-18
 
 ### Fixed
-- Approve the exact immutable Bootstrap source commit `84514874908d5c7c8ef37d07a4058dd477c853fe` for Template Update Preview/Apply while retaining all previous source pins.
+- Retain the exact immutable Bootstrap source commit `84514874908d5c7c8ef37d07a4058dd477c853fe` as a compatibility-only GH-021 pin for previously admitted Preview/Apply pairs; the primary source for new Template Update requests remains `653aa7f005ee95a56cbf709ace7608cde36ac82a`.
 
 ### Changed
 - Keep the request schema, runtime allowlist, machine-readable capability catalog, and generated target skill lock aligned at Gateway 0.1.1-rc.4.
