@@ -35,8 +35,8 @@ BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
     "e38363c597a69a708dc7bc90bfa69c313297e523",
     # Bootstrap PR #782: RC4-to-RC5 child manifest migration.
     "bff8eb83638b51bce4c0461a912366bf074322fc",
-    # Bootstrap PR #791: exact final RC5 capability snapshot binding.
-    "701ac02bd2049019c01ac9ebf25c587f6ff518b9",
+    # Bootstrap PR #793: exact final RC5 consumer template snapshot binding.
+    "47134b8ad0ead59fcb87e240bb7b8686db746754",
 })
 
 
