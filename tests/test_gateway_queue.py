@@ -172,11 +172,11 @@ class QueueWakeupObservabilityTests(unittest.TestCase):
         link={"link":'<https://api.github.com/repos/mojtaba-arvin/github-agent-gateway/actions/runs?status=queued&per_page=100&page=2>; rel="next"'}
         empty={"total_count":0,"workflow_runs":[]}
         with patch("scripts.process_gateway_queue.api",side_effect=[
-            (first,link),(second,{}),(empty,{}),(empty,{})
+            (empty,{}),(empty,{}),(first,link),(second,{})
         ]) as request:
             state=queue_workflow_state("token","mojtaba-arvin","github-agent-gateway",now)
         inventory=state["repository_queued_runs"]
-        self.assertEqual(request.call_count,3)
+        self.assertEqual(request.call_count,4)
         self.assertEqual(inventory["observed_runs"],3)
         self.assertEqual(inventory["total_count"],3)
         self.assertFalse(inventory["sample_limited"])
