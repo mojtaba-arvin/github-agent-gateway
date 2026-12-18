@@ -92,7 +92,7 @@ def _gh024_from_issue(gateway_client: Any, issue_number: int, authorization_issu
         raise TaskError("GH-024 requires an explicit authorization Issue authored by the authenticated Gateway actor")
     issue_path = f"/repos/{GATEWAY_REPOSITORY}/issues/{issue_number}"
     issue = gateway_client.get(issue_path)
-    user = issue.get("user") if isinstance(issue, dict) else {}
+    user = issue.get("user") if isinstance(issue, dict) and isinstance(issue.get("user"), dict) else {}
     if (
         not isinstance(issue, dict) or "pull_request" in issue
         or issue.get("state") not in {"open", "closed"}
@@ -103,7 +103,7 @@ def _gh024_from_issue(gateway_client: Any, issue_number: int, authorization_issu
     if not isinstance(body, str) or not body.startswith("gateway-request:v1"):
         raise TaskError("GH-024 authorization Issue has no Gateway request envelope")
     try:
-        envelope = json.loads(body.split("\\n", 1)[1])
+        envelope = json.loads(body.split("\n", 1)[1])
     except (IndexError, ValueError):
         raise TaskError("GH-024 authorization Issue envelope is malformed") from None
     request_id = envelope.get("request_id")
@@ -140,7 +140,7 @@ def _gh024_from_issue(gateway_client: Any, issue_number: int, authorization_issu
                 continue
             terminal_status = status_match.group(1)
             data = {}
-        run_match = re.search(r"(?m)^Workflow run: (https://\\S+)$", comment_body)
+        run_match = re.search(r"(?m)^Workflow run: (https://\S+)$", comment_body)
         if not run_match:
             continue
         matches.append((comment, parsed, raw, terminal_status, data, run_match.group(1)))
