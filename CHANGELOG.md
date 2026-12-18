@@ -6,6 +6,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Fixed
+- Compute the queue-lag warning before building active-queue metrics so the durable Apply queue cannot fail with an uninitialized local.
+
 ## [0.1.1-rc.4] - 2026-12-18
 
 ### Fixed
