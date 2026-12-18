@@ -3258,7 +3258,7 @@ class GatewayInstanceQualificationExecutorTests(unittest.TestCase):
             target_app_token="target-installation-token",
             required_permissions={"contents": "read"},
             target_app_id=6081322,
-            target_installation_id=444, gateway_sha="f" * 40,
+            target_installation_id=444,
         )
         self.assertEqual(client.get.call_args.args[0], "/repos/" + REPO)
         client.request.assert_not_called()
@@ -3670,7 +3670,7 @@ class BootstrapAdoptionExecutorTests(unittest.TestCase):
                 "parent-target-app-token",
                 gateway_token="gateway-read-token",
                 target_app_id=6081322,
-                target_installation_id=444, gateway_sha="f" * 40,
+                target_installation_id=444,
             )
         self.assertEqual(result, {"status": "ok"})
         bootstrap_execute.assert_called_once_with(
@@ -3679,7 +3679,7 @@ class BootstrapAdoptionExecutorTests(unittest.TestCase):
             child_app_token="child-read-only-token",
             gateway_token="gateway-read-token",
             target_app_id=6081322,
-            target_installation_id=444, gateway_sha="f" * 40,
+            target_installation_id=444,
             target_repository_id=98765,
         )
 
@@ -4750,7 +4750,7 @@ class BootstrapRepositoryAdministrationAuditRoutingTests(unittest.TestCase):
         expected = {"operation": "bootstrap.adoption", "status": "ok", "data": {"mode": "repository_admin_audit"}}
         with patch("gateway.api_executor.GitHubClient", return_value=TargetClient()) as client_factory:
             with patch("gateway.bootstrap_repository_admin.execute", return_value=expected) as adapter:
-                result = execute(req, "target-installation-token", target_app_id=67890, target_installation_id=444, gateway_sha="f" * 40)
+                result = execute(req, "target-installation-token", target_app_id=67890, target_installation_id=444)
         self.assertEqual(result, expected)
         self.assertEqual(adapter.call_args.kwargs["repository_id"], 4242)
         self.assertEqual(adapter.call_args.kwargs["target_app_id"], 67890)
