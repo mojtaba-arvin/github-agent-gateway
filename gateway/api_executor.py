@@ -2650,7 +2650,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
             return _result(op, "ok", client.paginate(repo + "/tags"))
         tag = _segment(p["tag"], "tag")
         ref = "tags/" + p["tag"]
-        ref_path = repo + "/git/ref/" + urllib.parse.quote(ref, safe="")
+        ref_path = repo + "/git/ref/tags/" + urllib.parse.quote(p["tag"], safe="")
         if op.endswith(".create"):
             try:
                 client.get(ref_path)
