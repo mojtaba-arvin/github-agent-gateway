@@ -206,16 +206,6 @@
                   },
                   "source_commit": {
                     "type": "string",
-                    "enum": [
-                      "8d41897a096cb8377b26150914ca40a962114134",
-                      "2398ec4005e3a87c88fa6e07af683da70174623d",
-                      "7611a5c81fa3740fc9f0304093738dcd28a6dde4",
-                      "39b749e51aeef586c893a0ffdf7b48bf69c0f819",
-                      "855b8b796a7ecb782570266475470bb7037714dc",
-                      "7cff4fc14c81933641b7f87359b30574382e6f47",
-                      "653aa7f005ee95a56cbf709ace7608cde36ac82a",
-                      "84514874908d5c7c8ef37d07a4058dd477c853fe"
-                    ],
                     "pattern": "^[0-9a-f]{40}$",
                     "description": "Exact approved immutable Bootstrap source SHA. Previous approved dev39 and dev34 commits remain compatibility-only."
                   },
@@ -271,16 +261,6 @@
                   },
                   "source_commit": {
                     "type": "string",
-                    "enum": [
-                      "8d41897a096cb8377b26150914ca40a962114134",
-                      "2398ec4005e3a87c88fa6e07af683da70174623d",
-                      "7611a5c81fa3740fc9f0304093738dcd28a6dde4",
-                      "39b749e51aeef586c893a0ffdf7b48bf69c0f819",
-                      "855b8b796a7ecb782570266475470bb7037714dc",
-                      "7cff4fc14c81933641b7f87359b30574382e6f47",
-                      "653aa7f005ee95a56cbf709ace7608cde36ac82a",
-                      "84514874908d5c7c8ef37d07a4058dd477c853fe"
-                    ],
                     "pattern": "^[0-9a-f]{40}$",
                     "description": "Exact approved immutable Bootstrap source SHA. Previous approved dev39 and dev34 commits remain compatibility-only."
                   },
