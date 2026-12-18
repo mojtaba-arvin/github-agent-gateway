@@ -13,6 +13,7 @@ from scripts.process_gateway_queue import QueueAPIError, api, matching_results
 REQUEST_MARKER = "gateway-request:v1"
 AUDIT_MARKER = "gateway-post-merge-audit:v1"
 AUDIT_RESULT_MARKER = "gateway-post-merge-audit-result:v1"
+CANCEL_RESULT_MARKER = "gateway-cancel-reconcile-result:v1"
 WAITING_STATUSES = {
     "PULL_REQUEST_CREATED",
     "EXISTING_PR",
@@ -69,6 +70,48 @@ def template_update_context(issue: dict[str, Any], comments: list[dict[str, Any]
         "source_request_id": request_id,
         "target_repository": repository,
         "pull_request_number": data["pull_request_number"],
+    }
+
+
+def workflow_cancel_context(issue: dict[str, Any], comments: list[dict[str, Any]]) -> dict[str, Any] | None:
+    request = parse_request_body(issue.get("body"))
+    if not isinstance(request, dict) or request.get("operation") != "workflow.run.cancel":
+        return None
+    params = request.get("params")
+    request_id = request.get("request_id")
+    target = request.get("target")
+    repository = target.get("repository") if isinstance(target, dict) else None
+    run_id = params.get("run_id") if isinstance(params, dict) else None
+    if (
+        not isinstance(request_id, str)
+        or not isinstance(repository, str)
+        or repository.count("/") != 1
+        or type(run_id) is not int
+        or run_id <= 0
+    ):
+        return None
+    matches = matching_results(comments, request_id)
+    if not matches:
+        return None
+    result = matches[-1][1]
+    payload = result.get("payload")
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if (
+        result.get("status") != "partial"
+        or not isinstance(payload, dict)
+        or payload.get("operation") != "workflow.run.cancel"
+        or not isinstance(data, dict)
+        or data.get("run_id") != run_id
+        or data.get("outcome") != "cancellation_pending"
+        or data.get("status") not in {"queued", "requested", "waiting", "pending", "in_progress"}
+    ):
+        return None
+    return {
+        "kind": "workflow_cancel_reconcile",
+        "source_issue_number": issue.get("number"),
+        "source_request_id": request_id,
+        "target_repository": repository,
+        "run_id": run_id,
     }
 
 
@@ -143,20 +186,25 @@ def discover() -> dict[str, Any]:
             continue
         comments = _all_pages(token, f"/repos/{owner}/{name}/issues/{issue['number']}/comments")
         context = template_update_context(issue, comments)
-        if context is None:
-            continue
-        marker = _marker_payload(comments, AUDIT_MARKER)
-        if marker is not None and marker.get("source_request_id") != context["source_request_id"]:
-            marker = None
-        context["needs_target_read"] = marker is None
-        if marker is not None:
-            audit_number = marker.get("audit_issue_number")
-            audit_request_id = marker.get("audit_request_id")
-            if type(audit_number) is not int or audit_number <= 0 or not isinstance(audit_request_id, str):
+        if context is not None:
+            context["kind"] = "bootstrap_admin_audit"
+            marker = _marker_payload(comments, AUDIT_MARKER)
+            if marker is not None and marker.get("source_request_id") != context["source_request_id"]:
+                marker = None
+            context["needs_target_read"] = marker is None
+            if marker is not None:
+                audit_number = marker.get("audit_issue_number")
+                audit_request_id = marker.get("audit_request_id")
+                if type(audit_number) is not int or audit_number <= 0 or not isinstance(audit_request_id, str):
+                    continue
+                context["audit_issue_number"] = audit_number
+                context["audit_request_id"] = audit_request_id
+                context["merge_sha"] = marker.get("merge_sha")
+        else:
+            context = workflow_cancel_context(issue, comments)
+            if context is None:
                 continue
-            context["audit_issue_number"] = audit_number
-            context["audit_request_id"] = audit_request_id
-            context["merge_sha"] = marker.get("merge_sha")
+            context["needs_target_read"] = True
         target_owner, target_name = context["target_repository"].split("/", 1)
         context["target_owner"] = target_owner
         context["target_repository_name"] = target_name
@@ -224,6 +272,52 @@ def _post_merge_audit_result(token: str, owner: str, name: str, issue_number: in
                 raise
 
 
+def _reconcile_workflow_cancellation(token: str, owner: str, name: str, issue_number: int,
+                                     comments: list[dict[str, Any]], context: dict[str, Any]) -> None:
+    target_token = os.environ.get("TARGET_TOKEN", "")
+    if not target_token:
+        raise ValueError("exact target actions:read token is required")
+    target = context["target_repository"]
+    run_id = context["run_id"]
+    run, _ = api(target_token, "GET", f"/repos/{target}/actions/runs/{run_id}")
+    repository = run.get("repository") if isinstance(run, dict) else None
+    if (
+        not isinstance(run, dict)
+        or run.get("id") != run_id
+        or not isinstance(repository, dict)
+        or str(repository.get("full_name") or "").casefold() != target.casefold()
+    ):
+        print("Exact target workflow run could not be verified; cancellation request remains in manual review.")
+        return
+    if run.get("status") != "completed":
+        print(f"Target workflow run {run_id} remains {run.get('status')}; cancellation reconciliation will retry later.")
+        return
+    conclusion = run.get("conclusion") or "unknown"
+    existing = _marker_payload(comments, CANCEL_RESULT_MARKER)
+    if not isinstance(existing, dict) or existing.get("source_request_id") != context["source_request_id"]:
+        summary = {
+            "source_request_id": context["source_request_id"],
+            "target_repository": target,
+            "run_id": run_id,
+            "status": "completed",
+            "conclusion": conclusion,
+            "html_url": run.get("html_url"),
+        }
+        message = CANCEL_RESULT_MARKER + "\n" + json.dumps(summary, indent=2, sort_keys=True)
+        if conclusion == "cancelled":
+            message += "\n\nIndependent read-back confirms the exact target workflow run reached completed / cancelled. No replay was submitted."
+        else:
+            message += "\n\nThe exact target workflow run completed with conclusion " + str(conclusion) + "; no active run remains and no cancellation replay was submitted."
+        api(token, "POST", f"/repos/{owner}/{name}/issues/{issue_number}/comments", {"body": message})
+    api(token, "PATCH", f"/repos/{owner}/{name}/issues/{issue_number}",
+        {"state": "closed", "state_reason": "completed"})
+    try:
+        api(token, "DELETE", f"/repos/{owner}/{name}/issues/{issue_number}/labels/gateway-manual-review")
+    except QueueAPIError as exc:
+        if exc.status != 404:
+            raise
+
+
 def reconcile() -> None:
     token = os.environ["GH_TOKEN"]
     owner, name, _ = _gateway_repository()
@@ -234,6 +328,9 @@ def reconcile() -> None:
     comments = _all_pages(token, f"/repos/{owner}/{name}/issues/{issue_number}/comments")
     context = template_update_context(issue, comments)
     if context is None:
+        cancel_context = workflow_cancel_context(issue, comments)
+        if cancel_context is not None:
+            _reconcile_workflow_cancellation(token, owner, name, issue_number, comments, cancel_context)
         return
     marker = _marker_payload(comments, AUDIT_MARKER)
     if marker is not None:
