@@ -150,6 +150,7 @@ def _gh024_from_issue(gateway_client: Any, issue_number: int, authorization_issu
     if terminal_status == "ok":
         if (
             not isinstance(parsed, dict)
+            or parsed.get("capability_id") != "GH-024"
             or parsed.get("operation") != "rest.repository.auto_merge.update"
             or parsed.get("repository", "").casefold() != repository.casefold()
             or data.get("verified") is not True
