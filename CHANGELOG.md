@@ -1,6 +1,5 @@
 # Changelog
 
-- Restore the target installation manifest's capabilities-document source to `templates/agent-capabilities.md` for both standard installation and Bootstrap child upgrades; do not copy the Gateway self-document into consumers.
 
 All notable user-facing changes to GitHub Agent Gateway are documented here. Entries describe product impact and compatibility, not merely commit history.
 
@@ -14,7 +13,8 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ## [0.1.1-rc.4] - 2026-12-18
 
 ### Fixed
-- Retain the exact immutable Bootstrap source commit `84514874908d5c7c8ef37d07a4058dd477c853fe` as a compatibility-only GH-021 pin for previously admitted Preview/Apply pairs; the primary source for new Template Update requests remains `653aa7f005ee95a56cbf709ace7608cde36ac82a`.
+- Use Bootstrap main commit `7bd2cdee2d3b89c762b50ed0cc1c8e611951138f` as the primary source for new Template Update requests. Retain `f915df7610efad69b31a718ff2a5350e41de9617` and `653aa7f005ee95a56cbf709ace7608cde36ac82a` as compatibility-only GH-021 pins, and retain `84514874908d5c7c8ef37d07a4058dd477c853fe` as a compatibility-only GH-021 pin for previously admitted Preview/Apply pairs.
+- Restore the target installation manifest's consumer capabilities-document source to `templates/agent-capabilities.md` in both standard installation and Bootstrap child bundles; never copy the Gateway repository's self-document into consumers.
 
 ### Changed
 - Keep the request schema, runtime allowlist, machine-readable capability catalog, and generated target skill lock aligned at Gateway 0.1.1-rc.4.
@@ -26,7 +26,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ## [0.1.1-rc.3] - 2026-12-18
 
 ### Fixed
-- Source Bootstrap child routing updates from the canonical `.github/agent-capabilities.md` at the exact Gateway commit; keep `templates/agent-capabilities.md` as a fresh-install starter template only.
+- Earlier RC3 manifest mapping treated the Gateway self-document as the consumer capabilities source; corrected in RC4 to copy the standard target contract from `templates/agent-capabilities.md`.
 - Validate the parent adapter's child-file digest against the exact canonical routing source path declared by the immutable Gateway manifest.
 
 ## [0.1.1-rc.2] - 2026-12-18
