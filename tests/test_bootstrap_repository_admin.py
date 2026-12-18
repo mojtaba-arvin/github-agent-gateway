@@ -68,13 +68,17 @@ class BootstrapRepositoryAdminTests(unittest.TestCase):
         self.assertFalse(data["mutation_performed"])
         self.assertFalse(data["gh024_requested"])
 
-    def test_missing_contents_write_is_forbidden(self):
-        client = AuditClient({"contents": "read", "pull_requests": "read", "administration": "read"})
-        result = execute(request(), client=client,
-            target_info={"full_name": "mojtaba-arvin/resilient-delivery", "id": 123, "default_branch": "main"},
+    def test_forbidden_repository_admin_read_is_reported(self):
+        class ForbiddenAuditClient(AuditClient):
+            def paginate(self, path):
+                raise GitHubAPIError(403, "Administration read denied")
+        result = execute(request(), client=ForbiddenAuditClient(),
+            target_info={"full_name": "mojtaba-arvin/resilient-delivery", "id": 123, "default_branch": "main",
+                "allow_auto_merge": True, "delete_branch_on_merge": True, "allow_merge_commit": True,
+                "allow_rebase_merge": True, "allow_squash_merge": True},
             repository_id=123, target_app_id=77, target_installation_id=55, gateway_sha=GATEWAY_SHA)
         self.assertEqual(result["data"]["status"], "FORBIDDEN")
-        self.assertIn("contents", result["data"]["missing_permissions"])
+        self.assertEqual(result["data"]["reason"], "ADMINISTRATION_READ_FAILED")
 
     def test_missing_gateway_sha_is_unknown(self):
         result = execute(request(), client=AuditClient(),
