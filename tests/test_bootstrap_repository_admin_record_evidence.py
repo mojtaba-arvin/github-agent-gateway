@@ -36,7 +36,7 @@ def terminal_comment():
 
 class GatewayAuditClient:
     def __init__(self, *, comments=None, body=None):
-        self.comments = comments or [{"body": terminal_comment()}]
+        self.comments = [{"body": terminal_comment()}] if comments is None else comments
         self.body = body or (
             "gateway-request:v1\n" + json.dumps({
                 "request_id": REQUEST_ID,
