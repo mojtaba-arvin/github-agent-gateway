@@ -9,6 +9,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ### Fixed
 - Approve the exact immutable Bootstrap commit containing the GH-021 Gateway child source-path compatibility fix, while retaining the allowlist for prior reviewed Template Update revisions.
+- Accept Bootstrap PR #782 merge commit `bff8eb83638b51bce4c0461a912366bf074322fc` as a compatibility-only GH-021 Template Update source for the RC4-to-RC5 manifest migration; keep the primary source unchanged.
 
 ## [0.1.1-rc.5] - 2026-12-18
 
