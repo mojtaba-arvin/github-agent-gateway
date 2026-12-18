@@ -157,6 +157,34 @@ class QueueWakeupObservabilityTests(unittest.TestCase):
         self.assertEqual(repository_state["inventory_limit"],10)
         self.assertEqual(repository_state["source_lookup_limit"],3)
 
+    def test_repository_queued_run_inventory_paginates_before_reporting_oldest(self):
+        now=epoch("2026-12-18T18:00:00Z")
+        first={"total_count":3,"workflow_runs":[
+            {"id":9001,"name":"Gateway Issue Inbox preview / first","event":"issues","head_branch":"main",
+             "created_at":"2026-12-18T17:59:50Z"},
+            {"id":9002,"name":"Gateway Issue Inbox preview / second","event":"issues","head_branch":"main",
+             "created_at":"2026-12-18T17:59:40Z"},
+        ]}
+        second={"total_count":3,"workflow_runs":[
+            {"id":9003,"name":"Gateway Issue Inbox preview / oldest","event":"issues","head_branch":"main",
+             "created_at":"2026-12-18T17:55:00Z"},
+        ]}
+        link={"link":'<https://api.github.com/repos/mojtaba-arvin/github-agent-gateway/actions/runs?status=queued&per_page=100&page=2>; rel="next"'}
+        empty={"total_count":0,"workflow_runs":[]}
+        with patch("scripts.process_gateway_queue.api",side_effect=[
+            (first,link),(second,{}),(empty,{}),(empty,{})
+        ]) as request:
+            state=queue_workflow_state("token","mojtaba-arvin","github-agent-gateway",now)
+        inventory=state["repository_queued_runs"]
+        self.assertEqual(request.call_count,4)
+        self.assertEqual(inventory["observed_runs"],3)
+        self.assertEqual(inventory["total_count"],3)
+        self.assertFalse(inventory["sample_limited"])
+        self.assertTrue(inventory["pagination_complete"])
+        self.assertEqual(inventory["pages_observed"],2)
+        self.assertEqual(inventory["oldest_queued_run_id"],9003)
+        self.assertEqual(inventory["oldest_queued_age_seconds"],300)
+
     def test_due_queue_continuation_is_dispatched_even_when_recovery_runner_is_queued(self):
         admitted = [{"issue_number": 6422, "self_dispatches_inbox": False}]
         decision = queue_continuation_decision(admitted, "success", recovery_job_status="queued")
