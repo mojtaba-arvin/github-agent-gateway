@@ -2,7 +2,8 @@ import unittest
 
 from scripts.consume_openstrategist_execution import (
     ConsumerError,
-    ensure_execution_id_not_recorded,
+    execution_records_match,
+    find_existing_execution_record,
     select_existing_downstream_run,
     validate_plan,
 )
@@ -89,10 +90,35 @@ class ConsumerValidationTests(unittest.TestCase):
         with self.assertRaises(ConsumerError):
             select_existing_downstream_run([run, dict(run)], "downstream-12345678", "b" * 40)
 
-    def test_existing_execution_record_blocks_replay_before_dispatch(self):
-        ledger = {"records": [{"execution_id": "execution:sha256:" + "a" * 64}]}
+    def test_existing_execution_record_is_reused_for_idempotent_readback(self):
+        execution_id = "execution:sha256:" + "a" * 64
+        existing = {
+            "execution_id": execution_id,
+            "request_id": "preflight-12345678",
+            "disposition": "not_executed",
+            "recorded_at": "2026-12-18T05:00:00Z",
+            "record_digest": "b" * 64,
+        }
+        ledger = {"records": [existing]}
+        found = find_existing_execution_record(ledger, execution_id)
+        expected = dict(existing, recorded_at="2026-12-18T05:10:00Z", record_digest="c" * 64)
+        self.assertEqual(found, existing)
+        self.assertTrue(execution_records_match(found, expected))
+
+    def test_existing_execution_record_conflict_fails_closed(self):
+        execution_id = "execution:sha256:" + "a" * 64
+        existing = {"execution_id": execution_id, "disposition": "not_executed"}
+        expected = {"execution_id": execution_id, "disposition": "executed"}
+        self.assertFalse(execution_records_match(existing, expected))
+
+    def test_duplicate_execution_ids_fail_closed(self):
+        execution_id = "execution:sha256:" + "a" * 64
+        ledger = {"records": [{"execution_id": execution_id}, {"execution_id": execution_id}]}
         with self.assertRaises(ConsumerError):
-            ensure_execution_id_not_recorded(ledger, "execution:sha256:" + "a" * 64)
+            find_existing_execution_record(ledger, execution_id)
+
+    def test_missing_execution_record_returns_none(self):
+        self.assertIsNone(find_existing_execution_record({"records": []}, "execution:sha256:" + "a" * 64))
 
 
 if __name__ == "__main__":
