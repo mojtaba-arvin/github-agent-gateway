@@ -16,6 +16,7 @@ from .task import REQUEST_ID_RE, SHA_RE, TaskError, strict_json_loads
 MARKER = "gateway-request:v1"
 BOOTSTRAP_SOURCE_REPOSITORY = "mojtaba-arvin/github-repository-bootstrap"
 BOOTSTRAP_SOURCE_COMMIT = "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
+BOOTSTRAP_REPOSITORY_ADMIN_SOURCE_COMMIT = "087fc8e3bea86e2cd3605fe4f1205b13b335b54d"
 BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = "f86f6faaf069fbe7cd93a09f551dd294aa63e5cb"
 BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "653aa7f005ee95a56cbf709ace7608cde36ac82a"
 BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
@@ -748,6 +749,27 @@ def parse_request(body: str) -> GatewayRequest:
                 )
                 if params.get("idempotency_key") != expected_key:
                     raise TaskError("idempotency_key does not match the exact target/source/base/digest/existing-PR payload")
+        elif mode == "repository_admin_record":
+            allowed = {"contract_version", "operation", "source_commit", "merged_pr_number", "merge_sha",
+                       "destination_base_sha", "audit_issue_number", "audit_request_id", "audit_idempotency_key",
+                       "tracking_issue_number"}
+            required = allowed - {"tracking_issue_number"}
+            if set(params) - allowed or required - set(params):
+                raise TaskError("Repository administration record requires the exact source, target base, merged PR, and terminal audit binding")
+            if params.get("source_commit") != BOOTSTRAP_REPOSITORY_ADMIN_SOURCE_COMMIT:
+                raise TaskError("source_commit must match the Gateway-approved immutable Bootstrap evidence-recorder revision")
+            for field in ("merge_sha", "destination_base_sha"):
+                if not isinstance(params.get(field), str) or not re.fullmatch(r"[0-9a-f]{40}", params[field]):
+                    raise TaskError(f"{field} must be a full lowercase 40-character SHA")
+            for field in ("merged_pr_number", "audit_issue_number"):
+                if type(params.get(field)) is not int or params[field] <= 0:
+                    raise TaskError(f"{field} must be a positive integer")
+            if "tracking_issue_number" in params and (type(params["tracking_issue_number"]) is not int or params["tracking_issue_number"] <= 0):
+                raise TaskError("tracking_issue_number must be a positive integer")
+            if not isinstance(params.get("audit_request_id"), str) or not REQUEST_ID_RE.fullmatch(params["audit_request_id"]):
+                raise TaskError("audit_request_id must be a valid Gateway request ID")
+            if not isinstance(params.get("audit_idempotency_key"), str) or not re.fullmatch(r"[0-9a-f]{64}", params["audit_idempotency_key"]):
+                raise TaskError("audit_idempotency_key must be a full lowercase SHA-256 digest")
         elif mode == "repository_admin_audit":
             if set(params) != {"contract_version", "operation", "merged_pr_number", "merge_sha"}:
                 raise TaskError("Repository administration audit requires only contract_version, operation, merged_pr_number, and merge_sha")
@@ -908,8 +930,16 @@ def parse_request(body: str) -> GatewayRequest:
         if mode == "repository_admin_audit":
             spec = Operation(
                 "GH-021",
-                {"contents": "read", "pull_requests": "read", "administration": "read"},
+                {"contents": "write", "pull_requests": "read", "administration": "read"},
                 frozenset({"contract_version", "operation", "merged_pr_number", "merge_sha"}),
+            )
+        elif mode == "repository_admin_record":
+            spec = Operation(
+                "GH-021",
+                {"contents": "write", "pull_requests": "write", "administration": "read"},
+                frozenset({"contract_version", "operation", "source_commit", "merged_pr_number", "merge_sha",
+                           "destination_base_sha", "audit_issue_number", "audit_request_id", "audit_idempotency_key"}),
+                optional=frozenset({"tracking_issue_number"}),
             )
         elif mode == "template_update_preview":
             preview_permissions = {"contents": "read"}
@@ -1253,6 +1283,8 @@ def required_permissions_for_request(request: GatewayRequest) -> dict[str, str]:
             # when the token has both Contents:read and Contents:write. The audit
             # executor remains strictly read-only and never uses this scope to mutate.
             return {"contents": "write", "pull_requests": "read", "administration": "read"}
+        if mode == "repository_admin_record":
+            return {"contents": "write", "pull_requests": "write", "administration": "read"}
         if mode == "template_update_apply":
             return dict(
                 BOOTSTRAP_EXISTING_PR_APPLY_PERMISSIONS
