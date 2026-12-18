@@ -35,6 +35,8 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertIn("compatibility-only GH-021 pin", rc4)
         self.assertIn(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, rc4)
         self.assertIn("primary source for new Template Update requests", rc4)
+        self.assertIn("templates/agent-capabilities.md", rc4)
+        self.assertIn("never copy the Gateway repository's self-document", rc4)
         self.assertIn("84514874908d5c7c8ef37d07a4058dd477c853fe", rc4)
         self.assertIn("653aa7f005ee95a56cbf709ace7608cde36ac82a", rc4)
         self.assertIn("f915df7610efad69b31a718ff2a5350e41de9617", rc4)
