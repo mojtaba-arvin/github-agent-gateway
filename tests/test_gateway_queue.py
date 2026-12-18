@@ -1,10 +1,10 @@
 from __future__ import annotations
 import ast
-import hashlib, json, unittest
+import hashlib, json, tempfile, unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 from pathlib import Path
-from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages, queue_continuation_decision, next_scheduled_queue_scan, queue_lag_warning, queue_decision_record, runner_state_snapshot, queue_workflow_state, classify_queued_workflow_run, verified_result_comments_for_record, is_exact_apply_run, is_exact_legacy_apply_run, is_exact_preview_run, payload_targets_repository, recovery_dispatch_action, requeue_failed_dispatch, inspect_preview_run, inspect_legacy_apply_run, is_exact_legacy_recovery_apply_run, legacy_gh022_payload_matches
+from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages, queue_continuation_decision, next_scheduled_queue_scan, queue_lag_warning, queue_lag_summary_lines, write_queue_step_summary, queue_decision_record, runner_state_snapshot, queue_workflow_state, classify_queued_workflow_run, verified_result_comments_for_record, is_exact_apply_run, is_exact_legacy_apply_run, is_exact_preview_run, payload_targets_repository, recovery_dispatch_action, requeue_failed_dispatch, inspect_preview_run, inspect_legacy_apply_run, is_exact_legacy_recovery_apply_run, legacy_gh022_payload_matches
 
 class QueueWakeupObservabilityTests(unittest.TestCase):
     def test_queue_lag_warning_is_thresholded_and_does_not_recommend_serialization_bypass(self):
@@ -14,6 +14,78 @@ class QueueWakeupObservabilityTests(unittest.TestCase):
         self.assertIn("waited 900s",warning)
         self.assertIn("runner_state",warning)
         self.assertIn("do not bypass target serialization",warning)
+
+    def test_queue_lag_summary_lines_do_not_mutate_drain_summary(self):
+        summary = ["Issue #123: scheduled Apply attempt 1."]
+        warning = queue_lag_warning(900)
+
+        lines = queue_lag_summary_lines(warning)
+
+        self.assertEqual(summary, ["Issue #123: scheduled Apply attempt 1."])
+        self.assertIn("## Queue lag alert", lines)
+        self.assertIn(warning, "\\n".join(lines))
+
+    def test_step_summary_contains_both_selected_requests_and_queue_lag_warning(self):
+        with tempfile.TemporaryDirectory() as directory:
+            summary_path = Path(directory) / "step-summary.md"
+            selected_summary = ["Issue #123: scheduled Apply attempt 1."]
+            warning = queue_lag_warning(900)
+            report = [
+                "# Gateway queue drain",
+                "",
+                *("- " + item for item in selected_summary),
+                "",
+                *queue_lag_summary_lines(warning),
+            ]
+
+            with patch.dict("os.environ", {"GITHUB_STEP_SUMMARY": str(summary_path)}):
+                write_queue_step_summary(report)
+
+            self.assertEqual(selected_summary, ["Issue #123: scheduled Apply attempt 1."])
+            rendered = summary_path.read_text(encoding="utf-8")
+            self.assertIn("Issue #123: scheduled Apply attempt 1.", rendered)
+            self.assertIn("## Queue lag alert", rendered)
+            self.assertIn(warning, rendered)
+
+    def test_main_renders_lag_alert_without_shadowing_summary_list(self):
+        source = Path(__file__).resolve().parents[1] / "scripts/process_gateway_queue.py"
+        tree = ast.parse(source.read_text(encoding="utf-8"))
+        main = next(
+            node for node in tree.body
+            if isinstance(node, ast.FunctionDef) and node.name == "main"
+        )
+        calls = [
+            node for node in ast.walk(main)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "queue_lag_summary_lines"
+        ]
+        self.assertEqual(len(calls), 1)
+        write_calls = [
+            node for node in ast.walk(main)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "write_queue_step_summary"
+        ]
+        self.assertEqual(len(write_calls), 1)
+        report_assignments = [
+            node for node in ast.walk(main)
+            if isinstance(node, ast.Assign)
+            and any(isinstance(target, ast.Name) and target.id == "report" for target in node.targets)
+        ]
+        self.assertTrue(any(
+            any(isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
+                and call.func.id == "queue_lag_summary_lines" for call in ast.walk(node.value))
+            for node in report_assignments
+        ))
+        context_targets = [
+            item.optional_vars.id
+            for node in ast.walk(main)
+            if isinstance(node, ast.With)
+            for item in node.items
+            if isinstance(item.optional_vars, ast.Name)
+        ]
+        self.assertNotIn("summary", context_targets)
 
     def test_main_initializes_lag_warning_before_metrics_serialization(self):
         source = Path(__file__).resolve().parents[1] / "scripts/process_gateway_queue.py"
