@@ -7,6 +7,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Changed
+- Promote Bootstrap 0.2.0-rc.5 immutable commit 55535d6d903129dbbea218d9b4f1e005da16bf8f to the primary GH-021 Template Update source; retain Bootstrap RC4 72f917ac2071e26f844f4fe1925f4413095052fc and all prior immutable sources as compatibility-only. The Bootstrap manifest now pins stable Gateway 0.1.1 at 5b34eb3008920a73ecaa1c714e2593ffe5b271e4.
+
 ## [0.1.1] - 2026-12-19
 
 ### Changed
