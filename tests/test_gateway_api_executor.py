@@ -4465,6 +4465,8 @@ class ReplacementPrRefDeleteTests(unittest.TestCase):
                 if path == unbounded:
                     self.get_calls.append(path)
                     raise GitHubResponseTooLarge("GET", path, 1_000_000, 1_000_001)
+                if path.endswith("?per_page=1"):
+                    self.get_calls.append(path)
                 return super().get(path)
 
         client = OversizedUnboundedCompareClient()
