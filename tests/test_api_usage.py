@@ -24,7 +24,6 @@ class FakeResponse:
         self.body = body
         self.status = status
         self.headers = headers or {}
-        self.headers = headers or {}
 
     def __enter__(self):
         return self
