@@ -68,7 +68,7 @@ def request(token: str, method: str, path: str, payload: Any = None) -> tuple[An
                     raise ValueError("GitHub API response exceeded safety limit")
                 finish_mutation(mutation, status=response.status, response=raw, elapsed_ms=elapsed)
                 if mutation is None:
-                    record_readback(method, path, status=response.status, response=raw)
+                    record_readback(method, path, status=response.status, response=raw, related_to=readback_of)
                 return (json.loads(raw.decode("utf-8")) if raw else None), {
                     key.lower(): value for key, value in response.headers.items()
                 }
@@ -77,13 +77,13 @@ def request(token: str, method: str, path: str, payload: Any = None) -> tuple[An
             finish_mutation(mutation, status=exc.code, response=raw,
                             elapsed_ms=int((time.monotonic() - started) * 1000), error=exc)
             if mutation is None:
-                record_readback(method, path, status=exc.code, response=raw, error=exc)
+                record_readback(method, path, status=exc.code, response=raw, error=exc, related_to=readback_of)
             raise APIError(exc.code) from exc
         except urllib.error.URLError as exc:
             finish_mutation(mutation, status=None, response=None,
                             elapsed_ms=int((time.monotonic() - started) * 1000), error=exc)
             if mutation is None:
-                record_readback(method, path, status=None, error=exc)
+                record_readback(method, path, status=None, error=exc, related_to=readback_of)
             raise RuntimeError("GitHub API transport failed") from exc
 
 
@@ -400,7 +400,7 @@ def ensure_issue_label(token: str, owner: str, name: str, label: str, color: str
     except APIError as exc:
         if exc.status != 422:
             raise
-    observed, _ = request(token, "GET", f"/repos/{owner}/{name}/labels/{urllib.parse.quote(label, safe='')}")
+    observed, _ = request(token, "GET", f"/repos/{owner}/{name}/labels/{urllib.parse.quote(label, safe='')}", readback_of=f"/repos/{owner}/{name}/labels")
     if not isinstance(observed, dict) or observed.get("name") != label or observed.get("color") != color or observed.get("description") != description:
         raise ValueError("repository label failed exact read-after-write verification")
 
@@ -411,14 +411,14 @@ def remove_issue_label(token: str, owner: str, name: str, issue_number: int, lab
     except APIError as exc:
         if exc.status != 404:
             raise
-    labels, _ = request(token, "GET", f"/repos/{owner}/{name}/issues/{issue_number}/labels?per_page=100")
+    labels, _ = request(token, "GET", f"/repos/{owner}/{name}/issues/{issue_number}/labels?per_page=100", readback_of=f"/repos/{owner}/{name}/issues/{issue_number}/labels/{urllib.parse.quote(label, safe='')}")
     if not isinstance(labels, list) or any(isinstance(item, dict) and item.get("name") == label for item in labels):
         raise ValueError("issue label removal failed exact read-after-write verification")
 
 
 def add_issue_label(token: str, owner: str, name: str, issue_number: int, label: str) -> None:
     request(token, "POST", f"/repos/{owner}/{name}/issues/{issue_number}/labels", {"labels": [label]})
-    labels, _ = request(token, "GET", f"/repos/{owner}/{name}/issues/{issue_number}/labels?per_page=100")
+    labels, _ = request(token, "GET", f"/repos/{owner}/{name}/issues/{issue_number}/labels?per_page=100", readback_of=f"/repos/{owner}/{name}/issues/{issue_number}/labels")
     if not isinstance(labels, list) or not any(isinstance(item, dict) and item.get("name") == label for item in labels):
         raise ValueError("issue label addition failed exact read-after-write verification")
 
