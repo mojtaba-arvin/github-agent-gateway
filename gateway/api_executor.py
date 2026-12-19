@@ -2913,12 +2913,30 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     return _result(op,"ok",{"release_id":release_id,"deleted":True})
                 raise
             raise TaskError("release still exists after deletion")
+        elif op.endswith(".update"):
+            release = client.get(path)
+            if not isinstance(release, dict) or release.get("id") != release_id:
+                raise TaskError("release does not belong to the requested target repository")
+            tag_name = _segment(release.get("tag_name"), "release tag name")
+            if release.get("name") != tag_name:
+                raise TaskError("draft Release name must exactly equal its immutable tag name")
+            tag_commit = _resolve_tag_commit(client, repo, tag_name)
+            body = {key: p[key] for key in ("name", "body", "draft", "prerelease") if key in p}
+            if "name" in body and body["name"] != tag_name:
+                raise TaskError("release name must remain exactly equal to its immutable tag name")
+            body["name"] = tag_name
+            body["tag_name"] = tag_name
+            client.request("PATCH", path, body)
+            readback = client.get(path)
+            if (not isinstance(readback, dict) or readback.get("id") != release_id
+                    or readback.get("tag_name") != tag_name or readback.get("name") != tag_name
+                    or any(readback.get(key) != p[key] for key in ("body", "draft", "prerelease") if key in p)):
+                raise TaskError("updated Release metadata failed exact tag/name read-after-write verification")
+            if _resolve_tag_commit(client, repo, tag_name) != tag_commit:
+                raise TaskError("release tag target changed during metadata update")
+            return _result(op, "ok", {**readback, "verified": True, "tag_target_sha": tag_commit})
         else:
-            body={k:p[k] for k in ("name","body","draft","prerelease") if k in p}
-            result,_=client.request("PATCH",path,body)
-        if result is None: return _result(op,"ok",{"release_id":release_id,"deleted":True})
-        readback=client.get(path)
-        return _result(op,"ok",readback)
+            raise TaskError("unsupported release operation")
 
     if op == "rest.check_runs.list":
         sha=p["sha"]
