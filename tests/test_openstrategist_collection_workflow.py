@@ -44,6 +44,8 @@ class OpenStrategistDiscoveryWorkflowTests(unittest.TestCase):
         self.assertIn("permission-checks: read", workflow)
         self.assertIn("GITHUB_RUN_NUMBER", workflow)
         self.assertIn("batch_size:", workflow)
+        self.assertIn("type: number", workflow)
+        self.assertIn("default: 25", workflow)
         self.assertIn("BATCH_SIZE: ${{ inputs.batch_size || 25 }}", workflow)
         self.assertIn('--batch-size "$BATCH_SIZE"', workflow)
         self.assertIn("safe_bundle_id", workflow)
