@@ -120,6 +120,9 @@ class FakeClient:
         self.milestone = {"number":3,"open_issues":0,"closed_issues":0,"title":"test","description":"","state":"open","due_on":None}
         self.pages_site = None
         self.ruleset_deleted = False
+        self.review_comments = []
+        self.issue = {"number":7,"title":"generic-rest-test","body":"old body","state":"open","labels":[],"assignees":[],"milestone":None}
+        self.apply_generic_updates = True
         self.ruleset = {"id":17,"name":"Gateway acceptance","target":"branch","enforcement":"disabled",
             "conditions":{"ref_name":{"include":["refs/heads/gateway-acceptance-*"],"exclude":[]}},
             "rules":[{"type":"required_signatures"}]}
@@ -172,7 +175,9 @@ class FakeClient:
             yaml = "run-name: ci / ${{ inputs.gateway_request_id }}\non:\n  workflow_dispatch:\n    inputs:\n      gateway_request_id:\n      gateway_source_issue_number:\n      gateway_requester_id:\n      gateway_requester_login:\n"
             return {"content": base64.b64encode(yaml.encode()).decode()}
         if path.endswith("/actions/runs/123"):
-            return {"id": 123, "status": "completed" if self.cancelled_run else "in_progress",
+            return {"id": 123, "workflow_id": 77, "path": ".github/workflows/ci.yml@refs/heads/main",
+                    "repository": {"full_name": REPO},
+                    "status": "completed" if self.cancelled_run else "in_progress",
                     "conclusion": "cancelled" if self.cancelled_run else None,
                     "head_sha": SHA, "head_branch": "main", "html_url": "https://github.com/example-org/example-repo/actions/runs/123"}
         if path.endswith("/orgs/example-org"):
@@ -180,7 +185,7 @@ class FakeClient:
         if path.endswith("/git/ref/heads/gateway-acceptance"):
             return {"ref": "refs/heads/gateway-acceptance", "object": {"sha": SHA}}
         if path.endswith("/contents/gateway-acceptance.txt?ref=gateway-acceptance"):
-            return {"path": "gateway-acceptance.txt", "sha": "file-blob-sha"}
+            return {"path": "gateway-acceptance.txt", "sha": "b" * 40, "encoding": "base64", "content": "Z2F0ZXdheQ=="}
         if "/git/ref/heads/old-branch" in path:
             if self.deleted_ref:
                 raise GitHubAPIError(404, "not found")
@@ -210,7 +215,7 @@ class FakeClient:
                 raise GitHubAPIError(404, "not found")
             return {"name": "bug", "color": "ff0000"}
         if path.endswith("/issues/7"):
-            return {"number": 7, "title": "generic-rest-test"}
+            return dict(self.issue)
         if path.endswith("/pulls/7"):
             return {"head": {"sha": SHA}}
         if path.endswith("/releases/7"):
@@ -286,7 +291,7 @@ class FakeClient:
         if path.endswith("/pulls/7/files"):
             return [{"filename": "main.py", "patch": "@@ -1,2 +1,2 @@\n keep\n+added\n"}]
         if path.endswith("/pulls/7/comments"):
-            return []
+            return list(self.review_comments)
         if path.endswith("/labels"):
             return []
         if path.endswith("/tags"):
@@ -303,6 +308,15 @@ class FakeClient:
             return {"permission": "admin", "role_name": "admin", "user": {
                 "login": "someone-else", "id": 1234,
             }}, {}
+        if path.endswith("/pulls/7/comments") and method == "POST":
+            comment={"id":42,"commit_id":payload["commit_id"],"path":payload["path"],
+                     "line":payload["line"],"side":payload["side"],"body":payload["body"]}
+            self.review_comments.append(comment)
+            return dict(comment), {}
+        if path.endswith("/issues/7") and method == "PATCH":
+            if self.apply_generic_updates:
+                self.issue.update(payload or {})
+            return dict(self.issue), {}
         if path.endswith("/actions/workflows/ci.yml/dispatches"):
             return None, {}
         if path.endswith("/actions/runs/123/cancel"):
@@ -393,6 +407,14 @@ class FakeClient:
                 return {"data":{"organization":{"projectV2":{"id":"PVT_1"}}}}, {}
             if "projectsV2(first:100)" in query:
                 return {"data":{"organization":{"projectsV2":{"nodes":[{"id":"PVT_1"}]}}}}, {}
+            if "node(id:$project)" in query and "fields(first:100)" in query:
+                return {"data":{"node":{"id":"PVT_1","fields":{"nodes":[{"id":"FIELD_1","name":"Status"}]}}}}, {}
+            if "node(id:$item)" in query and "content{" in query:
+                return {"data":{"node":{"id":"ITEM_1","content":{"id":"ISSUE_NODE"}}}}, {}
+            if "node(id:$item)" in query and "fieldValueByName" in query:
+                return {"data":{"node":{"id":"ITEM_1","fieldValueByName":{"__typename":"ProjectV2ItemFieldTextValue","text":"In progress"}}}}, {}
+            if "node(id:$item){id}" in query:
+                return {"data":{"node":None}}, {}
             if "mutation" in query and "addProjectV2Item" in query:
                 return {"data":{"addProjectV2Item":{"item":{"id":"ITEM_1"}}}}, {}
             if "mutation" in query and "updateProjectV2ItemFieldValue" in query:
@@ -874,7 +896,7 @@ class GenericRestRefAndContentsExecutionTests(unittest.TestCase):
         self.assertTrue(created["data"]["verified"])
         self.assertEqual(created["data"]["readback"]["object"]["sha"], SHA)
         self.assertTrue(written["data"]["verified"])
-        self.assertEqual(written["data"]["readback"]["sha"], "file-blob-sha")
+        self.assertEqual(written["data"]["readback"]["sha"], "b" * 40)
         self.assertIn("/repos/example-org/example-repo/contents/gateway-acceptance.txt?ref=gateway-acceptance",
                       client.get_calls)
 
@@ -981,7 +1003,8 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         with patch("gateway.api_executor.GitHubClient", ForeignRepository), patch("gateway.api_executor.time.sleep"):
             result=execute(request("workflow.dispatch", {"workflow":"ci.yml","ref":SHA,"inputs":{},
                 "request_id_input":"gateway_request_id"}),"app-token")
-        self.assertEqual(result["status"], "dispatched_unmatched")
+        self.assertEqual(result["status"], "result_unconfirmed")
+        self.assertFalse(result["data"]["retry_authorized"])
         self.assertEqual(result["data"]["repository"], REPO)
 
     def test_workflow_dispatch_does_not_correlate_a_different_workflow_path(self):
@@ -994,7 +1017,8 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         with patch("gateway.api_executor.GitHubClient", WrongWorkflow), patch("gateway.api_executor.time.sleep"):
             result=execute(request("workflow.dispatch", {"workflow":"ci.yml","ref":SHA,"inputs":{},
                 "request_id_input":"gateway_request_id"}),"app-token")
-        self.assertEqual(result["status"], "dispatched_unmatched")
+        self.assertEqual(result["status"], "result_unconfirmed")
+        self.assertFalse(result["data"]["retry_authorized"])
 
     def test_workflow_dispatch_does_not_choose_between_duplicate_matching_runs(self):
         class DuplicateRuns(FakeClient):
@@ -1008,7 +1032,8 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         with patch("gateway.api_executor.GitHubClient", DuplicateRuns), patch("gateway.api_executor.time.sleep"):
             result=execute(request("workflow.dispatch", {"workflow":"ci.yml","ref":SHA,"inputs":{},
                 "request_id_input":"gateway_request_id"}),"app-token")
-        self.assertEqual(result["status"], "dispatched_unmatched")
+        self.assertEqual(result["status"], "result_unconfirmed")
+        self.assertFalse(result["data"]["retry_authorized"])
 
     def test_workflow_dispatch_encodes_boolean_and_number_inputs_as_rest_strings(self):
         client = FakeClient()
@@ -1188,7 +1213,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
                 execute(request("workflow.run.cancel", {"run_id":123}),"app-token")
         self.assertFalse(client.force_cancelled)
 
-    def test_workflow_cancel_returns_partial_when_run_remains_active(self):
+    def test_workflow_cancel_returns_result_unconfirmed_when_run_remains_active(self):
         class SlowCancellation(FakeClient):
             def request(self, method, path, payload=None, **kwargs):
                 if path.endswith("/actions/runs/123/cancel"):
@@ -1199,9 +1224,14 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         client = SlowCancellation()
         with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep"):
             result = execute(request("workflow.run.cancel", {"run_id": 123}), "app-token")
-        self.assertEqual(result["status"], "partial")
+        self.assertEqual(result["status"], "result_unconfirmed")
         self.assertFalse(result["data"]["cancelled"])
         self.assertEqual(result["data"]["outcome"], "cancellation_pending")
+        self.assertEqual(result["data"]["repository"], REPO)
+        self.assertEqual(result["data"]["workflow_id"], 77)
+        self.assertEqual(result["data"]["workflow_path"], ".github/workflows/ci.yml")
+        self.assertEqual(result["data"]["run_url"], "https://github.com/example-org/example-repo/actions/runs/123")
+        self.assertFalse(result["data"]["retry_authorized"])
         self.assertEqual(result["data"]["status"], "in_progress")
         self.assertIn("has not reached a terminal state", result["warning"])
         self.assertEqual(sum(1 for method, path, _, _ in client.calls if path.endswith("/cancel")), 1)
@@ -3043,6 +3073,27 @@ class ActionsWorkflowPermissionExecutionTests(unittest.TestCase):
             ("GET", "/repos/" + REPO + "/actions/permissions/workflow", None),
         ])
 
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_generic_rest_patch_requires_exact_field_readback(self):
+        client = FakeClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.request", {
+                "method": "PATCH", "path": "/issues/7", "body": {"title": "updated title"},
+            }), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["data"]["verified"])
+        self.assertEqual(result["data"]["readback"]["title"], "updated title")
+        self.assertEqual(result["data"]["verified_fields"], ["title"])
+
+    def test_generic_rest_patch_does_not_claim_success_when_readback_differs(self):
+        client = FakeClient()
+        client.apply_generic_updates = False
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "read-back did not match requested field title"):
+                execute(request("rest.request", {
+                    "method": "PATCH", "path": "/issues/7", "body": {"title": "updated title"},
+                }), "app-token")
+
     def test_write_preserves_default_workflow_permissions_and_verifies_readback(self):
         client = self.WorkflowPermissionClient(initial={
             "default_workflow_permissions": "write",
@@ -3988,7 +4039,8 @@ class WorkflowDispatchPriorRunOutcomeTests(unittest.TestCase):
             self.prior_run(status="completed", conclusion="success", run_id=123),
             self.prior_run(status="completed", conclusion="cancelled", run_id=124),
         ])
-        self.assertEqual(result["status"], "dispatched_unmatched")
+        self.assertEqual(result["status"], "result_unconfirmed")
+        self.assertFalse(result["data"]["retry_authorized"])
         self.assertEqual(result["data"]["matching_run_count"], 2)
         self.assertFalse(dispatch_posts)
 
@@ -5050,3 +5102,60 @@ class MutationLifecycleEvidenceTests(unittest.TestCase):
         self.assertIsNone(evidence["accepted"])
         self.assertEqual(evidence["error_code"], "GRAPHQL_ERRORS")
         self.assertEqual(evidence["error_count"], 1)
+
+    def test_project_add_item_requires_exact_item_and_content_readback(self):
+        from gateway.api_executor import execute
+        responses = [
+            {"data": {"node": {"repository": {"nameWithOwner": "example-org/example-repo"}}}},
+            {"data": {"organization": {"projectV2": {"id": "P1"}}}},
+            {"data": {"addProjectV2Item": {"item": {"id": "I1"}}}},
+            {"data": {"node": {"id": "I1", "content": {"id": "C1"}}}},
+        ]
+        with patch("gateway.api_executor.GitHubClient", return_value=FakeClient()), patch(
+            "gateway.api_executor._graphql", side_effect=responses
+        ):
+            result = execute(request("graphql.projects.add_item", {
+                "organization": "example-org", "project_number": 3, "content_node_id": "C1",
+            }), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["data"]["verified"])
+        self.assertEqual(result["data"]["item_id"], "I1")
+
+    def test_project_update_field_requires_exact_value_readback(self):
+        from gateway.api_executor import execute
+        responses = [
+            {"data": {"node": {"owner": {"login": "example-org"}}}},
+            {"data": {"node": {"fields": {"nodes": [{"id": "F1", "name": "Status"}]}}}},
+            {"data": {"updateProjectV2ItemFieldValue": {"projectV2Item": {"id": "I1"}}}},
+            {"data": {"node": {"id": "I1", "fieldValueByName": {
+                "__typename": "ProjectV2ItemFieldSingleSelectValue", "optionId": "O1",
+            }}}},
+        ]
+        with patch("gateway.api_executor.GitHubClient", return_value=FakeClient()), patch(
+            "gateway.api_executor._graphql", side_effect=responses
+        ):
+            result = execute(request("graphql.projects.update_field", {
+                "organization": "example-org", "project_id": "P1", "item_id": "I1",
+                "field_id": "F1", "value": {"singleSelectOptionId": "O1"},
+            }), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["data"]["verified"])
+        self.assertEqual(result["data"]["field_name"], "Status")
+
+    def test_project_remove_item_requires_absent_node_readback(self):
+        from gateway.api_executor import execute
+        responses = [
+            {"data": {"node": {"owner": {"login": "example-org"}}}},
+            {"data": {"deleteProjectV2Item": {"deletedItemId": "I1"}}},
+            {"data": {"node": None}},
+        ]
+        with patch("gateway.api_executor.GitHubClient", return_value=FakeClient()), patch(
+            "gateway.api_executor._graphql", side_effect=responses
+        ):
+            result = execute(request("graphql.projects.remove_item", {
+                "organization": "example-org", "project_id": "P1", "item_id": "I1",
+            }), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["data"]["deleted"])
+        self.assertTrue(result["data"]["verified"])
+
