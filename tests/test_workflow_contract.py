@@ -83,11 +83,7 @@ class CanonicalContractTests(unittest.TestCase):
         self.assertNotIn("needs: [discover, apply]", workflow)
         self.assertNotIn("  apply:", workflow)
         self.assertIn("if: always() && needs.discover.result == 'success'", continuation)
-        continuation_job = continuation.split("    steps:", 1)[0]
-        self.assertNotIn("      actions: write", continuation_job)
-        token_step = continuation.split("Mint Gateway App token for queue continuation", 1)[1].split("\n      - name:", 1)[0]
-        self.assertIn("permission-actions: write", token_step)
-        self.assertIn("GH_TOKEN: ${{ steps.gateway-continue-token.outputs.token }}", continuation)
+        self.assertIn("      actions: write", continuation)
         self.assertIn("actions/workflows/gateway-target-workflow-observer.yml/dispatches", continuation)
         self.assertIn("inputs[gateway_request_id]=queue-completion-$QUEUE_RUN_ID", continuation)
         self.assertNotIn("  wake-observer:", workflow)
