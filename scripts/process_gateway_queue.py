@@ -2,6 +2,7 @@
 from __future__ import annotations
 import hashlib, json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timezone, timedelta
+from functools import wraps
 from pathlib import Path
 # Direct script execution starts in scripts/; restore the repository import root.
 ROOT=Path(__file__).resolve().parents[1]
@@ -1432,7 +1433,21 @@ def validation_environment(token:str,base:dict[str,str]|None=None)->dict[str,str
     env["GATEWAY_APP_TOKEN"]=token
     env.pop("GITHUB_TOKEN",None)
     return env
-def _run_queue_scan()->int:
+def capture_queue_api_usage(function):
+    @wraps(function)
+    def wrapped(*args,**kwargs):
+        usage=ApiUsageCollector("gateway.queue.scan","GATEWAY-QUEUE")
+        try:
+            with capture_api_usage(usage):
+                return function(*args,**kwargs)
+        finally:
+            output_path=os.environ.get("GATEWAY_API_USAGE_FILE","")
+            if output_path:
+                write_usage_artifact(usage,output_path)
+    return wrapped
+
+@capture_queue_api_usage
+def main()->int:
     MUTATION_EVIDENCE.clear()
     scan_started=time.monotonic()
     token=os.environ.get("GH_TOKEN",""); repository=os.environ.get("GITHUB_REPOSITORY",""); repository_id=os.environ.get("GATEWAY_REPOSITORY_ID",""); current_sha=os.environ.get("GITHUB_SHA","")
@@ -1949,17 +1964,7 @@ def _run_queue_scan()->int:
         if output_path:
             Path(output_path).write_text(json.dumps(result,sort_keys=True)+"\n",encoding="utf-8")
     print(json.dumps(result,sort_keys=True)); return 0
-def main()->int:
-    usage=ApiUsageCollector("gateway.queue.scan","GATEWAY-QUEUE")
-    try:
-        with capture_api_usage(usage):
-            return _run_queue_scan()
-    finally:
-        output_path=os.environ.get("GATEWAY_API_USAGE_FILE","")
-        if output_path:
-            write_usage_artifact(usage,output_path)
-
-def handle_queue_api_error(exc: QueueAPIError) -> int:
+remove wrapperdef handle_queue_api_error(exc: QueueAPIError) -> int:
     from gateway.rate_limit import is_rate_limit_response, safe_github_diagnostic_headers, retry_at_iso
 
     headers = safe_github_diagnostic_headers(exc.headers)
