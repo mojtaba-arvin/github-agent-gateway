@@ -87,7 +87,7 @@ jobs:
           set -euo pipefail
           GITHUB_REF="refs/tags/$RELEASE_TAG" \
           GITHUB_SHA="$RELEASE_SHA" \
-          python3 release-tools/scripts/build_gateway_release_manifest.py \
+          python3 scripts/build_gateway_release_manifest.py \
             --root "$GITHUB_WORKSPACE" \
             --tag "$RELEASE_TAG" \
             --target-sha "$RELEASE_SHA" \
