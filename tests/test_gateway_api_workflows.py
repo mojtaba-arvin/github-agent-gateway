@@ -501,6 +501,19 @@ if __name__ == "__main__":
         claim = (ROOT / "scripts/acquire_gateway_claim.py").read_text(encoding="utf-8")
         self.assertIn('"rest.releases.publish_bundle"', claim)
 
+    def test_one_command_release_preview_derives_and_searches_idempotency(self):
+        preview = (ROOT / ".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
+        apply = (ROOT / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
+        cli = (ROOT / "gateway/api_cli.py").read_text(encoding="utf-8")
+        claims = (ROOT / "scripts/acquire_gateway_claim.py").read_text(encoding="utf-8")
+        duplicate = (ROOT / "scripts/check_duplicate_request.py").read_text(encoding="utf-8")
+        self.assertIn('"rest.releases.publish_from_workflow"', cli)
+        self.assertIn('"$OPERATION" == "rest.releases.publish_from_workflow"', preview)
+        self.assertIn('in:comments', preview)
+        self.assertIn('"$OPERATION" == "rest.releases.publish_from_workflow"', apply)
+        self.assertIn("release_workflow_idempotency_key", claims)
+        self.assertIn("release_workflow_idempotency_key", duplicate)
+
 class GatewayTemplateUpdateWorkflowTests(unittest.TestCase):
     def test_template_update_reuses_separate_child_token_and_blocks_idempotency_replay(self):
         apply = (ROOT / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
