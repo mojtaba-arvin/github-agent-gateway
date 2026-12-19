@@ -514,7 +514,7 @@ if __name__ == "__main__":
         self.assertIn('"$OPERATION" == "rest.releases.publish_from_workflow"', apply)
         self.assertIn("release_workflow_idempotency_key", claims)
         self.assertIn("release_workflow_idempotency_key", duplicate)
-        self.assertIn("gateway-apply-${{ inputs.idempotency_key || inputs.request_id }}", apply)
+        self.assertIn("gateway-target-apply-${{ inputs.repository }}-${{ inputs.idempotency_key || inputs.request_id }}", apply)
 
 class GatewayTemplateUpdateWorkflowTests(unittest.TestCase):
     def test_template_update_reuses_separate_child_token_and_blocks_idempotency_replay(self):
