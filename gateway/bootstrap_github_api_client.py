@@ -86,7 +86,7 @@ class GatewayAppGitHubApiClient:
         )
         started = time.monotonic()
         api_family = "graphql" if endpoint == "graphql" else "rest"
-        mutation = begin_mutation(method, endpoint, payload)
+        mutation = begin_mutation(method, endpoint, payload, client_family="bootstrap_app")
         status = None
         raw = b""
         try:
