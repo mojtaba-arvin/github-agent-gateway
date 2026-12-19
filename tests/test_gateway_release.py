@@ -56,10 +56,11 @@ class GatewayReleaseValidationTests(unittest.TestCase):
     def test_product_release_workflow_stages_only_the_verified_manifest(self) -> None:
         root = Path(__file__).resolve().parents[1]
         workflow = (root / ".github/workflows/gateway-product-release.yml").read_text(encoding="utf-8")
-        self.assertIn('tags:\\n      - "v*"', workflow)
+        self.assertIn('tags:\n      - "v*"', workflow)
         self.assertIn("gateway-product-release", workflow)
         self.assertIn("gateway-release-manifest.json", workflow)
         self.assertIn("actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a", workflow)
+        self.assertNotIn("workflow_dispatch:", workflow)
         self.assertNotIn("gh release create", workflow)
 
     def test_accepts_matching_stable_release(self) -> None:
