@@ -432,7 +432,7 @@ def collect_exact_objects(
             token = app_client.create_installation_token(
                 installation_id, repository_ids=[repository_id]
             )
-            source_client = GitHubAppClient(token)
+            source_client = GitHubAppClient(token, credential_kind="installation")
             metadata, _ = source_client.request("GET", f"/repositories/{repository_id}")
             if (
                 not isinstance(metadata, dict)
