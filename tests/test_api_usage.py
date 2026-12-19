@@ -252,7 +252,7 @@ class ApiClientInstrumentationTests(unittest.TestCase):
         snapshot = collector.snapshot()
         self.assertEqual(snapshot["request_count"], 2)
         self.assertEqual({item["credential_kind"] for item in snapshot["groups"]}, {"job_token", "installation"})
-        self.assertEqual({item["route_family"] for item in snapshot["groups"]}, {"repository", "repository.actions"})
+        self.assertEqual({item["route_family"] for item in snapshot["groups"]}, {"repository.issues", "repository.actions"})
         serialized = json.dumps(snapshot)
         self.assertNotIn("job-token-secret", serialized)
         self.assertNotIn("app-installation-secret", serialized)
