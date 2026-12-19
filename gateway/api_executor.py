@@ -2819,7 +2819,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     return None
                 reachability = _call_with_stage(
                     client, "replacement_pr_default_branch_reachability", client.get,
-                    repo + "/compare/" + merge_sha + "..." + expected_default_sha,
+                    repo + "/compare/" + merge_sha + "..." + expected_default_sha + "?per_page=1",
                 )
                 merge_base = reachability.get("merge_base_commit") if isinstance(reachability, dict) else None
                 if (
