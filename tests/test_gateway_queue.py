@@ -679,6 +679,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
     def test_queue_metrics_count_reads_writes_and_rate_limit_responses(self):
         from unittest.mock import patch
         class Response:
+            status=200
             headers={}
             def __enter__(self): return self
             def __exit__(self,*args): return False
@@ -686,12 +687,18 @@ class GatewayQueueRecordTests(unittest.TestCase):
         previous=dict(METRICS)
         try:
             for key in METRICS: METRICS[key]=0
+            from scripts import process_gateway_queue as queue
+            queue.MUTATION_EVIDENCE.clear()
             with patch("scripts.process_gateway_queue.urllib.request.urlopen",return_value=Response()):
                 api("test-token","GET","/repos/mojtaba-arvin/github-agent-gateway")
                 api("test-token","PATCH","/repos/mojtaba-arvin/github-agent-gateway/issues/1",{"body":"x"})
-            self.assertEqual(METRICS["api_calls"],2)
-            self.assertEqual(METRICS["api_reads"],1)
+                api("test-token","GET","/repos/mojtaba-arvin/github-agent-gateway/issues/1")
+            self.assertEqual(METRICS["api_calls"],3)
+            self.assertEqual(METRICS["api_reads"],2)
             self.assertEqual(METRICS["api_writes"],1)
+            self.assertEqual(len(queue.MUTATION_EVIDENCE),1)
+            self.assertEqual(queue.MUTATION_EVIDENCE[0]["client"],"queue_worker")
+            self.assertEqual(queue.MUTATION_EVIDENCE[0]["readbacks"][0]["observation"],"found")
         finally:
             METRICS.update(previous)
 
@@ -729,6 +736,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
         import json
         from unittest.mock import patch
         class Response:
+            status=200
             headers={}
             def __enter__(self): return self
             def __exit__(self,*args): return False
