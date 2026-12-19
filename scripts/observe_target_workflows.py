@@ -701,7 +701,7 @@ def ensure_issue_label(token: str, owner: str, name: str, label: str, color: str
             token,
             "PATCH",
             f"/repos/{owner}/{name}/labels/{urllib.parse.quote(label, safe='')}",
-            {"new_name": label, "color": color, "description": description},
+            {"color": color, "description": description},
         )
     observed, _ = request(token, "GET", f"/repos/{owner}/{name}/labels/{urllib.parse.quote(label, safe='')}", readback_of=f"/repos/{owner}/{name}/labels")
     if not isinstance(observed, dict) or observed.get("name") != label or observed.get("color") != color or observed.get("description") != description:
