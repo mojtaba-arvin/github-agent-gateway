@@ -7,12 +7,28 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
+
+ROOT = next(
+    (parent for parent in Path(__file__).resolve().parents
+     if (parent / "gateway" / "mutation_lifecycle.py").is_file()),
+    Path(__file__).resolve().parents[1],
+)
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 from typing import Any
+
+from gateway.mutation_lifecycle import (
+    begin_mutation, finish_mutation, mutation_evidence_scope,
+    mutation_evidence_summary, record_readback,
+)
+
+MUTATION_EVIDENCE: list[dict[str, Any]] = []
 
 API = "https://api.github.com"
 BOT_LOGIN = "github-actions[bot]"
@@ -34,7 +50,7 @@ class APIError(RuntimeError):
         super().__init__(f"GitHub API returned HTTP {status}")
 
 
-def request(token: str, method: str, path: str, payload: Any = None) -> tuple[Any, dict[str, str]]:
+def request(token: str, method: str, path: str, payload: Any = None, *, readback_of: str | None = None) -> tuple[Any, dict[str, str]]:
     if not token or not path.startswith("/") or path.startswith("//") or ".." in path.split("/"):
         raise ValueError("invalid GitHub API request")
     data = None if payload is None else json.dumps(payload, separators=(",", ":")).encode("utf-8")
@@ -47,18 +63,36 @@ def request(token: str, method: str, path: str, payload: Any = None) -> tuple[An
     if data is not None:
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(API + path, data=data, method=method, headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=20) as response:
-            raw = response.read(1_000_001)
-            if len(raw) > 1_000_000:
-                raise ValueError("GitHub API response exceeded safety limit")
-            return (json.loads(raw.decode("utf-8")) if raw else None), {
-                key.lower(): value for key, value in response.headers.items()
-            }
-    except urllib.error.HTTPError as exc:
-        raise APIError(exc.code) from exc
-    except urllib.error.URLError as exc:
-        raise RuntimeError("GitHub API transport failed") from exc
+    started = time.monotonic()
+    with mutation_evidence_scope(MUTATION_EVIDENCE, client_family="target_observer"):
+        mutation = begin_mutation(method, path, payload, client_family="target_observer")
+        try:
+            with urllib.request.urlopen(req, timeout=20) as response:
+                raw = response.read(1_000_001)
+                elapsed = int((time.monotonic() - started) * 1000)
+                if len(raw) > 1_000_000:
+                    finish_mutation(mutation, status=response.status, response=raw, elapsed_ms=elapsed,
+                                    response_unreadable=True)
+                    raise ValueError("GitHub API response exceeded safety limit")
+                finish_mutation(mutation, status=response.status, response=raw, elapsed_ms=elapsed)
+                if mutation is None:
+                    record_readback(method, path, status=response.status, response=raw, related_to=readback_of)
+                return (json.loads(raw.decode("utf-8")) if raw else None), {
+                    key.lower(): value for key, value in response.headers.items()
+                }
+        except urllib.error.HTTPError as exc:
+            raw = exc.read()
+            finish_mutation(mutation, status=exc.code, response=raw,
+                            elapsed_ms=int((time.monotonic() - started) * 1000), error=exc)
+            if mutation is None:
+                record_readback(method, path, status=exc.code, response=raw, error=exc, related_to=readback_of)
+            raise APIError(exc.code) from exc
+        except urllib.error.URLError as exc:
+            finish_mutation(mutation, status=None, response=None,
+                            elapsed_ms=int((time.monotonic() - started) * 1000), error=exc)
+            if mutation is None:
+                record_readback(method, path, status=None, error=exc, related_to=readback_of)
+            raise RuntimeError("GitHub API transport failed") from exc
 
 
 def paginate(token: str, path: str, expected_path: str) -> list[dict[str, Any]]:
@@ -89,6 +123,97 @@ def parse_json_marker(body: Any, prefix: str) -> dict[str, Any] | None:
     except (IndexError, json.JSONDecodeError):
         return None
     return value if isinstance(value, dict) else None
+
+
+def validate_unconfirmed_cancel_result(
+    issue: dict[str, Any], comment: dict[str, Any], gateway_repository: str
+) -> dict[str, Any] | None:
+    """Authenticate an unconfirmed workflow-cancel result for read-only reconciliation."""
+    author = comment.get("user") or {}
+    if author.get("login") != RESULT_BOT_LOGIN or author.get("id") != RESULT_BOT_ID:
+        return None
+    body = comment.get("body")
+    if not isinstance(body, str) or not body.startswith("gateway-result:v1\n"):
+        return None
+    header, separator, rendered = body.partition("\n\nJSON result:\n")
+    if not separator:
+        return None
+    metadata: dict[str, str] = {}
+    for line in header.splitlines()[1:]:
+        key, sep, value = line.partition(": ")
+        if sep:
+            metadata[key] = value
+    try:
+        result = json.loads(rendered)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(result, dict) or result.get("status") != "result_unconfirmed" or result.get("operation") != "workflow.run.cancel":
+        return None
+    issue_author = issue.get("user") or {}
+    issue_body = issue.get("body")
+    if (not isinstance(issue_body, str) or not issue_body.startswith(REQUEST_MARKER + "\n")
+            or issue_author.get("type") != "User" or type(issue_author.get("id")) is not int):
+        return None
+    try:
+        envelope = json.loads(issue_body.split("\n", 1)[1])
+    except (IndexError, json.JSONDecodeError):
+        return None
+    if not isinstance(envelope, dict) or envelope.get("operation") != "workflow.run.cancel":
+        return None
+    request_id = envelope.get("request_id")
+    target = envelope.get("target")
+    params = envelope.get("params")
+    requested_run_id = params.get("run_id") if isinstance(params, dict) else None
+    repository = target.get("repository") if isinstance(target, dict) else None
+    request_digest = hashlib.sha256(issue_body.encode("utf-8")).hexdigest()
+    actor_id = issue_author["id"]
+    if (not isinstance(request_id, str) or not isinstance(repository, str) or not REPOSITORY.fullmatch(repository)
+            or metadata.get("Request") != request_id
+            or metadata.get("Request digest") != request_digest
+            or metadata.get("Target repository") != repository
+            or metadata.get("Actor ID") != str(actor_id)
+            or result.get("request_id") != request_id
+            or result.get("repository") not in {None, repository}):
+        return None
+    labels = {item.get("name") for item in (issue.get("labels") or []) if isinstance(item, dict)}
+    if issue.get("state") not in {"open", "closed"} or "gateway-manual-review" not in labels:
+        return None
+    data = result.get("data")
+    if not isinstance(data, dict):
+        return None
+    run_id = data.get("run_id")
+    workflow_id = data.get("workflow_id")
+    workflow_path = data.get("workflow_path")
+    head_sha = data.get("head_sha")
+    head_branch = data.get("head_branch")
+    run_url = data.get("run_url")
+    target_ref = data.get("target_ref")
+    if (type(run_id) is not int or run_id <= 0 or requested_run_id != run_id
+            or type(workflow_id) is not int or workflow_id <= 0
+            or data.get("repository") != repository
+            or not isinstance(workflow_path, str) or not WORKFLOW_PATH.fullmatch(workflow_path)
+            or not isinstance(head_sha, str) or not HEX_SHA.fullmatch(head_sha)
+            or not isinstance(head_branch, str) or not head_branch
+            or not isinstance(target_ref, str) or not target_ref
+            or run_url != f"https://github.com/{repository}/actions/runs/{run_id}"):
+        return None
+    return {
+        "reconcile_kind": "unconfirmed_cancel",
+        "issue_number": issue.get("number"),
+        "comment_id": comment.get("id"),
+        "request_id": request_id,
+        "request_digest": request_digest,
+        "actor_id": actor_id,
+        "repository": repository,
+        "run_id": run_id,
+        "workflow_id": workflow_id,
+        "workflow_path": workflow_path,
+        "head_sha": head_sha,
+        "head_branch": head_branch,
+        "target_ref": target_ref,
+        "run_url": run_url,
+        "observed_at": str(comment.get("created_at") or ""),
+    }
 
 
 def validate_marker(issue: dict[str, Any], comment: dict[str, Any], gateway_repository: str) -> dict[str, Any] | None:
@@ -176,6 +301,25 @@ def load_record(token: str, gateway_repository: str, record: dict[str, Any]) -> 
     for key, value in validated.items():
         if key in record and record[key] != value:
             raise ValueError("target observation record changed after discovery")
+    return issue, comment, validated
+
+
+def load_unconfirmed_cancel_record(
+    token: str, gateway_repository: str, record: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    issue_number = record.get("issue_number")
+    comment_id = record.get("comment_id")
+    if type(issue_number) is not int or issue_number <= 0 or type(comment_id) is not int or comment_id <= 0:
+        raise ValueError("unconfirmed cancellation record lacks source identities")
+    owner, name = gateway_repository.split("/", 1)
+    issue, _ = request(token, "GET", f"/repos/{owner}/{name}/issues/{issue_number}")
+    comment, _ = request(token, "GET", f"/repos/{owner}/{name}/issues/comments/{comment_id}")
+    validated = validate_unconfirmed_cancel_result(issue, comment, gateway_repository)
+    if validated is None:
+        raise ValueError("unconfirmed cancellation result failed authenticated revalidation")
+    for key, value in validated.items():
+        if key in record and record[key] != value:
+            raise ValueError("unconfirmed cancellation record changed after discovery")
     return issue, comment, validated
 
 
@@ -297,6 +441,21 @@ def discover(token: str, gateway_repository: str) -> list[dict[str, Any]]:
         # Terminal records remain discoverable until their tracker Issue labels/state
         # are reconciled. This makes cleanup retryable after a partial API failure.
         candidates.append(record)
+    manual_path = f"/repos/{owner}/{name}/issues?state=all&labels=gateway-manual-review&sort=created&direction=asc&per_page=100"
+    manual_issues = paginate(token, manual_path, f"/repos/{owner}/{name}/issues")
+    already = {item.get("issue_number") for item in candidates}
+    for issue in manual_issues:
+        if "pull_request" in issue or type(issue.get("number")) is not int or issue["number"] in already:
+            continue
+        comments_path = f"/repos/{owner}/{name}/issues/{issue['number']}/comments?per_page=100"
+        comments = paginate(token, comments_path, f"/repos/{owner}/{name}/issues/{issue['number']}/comments")
+        matches = []
+        for comment in comments:
+            record = validate_unconfirmed_cancel_result(issue, comment, gateway_repository)
+            if record:
+                matches.append(record)
+        if len(matches) == 1:
+            candidates.append(matches[0])
     candidates.sort(key=lambda item: str(item.get("observed_at") or ""))
     return candidates[:MAX_RECORDS]
 
@@ -311,6 +470,14 @@ def write_output(key: str, value: Any) -> None:
 
 
 def verify_command(record: dict[str, Any], gateway_repository: str) -> None:
+    if record.get("reconcile_kind") == "unconfirmed_cancel":
+        issue, comment, validated = load_unconfirmed_cancel_record(os.environ["GH_TOKEN"], gateway_repository, record)
+        owner, name = validated["repository"].split("/", 1)
+        write_output("target_owner", owner)
+        write_output("target_repository_name", name)
+        write_output("needs_target_observation", "true")
+        print(f"Verified unconfirmed workflow-cancel result for Gateway Issue #{issue['number']}.")
+        return
     if record.get("untrusted") is True:
         issue, disposition = load_untrusted_target_issue(os.environ["GH_TOKEN"], gateway_repository, record.get("issue_number"))
         write_output("needs_target_observation", "false")
@@ -366,6 +533,121 @@ def target_state(token: str, record: dict[str, Any]) -> tuple[str, str, str | No
     return "target_unavailable", "target workflow returned an unrecognized status", None
 
 
+def unconfirmed_cancel_state(token: str, record: dict[str, Any]) -> tuple[str, str, str | None]:
+    owner, name = record["repository"].split("/", 1)
+    path = f"/repos/{owner}/{name}/actions/runs/{record['run_id']}"
+    try:
+        run, _ = request(token, "GET", path)
+    except APIError as exc:
+        if exc.status in {401, 403, 404}:
+            return "target_unavailable", "target run is not currently visible to the scoped observer", None
+        return "target_unavailable", "target run could not be read; manual review remains required", None
+    except RuntimeError:
+        return "target_unavailable", "target run read was interrupted; no redispatch was attempted", None
+    if not isinstance(run, dict):
+        return "target_unavailable", "target run response was malformed", None
+    run_repository = (run.get("repository") or {}).get("full_name")
+    target_ref_matches = (
+        record["target_ref"] == run.get("head_branch")
+        or record["target_ref"] == f"refs/heads/{run.get('head_branch')}"
+        or record["target_ref"] == run.get("head_sha")
+    )
+    if (run.get("id") != record["run_id"]
+            or not isinstance(run_repository, str) or run_repository.casefold() != record["repository"].casefold()
+            or run.get("workflow_id") != record["workflow_id"]
+            or str(run.get("path", "")).split("@", 1)[0] != record["workflow_path"]
+            or run.get("head_sha") != record["head_sha"]
+            or run.get("head_branch") != record["head_branch"]
+            or run.get("html_url") != record["run_url"]
+            or not target_ref_matches):
+        return "target_unavailable", "target run identity no longer matches the authenticated cancellation result", None
+    status = run.get("status")
+    conclusion = run.get("conclusion")
+    if status in {"queued", "waiting", "requested", "pending"}:
+        return "target_queued", "target workflow is still queued; manual review remains required", None
+    if status == "in_progress":
+        return "target_running", "target workflow is still running; manual review remains required", None
+    if status == "completed":
+        if conclusion == "cancelled":
+            return "target_cancelled", "target workflow reached completed/cancelled", conclusion
+        if conclusion == "success":
+            return "target_succeeded", "target workflow completed successfully without cancellation", conclusion
+        return "target_failed", "target workflow completed without cancellation", str(conclusion or "unknown")
+    return "target_unavailable", "target workflow returned an unrecognized status", None
+
+
+def post_issue_comment_verified(token: str, owner: str, name: str, issue_number: int, body: str) -> int:
+    result, _ = request(token, "POST", f"/repos/{owner}/{name}/issues/{issue_number}/comments", {"body": body})
+    comment_id = result.get("id") if isinstance(result, dict) else None
+    if type(comment_id) is not int or comment_id <= 0:
+        raise ValueError("Gateway reconciliation comment creation did not return a valid ID")
+    observed, _ = request(token, "GET", f"/repos/{owner}/{name}/issues/comments/{comment_id}", readback_of=f"/repos/{owner}/{name}/issues/{issue_number}/comments")
+    if not isinstance(observed, dict) or observed.get("body") != body:
+        raise ValueError("Gateway reconciliation comment failed exact read-after-write verification")
+    return comment_id
+
+
+def reconcile_unconfirmed_cancel(
+    token: str, gateway_repository: str, issue: dict[str, Any], record: dict[str, Any]
+) -> None:
+    owner, name = gateway_repository.split("/", 1)
+    issue_number = record["issue_number"]
+    comments_path = f"/repos/{owner}/{name}/issues/{issue_number}/comments?per_page=100"
+    comments = paginate(token, comments_path, f"/repos/{owner}/{name}/issues/{issue_number}/comments")
+    existing = []
+    for comment in comments:
+        marker = parse_json_marker(comment.get("body"), "gateway-inbox:v1")
+        author = comment.get("user") or {}
+        if (author.get("login") == BOT_LOGIN and author.get("id") == BOT_ID
+                and marker and marker.get("request_id") == record["request_id"]
+                and marker.get("status") == "RECONCILED_CANCELLED"):
+            existing.append(marker)
+    if len(existing) > 1:
+        raise ValueError("multiple cancellation reconciliation markers exist for the same request")
+    if existing:
+        marker = existing[0]
+        if (marker.get("request_digest") != record["request_digest"]
+                or marker.get("actor_id") != record["actor_id"]
+                or marker.get("repository") != record["repository"]
+                or marker.get("run_id") != record["run_id"]
+                or marker.get("workflow_id") != record["workflow_id"]
+                or marker.get("workflow_path") != record["workflow_path"]
+                or marker.get("head_sha") != record["head_sha"]
+                or marker.get("status") != "RECONCILED_CANCELLED"):
+            raise ValueError("existing cancellation reconciliation marker does not match the authenticated request")
+    if not existing:
+        marker = {
+            "schema_version": 1,
+            "issue_number": issue_number,
+            "request_id": record["request_id"],
+            "request_digest": record["request_digest"],
+            "actor_id": record["actor_id"],
+            "repository": record["repository"],
+            "operation": "workflow.run.cancel",
+            "run_id": record["run_id"],
+            "workflow_id": record["workflow_id"],
+            "workflow_path": record["workflow_path"],
+            "head_sha": record["head_sha"],
+            "head_branch": record["head_branch"],
+            "target_ref": record["target_ref"],
+            "status": "RECONCILED_CANCELLED",
+            "observed_status": "completed",
+            "observed_conclusion": "cancelled",
+            "retry_authorized": False,
+            "evidence_source": "read-only target workflow run observation",
+            "reconciled_at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        }
+        post_issue_comment_verified(
+            token, owner, name, issue_number,
+            "gateway-inbox:v1\n" + json.dumps(marker, ensure_ascii=False, sort_keys=True, indent=2),
+        )
+    ensure_issue_label(token, owner, name, "gateway-target-cancelled", "d4c5f9",
+                       "Target workflow cancellation verified by read-only terminal reconciliation.")
+    add_issue_label(token, owner, name, issue_number, "gateway-target-cancelled")
+    close_issue_completed(token, owner, name, issue_number)
+    remove_issue_label(token, owner, name, issue_number, "gateway-manual-review")
+
+
 def ensure_issue_label(token: str, owner: str, name: str, label: str, color: str, description: str) -> None:
     try:
         request(token, "POST", f"/repos/{owner}/{name}/labels", {
@@ -374,6 +656,9 @@ def ensure_issue_label(token: str, owner: str, name: str, label: str, color: str
     except APIError as exc:
         if exc.status != 422:
             raise
+    observed, _ = request(token, "GET", f"/repos/{owner}/{name}/labels/{urllib.parse.quote(label, safe='')}", readback_of=f"/repos/{owner}/{name}/labels")
+    if not isinstance(observed, dict) or observed.get("name") != label or observed.get("color") != color or observed.get("description") != description:
+        raise ValueError("repository label failed exact read-after-write verification")
 
 
 def remove_issue_label(token: str, owner: str, name: str, issue_number: int, label: str) -> None:
@@ -382,6 +667,25 @@ def remove_issue_label(token: str, owner: str, name: str, issue_number: int, lab
     except APIError as exc:
         if exc.status != 404:
             raise
+    labels, _ = request(token, "GET", f"/repos/{owner}/{name}/issues/{issue_number}/labels?per_page=100", readback_of=f"/repos/{owner}/{name}/issues/{issue_number}/labels/{urllib.parse.quote(label, safe='')}")
+    if not isinstance(labels, list) or any(isinstance(item, dict) and item.get("name") == label for item in labels):
+        raise ValueError("issue label removal failed exact read-after-write verification")
+
+
+def add_issue_label(token: str, owner: str, name: str, issue_number: int, label: str) -> None:
+    request(token, "POST", f"/repos/{owner}/{name}/issues/{issue_number}/labels", {"labels": [label]})
+    labels, _ = request(token, "GET", f"/repos/{owner}/{name}/issues/{issue_number}/labels?per_page=100", readback_of=f"/repos/{owner}/{name}/issues/{issue_number}/labels")
+    if not isinstance(labels, list) or not any(isinstance(item, dict) and item.get("name") == label for item in labels):
+        raise ValueError("issue label addition failed exact read-after-write verification")
+
+
+def close_issue_completed(token: str, owner: str, name: str, issue_number: int) -> None:
+    request(token, "PATCH", f"/repos/{owner}/{name}/issues/{issue_number}", {
+        "state": "closed", "state_reason": "completed",
+    })
+    observed, _ = request(token, "GET", f"/repos/{owner}/{name}/issues/{issue_number}")
+    if not isinstance(observed, dict) or observed.get("state") != "closed" or observed.get("state_reason") != "completed":
+        raise ValueError("terminal issue closure failed exact read-after-write verification")
 
 
 def apply_terminal_issue_policy(token: str, gateway_repository: str, issue: dict[str, Any], status: str) -> str:
@@ -399,30 +703,20 @@ def apply_terminal_issue_policy(token: str, gateway_repository: str, issue: dict
         raise ValueError("target lifecycle Issue number is invalid")
     owner, name = gateway_repository.split("/", 1)
     if status == "target_succeeded":
-        request(token, "PATCH", f"/repos/{owner}/{name}/issues/{number}", {
-            "state": "closed", "state_reason": "completed",
-        })
+        close_issue_completed(token, owner, name, number)
         remove_issue_label(token, owner, name, number, "gateway-target-run")
         return "closed_completed"
     if status == "target_failed":
         ensure_issue_label(token, owner, name, "gateway-target-failed", "b60205",
                            "Target workflow failed; terminal outcome recorded. Remediation, if required, belongs in a separate Issue. No automatic replay.")
-        request(token, "POST", f"/repos/{owner}/{name}/issues/{number}/labels", {
-            "labels": ["gateway-target-failed"],
-        })
-        request(token, "PATCH", f"/repos/{owner}/{name}/issues/{number}", {
-            "state": "closed", "state_reason": "completed",
-        })
+        add_issue_label(token, owner, name, number, "gateway-target-failed")
+        close_issue_completed(token, owner, name, number)
         remove_issue_label(token, owner, name, number, "gateway-target-run")
         return "closed_failed"
     ensure_issue_label(token, owner, name, "gateway-target-cancelled", "d4c5f9",
                        "Target workflow cancellation recorded. Any follow-up belongs in a separate Issue. No automatic replay.")
-    request(token, "POST", f"/repos/{owner}/{name}/issues/{number}/labels", {
-        "labels": ["gateway-target-cancelled"],
-    })
-    request(token, "PATCH", f"/repos/{owner}/{name}/issues/{number}", {
-        "state": "closed", "state_reason": "completed",
-    })
+    add_issue_label(token, owner, name, number, "gateway-target-cancelled")
+    close_issue_completed(token, owner, name, number)
     remove_issue_label(token, owner, name, number, "gateway-target-run")
     return "closed_cancelled"
 
@@ -449,9 +743,7 @@ def apply_unavailable_manual_review(token: str, gateway_repository: str, issue: 
     owner, name = gateway_repository.split("/", 1)
     ensure_issue_label(token, owner, name, "gateway-manual-review", "d93f0b",
                        "Gateway lifecycle record requires operator review; automatic replay is disabled.")
-    request(token, "POST", f"/repos/{owner}/{name}/issues/{number}/labels", {
-        "labels": ["gateway-manual-review"],
-    })
+    add_issue_label(token, owner, name, number, "gateway-manual-review")
     remove_issue_label(token, owner, name, number, "gateway-target-run")
     return "manual_review"
 
@@ -494,10 +786,28 @@ def update_gateway_result_target_outcome(token: str, gateway_repository: str, is
     prefix += f"\nTarget workflow: {status} ({conclusion or 'unknown'})\n"
     updated_body = prefix + "JSON result:\n" + json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2)
     request(token, "PATCH", f"/repos/{owner}/{name}/issues/comments/{comment['id']}", {"body": updated_body})
+    observed, _ = request(token, "GET", f"/repos/{owner}/{name}/issues/comments/{comment['id']}")
+    if not isinstance(observed, dict) or observed.get("body") != updated_body:
+        raise ValueError("Gateway result comment update failed exact read-after-write verification")
 
 
 def observe_command(record: dict[str, Any], gateway_repository: str) -> None:
     gateway_token = os.environ["GH_TOKEN"]
+    if record.get("reconcile_kind") == "unconfirmed_cancel":
+        issue, comment, validated = load_unconfirmed_cancel_record(gateway_token, gateway_repository, record)
+        status, summary, conclusion = unconfirmed_cancel_state(os.environ["GH_APP_TOKEN"], validated)
+        if status == "target_cancelled":
+            reconcile_unconfirmed_cancel(gateway_token, gateway_repository, issue, validated)
+            disposition = "reconciled_cancelled"
+            write_output("queue_wakeup", "true")
+        else:
+            disposition = "manual_review_retained"
+        summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary_path:
+            with open(summary_path, "a", encoding="utf-8") as handle:
+                handle.write(f"- Issue #{validated['issue_number']}: unconfirmed cancel reconciliation={disposition}; {summary}.\\n")
+        print(f"Issue #{validated['issue_number']}: {status}; {disposition}.")
+        return
     if record.get("untrusted") is True:
         issue, evidence = load_untrusted_target_issue(gateway_token, gateway_repository, record.get("issue_number"))
         if evidence == "stale_index":
@@ -538,6 +848,9 @@ def observe_command(record: dict[str, Any], gateway_repository: str) -> None:
     body = MARKER + "\n" + json.dumps(marker, ensure_ascii=False, sort_keys=True, indent=2)
     owner, name = gateway_repository.split("/", 1)
     request(gateway_token, "PATCH", f"/repos/{owner}/{name}/issues/comments/{validated['comment_id']}", {"body": body})
+    observed_comment, _ = request(gateway_token, "GET", f"/repos/{owner}/{name}/issues/comments/{validated['comment_id']}")
+    if not isinstance(observed_comment, dict) or observed_comment.get("body") != body:
+        raise ValueError("target lifecycle marker update failed exact read-after-write verification")
     if status in {"target_succeeded", "target_failed", "target_cancelled"}:
         update_gateway_result_target_outcome(gateway_token, gateway_repository, validated["issue_number"], validated, status, conclusion)
         disposition = apply_terminal_issue_policy(gateway_token, gateway_repository, issue, status)
@@ -556,6 +869,7 @@ def observe_command(record: dict[str, Any], gateway_repository: str) -> None:
 
 
 def main() -> int:
+    MUTATION_EVIDENCE.clear()
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=("discover", "verify", "observe"))
     parser.add_argument("--record-json", default=os.environ.get("RECORD_JSON", ""))
@@ -573,11 +887,21 @@ def main() -> int:
         record = json.loads(args.record_json)
     except json.JSONDecodeError as exc:
         raise SystemExit("target observation record JSON is invalid") from exc
-    if args.command == "verify":
-        verify_command(record, args.gateway_repository)
-    else:
-        observe_command(record, args.gateway_repository)
-    return 0
+    try:
+        if args.command == "verify":
+            verify_command(record, args.gateway_repository)
+        else:
+            observe_command(record, args.gateway_repository)
+        return 0
+    finally:
+        summary = mutation_evidence_summary(MUTATION_EVIDENCE)
+        if os.environ.get("GITHUB_OUTPUT"):
+            write_output("mutation_count", str(summary["mutation_count"]))
+            write_output("mutation_evidence_sha256", summary["mutation_evidence_sha256"])
+        summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary_path and summary["mutation_count"]:
+            with open(summary_path, "a", encoding="utf-8") as handle:
+                handle.write(f"- Mutation evidence: {summary['mutation_count']} writes; sha256={summary['mutation_evidence_sha256']}\n")
 
 
 if __name__ == "__main__":
