@@ -154,6 +154,8 @@ def validate_unconfirmed_cancel_result(
         return None
     request_id = envelope.get("request_id")
     target = envelope.get("target")
+    params = envelope.get("params")
+    requested_run_id = params.get("run_id") if isinstance(params, dict) else None
     repository = target.get("repository") if isinstance(target, dict) else None
     request_digest = hashlib.sha256(issue_body.encode("utf-8")).hexdigest()
     actor_id = issue_author["id"]
@@ -178,7 +180,8 @@ def validate_unconfirmed_cancel_result(
     head_branch = data.get("head_branch")
     run_url = data.get("run_url")
     target_ref = data.get("target_ref")
-    if (type(run_id) is not int or run_id <= 0 or type(workflow_id) is not int or workflow_id <= 0
+    if (type(run_id) is not int or run_id <= 0 or requested_run_id != run_id
+            or type(workflow_id) is not int or workflow_id <= 0
             or data.get("repository") != repository
             or not isinstance(workflow_path, str) or not WORKFLOW_PATH.fullmatch(workflow_path)
             or not isinstance(head_sha, str) or not HEX_SHA.fullmatch(head_sha)
@@ -593,6 +596,14 @@ def reconcile_unconfirmed_cancel(
             existing.append(marker)
     if len(existing) > 1:
         raise ValueError("multiple cancellation reconciliation markers exist for the same request")
+    if existing:
+        marker = existing[0]
+        if (marker.get("request_digest") != record["request_digest"]
+                or marker.get("actor_id") != record["actor_id"]
+                or marker.get("repository") != record["repository"]
+                or marker.get("run_id") != record["run_id"]
+                or marker.get("status") != "RECONCILED_CANCELLED"):
+            raise ValueError("existing cancellation reconciliation marker does not match the authenticated request")
     if not existing:
         marker = {
             "schema_version": 1,
