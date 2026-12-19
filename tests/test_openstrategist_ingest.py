@@ -8,7 +8,26 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts import openstrategist_collection as collection
+from scripts import openstrategist_ingest as ingestion
 from scripts.openstrategist_ingest import audit_bundle_file, checkpoint_for, collector_environment, mark_access_failures_unavailable, mark_candidate_unavailable, markdown_summary, safe_failure_code, merge_candidate_state, reconcile_unseen_candidates, safe_bundle_filename, select_batch
+
+
+class ApiUsageArtifactWrapperTests(unittest.TestCase):
+    def test_ingestion_main_writes_usage_artifact_even_when_collection_fails(self):
+        with patch.object(ingestion, "_main", side_effect=RuntimeError("controlled failure")):
+            with patch.object(ingestion, "write_usage_artifact") as write_artifact:
+                with self.assertRaisesRegex(RuntimeError, "controlled failure"):
+                    ingestion.main()
+        write_artifact.assert_called_once()
+        collector = write_artifact.call_args.args[0]
+        self.assertEqual(collector.operation, "openstrategist.evidence_ingestion")
+        self.assertEqual(collector.capability_id, "OPENSTRATEGIST-SOURCE")
+
+    def test_ingestion_workflow_uploads_per_repository_collector_usage(self):
+        workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/openstrategist-evidence-ingestion.yml").read_text(encoding="utf-8")
+        self.assertIn("source/*/api-usage.json", workflow)
+        self.assertIn("openstrategist-collector-api-usage-${{ github.run_id }}", workflow)
+        self.assertIn("retention-days: 7", workflow)
 
 
 class ExactRepositoryTokenTests(unittest.TestCase):
@@ -18,9 +37,11 @@ class ExactRepositoryTokenTests(unittest.TestCase):
             "GATEWAY_APP_PRIVATE_KEY": "private-key",
             "GH_TOKEN": "old-token",
         }, clear=True):
-            environment = collector_environment("exact-source-token")
+            environment = collector_environment("exact-source-token", Path("/tmp/collector-123-api-usage.json"))
         self.assertEqual(environment["GH_TOKEN"], "exact-source-token")
         self.assertEqual(environment["GITHUB_ACTIONS"], "true")
+        self.assertEqual(environment["GATEWAY_API_USAGE_FILE"], "/tmp/collector-123-api-usage.json")
+        self.assertEqual(environment["GATEWAY_API_USAGE_CREDENTIAL_KIND"], "installation")
         self.assertNotIn("GATEWAY_APP_ID", environment)
         self.assertNotIn("GATEWAY_APP_PRIVATE_KEY", environment)
         self.assertNotIn("GITHUB_TOKEN", environment)

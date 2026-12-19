@@ -19,6 +19,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from gateway.api_cli import write_usage_artifact
+from gateway.api_usage import ApiUsageCollector, capture_api_usage, record_api_request
+
 try:
     import jwt
 except ImportError:  # Tests can exercise contracts without installing the optional workflow dependency.
@@ -103,10 +106,13 @@ def create_app_jwt(app_id: str, private_key: str, *, now: int | None = None) -> 
     return token
 
 class GitHubAppClient:
-    def __init__(self, token: str, *, timeout: int = 20):
+    def __init__(self, token: str, *, credential_kind: str = "unknown", timeout: int = 20):
         if not token or "\n" in token or "\r" in token:
             raise CollectionError("GitHub authentication token is missing or invalid")
+        if credential_kind not in {"app_jwt", "installation", "job_token", "user", "anonymous", "unknown"}:
+            raise CollectionError("GitHub credential classification is invalid")
         self.token = token
+        self.credential_kind = credential_kind
         self.timeout = timeout
 
     def request(self, method: str, path: str, payload: dict[str, Any] | None = None) -> tuple[Any, dict[str, str]]:
@@ -126,14 +132,27 @@ class GitHubAppClient:
             },
         )
         for attempt in range(2):
+            started = time.monotonic()
             try:
                 with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                    response_headers = response.headers
                     raw = response.read(2_000_001)
+                    elapsed_ms = int((time.monotonic() - started) * 1000)
+                    record_api_request(
+                        credential_kind=self.credential_kind, api_family="rest", method=method,
+                        endpoint=path, status_code=response.status, elapsed_ms=elapsed_ms,
+                        headers=response_headers,
+                    )
                     if len(raw) > 2_000_000:
                         raise CollectionError("GitHub API response exceeded the configured size limit")
                     value = json.loads(raw.decode("utf-8")) if raw else None
-                    return value, {key.lower(): value for key, value in response.headers.items()}
+                    return value, {key.lower(): value for key, value in response_headers.items()}
             except urllib.error.HTTPError as exc:
+                elapsed_ms = int((time.monotonic() - started) * 1000)
+                record_api_request(
+                    credential_kind=self.credential_kind, api_family="rest", method=method,
+                    endpoint=path, status_code=exc.code, elapsed_ms=elapsed_ms, headers=exc.headers,
+                )
                 rate_limited = exc.code == 429 or (
                     exc.code == 403 and (
                         exc.headers.get("X-RateLimit-Remaining") == "0"
@@ -155,7 +174,12 @@ class GitHubAppClient:
                 if exc.code in (401, 403, 404):
                     raise CollectionError(f"GitHub API rejected the request (HTTP {exc.code})") from None
                 raise CollectionError(f"GitHub API request failed (HTTP {exc.code})") from None
-            except (urllib.error.URLError, TimeoutError):
+            except (urllib.error.URLError, TimeoutError, OSError):
+                elapsed_ms = int((time.monotonic() - started) * 1000)
+                record_api_request(
+                    credential_kind=self.credential_kind, api_family="rest", method=method,
+                    endpoint=path, status_code=None, elapsed_ms=elapsed_ms, headers={},
+                )
                 if attempt == 0:
                     time.sleep(2)
                     continue
@@ -218,7 +242,7 @@ class GitHubAppClient:
 
     def list_installation_repositories(self, installation_id: int) -> list[dict[str, Any]]:
         token = self.create_installation_token(installation_id)
-        return GitHubAppClient(token, timeout=self.timeout).paginate(
+        return GitHubAppClient(token, credential_kind="installation", timeout=self.timeout).paginate(
             "/installation/repositories?per_page=100", collection_key="repositories"
         )
 
@@ -296,14 +320,21 @@ def main() -> int:
     args = parser.parse_args()
     app_id = os.environ.get("GATEWAY_APP_ID", "")
     private_key = os.environ.get("GATEWAY_APP_PRIVATE_KEY", "")
+    usage = ApiUsageCollector("openstrategist.source_discovery", "OPENSTRATEGIST-SOURCE")
     try:
-        app_jwt = create_app_jwt(app_id, private_key)
-        inventory = discover_public_repositories(GitHubAppClient(app_jwt))
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(inventory, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    except (OSError, CollectionError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 2
+        with capture_api_usage(usage):
+            try:
+                app_jwt = create_app_jwt(app_id, private_key)
+                inventory = discover_public_repositories(
+                    GitHubAppClient(app_jwt, credential_kind="app_jwt")
+                )
+                args.output.parent.mkdir(parents=True, exist_ok=True)
+                args.output.write_text(json.dumps(inventory, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            except (OSError, CollectionError) as exc:
+                print(f"ERROR: {exc}", file=sys.stderr)
+                return 2
+    finally:
+        write_usage_artifact(usage)
     print(
         "Discovered eligible public repositories (pushed within 14 days, non-fork, non-archived): "
         f"installations={inventory['installation_count']} repositories={inventory['repository_count']}"

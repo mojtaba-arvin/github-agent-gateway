@@ -184,6 +184,46 @@ class OpenStrategistCollectionTests(unittest.TestCase):
         self.assertEqual(request.call_count, 2)
         sleep.assert_called_once()
 
+    def test_records_each_retry_attempt_with_the_client_credential_class(self):
+        headers = Message()
+        error = urllib.error.HTTPError("https://api.github.com/rate_limit", 503, "Unavailable", headers, None)
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = b'{"ok": true}'
+        response.status = 200
+        response.headers.items.return_value = [("X-RateLimit-Remaining", "10")]
+        client = collection.GitHubAppClient("test-token", credential_kind="app_jwt")
+        with patch("scripts.openstrategist_collection.urllib.request.urlopen", side_effect=[error, response]):
+            with patch.object(collection, "record_api_request") as record:
+                with patch("scripts.openstrategist_collection.time.sleep"):
+                    client.request("GET", "/app/installations")
+        self.assertEqual(record.call_count, 2)
+        self.assertEqual([call.kwargs["credential_kind"] for call in record.call_args_list], ["app_jwt", "app_jwt"])
+        self.assertEqual([call.kwargs["status_code"] for call in record.call_args_list], [503, 200])
+
+    def test_installation_repository_client_uses_installation_credential_class(self):
+        client = collection.GitHubAppClient("app-jwt", credential_kind="app_jwt")
+        with patch.object(client, "create_installation_token", return_value="installation-token"):
+            with patch("scripts.openstrategist_collection.GitHubAppClient") as client_factory:
+                client.list_installation_repositories(123)
+        client_factory.assert_called_once_with(
+            "installation-token", credential_kind="installation", timeout=20
+        )
+        client_factory.return_value.paginate.assert_called_once_with(
+            "/installation/repositories?per_page=100", collection_key="repositories"
+        )
+
+    def test_records_transport_failures_without_response_details(self):
+        client = collection.GitHubAppClient("test-token", credential_kind="installation")
+        with patch("scripts.openstrategist_collection.urllib.request.urlopen", side_effect=urllib.error.URLError("private transport detail")):
+            with patch.object(collection, "record_api_request") as record:
+                with patch("scripts.openstrategist_collection.time.sleep"):
+                    with self.assertRaises(collection.CollectionError):
+                        client.request("GET", "/installation/repositories")
+        self.assertEqual(record.call_count, 2)
+        self.assertTrue(all(call.kwargs["status_code"] is None for call in record.call_args_list))
+        self.assertTrue(all(call.kwargs["credential_kind"] == "installation" for call in record.call_args_list))
+
     def test_pagination_follows_next_link_header(self):
         client = collection.GitHubAppClient("test-token")
         with patch.object(client, "request_url", side_effect=[
