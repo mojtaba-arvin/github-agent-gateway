@@ -117,6 +117,94 @@ def parse_json_marker(body: Any, prefix: str) -> dict[str, Any] | None:
     return value if isinstance(value, dict) else None
 
 
+def validate_unconfirmed_cancel_result(
+    issue: dict[str, Any], comment: dict[str, Any], gateway_repository: str
+) -> dict[str, Any] | None:
+    """Authenticate an unconfirmed workflow-cancel result for read-only reconciliation."""
+    author = comment.get("user") or {}
+    if author.get("login") != RESULT_BOT_LOGIN or author.get("id") != RESULT_BOT_ID:
+        return None
+    body = comment.get("body")
+    if not isinstance(body, str) or not body.startswith("gateway-result:v1\\n"):
+        return None
+    header, separator, rendered = body.partition("\\n\\nJSON result:\\n")
+    if not separator:
+        return None
+    metadata: dict[str, str] = {}
+    for line in header.splitlines()[1:]:
+        key, sep, value = line.partition(": ")
+        if sep:
+            metadata[key] = value
+    try:
+        result = json.loads(rendered)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(result, dict) or result.get("status") != "result_unconfirmed" or result.get("operation") != "workflow.run.cancel":
+        return None
+    issue_author = issue.get("user") or {}
+    issue_body = issue.get("body")
+    if (not isinstance(issue_body, str) or not issue_body.startswith(REQUEST_MARKER + "\\n")
+            or issue_author.get("type") != "User" or type(issue_author.get("id")) is not int):
+        return None
+    try:
+        envelope = json.loads(issue_body.split("\\n", 1)[1])
+    except (IndexError, json.JSONDecodeError):
+        return None
+    if not isinstance(envelope, dict) or envelope.get("operation") != "workflow.run.cancel":
+        return None
+    request_id = envelope.get("request_id")
+    target = envelope.get("target")
+    repository = target.get("repository") if isinstance(target, dict) else None
+    request_digest = hashlib.sha256(issue_body.encode("utf-8")).hexdigest()
+    actor_id = issue_author["id"]
+    if (not isinstance(request_id, str) or not isinstance(repository, str) or not REPOSITORY.fullmatch(repository)
+            or metadata.get("Request") != request_id
+            or metadata.get("Request digest") != request_digest
+            or metadata.get("Target repository") != repository
+            or metadata.get("Actor ID") != str(actor_id)
+            or result.get("request_id") != request_id
+            or result.get("repository") not in {None, repository}):
+        return None
+    labels = {item.get("name") for item in (issue.get("labels") or []) if isinstance(item, dict)}
+    if issue.get("state") != "open" or "gateway-manual-review" not in labels:
+        return None
+    data = result.get("data")
+    if not isinstance(data, dict):
+        return None
+    run_id = data.get("run_id")
+    workflow_id = data.get("workflow_id")
+    workflow_path = data.get("workflow_path")
+    head_sha = data.get("head_sha")
+    head_branch = data.get("head_branch")
+    run_url = data.get("run_url")
+    target_ref = data.get("target_ref")
+    if (type(run_id) is not int or run_id <= 0 or type(workflow_id) is not int or workflow_id <= 0
+            or data.get("repository") != repository
+            or not isinstance(workflow_path, str) or not WORKFLOW_PATH.fullmatch(workflow_path)
+            or not isinstance(head_sha, str) or not HEX_SHA.fullmatch(head_sha)
+            or not isinstance(head_branch, str) or not head_branch
+            or not isinstance(target_ref, str) or not target_ref
+            or run_url != f"https://github.com/{repository}/actions/runs/{run_id}"):
+        return None
+    return {
+        "reconcile_kind": "unconfirmed_cancel",
+        "issue_number": issue.get("number"),
+        "comment_id": comment.get("id"),
+        "request_id": request_id,
+        "request_digest": request_digest,
+        "actor_id": actor_id,
+        "repository": repository,
+        "run_id": run_id,
+        "workflow_id": workflow_id,
+        "workflow_path": workflow_path,
+        "head_sha": head_sha,
+        "head_branch": head_branch,
+        "target_ref": target_ref,
+        "run_url": run_url,
+        "observed_at": str(comment.get("created_at") or ""),
+    }
+
+
 def validate_marker(issue: dict[str, Any], comment: dict[str, Any], gateway_repository: str) -> dict[str, Any] | None:
     author = comment.get("user") or {}
     if author.get("login") != BOT_LOGIN or author.get("id") != BOT_ID:
