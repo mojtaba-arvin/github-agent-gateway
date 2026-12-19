@@ -10,8 +10,11 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ## [0.1.2] - 2026-12-19
 
 ### Changed
-- Release Gateway 0.1.2 with an immutable Skill contract aligned to the frozen Bootstrap RC5 Template Update source snapshot 55535d6d903129dbbea218d9b4f1e005da16bf8f; retain RC4 and earlier exact source pins as compatibility-only. The stable Bootstrap 0.2.0 metadata-only commit ef7512189ca516b2279925cfe361324f11c33aa6 is the GH-008 release-metadata/tag target, not an allowed GH-021 Template Update source.
+- Release Gateway 0.1.2 with an immutable Skill contract aligned to frozen Bootstrap RC5 snapshot 55535d6d903129dbbea218d9b4f1e005da16bf8f as the primary GH-021 Template Update source; retain RC4 and earlier exact source pins as compatibility-only. The stable Bootstrap 0.2.0 metadata-only commit ef7512189ca516b2279925cfe361324f11c33aa6 is the GH-008 release-metadata/tag target, not an allowed GH-021 Template Update source.
 - Keep the existing Bootstrap child Skill pin at Gateway 0.1.1 commit 5b34eb3008920a73ecaa1c714e2593ffe5b271e4 until the reviewed child-pin upgrade tracked by #9375 is merged; never use the new 0.1.2 Skill under a consumer lock that still declares 0.1.1.
+
+### Fixed
+- Reject metadata-only Bootstrap stable release commits as GH-021 Template Update sources; keep the functional RC5 snapshot as the exact primary source and preserve earlier immutable revisions as compatibility-only.
 
 ### Added
 - Record live App-backed GH-008 acceptance for standalone `rest.releases.publish_bundle`: one Gateway request verified the exact Bootstrap RC4 artifact, immutable tag target, published Release, and all four remote asset SHA-256 digests without creating a duplicate Release or uploading duplicate assets.
