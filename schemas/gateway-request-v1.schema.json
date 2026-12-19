@@ -226,12 +226,11 @@
                       "bff8eb83638b51bce4c0461a912366bf074322fc",
                       "47134b8ad0ead59fcb87e240bb7b8686db746754",
                       "72f917ac2071e26f844f4fe1925f4413095052fc",
-                      "55535d6d903129dbbea218d9b4f1e005da16bf8f",
-                      "ef7512189ca516b2279925cfe361324f11c33aa6"
+                      "55535d6d903129dbbea218d9b4f1e005da16bf8f"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "Exact approved immutable Bootstrap source SHA. Current primary source is Bootstrap 0.2.0 with stable Gateway 0.1.1 child; Bootstrap RC5 and RC4 remain compatibility-only.",
-                    "default": "ef7512189ca516b2279925cfe361324f11c33aa6"
+                    "description": "Exact approved immutable Bootstrap source SHA. New requests use the frozen functional source snapshot identified by the Gateway capability catalog; release-metadata-only commits are not eligible.",
+                    "default": "55535d6d903129dbbea218d9b4f1e005da16bf8f"
                   },
                   "existing_pr": {
                     "type": "object",
@@ -301,12 +300,11 @@
                       "bff8eb83638b51bce4c0461a912366bf074322fc",
                       "47134b8ad0ead59fcb87e240bb7b8686db746754",
                       "72f917ac2071e26f844f4fe1925f4413095052fc",
-                      "55535d6d903129dbbea218d9b4f1e005da16bf8f",
-                      "ef7512189ca516b2279925cfe361324f11c33aa6"
+                      "55535d6d903129dbbea218d9b4f1e005da16bf8f"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "Exact approved immutable Bootstrap source SHA. Current primary source is Bootstrap 0.2.0 with stable Gateway 0.1.1 child; Bootstrap RC5 and RC4 remain compatibility-only.",
-                    "default": "ef7512189ca516b2279925cfe361324f11c33aa6"
+                    "description": "Exact approved immutable Bootstrap source SHA. New requests use the frozen functional source snapshot identified by the Gateway capability catalog; release-metadata-only commits are not eligible.",
+                    "default": "55535d6d903129dbbea218d9b4f1e005da16bf8f"
                   },
                   "destination_base_sha": {
                     "type": "string",
