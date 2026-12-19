@@ -185,7 +185,7 @@ class FakeClient:
         if path.endswith("/git/ref/heads/gateway-acceptance"):
             return {"ref": "refs/heads/gateway-acceptance", "object": {"sha": SHA}}
         if path.endswith("/contents/gateway-acceptance.txt?ref=gateway-acceptance"):
-            return {"path": "gateway-acceptance.txt", "sha": "file-blob-sha"}
+            return {"path": "gateway-acceptance.txt", "sha": "file-blob-sha", "encoding": "base64", "content": "Z2F0ZXdheQ=="
         if "/git/ref/heads/old-branch" in path:
             if self.deleted_ref:
                 raise GitHubAPIError(404, "not found")
@@ -407,6 +407,12 @@ class FakeClient:
                 return {"data":{"organization":{"projectV2":{"id":"PVT_1"}}}}, {}
             if "projectsV2(first:100)" in query:
                 return {"data":{"organization":{"projectsV2":{"nodes":[{"id":"PVT_1"}]}}}}, {}
+            if "node(id:$item)" in query and "content{" in query:
+                return {"data":{"node":{"id":"ITEM_1","content":{"id":"ISSUE_NODE"}}}}, {}
+            if "node(id:$item)" in query and "fieldValueByName" in query:
+                return {"data":{"node":{"id":"ITEM_1","fieldValueByName":{"__typename":"ProjectV2ItemFieldTextValue","text":"In progress"}}}}, {}
+            if "node(id:$item){id}" in query:
+                return {"data":{"node":None}}, {}
             if "mutation" in query and "addProjectV2Item" in query:
                 return {"data":{"addProjectV2Item":{"item":{"id":"ITEM_1"}}}}, {}
             if "mutation" in query and "updateProjectV2ItemFieldValue" in query:
