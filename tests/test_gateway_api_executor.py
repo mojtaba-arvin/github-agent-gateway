@@ -82,6 +82,12 @@ class GitHubResponseTooLargeTests(unittest.TestCase):
 
 
 class PaginationLinkSecurityTests(unittest.TestCase):
+    def test_paginate_accepts_actions_workflows_collection_envelope(self):
+        client = GitHubClient("token")
+        expected = [{"id": 77, "path": ".github/workflows/release-distribution.yml", "state": "active"}]
+        with patch.object(client, "request", return_value=({"total_count": 1, "workflows": expected}, {})):
+            self.assertEqual(client.paginate(f"/repos/{REPO}/actions/workflows"), expected)
+
     def test_pagination_links_are_bound_to_exact_repository_and_endpoint(self):
         original = "/repos/owner/repo/deployments?per_page=5"
         self.assertTrue(_pagination_path_is_allowed(
