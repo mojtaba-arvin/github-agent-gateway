@@ -293,6 +293,25 @@ def load_record(token: str, gateway_repository: str, record: dict[str, Any]) -> 
     return issue, comment, validated
 
 
+def load_unconfirmed_cancel_record(
+    token: str, gateway_repository: str, record: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    issue_number = record.get("issue_number")
+    comment_id = record.get("comment_id")
+    if type(issue_number) is not int or issue_number <= 0 or type(comment_id) is not int or comment_id <= 0:
+        raise ValueError("unconfirmed cancellation record lacks source identities")
+    owner, name = gateway_repository.split("/", 1)
+    issue, _ = request(token, "GET", f"/repos/{owner}/{name}/issues/{issue_number}")
+    comment, _ = request(token, "GET", f"/repos/{owner}/{name}/issues/comments/{comment_id}")
+    validated = validate_unconfirmed_cancel_result(issue, comment, gateway_repository)
+    if validated is None:
+        raise ValueError("unconfirmed cancellation result failed authenticated revalidation")
+    for key, value in validated.items():
+        if key in record and record[key] != value:
+            raise ValueError("unconfirmed cancellation record changed after discovery")
+    return issue, comment, validated
+
+
 def has_terminal_non_dispatch_queue_result(issue: dict[str, Any], comments: list[dict[str, Any]]) -> bool:
     """Prove that a target-run label is stale when the trusted queue ended without dispatch."""
     body = issue.get("body")
@@ -440,6 +459,14 @@ def write_output(key: str, value: Any) -> None:
 
 
 def verify_command(record: dict[str, Any], gateway_repository: str) -> None:
+    if record.get("reconcile_kind") == "unconfirmed_cancel":
+        issue, comment, validated = load_unconfirmed_cancel_record(os.environ["GH_TOKEN"], gateway_repository, record)
+        owner, name = validated["repository"].split("/", 1)
+        write_output("target_owner", owner)
+        write_output("target_repository_name", name)
+        write_output("needs_target_observation", "true")
+        print(f"Verified unconfirmed workflow-cancel result for Gateway Issue #{issue['number']}.")
+        return
     if record.get("untrusted") is True:
         issue, disposition = load_untrusted_target_issue(os.environ["GH_TOKEN"], gateway_repository, record.get("issue_number"))
         write_output("needs_target_observation", "false")
@@ -640,6 +667,21 @@ def update_gateway_result_target_outcome(token: str, gateway_repository: str, is
 
 def observe_command(record: dict[str, Any], gateway_repository: str) -> None:
     gateway_token = os.environ["GH_TOKEN"]
+    if record.get("reconcile_kind") == "unconfirmed_cancel":
+        issue, comment, validated = load_unconfirmed_cancel_record(gateway_token, gateway_repository, record)
+        status, summary, conclusion = unconfirmed_cancel_state(os.environ["GH_APP_TOKEN"], validated)
+        if status == "target_cancelled":
+            reconcile_unconfirmed_cancel(gateway_token, gateway_repository, issue, validated)
+            disposition = "reconciled_cancelled"
+            write_output("queue_wakeup", "true")
+        else:
+            disposition = "manual_review_retained"
+        summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary_path:
+            with open(summary_path, "a", encoding="utf-8") as handle:
+                handle.write(f"- Issue #{validated['issue_number']}: unconfirmed cancel reconciliation={disposition}; {summary}.\\n")
+        print(f"Issue #{validated['issue_number']}: {status}; {disposition}.")
+        return
     if record.get("untrusted") is True:
         issue, evidence = load_untrusted_target_issue(gateway_token, gateway_repository, record.get("issue_number"))
         if evidence == "stale_index":
