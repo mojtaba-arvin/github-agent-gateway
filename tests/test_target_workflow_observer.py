@@ -234,12 +234,14 @@ class UnconfirmedCancelReconciliationTests(unittest.TestCase):
         self.assertEqual(record["run_id"], 123)
         self.assertEqual(record["request_id"], "cancel-reconcile-test-01")
 
+    @patch("scripts.observe_target_workflows.load_issue_comments")
     @patch("scripts.observe_target_workflows.paginate")
     @patch("scripts.observe_target_workflows.request")
-    def test_discovery_includes_authenticated_unconfirmed_cancellations(self, request, paginate):
+    def test_discovery_includes_authenticated_unconfirmed_cancellations(self, request, paginate, load_comments):
         issue, comment = self.fixture()
         request.return_value = ({"id": 123, "full_name": GATEWAY}, {})
-        paginate.side_effect = [[], [issue], [comment]]
+        paginate.side_effect = [[], [issue]]
+        load_comments.return_value = {issue["number"]: [comment]}
         records = observer.discover("gateway-token", GATEWAY)
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]["reconcile_kind"], "unconfirmed_cancel")
@@ -498,8 +500,8 @@ class TerminalTrackerRediscoveryTests(unittest.TestCase):
         marker["status"] = "target_succeeded"
         comment["body"] = observer.MARKER + "\n" + json.dumps(marker)
         with patch("scripts.observe_target_workflows.request", return_value=({"id": 123, "full_name": GATEWAY}, {})), patch(
-            "scripts.observe_target_workflows.paginate", side_effect=[[issue], [comment], []]
-        ):
+            "scripts.observe_target_workflows.paginate", side_effect=[[issue], []]
+        ), patch("scripts.observe_target_workflows.load_issue_comments", return_value={issue["number"]: [comment]}):
             records = observer.discover("gateway-token", GATEWAY)
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]["status"], "target_succeeded")
@@ -530,8 +532,8 @@ class UntrustedTargetTrackerTests(unittest.TestCase):
         issue["labels"] = [{"name": "gateway-target-run"}]
         issue["created_at"] = "2026-12-11T10:00:00Z"
         with patch("scripts.observe_target_workflows.request", return_value=({"id": 123, "full_name": GATEWAY}, {})), patch(
-            "scripts.observe_target_workflows.paginate", side_effect=[[issue], [], []]
-        ):
+            "scripts.observe_target_workflows.paginate", side_effect=[[issue], []]
+        ), patch("scripts.observe_target_workflows.load_issue_comments", return_value={issue["number"]: []}):
             records = observer.discover("gateway-token", GATEWAY)
         self.assertEqual(len(records), 1)
         self.assertTrue(records[0]["untrusted"])
@@ -576,8 +578,8 @@ class StaleTargetRunIndexTests(unittest.TestCase):
         issue["created_at"] = "2026-12-11T17:40:00Z"
         queue_comment = self.queue_marker_comment()
         with patch("scripts.observe_target_workflows.request", return_value=({"id": 123, "full_name": GATEWAY}, {})), patch(
-            "scripts.observe_target_workflows.paginate", side_effect=[[issue], [queue_comment], []]
-        ):
+            "scripts.observe_target_workflows.paginate", side_effect=[[issue], []]
+        ), patch("scripts.observe_target_workflows.load_issue_comments", return_value={issue["number"]: [queue_comment]}):
             records = observer.discover("gateway-token", GATEWAY)
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]["disposition"], "stale_index")
@@ -704,3 +706,80 @@ class PaginationBudgetTests(unittest.TestCase):
         )
         self.assertEqual(len(items), 50)
         request.assert_called_once()
+
+
+class GraphQLCommentBatchTests(unittest.TestCase):
+    def graph_response(self, comments, *, has_previous=False, cost=4):
+        response = unittest.mock.MagicMock()
+        response.__enter__.return_value = response
+        response.__exit__.return_value = False
+        response.status = 200
+        response.headers = {
+            "X-RateLimit-Resource": "graphql",
+            "X-RateLimit-Remaining": "4900",
+        }
+        response.read.return_value = json.dumps({
+            "data": {
+                "repository": {
+                    "issue_0": {
+                        "comments": {
+                            "nodes": comments,
+                            "pageInfo": {"hasPreviousPage": has_previous},
+                        }
+                    }
+                },
+                "rateLimit": {"cost": cost, "remaining": 4900},
+            }
+        }).encode()
+        return response
+
+    def test_graphql_batch_preserves_comment_and_bot_database_identity_and_point_cost(self):
+        node = {
+            "databaseId": 99,
+            "body": observer.MARKER + "\\n" + json.dumps(fixture()[2]),
+            "createdAt": "2026-12-19T10:00:00Z",
+            "url": "https://github.com/owner/repo/issues/7#issuecomment-99",
+            "author": {"login": "github-actions", "databaseId": observer.BOT_ID},
+        }
+        with patch("scripts.observe_target_workflows.urllib.request.urlopen",
+                   return_value=self.graph_response([node], cost=7)), patch(
+            "scripts.observe_target_workflows.record_api_request"
+        ) as record:
+            result = observer.graphql_comment_batch("token", "owner", "repo", [{"number": 7}])
+        comments, has_previous = result[7]
+        self.assertFalse(has_previous)
+        self.assertEqual(comments[0]["id"], 99)
+        self.assertEqual(comments[0]["user"], {"login": observer.BOT_LOGIN, "id": observer.BOT_ID})
+        self.assertEqual(record.call_args.kwargs["api_family"], "graphql")
+        self.assertEqual(record.call_args.kwargs["rate_limit_cost"], 7)
+
+    def test_complete_graphql_window_avoids_rest_comment_pagination(self):
+        comment = {"id": 99, "body": observer.MARKER + "\\n{}", "user": {"login": observer.BOT_LOGIN, "id": observer.BOT_ID}}
+        with patch("scripts.observe_target_workflows.graphql_comment_batch",
+                   return_value={7: ([comment], False)}), patch(
+            "scripts.observe_target_workflows.paginate"
+        ) as rest:
+            result = observer.load_issue_comments("token", "owner", "repo", "owner/repo", 123, [{"number": 7}])
+        self.assertEqual(result[7], [comment])
+        rest.assert_not_called()
+
+    def test_old_graphql_history_falls_back_to_complete_rest_pagination(self):
+        recent = [{"id": 99, "body": observer.MARKER + "\\n{}", "user": {"login": observer.BOT_LOGIN, "id": observer.BOT_ID}}]
+        complete = recent + [{"id": 12, "body": "older marker"}]
+        with patch("scripts.observe_target_workflows.graphql_comment_batch",
+                   return_value={7: (recent, True)}), patch(
+            "scripts.observe_target_workflows.paginate", return_value=complete
+        ) as rest:
+            result = observer.load_issue_comments("token", "owner", "repo", "owner/repo", 123, [{"number": 7}])
+        self.assertEqual(result[7], complete)
+        rest.assert_called_once()
+
+    def test_graphql_error_falls_back_to_rest(self):
+        complete = [{"id": 99, "body": observer.MARKER + "\\n{}", "user": {"login": observer.BOT_LOGIN, "id": observer.BOT_ID}}]
+        with patch("scripts.observe_target_workflows.graphql_comment_batch", side_effect=ValueError("incomplete")), patch(
+            "scripts.observe_target_workflows.paginate", return_value=complete
+        ) as rest:
+            result = observer.load_issue_comments("token", "owner", "repo", "owner/repo", 123, [{"number": 7}])
+        self.assertEqual(result[7], complete)
+        rest.assert_called_once()
+
