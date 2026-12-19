@@ -682,3 +682,25 @@ class GatewayRepositoryIdentityTests(unittest.TestCase):
         request.return_value = ({"id": 123, "full_name": "owner/other"}, {})
         with self.assertRaisesRegex(ValueError, "identity could not be verified"):
             observer.gateway_repository_identity("token", "owner/repo")
+
+
+class PaginationBudgetTests(unittest.TestCase):
+    @patch("scripts.observe_target_workflows.paginate", return_value=[])
+    @patch("scripts.observe_target_workflows.gateway_repository_identity", return_value=("owner", "repo", 123))
+    def test_discovery_bounds_manual_review_enumeration_to_remaining_record_budget(self, identity, paginate):
+        observer.discover("token", "owner/repo")
+        manual_call = paginate.call_args_list[1]
+        self.assertIn("labels=gateway-manual-review", manual_call.args[1])
+        self.assertEqual(manual_call.kwargs["max_items"], observer.MAX_RECORDS)
+
+    @patch("scripts.observe_target_workflows.request")
+    def test_paginate_stops_at_record_budget_without_following_unneeded_pages(self, request):
+        request.return_value = ([{"number": n} for n in range(100)], {
+            "link": '<https://api.github.com/repos/owner/repo/issues?per_page=100&page=2>; rel="next"'
+        })
+        items = observer.paginate(
+            "token", "/repos/owner/repo/issues?per_page=100",
+            "/repos/owner/repo/issues", 123, max_items=50,
+        )
+        self.assertEqual(len(items), 50)
+        request.assert_called_once()

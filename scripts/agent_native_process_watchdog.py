@@ -18,6 +18,10 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
 from gateway.api_usage import ApiUsageCollector, capture_api_usage, record_api_request
 from gateway.api_cli import write_usage_artifact
 
