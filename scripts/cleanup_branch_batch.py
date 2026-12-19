@@ -192,6 +192,31 @@ def build_delete_mutation(plan: list[dict[str, Any]]) -> str:
     return "mutation {\n" + "\n".join(fields) + "\n}"
 
 
+def build_delete_mutation_batches(
+    plan: list[dict[str, Any]], chunk_size: int = 10
+) -> list[str]:
+    if not plan:
+        raise CleanupError("delete plan is empty")
+    if type(chunk_size) is not int or chunk_size < 1 or chunk_size > 20:
+        raise CleanupError("delete mutation chunk_size must be between 1 and 20")
+    return [
+        build_delete_mutation(plan[offset:offset + chunk_size])
+        for offset in range(0, len(plan), chunk_size)
+    ]
+
+
+def summarize_postflight(
+    plan: list[dict[str, Any]], postflight_refs: dict[str, Any], mutation_errors: bool
+) -> dict[str, Any]:
+    deleted_refs = [item["ref"] for item in plan if item["ref"] not in postflight_refs]
+    remaining_refs = [item["ref"] for item in plan if item["ref"] in postflight_refs]
+    return {
+        "deleted_refs": deleted_refs,
+        "remaining_refs": remaining_refs,
+        "graphql_mutation_errors": mutation_errors,
+    }
+
+
 def _run_gh(token: str, *args: str) -> Any:
     env = os.environ.copy()
     env["GH_TOKEN"] = token
@@ -204,7 +229,15 @@ def _run_gh(token: str, *args: str) -> Any:
         timeout=45,
     )
     if result.returncode:
-        raise CleanupError(f"GitHub API request failed for {args[-1] if args else 'unknown endpoint'}")
+        if args and args[0] == "graphql" and result.stdout:
+            try:
+                response = json.loads(result.stdout)
+                if isinstance(response, dict) and response.get("errors"):
+                    return response
+            except json.JSONDecodeError:
+                pass
+        endpoint = "GitHub GraphQL request" if args and args[0] == "graphql" else "GitHub API request"
+        raise CleanupError(f"{endpoint} failed before a structured response was available")
     try:
         return json.loads(result.stdout)
     except json.JSONDecodeError as exc:
@@ -389,28 +422,36 @@ def main() -> int:
             current = fresh["refs"].get(item["ref"])
             if not current or current.get("sha") != item["expected_sha"] or current.get("id") != item["ref_id"]:
                 raise CleanupError(f"branch ref changed between preflight and mutation: {item['ref']}")
-        mutation = build_delete_mutation(plan)
-        mutation_result = _graphql(app_token, mutation, allow_errors=True)
+        mutation_errors = False
+        for mutation in build_delete_mutation_batches(plan, chunk_size=10):
+            try:
+                mutation_result = _graphql(app_token, mutation, allow_errors=True)
+            except CleanupError:
+                mutation_errors = True
+                break
+            if mutation_result.get("_errors"):
+                mutation_errors = True
+                break
+
         postflight, _ = _graphql_state(app_token, owner, name)
-        remaining_refs = [item["ref"] for item in plan if item["ref"] in postflight["refs"]]
-        if remaining_refs:
-            deleted_refs = [item["ref"] for item in plan if item["ref"] not in postflight["refs"]]
+        outcome = summarize_postflight(plan, postflight["refs"], mutation_errors)
+        if outcome["remaining_refs"]:
             partial_result = {
                 "batch_id": record["batch_id"],
-                "deleted_refs": deleted_refs,
-                "remaining_refs": remaining_refs,
-                "graphql_mutation_errors": bool(mutation_result.get("_errors")),
+                **outcome,
             }
-            names = ", ".join(remaining_refs)
-            raise CleanupError(f"batch mutation was partial; refs still present: {names}")
-        deleted = [item["ref"] for item in plan]
+            raise CleanupError(
+                f"batch mutation incomplete; deleted {len(outcome['deleted_refs'])} refs; "
+                f"{len(outcome['remaining_refs'])} remain. A fresh lifecycle review is required."
+            )
+        deleted = outcome["deleted_refs"]
         result = {
             "batch_id": record["batch_id"],
             "authorization_issue": issue_number,
             "default_branch_sha": record["expected_default_branch_sha"],
             "deleted_refs": deleted,
             "verified": True,
-            "graphql_mutation_errors": bool(mutation_result.get("_errors")),
+            "graphql_mutation_errors": outcome["graphql_mutation_errors"],
         }
         _post_comment(github_token, repo, issue_number, RESULT_PREFIX + "\n" + json.dumps(result, indent=2, sort_keys=True))
         _summary("## Branch cleanup batch\n\n" + "\n".join(f"- Deleted and verified {ref}." for ref in deleted))
