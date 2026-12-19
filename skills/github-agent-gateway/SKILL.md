@@ -262,6 +262,12 @@ GH-012 exposes only the typed repository metadata fields documented in the live 
 - Do not impose an independent Environment reviewer as a blanket precondition for Issue Inbox GH-012. Follow the exact current workflow and capability contract: the current Issue Inbox Apply workflow does not declare a protected Environment. Separate workflows such as one-time template seeding or release publication may have their own explicit Environment gates; do not conflate them with GH-012.
 - If the trusted actor, public-target privacy check, App installation, permission grant, request validation, or read-back is not verified, fail closed and report the exact blocker.
 
+### GH-008 — one-request target Release bundle publication
+
+For a target repository release with multiple downloadable files, prefer the single registered `rest.releases.publish_bundle` operation over separate create/upload/publish requests. One Gateway Issue request carries the exact immutable `vVERSION` tag and peeled commit SHA, release notes containing the exact versioned CHANGELOG heading, one successful target workflow run and artifact name, a bounded asset manifest (name, content type, relative artifact path, SHA-256), and the deterministic `release-bundle-v1:` idempotency key.
+
+The operation verifies the workflow run belongs to the exact target repository and commit, downloads the artifact once, validates every path and digest, creates or safely resumes only a metadata-identical draft Release, uploads all declared assets, checks every remote digest and the exact asset inventory, then publishes and reads back the Release and immutable tag target. A failed operation leaves a resumable draft and a typed failure; it must never publish an incomplete bundle, overwrite a conflicting asset, or create a duplicate Release. Replays with the same idempotency key are rejected at admission or return a verified already-published result through a permitted recovery path. Required target App permissions are Actions:read and Contents:write. Keep the existing granular GH-008 operations for narrow maintenance, but do not use them for a normal multi-asset release.
+
 ### Python/PyPI release capability
 
 The release adapter uses the strict `agent-release:v1` request marker and is a separate explicit opt-in; it is not part of standard task-v1 and is not implied by Gateway installation.
