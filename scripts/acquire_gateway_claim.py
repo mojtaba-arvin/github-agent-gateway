@@ -176,7 +176,7 @@ def should_claim_idempotency(request: dict) -> bool:
     )
     # Every workflow.dispatch receives an atomic claim. Without an explicit key,
     # the claim is derived from target repository + workflow + ref + inputs.
-    return bootstrap_apply or operation == "workflow.dispatch"
+    return bootstrap_apply or operation in {"workflow.dispatch", "rest.releases.publish_bundle"}
 
 
 def parse_request_body(body: str) -> dict:
@@ -310,7 +310,7 @@ def main() -> int:
                     api, kind="idempotency", key=claim_key, metadata=metadata, main_sha=main_sha, tree_sha=tree_sha
                 )
             except ClaimError as error:
-                if operation == "workflow.dispatch" and str(error) == "CLAIM_ALREADY_HELD":
+                if operation in {"workflow.dispatch", "rest.releases.publish_bundle"} and str(error) == "CLAIM_ALREADY_HELD":
                     raise ClaimError("DUPLICATE_IDEMPOTENCY_KEY") from error
                 raise
         result.update({
