@@ -30,7 +30,8 @@ APPLY_TIMEOUT_MINUTES=20
 LEASE_SLOT_MINUTES=APPLY_TIMEOUT_MINUTES+5
 LEASE_SAFETY_MINUTES=15
 METRICS={"api_calls":0,"api_reads":0,"api_writes":0,"api_errors":0,"http_error_responses":0,"handled_http_errors":0,"transport_errors":0,
-    "rate_limit_responses":0,"issues_pages":0,"comments_pages":0,"actions_run_lookups":0,
+    "rate_limit_responses":0,"actions_read_api_calls":0,"last_rate_limit_headers":{},
+    "issues_pages":0,"comments_pages":0,"actions_run_lookups":0,
     "active_queue_issues_scanned":0,"manual_review_issues_scanned":0,"other_issues_scanned":0,
     "active_queue_comments_pages":0,"manual_review_comments_pages":0,"other_comments_pages":0,
     "active_queue_comments_elapsed_ms":0,"manual_review_comments_elapsed_ms":0,"other_comments_elapsed_ms":0,
@@ -80,13 +81,40 @@ def mark_handled_http_error(exc:QueueAPIError,expected_status:int)->None:
     """Count a narrowly expected HTTP response only where the caller handles it."""
     if exc.status==expected_status:
         METRICS["handled_http_errors"]+=1
+def record_rate_limit_metrics(status:int,headers:Any,detail:str)->None:
+    if not is_rate_limit_response(status,headers,detail): return
+    METRICS["rate_limit_responses"]+=1
+    normalized={str(key).lower():str(value) for key,value in (headers or {}).items()}
+    allowed={
+        "limit":"x-ratelimit-limit",
+        "remaining":"x-ratelimit-remaining",
+        "reset":"x-ratelimit-reset",
+        "resource":"x-ratelimit-resource",
+        "retry_after":"retry-after",
+    }
+    METRICS["last_rate_limit_headers"]={
+        name:normalized[header][:64] for name,header in allowed.items() if header in normalized
+    }
+
 def api(token:str,method:str,path:str,payload:Any=None)->tuple[Any,dict[str,str]]:
     METRICS["api_calls"]+=1
     if method.upper()=="GET": METRICS["api_reads"]+=1
     else: METRICS["api_writes"]+=1
     if not path.startswith("/") or path.startswith("//") or ".." in path.split("/"): raise ValueError("unsafe queue API path")
+    effective_token=token
+    gateway_repository=os.environ.get("GITHUB_REPOSITORY","")
+    gateway_repository_id=os.environ.get("GATEWAY_REPOSITORY_ID","")
+    gateway_actions_prefixes=[]
+    if gateway_repository: gateway_actions_prefixes.append(f"/repos/{gateway_repository}/actions/")
+    if gateway_repository_id: gateway_actions_prefixes.append(f"/repositories/{gateway_repository_id}/actions/")
+    request_path=path.split("?",1)[0]
+    if (method.upper()=="GET" and any(request_path.startswith(prefix) for prefix in gateway_actions_prefixes)):
+        actions_read_token=os.environ.get("GATEWAY_ACTIONS_READ_TOKEN","")
+        if actions_read_token:
+            effective_token=actions_read_token
+            METRICS["actions_read_api_calls"]+=1
     data=None if payload is None else json.dumps(payload,separators=(",",":")).encode()
-    headers={"Accept":"application/vnd.github+json","Authorization":"Bearer "+token,"X-GitHub-Api-Version":"2022-11-28","User-Agent":"github-agent-gateway-queue"}
+    headers={"Accept":"application/vnd.github+json","Authorization":"Bearer "+effective_token,"X-GitHub-Api-Version":"2022-11-28","User-Agent":"github-agent-gateway-queue"}
     if data is not None: headers["Content-Type"]="application/json"
     req=urllib.request.Request(API+path,data=data,method=method,headers=headers)
     started=time.monotonic()
@@ -112,7 +140,7 @@ def api(token:str,method:str,path:str,payload:Any=None)->tuple[Any,dict[str,str]
                 record_readback(method,path,status=exc.code,response=detail.encode("utf-8"),error=exc,related_to=path.split("?",1)[0])
             METRICS["api_errors"]+=1
             METRICS["http_error_responses"]+=1
-            if is_rate_limit_response(exc.code,exc.headers,detail): METRICS["rate_limit_responses"]+=1
+            record_rate_limit_metrics(exc.code,exc.headers,detail)
             raise QueueAPIError(exc.code,exc.headers,detail) from exc
         except urllib.error.URLError as exc:
             finish_mutation(mutation,status=None,response=None,
@@ -547,7 +575,7 @@ def graphql_comment_batch(token:str,owner:str,name:str,issues:list[dict[str,Any]
             detail=exc.read(2048).decode("utf-8","replace")
             METRICS["api_errors"]+=1
             METRICS["http_error_responses"]+=1
-            if is_rate_limit_response(exc.code,exc.headers,detail): METRICS["rate_limit_responses"]+=1
+            record_rate_limit_metrics(exc.code,exc.headers,detail)
             METRICS["graphql_comment_errors"]+=1
             raise
         except urllib.error.URLError:
