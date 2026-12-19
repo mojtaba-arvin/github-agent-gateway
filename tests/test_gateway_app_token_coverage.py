@@ -28,14 +28,31 @@ class GatewayAppTokenCoverageTests(unittest.TestCase):
         self.assertIn("actions: write", preview)
         self.assertIn('GH_TOKEN: ${{ github.token }}', preview)
         self.assertIn('GATEWAY_APP_TOKEN: ${{ github.token }}', preview)
-        self.assertNotIn("actions/create-github-app-token@", preview)
+        if "  wake_queue:" in preview:
+            preview_admission, wake_queue = preview.split("  wake_queue:", 1)
+            self.assertNotIn("actions/create-github-app-token@", preview_admission)
+            self.assertIn("actions/create-github-app-token@", wake_queue)
+        else:
+            self.assertNotIn("actions/create-github-app-token@", preview)
         self.assertIn("issues: write", queue)
         self.assertIn('GH_TOKEN: ${{ github.token }}', queue)
-        self.assertNotIn("actions/create-github-app-token@", queue)
+        self.assertIn("actions/create-github-app-token@", queue)
+        self.assertIn("id: actions-read-token", queue)
+        self.assertIn("permission-metadata: read", queue)
+        self.assertIn("permission-actions: read", queue)
+        self.assertIn('GATEWAY_ACTIONS_READ_TOKEN: ${{ steps.actions-read-token.outputs.token }}', queue)
         self.assertIn("issues: write", apply)
         self.assertIn('GH_TOKEN: ${{ github.token }}', apply)
         self.assertIn('GATEWAY_DISCOVERY_TOKEN: ${{ steps.gateway-audit-read-token.outputs.token || steps.gateway-source-read-token.outputs.token || steps.gateway-app-token.outputs.token }}', apply)
         self.assertIn('GH_APP_TOKEN: ${{ steps.release-app-token.outputs.token || steps.installation-token.outputs.token || steps.app-token.outputs.token }}', apply)
+
+    def test_adr_0007_documents_separate_queue_wake_and_inventory_tokens(self):
+        adr = read("docs/architecture/decisions/ADR-0007-app-api-capacity-efficiency.md")
+        self.assertIn("durable queue-record writes continue to use", adr)
+        self.assertIn("queue wake-up and stale queue-worker cancellation", adr)
+        self.assertIn("Metadata:read and Actions:write", adr)
+        self.assertIn("Metadata:read and Actions:read", adr)
+        self.assertNotIn("explicit workflow dispatch, and cancellation continue to use", adr)
 
     def test_other_privileged_gateway_workflows_keep_their_app_tokens(self):
         paths = [

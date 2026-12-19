@@ -702,6 +702,93 @@ class GatewayQueueRecordTests(unittest.TestCase):
         finally:
             METRICS.update(previous)
 
+    def test_gateway_actions_gets_use_scoped_read_token_but_writes_and_other_repositories_keep_control_token(self):
+        import os
+        from unittest.mock import patch
+        from scripts import process_gateway_queue as queue
+
+        class Response:
+            status = 200
+            headers = {}
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, size): return b"{}"
+
+        previous = dict(METRICS)
+        queue.MUTATION_EVIDENCE.clear()
+        requests = []
+        def open_request(request, timeout=20):
+            requests.append(request)
+            return Response()
+
+        try:
+            for key in METRICS:
+                METRICS[key] = {} if key == "last_rate_limit_headers" else 0
+            with patch.dict(os.environ, {
+                "GITHUB_REPOSITORY": "mojtaba-arvin/github-agent-gateway",
+                "GATEWAY_ACTIONS_READ_TOKEN": "gateway-actions-read",
+                "GATEWAY_REPOSITORY_ID": "12345",
+            }), patch("scripts.process_gateway_queue.urllib.request.urlopen", side_effect=open_request):
+                api("control-plane-token", "GET", "/repos/mojtaba-arvin/github-agent-gateway/actions/runs?per_page=20")
+                api("control-plane-token", "GET", "/repositories/12345/actions/runs?per_page=20")
+                api("control-plane-token", "GET", "/repos/mojtaba-arvin/github-agent-gateway/issues/9442")
+                api("control-plane-token", "GET", "/repos/mojtaba-arvin/resilient-delivery/actions/runs?per_page=20")
+                api("control-plane-token", "POST", "/repos/mojtaba-arvin/github-agent-gateway/actions/workflows/gateway-inbox-queue.yml/dispatches", {"ref": "main"})
+
+            authorization = [request.get_header("Authorization") for request in requests]
+            self.assertEqual(authorization, [
+                "Bearer gateway-actions-read",
+                "Bearer gateway-actions-read",
+                "Bearer control-plane-token",
+                "Bearer control-plane-token",
+                "Bearer control-plane-token",
+            ])
+            self.assertEqual(METRICS["actions_read_api_calls"], 2)
+        finally:
+            METRICS.update(previous)
+            queue.MUTATION_EVIDENCE.clear()
+
+    def test_rate_limit_metrics_expose_only_allowlisted_headers(self):
+        import io
+        import os
+        import urllib.error
+        from unittest.mock import patch
+        from scripts import process_gateway_queue as queue
+
+        previous = dict(METRICS)
+        headers = {
+            "X-RateLimit-Limit": "5000",
+            "X-RateLimit-Remaining": "0",
+            "X-RateLimit-Reset": "1797680000",
+            "X-RateLimit-Resource": "core",
+            "Retry-After": "30",
+            "Authorization": "must-not-be-recorded",
+        }
+        error = urllib.error.HTTPError(
+            "https://api.github.com/repos/mojtaba-arvin/github-agent-gateway/actions/runs",
+            403, "rate limited", headers, io.BytesIO(b"API rate limit exceeded"),
+        )
+        try:
+            for key in METRICS:
+                METRICS[key] = {} if key == "last_rate_limit_headers" else 0
+            with patch.dict(os.environ, {
+                "GITHUB_REPOSITORY": "mojtaba-arvin/github-agent-gateway",
+                "GATEWAY_ACTIONS_READ_TOKEN": "gateway-actions-read",
+            }), patch("scripts.process_gateway_queue.urllib.request.urlopen", side_effect=error):
+                with self.assertRaises(queue.QueueAPIError):
+                    api("control-plane-token", "GET", "/repos/mojtaba-arvin/github-agent-gateway/actions/runs")
+            self.assertEqual(METRICS["rate_limit_responses"], 1)
+            self.assertEqual(METRICS["last_rate_limit_headers"], {
+                "limit": "5000",
+                "remaining": "0",
+                "reset": "1797680000",
+                "resource": "core",
+                "retry_after": "30",
+            })
+            self.assertNotIn("Authorization", str(METRICS["last_rate_limit_headers"]))
+        finally:
+            METRICS.update(previous)
+
     def test_queue_api_error_metrics_separate_http_transport_and_handled(self):
         import io
         from unittest.mock import patch
