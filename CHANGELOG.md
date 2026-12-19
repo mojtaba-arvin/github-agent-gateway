@@ -14,7 +14,11 @@ The format follows the categories in the [Gateway product release policy](docs/p
 - Quarantine failed executions with accepted or ambiguous mutation evidence as RESULT_UNCONFIRMED; keep the durable claim, disable automatic replay, and require read-only reconciliation before closing the request.
 
 ### Added
-- Capture REST and GraphQL mutations from both the core executor and Bootstrap App adapter in one bounded, sanitized evidence stream; bind durable request claims to the exact prepared operation, request digest, and Gateway SHA.
+- Extend the shared mutation lifecycle across core REST/GraphQL operations, Bootstrap App writes, atomic claims, queue/observer control-plane writes, and the Projects v2 provisioner; add exact read-after-write verification for generic REST writes, review comments, and ProjectV2 item mutations.
+- Reconcile quarantined workflow cancellations by revalidating the immutable request digest and exact target run identity; only a verified completed/cancelled run can clear manual review, and no ambiguous operation is automatically replayed.
+
+### Fixed
+- Bind asynchronous workflow dispatch/cancel outcomes to RESULT_UNCONFIRMED when no unique terminal result is available, and preserve the exact workflow-run identity needed for later reconciliation.
 
 ### Fixed
 - Approve Bootstrap PR #793 merge commit 47134b8ad0ead59fcb87e240bb7b8686db746754 as a compatibility-only GH-021 Template Update source; revoke interim PR #791 commit 701ac02bd2049019c01ac9ebf25c587f6ff518b9, which used the pre-release RC5 snapshot. The canonical primary source pin is unchanged.
