@@ -1,0 +1,58 @@
+# GitHub Actions runner capacity observations
+
+This document records timestamp-based observations for GitHub-hosted runner acquisition. It is intentionally separate from GitHub API quota measurements.
+
+## Measurement contract
+
+For each job, calculate:
+
+`runner_wait_seconds = started_at - created_at`
+
+Use the job-level timestamps and runner assignment from the exact workflow run. Keep independent jobs, dependent jobs, and workflow classes separate. Exclude negative intervals caused by rerun/attempt timestamp inconsistencies; do not silently clamp them to zero. A queued job with no runner assignment is a right-censored observation: report its age at the observation time, not as a completed wait duration.
+
+This metric is runner acquisition only when `runner_id` is assigned and the timestamps are valid. Job eligibility/dependency delay must be recorded separately. Do not infer queue wait from whole-workflow duration.
+
+## Repository policy workflow — independent jobs
+
+Seven policy workflow runs were inspected. Three independent jobs (Policy tests, Branch name, Commit messages) yielded 17 valid job-level observations after excluding four negative timestamp intervals from rerun attempts.
+
+| Statistic | Runner wait |
+|---|---:|
+| p50 (nearest rank) | 8 s |
+| p95 (nearest rank) | 76 s |
+| Maximum | 76 s |
+| Valid observations | 17 |
+| Excluded negative intervals | 4 |
+
+The tail came from run #50515140321: Policy tests 13 s (runner 1000318186), Commit messages 48 s (runner 1000318198), Branch name 76 s (runner 1000318208). All three were assigned distinct GitHub-hosted `ubuntu-latest` runners. The small sample and one tail-heavy run do not establish a sustained repository-wide runner shortage.
+
+## Queue worker and Apply workflow — separate classes
+
+| Run | Job | Job created | Runner started | Wait | Runner ID |
+|---|---|---|---|---:|---:|
+| #50515542307 | discover | 17:10:41Z | 17:11:50Z | 69 s | 1000318312 |
+| #50515542307 | continue | 17:12:19Z | 17:13:55Z | 96 s | 1000318395 |
+| #50515709320 | execute | 17:12:14Z | 17:12:58Z | 44 s | 1000318362 |
+
+The dependent `continue` job was created after `discover` completed; its 96-second interval is job-level runner wait after eligibility, not dependency wait. These are individual observations, not a statistically sufficient distribution.
+
+## Preview workflow — censored queue observation
+
+Read-only probe Issue #9934 produced preview run #50515592293. At 17:13Z, the `preview` job remained queued, with no runner assigned (`runner_id=0)); it had been created at 17:11:07Z. This is a right-censored observation of at least 113 seconds at that observation time. Do not record it as a completed runner-wait sample until it starts or is cancelled. The preview run uses a unique per-issue/per-event concurrency group, so same-group contention is not the explanation. The provider-side cause remains unverified.
+
+## Decisions and next evidence
+
+- Do not increase global concurrency, add self-hosted runners, or introduce paid execution based on these small samples.
+- Continue collecting job-level `created_at`, `started_at`, `runner_id`, workflow class, run ID, and concurrency group across peak and non-peak windows.
+- Track queued jobs with no runner as censored age observations; alert on age separately from completed wait percentiles.
+- Distinguish job eligibility, hosted runner acquisition, execution duration, and durable queue continuation delay.
+- Inspect overlapping workers and exact durable leases before changing queue dispatch. Preserve the Issue Inbox as the source of truth; Actions concurrency remains a wake-up mechanism, not the queue.
+- Require at least five comparable completed observations per workload class before selecting a class-specific optimization. A p95 from 17 jobs in one short window is not a production capacity target.
+
+## Evidence
+
+- Policy workflow runs: #50510740470, #50511387759, #50511563686, #50511675844, #50511778311, #50511886332, #50515140321.
+- Queue worker: #50515542307.
+- Apply: #50515709320.
+- Preview: #50515592293; source read-only probe Issue #9934.
+- Detailed discussion and follow-up are tracked in Issue #9900.
