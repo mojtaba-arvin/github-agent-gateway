@@ -542,7 +542,9 @@ class StaleTargetRunIndexTests(unittest.TestCase):
         issue["labels"] = [{"name": "gateway-target-run"}]
         issue["created_at"] = "2026-12-11T17:40:00Z"
         queue_comment = self.queue_marker_comment()
-        with patch("scripts.observe_target_workflows.paginate", side_effect=[[issue], [queue_comment], []]):
+        with patch("scripts.observe_target_workflows.request", return_value=({"id": 123, "full_name": GATEWAY}, {})), patch(
+            "scripts.observe_target_workflows.paginate", side_effect=[[issue], [queue_comment], []]
+        ):
             records = observer.discover("gateway-token", GATEWAY)
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]["disposition"], "stale_index")
