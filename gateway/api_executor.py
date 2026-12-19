@@ -1657,25 +1657,27 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                 and (re.fullmatch(r"[0-9a-f]{40}", ref) or run.get("head_branch") == ref)
             ]
             if len(exact_matches) != 1:
-                return _result(op, "dispatched_unmatched", {
+                return _result(op, "result_unconfirmed", {
                     "request_id": request.request_id,
                     "workflow_id": workflow_id,
                     "workflow_path": workflow_path,
                     "target_ref": ref,
                     "matching_run_count": len(exact_matches),
-                }, warning="A prior run contains this request ID but cannot be uniquely verified against the exact workflow/ref identity. Do not redispatch.")
+                    "retry_authorized": False,
+                }, warning="A prior run contains this request ID but cannot be uniquely verified against the exact workflow/ref identity. Do not redispatch; reconcile the exact target run read-only.")
             previous = exact_matches[0]
             previous_id = previous.get("id")
             previous_url = previous.get("html_url")
             expected_previous_url = f"https://github.com/{request.repository}/actions/runs/{previous_id}"
             if (type(previous_id) is not int or previous_id <= 0 or previous_url != expected_previous_url
                     or not isinstance(previous.get("head_branch"), str) or not previous.get("head_branch")):
-                return _result(op, "dispatched_unmatched", {
+                return _result(op, "result_unconfirmed", {
                     "request_id": request.request_id,
                     "workflow_id": workflow_id,
                     "workflow_path": workflow_path,
                     "target_ref": ref,
-                }, warning="A prior run contains this request ID but its exact run identity is incomplete. Do not redispatch.")
+                    "retry_authorized": False,
+                }, warning="A prior run contains this request ID but its exact run identity is incomplete. Do not redispatch; reconcile the exact target run read-only.")
             previous_status = previous.get("status")
             previous_conclusion = previous.get("conclusion")
             previous_data = {
