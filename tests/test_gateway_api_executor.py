@@ -185,7 +185,7 @@ class FakeClient:
         if path.endswith("/git/ref/heads/gateway-acceptance"):
             return {"ref": "refs/heads/gateway-acceptance", "object": {"sha": SHA}}
         if path.endswith("/contents/gateway-acceptance.txt?ref=gateway-acceptance"):
-            return {"path": "gateway-acceptance.txt", "sha": "file-blob-sha", "encoding": "base64", "content": "Z2F0ZXdheQ=="}
+            return {"path": "gateway-acceptance.txt", "sha": "b" * 40, "encoding": "base64", "content": "Z2F0ZXdheQ=="}
         if "/git/ref/heads/old-branch" in path:
             if self.deleted_ref:
                 raise GitHubAPIError(404, "not found")
@@ -407,6 +407,8 @@ class FakeClient:
                 return {"data":{"organization":{"projectV2":{"id":"PVT_1"}}}}, {}
             if "projectsV2(first:100)" in query:
                 return {"data":{"organization":{"projectsV2":{"nodes":[{"id":"PVT_1"}]}}}}, {}
+            if "node(id:$project)" in query and "fields(first:100)" in query:
+                return {"data":{"node":{"id":"PVT_1","fields":{"nodes":[{"id":"FIELD_1","name":"Status"}]}}}}, {}
             if "node(id:$item)" in query and "content{" in query:
                 return {"data":{"node":{"id":"ITEM_1","content":{"id":"ISSUE_NODE"}}}}, {}
             if "node(id:$item)" in query and "fieldValueByName" in query:
@@ -894,7 +896,7 @@ class GenericRestRefAndContentsExecutionTests(unittest.TestCase):
         self.assertTrue(created["data"]["verified"])
         self.assertEqual(created["data"]["readback"]["object"]["sha"], SHA)
         self.assertTrue(written["data"]["verified"])
-        self.assertEqual(written["data"]["readback"]["sha"], "file-blob-sha")
+        self.assertEqual(written["data"]["readback"]["sha"], "b" * 40)
         self.assertIn("/repos/example-org/example-repo/contents/gateway-acceptance.txt?ref=gateway-acceptance",
                       client.get_calls)
 
