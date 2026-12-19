@@ -853,14 +853,15 @@
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
-        "actions:read for artifact-backed upload",
+        "actions:write",
+        "administration:write",
         "contents:write"
       ],
       "api_surface": "GET/POST/PATCH/DELETE /repos/{owner}/{repo}/releases; release asset endpoints",
-      "required_behavior": "Create, edit, publish, and delete release records; upload small release assets within the Issue Inbox transport limit. The single-request publish_bundle operation verifies and publishes a complete multi-asset bundle from one successful same-repository workflow artifact.",
+      "required_behavior": "The single-request publish_from_workflow operation creates or verifies an immutable tag, waits for the exact successful distribution workflow, derives the artifact manifest, and publishes the complete Release. publish_bundle remains available when a prebuilt artifact and explicit manifest already exist.",
       "safety_constraints": "Publishing is consequential and requires approval policy; do not claim artifact provenance unless verified; never silently replace published release assets.",
       "acceptance_criteria": "Create draft, upload approved asset, verify checksum/source, publish only after approval, and read back release state.",
-      "implementation_notes": "Artifact-backed single-asset upload and one-request multi-asset bundle publication require Actions:read + Contents:write. The bundle operation creates/resumes a metadata-identical draft, verifies every remote digest and exact asset inventory, and publishes only after all assets pass. The new composite operation remains pending live end-to-end acceptance until a real target repository test succeeds.",
+      "implementation_notes": "For one-command end-to-end release, GH-008 requires Actions:write, Administration:write, and Contents:write. The operation creates/reuses only an exact tag, waits for the exact workflow path/tag/source SHA, verifies one artifact and all assets, then creates/resumes and publishes the Release. The granular and prebuilt-bundle operations remain backward-compatible.",
       "live_e2e_evidence": {
         "verified_operations": [
           "rest.releases.list",
@@ -871,7 +872,8 @@
           "rest.releases.asset_upload_from_artifact"
         ],
         "pending_operations": [
-          "rest.releases.publish_bundle"
+          "rest.releases.publish_bundle",
+          "rest.releases.publish_from_workflow"
         ],
         "evidence": [
           {
