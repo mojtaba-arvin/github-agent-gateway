@@ -13,6 +13,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from gateway.api_contract import release_workflow_idempotency_key
+
 
 class GitHubAPIError(Exception):
     def __init__(self, status: int | None):
@@ -243,6 +245,8 @@ def main() -> int:
         target_repository = (request.get("target") or {}).get("repository")
         params = request.get("params") or {}
         idempotency_key = params.get("idempotency_key") or ""
+        if operation == "rest.releases.publish_from_workflow" and not idempotency_key:
+            idempotency_key = release_workflow_idempotency_key(target_repository, params)
 
         expected = {
             "request_id": os.environ["REQUEST_ID"],
@@ -310,7 +314,7 @@ def main() -> int:
                     api, kind="idempotency", key=claim_key, metadata=metadata, main_sha=main_sha, tree_sha=tree_sha
                 )
             except ClaimError as error:
-                if operation in {"workflow.dispatch", "rest.releases.publish_bundle"} and str(error) == "CLAIM_ALREADY_HELD":
+                if operation in {"workflow.dispatch", "rest.releases.publish_bundle", "rest.releases.publish_from_workflow"} and str(error) == "CLAIM_ALREADY_HELD":
                     raise ClaimError("DUPLICATE_IDEMPOTENCY_KEY") from error
                 raise
         result.update({
