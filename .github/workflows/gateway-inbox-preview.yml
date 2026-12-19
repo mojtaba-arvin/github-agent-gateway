@@ -112,6 +112,7 @@ jobs:
           REQUEST_ID: ${{ steps.request.outputs.request_id }}
           IDEMPOTENCY_KEY: ${{ steps.request.outputs.idempotency_key }}
           OPERATION: ${{ steps.request.outputs.operation }}
+          TARGET_REPOSITORY: ${{ steps.request.outputs.repository }}
         run: |
           set -euo pipefail
           DUPLICATE_VALIDATION_STARTED_MS=$(date +%s%3N)
@@ -120,7 +121,7 @@ jobs:
           REQUEST_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:body \"${REQUEST_ID}\""
           IDEMPOTENCY_QUERY="$REQUEST_QUERY"
           INCLUDE_IDEMPOTENCY=false
-          if [[ -n "$IDEMPOTENCY_KEY" && ( "$OPERATION" == "bootstrap.adoption" || "$OPERATION" == "bootstrap.self_adoption" || "$OPERATION" == "workflow.dispatch" ) ]]; then
+          if [[ -n "$IDEMPOTENCY_KEY" && ( "$OPERATION" == "bootstrap.adoption" || "$OPERATION" == "bootstrap.self_adoption" || "$OPERATION" == "workflow.dispatch" || "$OPERATION" == "rest.releases.publish_bundle" ) ]]; then
             IDEMPOTENCY_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:body \"${IDEMPOTENCY_KEY}\""
             INCLUDE_IDEMPOTENCY=true
           fi
@@ -137,7 +138,8 @@ jobs:
             --current-issue "$ISSUE_NUMBER" \
             --request-id "$REQUEST_ID" \
             --idempotency-key "$IDEMPOTENCY_KEY" \
-            --operation "$OPERATION"
+            --operation "$OPERATION" \
+            --target-repository "$TARGET_REPOSITORY"
           DUPLICATE_VALIDATION_ELAPSED_MS=$(( $(date +%s%3N) - DUPLICATE_VALIDATION_STARTED_MS ))
           echo "duplicate_validation_elapsed_ms=$DUPLICATE_VALIDATION_ELAPSED_MS"
           {
