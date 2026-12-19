@@ -135,14 +135,14 @@ class GitHubAppClient:
             started = time.monotonic()
             try:
                 with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                    elapsed_ms = int((time.monotonic() - started) * 1000)
                     response_headers = response.headers
+                    raw = response.read(2_000_001)
+                    elapsed_ms = int((time.monotonic() - started) * 1000)
                     record_api_request(
                         credential_kind=self.credential_kind, api_family="rest", method=method,
                         endpoint=path, status_code=response.status, elapsed_ms=elapsed_ms,
                         headers=response_headers,
                     )
-                    raw = response.read(2_000_001)
                     if len(raw) > 2_000_000:
                         raise CollectionError("GitHub API response exceeded the configured size limit")
                     value = json.loads(raw.decode("utf-8")) if raw else None
@@ -174,7 +174,7 @@ class GitHubAppClient:
                 if exc.code in (401, 403, 404):
                     raise CollectionError(f"GitHub API rejected the request (HTTP {exc.code})") from None
                 raise CollectionError(f"GitHub API request failed (HTTP {exc.code})") from None
-            except (urllib.error.URLError, TimeoutError):
+            except (urllib.error.URLError, TimeoutError, OSError):
                 elapsed_ms = int((time.monotonic() - started) * 1000)
                 record_api_request(
                     credential_kind=self.credential_kind, api_family="rest", method=method,
