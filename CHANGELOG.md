@@ -8,6 +8,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ## [Unreleased]
 
 ### Fixed
+- Preserve the exact tag name and peeled commit when updating existing draft Release metadata; fail closed if read-after-write shows tag detachment or target drift.
 - Treat unmatched workflow dispatch and still-pending workflow cancellation as RESULT_UNCONFIRMED; quarantine them instead of allowing an automatic replay.
 
 ### Fixed
