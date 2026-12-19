@@ -77,6 +77,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PROJECTS_TOKEN: ${{ secrets.GATEWAY_PROJECTS_TOKEN }}
+          GATEWAY_API_USAGE_FILE: projects-v2-api-usage.json
         run: |
           set -euo pipefail
           test -n "$PROJECTS_TOKEN" || { echo "BLOCKED_PROJECTS_TOKEN_MISSING: configure the project-only PAT in the Gateway github-admin Environment." >&2; exit 1; }
@@ -90,3 +91,12 @@ jobs:
               out.write(f"Issues read back: {len(result['issues'])}\n\n")
               out.write(f"Digest: {result['digest']}\n")
           PY
+
+      - name: Upload sanitized Projects v2 API usage evidence
+        if: always() && hashFiles('projects-v2-api-usage.json') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: projects-v2-api-usage
+          path: projects-v2-api-usage.json
+          if-no-files-found: ignore
+          retention-days: 30
