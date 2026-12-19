@@ -697,6 +697,12 @@ def ensure_issue_label(token: str, owner: str, name: str, label: str, color: str
     except APIError as exc:
         if exc.status != 422:
             raise
+        request(
+            token,
+            "PATCH",
+            f"/repos/{owner}/{name}/labels/{urllib.parse.quote(label, safe='')}",
+            {"new_name": label, "color": color, "description": description},
+        )
     observed, _ = request(token, "GET", f"/repos/{owner}/{name}/labels/{urllib.parse.quote(label, safe='')}", readback_of=f"/repos/{owner}/{name}/labels")
     if not isinstance(observed, dict) or observed.get("name") != label or observed.get("color") != color or observed.get("description") != description:
         raise ValueError("repository label failed exact read-after-write verification")
