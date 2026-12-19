@@ -38,7 +38,7 @@ The dependent `continue` job was created after `discover` completed; its 96-seco
 
 ## Preview workflow — censored queue observation
 
-Read-only probe Issue #9934 produced preview run #50515592293. At 17:13Z, the `preview` job remained queued, with no runner assigned (`runner_id=0)); it had been created at 17:11:07Z. This is a right-censored observation of at least 113 seconds at that observation time. Do not record it as a completed runner-wait sample until it starts or is cancelled. The preview run uses a unique per-issue/per-event concurrency group, so same-group contention is not the explanation. The provider-side cause remains unverified.
+Read-only probe Issue #9934 produced preview run #50515592293. At 17:16:50Z, the `preview` job remained queued, with no runner assigned (`runner_id=0`); it had been created at 17:11:07Z. This is a right-censored observation of at least 343 seconds at that observation time. Do not record it as a completed runner-wait sample until it starts or is cancelled. The preview run uses a unique per-issue/per-event concurrency group, so same-group contention is not the explanation. The provider-side cause remains unverified. A separate new PR policy run (#50516188662) also had its three independent jobs queued at 17:16:50Z; those jobs were too new to count as a wait sample.
 
 ## Decisions and next evidence
 
