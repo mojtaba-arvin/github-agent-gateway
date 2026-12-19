@@ -55,3 +55,25 @@ def retry_at_epoch(headers: Any = None, *, now_epoch: int | None = None, attempt
 
 def retry_at_iso(headers: Any = None, *, now_epoch: int | None = None, attempt: int = 1) -> str:
     return datetime.fromtimestamp(retry_at_epoch(headers, now_epoch=now_epoch, attempt=attempt), timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def safe_github_diagnostic_headers(headers: Any) -> dict[str, str]:
+    """Return bounded provider hints that help diagnose API authorization failures."""
+    import re
+
+    result = safe_rate_limit_headers(headers)
+    normalized = {str(key).lower(): str(value).strip() for key, value in (headers or {}).items()}
+
+    accepted = normalized.get("x-accepted-github-permissions", "")
+    if (
+        accepted
+        and len(accepted) <= 256
+        and re.fullmatch(r"[a-z_]+=(?:read|write)(?:,\s*[a-z_]+=(?:read|write))*", accepted)
+    ):
+        result["x-accepted-github-permissions"] = accepted
+
+    request_id = normalized.get("x-github-request-id", "")
+    if request_id and len(request_id) <= 64 and re.fullmatch(r"[A-Za-z0-9-]+", request_id):
+        result["x-github-request-id"] = request_id
+
+    return result
