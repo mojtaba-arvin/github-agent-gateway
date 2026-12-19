@@ -31,12 +31,15 @@ class GatewayRequestContractTests(unittest.TestCase):
     def test_gh021_rc5_release_note_distinguishes_primary_and_compatibility_pins(self):
         root = Path(__file__).resolve().parents[1]
         changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+        unreleased = changelog.split("## [Unreleased]", 1)[1].split("\n## [", 1)[0]
         rc5 = changelog.split("## [0.1.1-rc.5]", 1)[1].split("\n## [", 1)[0]
+        self.assertIn("primary GH-021 Template Update source", unreleased)
+        self.assertIn(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, unreleased)
+        self.assertIn("7bd2cdee2d3b89c762b50ed0cc1c8e611951138f", unreleased)
         self.assertIn("compatibility-only GH-021 pins", rc5)
         self.assertIn("queue-lag warning", rc5)
         self.assertIn("active-queue", rc5)
-        self.assertIn(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, rc5)
-        self.assertIn("primary source for new Template Update requests", rc5)
+        self.assertIn("7bd2cdee2d3b89c762b50ed0cc1c8e611951138f", rc5)
         self.assertIn("84514874908d5c7c8ef37d07a4058dd477c853fe", rc5)
         self.assertIn("653aa7f005ee95a56cbf709ace7608cde36ac82a", rc5)
         self.assertIn("f915df7610efad69b31a718ff2a5350e41de9617", rc5)
