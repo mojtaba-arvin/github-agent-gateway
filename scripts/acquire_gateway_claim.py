@@ -14,6 +14,14 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+ROOT = next(
+    (parent for parent in Path(__file__).resolve().parents
+     if (parent / "gateway" / "mutation_lifecycle.py").is_file()),
+    Path(__file__).resolve().parents[1],
+)
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 from gateway.mutation_lifecycle import (
     begin_mutation, finish_mutation, mutation_evidence_scope,
     mutation_evidence_summary, record_readback,
