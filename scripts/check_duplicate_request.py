@@ -161,6 +161,8 @@ def validate_duplicate_request(
                              and params.get("operation") in {"apply", "template_update_apply"}
                              and params.get("idempotency_key") == idempotency_key)
                          or (operation == "rest.releases.publish_bundle"
+                             and params.get("idempotency_key") == idempotency_key)
+                         or (operation == "rest.releases.publish_from_workflow"
                              and params.get("idempotency_key") == idempotency_key))):
                 raise DuplicateValidationError(
                     "DUPLICATE_IDEMPOTENCY_KEY",
