@@ -142,7 +142,7 @@
                   },
                   "source_commit": {
                     "const": "5a970416f0ad503f5f91aca231ab87ec5e30e6cb",
-                    "description": "Exact approved immutable Bootstrap source SHA. Current primary source is Bootstrap 0.2.0-rc.5 with the stable Gateway 0.1.1 child; Bootstrap RC4 remains compatibility-only.",
+                    "description": "Exact approved immutable Bootstrap source SHA. Current primary source is Bootstrap 0.2.0-rc.5 with stable Gateway 0.1.1 child 5b34eb3008920a73ecaa1c714e2593ffe5b271e4; Bootstrap RC4 remains compatibility-only.",
                     "default": "55535d6d903129dbbea218d9b4f1e005da16bf8f"
                   },
                   "profile": {
