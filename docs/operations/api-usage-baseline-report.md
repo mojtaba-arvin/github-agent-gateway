@@ -20,4 +20,16 @@ The report keeps operation/capability classes separate and calculates nearest-ra
 
 ## Current evidence
 
-The first live queue artifact is recorded in Issue #9898 (run #50514496315). It is one sample and does not satisfy the five-sample threshold.
+Five comparable live queue-scan artifacts are recorded in Issue #9898:
+
+| Workflow run | Artifact ID | Requests | Operation elapsed |
+|---|---:|---:|---:|
+| #50514496315 | 17319804959 | 19 | 8,808 ms |
+| #50514569318 | 17320068879 | 18 | 7,246 ms |
+| #50514591264 | 17320093013 | 18 | 7,064 ms |
+| #50514755735 | 17320601818 | 19 | 6,531 ms |
+| #50514813203 | 17320970554 | 18 | 5,642 ms |
+
+For this narrow window, queue-scan operation elapsed p50 is 7,064 ms and nearest-rank p95 is 8,808 ms (92 total API attempts). App installation Actions inventory made 9 GETs per run; group elapsed p50/p95 is 3,180/4,233 ms and per-run average request latency p50/p95 is 353.33/470.33 ms. Job-token Search made 7 GETs per run; group elapsed p50/p95 is 2,903/3,146 ms and per-run average request latency p50/p95 is 414.71/449.43 ms.
+
+The minimum remaining snapshots were 1,697 (installation Core), 4,875 (job-token Core), and 16 (job-token Search). They are cumulative snapshots, not per-run quota deltas. This satisfies the five-sample threshold only for queue scanning in one short, non-peak window. It does not establish a production-wide baseline or justify capacity defaults. Preview wake recovery, scheduled recovery, Apply execution, and remaining direct App-token workflow clients still need comparable samples; preview-wake artifact capture was added by merged PR #9920 and awaits the next legitimate preview wake.
