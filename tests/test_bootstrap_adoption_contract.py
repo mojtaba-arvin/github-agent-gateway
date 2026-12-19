@@ -186,6 +186,37 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         self.assertEqual(schema_text.count(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT), 4)
         self.assertEqual(schema_text.count("8d41897a096cb8377b26150914ca40a962114134"), 2)
 
+
+    def test_schema_source_defaults_match_each_bootstrap_operation_contract(self):
+        schema = json.loads((ROOT / "schemas/gateway-request-v1.schema.json").read_text(encoding="utf-8"))
+        catalog = json.loads((ROOT / "docs/reference/gateway/github-app-capabilities.json").read_text(encoding="utf-8"))
+        template_update = next(item for item in catalog["capabilities"] if item["id"] == "GH-021")["parameters"]["template_update"]
+        primary = template_update["preview"]["values"]["source_commit"]
+        accepted = template_update["accepted_source_commits"]
+        self.assertEqual(template_update["apply"]["values"]["source_commit"], primary)
+        self.assertNotIn("ef7512189ca516b2279925cfe361324f11c33aa6", accepted)
+
+        def variants_for(operation):
+            contract = next(item for item in schema["allOf"] if item["if"]["properties"]["operation"]["const"] == operation)
+            return contract["then"]["properties"]["params"]["oneOf"]
+
+        adoption = variants_for("bootstrap.adoption")
+        for index in (0, 1):
+            source = adoption[index]["properties"]["source_commit"]
+            self.assertEqual(source["const"], BOOTSTRAP_SOURCE_COMMIT)
+            self.assertEqual(source["default"], BOOTSTRAP_SOURCE_COMMIT)
+        for index in (2, 3):
+            source = adoption[index]["properties"]["source_commit"]
+            self.assertEqual(source["default"], primary)
+            self.assertEqual(set(source["enum"]), set(accepted))
+            self.assertNotIn("ef7512189ca516b2279925cfe361324f11c33aa6", source["enum"])
+
+        self_adoption = variants_for("bootstrap.self_adoption")
+        for variant in self_adoption:
+            source = variant["properties"]["source_commit"]
+            self.assertEqual(source["const"], SELF_SOURCE)
+            self.assertEqual(source["default"], SELF_SOURCE)
+
     def test_template_update_accepts_only_approved_immutable_sources(self):
         for source in BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS:
             with self.subTest(source=source):
