@@ -171,6 +171,43 @@ class DuplicateRequestValidationTests(unittest.TestCase):
         self.assertEqual(result["graphql_searches"], 2)
         self.assertEqual(result["idempotency_searches"], 1)
 
+    def test_allows_exact_failed_release_request_replay_for_same_issue(self):
+        digest = "d" * 64
+        body = "\n".join([
+            "gateway-result:v1", "",
+            "Request: " + REQUEST_ID,
+            "Request digest: " + digest,
+            "Status: failed",
+            "Error category: EXECUTOR_REJECTED",
+        ])
+        result = validate_duplicate_request(
+            response(comments=[body]), current_issue=10, request_id=REQUEST_ID,
+            operation="rest.releases.publish_from_workflow", request_digest=digest,
+        )
+        self.assertEqual(result["comments"], 1)
+
+    def test_failed_release_replay_requires_exact_digest_and_safe_failure_category(self):
+        digest = "d" * 64
+        body = "\n".join([
+            "gateway-result:v1", "",
+            "Request: " + REQUEST_ID,
+            "Request digest: " + digest,
+            "Status: failed",
+            "Error category: EXECUTOR_REJECTED",
+        ])
+        for kwargs in (
+            {"request_digest": "e" * 64},
+            {"request_digest": digest, "operation": "workflow.dispatch"},
+        ):
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises(DuplicateValidationError) as caught:
+                    validate_duplicate_request(
+                        response(comments=[body]), current_issue=10, request_id=REQUEST_ID,
+                        operation=kwargs.get("operation", "rest.releases.publish_from_workflow"),
+                        request_digest=kwargs.get("request_digest", ""),
+                    )
+                self.assertEqual(caught.exception.code, "DUPLICATE_REQUEST_ID")
+
     def test_rejects_terminal_result_replay(self):
         data = response(
             request_nodes=[{"number": 10, "body": envelope()}],
