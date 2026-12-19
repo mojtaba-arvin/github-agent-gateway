@@ -60,6 +60,9 @@ class GatewayReleaseValidationTests(unittest.TestCase):
         self.assertIn("permission-metadata: read", token)
         self.assertIn("permission-contents: write", token)
         self.assertIn("GH_TOKEN: ${{ steps.release-token.outputs.token }}", workflow)
+        publish_job = workflow.split("  publish:", 1)[1].split("    steps:", 1)[0]
+        self.assertIn("permissions:\n      contents: read", publish_job)
+        self.assertNotIn("contents: write", publish_job)
         self.assertNotIn("GH_TOKEN: ${{ github.token }}", workflow)
         self.assertLess(workflow.index("Reconfirm tag target before publication"), workflow.index("Mint least-privilege Gateway Release App token"))
         self.assertLess(workflow.index("Mint least-privilege Gateway Release App token"), workflow.index("Create GitHub Release"))
