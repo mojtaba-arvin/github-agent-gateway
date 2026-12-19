@@ -175,7 +175,9 @@ class FakeClient:
             yaml = "run-name: ci / ${{ inputs.gateway_request_id }}\non:\n  workflow_dispatch:\n    inputs:\n      gateway_request_id:\n      gateway_source_issue_number:\n      gateway_requester_id:\n      gateway_requester_login:\n"
             return {"content": base64.b64encode(yaml.encode()).decode()}
         if path.endswith("/actions/runs/123"):
-            return {"id": 123, "status": "completed" if self.cancelled_run else "in_progress",
+            return {"id": 123, "workflow_id": 77, "path": ".github/workflows/ci.yml@refs/heads/main",
+                    "repository": {"full_name": REPO},
+                    "status": "completed" if self.cancelled_run else "in_progress",
                     "conclusion": "cancelled" if self.cancelled_run else None,
                     "head_sha": SHA, "head_branch": "main", "html_url": "https://github.com/example-org/example-repo/actions/runs/123"}
         if path.endswith("/orgs/example-org"):
