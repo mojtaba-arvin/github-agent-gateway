@@ -125,10 +125,21 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Mint a read-only Gateway App token for source Issue verification
+        id: gateway-source-issue-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-metadata: read
+          permission-issues: read
+
       - name: Re-fetch and authenticate the exact source Issue
         id: request
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-source-issue-token.outputs.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           EXPECTED_REQUEST_ID: ${{ inputs.request_id }}
           EXPECTED_DIGEST: ${{ inputs.request_digest }}
