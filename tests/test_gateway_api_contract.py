@@ -61,6 +61,27 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertIn("never copy the Gateway repository's self-document", rc5)
         self.assertNotIn("Approve the exact immutable Bootstrap source commit", rc5)
 
+    def test_gh021_skill_resolves_primary_source_from_pinned_capability_catalog(self):
+        root = Path(__file__).resolve().parents[1]
+        skill = (root / "skills/github-agent-gateway/SKILL.md").read_text(encoding="utf-8")
+        section = skill.split("## Bootstrap adoption: composite schema-v2 updates (GH-021)", 1)[1]
+        section = section.split("\\n## ", 1)[0]
+        self.assertIn("docs/reference/gateway/github-app-capabilities.json", section)
+        self.assertIn("preview.values.source_commit", section)
+        self.assertIn("apply.values.source_commit", section)
+        self.assertIn("accepted_source_commits", section)
+        self.assertNotIn("55535d6d903129dbbea218d9b4f1e005da16bf8f", section)
+        self.assertNotIn("ef7512189ca516b2279925cfe361324f11c33aa6", section)
+
+        catalog = json.loads((root / "docs/reference/gateway/github-app-capabilities.json").read_text(encoding="utf-8"))
+        capability = next(item for item in catalog["capabilities"] if item["id"] == "GH-021")
+        template_update = capability["parameters"]["template_update"]
+        primary = template_update["preview"]["values"]["source_commit"]
+        self.assertEqual(primary, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
+        self.assertEqual(template_update["apply"]["values"]["source_commit"], primary)
+        self.assertIn(primary, template_update["accepted_source_commits"])
+        self.assertNotIn("ef7512189ca516b2279925cfe361324f11c33aa6", template_update["accepted_source_commits"])
+
     def test_gateway_failure_close_preserves_request_index_until_reconciliation(self):
         root = Path(__file__).resolve().parents[1]
         workflow = (root / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
