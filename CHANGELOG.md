@@ -7,6 +7,8 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+- Promote Bootstrap 0.2.0-rc.4 immutable commit 72f917ac2071e26f844f4fe1925f4413095052fc to the primary GH-021 Template Update source; retain prior primary 47134b8ad0ead59fcb87e240bb7b8686db746754 as compatibility-only and preserve all previously admitted exact immutable pins.
+
 ### Added
 - Capture REST and GraphQL mutations from both the core executor and Bootstrap App adapter in one bounded, sanitized evidence stream; bind durable request claims to the exact prepared operation, request digest, and Gateway SHA.
 
