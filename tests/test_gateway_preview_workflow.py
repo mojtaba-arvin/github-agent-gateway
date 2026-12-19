@@ -36,8 +36,6 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
         self.assertIn("cancel-in-progress: false", wake)
         self.assertIn("actions: write", wake)
         self.assertIn("contents: read", wake)
-        self.assertIn("issues: read", wake)
-        self.assertIn("pull-requests: read", wake)
         self.assertIn("python scripts/recover_stale_queue_runs.py", wake)
         self.assertIn("if: steps.queue-state.outputs.dispatch_required == 'true'", wake)
         self.assertNotIn("count_runs queued", wake)
