@@ -3530,16 +3530,56 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
             if not isinstance(project,dict) or not isinstance(project.get("id"),str):
                 raise TaskError("Project was not found in the requested organization")
             query="mutation($project:ID!,$content:ID!){addProjectV2Item(input:{projectId:$project,contentId:$content}){item{id}}}"
-            return _result(op,"ok",_graphql(client,query,{"project":project["id"],"content":p["content_node_id"]}))
+            mutation=_graphql(client,query,{"project":project["id"],"content":p["content_node_id"]})
+            item=(mutation["data"].get("addProjectV2Item") or {}).get("item")
+            item_id=item.get("id") if isinstance(item,dict) else None
+            if not isinstance(item_id,str) or not item_id:
+                raise TaskError("ProjectV2 add-item mutation did not return the created item ID")
+            readback_query="query($item:ID!){node(id:$item){... on ProjectV2Item{id content{... on Issue{id} ... on PullRequest{id}}}}}"
+            readback=_graphql(client,readback_query,{"item":item_id})
+            node=readback["data"].get("node")
+            content=node.get("content") if isinstance(node,dict) else None
+            if not isinstance(node,dict) or node.get("id")!=item_id or not isinstance(content,dict) or content.get("id")!=p["content_node_id"]:
+                raise TaskError("ProjectV2 item creation failed exact item/content read-after-write verification")
+            return _result(op,"ok",{"project_id":project["id"],"item_id":item_id,
+                "content_node_id":p["content_node_id"],"verified":True})
         if op == "graphql.projects.update_field":
             _require_organization_project(client, org, p["project_id"])
             value=_require_object(p["value"],"ProjectV2 field value")
             if len(value)!=1 or set(value)-{"text","number","date","singleSelectOptionId","iterationId"}:
                 raise TaskError("ProjectV2 field value must contain exactly one supported typed value")
+            field_query="query($project:ID!){node(id:$project){... on ProjectV2{id fields(first:100){nodes{... on ProjectV2FieldCommon{id name} ... on ProjectV2SingleSelectField{id name} ... on ProjectV2IterationField{id name}}}}}}"
+            fields_result=_graphql(client,field_query,{"project":p["project_id"]})
+            project_node=fields_result["data"].get("node")
+            fields=((project_node or {}).get("fields") or {}).get("nodes",[]) if isinstance(project_node,dict) else []
+            field_name=next((item.get("name") for item in fields if isinstance(item,dict) and item.get("id")==p["field_id"]),None)
+            if not isinstance(field_name,str) or not field_name:
+                raise TaskError("ProjectV2 field ID was not found in the target project")
             query="mutation($project:ID!,$item:ID!,$field:ID!,$value:ProjectV2FieldValue!){updateProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,fieldId:$field,value:$value}){projectV2Item{id}}}"
-            return _result(op,"ok",_graphql(client,query,{"project":p["project_id"],"item":p["item_id"],"field":p["field_id"],"value":value}))
+            mutation=_graphql(client,query,{"project":p["project_id"],"item":p["item_id"],"field":p["field_id"],"value":value})
+            updated=(mutation["data"].get("updateProjectV2ItemFieldValue") or {}).get("projectV2Item")
+            if not isinstance(updated,dict) or updated.get("id")!=p["item_id"]:
+                raise TaskError("ProjectV2 field mutation did not return the exact target item")
+            value_key,next_key=next(iter(value.items()))
+            observed_key={"text":"text","number":"number","date":"date","singleSelectOptionId":"optionId","iterationId":"iterationId"}[value_key]
+            readback_query="query($item:ID!,$name:String!){node(id:$item){... on ProjectV2Item{id fieldValueByName(name:$name){__typename ... on ProjectV2ItemFieldTextValue{text} ... on ProjectV2ItemFieldNumberValue{number} ... on ProjectV2ItemFieldDateValue{date} ... on ProjectV2ItemFieldSingleSelectValue{optionId} ... on ProjectV2ItemFieldIterationValue{iterationId}}}}}"
+            readback=_graphql(client,readback_query,{"item":p["item_id"],"name":field_name})
+            item_node=readback["data"].get("node")
+            field_value=item_node.get("fieldValueByName") if isinstance(item_node,dict) else None
+            if not isinstance(item_node,dict) or item_node.get("id")!=p["item_id"] or not isinstance(field_value,dict) or field_value.get(observed_key)!=value[next_key]:
+                raise TaskError("ProjectV2 field update failed exact field-value read-after-write verification")
+            return _result(op,"ok",{"project_id":p["project_id"],"item_id":p["item_id"],
+                "field_id":p["field_id"],"field_name":field_name,"value":value,"verified":True})
         _require_organization_project(client, org, p["project_id"])
         query="mutation($project:ID!,$item:ID!){deleteProjectV2Item(input:{projectId:$project,itemId:$item}){deletedItemId}}"
-        return _result(op,"ok",_graphql(client,query,{"project":p["project_id"],"item":p["item_id"]}))
+        mutation=_graphql(client,query,{"project":p["project_id"],"item":p["item_id"]})
+        deleted_id=(mutation["data"].get("deleteProjectV2Item") or {}).get("deletedItemId")
+        if deleted_id!=p["item_id"]:
+            raise TaskError("ProjectV2 remove-item mutation did not confirm the exact item ID")
+        readback=_graphql(client,"query($item:ID!){node(id:$item){id}}",{"item":p["item_id"]})
+        if readback["data"].get("node") is not None:
+            raise TaskError("ProjectV2 item still exists after deletion read-back")
+        return _result(op,"ok",{"project_id":p["project_id"],"item_id":p["item_id"],
+            "deleted":True,"verified":True})
 
     raise TaskError("operation has no registered executor")
