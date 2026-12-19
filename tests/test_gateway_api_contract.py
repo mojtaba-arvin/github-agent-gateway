@@ -39,7 +39,8 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertIn("7bd2cdee2d3b89c762b50ed0cc1c8e611951138f", release)
 
     def test_gh021_unreleased_note_promotes_bootstrap_rc5_source(self):
-        changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        root = Path(__file__).resolve().parents[1]
+        changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
         unreleased = changelog.split("## [Unreleased]", 1)[1].split("\n## [", 1)[0]
         rc5 = changelog.split("## [0.1.1-rc.5]", 1)[1].split("\n## [", 1)[0]
         self.assertIn("primary GH-021 Template Update source", unreleased)
