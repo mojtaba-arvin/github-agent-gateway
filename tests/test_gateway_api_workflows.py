@@ -296,6 +296,22 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn('"pages": "pages"', contract)
         self.assertIn('"pages": "write", "administration": "write"', contract)
 
+    def test_policy_pr_metadata_checks_use_scoped_app_tokens_with_fork_fallback(self):
+        policy = (ROOT / ".github/workflows/policy.yml").read_text(encoding="utf-8")
+        branch = policy.split("  branch-name:", 1)[1].split("  commit-messages:", 1)[0]
+        commits = policy.split("  commit-messages:", 1)[1].split("  pr-gate:", 1)[0]
+        self.assertIn("permission-issues: read", branch)
+        self.assertIn("permission-metadata: read", branch)
+        self.assertIn("steps.gateway-read-token.outputs.token || github.token", branch)
+        self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", branch)
+        self.assertNotIn("permission-issues: write", branch)
+        self.assertIn("permission-pull-requests: read", commits)
+        self.assertIn("permission-contents: read", commits)
+        self.assertIn("permission-metadata: read", commits)
+        self.assertIn("steps.gateway-read-token.outputs.token || github.token", commits)
+        self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", commits)
+        self.assertNotIn("permission-pull-requests: write", commits)
+
     def test_apply_reauthenticates_source_issue_with_scoped_gateway_app_token(self):
         token = self.apply.split("Mint a read-only Gateway App token for source Issue verification", 1)[1].split("\n      - name:", 1)[0]
         request = self.apply.split("Re-fetch and authenticate the exact source Issue", 1)[1].split("Validate envelope, schema, and operation parameters", 1)[0]
