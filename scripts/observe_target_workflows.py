@@ -95,7 +95,31 @@ def request(token: str, method: str, path: str, payload: Any = None, *, readback
             raise RuntimeError("GitHub API transport failed") from exc
 
 
-def paginate(token: str, path: str, expected_path: str) -> list[dict[str, Any]]:
+def pagination_path_is_allowed(next_url: str, original_path: str, expected_repository_id: int | None) -> bool:
+    parsed = urllib.parse.urlparse(next_url)
+    if parsed.scheme != "https" or parsed.netloc != "api.github.com":
+        return False
+    original = urllib.parse.urlparse(original_path).path
+    parts = original.split("/")
+    if len(parts) < 5 or parts[1] != "repos" or not parts[2] or not parts[3]:
+        return False
+    repo_prefix = f"/repos/{parts[2]}/{parts[3]}"
+    suffix = original[len(repo_prefix):]
+    if not suffix.startswith("/"):
+        return False
+    if parsed.path == original:
+        return True
+    if type(expected_repository_id) is int and expected_repository_id > 0:
+        return parsed.path == f"/repositories/{expected_repository_id}{suffix}"
+    return False
+
+
+def paginate(
+    token: str,
+    path: str,
+    expected_path: str,
+    expected_repository_id: int | None = None,
+) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
     current = path
     for _ in range(MAX_PAGES):
@@ -107,10 +131,10 @@ def paginate(token: str, path: str, expected_path: str) -> list[dict[str, Any]]:
         match = re.search(r'<([^>]+)>;\s*rel="next"', link)
         if not match:
             return items
-        parsed = urllib.parse.urlparse(match.group(1))
-        expected = urllib.parse.urlparse(API)
-        if parsed.scheme != "https" or parsed.netloc != expected.netloc or parsed.path != expected_path:
-            raise ValueError("GitHub pagination escaped the exact repository endpoint")
+        next_url = match.group(1)
+        if not pagination_path_is_allowed(next_url, expected_path, expected_repository_id):
+            raise ValueError("GitHub pagination escaped the exact repository identity or endpoint")
+        parsed = urllib.parse.urlparse(next_url)
         current = parsed.path + (("?" + parsed.query) if parsed.query else "")
     raise ValueError("GitHub pagination exceeded the bounded page count")
 
@@ -406,15 +430,26 @@ def load_untrusted_target_issue(token: str, gateway_repository: str, issue_numbe
 
 
 def discover(token: str, gateway_repository: str) -> list[dict[str, Any]]:
+    if not REPOSITORY.fullmatch(gateway_repository):
+        raise ValueError("Gateway repository identity is invalid")
     owner, name = gateway_repository.split("/", 1)
+    repository, _ = request(token, "GET", f"/repos/{owner}/{name}")
+    repository_id = repository.get("id") if isinstance(repository, dict) else None
+    if (
+        not isinstance(repository, dict)
+        or str(repository.get("full_name", "")).casefold() != gateway_repository.casefold()
+        or type(repository_id) is not int
+        or repository_id <= 0
+    ):
+        raise ValueError("Gateway repository identity could not be verified")
     issues_path = f"/repos/{owner}/{name}/issues?state=all&labels=gateway-target-run&sort=created&direction=asc&per_page=100"
-    issues = paginate(token, issues_path, f"/repos/{owner}/{name}/issues")
+    issues = paginate(token, issues_path, f"/repos/{owner}/{name}/issues", repository_id)
     candidates: list[dict[str, Any]] = []
     for issue in issues:
         if "pull_request" in issue or type(issue.get("number")) is not int:
             continue
         comments_path = f"/repos/{owner}/{name}/issues/{issue['number']}/comments?per_page=100"
-        comments = paginate(token, comments_path, f"/repos/{owner}/{name}/issues/{issue['number']}/comments")
+        comments = paginate(token, comments_path, f"/repos/{owner}/{name}/issues/{issue['number']}/comments", repository_id)
         matches = []
         for comment in comments:
             record = validate_marker(issue, comment, gateway_repository)
@@ -442,7 +477,7 @@ def discover(token: str, gateway_repository: str) -> list[dict[str, Any]]:
         # are reconciled. This makes cleanup retryable after a partial API failure.
         candidates.append(record)
     manual_path = f"/repos/{owner}/{name}/issues?state=all&labels=gateway-manual-review&sort=created&direction=asc&per_page=100"
-    manual_issues = paginate(token, manual_path, f"/repos/{owner}/{name}/issues")
+    manual_issues = paginate(token, manual_path, f"/repos/{owner}/{name}/issues", repository_id)
     already = {item.get("issue_number") for item in candidates}
     for issue in manual_issues:
         if "pull_request" in issue or type(issue.get("number")) is not int or issue["number"] in already:
