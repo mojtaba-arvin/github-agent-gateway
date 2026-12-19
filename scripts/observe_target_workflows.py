@@ -42,7 +42,7 @@ class APIError(RuntimeError):
         super().__init__(f"GitHub API returned HTTP {status}")
 
 
-def request(token: str, method: str, path: str, payload: Any = None) -> tuple[Any, dict[str, str]]:
+def request(token: str, method: str, path: str, payload: Any = None, *, readback_of: str | None = None) -> tuple[Any, dict[str, str]]:
     if not token or not path.startswith("/") or path.startswith("//") or ".." in path.split("/"):
         raise ValueError("invalid GitHub API request")
     data = None if payload is None else json.dumps(payload, separators=(",", ":")).encode("utf-8")
