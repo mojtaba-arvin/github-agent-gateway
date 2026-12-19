@@ -285,6 +285,35 @@ class DuplicateRequestValidationTests(unittest.TestCase):
         )
         self.assertEqual(result["idempotency_matches"], 1)
 
+    def test_release_workflow_derived_idempotency_is_detected_from_queue_comment(self):
+        from gateway.api_contract import release_workflow_idempotency_key
+        params = {
+            "tag_name": "v1.2.3", "target_sha": "a" * 40,
+            "tag_message": "Release v1.2.3",
+            "body": "## [1.2.3] - 2026-12-19\\n",
+            "workflow_path": ".github/workflows/release-distribution.yml",
+            "artifact_name": "release-distribution",
+        }
+        key = release_workflow_idempotency_key("owner/repo", params)
+        def body_for(issue_request_id):
+            return "gateway-request:v1\\n" + json.dumps({
+                "schema_version": 1, "request_id": issue_request_id,
+                "operation": "rest.releases.publish_from_workflow",
+                "target": {"repository": "owner/repo"}, "params": params,
+            })
+        other = {"number": 9, "body": body_for("other-request")}
+        data = response(
+            request_nodes=[{"number": 10, "body": body_for("current-request")}],
+            idempotency_nodes=[other],
+        )
+        with self.assertRaises(DuplicateValidationError) as caught:
+            validate_duplicate_request(
+                data, current_issue=10, request_id="current-request",
+                idempotency_key=key, operation="rest.releases.publish_from_workflow",
+                target_repository="owner/repo",
+            )
+        self.assertEqual(caught.exception.code, "DUPLICATE_IDEMPOTENCY_KEY")
+
     def test_duplicate_request_id_in_closed_issue_is_rejected(self):
         other = {"number": 9, "state": "closed", "body": envelope("closed-request")}
         data = response(request_nodes=[{"number": 10, "body": envelope()}, other])
