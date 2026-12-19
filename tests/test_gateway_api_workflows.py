@@ -36,6 +36,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
     def test_apply_uses_validate_contract_for_exact_request_identity(self):
         contract = self.apply.split("id: contract", 1)[1].split("\n      - name:", 1)[0]
         self.assertIn("validate-contract", contract)
+        self.assertIn("--request-digest", self.apply)
         self.assertIn("--expected-request-id", contract)
         self.assertIn("--expected-digest", contract)
         self.assertIn("--expected-repository", contract)
