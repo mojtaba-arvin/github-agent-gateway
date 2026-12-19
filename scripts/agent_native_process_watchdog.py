@@ -110,9 +110,18 @@ def retry_delay(error: ApiError, attempt: int) -> int:
     return min(60, 2 ** (attempt - 1) * 5)
 
 
+def gateway_request_correlation() -> str:
+    request_id = os.environ.get("GATEWAY_REQUEST_ID", "").strip()
+    if request_id and not REQUEST_RE.fullmatch(request_id):
+        raise RuntimeError("Gateway request correlation ID failed validation")
+    return request_id
+
+
 def audit(token: str, request_id: str, status: str, message: str) -> None:
     marker = f"<!-- agent-native-watchdog:v1 request_id={request_id} status={status} -->"
-    body = marker + "\n\n" + message
+    gateway_request_id = gateway_request_correlation()
+    correlation = f"Gateway dispatch request: {gateway_request_id}.\n\n" if gateway_request_id else ""
+    body = marker + "\n\n" + correlation + message
     request_json("POST", f"/repos/{GATEWAY}/issues/{TRACKING_ISSUE}/comments", token,
                  {"body": body})
 
@@ -187,6 +196,7 @@ def main() -> int:
     gateway_token = os.environ["GITHUB_TOKEN"]
     target_token = os.environ["TARGET_GITHUB_TOKEN"]
     now = datetime.now(timezone.utc)
+    gateway_request_correlation()
 
     runs, _ = request_json(
         "GET",
