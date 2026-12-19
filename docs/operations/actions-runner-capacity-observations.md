@@ -46,6 +46,15 @@ At 17:18:08Z, the Actions API reported 36 queued workflow runs: 33 created on 20
 
 The PR policy run #50516188662 had completed its three independent checks but its dependent `PR gate` job remained queued from 17:17:24Z (age 44s at the snapshot). Record this as a dependent-job runner-wait observation only after it receives a runner; keep the prerequisite/eligibility boundary explicit.
 
+Subsequent read-back at 17:21:03Z closed two previously censored queue observations:
+
+| Run | Job | Job created | Runner started | Completed wait | Runner ID |
+|---|---|---|---|---:|---:|
+| #50515348057 | Wake durable Apply queue when idle | 17:10:22Z | 17:20:48Z | 626 s | 1000318523 |
+| #50515592293 | preview (Issue #9934) | 17:11:07Z | 17:20:57Z | 590 s | 1000318531 |
+
+Both completed successfully. These long waits are substantially larger than the 17-job Repository policy distribution and demonstrate why preview and wake continuation must be measured as separate workload classes. The subsequent wake job for #9934 was created at 17:21:03Z and was pending with no runner at the same observation; it is a new censored observation, not a completed wait.
+
 ## Decisions and next evidence
 
 - Do not increase global concurrency, add self-hosted runners, or introduce paid execution based on these small samples.
