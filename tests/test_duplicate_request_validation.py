@@ -243,7 +243,7 @@ class DuplicateRequestValidationTests(unittest.TestCase):
     def test_release_bundle_idempotency_is_scoped_to_target_and_rejects_replay(self):
         key = "release-bundle-v1:" + "a" * 64
         def body_for(issue_request_id, target):
-            return "gateway-request:v1\\n" + json.dumps({
+            return "gateway-request:v1\n" + json.dumps({
                 "schema_version": 1,
                 "request_id": issue_request_id,
                 "operation": "rest.releases.publish_bundle",
@@ -266,7 +266,7 @@ class DuplicateRequestValidationTests(unittest.TestCase):
     def test_release_bundle_idempotency_does_not_cross_target_repositories(self):
         key = "release-bundle-v1:" + "b" * 64
         def body_for(issue_request_id, target):
-            return "gateway-request:v1\\n" + json.dumps({
+            return "gateway-request:v1\n" + json.dumps({
                 "schema_version": 1,
                 "request_id": issue_request_id,
                 "operation": "rest.releases.publish_bundle",
