@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import tempfile
 import unittest
 from pathlib import Path
+from contextlib import redirect_stdout
 from unittest.mock import patch
 
 from gateway.api_cli import _safe_execution_error, _safe_task_error, run_execute, validate
@@ -237,3 +239,43 @@ class RepositoryAdministrationAuditCliTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ValidationSuccessContractTests(unittest.TestCase):
+    def test_high_risk_ref_delete_validation_emits_status_expected_by_apply_workflow(self):
+        branch = "feat/issue-70-compressed-evidence-ledger"
+        expected_sha = "a" * 40
+        payload = {
+            "schema_version": 1,
+            "request_id": "branch-delete-cli-test-01",
+            "operation": "rest.refs.delete",
+            "target": {"repository": "mojtaba-arvin/openstrategist"},
+            "params": {
+                "ref": "heads/" + branch,
+                "expected_sha": expected_sha,
+                "expected_default_branch_sha": "b" * 40,
+                "lifecycle_disposition": "DELETE",
+                "confirm_no_linked_issue_work": True,
+                "lifecycle_evidence": f"Delete {branch} at {expected_sha}; replacement PR preserves all changes.",
+            },
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            body = root / "request.json"
+            policy = root / "api-policy.json"
+            output = root / "github-output"
+            body.write_text("gateway-request:v1\\n" + json.dumps(payload), encoding="utf-8")
+            policy.write_text(json.dumps({"trusted_actor_ids": [6056661]}), encoding="utf-8")
+            args = argparse.Namespace(
+                body_file=str(body), policy_file=str(policy), actor_id=6056661,
+                actor_login="mojtaba-arvin", expected_digest=None,
+                expected_request_id=None, expected_repository=None,
+            )
+            stdout = io.StringIO()
+            with patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)}, clear=True), redirect_stdout(stdout):
+                result = validate(args)
+        self.assertEqual(result, 0)
+        validation = json.loads(stdout.getvalue())
+        self.assertEqual(validation["status"], "VALIDATED")
+        self.assertEqual(validation["operation"], "rest.refs.delete")
+        self.assertEqual(validation["request_id"], "branch-delete-cli-test-01")
