@@ -34,7 +34,8 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn('"gateway_sha": os.environ["GATEWAY_SHA"]',self.preview)
 
     def test_apply_result_requires_complete_request_correlation_fields(self):
-        self.assertIn("run-name: Gateway Issue Inbox / ${{ inputs.request_id }} / ${{ inputs.request_digest }}",self.apply)
+        self.assertIn("run-name: Gateway Issue Inbox / ${{ inputs.request_id }} / ${{ inputs.request_digest }} / ${{ inputs.gateway_request_id || 'queue' }}",self.apply)
+        self.assertIn("gateway_request_id",self.apply)
         for field in ("queue_run_id:", "preview_run_url:", "Request digest:", "Target repository:", "Preview workflow run:", "Queue workflow run:"):
             self.assertIn(field,self.apply)
 
