@@ -7,6 +7,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Fixed
+- Quarantine failed executions with accepted or ambiguous mutation evidence as RESULT_UNCONFIRMED; keep the durable claim, disable automatic replay, and require read-only reconciliation before closing the request.
+
 ### Added
 - Capture REST and GraphQL mutations from both the core executor and Bootstrap App adapter in one bounded, sanitized evidence stream; bind durable request claims to the exact prepared operation, request digest, and Gateway SHA.
 
