@@ -112,6 +112,7 @@ jobs:
           SUMMARY_JSON: ${{ runner.temp }}/openstrategist-ingestion-summary.json
           SUMMARY_MARKDOWN: ${{ runner.temp }}/openstrategist-ingestion-summary.md
           GATEWAY_API_USAGE_FILE: gateway-api-usage.json
+          PYTHONPATH: ${{ github.workspace }}
         run: |
           set -euo pipefail
           python scripts/openstrategist_ingest.py \
