@@ -172,11 +172,17 @@ def main() -> int:
             for failure in failures:
                 summary.write(f"- Not dispatched: `{failure['request_id']}` ({failure['error']})\n")
 
+    try:
+        deferred_ids = json.loads(os.environ.get("DEFERRED_REQUEST_IDS", "[]"))
+    except json.JSONDecodeError:
+        deferred_ids = []
+    if not isinstance(deferred_ids, list) or any(not isinstance(value, str) for value in deferred_ids):
+        deferred_ids = []
     batch_summary = {
         "selected": [str(item.get("request_id", ""))[:128] for item in queue if isinstance(item, dict)],
         "dispatched": accepted,
         "failed": [item["request_id"] for item in failures],
-        "deferred": [],
+        "deferred": [value[:128] for value in deferred_ids],
     }
     print("Queue Apply batch summary: " + json.dumps(batch_summary, sort_keys=True))
     if summary_path:
