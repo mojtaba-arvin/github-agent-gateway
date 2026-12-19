@@ -721,6 +721,28 @@ def parse_marker(body:str)->dict[str,Any]|None:
     except (ValueError,TypeError): return None
     return value if isinstance(value,dict) else None
 def render(record:dict[str,Any])->str: return MARKER+"\n"+json.dumps(record,ensure_ascii=False,sort_keys=True,indent=2)
+IMMUTABLE_QUEUE_FIELDS=("request_id","request_digest","actor_id","repository","gateway_sha","preview_run","idempotency_key","operation")
+
+def merge_queue_marker_history(markers:list[tuple[dict[str,Any],dict[str,Any]]])->dict[str,Any]:
+    """Restore omitted immutable admission fields while retaining latest retry state."""
+    if not markers:
+        raise ValueError("queue marker history is empty")
+    merged=dict(markers[-1][1])
+    observed:dict[str,Any]={}
+    for _comment,record in markers:
+        for field in IMMUTABLE_QUEUE_FIELDS:
+            value=record.get(field)
+            if value in (None,""):
+                continue
+            if field in observed and observed[field]!=value:
+                raise ValueError(f"queue marker history conflicts on immutable field {field}")
+            observed[field]=value
+    for field,value in observed.items():
+        if merged.get(field) in (None,""):
+            merged[field]=value
+    return merged
+
+
 def epoch(value:str)->int:
     parsed=datetime.fromisoformat(value.replace("Z","+00:00"))
     if parsed.tzinfo is None: parsed=parsed.replace(tzinfo=timezone.utc)
@@ -1581,7 +1603,16 @@ def main()->int:
                 else:
                     summary.append(f"Issue #{issue['number']}: malformed historical queue marker; no active label to reconcile.")
             continue
-        comment,record=markers[-1]; status=record.get("status")
+        comment,latest_record=markers[-1]
+        try:
+            record=merge_queue_marker_history(markers)
+        except ValueError as exc:
+            record=dict(latest_record)
+            quarantine_request(token,owner,name,repository,repository_id,issue,comment,record,comments,
+                "QUEUE_MARKER_HISTORY_CONFLICT",str(exc),manual_reviews)
+            summary.append(f"Issue #{issue['number']}: conflicting immutable queue marker history quarantined; automatic Apply withheld.")
+            continue
+        status=record.get("status")
         if status=="queued":
             queued_requests_seen+=1
             try:
