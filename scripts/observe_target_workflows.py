@@ -23,6 +23,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from typing import Any
 
+from gateway.api_usage import ApiUsageCollector, capture_api_usage, record_api_request
+from gateway.api_cli import write_usage_artifact
+
 from gateway.mutation_lifecycle import (
     begin_mutation, finish_mutation, mutation_evidence_scope,
     mutation_evidence_summary, record_readback,
@@ -70,6 +73,9 @@ def request(token: str, method: str, path: str, payload: Any = None, *, readback
             with urllib.request.urlopen(req, timeout=20) as response:
                 raw = response.read(1_000_001)
                 elapsed = int((time.monotonic() - started) * 1000)
+                record_api_request(credential_kind="installation", api_family="rest", method=method,
+                                   endpoint=path, status_code=response.status, elapsed_ms=elapsed,
+                                   headers=response.headers)
                 if len(raw) > 1_000_000:
                     finish_mutation(mutation, status=response.status, response=raw, elapsed_ms=elapsed,
                                     response_unreadable=True)
@@ -82,14 +88,18 @@ def request(token: str, method: str, path: str, payload: Any = None, *, readback
                 }
         except urllib.error.HTTPError as exc:
             raw = exc.read()
-            finish_mutation(mutation, status=exc.code, response=raw,
-                            elapsed_ms=int((time.monotonic() - started) * 1000), error=exc)
+            elapsed = int((time.monotonic() - started) * 1000)
+            record_api_request(credential_kind="installation", api_family="rest", method=method,
+                               endpoint=path, status_code=exc.code, elapsed_ms=elapsed, headers=exc.headers)
+            finish_mutation(mutation, status=exc.code, response=raw, elapsed_ms=elapsed, error=exc)
             if mutation is None:
                 record_readback(method, path, status=exc.code, response=raw, error=exc, related_to=readback_of)
             raise APIError(exc.code) from exc
         except urllib.error.URLError as exc:
-            finish_mutation(mutation, status=None, response=None,
-                            elapsed_ms=int((time.monotonic() - started) * 1000), error=exc)
+            elapsed = int((time.monotonic() - started) * 1000)
+            record_api_request(credential_kind="installation", api_family="rest", method=method,
+                               endpoint=path, status_code=None, elapsed_ms=elapsed)
+            finish_mutation(mutation, status=None, response=None, elapsed_ms=elapsed, error=exc)
             if mutation is None:
                 record_readback(method, path, status=None, error=exc, related_to=readback_of)
             raise RuntimeError("GitHub API transport failed") from exc
@@ -915,7 +925,7 @@ def observe_command(record: dict[str, Any], gateway_repository: str) -> None:
     print(f"Issue #{validated['issue_number']}: {status}.")
 
 
-def main() -> int:
+def _main() -> int:
     MUTATION_EVIDENCE.clear()
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=("discover", "verify", "observe"))
@@ -949,6 +959,15 @@ def main() -> int:
         if summary_path and summary["mutation_count"]:
             with open(summary_path, "a", encoding="utf-8") as handle:
                 handle.write(f"- Mutation evidence: {summary['mutation_count']} writes; sha256={summary['mutation_evidence_sha256']}\n")
+
+
+def main() -> int:
+    usage = ApiUsageCollector("gateway.target_workflow_observer", "GH-005")
+    try:
+        with capture_api_usage(usage):
+            return _main()
+    finally:
+        write_usage_artifact(usage)
 
 
 if __name__ == "__main__":

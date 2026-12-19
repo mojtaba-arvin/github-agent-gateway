@@ -18,6 +18,9 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
+from gateway.api_usage import ApiUsageCollector, capture_api_usage, record_api_request
+from gateway.api_cli import write_usage_artifact
+
 API = "https://api.github.com"
 TARGET = "mojtaba-arvin/agent-native"
 GATEWAY = "mojtaba-arvin/github-agent-gateway"
@@ -39,7 +42,7 @@ class ApiError(RuntimeError):
         self.headers = headers
 
 
-def request_json(method: str, path: str, token: str, payload: dict[str, Any] | None = None):
+def request_json(method: str, path: str, token: str, payload: dict[str, Any] | None = None, *, credential_kind: str = "installation"):
     data = None if payload is None else json.dumps(payload, separators=(",", ":")).encode()
     request = Request(API + path, data=data, method=method, headers={
         "Accept": "application/vnd.github+json",
@@ -47,14 +50,24 @@ def request_json(method: str, path: str, token: str, payload: dict[str, Any] | N
         "X-GitHub-Api-Version": "2022-11-28",
         **({"Content-Type": "application/json"} if data is not None else {}),
     })
+    started = time.monotonic()
     try:
         with urlopen(request, timeout=25) as response:
             raw = response.read()
+            record_api_request(credential_kind=credential_kind, api_family="rest", method=method,
+                               endpoint=path, status_code=response.status,
+                               elapsed_ms=int((time.monotonic() - started) * 1000), headers=response.headers)
             return (json.loads(raw) if raw else None), response.headers
     except HTTPError as exc:
         detail = exc.read(2000).decode("utf-8", "replace")
+        record_api_request(credential_kind=credential_kind, api_family="rest", method=method,
+                           endpoint=path, status_code=exc.code,
+                           elapsed_ms=int((time.monotonic() - started) * 1000), headers=exc.headers)
         raise ApiError(exc.code, exc.headers, detail) from exc
     except (TimeoutError, URLError) as exc:
+        record_api_request(credential_kind=credential_kind, api_family="rest", method=method,
+                           endpoint=path, status_code=None,
+                           elapsed_ms=int((time.monotonic() - started) * 1000))
         raise ApiError(503, {}, type(exc).__name__) from exc
 
 
@@ -123,7 +136,7 @@ def audit(token: str, request_id: str, status: str, message: str) -> None:
     correlation = f"Gateway dispatch request: {gateway_request_id}.\n\n" if gateway_request_id else ""
     body = marker + "\n\n" + correlation + message
     request_json("POST", f"/repos/{GATEWAY}/issues/{TRACKING_ISSUE}/comments", token,
-                 {"body": body})
+                 {"body": body}, credential_kind="job_token")
 
 
 def parse_audit_states(comments: list[dict[str, Any]], request_id: str) -> list[str]:
@@ -140,6 +153,7 @@ def existing_audit(token: str, request_id: str) -> list[str]:
         "GET",
         f"/repos/{GATEWAY}/issues/{TRACKING_ISSUE}/comments?per_page=100&sort=created&direction=desc",
         token,
+        credential_kind="job_token",
     )
     return parse_audit_states(comments or [], request_id)
 
@@ -192,7 +206,7 @@ def dispatch_recovery(target_token: str, request_id: str, source_sha: str, targe
                  })
 
 
-def main() -> int:
+def _main() -> int:
     gateway_token = os.environ["GITHUB_TOKEN"]
     target_token = os.environ["TARGET_GITHUB_TOKEN"]
     now = datetime.now(timezone.utc)
@@ -323,6 +337,15 @@ def main() -> int:
         print(f"Transient dispatch error HTTP {error.status}; retrying after {delay}s.")
         time.sleep(delay)
         return 1
+
+
+def main() -> int:
+    usage = ApiUsageCollector("agent_native.process_watchdog", "AGENT-NATIVE-WATCHDOG")
+    try:
+        with capture_api_usage(usage):
+            return _main()
+    finally:
+        write_usage_artifact(usage)
 
 
 if __name__ == "__main__":
