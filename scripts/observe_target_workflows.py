@@ -411,6 +411,21 @@ def discover(token: str, gateway_repository: str) -> list[dict[str, Any]]:
         # Terminal records remain discoverable until their tracker Issue labels/state
         # are reconciled. This makes cleanup retryable after a partial API failure.
         candidates.append(record)
+    manual_path = f"/repos/{owner}/{name}/issues?state=open&labels=gateway-manual-review&sort=created&direction=asc&per_page=100"
+    manual_issues = paginate(token, manual_path, f"/repos/{owner}/{name}/issues")
+    already = {item.get("issue_number") for item in candidates}
+    for issue in manual_issues:
+        if "pull_request" in issue or type(issue.get("number")) is not int or issue["number"] in already:
+            continue
+        comments_path = f"/repos/{owner}/{name}/issues/{issue['number']}/comments?per_page=100"
+        comments = paginate(token, comments_path, f"/repos/{owner}/{name}/issues/{issue['number']}/comments")
+        matches = []
+        for comment in comments:
+            record = validate_unconfirmed_cancel_result(issue, comment, gateway_repository)
+            if record:
+                matches.append(record)
+        if len(matches) == 1:
+            candidates.append(matches[0])
     candidates.sort(key=lambda item: str(item.get("observed_at") or ""))
     return candidates[:MAX_RECORDS]
 
