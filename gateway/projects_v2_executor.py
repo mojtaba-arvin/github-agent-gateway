@@ -19,6 +19,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from gateway.api_usage import ApiUsageCollector, capture_api_usage, record_api_request
+
 from gateway.mutation_lifecycle import (
     annotate_graphql_errors,
     begin_mutation,
@@ -39,7 +41,7 @@ def fail(message: str) -> None:
     raise SystemExit(message)
 
 
-def request_json(url: str, token: str, *, method: str = "GET", payload: dict | None = None) -> dict:
+def request_json(url: str, token: str, *, method: str = "GET", payload: dict | None = None, credential_kind: str = "installation") -> dict:
     data = None if payload is None else json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
         url, data=data, method=method,
@@ -58,6 +60,15 @@ def request_json(url: str, token: str, *, method: str = "GET", payload: dict | N
         try:
             with urllib.request.urlopen(req, timeout=30) as response:
                 raw = response.read()
+                record_api_request(
+                    credential_kind=credential_kind,
+                    api_family="graphql" if endpoint == "graphql" else "rest",
+                    method=method,
+                    endpoint=endpoint,
+                    status_code=response.status,
+                    elapsed_ms=int((time.monotonic() - started) * 1000),
+                    headers=getattr(response, "headers", None),
+                )
                 finish_mutation(mutation, status=response.status, response=raw,
                                 elapsed_ms=int((time.monotonic() - started) * 1000))
                 if mutation is None:
@@ -65,6 +76,15 @@ def request_json(url: str, token: str, *, method: str = "GET", payload: dict | N
                 result = json.loads(raw.decode("utf-8"))
         except urllib.error.HTTPError as exc:
             raw = exc.read()
+            record_api_request(
+                credential_kind=credential_kind,
+                api_family="graphql" if endpoint == "graphql" else "rest",
+                method=method,
+                endpoint=endpoint,
+                status_code=exc.code,
+                elapsed_ms=int((time.monotonic() - started) * 1000),
+                headers=exc.headers,
+            )
             finish_mutation(mutation, status=exc.code, response=raw,
                             elapsed_ms=int((time.monotonic() - started) * 1000), error=exc)
             if mutation is None:
@@ -72,6 +92,14 @@ def request_json(url: str, token: str, *, method: str = "GET", payload: dict | N
             detail = raw.decode("utf-8", "replace")[:1200]
             fail(f"GitHub API {exc.code}: {detail}")
         except urllib.error.URLError as exc:
+            record_api_request(
+                credential_kind=credential_kind,
+                api_family="graphql" if endpoint == "graphql" else "rest",
+                method=method,
+                endpoint=endpoint,
+                status_code=None,
+                elapsed_ms=int((time.monotonic() - started) * 1000),
+            )
             finish_mutation(mutation, status=None, response=None,
                             elapsed_ms=int((time.monotonic() - started) * 1000), error=exc)
             fail(f"GitHub API transport error: {type(exc).__name__}")
@@ -80,11 +108,12 @@ def request_json(url: str, token: str, *, method: str = "GET", payload: dict | N
     return result
 
 
-def graphql(token: str, query: str, **variables: str) -> dict:
+def graphql(token: str, query: str, *, credential_kind: str = "user", **variables: str) -> dict:
     with mutation_evidence_scope(MUTATION_EVIDENCE, client_family="projects_v2_provisioner"):
         result = request_json(
             "https://api.github.com/graphql", token, method="POST",
             payload={"query": query, "variables": variables},
+            credential_kind=credential_kind,
         )
         if result.get("errors"):
             errors = result["errors"]
@@ -222,26 +251,51 @@ def run(payload: dict, token: str, project_token: str) -> dict:
             **mutation_evidence_summary(MUTATION_EVIDENCE)}
 
 
+def write_usage_artifact(usage: ApiUsageCollector) -> bool:
+    """Persist only the sanitized API usage aggregate."""
+    target = Path(os.environ.get("GATEWAY_API_USAGE_FILE", "projects-v2-api-usage.json"))
+    try:
+        target.write_text(
+            json.dumps(usage.snapshot(), ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n",
+            encoding="utf-8",
+        )
+        return True
+    except OSError:
+        return False
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--request-file", required=True)
     args = parser.parse_args()
     payload = load_request(args.request_file)
+    usage = ApiUsageCollector("projects.v2.provision", "MAINTAINER-PROJECTS-V2")
     try:
-        result = run(payload, os.environ.get("GH_TOKEN", ""), os.environ.get("PROJECTS_TOKEN", ""))
-    except BaseException:
-        summary = mutation_evidence_summary(MUTATION_EVIDENCE)
-        if summary["mutation_count"]:
-            print(json.dumps({
-                "status": "RESULT_UNCONFIRMED" if any(
-                    item.get("outcome") in {"in_flight", "accepted", "accepted_unreadable",
-                                            "unconfirmed_graphql_errors", "unconfirmed_transport_error",
-                                            "unconfirmed_upstream_error"}
-                    for item in MUTATION_EVIDENCE
-                ) else "failed",
-                **summary,
-            }, sort_keys=True))
-        raise
+        with capture_api_usage(usage):
+            try:
+                result = run(payload, os.environ.get("GH_TOKEN", ""), os.environ.get("PROJECTS_TOKEN", ""))
+            except BaseException:
+                summary = mutation_evidence_summary(MUTATION_EVIDENCE)
+                if summary["mutation_count"]:
+                    print(json.dumps({
+                        "status": "RESULT_UNCONFIRMED" if any(
+                            item.get("outcome") in {"in_flight", "accepted", "accepted_unreadable",
+                                                    "unconfirmed_graphql_errors", "unconfirmed_transport_error",
+                                                    "unconfirmed_upstream_error"}
+                            for item in MUTATION_EVIDENCE
+                        ) else "failed",
+                        **summary,
+                    }, sort_keys=True))
+                raise
+    finally:
+        write_usage_artifact(usage)
+        summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary_path:
+            try:
+                with open(summary_path, "a", encoding="utf-8") as summary_file:
+                    summary_file.write(usage.render_markdown())
+            except Exception:
+                pass
     print(json.dumps(result, sort_keys=True))
 
 
