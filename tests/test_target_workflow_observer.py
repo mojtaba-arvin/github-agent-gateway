@@ -644,7 +644,7 @@ class GatewayResultTerminalPublicationTests(unittest.TestCase):
     @patch("scripts.observe_target_workflows.request", return_value=({"id": 123, "full_name": GATEWAY}, {}))
     def test_actions_bot_lookalike_is_not_accepted_as_gateway_result(self, request, paginate):
         comment = {"id": 555, "user": {"id": observer.BOT_ID, "login": observer.BOT_LOGIN},
-                   "body": "gateway-result:v1\\n\\nRequest: " + REQUEST_ID}
+                   "body": "gateway-result:v1\n\nRequest: " + REQUEST_ID}
         paginate.return_value = [comment]
         with self.assertRaisesRegex(ValueError, "missing or ambiguous"):
             observer.update_gateway_result_target_outcome("gateway-token", GATEWAY, 7,
@@ -736,7 +736,7 @@ class GraphQLCommentBatchTests(unittest.TestCase):
     def test_graphql_batch_preserves_comment_and_bot_database_identity_and_point_cost(self):
         node = {
             "databaseId": 99,
-            "body": observer.MARKER + "\\n" + json.dumps(fixture()[2]),
+            "body": observer.MARKER + "\n" + json.dumps(fixture()[2]),
             "createdAt": "2026-12-19T10:00:00Z",
             "url": "https://github.com/owner/repo/issues/7#issuecomment-99",
             "author": {"login": "github-actions", "databaseId": observer.BOT_ID},
@@ -754,7 +754,7 @@ class GraphQLCommentBatchTests(unittest.TestCase):
         self.assertEqual(record.call_args.kwargs["rate_limit_cost"], 7)
 
     def test_complete_graphql_window_avoids_rest_comment_pagination(self):
-        comment = {"id": 99, "body": observer.MARKER + "\\n{}", "user": {"login": observer.BOT_LOGIN, "id": observer.BOT_ID}}
+        comment = {"id": 99, "body": observer.MARKER + "\n{}", "user": {"login": observer.BOT_LOGIN, "id": observer.BOT_ID}}
         with patch("scripts.observe_target_workflows.graphql_comment_batch",
                    return_value={7: ([comment], False)}), patch(
             "scripts.observe_target_workflows.paginate"
@@ -764,7 +764,7 @@ class GraphQLCommentBatchTests(unittest.TestCase):
         rest.assert_not_called()
 
     def test_old_graphql_history_falls_back_to_complete_rest_pagination(self):
-        recent = [{"id": 99, "body": observer.MARKER + "\\n{}", "user": {"login": observer.BOT_LOGIN, "id": observer.BOT_ID}}]
+        recent = [{"id": 99, "body": observer.MARKER + "\n{}", "user": {"login": observer.BOT_LOGIN, "id": observer.BOT_ID}}]
         complete = recent + [{"id": 12, "body": "older marker"}]
         with patch("scripts.observe_target_workflows.graphql_comment_batch",
                    return_value={7: (recent, True)}), patch(
@@ -775,7 +775,7 @@ class GraphQLCommentBatchTests(unittest.TestCase):
         rest.assert_called_once()
 
     def test_graphql_error_falls_back_to_rest(self):
-        complete = [{"id": 99, "body": observer.MARKER + "\\n{}", "user": {"login": observer.BOT_LOGIN, "id": observer.BOT_ID}}]
+        complete = [{"id": 99, "body": observer.MARKER + "\n{}", "user": {"login": observer.BOT_LOGIN, "id": observer.BOT_ID}}]
         with patch("scripts.observe_target_workflows.graphql_comment_batch", side_effect=ValueError("incomplete")), patch(
             "scripts.observe_target_workflows.paginate", return_value=complete
         ) as rest:
