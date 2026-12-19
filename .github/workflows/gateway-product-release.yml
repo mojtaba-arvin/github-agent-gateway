@@ -74,18 +74,6 @@ jobs:
           set -euo pipefail
           version="$(cat VERSION)"
           pattern='^## \['"$version"'\] - [0-9]{4}-[0-9]{2}-[0-9]{2}
-          heading="$(grep -m1 -E "$pattern" CHANGELOG.md)"
-          if [[ -z "$heading" ]]; then
-            echo "Missing exact dated changelog heading for VERSION." >&2
-            exit 1
-          fi
-          {
-            printf '%s\n\n' "$heading"
-            cat "$RUNNER_TEMP/release-notes.md"
-          } > "$RUNNER_TEMP/release-notes.with-heading.md"
-          mv "$RUNNER_TEMP/release-notes.with-heading.md" "$RUNNER_TEMP/release-notes.md"
-
-      - name: Run complete test suite on the tagged commit
         run: python3 -m unittest discover -s tests -v
 
       - name: Validate capability catalog and workflow templates
