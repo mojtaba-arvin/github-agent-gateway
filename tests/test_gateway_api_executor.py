@@ -5014,3 +5014,60 @@ class MutationLifecycleEvidenceTests(unittest.TestCase):
         self.assertIsNone(evidence["accepted"])
         self.assertEqual(evidence["error_code"], "GRAPHQL_ERRORS")
         self.assertEqual(evidence["error_count"], 1)
+
+    def test_project_add_item_requires_exact_item_and_content_readback(self):
+        from gateway.api_executor import execute
+        responses = [
+            {"data": {"node": {"repository": {"nameWithOwner": "example-org/example-repo"}}}},
+            {"data": {"organization": {"projectV2": {"id": "P1"}}}},
+            {"data": {"addProjectV2Item": {"item": {"id": "I1"}}}},
+            {"data": {"node": {"id": "I1", "content": {"id": "C1"}}}},
+        ]
+        with patch("gateway.api_executor.GitHubClient", return_value=FakeClient()), patch(
+            "gateway.api_executor._graphql", side_effect=responses
+        ):
+            result = execute(request("graphql.projects.add_item", {
+                "organization": "example-org", "project_number": 3, "content_node_id": "C1",
+            }), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["data"]["verified"])
+        self.assertEqual(result["data"]["item_id"], "I1")
+
+    def test_project_update_field_requires_exact_value_readback(self):
+        from gateway.api_executor import execute
+        responses = [
+            {"data": {"node": {"owner": {"login": "example-org"}}}},
+            {"data": {"node": {"fields": {"nodes": [{"id": "F1", "name": "Status"}]}}}},
+            {"data": {"updateProjectV2ItemFieldValue": {"projectV2Item": {"id": "I1"}}}},
+            {"data": {"node": {"id": "I1", "fieldValueByName": {
+                "__typename": "ProjectV2ItemFieldSingleSelectValue", "optionId": "O1",
+            }}}},
+        ]
+        with patch("gateway.api_executor.GitHubClient", return_value=FakeClient()), patch(
+            "gateway.api_executor._graphql", side_effect=responses
+        ):
+            result = execute(request("graphql.projects.update_field", {
+                "organization": "example-org", "project_id": "P1", "item_id": "I1",
+                "field_id": "F1", "value": {"singleSelectOptionId": "O1"},
+            }), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["data"]["verified"])
+        self.assertEqual(result["data"]["field_name"], "Status")
+
+    def test_project_remove_item_requires_absent_node_readback(self):
+        from gateway.api_executor import execute
+        responses = [
+            {"data": {"node": {"owner": {"login": "example-org"}}}},
+            {"data": {"deleteProjectV2Item": {"deletedItemId": "I1"}}},
+            {"data": {"node": None}},
+        ]
+        with patch("gateway.api_executor.GitHubClient", return_value=FakeClient()), patch(
+            "gateway.api_executor._graphql", side_effect=responses
+        ):
+            result = execute(request("graphql.projects.remove_item", {
+                "organization": "example-org", "project_id": "P1", "item_id": "I1",
+            }), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["data"]["deleted"])
+        self.assertTrue(result["data"]["verified"])
+
