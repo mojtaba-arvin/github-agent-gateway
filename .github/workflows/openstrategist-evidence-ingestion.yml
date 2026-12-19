@@ -14,6 +14,11 @@ on:
         required: false
         default: ""
         type: string
+      batch_size:
+        description: Maximum number of source repositories to collect in this run (1-25)
+        required: false
+        default: 25
+        type: number
       exact_source_repository_ids:
         description: JSON array of allowlisted public source repository IDs for exact-object collection
         required: false
@@ -105,6 +110,7 @@ jobs:
           GITHUB_RUN_ID: ${{ github.run_id }}
           GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
           GITHUB_RUN_NUMBER: ${{ github.run_number }}
+          BATCH_SIZE: ${{ inputs.batch_size || 25 }}
           EXACT_SOURCE_REPOSITORY_IDS: ${{ inputs.exact_source_repository_ids }}
           EXACT_OBJECT_NUMBERS: ${{ inputs.exact_object_numbers }}
           EXACT_WORKFLOW_RUN_IDS: ${{ inputs.exact_workflow_run_ids }}
@@ -122,7 +128,7 @@ jobs:
             --output-dir "$OUTPUT_DIR" \
             --summary-json "$SUMMARY_JSON" \
             --summary-markdown "$SUMMARY_MARKDOWN" \
-            --batch-size 25 \
+            --batch-size "$BATCH_SIZE" \
             --run-number "$GITHUB_RUN_NUMBER" \
             --run-id "$GITHUB_RUN_ID" \
             --run-attempt "$GITHUB_RUN_ATTEMPT" \
