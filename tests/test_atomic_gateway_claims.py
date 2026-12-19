@@ -2,11 +2,14 @@ import hashlib
 import json
 import threading
 import unittest
+from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from scripts.acquire_gateway_claim import (
     ClaimError,
+    api_request,
+    MUTATION_EVIDENCE,
     GitHubAPIError,
     acquire_claim,
     claim_tag_name,
@@ -47,7 +50,7 @@ class FakeGitHub:
         if method == "POST" and path == "/git/commits":
             encoded = json.dumps(payload, sort_keys=True).encode()
             sha = hashlib.sha1(encoded).hexdigest()
-            self.commits[sha] = {"message": payload["message"]}
+            self.commits[sha] = {"message": payload["message"], "tree": {"sha": payload["tree"]}, "parents": [{"sha": parent} for parent in payload["parents"]]}
             return 201, {"sha": sha}
 
         if method == "POST" and path == "/git/refs":
@@ -79,6 +82,38 @@ class FakeGitHub:
             return 200, self.commits[sha]
 
         raise AssertionError(f"unexpected fake API call: {method} {path}")
+
+
+class ClaimResponse:
+    status = 201
+    headers = {}
+
+    def __init__(self, payload):
+        self.payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self):
+        return json.dumps(self.payload).encode("utf-8")
+
+
+class AtomicClaimMutationEvidenceTests(unittest.TestCase):
+    def test_claim_controller_records_commit_write_and_exact_commit_readback(self):
+        MUTATION_EVIDENCE.clear()
+        responses = [ClaimResponse({"sha": "a" * 40}),
+                     ClaimResponse({"sha": "a" * 40, "message": "prepared"})]
+        with patch("scripts.acquire_gateway_claim.urllib.request.urlopen", side_effect=responses):
+            api_request("token", "owner/target", "POST", "/git/commits", {"message": "prepared", "tree": TREE_SHA, "parents": [MAIN_SHA]})
+            api_request("token", "owner/target", "GET", "/git/commits/" + "a" * 40)
+        self.assertEqual(len(MUTATION_EVIDENCE), 1)
+        evidence = MUTATION_EVIDENCE[0]
+        self.assertEqual(evidence["client"], "atomic_claim_controller")
+        self.assertEqual(evidence["outcome"], "accepted")
+        self.assertEqual(evidence["readbacks"][0]["observation"], "found")
 
 
 class AtomicGatewayClaimTests(unittest.TestCase):
