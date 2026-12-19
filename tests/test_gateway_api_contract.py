@@ -1886,6 +1886,52 @@ class WorkflowDispatchInputAndIdempotencyContractTests(unittest.TestCase):
         }, repository="mojtaba-arvin/openstrategist", request_id=request_id))
         self.assertEqual(parsed.params["inputs"]["execution_context_json"], context)
 
+    def test_openstrategist_preflight_accepts_bounded_read_only_collector_context(self):
+        request_id = "openstrategist-collector-preflight-20261219-01"
+        context = self._openstrategist_context(request_id)
+        context["workflow"] = ".github/workflows/collect-github-evidence.yml"
+        context["workflow_inputs"] = {
+            "mapping_path": "data/projects/collector-map.json",
+            "max_pages_per_endpoint": "1",
+        }
+        raw = json.dumps(context)
+        parsed = parse_request(body("workflow.dispatch", {
+            "workflow": ".github/workflows/execution-controller.yml",
+            "ref": "main", "inputs": {"execution_context_json": raw},
+            "request_id_input": "gateway_request_id",
+            "source_issue_number_input": "gateway_source_issue_number",
+            "actor_id_input": "gateway_requester_id",
+            "actor_login_input": "gateway_requester_login",
+            "idempotency_key": request_id,
+        }, repository="mojtaba-arvin/openstrategist", request_id=request_id))
+        self.assertEqual(parsed.params["inputs"]["execution_context_json"], raw)
+
+    def test_openstrategist_preflight_rejects_unbounded_or_unsafe_collector_inputs(self):
+        request_id = "openstrategist-collector-preflight-20261219-02"
+        invalid_inputs = [
+            {"mapping_path": "data/projects/other.json", "max_pages_per_endpoint": "1"},
+            {"mapping_path": "data/projects/collector-map.json", "max_pages_per_endpoint": "0"},
+            {"mapping_path": "data/projects/collector-map.json", "max_pages_per_endpoint": "11"},
+            {"mapping_path": "data/projects/collector-map.json", "max_pages_per_endpoint": "1", "extra": "true"},
+            {"mapping_path": "data/projects/collector-map.json", "max_pages_per_endpoint": 1},
+        ]
+        for workflow_inputs in invalid_inputs:
+            with self.subTest(workflow_inputs=workflow_inputs):
+                context = self._openstrategist_context(request_id)
+                context["workflow"] = ".github/workflows/collect-github-evidence.yml"
+                context["workflow_inputs"] = workflow_inputs
+                params = {
+                    "workflow": ".github/workflows/execution-controller.yml", "ref": "main",
+                    "inputs": {"execution_context_json": json.dumps(context)},
+                    "request_id_input": "gateway_request_id",
+                    "source_issue_number_input": "gateway_source_issue_number",
+                    "actor_id_input": "gateway_requester_id",
+                    "actor_login_input": "gateway_requester_login",
+                    "idempotency_key": request_id,
+                }
+                with self.assertRaises(TaskError):
+                    parse_request(body("workflow.dispatch", params, repository="mojtaba-arvin/openstrategist", request_id=request_id))
+
     def test_openstrategist_preflight_rejects_persistence_and_mismatched_request(self):
         request_id = "openstrategist-preflight-20261217-02"
         context = self._openstrategist_context(request_id)
