@@ -114,6 +114,22 @@ def pagination_path_is_allowed(next_url: str, original_path: str, expected_repos
     return False
 
 
+def gateway_repository_identity(token: str, gateway_repository: str) -> tuple[str, str, int]:
+    if not REPOSITORY.fullmatch(gateway_repository):
+        raise ValueError("Gateway repository identity is invalid")
+    owner, name = gateway_repository.split("/", 1)
+    repository, _ = request(token, "GET", f"/repos/{owner}/{name}")
+    repository_id = repository.get("id") if isinstance(repository, dict) else None
+    if (
+        not isinstance(repository, dict)
+        or str(repository.get("full_name", "")).casefold() != gateway_repository.casefold()
+        or type(repository_id) is not int
+        or repository_id <= 0
+    ):
+        raise ValueError("Gateway repository identity could not be verified")
+    return owner, name, repository_id
+
+
 def paginate(
     token: str,
     path: str,
@@ -407,7 +423,7 @@ def load_untrusted_target_issue(token: str, gateway_repository: str, issue_numbe
     """Revalidate an uncorrelated tracker and distinguish stale labels from missing dispatch evidence."""
     if type(issue_number) is not int or issue_number <= 0:
         raise ValueError("untrusted target tracker Issue number is invalid")
-    owner, name = gateway_repository.split("/", 1)
+    owner, name, repository_id = gateway_repository_identity(token, gateway_repository)
     issue, _ = request(token, "GET", f"/repos/{owner}/{name}/issues/{issue_number}")
     if not isinstance(issue, dict) or issue.get("number") != issue_number:
         raise ValueError("untrusted target tracker Issue could not be revalidated")
@@ -415,6 +431,7 @@ def load_untrusted_target_issue(token: str, gateway_repository: str, issue_numbe
         token,
         f"/repos/{owner}/{name}/issues/{issue_number}/comments?per_page=100",
         f"/repos/{owner}/{name}/issues/{issue_number}/comments",
+        repository_id,
     )
     trusted = [
         validate_marker(issue, comment, gateway_repository)
@@ -430,18 +447,7 @@ def load_untrusted_target_issue(token: str, gateway_repository: str, issue_numbe
 
 
 def discover(token: str, gateway_repository: str) -> list[dict[str, Any]]:
-    if not REPOSITORY.fullmatch(gateway_repository):
-        raise ValueError("Gateway repository identity is invalid")
-    owner, name = gateway_repository.split("/", 1)
-    repository, _ = request(token, "GET", f"/repos/{owner}/{name}")
-    repository_id = repository.get("id") if isinstance(repository, dict) else None
-    if (
-        not isinstance(repository, dict)
-        or str(repository.get("full_name", "")).casefold() != gateway_repository.casefold()
-        or type(repository_id) is not int
-        or repository_id <= 0
-    ):
-        raise ValueError("Gateway repository identity could not be verified")
+    owner, name, repository_id = gateway_repository_identity(token, gateway_repository)
     issues_path = f"/repos/{owner}/{name}/issues?state=all&labels=gateway-target-run&sort=created&direction=asc&per_page=100"
     issues = paginate(token, issues_path, f"/repos/{owner}/{name}/issues", repository_id)
     candidates: list[dict[str, Any]] = []
