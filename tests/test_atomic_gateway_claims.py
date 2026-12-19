@@ -120,7 +120,7 @@ class AtomicGatewayClaimTests(unittest.TestCase):
                     fake,
                     kind="request",
                     key=REQUEST_ID,
-                    metadata=metadata(run_id=run_id),
+                    metadata=metadata(run_id=run_id, issue_number=run_id),
                     main_sha=MAIN_SHA,
                     tree_sha=TREE_SHA,
                 )
@@ -362,7 +362,7 @@ class WorkflowDispatchIdempotencyClaimTests(unittest.TestCase):
         def attempt(run_id):
             try:
                 return acquire_claim(fake, kind="idempotency", key=key,
-                    metadata=metadata(run_id=run_id), main_sha=MAIN_SHA, tree_sha=TREE_SHA)
+                    metadata=metadata(run_id=run_id, issue_number=run_id), main_sha=MAIN_SHA, tree_sha=TREE_SHA)
             except ClaimError as error:
                 return error
 
