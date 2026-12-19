@@ -3,7 +3,13 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
+from pathlib import Path
 from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from gateway.api_contract import release_workflow_idempotency_key
 
@@ -135,7 +141,13 @@ def validate_duplicate_request(
             payload_target = payload.get("target") if payload else None
             if (operation == "rest.releases.publish_from_workflow" and isinstance(params, dict)
                     and not params.get("idempotency_key") and isinstance(payload_target, dict)):
-                params["idempotency_key"] = release_workflow_idempotency_key(payload_target.get("repository", ""), params)
+                try:
+                    target_name = payload_target.get("repository")
+                    if not isinstance(target_name, str):
+                        raise ValueError("target repository is missing")
+                    params["idempotency_key"] = release_workflow_idempotency_key(target_name, params)
+                except (KeyError, TypeError, ValueError):
+                    params["idempotency_key"] = ""
             same_target = (
                 operation not in {"workflow.dispatch", "rest.releases.publish_bundle", "rest.releases.publish_from_workflow"}
                 or not target_repository
