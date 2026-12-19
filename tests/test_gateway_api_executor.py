@@ -982,6 +982,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
             result=execute(request("workflow.dispatch", {"workflow":"ci.yml","ref":SHA,"inputs":{},
                 "request_id_input":"gateway_request_id"}),"app-token")
         self.assertEqual(result["status"], "result_unconfirmed")
+        self.assertFalse(result["data"]["retry_authorized"])
         self.assertEqual(result["data"]["repository"], REPO)
 
     def test_workflow_dispatch_does_not_correlate_a_different_workflow_path(self):
@@ -995,6 +996,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
             result=execute(request("workflow.dispatch", {"workflow":"ci.yml","ref":SHA,"inputs":{},
                 "request_id_input":"gateway_request_id"}),"app-token")
         self.assertEqual(result["status"], "result_unconfirmed")
+        self.assertFalse(result["data"]["retry_authorized"])
 
     def test_workflow_dispatch_does_not_choose_between_duplicate_matching_runs(self):
         class DuplicateRuns(FakeClient):
@@ -1009,6 +1011,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
             result=execute(request("workflow.dispatch", {"workflow":"ci.yml","ref":SHA,"inputs":{},
                 "request_id_input":"gateway_request_id"}),"app-token")
         self.assertEqual(result["status"], "result_unconfirmed")
+        self.assertFalse(result["data"]["retry_authorized"])
 
     def test_workflow_dispatch_encodes_boolean_and_number_inputs_as_rest_strings(self):
         client = FakeClient()
@@ -1188,7 +1191,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
                 execute(request("workflow.run.cancel", {"run_id":123}),"app-token")
         self.assertFalse(client.force_cancelled)
 
-    def test_workflow_cancel_returns_partial_when_run_remains_active(self):
+    def test_workflow_cancel_returns_result_unconfirmed_when_run_remains_active(self):
         class SlowCancellation(FakeClient):
             def request(self, method, path, payload=None, **kwargs):
                 if path.endswith("/actions/runs/123/cancel"):
@@ -3916,6 +3919,7 @@ class WorkflowDispatchPriorRunOutcomeTests(unittest.TestCase):
             self.prior_run(status="completed", conclusion="cancelled", run_id=124),
         ])
         self.assertEqual(result["status"], "result_unconfirmed")
+        self.assertFalse(result["data"]["retry_authorized"])
         self.assertEqual(result["data"]["matching_run_count"], 2)
         self.assertFalse(dispatch_posts)
 
