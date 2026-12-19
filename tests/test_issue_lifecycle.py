@@ -7,6 +7,30 @@ from gateway.issue_lifecycle import close_reason_for_failure, close_reason_for_r
 
 
 class IssueLifecyclePolicyTests(unittest.TestCase):
+    def test_unconfirmed_mutation_failure_is_published_and_quarantined_without_closing(self):
+        workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
+        self.assertIn('result_status = "RESULT_UNCONFIRMED" if result_unconfirmed else "failed"', workflow)
+        self.assertIn('gateway-manual-review', workflow)
+        self.assertIn('"retry_authorized":False', workflow)
+        self.assertIn('gateway-failure-unconfirmed.flag', workflow)
+        self.assertIn('has_unconfirmed_mutation_evidence', workflow)
+        self.assertIn('steps.publish-failure.outcome == \'success\'', workflow)
+
+    def test_failed_execution_with_accepted_or_ambiguous_mutation_is_unconfirmed(self):
+        from gateway.issue_lifecycle import has_unconfirmed_mutation_evidence
+        for outcome in ("in_flight", "accepted", "accepted_unreadable",
+                        "unconfirmed_graphql_errors", "unconfirmed_transport_error",
+                        "unconfirmed_upstream_error"):
+            with self.subTest(outcome=outcome):
+                self.assertTrue(has_unconfirmed_mutation_evidence([{"outcome": outcome}]))
+        self.assertTrue(has_unconfirmed_mutation_evidence([{"accepted": True, "outcome": "accepted"}]))
+
+    def test_rejected_mutation_and_empty_evidence_are_not_unconfirmed(self):
+        from gateway.issue_lifecycle import has_unconfirmed_mutation_evidence
+        self.assertFalse(has_unconfirmed_mutation_evidence([]))
+        self.assertFalse(has_unconfirmed_mutation_evidence([{"outcome": "rejected", "accepted": False}]))
+        self.assertFalse(has_unconfirmed_mutation_evidence(None))
+
     def test_published_request_validation_rejection_closes_as_not_planned(self):
         from gateway.issue_lifecycle import close_reason_for_validation_rejection
         self.assertEqual(
@@ -25,6 +49,17 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
         self.assertIn("id: publish-rejection", workflow)
         self.assertIn("steps.publish-rejection.outcome == 'success'", workflow)
         self.assertIn("close_reason_for_validation_rejection", workflow)
+
+    def test_result_unconfirmed_status_never_closes_the_source_issue(self):
+        self.assertIsNone(close_reason_for_result("result_unconfirmed"))
+
+    def test_published_result_unconfirmed_is_quarantined_for_read_only_reconciliation(self):
+        workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
+        self.assertIn('status not in {"error", "result_unconfirmed"}', workflow)
+        self.assertIn('"status":"RESULT_UNCONFIRMED"', workflow)
+        self.assertIn('"retry_authorized":False', workflow)
+        self.assertIn('gateway-manual-review', workflow)
+        self.assertIn('gateway-request', workflow)
 
     def test_only_success_closes_as_completed(self):
         self.assertEqual(close_reason_for_result("ok"), "completed")
