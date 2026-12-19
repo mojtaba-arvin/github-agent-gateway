@@ -510,6 +510,7 @@ if __name__ == "__main__":
         self.assertIn('"rest.releases.publish_from_workflow"', cli)
         self.assertIn('"$OPERATION" == "rest.releases.publish_from_workflow"', preview)
         self.assertIn('in:comments', preview)
+        self.assertIn('in:comments', apply)
         self.assertIn('"$OPERATION" == "rest.releases.publish_from_workflow"', apply)
         self.assertIn("release_workflow_idempotency_key", claims)
         self.assertIn("release_workflow_idempotency_key", duplicate)
