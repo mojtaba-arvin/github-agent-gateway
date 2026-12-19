@@ -83,7 +83,7 @@ class ApiUsageCollector:
         elapsed_ms: int,
         headers: Any = None,
     ) -> None:
-        if credential_kind not in {"installation", "app_jwt", "anonymous", "unknown"}:
+        if credential_kind not in {"installation", "app_jwt", "user", "anonymous", "unknown"}:
             credential_kind = "unknown"
         if api_family not in {"rest", "graphql", "upload"}:
             api_family = "other"
