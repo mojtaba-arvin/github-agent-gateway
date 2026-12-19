@@ -1,7 +1,6 @@
 """Tests for sanitized API telemetry in workflow-owned HTTP clients."""
 from __future__ import annotations
 
-import json
 import unittest
 from urllib.error import HTTPError, URLError
 from unittest.mock import patch
