@@ -727,8 +727,10 @@ class GatewayQueueRecordTests(unittest.TestCase):
             with patch.dict(os.environ, {
                 "GITHUB_REPOSITORY": "mojtaba-arvin/github-agent-gateway",
                 "GATEWAY_ACTIONS_READ_TOKEN": "gateway-actions-read",
+                "GATEWAY_REPOSITORY_ID": "12345",
             }), patch("scripts.process_gateway_queue.urllib.request.urlopen", side_effect=open_request):
                 api("control-plane-token", "GET", "/repos/mojtaba-arvin/github-agent-gateway/actions/runs?per_page=20")
+                api("control-plane-token", "GET", "/repositories/12345/actions/runs?per_page=20")
                 api("control-plane-token", "GET", "/repos/mojtaba-arvin/github-agent-gateway/issues/9442")
                 api("control-plane-token", "GET", "/repos/mojtaba-arvin/resilient-delivery/actions/runs?per_page=20")
                 api("control-plane-token", "POST", "/repos/mojtaba-arvin/github-agent-gateway/actions/workflows/gateway-inbox-queue.yml/dispatches", {"ref": "main"})
@@ -736,11 +738,12 @@ class GatewayQueueRecordTests(unittest.TestCase):
             authorization = [request.get_header("Authorization") for request in requests]
             self.assertEqual(authorization, [
                 "Bearer gateway-actions-read",
+                "Bearer gateway-actions-read",
                 "Bearer control-plane-token",
                 "Bearer control-plane-token",
                 "Bearer control-plane-token",
             ])
-            self.assertEqual(METRICS["actions_read_api_calls"], 1)
+            self.assertEqual(METRICS["actions_read_api_calls"], 2)
         finally:
             METRICS.update(previous)
             queue.MUTATION_EVIDENCE.clear()
