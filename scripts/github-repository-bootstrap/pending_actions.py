@@ -346,12 +346,49 @@ def publish_snapshot(repository: str, token: str, snapshot: dict[str, Any], issu
     if len(body.encode("utf-8")) > MAX_BODY_BYTES:
         raise SnapshotError(f"Snapshot exceeds the safe GitHub Issue body limit of {MAX_BODY_BYTES} bytes")
 
+    def issue_labels(issue: dict[str, Any]) -> set[str]:
+        return {
+            item.get("name")
+            for item in ((issue.get("labels") or {}).get("nodes") or [])
+            if isinstance(item, dict) and isinstance(item.get("name"), str)
+        }
+
+    # The reserved title and machine label identify the record. The body marker
+    # is validated after selection; it must never be used as a broad search key.
     matches = [
         issue for issue in issues
-        if issue.get("title") == STATE_ISSUE_TITLE or STATE_MARKER in (issue.get("body") or "")
+        if issue.get("title") == STATE_ISSUE_TITLE and STATE_LABEL in issue_labels(issue)
     ]
+    conflicts = [
+        issue for issue in issues
+        if issue not in matches and (
+            issue.get("title") == STATE_ISSUE_TITLE
+            or (
+                STATE_LABEL in issue_labels(issue)
+                and STATE_MARKER in (issue.get("body") or "")
+            )
+        )
+    ]
+    if conflicts:
+        numbers = sorted(
+            issue.get("number") for issue in conflicts
+            if isinstance(issue.get("number"), int)
+        )
+        rendered = ", ".join(f"#{number}" for number in numbers) or "unknown Issue"
+        raise SnapshotError(
+            f"Reserved pending-work state identity is incomplete or conflicting at {rendered}; "
+            "refusing to create or overwrite a state Issue"
+        )
     if len(matches) > 1:
-        raise SnapshotError("Multiple pending-work state Issues found; refusing to choose or overwrite one")
+        numbers = sorted(
+            issue.get("number") for issue in matches
+            if isinstance(issue.get("number"), int)
+        )
+        rendered = ", ".join(f"#{number}" for number in numbers)
+        raise SnapshotError(
+            f"Multiple canonical pending-work state Issues found ({rendered}); "
+            "refusing to choose or overwrite one"
+        )
     ensure_state_label(repository, token)
 
     if not matches:
@@ -367,6 +404,11 @@ def publish_snapshot(repository: str, token: str, snapshot: dict[str, Any], issu
         if not isinstance(issue_number, int):
             raise SnapshotError("Existing state Issue omitted its number")
         current_body = current.get("body") or ""
+        if not current_body.startswith(STATE_MARKER + "\n"):
+            raise SnapshotError(
+                f"Canonical pending-work state Issue #{issue_number} is missing its exact body marker; "
+                "refusing to overwrite it"
+            )
         labels = {
             item.get("name") for item in ((current.get("labels") or {}).get("nodes") or [])
             if isinstance(item, dict)
