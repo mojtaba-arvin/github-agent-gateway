@@ -106,3 +106,18 @@ def finish_mutation(
         entry["outcome"] = "unconfirmed_transport_error"
         entry["accepted"] = None
         entry["error_type"] = type(error).__name__ if error else "TransportError"
+
+def annotate_graphql_errors(error_count: int, error_codes: list[str] | None = None) -> None:
+    """Mark a GraphQL mutation response with errors as unconfirmed, never as success."""
+    evidence = _ACTIVE_EVIDENCE.get()
+    if not evidence:
+        return
+    for entry in reversed(evidence):
+        if entry.get("client") == "bootstrap_app" and entry.get("path") == "graphql" and entry.get("outcome") == "accepted":
+            entry["outcome"] = "unconfirmed_graphql_errors"
+            entry["accepted"] = None
+            entry["error_count"] = max(0, min(int(error_count), 100))
+            safe_codes = [str(code)[:80] for code in (error_codes or []) if isinstance(code, str)]
+            if safe_codes:
+                entry["error_codes"] = safe_codes[:10]
+            return
