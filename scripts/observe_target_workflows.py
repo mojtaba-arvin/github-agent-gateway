@@ -13,6 +13,14 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
+
+ROOT = next(
+    (parent for parent in Path(__file__).resolve().parents
+     if (parent / "gateway" / "mutation_lifecycle.py").is_file()),
+    Path(__file__).resolve().parents[1],
+)
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 from typing import Any
 
 from gateway.mutation_lifecycle import (
