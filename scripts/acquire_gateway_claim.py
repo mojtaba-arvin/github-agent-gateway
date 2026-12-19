@@ -94,7 +94,7 @@ def api_request(token: str, repository: str, method: str, path: str, payload: di
                 finish_mutation(mutation, status=response.status, response=raw,
                                 elapsed_ms=int((time.monotonic() - started) * 1000))
                 if mutation is None:
-                    record_readback(method, path, status=response.status, response=raw)
+                    record_readback(method, path, status=response.status, response=raw, related_to=("/git/refs" if method == "GET" and path.startswith("/git/ref/tags/") else "/git/commits" if method == "GET" and path.startswith("/git/commits/") else None))
                 try:
                     document = json.loads(raw.decode("utf-8")) if raw else {}
                 except (UnicodeDecodeError, json.JSONDecodeError) as error:
@@ -108,13 +108,13 @@ def api_request(token: str, repository: str, method: str, path: str, payload: di
             finish_mutation(mutation, status=error.code, response=raw,
                             elapsed_ms=int((time.monotonic() - started) * 1000), error=error)
             if mutation is None:
-                record_readback(method, path, status=error.code, response=raw, error=error)
+                record_readback(method, path, status=error.code, response=raw, error=error, related_to=("/git/refs" if method == "GET" and path.startswith("/git/ref/tags/") else "/git/commits" if method == "GET" and path.startswith("/git/commits/") else None))
             raise GitHubAPIError(error.code) from error
         except (urllib.error.URLError, TimeoutError, OSError) as error:
             finish_mutation(mutation, status=None, response=None,
                             elapsed_ms=int((time.monotonic() - started) * 1000), error=error)
             if mutation is None:
-                record_readback(method, path, status=None, error=error)
+                record_readback(method, path, status=None, error=error, related_to=("/git/refs" if method == "GET" and path.startswith("/git/ref/tags/") else "/git/commits" if method == "GET" and path.startswith("/git/commits/") else None))
             raise GitHubAPIError(None) from error
 
 
