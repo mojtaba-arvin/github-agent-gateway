@@ -2006,3 +2006,41 @@ class AsynchronousApplyDispatchTests(unittest.TestCase):
         report = workflow.split('case "$ERROR_CODE" in', 1)[1].split("esac", 1)[0]
         self.assertIn("\n          PY\n", report)
         self.assertNotIn("\n              PY\n", report)
+
+
+class QueueMarkerHistoryTests(unittest.TestCase):
+    def test_retry_marker_restores_immutable_preview_from_admission_history(self):
+        preview_url = "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/50515592293"
+        digest = "a" * 64
+        sha = "b" * 40
+        markers = [
+            ({"id": 1}, {
+                "status": "dispatching", "request_id": "capacity-preview-wake-telemetry-smoke-20261219-01",
+                "request_digest": digest, "actor_id": "6056661", "repository": "mojtaba-arvin/github-agent-gateway",
+                "gateway_sha": sha, "preview_run": preview_url, "idempotency_key": "", "operation": "rest.repository.metadata.get",
+            }),
+            ({"id": 2}, {
+                "status": "queued", "retry_safe": True, "attempt": 1, "retry_at": "2026-12-19T17:45:44Z",
+                "request_id": "capacity-preview-wake-telemetry-smoke-20261219-01",
+                "request_digest": digest, "actor_id": "6056661", "repository": "mojtaba-arvin/github-agent-gateway",
+                "gateway_sha": sha, "idempotency_key": "", "operation": "rest.repository.metadata.get",
+                "rate_limit": {"http_status": "403", "remaining": "0"},
+            }),
+        ]
+
+        merged = merge_queue_marker_history(markers)
+
+        self.assertEqual(merged["status"], "queued")
+        self.assertTrue(merged["retry_safe"])
+        self.assertEqual(merged["attempt"], 1)
+        self.assertEqual(merged["preview_run"], preview_url)
+        self.assertEqual(merged["rate_limit"]["remaining"], "0")
+        self.assertEqual(merged["gateway_sha"], sha)
+
+    def test_conflicting_immutable_preview_history_fails_closed(self):
+        markers = [
+            ({"id": 1}, {"status": "dispatching", "preview_run": "https://github.com/o/r/actions/runs/1"}),
+            ({"id": 2}, {"status": "queued", "preview_run": "https://github.com/o/r/actions/runs/2"}),
+        ]
+        with self.assertRaisesRegex(ValueError, "immutable field preview_run"):
+            merge_queue_marker_history(markers)
