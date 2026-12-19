@@ -847,13 +847,13 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertFalse(any("secrets" in name or "variables" in name for name in OPERATIONS))
         self.assertEqual(CAPABILITY_TRANSPORTS["GH-019"],(
             "rest.environments.list","rest.environments.get","rest.environments.create","rest.environments.update","rest.environments.delete"))
-        self.assertEqual(parse_request(body("rest.environments.list",{})).permissions,{"actions":"read"})
+        self.assertEqual(parse_request(body("rest.environments.list",{})).permissions,{"actions":"read","environments":"read"})
         self.assertEqual(parse_request(body("rest.environments.get",{"environment_name":"staging"})).permissions,{"actions":"read"})
         deletion=parse_request(body("rest.environments.delete",{
             "environment_name":"stale-env","expected_updated_at":"2026-12-08T08:00:00Z",
             "expected_config_sha256":"a"*64,"confirm_delete_protection_rules":True,
             "confirm_delete_environment_secrets":True}))
-        self.assertEqual(deletion.permissions,{"actions":"read","administration":"write","deployments":"read","contents":"read"})
+        self.assertEqual(deletion.permissions,{"actions":"read","environments":"read","administration":"write","deployments":"read","contents":"read"})
         self.assertTrue(deletion.spec.high_risk)
         for bad in (
             {"environment_name":"stale-env","expected_updated_at":"2026-12-08T08:00:00Z","expected_config_sha256":"bad","confirm_delete_protection_rules":True,"confirm_delete_environment_secrets":True},
@@ -889,13 +889,13 @@ class GatewayRequestContractTests(unittest.TestCase):
             "branch_policies":[{"name":"main","type":"branch"},{"name":"v*","type":"tag"}],"can_admins_bypass":False,
         }
         created=parse_request(body("rest.environments.create",common))
-        self.assertEqual(created.permissions,{"actions":"read","administration":"write"})
+        self.assertEqual(created.permissions,{"actions":"read","environments":"read","administration":"write"})
         self.assertTrue(created.spec.high_risk)
         updated=parse_request(body("rest.environments.update",{
             **common,"expected_updated_at":"2026-12-13T00:00:00Z",
             "expected_config_sha256":"a"*64,"expected_branch_policies":["main","v*"],
         }))
-        self.assertEqual(updated.permissions,{"actions":"read","administration":"write"})
+        self.assertEqual(updated.permissions,{"actions":"read","environments":"read","administration":"write"})
         self.assertTrue(updated.spec.high_risk)
         invalid=[
             {**common,"wait_timer":-1},
