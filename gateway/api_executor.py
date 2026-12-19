@@ -1368,7 +1368,7 @@ def _release_workflow_artifact_inventory(
     endpoint = f"{repo}/actions/workflows/{workflow_id}/runs?branch={urllib.parse.quote(tag_name, safe='')}&per_page=100"
     started_at = time.monotonic()
     deadline = started_at + timeout_seconds
-    dispatch_attempted = False
+    expected_run_path = f"{request.params['workflow_path']}@refs/tags/{tag_name}"
     selected_run: dict[str, Any] | None = None
     while time.monotonic() < deadline:
         runs = client.paginate(endpoint)
@@ -1376,34 +1376,21 @@ def _release_workflow_artifact_inventory(
             item for item in runs
             if item.get("head_branch") == tag_name and item.get("head_sha") == target_sha
             and item.get("workflow_id") == workflow_id
-            and item.get("event") in {"push", "workflow_dispatch"}
-            and str(item.get("path", "")).startswith(request.params["workflow_path"])
         ]
-        candidates.sort(key=lambda item: str(item.get("created_at", "")), reverse=True)
-        active = next((item for item in candidates if item.get("status") in {"queued", "in_progress"}), None)
-        if active:
-            selected_run = active
-        else:
-            successful = next((item for item in candidates
-                               if item.get("status") == "completed" and item.get("conclusion") == "success"), None)
-            if successful:
-                selected_run = successful
+        if len(candidates) > 1:
+            raise TaskError("multiple release workflow runs match the exact tag and source SHA")
+        if candidates:
+            candidate = candidates[0]
+            if candidate.get("event") != "push" or candidate.get("path") != expected_run_path:
+                raise TaskError("release workflow run is not the exact tag-push event and workflow path")
+            if candidate.get("status") == "completed":
+                if candidate.get("conclusion") != "success":
+                    raise TaskError("exact tag-triggered release distribution workflow failed")
+                selected_run = candidate
                 break
-            failed = next((item for item in candidates
-                           if item.get("status") == "completed" and item.get("conclusion") != "success"), None)
-            if failed and not dispatch_attempted:
-                dispatch_attempted = True
-                client.request("POST", f"{repo}/actions/workflows/{workflow_id}/dispatches", {
-                    "ref": tag_name,
-                    "inputs": {"source_tag": tag_name, "gateway_request_id": request.request_id},
-                })
-                selected_run = None
-            elif not candidates and not dispatch_attempted and time.monotonic() - started_at >= 30:
-                dispatch_attempted = True
-                client.request("POST", f"{repo}/actions/workflows/{workflow_id}/dispatches", {
-                    "ref": tag_name,
-                    "inputs": {"source_tag": tag_name, "gateway_request_id": request.request_id},
-                })
+            if candidate.get("status") not in {"queued", "in_progress"}:
+                raise TaskError("exact tag-triggered release distribution workflow has an unknown state")
+            selected_run = candidate
         time.sleep(5)
     if not selected_run or selected_run.get("status") != "completed" or selected_run.get("conclusion") != "success":
         raise TaskError("exact tag-bound release distribution workflow did not complete successfully before timeout")
@@ -1413,8 +1400,9 @@ def _release_workflow_artifact_inventory(
     run = client.get(f"{repo}/actions/runs/{run_id}")
     if (not isinstance(run, dict) or run.get("head_sha") != target_sha
             or run.get("head_branch") != tag_name or run.get("workflow_id") != workflow_id
+            or run.get("event") != "push" or run.get("path") != expected_run_path
             or run.get("status") != "completed" or run.get("conclusion") != "success"):
-        raise TaskError("release workflow run failed exact source, workflow, or completion read-back")
+        raise TaskError("release workflow run failed exact tag-push source, workflow, or completion read-back")
     artifacts = client.paginate(f"{repo}/actions/runs/{run_id}/artifacts")
     matches = [item for item in artifacts if item.get("name") == artifact_name]
     if len(matches) != 1 or matches[0].get("expired") is not False:
