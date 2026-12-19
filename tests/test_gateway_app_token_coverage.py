@@ -20,7 +20,7 @@ class GatewayAppTokenCoverageTests(unittest.TestCase):
         self.assertNotIn("GITHUB_TOKEN", env)
         self.assertEqual(env["OTHER"], "kept")
 
-    def test_gateway_inbox_control_plane_uses_repo_scoped_github_token(self):
+    def test_gateway_inbox_queue_control_plane_uses_repo_scoped_app_token(self):
         preview = read(".github/workflows/gateway-inbox-preview.yml")
         queue = read(".github/workflows/gateway-inbox-queue.yml")
         apply = read(".github/workflows/gateway-inbox-apply.yml")
@@ -28,10 +28,22 @@ class GatewayAppTokenCoverageTests(unittest.TestCase):
         self.assertIn("actions: write", preview)
         self.assertIn('GH_TOKEN: ${{ github.token }}', preview)
         self.assertIn('GATEWAY_APP_TOKEN: ${{ github.token }}', preview)
-        self.assertNotIn("actions/create-github-app-token@", preview)
-        self.assertIn("issues: write", queue)
-        self.assertIn('GH_TOKEN: ${{ github.token }}', queue)
-        self.assertNotIn("actions/create-github-app-token@", queue)
+        self.assertIn("actions/create-github-app-token@", preview)
+        self.assertLess(
+            preview.index("Validate the request contract and trusted actor"),
+            preview.index("Mint Gateway App token for trusted queue admission"),
+        )
+        self.assertIn('GH_TOKEN: ${{ steps.gateway-queue-token.outputs.token }}', preview)
+        self.assertIn('GH_TOKEN: ${{ steps.gateway-wakeup-token.outputs.token }}', preview)
+        self.assertIn("permission-issues: write", preview)
+        self.assertIn("permission-actions: write", preview)
+        self.assertIn("actions/create-github-app-token@", queue)
+        self.assertIn('GH_TOKEN: ${{ steps.gateway-queue-token.outputs.token }}', queue)
+        self.assertIn('GH_TOKEN: ${{ steps.gateway-continue-token.outputs.token }}', queue)
+        self.assertNotIn('GH_TOKEN: ${{ github.token }}', queue)
+        self.assertIn("permission-issues: write", queue)
+        self.assertIn("permission-actions: write", queue)
+        self.assertIn("permission-pull-requests: read", queue)
         self.assertIn("issues: write", apply)
         self.assertIn('GH_TOKEN: ${{ github.token }}', apply)
         self.assertIn('GATEWAY_DISCOVERY_TOKEN: ${{ steps.gateway-audit-read-token.outputs.token || steps.gateway-source-read-token.outputs.token || steps.gateway-app-token.outputs.token }}', apply)
