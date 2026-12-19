@@ -191,9 +191,14 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("queue_reason",self.preview)
         self.assertIn("gateway-inbox-queue.yml/dispatches",self.preview)
         self.assertNotIn("uses: ./.github/workflows/gateway-inbox-apply.yml",self.preview)
-        self.assertNotIn("secrets.GATEWAY_APP_PRIVATE_KEY",self.preview)
-        self.assertNotIn("vars.GATEWAY_APP_ID",self.preview)
-        self.assertNotIn("id: gateway-app-token",self.preview)
+        self.assertIn("secrets.GATEWAY_APP_PRIVATE_KEY",self.preview)
+        self.assertIn("vars.GATEWAY_APP_ID",self.preview)
+        self.assertIn("id: gateway-app-token",self.preview)
+        wake = self.preview.split("  wake_queue:",1)[1]
+        self.assertIn("permission-metadata: read",wake)
+        self.assertIn("permission-actions: write",wake)
+        self.assertNotIn("permission-issues: write",wake)
+        self.assertNotIn("permission-pull-requests: write",wake)
     def test_apply_dispatcher_has_only_gateway_actions_permission(self):
         queue=(ROOT/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
         discover=queue.split("  discover:\n",1)[1].split("  continue:\n",1)[0]
