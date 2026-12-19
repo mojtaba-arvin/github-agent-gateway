@@ -120,7 +120,9 @@ def dispatch_requests(
         except ValueError as exc:
             failures.append({
                 "request_id": str(request_id)[:128],
+                "issue_number": str(request.get("issue_number", "")) if isinstance(request, dict) else "",
                 "error": str(exc),
+                "terminal_validation": True,
             })
             continue
 
@@ -143,11 +145,73 @@ def dispatch_requests(
     return accepted, failures
 
 
+def finalize_validation_failure(request: dict[str, Any], failure: dict[str, str]) -> None:
+    """Publish a terminal rejected result for deterministic pre-dispatch validation failures."""
+    from datetime import datetime, timezone
+    from scripts.process_gateway_queue import QueueAPIError, api, close_terminal_issue, parse_marker, render
+
+    token = os.environ.get("GH_TOKEN", "")
+    gateway_repository = os.environ.get("GITHUB_REPOSITORY", "")
+    if not token or "/" not in gateway_repository:
+        raise ValueError("Gateway issue-write context is unavailable")
+    owner, name = gateway_repository.split("/", 1)
+    issue_number = _positive_integer(request.get("issue_number"), "issue_number")
+    request_id = str(request.get("request_id", ""))
+    request_digest = str(request.get("request_digest", ""))
+    comments, _ = api(token, "GET", f"/repos/{owner}/{name}/issues/{issue_number}/comments")
+    marker = None
+    record = None
+    for item in comments if isinstance(comments, list) else []:
+        parsed = parse_marker(str(item.get("body") or ""))
+        if isinstance(parsed, dict) and parsed.get("request_id") == request_id:
+            marker, record = item, parsed
+            break
+    if not marker or not isinstance(marker.get("id"), int) or not isinstance(record, dict):
+        raise ValueError("matching durable queue marker was not found")
+    if record.get("request_digest") != request_digest or record.get("status") != "dispatching":
+        raise ValueError("queue marker identity or dispatch state changed; terminalization withheld")
+    run_id = os.environ.get("GITHUB_RUN_ID", "")
+    if not run_id.isdigit():
+        raise ValueError("current queue run ID is unavailable")
+    run_url = os.environ.get("GITHUB_SERVER_URL", "https://github.com") + "/" + gateway_repository + "/actions/runs/" + run_id
+    reason = str(failure.get("error") or "request metadata validation failed")[:240]
+    terminal_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    result_body = (
+        "gateway-result:v1\\n\\n"
+        + f"Request: {request_id}\\n"
+        + f"Request digest: {request_digest}\\n"
+        + f"Target repository: {request.get('repository', '')}\\n"
+        + f"Preview workflow run: {request.get('preview_run_url', '')}\\n"
+        + "Status: rejected\\n"
+        + f"Workflow run: {run_url}\\n"
+        + f"Queue workflow run: {run_url}\\n"
+        + f"Disposition: rejected before target execution ({reason})."
+    )
+    result, _ = api(token, "POST", f"/repos/{owner}/{name}/issues/{issue_number}/comments", {"body": result_body})
+    record.update(status="failed", terminal_status="rejected", reason=reason, terminal_at=terminal_at,
+        terminal_result_comment_id=str(result.get("id", "")) if isinstance(result, dict) else "",
+        terminal_result_run=run_url)
+    api(token, "PATCH", f"/repos/{owner}/{name}/issues/comments/{marker['id']}", {"body": render(record)})
+    close_terminal_issue(token, owner, name, int(issue_number), "rejected")
+    try:
+        api(token, "DELETE", f"/repos/{owner}/{name}/issues/{issue_number}/labels/gateway-request")
+    except QueueAPIError as exc:
+        if exc.status != 404:
+            raise
+
 def main() -> int:
     try:
         queue = json.loads(os.environ.get("QUEUE", "[]"))
         repository = os.environ.get("GITHUB_REPOSITORY", "")
         accepted, failures = dispatch_requests(queue, repository)
+        for failure in failures:
+            if failure.get("terminal_validation") is True:
+                request = next((item for item in queue if isinstance(item, dict) and item.get("request_id") == failure.get("request_id")), {})
+                try:
+                    finalize_validation_failure(request, failure)
+                    failure["terminalized"] = "true"
+                except Exception as exc:
+                    failure["terminalization_error"] = str(exc)[:240]
     except (ValueError, json.JSONDecodeError) as exc:
         print(f"::error::Queue Apply dispatch input rejected: {exc}", file=sys.stderr)
         return 1
@@ -172,13 +236,32 @@ def main() -> int:
             for failure in failures:
                 summary.write(f"- Not dispatched: `{failure['request_id']}` ({failure['error']})\n")
 
+    try:
+        deferred_ids = json.loads(os.environ.get("DEFERRED_REQUEST_IDS", "[]"))
+    except json.JSONDecodeError:
+        deferred_ids = []
+    if not isinstance(deferred_ids, list) or any(not isinstance(value, str) for value in deferred_ids):
+        deferred_ids = []
+    batch_summary = {
+        "selected": [str(item.get("request_id", ""))[:128] for item in queue if isinstance(item, dict)],
+        "dispatched": accepted,
+        "failed": [item["request_id"] for item in failures],
+        "deferred": [value[:128] for value in deferred_ids],
+    }
+    print("Queue Apply batch summary: " + json.dumps(batch_summary, sort_keys=True))
+    if summary_path:
+        with open(summary_path, "a", encoding="utf-8") as summary:
+            summary.write("\\n### Queue batch request IDs\\n")
+            for key in ("selected", "dispatched", "failed", "deferred"):
+                values = ", ".join("`" + value + "`" for value in batch_summary[key]) or "none"
+                summary.write("- " + key.title() + ": " + values + "\\n")
+
     if failures:
         print(
-            "::error::One or more admitted requests were not dispatched; "
-            "their existing leases remain subject to the scheduled recovery path.",
+            "::warning::One or more requests were not dispatched; "
+            "the per-request outcomes are recorded and the queue continuation must still run.",
             file=sys.stderr,
         )
-        return 1
     return 0
 
 

@@ -1468,7 +1468,9 @@ def main()->int:
         due_issue_numbers.add(number)
         if len(due_not_selected)<100:
             item=queue_decision_record(issue,reason,retry_at)
-            if item is not None: due_not_selected.append(item)
+            if item is not None:
+                item["request_id"]=str(record.get("request_id") or "")[:128]
+                due_not_selected.append(item)
     orphan_candidates={
         int(issue["number"]) for issue in comment_issues
         if orphan_inbox_diagnosis(
@@ -1834,6 +1836,11 @@ def main()->int:
         if ready or METRICS["api_writes"]!=0:
             raise RuntimeError("inventory_only must not schedule requests or perform API writes")
     write_output(ready)
+    deferred_ids=[item["request_id"] for item in due_not_selected if item.get("request_id")]
+    output_path=os.environ.get("GITHUB_OUTPUT")
+    if output_path:
+        with open(output_path,"a",encoding="utf-8") as output:
+            output.write("deferred_request_ids="+json.dumps(deferred_ids,separators=(",",":"))+"\\n")
     for line in summary:
         print(line)
     oldest_wait=max(selected_wait_seconds,default=0)
