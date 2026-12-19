@@ -1183,6 +1183,173 @@ def _changelog_heading_at_commit(client: GitHubClient, repo: str, commit_sha: st
     return matches[0]
 
 
+def _release_bundle_artifact_files(client: GitHubClient, request: GatewayRequest, token: str) -> tuple[dict[str, bytes], dict[str, Any]]:
+    """Download one exact successful artifact once and verify every declared asset."""
+    p = request.params
+    repo = _repo_path(request)
+    run_id = p["artifact_run_id"]
+    run = client.get(f"{repo}/actions/runs/{run_id}")
+    run_repo = (run.get("repository") or {}).get("full_name") if isinstance(run, dict) else None
+    if str(run_repo or "").casefold() != request.repository.casefold():
+        raise TaskError("release artifact workflow run does not belong to the exact target repository")
+    if run.get("status") != "completed" or run.get("conclusion") != "success":
+        raise TaskError("release artifact workflow run must be completed successfully")
+    if run.get("head_sha") != p["target_sha"]:
+        raise TaskError("release artifact workflow run head SHA must equal the immutable release tag target")
+    artifacts = client.paginate(f"{repo}/actions/runs/{run_id}/artifacts")
+    matches = [item for item in artifacts if item.get("name") == p["artifact_name"]]
+    if len(matches) != 1:
+        raise TaskError("artifact name must resolve to exactly one artifact in the exact workflow run")
+    artifact = matches[0]
+    if artifact.get("expired") is not False:
+        raise TaskError("release artifact is expired or its expiry state is unknown")
+    if type(artifact.get("size_in_bytes")) is not int or not 0 < artifact["size_in_bytes"] <= 100_000_000:
+        raise TaskError("release artifact archive exceeds the 100 MB compressed-size limit")
+    with tempfile.TemporaryDirectory(prefix="gateway-release-bundle-") as directory:
+        root = Path(directory).resolve()
+        env = os.environ.copy()
+        env["GH_TOKEN"] = token
+        env["GH_PROMPT_DISABLED"] = "1"
+        command = ["gh", "run", "download", str(run_id), "--repo", request.repository,
+                   "--name", p["artifact_name"], "--dir", str(root)]
+        try:
+            subprocess.run(command, check=True, env=env, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=180)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise TaskError("the exact release workflow artifact could not be downloaded") from exc
+        files: dict[str, bytes] = {}
+        total_size = 0
+        for item in p["assets"]:
+            relative = PurePosixPath(item["artifact_path"])
+            if relative.is_absolute() or any(part in {"", ".", ".."} for part in relative.parts):
+                raise TaskError("release asset path is not a safe relative POSIX path")
+            candidate = root.joinpath(*relative.parts)
+            current = root
+            for part in relative.parts:
+                current = current / part
+                if current.is_symlink():
+                    raise TaskError("release artifact paths containing symlinks are not accepted")
+            resolved = candidate.resolve()
+            try:
+                resolved.relative_to(root)
+            except ValueError as exc:
+                raise TaskError("release artifact path escapes the extraction directory") from exc
+            if not resolved.is_file():
+                raise TaskError("a declared release asset is missing from the exact artifact")
+            size = resolved.stat().st_size
+            total_size += size
+            if size <= 0 or size > 100_000_000 or total_size > 200_000_000:
+                raise TaskError("release bundle assets exceed their per-file or aggregate size limit")
+            raw = resolved.read_bytes()
+            if hashlib.sha256(raw).hexdigest() != item["sha256"]:
+                raise TaskError("release asset SHA-256 does not match the declared manifest")
+            files[item["name"]] = raw
+    return files, {
+        "artifact_id": artifact.get("id"),
+        "artifact_name": artifact.get("name"),
+        "workflow_run_id": run_id,
+        "source_sha": run.get("head_sha"),
+        "asset_count": len(files),
+        "total_size": total_size,
+    }
+
+
+def _publish_release_bundle(client: GitHubClient, request: GatewayRequest, token: str) -> dict[str, Any]:
+    """Create/resume, verify, and publish a complete immutable release bundle."""
+    p = request.params
+    repo = _repo_path(request)
+    tag_commit = _resolve_tag_commit(client, repo, p["tag_name"])
+    if tag_commit != p["target_sha"]:
+        raise TaskError("release tag does not resolve to the exact requested target SHA")
+    version = _version_marker_at_commit(client, repo, tag_commit)
+    expected_prerelease = "-" in version
+    if p["tag_name"] != "v" + version:
+        raise TaskError("release tag must exactly match v plus VERSION at the tag target")
+    changelog_heading = _changelog_heading_at_commit(client, repo, tag_commit, version)
+    if changelog_heading not in p["body"]:
+        raise TaskError("release notes must include the exact matching CHANGELOG.md section heading")
+    files, artifact_source = _release_bundle_artifact_files(client, request, token)
+    existing = [item for item in client.paginate(repo + "/releases") if item.get("tag_name") == p["tag_name"]]
+    if len(existing) > 1:
+        raise TaskError("multiple Releases already reference the requested tag")
+    if existing:
+        release = existing[0]
+        if (release.get("name") != p["tag_name"] or release.get("body") != p["body"]
+                or release.get("prerelease") is not expected_prerelease
+                or release.get("target_commitish") not in (None, "", tag_commit)):
+            raise TaskError("an existing Release for this tag has conflicting immutable metadata")
+        release_id = release.get("id")
+        if type(release_id) is not int or release_id <= 0:
+            raise TaskError("existing Release has no valid numeric ID")
+    else:
+        created, _ = client.request("POST", repo + "/releases", {
+            "tag_name": p["tag_name"], "name": p["tag_name"], "draft": True,
+            "prerelease": expected_prerelease, "body": p["body"], "target_commitish": tag_commit,
+        })
+        if not isinstance(created, dict) or type(created.get("id")) is not int or created["id"] <= 0:
+            raise TaskError("draft Release creation did not return a valid Release ID")
+        release_id = created["id"]
+    release_path = repo + "/releases/" + str(release_id)
+    release = client.get(release_path)
+    if (release.get("id") != release_id or release.get("tag_name") != p["tag_name"]
+            or release.get("name") != p["tag_name"] or release.get("body") != p["body"]
+            or release.get("prerelease") is not expected_prerelease):
+        raise TaskError("draft Release failed exact metadata read-after-write verification")
+    declared = {item["name"]: item for item in p["assets"]}
+    remote_assets = {item.get("name"): item for item in (release.get("assets") or [])}
+    if set(remote_assets) - set(declared):
+        raise TaskError("Release contains undeclared assets; refusing to publish an ambiguous bundle")
+    for item in p["assets"]:
+        raw = files[item["name"]]
+        remote = remote_assets.get(item["name"])
+        if remote is not None:
+            expected_digest = "sha256:" + item["sha256"]
+            if remote.get("size") != len(raw) or remote.get("digest") not in {expected_digest, item["sha256"]}:
+                raise TaskError("an existing Release asset conflicts with the exact artifact manifest")
+            continue
+        if release.get("draft") is not True:
+            raise TaskError("published Release is missing a declared asset; refusing mutation")
+        query = urllib.parse.urlencode({"name": item["name"]})
+        client.request("POST", f"/repos/{request.repository}/releases/{release_id}/assets?{query}",
+                       host=UPLOAD_API, content_type=item["content_type"], raw=raw)
+        release = client.get(release_path)
+        uploaded = next((asset for asset in (release.get("assets") or [])
+                         if asset.get("name") == item["name"]), None)
+        if (not uploaded or uploaded.get("size") != len(raw)
+                or uploaded.get("digest") not in {"sha256:" + item["sha256"], item["sha256"]}):
+            raise TaskError("uploaded Release asset failed exact size and SHA-256 read-after-write verification")
+        remote_assets[item["name"]] = uploaded
+    release = client.get(release_path)
+    remote_assets = {item.get("name"): item for item in (release.get("assets") or [])}
+    if set(remote_assets) != set(declared):
+        raise TaskError("final Release asset inventory does not exactly match the declared manifest")
+    asset_results = []
+    for name, item in declared.items():
+        remote = remote_assets[name]
+        if remote.get("size") != len(files[name]) or remote.get("digest") not in {"sha256:" + item["sha256"], item["sha256"]}:
+            raise TaskError("final Release asset digest verification failed")
+        asset_results.append({"name": name, "size": remote["size"], "sha256": item["sha256"],
+                              "asset_id": remote.get("id"), "remote_digest_verified": True})
+    if release.get("draft") is True:
+        client.request("PATCH", release_path, {"draft": False})
+    elif release.get("draft") is not False:
+        raise TaskError("Release draft state must be an explicit boolean")
+    final = client.get(release_path)
+    if (final.get("id") != release_id or final.get("tag_name") != p["tag_name"]
+            or final.get("name") != p["tag_name"] or final.get("body") != p["body"]
+            or final.get("prerelease") is not expected_prerelease or final.get("draft") is not False):
+        raise TaskError("published Release failed exact final metadata read-back")
+    if _resolve_tag_commit(client, repo, p["tag_name"]) != tag_commit:
+        raise TaskError("release tag target changed during bundle publication")
+    return _result("rest.releases.publish_bundle", "ok", {
+        "release_id": release_id, "html_url": final.get("html_url"),
+        "tag_name": p["tag_name"], "target_sha": tag_commit, "version": version,
+        "prerelease": expected_prerelease, "draft": False, "verified": True,
+        "assets": asset_results, "artifact": artifact_source,
+        "idempotency_key": p["idempotency_key"],
+    })
+
+
 def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None = None, source_issue_number: int | None = None, actor_id: int | None = None, actor_login: str | None = None, gateway_token: str | None = None, target_app_id: int | None = None, target_installation_id: int | None = None, owner_standing_authorization: dict[str, Any] | None = None) -> dict[str, Any]:
     client = client or GitHubClient(token)
     p = request.params
@@ -2696,6 +2863,8 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
     if op.startswith("rest.releases."):
         if op.endswith(".list"):
             return _result(op, "ok", client.paginate(repo + "/releases"))
+        if op == "rest.releases.publish_bundle":
+            return _publish_release_bundle(client, request, token)
         if op.endswith(".create"):
             tag_name = _segment(p["tag_name"], "tag name")
             if p["name"] != tag_name:
