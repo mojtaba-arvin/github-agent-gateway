@@ -22,7 +22,7 @@ Core REST/GraphQL requests and Bootstrap App-backed REST/GraphQL requests share 
 
 ## Reconciliation contract
 
-An HTTP 2xx response proves transport acceptance, not necessarily operation completion. Each operation adapter must still verify the resource it changed: exact ref absence after branch deletion, exact PR head/base after branch update, repository metadata after settings changes, PR auto-merge state after auto-merge updates, and terminal workflow state after cancellation/dispatch. A GraphQL mutation response containing errors is unconfirmed even if HTTP returned 2xx.
+An HTTP 2xx response proves transport acceptance, not necessarily operation completion. Release metadata updates also preserve the preflighted immutable `tag_name`, require the release `name` to remain bound to that tag, and re-read the peeled tag commit after the PATCH; a detached or retargeted draft is never reported as successful. Each operation adapter must still verify the resource it changed: exact ref absence after branch deletion, exact PR head/base after branch update, repository metadata after settings changes, PR auto-merge state after auto-merge updates, and terminal workflow state after cancellation/dispatch. A GraphQL mutation response containing errors is unconfirmed even if HTTP returned 2xx.
 
 If delivery or read-back is ambiguous, do not replay a non-idempotent write. Keep the durable claim, publish RESULT_UNCONFIRMED, and schedule operation-specific read-only reconciliation against the exact target and resource identity. Only a verified terminal observation may close the request.
 
