@@ -1,6 +1,6 @@
 ## Current distribution model
 
-Gateway v0.1.1 is a source-first GitHub App/workflow product. The canonical deliverable is the repository at the immutable version tag plus the GitHub Release notes and GitHub-generated source archives. No Python package, OCI image, executable, or separately built binary is declared for this release. Therefore, zero manually uploaded Release assets is expected; do not invent or attach unrelated artifacts. If a future version introduces a binary/package/container deliverable, add its build, digest, provenance, and destination contract before publication.
+Gateway v0.1.2 is a source-first GitHub App/workflow product. The canonical deliverable is the repository at the immutable version tag plus the GitHub Release notes and GitHub-generated source archives. No Python package, OCI image, executable, or separately built binary is declared for this release. Therefore, zero manually uploaded Release assets is expected; do not invent or attach unrelated artifacts. If a future version introduces a binary/package/container deliverable, add its build, digest, provenance, and destination contract before publication.
 
 # Gateway product release policy
 
