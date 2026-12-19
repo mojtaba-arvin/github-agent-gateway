@@ -78,6 +78,83 @@ class TargetMarkerValidationTests(unittest.TestCase):
         self.assertIsNone(observer.validate_marker(issue, comment, GATEWAY))
 
 
+class UnconfirmedCancelReconciliationTests(unittest.TestCase):
+    def fixture(self):
+        request_id = "cancel-reconcile-test-01"
+        body = "gateway-request:v1\\n" + json.dumps({
+            "schema_version": 1,
+            "request_id": request_id,
+            "operation": "workflow.run.cancel",
+            "target": {"repository": TARGET},
+            "params": {"run_id": 123},
+        }, separators=(",", ":"))
+        digest = hashlib.sha256(body.encode()).hexdigest()
+        result = {
+            "operation": "workflow.run.cancel",
+            "request_id": request_id,
+            "status": "result_unconfirmed",
+            "data": {
+                "repository": TARGET,
+                "run_id": 123,
+                "workflow_id": 88,
+                "workflow_path": ".github/workflows/ci.yml",
+                "head_sha": "a" * 40,
+                "head_branch": "main",
+                "target_ref": "main",
+                "run_url": f"https://github.com/{TARGET}/actions/runs/123",
+            },
+        }
+        comment_body = (
+            "gateway-result:v1\\n\\n"
+            f"Request: {request_id}\\n"
+            f"Request digest: {digest}\\n"
+            f"Target repository: {TARGET}\\n"
+            "Preview workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/1\\n"
+            "Queue workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/2\\n"
+            "Actor ID: 6056661\\n"
+            "Gateway App: mojtaba-repository-automation[bot]\\n"
+            "Status: result_unconfirmed\\n"
+            "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/3\\n\\n"
+            "JSON result:\\n" + json.dumps(result, sort_keys=True, indent=2)
+        )
+        issue = {
+            "number": 88,
+            "body": body,
+            "state": "open",
+            "labels": [{"name": "gateway-manual-review"}],
+            "user": {"id": 6056661, "login": "mojtaba-arvin", "type": "User"},
+        }
+        comment = {
+            "id": 199,
+            "body": comment_body,
+            "created_at": "2026-12-19T02:00:00Z",
+            "user": {"id": observer.RESULT_BOT_ID, "login": observer.RESULT_BOT_LOGIN},
+        }
+        return issue, comment
+
+    def test_authenticates_unconfirmed_cancel_result_for_read_only_reconciliation(self):
+        issue, comment = self.fixture()
+        record = observer.validate_unconfirmed_cancel_result(issue, comment, GATEWAY)
+        self.assertEqual(record["reconcile_kind"], "unconfirmed_cancel")
+        self.assertEqual(record["run_id"], 123)
+        self.assertEqual(record["request_id"], "cancel-reconcile-test-01")
+
+    @patch("scripts.observe_target_workflows.request")
+    def test_reconciles_only_exact_completed_cancelled_run(self, request):
+        issue, comment = self.fixture()
+        record = observer.validate_unconfirmed_cancel_result(issue, comment, GATEWAY)
+        request.return_value = ({
+            "id": 123, "repository": {"full_name": TARGET}, "workflow_id": 88,
+            "path": ".github/workflows/ci.yml@refs/heads/main",
+            "head_sha": "a" * 40, "head_branch": "main",
+            "html_url": f"https://github.com/{TARGET}/actions/runs/123",
+            "status": "completed", "conclusion": "cancelled",
+        }, {})
+        status, summary, conclusion = observer.unconfirmed_cancel_state("target-token", record)
+        self.assertEqual(status, "target_cancelled")
+        self.assertEqual(conclusion, "cancelled")
+        self.assertIn("completed/cancelled", summary)
+
 class TargetRunObservationTests(unittest.TestCase):
     def setUp(self):
         self.issue, self.comment, self.marker = fixture()
