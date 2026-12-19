@@ -1366,7 +1366,8 @@ def _release_workflow_artifact_inventory(
         raise TaskError("release workflow identity is not unique and active")
     workflow = matches[0]
     endpoint = f"{repo}/actions/workflows/{workflow_id}/runs?branch={urllib.parse.quote(tag_name, safe='')}&per_page=100"
-    deadline = time.monotonic() + timeout_seconds
+    started_at = time.monotonic()
+    deadline = started_at + timeout_seconds
     dispatch_attempted = False
     selected_run: dict[str, Any] | None = None
     while time.monotonic() < deadline:
@@ -1397,7 +1398,7 @@ def _release_workflow_artifact_inventory(
                     "inputs": {"source_tag": tag_name, "gateway_request_id": request.request_id},
                 })
                 selected_run = None
-            elif not candidates and not dispatch_attempted and time.monotonic() + 30 >= deadline:
+            elif not candidates and not dispatch_attempted and time.monotonic() - started_at >= 30:
                 dispatch_attempted = True
                 client.request("POST", f"{repo}/actions/workflows/{workflow_id}/dispatches", {
                     "ref": tag_name,
@@ -1453,11 +1454,11 @@ def _release_workflow_artifact_inventory(
             raw = path.read_bytes()
             files[name] = raw
             suffix = path.suffix.lower()
-            content_type = {
+            content_type = {"SHA256SUMS": "text/plain"}.get(name, {
                 ".zip": "application/zip", ".gz": "application/gzip",
                 ".json": "application/json", ".txt": "text/plain",
                 ".tar": "application/x-tar", ".sha256": "text/plain",
-            }.get(suffix, "application/octet-stream")
+            }.get(suffix, "application/octet-stream"))
             assets.append({"name": name, "content_type": content_type,
                            "artifact_path": relative, "sha256": hashlib.sha256(raw).hexdigest()})
         if not 1 <= len(assets) <= 20:
