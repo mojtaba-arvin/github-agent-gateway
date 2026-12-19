@@ -83,7 +83,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertNotIn("ef7512189ca516b2279925cfe361324f11c33aa6", template_update["accepted_source_commits"])
 
         routing = (root / ".agents/skills/github-operation-routing/SKILL.md").read_text(encoding="utf-8")
-        routing_section = routing.split("### Existing-adopter Template Update", 1)[1].split("\\n## ", 1)[0]
+        routing_section = routing.split("### Existing-adopter Template Update", 1)[1].split("\n## ", 1)[0]
         self.assertIn("docs/reference/gateway/github-app-capabilities.json", routing_section)
         self.assertIn("preview.values.source_commit", routing_section)
         self.assertIn("apply.values.source_commit", routing_section)
