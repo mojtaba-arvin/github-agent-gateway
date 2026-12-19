@@ -25,7 +25,8 @@ Existing queue telemetry measures Gateway-local Issue/Actions bookkeeping. On 20
 
 ### 2. Preserve the control-plane / target-plane credential boundary
 
-- Gateway-local Issue/Comment bookkeeping, queue writes, explicit workflow dispatch, and cancellation continue to use the Gateway repository's job-scoped `GITHUB_TOKEN` under ADR-0001.
+- Gateway-local Issue/Comment bookkeeping and durable queue-record writes continue to use the Gateway repository's job-scoped `GITHUB_TOKEN` under ADR-0001.
+- The serialized queue wake-up and stale queue-worker cancellation path uses a separate repository-scoped Gateway App token with Metadata:read and Actions:write for the exact Gateway queue workflow/run endpoints. It is not used for Issue/Comment writes or target repositories.
 - Bounded read-only GETs for the Gateway repository's Actions workflow/run inventory use one repository-scoped Gateway App token per queue job with only Metadata:read and Actions:read. This is a narrow exception for the observed 403 inventory failure, not a quota-multiplication strategy: the calls count against the same Gateway App installation budget and must remain measured.
 - The read token is used only for GET requests under the exact Gateway repository `/actions/*` API path, including the repository-ID API alias when GitHub pagination returns it. It is never used for Issue/Comment operations, workflow dispatch, cancellation, target repositories, or any mutation.
 - Target repository operations continue to use exact target-scoped GitHub App installation tokens.
