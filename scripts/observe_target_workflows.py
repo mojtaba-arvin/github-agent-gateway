@@ -222,7 +222,15 @@ def graphql_comment_batch(
                     headers=response.headers,
                 )
                 raise ValueError("GraphQL comment response exceeded safety limit")
-            document = json.loads(raw.decode("utf-8"))
+            try:
+                document = json.loads(raw.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                record_api_request(
+                    credential_kind="installation", api_family="graphql", method="POST",
+                    endpoint="/graphql", status_code=response.status, elapsed_ms=elapsed,
+                    headers=response.headers,
+                )
+                raise ValueError("GraphQL comment response was not valid JSON")
             data = document.get("data") if isinstance(document, dict) else None
             rate_limit = data.get("rateLimit") if isinstance(data, dict) else None
             cost = rate_limit.get("cost") if isinstance(rate_limit, dict) else None
@@ -272,7 +280,7 @@ def graphql_comment_batch(
             elif login == "mojtaba-repository-automation":
                 login = RESULT_BOT_LOGIN
             author_id = author.get("databaseId")
-            user = {"login": login, "id": author_id} if isinstance(login, str) and type(author_id) is int else None
+            user = {"login": login, "id": author_id if type(author_id) is int else None} if isinstance(login, str) else None
             comments.append({
                 "id": item["databaseId"],
                 "body": item["body"],
@@ -305,7 +313,6 @@ def load_issue_comments(
                     isinstance(comment.get("body"), str)
                     and (comment["body"].startswith(MARKER + "\n")
                          or comment["body"].startswith("gateway-result:v1\n"))
-                    and (comment.get("user") or {}).get("login") in {BOT_LOGIN, RESULT_BOT_LOGIN}
                     and type((comment.get("user") or {}).get("id")) is not int
                     for comment in comments
                 )
