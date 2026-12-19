@@ -124,7 +124,7 @@ def test_watchdog_workflow_has_manual_gateway_correlation_input_and_app_scope():
     assert "gateway_request_id:" in workflow
     assert "permission-actions: write" in workflow
     assert "permission-contents: read" in workflow
-    assert 'cron: "*/5 * * * *"' in workflow
+    assert 'cron: "2-59/5 * * * *"' in workflow
 
 
 def test_watchdog_run_name_exposes_the_gateway_injected_correlation_id():
@@ -214,7 +214,7 @@ def test_watchdog_run_name_is_safe_for_schedule_and_manual_dispatch():
     run_name = next(line for line in workflow.splitlines() if line.startswith("run-name:"))
     assert "${{ inputs.gateway_request_id" not in run_name
     assert "github.event.inputs.gateway_request_id || github.run_id" in run_name
-    assert 'cron: "*/5 * * * *"' in scheduler
+    assert 'cron: "2-59/5 * * * *"' in scheduler
     assert "  workflow_dispatch:" in workflow
     assert "gateway_request_id:" in workflow
     assert "  workflow_call:" in workflow
@@ -251,7 +251,7 @@ def test_watchdog_has_event_driven_gateway_triggers_and_dedicated_schedule():
     assert "  workflow_run:" in workflow
     assert "- Gateway target workflow lifecycle observer" in workflow
     assert "- Gateway Issue Inbox durable Apply queue" in workflow
-    assert 'cron: "*/5 * * * *"' in scheduler
+    assert 'cron: "2-59/5 * * * *"' in scheduler
 
 
 def test_watchdog_lifecycle_observer_completion_is_a_reconciliation_trigger():
@@ -275,7 +275,7 @@ def test_watchdog_is_reusable_and_has_a_dedicated_five_minute_scheduler():
     assert "  workflow_run:" in watchdog
     assert "  push:" in watchdog
     assert "  schedule:" not in watchdog
-    assert 'cron: "*/5 * * * *"' in scheduler
+    assert 'cron: "2-59/5 * * * *"' in scheduler
     assert "uses: ./.github/workflows/agent-native-process-watchdog.yml" in scheduler
     assert "secrets: inherit" in scheduler
     assert "issues: write" in scheduler
@@ -293,7 +293,7 @@ class TestScheduledWatchdogWorkflow(unittest.TestCase):
         self.assertIn("  workflow_run:", watchdog)
         self.assertIn("  push:", watchdog)
         self.assertNotIn("  schedule:", watchdog)
-        self.assertIn('cron: "*/5 * * * *"', scheduler)
+        self.assertIn('cron: "2-59/5 * * * *"', scheduler)
         self.assertIn("uses: ./.github/workflows/agent-native-process-watchdog.yml", scheduler)
         self.assertIn("secrets: inherit", scheduler)
         self.assertIn("issues: write", scheduler)
