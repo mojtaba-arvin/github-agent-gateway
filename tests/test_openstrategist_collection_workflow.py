@@ -105,4 +105,6 @@ def test_source_discovery_supports_manual_read_only_acceptance_runs():
     assert "  schedule:" in workflow
     assert 'cron: "7,22,37,52 * * * *"' in workflow
     assert "  workflow_dispatch:" in workflow
+    dispatch = workflow.split("  workflow_dispatch:", 1)[1].split("\npermissions:", 1)[0]
+    assert "inputs:" not in dispatch
     assert "repositories: agent-native" not in workflow
