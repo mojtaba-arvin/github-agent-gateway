@@ -627,3 +627,25 @@ class GatewayResultTerminalPublicationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GatewayRepositoryIdentityTests(unittest.TestCase):
+    @patch("scripts.observe_target_workflows.request")
+    def test_gateway_repository_identity_requires_exact_name_and_positive_integer_id(self, request):
+        request.return_value = ({"id": 123, "full_name": "owner/repo"}, {})
+        self.assertEqual(observer.gateway_repository_identity("token", "owner/repo"), ("owner", "repo", 123))
+        request.assert_called_once_with("token", "GET", "/repos/owner/repo")
+
+    @patch("scripts.observe_target_workflows.request")
+    def test_gateway_repository_identity_rejects_boolean_or_nonpositive_ids(self, request):
+        for repository_id in (True, 0, -1):
+            with self.subTest(repository_id=repository_id):
+                request.return_value = ({"id": repository_id, "full_name": "owner/repo"}, {})
+                with self.assertRaisesRegex(ValueError, "identity could not be verified"):
+                    observer.gateway_repository_identity("token", "owner/repo")
+
+    @patch("scripts.observe_target_workflows.request")
+    def test_gateway_repository_identity_rejects_a_different_repository_name(self, request):
+        request.return_value = ({"id": 123, "full_name": "owner/other"}, {})
+        with self.assertRaisesRegex(ValueError, "identity could not be verified"):
+            observer.gateway_repository_identity("token", "owner/repo")
