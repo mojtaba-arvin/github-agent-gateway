@@ -111,6 +111,7 @@ jobs:
           OUTPUT_DIR: ${{ runner.temp }}/openstrategist-ingestion
           SUMMARY_JSON: ${{ runner.temp }}/openstrategist-ingestion-summary.json
           SUMMARY_MARKDOWN: ${{ runner.temp }}/openstrategist-ingestion-summary.md
+          GATEWAY_API_USAGE_FILE: gateway-api-usage.json
         run: |
           set -euo pipefail
           python scripts/openstrategist_ingest.py \
@@ -127,6 +128,15 @@ jobs:
             --exact-source-repository-ids "$EXACT_SOURCE_REPOSITORY_IDS" \
             --exact-object-numbers "$EXACT_OBJECT_NUMBERS" \
             --exact-workflow-run-ids "$EXACT_WORKFLOW_RUN_IDS"
+
+      - name: Upload sanitized GitHub App API usage evidence
+        if: always() && hashFiles('gateway-api-usage.json') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: openstrategist-evidence-ingestion-api-usage-${{ github.run_id }}
+          path: gateway-api-usage.json
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Persist accepted bundles through a reviewed destination PR
         if: steps.collect.outcome == 'success'
