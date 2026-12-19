@@ -981,7 +981,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         with patch("gateway.api_executor.GitHubClient", ForeignRepository), patch("gateway.api_executor.time.sleep"):
             result=execute(request("workflow.dispatch", {"workflow":"ci.yml","ref":SHA,"inputs":{},
                 "request_id_input":"gateway_request_id"}),"app-token")
-        self.assertEqual(result["status"], "dispatched_unmatched")
+        self.assertEqual(result["status"], "result_unconfirmed")
         self.assertEqual(result["data"]["repository"], REPO)
 
     def test_workflow_dispatch_does_not_correlate_a_different_workflow_path(self):
@@ -994,7 +994,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         with patch("gateway.api_executor.GitHubClient", WrongWorkflow), patch("gateway.api_executor.time.sleep"):
             result=execute(request("workflow.dispatch", {"workflow":"ci.yml","ref":SHA,"inputs":{},
                 "request_id_input":"gateway_request_id"}),"app-token")
-        self.assertEqual(result["status"], "dispatched_unmatched")
+        self.assertEqual(result["status"], "result_unconfirmed")
 
     def test_workflow_dispatch_does_not_choose_between_duplicate_matching_runs(self):
         class DuplicateRuns(FakeClient):
@@ -1008,7 +1008,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         with patch("gateway.api_executor.GitHubClient", DuplicateRuns), patch("gateway.api_executor.time.sleep"):
             result=execute(request("workflow.dispatch", {"workflow":"ci.yml","ref":SHA,"inputs":{},
                 "request_id_input":"gateway_request_id"}),"app-token")
-        self.assertEqual(result["status"], "dispatched_unmatched")
+        self.assertEqual(result["status"], "result_unconfirmed")
 
     def test_workflow_dispatch_encodes_boolean_and_number_inputs_as_rest_strings(self):
         client = FakeClient()
@@ -1202,6 +1202,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         self.assertEqual(result["status"], "partial")
         self.assertFalse(result["data"]["cancelled"])
         self.assertEqual(result["data"]["outcome"], "cancellation_pending")
+        self.assertFalse(result["data"]["retry_authorized"])
         self.assertEqual(result["data"]["status"], "in_progress")
         self.assertIn("has not reached a terminal state", result["warning"])
         self.assertEqual(sum(1 for method, path, _, _ in client.calls if path.endswith("/cancel")), 1)
@@ -3914,7 +3915,7 @@ class WorkflowDispatchPriorRunOutcomeTests(unittest.TestCase):
             self.prior_run(status="completed", conclusion="success", run_id=123),
             self.prior_run(status="completed", conclusion="cancelled", run_id=124),
         ])
-        self.assertEqual(result["status"], "dispatched_unmatched")
+        self.assertEqual(result["status"], "result_unconfirmed")
         self.assertEqual(result["data"]["matching_run_count"], 2)
         self.assertFalse(dispatch_posts)
 
