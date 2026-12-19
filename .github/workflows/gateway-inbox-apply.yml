@@ -1006,6 +1006,9 @@ jobs:
           ERROR_SUMMARY: ${{ steps.atomic-claim.outputs.error_summary || 'Atomic claim admission could not be verified; automatic replay is disabled.' }}
         run: |
           set -euo pipefail
+          if [[ -f gateway-failure-unconfirmed.flag ]] && [[ "$(cat gateway-failure-unconfirmed.flag)" == "true" ]]; then
+            exit 0
+          fi
           if ! gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/labels?per_page=100" > gateway-labels.json; then
             echo "::error::Unable to inspect Gateway labels before manual-review quarantine"
             exit 1
