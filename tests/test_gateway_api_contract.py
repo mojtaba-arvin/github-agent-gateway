@@ -1291,6 +1291,42 @@ class PullRequestBranchUpdateExecutorTests(unittest.TestCase):
         self.assertEqual(client.writes, [("PUT", "/repos/example-org/example-repo/pulls/7/update-branch",
                                          {"expected_head_sha": SHA}, False)])
 
+    def test_update_branch_preserves_sanitized_403_diagnostics_and_request_id(self):
+        from unittest.mock import patch
+        from gateway.api_executor import execute, GitHubAPIError
+        class Client:
+            def get(self, path):
+                if path == "/repos/example-org/example-repo":
+                    return {"id": 123, "full_name": REPOSITORY}
+                if path.endswith("/pulls/7"):
+                    return PullRequestBranchUpdateExecutorTests._pull()
+                if path.endswith("/git/ref/heads/main"):
+                    return {"object": {"sha": "a" * 40}}
+                if "/compare/" in path:
+                    return {"behind_by": 1}
+                raise AssertionError(path)
+            def request(self, method, path, payload=None, **kwargs):
+                raise GitHubAPIError(
+                    403,
+                    '{"message":"Resource not accessible by integration","documentation_url":"https://docs.github.com/rest"}',
+                    {
+                        "X-GitHub-Request-Id": "A1B2:3C4D:5E6F:7890",
+                        "X-Accepted-GitHub-Permissions": "pull_requests=write, contents=write",
+                    },
+                    retry_safe=True,
+                )
+        with patch("gateway.api_executor.GitHubClient", return_value=Client()):
+            result = execute(self._request(), "app-token")
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["data"]["http_status"], 403)
+        self.assertEqual(result["data"]["github_message"], "Resource not accessible by integration")
+        self.assertEqual(result["data"]["github_request_id"], "A1B2:3C4D:5E6F:7890")
+        self.assertEqual(
+            result["data"]["accepted_permissions"],
+            "pull_requests=write, contents=write",
+        )
+        self.assertEqual(result["data"]["errors"][0]["code"], "FORBIDDEN")
+
     def test_update_branch_returns_partial_when_202_is_not_verified(self):
         from unittest.mock import patch
         from gateway.api_executor import execute
