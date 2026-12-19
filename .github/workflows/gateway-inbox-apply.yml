@@ -1,5 +1,6 @@
 name: Gateway Issue Inbox App execution
 
+# Recovery dispatch correlation is separate from the immutable source request identity.
 run-name: Gateway Issue Inbox / ${{ inputs.request_id }} / ${{ inputs.request_digest }} / ${{ inputs.gateway_request_id || 'queue' }}
 
 on:
