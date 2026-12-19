@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-12
+- Amended: 2026-12-19 (bounded Gateway Actions inventory read token)
 - Owners: Gateway maintainers
 - Related: [ADR-0001](ADR-0001-gateway-control-plane-quota-isolation.md), [ADR-0002](ADR-0002-request-lifecycle-reconciliation.md), [ADR-0003](ADR-0003-bounded-sequential-queue-batches.md), [ADR-0005](ADR-0005-queue-observability-and-manual-review.md), [Issue #3044](https://github.com/mojtaba-arvin/github-agent-gateway/issues/3044)
 
@@ -11,7 +12,7 @@ A Gateway Release operation received GitHub's explicit `GitHub API rate limit ex
 
 ADR-0001 already isolates Gateway-local Issue Inbox bookkeeping onto the Gateway repository's `GITHUB_TOKEN`, while target repository operations use least-privilege GitHub App installation tokens. That boundary is correct and remains in force. The remaining capacity problem is the aggregate volume and concurrency of App-installation API requests across target operations and Gateway-owned App-token reads.
 
-Existing queue telemetry measures Gateway-local Issue/Actions bookkeeping. The shared target REST executor preserves rate-limit headers on failures, but successful requests are not aggregated into a logical operation profile. Bootstrap and instance qualification also use separate HTTP clients, so measuring only the primary executor would produce an incomplete picture.
+Existing queue telemetry measures Gateway-local Issue/Actions bookkeeping. On 2026-12-19, queue run #50466411222 received repeated HTTP 403 rate-limit responses while reading bounded Gateway Actions workflow-run inventory; it failed closed and selected zero requests. The failure was isolated to read-only Actions inventory, not Issue/Comment writes or an Apply mutation. The queue needs a narrow read credential for that exact API family, with rate-limit headers retained as sanitized diagnostics. The shared target REST executor preserves rate-limit headers on failures, but successful requests are not aggregated into a logical operation profile. Bootstrap and instance qualification also use separate HTTP clients, so measuring only the primary executor would produce an incomplete picture.
 
 ## Decision
 
@@ -24,7 +25,10 @@ Existing queue telemetry measures Gateway-local Issue/Actions bookkeeping. The s
 
 ### 2. Preserve the control-plane / target-plane credential boundary
 
-- Gateway-local Issue Inbox, queue, result, and Actions bookkeeping continues to use the Gateway repository's job-scoped `GITHUB_TOKEN` under ADR-0001.
+- Gateway-local Issue/Comment bookkeeping and durable queue-record writes continue to use the Gateway repository's job-scoped `GITHUB_TOKEN` under ADR-0001.
+- The preview workflow's queue wake-up and stale queue-worker cancellation use the Gateway repository's job-scoped `GITHUB_TOKEN` with Issues:read, Pull Requests:read, and Actions:write. This token remains repository-local and is not forwarded to target repositories. The preview workflow does not mint a Gateway App token.
+- Bounded read-only GETs for the Gateway repository's Actions workflow/run inventory use one repository-scoped Gateway App token per queue job with only Metadata:read and Actions:read. This is a narrow exception for the observed 403 inventory failure, not a quota-multiplication strategy: the calls count against the same Gateway App installation budget and must remain measured. The App token is never used for Issue/Comment writes, explicit dispatch, cancellation, target repositories, or any mutation.
+- The read token is used only for GET requests under the exact Gateway repository `/actions/*` API path, including the repository-ID API alias when GitHub pagination returns it. It is never used for Issue/Comment operations, workflow dispatch, cancellation, target repositories, or any mutation.
 - Target repository operations continue to use exact target-scoped GitHub App installation tokens.
 - Gateway-source reads performed by protected workflows may use a separately scoped App installation token; those requests still count against the same App installation budget and must be measured.
 - Installation-wide metadata discovery remains isolated to its explicitly registered GH-023 operation.
@@ -82,4 +86,4 @@ Live tests must not intentionally exhaust the production installation quota. Sof
 - Operators can identify which logical operations and API families consume installation capacity, including nested Bootstrap and source-read calls.
 - GraphQL batching, cache, query planning, and workload placement become evidence-based follow-ups rather than speculative rewrites.
 - No external infrastructure, Webhook receiver, PAT, or consumer secret is required.
-- Existing queue telemetry remains separate from target App API telemetry; the two budgets and failure domains are not conflated.
+- Queue Issue/Comment writes, explicit dispatch, and stale-run cancellation remain on the job-scoped `GITHUB_TOKEN`; bounded Gateway Actions inventory reads use the repository-scoped App token and are measured against the same Gateway App installation budget. Target App API telemetry remains separately attributed, and no token is treated as an independent quota multiplier.
