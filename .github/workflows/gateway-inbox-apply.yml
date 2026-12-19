@@ -833,7 +833,7 @@ jobs:
           ERROR_RETRYABLE: ${{ steps.atomic-claim.outputs.error_retryable || steps.execute.outputs.error_retryable || 'false' }}
           ERROR_ACCEPTED_PERMISSIONS: ${{ steps.execute.outputs.error_accepted_permissions }}
           ERROR_SUMMARY: ${{ steps.atomic-claim.outputs.error_summary || steps.execute.outputs.error_summary || (steps.execute.outcome == 'failure' && 'The executor failed without publishing structured diagnostics. Inspect the exact workflow step; do not retry an ambiguous Apply.' || steps.execute.outcome == 'success' && 'The executor completed but a later result-publication step failed; treat the outcome as ambiguous and do not retry.' || steps.execute.outcome == 'skipped' && 'Execution stopped before the registered executor ran. Inspect the first failed preflight or validation step.' || 'The executor outcome could not be established; do not retry.') }}
-          ERROR_MUTATION_EVIDENCE: ${{ steps.execute.outputs.error_mutation_evidence || '[]' }}
+          ERROR_MUTATION_EVIDENCE: ${{ steps.atomic-claim.outputs.error_mutation_evidence || steps.execute.outputs.error_mutation_evidence || '[]' }}
         run: |
           set -euo pipefail
           python - <<'PY'
@@ -898,7 +898,7 @@ jobs:
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           ERROR_CATEGORY: ${{ steps.atomic-claim.outputs.error_category || steps.execute.outputs.error_category }}
           ERROR_RETRYABLE: ${{ steps.atomic-claim.outputs.error_retryable || steps.execute.outputs.error_retryable || 'false' }}
-          ERROR_MUTATION_EVIDENCE: ${{ steps.execute.outputs.error_mutation_evidence || '[]' }}
+          ERROR_MUTATION_EVIDENCE: ${{ steps.atomic-claim.outputs.error_mutation_evidence || steps.execute.outputs.error_mutation_evidence || '[]' }}
         run: |
           set -euo pipefail
           python - <<'PY'
@@ -933,7 +933,7 @@ jobs:
           ACTOR_ID: ${{ inputs.actor_id }}
           REQUEST_DIGEST: ${{ inputs.request_digest }}
           TARGET_REPOSITORY: ${{ inputs.repository }}
-          ERROR_MUTATION_EVIDENCE: ${{ steps.execute.outputs.error_mutation_evidence || '[]' }}
+          ERROR_MUTATION_EVIDENCE: ${{ steps.atomic-claim.outputs.error_mutation_evidence || steps.execute.outputs.error_mutation_evidence || '[]' }}
         run: |
           set -euo pipefail
           if [[ ! -f gateway-failure-unconfirmed.flag ]] || [[ "$(cat gateway-failure-unconfirmed.flag)" != "true" ]]; then
