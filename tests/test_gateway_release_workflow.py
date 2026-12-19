@@ -120,7 +120,7 @@ class ArtifactInventoryClient:
             return [{
                 "id": 123, "workflow_id": 55, "event": "push", "status": "completed",
                 "conclusion": "success", "head_branch": "v1.2.3", "head_sha": SHA,
-                "path": ".github/workflows/release-distribution.yml@refs/tags/v1.2.3",
+                "path": ".github/workflows/release-distribution.yml",
             }]
         if path.endswith("/actions/runs/123/artifacts"):
             return [{"id": 88, "name": "release-distribution", "expired": False, "size_in_bytes": 100}]
@@ -131,7 +131,7 @@ class ArtifactInventoryClient:
             return {
                 "id": 123, "workflow_id": 55, "event": "push", "status": "completed",
                 "conclusion": "success", "head_branch": "v1.2.3", "head_sha": SHA,
-                "path": ".github/workflows/release-distribution.yml@refs/tags/v1.2.3",
+                "path": ".github/workflows/release-distribution.yml",
             }
         raise AssertionError("unexpected GET " + path)
 
@@ -139,7 +139,27 @@ class ArtifactInventoryClient:
         raise AssertionError("release inventory must not manually dispatch a replacement workflow")
 
 
+class MismatchedWorkflowPathClient(ArtifactInventoryClient):
+    def paginate(self, path):
+        if "/actions/workflows/55/runs?" in path:
+            return [{
+                "id": 123, "workflow_id": 55, "event": "push", "status": "completed",
+                "conclusion": "success", "head_branch": "v1.2.3", "head_sha": SHA,
+                "path": ".github/workflows/other-release.yml",
+            }]
+        return super().paginate(path)
+
+
 class ArtifactInventoryTests(unittest.TestCase):
+    def test_inventory_rejects_mismatched_workflow_path(self):
+        from gateway.api_executor import _release_workflow_artifact_inventory
+        with patch("gateway.api_executor.time.monotonic", side_effect=[0, 1]):
+            with self.assertRaisesRegex(TaskError, "exact tag-push event"):
+                _release_workflow_artifact_inventory(
+                    MismatchedWorkflowPathClient(), make_request(), "token", 55,
+                    "v1.2.3", SHA, "release-distribution", 60,
+                )
+
     def test_inventory_verifies_exact_run_and_hashes_each_artifact_file(self):
         from gateway.api_executor import _release_workflow_artifact_inventory
         request = make_request()
@@ -171,7 +191,7 @@ class ArtifactInventoryTests(unittest.TestCase):
                         "id": 123, "workflow_id": 55, "event": "workflow_dispatch",
                         "status": "completed", "conclusion": "success",
                         "head_branch": "v1.2.3", "head_sha": SHA,
-                        "path": ".github/workflows/release-distribution.yml@refs/tags/v1.2.3",
+                        "path": ".github/workflows/release-distribution.yml",
                     }]
                 raise AssertionError("unexpected PAGINATE " + path)
 
@@ -194,7 +214,7 @@ class ArtifactInventoryTests(unittest.TestCase):
                         "id": 123, "workflow_id": 55, "event": "push",
                         "status": "completed", "conclusion": "failure",
                         "head_branch": "v1.2.3", "head_sha": SHA,
-                        "path": ".github/workflows/release-distribution.yml@refs/tags/v1.2.3",
+                        "path": ".github/workflows/release-distribution.yml",
                     }]
                 raise AssertionError("unexpected PAGINATE " + path)
 
@@ -218,13 +238,13 @@ class ArtifactInventoryTests(unittest.TestCase):
                             "id": 123, "workflow_id": 55, "event": "push",
                             "status": "completed", "conclusion": "success",
                             "head_branch": "v1.2.3", "head_sha": SHA,
-                            "path": ".github/workflows/release-distribution.yml@refs/tags/v1.2.3",
+                            "path": ".github/workflows/release-distribution.yml",
                         },
                         {
                             "id": 124, "workflow_id": 55, "event": "push",
                             "status": "completed", "conclusion": "success",
                             "head_branch": "v1.2.3", "head_sha": SHA,
-                            "path": ".github/workflows/release-distribution.yml@refs/tags/v1.2.3",
+                            "path": ".github/workflows/release-distribution.yml",
                         },
                     ]
                 raise AssertionError("unexpected PAGINATE " + path)
