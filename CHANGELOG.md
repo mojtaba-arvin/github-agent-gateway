@@ -7,6 +7,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Changed
+- Use the published Bootstrap v0.2.0 Release commit ef7512189ca516b2279925cfe361324f11c33aa6 as the primary GH-021 Template Update source; its manifest pins the RC5 functional template snapshot 55535d6d903129dbbea218d9b4f1e005da16bf8f, which remains compatibility-only. Retain the RC4 and earlier immutable source revisions for their documented compatibility cases.
+
 ### Fixed
 - Re-authenticate the exact Gateway source Issue with a repository-scoped read-only Gateway App token before Apply, avoiding dependence on the shared GitHub Actions installation API quota; keep write tokens minted only after request validation.
 - Use repository-scoped, read-only Gateway App tokens for same-repository PR issue/commit metadata checks, retaining the GitHub Actions token only as a read-only fallback for fork PRs.
@@ -15,11 +18,11 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ## [0.1.2] - 2026-12-19
 
 ### Changed
-- Pin the stable Bootstrap v0.2.0 Release commit ef7512189ca516b2279925cfe361324f11c33aa6 as the primary GH-021 Template Update source; its manifest pins the RC5 functional template snapshot 55535d6d903129dbbea218d9b4f1e005da16bf8f, which remains compatibility-only. Retain RC4 source 72f917ac2071e26f844f4fe1925f4413095052fc and earlier immutable source revisions only for their documented compatibility cases. The source snapshot carries the stable Gateway 0.1.1 child pin at 5b34eb3008920a73ecaa1c714e2593ffe5b271e4.
+- Keep the frozen Bootstrap 0.2.0-rc.5 functional source snapshot 55535d6d903129dbbea218d9b4f1e005da16bf8f as the primary GH-021 Template Update source. The later stable release-metadata-only commit ef7512189ca516b2279925cfe361324f11c33aa6 is not an execution source and must not be used or enter the GH-021 allowlist. Retain RC4 source 72f917ac2071e26f844f4fe1925f4413095052fc and earlier immutable source revisions only for their documented compatibility cases. The source snapshot carries the stable Gateway 0.1.1 child pin at 5b34eb3008920a73ecaa1c714e2593ffe5b271e4.
 - Record live App-backed GH-008 acceptance for standalone `rest.releases.publish_bundle`: one Gateway request verified the exact Bootstrap RC4 artifact, immutable tag target, published Release, and all four remote asset SHA-256 digests without creating a duplicate Release or uploading duplicate assets.
 
 ### Fixed
-- Promote the stable Bootstrap v0.2.0 Release commit as the GH-021 primary source while retaining the RC5 functional snapshot only for historical compatibility.
+- Reject the Bootstrap release-metadata-only commit as a GH-021 execution source and restore the frozen functional RC5 snapshot as the primary source without removing historical compatibility pins.
 
 ## [0.1.1] - 2026-12-19
 
