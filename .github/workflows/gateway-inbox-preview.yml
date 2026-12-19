@@ -122,7 +122,11 @@ jobs:
           IDEMPOTENCY_QUERY="$REQUEST_QUERY"
           INCLUDE_IDEMPOTENCY=false
           if [[ -n "$IDEMPOTENCY_KEY" && ( "$OPERATION" == "bootstrap.adoption" || "$OPERATION" == "bootstrap.self_adoption" || "$OPERATION" == "workflow.dispatch" || "$OPERATION" == "rest.releases.publish_bundle" || "$OPERATION" == "rest.releases.publish_from_workflow" ) ]]; then
-            IDEMPOTENCY_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:body \"${IDEMPOTENCY_KEY}\""
+            if [[ "$OPERATION" == "rest.releases.publish_from_workflow" ]]; then
+              IDEMPOTENCY_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:comments \"${IDEMPOTENCY_KEY}\""
+            else
+              IDEMPOTENCY_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:body \"${IDEMPOTENCY_KEY}\""
+            fi
             INCLUDE_IDEMPOTENCY=true
           fi
           gh api graphql \
