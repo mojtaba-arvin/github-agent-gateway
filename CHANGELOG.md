@@ -21,7 +21,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 - Bind asynchronous workflow dispatch/cancel outcomes to RESULT_UNCONFIRMED when no unique terminal result is available, and preserve the exact workflow-run identity needed for later reconciliation.
 
 ### Fixed
-- Approve Bootstrap PR #793 merge commit 47134b8ad0ead59fcb87e240bb7b8686db746754 as a compatibility-only GH-021 Template Update source; revoke interim PR #791 commit 701ac02bd2049019c01ac9ebf25c587f6ff518b9, which used the pre-release RC5 snapshot. The canonical primary source pin is unchanged.
+- Promote Bootstrap PR #793 merge commit 47134b8ad0ead59fcb87e240bb7b8686db746754 (VERSION 0.2.0-rc.1) to the primary GH-021 Template Update source; retain the prior 7bd2cdee2d3b89c762b50ed0cc1c8e611951138f pin as compatibility-only and keep interim PR #791 commit 701ac02bd2049019c01ac9ebf25c587f6ff518b9 revoked.
 
 ### Fixed
 - Approve the exact immutable Bootstrap commit containing the GH-021 Gateway child source-path compatibility fix, while retaining the allowlist for prior reviewed Template Update revisions.
