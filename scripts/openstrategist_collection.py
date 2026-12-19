@@ -19,6 +19,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
 from gateway.api_cli import write_usage_artifact
 from gateway.api_usage import ApiUsageCollector, capture_api_usage, record_api_request
 
