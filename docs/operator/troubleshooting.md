@@ -23,7 +23,16 @@
 
 ## GitHub returns 403, 404, or RATE_LIMITED
 
-These responses are not interchangeable. A 403 can be a permission denial or a provider rate limit; the Gateway classifies rate limiting from provider signals. A 404 may indicate a missing resource or that the App cannot see it. Inspect the sanitized result and workflow run, then verify the App installation and endpoint-specific permission.
+These responses are not interchangeable. A 403 can be a permission denial or a provider rate limit; the Gateway classifies rate limiting from provider signals. A 404 may indicate a missing resource or that the App cannot see it. Inspect the sanitized result and exact workflow run before changing permissions.
+
+For a non-rate-limit 403:
+1. Read `x-accepted-github-permissions` when GitHub supplies it. This is the endpoint's accepted permission hint, not proof of the installation's current grant.
+2. Compare that hint with the GitHub App's configured permissions and the permissions approved for the exact repository installation. Permission changes require installation-owner approval before new grants become effective.
+3. Verify that the App is installed on the exact target repository and that the request used the intended repository-scoped installation token.
+4. Check the endpoint's entry in `gateway/api_contract.py` and the capability catalog; do not infer permissions from the HTTP method alone.
+5. Use `x-github-request-id` to correlate with GitHub Support or provider-side diagnostics when needed. The Gateway emits only this bounded identifier and the accepted-permissions hint, never raw response bodies or arbitrary headers.
+
+A missing accepted-permissions hint is not evidence that the endpoint needs no permission. Do not broaden token scopes or retry a permission denial automatically. A 404 remains ambiguous until repository visibility, exact resource identity, and installation access have been independently checked.
 
 For an explicit rate-limit rejection, inspect the reported headers and UTC retry time. The `gateway-queue:v1` marker records the retry time and attempt. The scheduled queue scans both open and closed labeled Issues, but only explicitly safe rate-limit failures are eligible for retry.
 
