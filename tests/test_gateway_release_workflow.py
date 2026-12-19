@@ -52,7 +52,7 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
                    "operation": "rest.releases.publish_from_workflow",
                    "target": {"repository": REPO},
                    "params": {key: value for key, value in request.params.items() if key != "idempotency_key"}}
-        parsed = parse_request(MARKER + "\\n" + json.dumps(payload))
+        parsed = parse_request(MARKER + "\n" + json.dumps(payload))
         self.assertEqual(parsed.params["idempotency_key"], release_workflow_idempotency_key(REPO, parsed.params))
 
     def test_rejects_untrusted_workflow_path(self):
