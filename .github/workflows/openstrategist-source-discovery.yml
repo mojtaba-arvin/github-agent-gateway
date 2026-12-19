@@ -6,6 +6,12 @@ on:
   schedule:
     - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Authenticated Gateway request correlation ID
+        required: false
+        default: ""
+        type: string
 permissions:
   contents: read
 
