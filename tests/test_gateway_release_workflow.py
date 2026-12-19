@@ -108,6 +108,49 @@ class ReleaseWorkflowClient:
         raise AssertionError("unexpected REQUEST " + method + " " + path)
 
 
+class ArtifactInventoryClient:
+    def paginate(self, path):
+        if path.endswith("/actions/workflows"):
+            return [{"id": 55, "path": ".github/workflows/release-distribution.yml", "state": "active"}]
+        if "/actions/workflows/55/runs?" in path:
+            return [{
+                "id": 123, "workflow_id": 55, "event": "push", "status": "completed",
+                "conclusion": "success", "head_branch": "v1.2.3", "head_sha": SHA,
+                "path": ".github/workflows/release-distribution.yml@refs/tags/v1.2.3",
+            }]
+        if path.endswith("/actions/runs/123/artifacts"):
+            return [{"id": 88, "name": "release-distribution", "expired": False, "size_in_bytes": 100}]
+        raise AssertionError("unexpected PAGINATE " + path)
+
+    def get(self, path):
+        if path.endswith("/actions/runs/123"):
+            return {
+                "id": 123, "workflow_id": 55, "event": "push", "status": "completed",
+                "conclusion": "success", "head_branch": "v1.2.3", "head_sha": SHA,
+            }
+        raise AssertionError("unexpected GET " + path)
+
+
+class ArtifactInventoryTests(unittest.TestCase):
+    def test_inventory_verifies_exact_run_and_hashes_each_artifact_file(self):
+        from gateway.api_executor import _release_workflow_artifact_inventory
+        request = make_request()
+        def download(command, **kwargs):
+            root = __import__("pathlib").Path(command[command.index("--dir") + 1])
+            (root / "distribution.zip").write_bytes(b"archive")
+            (root / "release-manifest.json").write_text('{"version":"1.2.3"}', encoding="utf-8")
+        with patch("gateway.api_executor.subprocess.run", side_effect=download):
+            run_id, files, assets, source = _release_workflow_artifact_inventory(
+                ArtifactInventoryClient(), request, "token", 55, "v1.2.3", SHA,
+                "release-distribution", 60,
+            )
+        self.assertEqual(run_id, 123)
+        self.assertEqual(set(files), {"distribution.zip", "release-manifest.json"})
+        self.assertEqual(len(assets), 2)
+        self.assertEqual(source["artifact_id"], 88)
+        self.assertEqual(source["source_sha"], SHA)
+        self.assertEqual(assets[0]["sha256"], __import__("hashlib").sha256(files[assets[0]["name"]]).hexdigest())
+
 class ReleaseWorkflowExecutionTests(unittest.TestCase):
     def test_one_execution_creates_tag_waits_for_artifact_and_publishes_bundle(self):
         request = make_request()
