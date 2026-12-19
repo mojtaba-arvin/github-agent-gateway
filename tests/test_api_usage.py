@@ -278,6 +278,51 @@ class ApiClientInstrumentationTests(unittest.TestCase):
         self.assertNotIn("private-owner", json.dumps(snapshot))
         self.assertNotIn("job-token-secret", json.dumps(snapshot))
 
+
+    def test_preview_queue_recovery_persists_installation_api_usage_artifact(self):
+        from scripts import process_gateway_queue, recover_stale_queue_runs
+
+        with tempfile.TemporaryDirectory() as directory:
+            artifact = Path(directory) / "preview-wake-api-usage.json"
+            output = Path(directory) / "github-output.txt"
+            summary_file = Path(directory) / "step-summary.md"
+
+            def fake_reconcile(token, owner, name, now):
+                response = FakeResponse(
+                    b'{"workflow_runs":[]}',
+                    headers={"X-RateLimit-Resource": "core", "X-RateLimit-Remaining": "4800"},
+                )
+                with patch("scripts.process_gateway_queue.urllib.request.urlopen", return_value=response):
+                    process_gateway_queue.api(
+                        token, "GET",
+                        "/repos/mojtaba-arvin/github-agent-gateway/actions/workflows/gateway-inbox-queue.yml",
+                    )
+                return {
+                    "repository_stale_inventory": {"available": True, "sample_limited": False, "cancelled_run_ids": []},
+                    "repository_inventory_deferred": False,
+                    "queue_worker_recovery": {
+                        "cancelled_run_ids": [], "dispatch_required": True,
+                        "queued_after": 0, "in_progress_after": 0,
+                    },
+                }
+
+            with patch.dict("os.environ", {
+                "GH_TOKEN": "preview-app-installation-secret",
+                "GITHUB_REPOSITORY": "mojtaba-arvin/github-agent-gateway",
+                "GATEWAY_API_USAGE_FILE": str(artifact),
+                "GATEWAY_GH_TOKEN_CREDENTIAL_KIND": "installation",
+                "GITHUB_OUTPUT": str(output),
+                "GITHUB_STEP_SUMMARY": str(summary_file),
+            }):
+                with patch("scripts.recover_stale_queue_runs.reconcile_recovery", side_effect=fake_reconcile):
+                    recover_stale_queue_runs.main()
+
+            snapshot = json.loads(artifact.read_text(encoding="utf-8"))
+            self.assertEqual(snapshot["request_count"], 1)
+            self.assertEqual(snapshot["groups"][0]["credential_kind"], "installation")
+            self.assertEqual(snapshot["groups"][0]["route_family"], "repository.actions")
+            self.assertNotIn("preview-app-installation-secret", json.dumps(snapshot))
+
     def test_apply_workflow_uploads_sanitized_usage_artifact(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
         self.assertIn("GATEWAY_API_USAGE_FILE: gateway-api-usage.json", workflow)
