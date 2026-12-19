@@ -118,6 +118,25 @@ class BatchPreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(CleanupError, "open issue"):
             validate_inventory(self.record, inventory)
 
+    def test_ignores_only_labeled_machine_maintained_pending_work_index(self):
+        inventory = make_inventory(open_issues=[{
+            "number": 5607,
+            "title": "chore: bootstrap pending-work state",
+            "body": "<!-- bootstrap-pending-work-state:v2 -->\nold-branch",
+            "labels": [{"name": "bootstrap:state"}],
+        }])
+        self.assertEqual(len(validate_inventory(self.record, inventory)), 1)
+
+    def test_machine_index_marker_without_exact_label_still_blocks(self):
+        inventory = make_inventory(open_issues=[{
+            "number": 5607,
+            "title": "pending-work",
+            "body": "<!-- bootstrap-pending-work-state:v2 -->\nold-branch",
+            "labels": [{"name": "other"}],
+        }])
+        with self.assertRaisesRegex(CleanupError, "open issue"):
+            validate_inventory(self.record, inventory)
+
     def test_allows_declared_open_issue_when_branch_work_is_discarded(self):
         record = make_record(linked_issue_number=99)
         inventory = make_inventory(open_issues=[{"number": 99, "title": "old-branch investigation", "body": "The rejected branch is no longer used."}])
