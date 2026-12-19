@@ -1390,7 +1390,7 @@ def _release_workflow_artifact_inventory(
                 selected_run = successful
                 break
             failed = next((item for item in candidates
-                           if item.get("status") == "completed" and item.get("conclusion") not in {"success", "neutral", "skipped"}), None)
+                           if item.get("status") == "completed" and item.get("conclusion") != "success"), None)
             if failed and not dispatch_attempted:
                 dispatch_attempted = True
                 client.request("POST", f"{repo}/actions/workflows/{workflow_id}/dispatches", {
