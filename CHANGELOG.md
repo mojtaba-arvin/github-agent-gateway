@@ -256,3 +256,5 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ### Fixed
 - Add `workflows` to the GH-022 `required_permissions` schema allowlist so workflow-file writes can be qualified before Apply.
 - Add regression coverage for GH-022 workflow permission qualification and update Bootstrap source-pin contract tests.
+
+- Add bounded rate-limit-aware queue recovery with sanitized retry diagnostics and no dispatch from incomplete scans.
