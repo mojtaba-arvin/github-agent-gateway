@@ -172,13 +172,26 @@ def main() -> int:
             for failure in failures:
                 summary.write(f"- Not dispatched: `{failure['request_id']}` ({failure['error']})\n")
 
+    batch_summary = {
+        "selected": [str(item.get("request_id", ""))[:128] for item in queue if isinstance(item, dict)],
+        "dispatched": accepted,
+        "failed": [item["request_id"] for item in failures],
+        "deferred": [],
+    }
+    print("Queue Apply batch summary: " + json.dumps(batch_summary, sort_keys=True))
+    if summary_path:
+        with open(summary_path, "a", encoding="utf-8") as summary:
+            summary.write("\\n### Queue batch request IDs\\n")
+            for key in ("selected", "dispatched", "failed", "deferred"):
+                values = ", ".join("`" + value + "`" for value in batch_summary[key]) or "none"
+                summary.write("- " + key.title() + ": " + values + "\\n")
+
     if failures:
         print(
-            "::error::One or more admitted requests were not dispatched; "
-            "their existing leases remain subject to the scheduled recovery path.",
+            "::warning::One or more requests were not dispatched; "
+            "the per-request outcomes are recorded and the queue continuation must still run.",
             file=sys.stderr,
         )
-        return 1
     return 0
 
 
