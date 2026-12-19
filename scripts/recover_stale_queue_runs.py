@@ -14,6 +14,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts import process_gateway_queue as queue
+from gateway.api_usage import ApiUsageCollector, capture_api_usage
+from gateway.api_cli import write_usage_artifact
 
 
 MAX_WORKFLOW_RUN_PAGES = 10
@@ -194,7 +196,14 @@ def main() -> int:
     owner, name = repository.split("/", 1)
     now = int(time.time())
 
-    summary = reconcile_recovery(token, owner, name, now)
+    usage = ApiUsageCollector("gateway.queue.wake_recovery", "GATEWAY-QUEUE-RECOVERY")
+    try:
+        with capture_api_usage(usage):
+            summary = reconcile_recovery(token, owner, name, now)
+    finally:
+        usage_path = os.environ.get("GATEWAY_API_USAGE_FILE", "")
+        if usage_path:
+            write_usage_artifact(usage, usage_path)
     repository_inventory = summary["repository_stale_inventory"]
     queue_worker = summary["queue_worker_recovery"]
     output_path = os.environ.get("GITHUB_OUTPUT")
