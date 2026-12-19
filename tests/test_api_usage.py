@@ -81,12 +81,15 @@ class ApiUsageCollectorTests(unittest.TestCase):
             status_code=403,
             elapsed_ms=8,
             headers={"X-RateLimit-Resource": "graphql", "X-RateLimit-Remaining": "0"},
+            rate_limit_cost=3,
         )
         snapshot = collector.snapshot()
         self.assertEqual(snapshot["request_count"], 2)
         self.assertEqual(snapshot["elapsed_ms"], 20)
         self.assertEqual(len(snapshot["groups"]), 2)
         self.assertEqual({item["status_class"] for item in snapshot["groups"]}, {"2xx", "4xx"})
+        graphql_group = next(item for item in snapshot["groups"] if item["api_family"] == "graphql")
+        self.assertEqual(graphql_group["rate_limit_cost"], 3)
         serialized = json.dumps(snapshot)
         for secret in ("private-owner", "private-repo", "never-store-this", "Authorization", "draft=true"):
             self.assertNotIn(secret, serialized)
