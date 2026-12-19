@@ -12,6 +12,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from gateway.api_cli import write_usage_artifact
+from gateway.api_usage import ApiUsageCollector, capture_api_usage
+
 try:
     from scripts.openstrategist_collection import (
         CollectionError,
@@ -64,7 +67,7 @@ def select_batch(repositories: list[dict[str, Any]], run_number: int, batch_size
     return repositories[start : start + batch_size]
 
 
-def collector_environment(token: str) -> dict[str, str]:
+def collector_environment(token: str, usage_path: Path | None = None) -> dict[str, str]:
     environment = os.environ.copy()
     for key in (
         "GATEWAY_APP_PRIVATE_KEY",
@@ -76,6 +79,9 @@ def collector_environment(token: str) -> dict[str, str]:
         environment.pop(key, None)
     environment["GH_TOKEN"] = token
     environment["GITHUB_ACTIONS"] = "true"
+    if usage_path is not None:
+        environment["GATEWAY_API_USAGE_FILE"] = str(usage_path)
+        environment["GATEWAY_API_USAGE_CREDENTIAL_KIND"] = "installation"
     return environment
 
 
@@ -318,7 +324,7 @@ def markdown_summary(summary: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def main() -> int:
+def _main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--collector-root", required=True, type=Path)
     parser.add_argument("--output-dir", required=True, type=Path)
@@ -354,7 +360,7 @@ def main() -> int:
     private_key = os.environ.get("GATEWAY_APP_PRIVATE_KEY", "")
     try:
         app_jwt = create_app_jwt(app_id, private_key)
-        app_client = GitHubAppClient(app_jwt)
+        app_client = GitHubAppClient(app_jwt, credential_kind="app_jwt")
         inventory = discover_public_repositories(app_client)
     except CollectionError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
@@ -421,7 +427,7 @@ def main() -> int:
             token = app_client.create_installation_token(
                 repository["installation_id"], repository_ids=[repository_id]
             )
-            source_client = GitHubAppClient(token)
+            source_client = GitHubAppClient(token, credential_kind="installation")
             metadata, _ = source_client.request("GET", f"/repos/{full_name}")
             if (
                 not isinstance(metadata, dict)
@@ -435,7 +441,7 @@ def main() -> int:
             bundle_dir = source_output / "bundles"
             bundle_dir.mkdir(exist_ok=True)
             candidate_path = source_output / "source-candidate.json"
-            environment = collector_environment(token)
+            environment = collector_environment(token, source_output / "api-usage.json")
             command = [
                 sys.executable,
                 str(args.collector_root / "scripts" / "github_collector.py"),
@@ -548,6 +554,15 @@ def main() -> int:
         f"succeeded={summary['succeeded']} failed={summary['failed']} evidence={evidence_count}"
     )
     return 0
+
+
+def main() -> int:
+    usage = ApiUsageCollector("openstrategist.evidence_ingestion", "OPENSTRATEGIST-SOURCE")
+    try:
+        with capture_api_usage(usage):
+            return _main()
+    finally:
+        write_usage_artifact(usage)
 
 
 if __name__ == "__main__":
