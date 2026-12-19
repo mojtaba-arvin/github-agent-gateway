@@ -47,7 +47,7 @@ class FakeGitHub:
         if method == "POST" and path == "/git/commits":
             encoded = json.dumps(payload, sort_keys=True).encode()
             sha = hashlib.sha1(encoded).hexdigest()
-            self.commits[sha] = {"message": payload["message"]}
+            self.commits[sha] = {"message": payload["message"], "tree": {"sha": payload["tree"]}, "parents": [{"sha": parent} for parent in payload["parents"]]}
             return 201, {"sha": sha}
 
         if method == "POST" and path == "/git/refs":
