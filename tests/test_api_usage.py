@@ -24,6 +24,7 @@ class FakeResponse:
         self.body = body
         self.status = status
         self.headers = headers or {}
+        self.headers = headers or {}
 
     def __enter__(self):
         return self
@@ -193,6 +194,35 @@ class ApiClientInstrumentationTests(unittest.TestCase):
         self.assertEqual(snapshot["request_count"], 1)
         self.assertEqual(snapshot["groups"][0]["credential_kind"], "installation")
 
+
+    def test_projects_v2_provisioner_separates_installation_and_user_api_usage(self):
+        from gateway import projects_v2_executor
+
+        collector = ApiUsageCollector("projects.v2.provision", "MAINTAINER-PROJECTS-V2")
+        responses = [
+            FakeResponse(b'{"number":1,"state":"open"}', headers={"X-RateLimit-Resource": "core"}),
+            FakeResponse(b'{"data":{"viewer":{"login":"owner"}}}', headers={"X-RateLimit-Resource": "graphql"}),
+        ]
+        with patch("gateway.projects_v2_executor.urllib.request.urlopen", side_effect=responses):
+            with capture_api_usage(collector):
+                projects_v2_executor.request_json(
+                    "https://api.github.com/repos/private-owner/private-repo/issues/1",
+                    "installation-token",
+                )
+                projects_v2_executor.request_json(
+                    "https://api.github.com/graphql",
+                    "project-only-token",
+                    method="POST",
+                    payload={"query": "query { viewer { login } }"},
+                    credential_kind="user",
+                )
+        snapshot = collector.snapshot()
+        self.assertEqual(snapshot["request_count"], 2)
+        self.assertEqual({item["credential_kind"] for item in snapshot["groups"]}, {"installation", "user"})
+        self.assertEqual({item["rate_limit_resource"] for item in snapshot["groups"]}, {"core", "graphql"})
+        serialized = json.dumps(snapshot)
+        for secret in ("private-owner", "private-repo", "installation-token", "project-only-token"):
+            self.assertNotIn(secret, serialized)
 
     def test_apply_workflow_uploads_sanitized_usage_artifact(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
