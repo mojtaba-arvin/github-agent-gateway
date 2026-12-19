@@ -48,6 +48,69 @@ class ObserverWorkflowTriggerTests(unittest.TestCase):
         self.assertNotIn("      - Gateway target workflow lifecycle observer", workflow)
 
 
+class PaginationSafetyTests(unittest.TestCase):
+    def test_canonical_repository_id_path_is_bound_to_exact_repo_and_endpoint(self):
+        self.assertTrue(observer.pagination_path_is_allowed(
+            "https://api.github.com/repositories/123/issues?per_page=100&page=2",
+            "/repos/owner/repo/issues",
+            123,
+        ))
+        self.assertTrue(observer.pagination_path_is_allowed(
+            "https://api.github.com/repos/owner/repo/issues?per_page=100&page=2",
+            "/repos/owner/repo/issues",
+            123,
+        ))
+        self.assertFalse(observer.pagination_path_is_allowed(
+            "https://api.github.com/repositories/456/issues?per_page=100&page=2",
+            "/repos/owner/repo/issues",
+            123,
+        ))
+        self.assertFalse(observer.pagination_path_is_allowed(
+            "https://api.github.com/repos/owner/repo/pulls?per_page=100&page=2",
+            "/repos/owner/repo/issues",
+            123,
+        ))
+        self.assertFalse(observer.pagination_path_is_allowed(
+            "https://evil.invalid/repositories/123/issues?per_page=100&page=2",
+            "/repos/owner/repo/issues",
+            123,
+        ))
+
+    @patch("scripts.observe_target_workflows.request")
+    def test_paginate_follows_canonical_repository_id_link(self, request):
+        request.side_effect = [
+            ([{"number": 1}], {
+                "link": '<https://api.github.com/repositories/123/issues?per_page=100&page=2>; rel="next"'
+            }),
+            ([{"number": 2}], {}),
+        ]
+        items = observer.paginate(
+            "token",
+            "/repos/owner/repo/issues?per_page=100",
+            "/repos/owner/repo/issues",
+            123,
+        )
+        self.assertEqual([item["number"] for item in items], [1, 2])
+        self.assertEqual(
+            request.call_args_list[1].args[2],
+            "/repositories/123/issues?per_page=100&page=2",
+        )
+
+    @patch("scripts.observe_target_workflows.request")
+    def test_paginate_rejects_foreign_repository_before_following_link(self, request):
+        request.return_value = ([], {
+            "link": '<https://api.github.com/repositories/456/issues?per_page=100&page=2>; rel="next"'
+        })
+        with self.assertRaisesRegex(ValueError, "exact repository identity or endpoint"):
+            observer.paginate(
+                "token",
+                "/repos/owner/repo/issues?per_page=100",
+                "/repos/owner/repo/issues",
+                123,
+            )
+        self.assertEqual(request.call_count, 1)
+
+
 class TargetMarkerValidationTests(unittest.TestCase):
     def test_accepts_exact_gateway_authored_marker_and_body_digest(self):
         issue, comment, marker = fixture()
@@ -172,8 +235,10 @@ class UnconfirmedCancelReconciliationTests(unittest.TestCase):
         self.assertEqual(record["request_id"], "cancel-reconcile-test-01")
 
     @patch("scripts.observe_target_workflows.paginate")
-    def test_discovery_includes_authenticated_unconfirmed_cancellations(self, paginate):
+    @patch("scripts.observe_target_workflows.request")
+    def test_discovery_includes_authenticated_unconfirmed_cancellations(self, request, paginate):
         issue, comment = self.fixture()
+        request.return_value = ({"id": 123, "full_name": GATEWAY}, {})
         paginate.side_effect = [[], [issue], [comment]]
         records = observer.discover("gateway-token", GATEWAY)
         self.assertEqual(len(records), 1)
