@@ -89,15 +89,11 @@ on:
         required: true
         type: string
 
-concurrency:
-  group: gateway-apply-${{ inputs.idempotency_key || inputs.request_id }}
-  cancel-in-progress: false
-
 permissions:
   contents: read
 
 concurrency:
-  group: gateway-target-apply-${{ inputs.repository }}
+  group: gateway-target-apply-${{ inputs.repository }}-${{ inputs.idempotency_key || inputs.request_id }}
   cancel-in-progress: false
 
 jobs:
