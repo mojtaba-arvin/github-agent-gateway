@@ -79,6 +79,30 @@ jobs:
             exit 1
           fi
 
+      - name: Check out release manifest tooling
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          path: release-tools
+          persist-credentials: false
+
+      - name: Build release provenance manifest
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          set -euo pipefail
+          GITHUB_REF="refs/tags/$RELEASE_TAG" \
+          GITHUB_SHA="$RELEASE_SHA" \
+          python3 release-tools/scripts/build_gateway_release_manifest.py \
+            --root "$GITHUB_WORKSPACE" \
+            --tag "$RELEASE_TAG" \
+            --target-sha "$RELEASE_SHA" \
+            --release-notes "$RUNNER_TEMP/release-notes.md" \
+            --workflow-run-id "$GITHUB_RUN_ID" \
+            --workflow-run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --output "$RUNNER_TEMP/gateway-release-manifest.json"
+
       - name: Mint least-privilege Gateway Release App token
         id: release-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
@@ -105,4 +129,5 @@ jobs:
             --target "$RELEASE_SHA" \
             --title "$RELEASE_TAG" \
             --notes-file "$RUNNER_TEMP/release-notes.md" \
+            "$RUNNER_TEMP/gateway-release-manifest.json#Gateway release provenance manifest" \
             "${release_args[@]}"
