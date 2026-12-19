@@ -60,7 +60,16 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.gateway-read-token.outputs.token }}
           GATEWAY_REPOSITORY: ${{ github.repository }}
+          GATEWAY_API_USAGE_FILE: gateway-target-observer-discover-api-usage.json
         run: python scripts/observe_target_workflows.py discover
+
+      - name: Upload sanitized discovery API usage evidence
+        if: always() && hashFiles('gateway-target-observer-discover-api-usage.json') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gateway-target-observer-discover-api-usage-${{ github.run_id }}
+          path: gateway-target-observer-discover-api-usage.json
+          retention-days: 7
 
   observe:
     needs: discover
@@ -102,6 +111,7 @@ jobs:
           GH_TOKEN: ${{ steps.gateway-reconcile-token.outputs.token }}
           GATEWAY_REPOSITORY: ${{ github.repository }}
           RECORD_JSON: ${{ toJson(matrix.target) }}
+          GATEWAY_API_USAGE_FILE: gateway-target-observer-verify-api-usage.json
         run: python scripts/observe_target_workflows.py verify
       - name: Mint a single-repository Actions-read token
         if: steps.verify.outputs.needs_target_observation == 'true'
@@ -121,7 +131,18 @@ jobs:
           GH_APP_TOKEN: ${{ steps.target-app-token.outputs.token }}
           GATEWAY_REPOSITORY: ${{ github.repository }}
           RECORD_JSON: ${{ toJson(matrix.target) }}
+          GATEWAY_API_USAGE_FILE: gateway-target-observer-observe-api-usage.json
         run: python scripts/observe_target_workflows.py observe
+      - name: Upload sanitized target observation API usage evidence
+        if: always() && (hashFiles('gateway-target-observer-verify-api-usage.json') != '' || hashFiles('gateway-target-observer-observe-api-usage.json') != '')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gateway-target-observer-api-usage-${{ matrix.target.issue_number }}-${{ github.run_id }}
+          path: |
+            gateway-target-observer-verify-api-usage.json
+            gateway-target-observer-observe-api-usage.json
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Wake the serialized Apply queue after a newly observed terminal target result
         if: steps.observe.outputs.queue_wakeup == 'true'
         env:
