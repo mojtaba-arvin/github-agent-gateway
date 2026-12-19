@@ -1581,7 +1581,16 @@ def main()->int:
                 else:
                     summary.append(f"Issue #{issue['number']}: malformed historical queue marker; no active label to reconcile.")
             continue
-        comment,record=markers[-1]; status=record.get("status")
+        comment,latest_record=markers[-1]
+        try:
+            record=merge_queue_marker_history(markers)
+        except ValueError as exc:
+            record=dict(latest_record)
+            quarantine_request(token,owner,name,repository,repository_id,issue,comment,record,comments,
+                "QUEUE_MARKER_HISTORY_CONFLICT",str(exc),manual_reviews)
+            summary.append(f"Issue #{issue['number']}: conflicting immutable queue marker history quarantined; automatic Apply withheld.")
+            continue
+        status=record.get("status")
         if status=="queued":
             queued_requests_seen+=1
             try:
