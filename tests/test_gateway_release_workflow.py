@@ -131,8 +131,12 @@ class ArtifactInventoryClient:
             return {
                 "id": 123, "workflow_id": 55, "event": "push", "status": "completed",
                 "conclusion": "success", "head_branch": "v1.2.3", "head_sha": SHA,
+                "path": ".github/workflows/release-distribution.yml@refs/tags/v1.2.3",
             }
         raise AssertionError("unexpected GET " + path)
+
+    def request(self, method, path, payload=None, **kwargs):
+        raise AssertionError("release inventory must not manually dispatch a replacement workflow")
 
 
 class ArtifactInventoryTests(unittest.TestCase):
@@ -154,6 +158,84 @@ class ArtifactInventoryTests(unittest.TestCase):
         self.assertEqual(source["artifact_id"], 88)
         self.assertEqual(source["source_sha"], SHA)
         self.assertEqual(assets[0]["sha256"], __import__("hashlib").sha256(files[assets[0]["name"]]).hexdigest())
+
+    def test_inventory_rejects_manual_dispatch_instead_of_accepting_it_as_tag_triggered(self):
+        from gateway.api_executor import _release_workflow_artifact_inventory
+
+        class ManualDispatchClient(ArtifactInventoryClient):
+            def paginate(self, path):
+                if path.endswith("/actions/workflows"):
+                    return super().paginate(path)
+                if "/actions/workflows/55/runs?" in path:
+                    return [{
+                        "id": 123, "workflow_id": 55, "event": "workflow_dispatch",
+                        "status": "completed", "conclusion": "success",
+                        "head_branch": "v1.2.3", "head_sha": SHA,
+                        "path": ".github/workflows/release-distribution.yml@refs/tags/v1.2.3",
+                    }]
+                raise AssertionError("unexpected PAGINATE " + path)
+
+        with patch("gateway.api_executor.time.monotonic", side_effect=[0, 1]):
+            with self.assertRaisesRegex(TaskError, "exact tag-push event"):
+                _release_workflow_artifact_inventory(
+                    ManualDispatchClient(), make_request(), "token", 55,
+                    "v1.2.3", SHA, "release-distribution", 60,
+                )
+
+    def test_inventory_fails_closed_on_failed_tag_run_without_retry(self):
+        from gateway.api_executor import _release_workflow_artifact_inventory
+
+        class FailedTagRunClient(ArtifactInventoryClient):
+            def paginate(self, path):
+                if path.endswith("/actions/workflows"):
+                    return super().paginate(path)
+                if "/actions/workflows/55/runs?" in path:
+                    return [{
+                        "id": 123, "workflow_id": 55, "event": "push",
+                        "status": "completed", "conclusion": "failure",
+                        "head_branch": "v1.2.3", "head_sha": SHA,
+                        "path": ".github/workflows/release-distribution.yml@refs/tags/v1.2.3",
+                    }]
+                raise AssertionError("unexpected PAGINATE " + path)
+
+        with patch("gateway.api_executor.time.monotonic", side_effect=[0, 1]):
+            with self.assertRaisesRegex(TaskError, "workflow failed"):
+                _release_workflow_artifact_inventory(
+                    FailedTagRunClient(), make_request(), "token", 55,
+                    "v1.2.3", SHA, "release-distribution", 60,
+                )
+
+    def test_inventory_rejects_multiple_runs_for_the_same_tag_and_source(self):
+        from gateway.api_executor import _release_workflow_artifact_inventory
+
+        class AmbiguousTagRunClient(ArtifactInventoryClient):
+            def paginate(self, path):
+                if path.endswith("/actions/workflows"):
+                    return super().paginate(path)
+                if "/actions/workflows/55/runs?" in path:
+                    return [
+                        {
+                            "id": 123, "workflow_id": 55, "event": "push",
+                            "status": "completed", "conclusion": "success",
+                            "head_branch": "v1.2.3", "head_sha": SHA,
+                            "path": ".github/workflows/release-distribution.yml@refs/tags/v1.2.3",
+                        },
+                        {
+                            "id": 124, "workflow_id": 55, "event": "push",
+                            "status": "completed", "conclusion": "success",
+                            "head_branch": "v1.2.3", "head_sha": SHA,
+                            "path": ".github/workflows/release-distribution.yml@refs/tags/v1.2.3",
+                        },
+                    ]
+                raise AssertionError("unexpected PAGINATE " + path)
+
+        with patch("gateway.api_executor.time.monotonic", side_effect=[0, 1]):
+            with self.assertRaisesRegex(TaskError, "multiple release workflow runs"):
+                _release_workflow_artifact_inventory(
+                    AmbiguousTagRunClient(), make_request(), "token", 55,
+                    "v1.2.3", SHA, "release-distribution", 60,
+                )
+
 
 class ReleaseWorkflowExecutionTests(unittest.TestCase):
     def test_one_execution_creates_tag_waits_for_artifact_and_publishes_bundle(self):
