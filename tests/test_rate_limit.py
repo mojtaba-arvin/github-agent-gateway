@@ -26,6 +26,26 @@ class RateLimitMetadataTests(unittest.TestCase):
     def test_header_output_is_allowlisted_and_sanitized(self):
         values = safe_rate_limit_headers({"X-RateLimit-Limit":"5000","X-RateLimit-Remaining":"0","X-RateLimit-Reset":"2000","X-RateLimit-Resource":"core","Retry-After":"60","Authorization":"Bearer do-not-leak","X-GitHub-Request-Id":"not-allowed","X-RateLimit-Used":"NaN"})
         self.assertEqual(values, {"x-ratelimit-limit":"5000","x-ratelimit-remaining":"0","x-ratelimit-reset":"2000","x-ratelimit-resource":"core","retry-after":"60"})
+    def test_permission_diagnostics_allow_only_bounded_provider_hints(self):
+        values = safe_github_diagnostic_headers({
+            "X-Accepted-GitHub-Permissions": "contents=read, issues=write",
+            "X-GitHub-Request-Id": "A1B2C3D4-E5F6",
+            "Authorization": "Bearer never-emit",
+            "X-Private-Header": "private",
+        })
+        self.assertEqual(values["x-accepted-github-permissions"], "contents=read, issues=write")
+        self.assertEqual(values["x-github-request-id"], "A1B2C3D4-E5F6")
+        self.assertNotIn("authorization", values)
+        self.assertNotIn("x-private-header", values)
+
+    def test_permission_diagnostics_reject_malformed_or_oversized_hints(self):
+        values = safe_github_diagnostic_headers({
+            "X-Accepted-GitHub-Permissions": "contents=read\\nAuthorization=write",
+            "X-GitHub-Request-Id": "x" * 65,
+        })
+        self.assertNotIn("x-accepted-github-permissions", values)
+        self.assertNotIn("x-github-request-id", values)
+
     def test_retry_time_is_rendered_as_utc(self):
         self.assertEqual(retry_at_iso({"Retry-After":"60"}, now_epoch=1000), "1970-01-01T00:17:40Z")
 
