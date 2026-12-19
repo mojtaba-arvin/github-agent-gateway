@@ -173,7 +173,7 @@ class DuplicateRequestValidationTests(unittest.TestCase):
 
     def test_allows_exact_failed_release_request_replay_for_same_issue(self):
         digest = "d" * 64
-        body = "\\n".join([
+        body = "\n".join([
             "gateway-result:v1", "",
             "Request: " + REQUEST_ID,
             "Request digest: " + digest,
@@ -188,7 +188,7 @@ class DuplicateRequestValidationTests(unittest.TestCase):
 
     def test_failed_release_replay_requires_exact_digest_and_safe_failure_category(self):
         digest = "d" * 64
-        body = "\\n".join([
+        body = "\n".join([
             "gateway-result:v1", "",
             "Request: " + REQUEST_ID,
             "Request digest: " + digest,
