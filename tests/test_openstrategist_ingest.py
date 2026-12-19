@@ -31,9 +31,11 @@ class ExactRepositoryTokenTests(unittest.TestCase):
             "GATEWAY_APP_PRIVATE_KEY": "private-key",
             "GH_TOKEN": "old-token",
         }, clear=True):
-            environment = collector_environment("exact-source-token")
+            environment = collector_environment("exact-source-token", Path("/tmp/collector-123-api-usage.json"))
         self.assertEqual(environment["GH_TOKEN"], "exact-source-token")
         self.assertEqual(environment["GITHUB_ACTIONS"], "true")
+        self.assertEqual(environment["GATEWAY_API_USAGE_FILE"], "/tmp/collector-123-api-usage.json")
+        self.assertEqual(environment["GATEWAY_API_USAGE_CREDENTIAL_KIND"], "installation")
         self.assertNotIn("GATEWAY_APP_ID", environment)
         self.assertNotIn("GATEWAY_APP_PRIVATE_KEY", environment)
         self.assertNotIn("GITHUB_TOKEN", environment)
