@@ -226,11 +226,12 @@
                       "bff8eb83638b51bce4c0461a912366bf074322fc",
                       "47134b8ad0ead59fcb87e240bb7b8686db746754",
                       "72f917ac2071e26f844f4fe1925f4413095052fc",
-                      "55535d6d903129dbbea218d9b4f1e005da16bf8f"
+                      "55535d6d903129dbbea218d9b4f1e005da16bf8f",
+                      "ef7512189ca516b2279925cfe361324f11c33aa6"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "Exact approved immutable Bootstrap source SHA. New GH-021 requests use the frozen functional source snapshot selected by the Gateway capability catalog; release-metadata-only commits are not eligible.",
-                    "default": "55535d6d903129dbbea218d9b4f1e005da16bf8f"
+                    "description": "Exact approved immutable Bootstrap source SHA. New GH-021 requests use the stable Bootstrap v0.2.0 Release commit pinned by the Gateway capability catalog; the RC5 functional snapshot remains compatibility-only.",
+                    "default": "ef7512189ca516b2279925cfe361324f11c33aa6"
                   },
                   "existing_pr": {
                     "type": "object",
@@ -300,11 +301,12 @@
                       "bff8eb83638b51bce4c0461a912366bf074322fc",
                       "47134b8ad0ead59fcb87e240bb7b8686db746754",
                       "72f917ac2071e26f844f4fe1925f4413095052fc",
-                      "55535d6d903129dbbea218d9b4f1e005da16bf8f"
+                      "55535d6d903129dbbea218d9b4f1e005da16bf8f",
+                      "ef7512189ca516b2279925cfe361324f11c33aa6"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "Exact approved immutable Bootstrap source SHA. New GH-021 requests use the frozen functional source snapshot selected by the Gateway capability catalog; release-metadata-only commits are not eligible.",
-                    "default": "55535d6d903129dbbea218d9b4f1e005da16bf8f"
+                    "description": "Exact approved immutable Bootstrap source SHA. New GH-021 requests use the stable Bootstrap v0.2.0 Release commit pinned by the Gateway capability catalog; the RC5 functional snapshot remains compatibility-only.",
+                    "default": "ef7512189ca516b2279925cfe361324f11c33aa6"
                   },
                   "destination_base_sha": {
                     "type": "string",
