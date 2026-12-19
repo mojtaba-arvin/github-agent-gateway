@@ -8,6 +8,7 @@ from unittest.mock import patch
 from gateway.api_contract import MARKER, parse_request, release_bundle_idempotency_key, required_permissions_for_request
 from gateway.api_executor import execute
 from gateway.task import TaskError
+from scripts.acquire_gateway_claim import should_claim_idempotency
 
 REPO = "example-org/example-repo"
 SHA = "a" * 40
@@ -45,6 +46,11 @@ def make_request(assets=None, **overrides):
 
 
 class BundleContractTests(unittest.TestCase):
+    def test_release_bundle_uses_durable_idempotency_claim(self):
+        request = make_request()
+        payload = {"operation": request.operation, "params": request.params}
+        self.assertTrue(should_claim_idempotency(payload))
+
     def test_accepts_exact_manifest_and_least_privilege(self):
         request = make_request()
         self.assertEqual(required_permissions_for_request(request), {"actions": "read", "contents": "write"})
