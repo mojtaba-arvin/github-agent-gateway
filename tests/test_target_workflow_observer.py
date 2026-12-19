@@ -139,6 +139,15 @@ class UnconfirmedCancelReconciliationTests(unittest.TestCase):
         self.assertEqual(record["run_id"], 123)
         self.assertEqual(record["request_id"], "cancel-reconcile-test-01")
 
+    @patch("scripts.observe_target_workflows.paginate")
+    def test_discovery_includes_authenticated_unconfirmed_cancellations(self, paginate):
+        issue, comment = self.fixture()
+        paginate.side_effect = [[], [issue], [comment]]
+        records = observer.discover("gateway-token", GATEWAY)
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["reconcile_kind"], "unconfirmed_cancel")
+        self.assertEqual(records[0]["run_id"], 123)
+
     @patch("scripts.observe_target_workflows.request")
     def test_reconciles_only_exact_completed_cancelled_run(self, request):
         issue, comment = self.fixture()
