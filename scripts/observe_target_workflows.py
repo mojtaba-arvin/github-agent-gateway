@@ -42,6 +42,7 @@ MARKER = "gateway-target-run:v1"
 REQUEST_MARKER = "gateway-request:v1"
 MAX_PAGES = 10
 MAX_RECORDS = 200
+MAX_GRAPHQL_COMMENT_BATCH = 5
 HEX_SHA = re.compile(r"[0-9a-f]{40}")
 REPOSITORY = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 WORKFLOW_PATH = re.compile(r"\.github/workflows/[A-Za-z0-9._/-]+\.ya?ml")
@@ -170,6 +171,152 @@ def paginate(
         current = parsed.path + (("?" + parsed.query) if parsed.query else "")
     raise ValueError("GitHub pagination exceeded the bounded page count")
 
+
+
+
+def graphql_comment_batch(
+    token: str, owner: str, name: str, issues: list[dict[str, Any]]
+) -> dict[int, tuple[list[dict[str, Any]], bool]]:
+    """Read recent comments for up to five exact Issues in one bounded GraphQL query."""
+    if (not issues or len(issues) > MAX_GRAPHQL_COMMENT_BATCH
+            or any(type(item.get("number")) is not int or item["number"] <= 0 for item in issues)):
+        raise ValueError("GraphQL comment batch is outside its bounded Issue contract")
+    variables: dict[str, Any] = {"owner": owner, "name": name}
+    selections = []
+    for index, issue in enumerate(issues):
+        variable = f"n{index}"
+        variables[variable] = issue["number"]
+        selections.append(
+            f"issue_{index}: issue(number: $" + variable + ") { comments(last: 50) { "
+            "nodes { databaseId body createdAt url author { login ... on Bot { databaseId } ... on User { databaseId } } } "
+            "pageInfo { hasPreviousPage } } }"
+        )
+    declarations = ", ".join(f"$n{index}: Int!" for index in range(len(issues)))
+    query = (
+        f"query($owner: String!, $name: String!, {declarations}) {{ "
+        "repository(owner: $owner, name: $name) { " + " ".join(selections) +
+        " } rateLimit { cost remaining } }"
+    )
+    payload = json.dumps({"query": query, "variables": variables}, separators=(",", ":")).encode()
+    request = urllib.request.Request(
+        API + "/graphql",
+        data=payload,
+        method="POST",
+        headers={
+            "Accept": "application/vnd.github+json",
+            "Authorization": "Bearer " + token,
+            "Content-Type": "application/json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "github-agent-gateway-target-observer",
+        },
+    )
+    started = time.monotonic()
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            raw = response.read(1_000_001)
+            elapsed = int((time.monotonic() - started) * 1000)
+            if len(raw) > 1_000_000:
+                record_api_request(
+                    credential_kind="installation", api_family="graphql", method="POST",
+                    endpoint="/graphql", status_code=response.status, elapsed_ms=elapsed,
+                    headers=response.headers,
+                )
+                raise ValueError("GraphQL comment response exceeded safety limit")
+            document = json.loads(raw.decode("utf-8"))
+            data = document.get("data") if isinstance(document, dict) else None
+            rate_limit = data.get("rateLimit") if isinstance(data, dict) else None
+            cost = rate_limit.get("cost") if isinstance(rate_limit, dict) else None
+            record_api_request(
+                credential_kind="installation", api_family="graphql", method="POST",
+                endpoint="/graphql", status_code=response.status, elapsed_ms=elapsed,
+                headers=response.headers, rate_limit_cost=cost if type(cost) is int else None,
+            )
+    except urllib.error.HTTPError as exc:
+        elapsed = int((time.monotonic() - started) * 1000)
+        record_api_request(
+            credential_kind="installation", api_family="graphql", method="POST",
+            endpoint="/graphql", status_code=exc.code, elapsed_ms=elapsed, headers=exc.headers,
+        )
+        raise APIError(exc.code) from exc
+    except urllib.error.URLError as exc:
+        elapsed = int((time.monotonic() - started) * 1000)
+        record_api_request(
+            credential_kind="installation", api_family="graphql", method="POST",
+            endpoint="/graphql", status_code=None, elapsed_ms=elapsed,
+        )
+        raise RuntimeError("GraphQL comment transport failed") from exc
+    if not isinstance(document, dict) or document.get("errors"):
+        raise ValueError("GraphQL comment batch was incomplete")
+    data = document.get("data")
+    repository = data.get("repository") if isinstance(data, dict) else None
+    if not isinstance(repository, dict):
+        raise ValueError("GraphQL comment batch did not return the exact repository")
+    result: dict[int, tuple[list[dict[str, Any]], bool]] = {}
+    for index, issue in enumerate(issues):
+        node = repository.get(f"issue_{index}")
+        connection = node.get("comments") if isinstance(node, dict) else None
+        page_info = connection.get("pageInfo") if isinstance(connection, dict) else None
+        nodes = connection.get("nodes") if isinstance(connection, dict) else None
+        if (not isinstance(nodes, list) or len(nodes) > 50
+                or not isinstance(page_info, dict) or type(page_info.get("hasPreviousPage")) is not bool):
+            raise ValueError("GraphQL comment connection is incomplete")
+        comments = []
+        for item in nodes:
+            if (not isinstance(item, dict) or type(item.get("databaseId")) is not int
+                    or not isinstance(item.get("body"), str)):
+                raise ValueError("GraphQL comment identity or body is incomplete")
+            author = item.get("author") if isinstance(item.get("author"), dict) else {}
+            login = author.get("login")
+            if login == "github-actions":
+                login = BOT_LOGIN
+            elif login == "mojtaba-repository-automation":
+                login = RESULT_BOT_LOGIN
+            author_id = author.get("databaseId")
+            user = {"login": login, "id": author_id} if isinstance(login, str) and type(author_id) is int else None
+            comments.append({
+                "id": item["databaseId"],
+                "body": item["body"],
+                "created_at": item.get("createdAt", ""),
+                "html_url": item.get("url", ""),
+                "user": user,
+            })
+        result[issue["number"]] = (comments, page_info["hasPreviousPage"])
+    return result
+
+
+def load_issue_comments(
+    token: str, owner: str, name: str, repository: str, repository_id: int,
+    issues: list[dict[str, Any]],
+) -> dict[int, list[dict[str, Any]]]:
+    """Use complete recent GraphQL windows; REST remains the complete-history fallback."""
+    result: dict[int, list[dict[str, Any]]] = {}
+    for offset in range(0, len(issues), MAX_GRAPHQL_COMMENT_BATCH):
+        batch = issues[offset:offset + MAX_GRAPHQL_COMMENT_BATCH]
+        try:
+            windows = graphql_comment_batch(token, owner, name, batch)
+        except Exception:
+            windows = {}
+        for issue in batch:
+            number = issue["number"]
+            window = windows.get(number)
+            if window is not None and not window[1]:
+                comments = window[0]
+                unverifiable_bot_marker = any(
+                    isinstance(comment.get("body"), str)
+                    and (comment["body"].startswith(MARKER + "\\n")
+                         or comment["body"].startswith("gateway-result:v1\\n"))
+                    and (comment.get("user") or {}).get("login") in {BOT_LOGIN, RESULT_BOT_LOGIN}
+                    and type((comment.get("user") or {}).get("id")) is not int
+                    for comment in comments
+                )
+                if not unverifiable_bot_marker:
+                    result[number] = comments
+                    continue
+            result[number] = paginate(
+                token, f"/repos/{owner}/{name}/issues/{number}/comments?per_page=100",
+                f"/repos/{owner}/{name}/issues/{number}/comments", repository_id,
+            )
+    return result
 
 def parse_json_marker(body: Any, prefix: str) -> dict[str, Any] | None:
     if not isinstance(body, str) or not body.startswith(prefix + "\n"):
@@ -467,11 +614,13 @@ def discover(token: str, gateway_repository: str) -> list[dict[str, Any]]:
     issues_path = f"/repos/{owner}/{name}/issues?state=all&labels=gateway-target-run&sort=created&direction=asc&per_page=100"
     issues = paginate(token, issues_path, f"/repos/{owner}/{name}/issues", repository_id, max_items=MAX_RECORDS)
     candidates: list[dict[str, Any]] = []
-    for issue in issues:
-        if "pull_request" in issue or type(issue.get("number")) is not int:
-            continue
-        comments_path = f"/repos/{owner}/{name}/issues/{issue['number']}/comments?per_page=100"
-        comments = paginate(token, comments_path, f"/repos/{owner}/{name}/issues/{issue['number']}/comments", repository_id)
+    target_issues = [
+        issue for issue in issues
+        if "pull_request" not in issue and type(issue.get("number")) is int
+    ]
+    target_comments = load_issue_comments(token, owner, name, gateway_repository, repository_id, target_issues)
+    for issue in target_issues:
+        comments = target_comments.get(issue["number"], [])
         matches = []
         for comment in comments:
             record = validate_marker(issue, comment, gateway_repository)
@@ -501,11 +650,14 @@ def discover(token: str, gateway_repository: str) -> list[dict[str, Any]]:
     manual_path = f"/repos/{owner}/{name}/issues?state=all&labels=gateway-manual-review&sort=created&direction=asc&per_page=100"
     manual_issues = paginate(token, manual_path, f"/repos/{owner}/{name}/issues", repository_id, max_items=max(0, MAX_RECORDS - len(candidates)))
     already = {item.get("issue_number") for item in candidates}
-    for issue in manual_issues:
-        if "pull_request" in issue or type(issue.get("number")) is not int or issue["number"] in already:
-            continue
-        comments_path = f"/repos/{owner}/{name}/issues/{issue['number']}/comments?per_page=100"
-        comments = paginate(token, comments_path, f"/repos/{owner}/{name}/issues/{issue['number']}/comments", repository_id)
+    manual_candidates = [
+        issue for issue in manual_issues
+        if "pull_request" not in issue and type(issue.get("number")) is int
+        and issue["number"] not in already
+    ]
+    manual_comments = load_issue_comments(token, owner, name, gateway_repository, repository_id, manual_candidates)
+    for issue in manual_candidates:
+        comments = manual_comments.get(issue["number"], [])
         matches = []
         for comment in comments:
             record = validate_unconfirmed_cancel_result(issue, comment, gateway_repository)
