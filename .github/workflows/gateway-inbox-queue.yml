@@ -113,7 +113,7 @@ jobs:
               output.write("reason=" + decision["reason"] + "\n")
           print("Queue continuation decision: " + decision["reason"])
       - name: Dispatch the next serialized queue scan
-        if: steps.wakeup.outputs.dispatch == 'true'
+        if: steps.wakeup.outputs.dispatch == 'true' && needs.discover.outputs.rate_limit_deferred != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           QUEUE_RUN_ID: ${{ github.run_id }}
