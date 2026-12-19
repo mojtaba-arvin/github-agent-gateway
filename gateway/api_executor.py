@@ -485,6 +485,87 @@ def _require_object(value: Any, label: str) -> dict[str, Any]:
         raise TaskError(f"{label} must be an object")
     return value
 
+def _verify_generic_rest_readback(method: str, path: str, body: Any, readback: Any) -> list[str]:
+    """Require exact read-after-write verification for generic REST mutations."""
+    if not isinstance(readback, dict):
+        raise TaskError("generic REST mutation read-back did not return an object")
+    verified: list[str] = []
+    if method == "POST":
+        if path == "/labels":
+            keys = ("name", "color", "description")
+            for key in keys:
+                if key in (body or {}) and readback.get(key) != body[key]:
+                    raise TaskError(f"generic REST label creation read-back did not match {key}")
+                if key in (body or {}):
+                    verified.append(key)
+        elif path == "/issues":
+            for key in ("title", "body", "state"):
+                if key in (body or {}):
+                    if readback.get(key) != body[key]:
+                        raise TaskError(f"generic REST issue creation read-back did not match {key}")
+                    verified.append(key)
+            if "labels" in (body or {}):
+                expected = sorted(item if isinstance(item, str) else item.get("name", "") for item in body["labels"])
+                actual = sorted(item.get("name", "") for item in (readback.get("labels") or []) if isinstance(item, dict))
+                if expected != actual:
+                    raise TaskError("generic REST issue creation read-back did not match labels")
+                verified.append("labels")
+            if "assignees" in (body or {}):
+                expected = sorted(item if isinstance(item, str) else item.get("login", "") for item in body["assignees"])
+                actual = sorted(item.get("login", "") for item in (readback.get("assignees") or []) if isinstance(item, dict))
+                if expected != actual:
+                    raise TaskError("generic REST issue creation read-back did not match assignees")
+                verified.append("assignees")
+            if "milestone" in (body or {}):
+                milestone = readback.get("milestone")
+                observed = milestone.get("number") if isinstance(milestone, dict) else None
+                if observed != body["milestone"]:
+                    raise TaskError("generic REST issue creation read-back did not match milestone")
+                verified.append("milestone")
+        elif path == "/releases":
+            for key in ("tag_name", "name", "draft", "prerelease", "body"):
+                if key in (body or {}):
+                    if readback.get(key) != body[key]:
+                        raise TaskError(f"generic REST release creation read-back did not match {key}")
+                    verified.append(key)
+        elif path == "/git/refs":
+            if readback.get("ref") != (body or {}).get("ref"):
+                raise TaskError("generic REST ref creation read-back did not match ref")
+            observed = readback.get("object", {}).get("sha") if isinstance(readback.get("object"), dict) else None
+            if observed != (body or {}).get("sha"):
+                raise TaskError("generic REST ref creation read-back did not match target SHA")
+            verified.extend(["ref", "sha"])
+        elif path == "/pages":
+            for key in ("build_type", "cname", "https_enforced"):
+                if key in (body or {}):
+                    expected = body[key]
+                    if readback.get(key) != expected:
+                        raise TaskError(f"generic REST Pages read-back did not match {key}")
+                    verified.append(key)
+        else:
+            raise TaskError("generic REST create has no registered exact read-back verifier")
+    elif method in {"PATCH", "PUT"}:
+        if path.startswith("/contents/"):
+            expected_content = (body or {}).get("content")
+            actual_content = readback.get("content")
+            if not isinstance(expected_content, str) or not isinstance(actual_content, str) or readback.get("encoding") != "base64":
+                raise TaskError("generic REST contents update read-back is missing exact base64 content")
+            normalize = lambda value: "".join(value.split())
+            if normalize(expected_content) != normalize(actual_content):
+                raise TaskError("generic REST contents update read-back did not match submitted content")
+            if not isinstance(readback.get("sha"), str) or not re.fullmatch(r"[0-9a-f]{40}", readback["sha"]):
+                raise TaskError("generic REST contents update read-back did not contain a valid blob SHA")
+            verified.extend(["content", "sha"])
+        else:
+            if not isinstance(body, dict) or not body:
+                raise TaskError("generic REST update requires a non-empty object body for exact verification")
+            for key, expected in body.items():
+                if key not in readback or readback.get(key) != expected:
+                    raise TaskError(f"generic REST update read-back did not match requested field {key}")
+                verified.append(key)
+    return verified
+
+
 def _result(operation: str, status: str, data: Any = None, **extra: Any) -> dict[str, Any]:
     return {"operation": operation, "status": status, "data": data, **extra}
 
@@ -1945,8 +2026,9 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                 raise TaskError("Pages site read-back did not confirm requested cname")
             if "https_enforced" in expected_body and readback.get("https_enforced") is not expected_body["https_enforced"]:
                 raise TaskError("Pages site read-back did not confirm requested https_enforced state")
+        verified_fields = _verify_generic_rest_readback(method, p["path"], p.get("body"), readback)
         return _result(op, "ok", {"method": method, "path": p["path"], "response": response,
-                                 "readback": readback, "verified": True})
+                                 "readback": readback, "verified_fields": verified_fields, "verified": True})
 
     if op.startswith("rest.labels."):
         if op.endswith(".list"):
