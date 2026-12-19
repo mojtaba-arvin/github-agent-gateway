@@ -10,7 +10,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ## [0.1.1] - 2026-12-19
 
 ### Changed
-- Promote Bootstrap 0.2.0-rc.4 immutable commit 72f917ac2071e26f844f4fe1925f4413095052fc to the primary GH-021 Template Update source; retain prior primary 47134b8ad0ead59fcb87e240bb7b8686db746754 as compatibility-only and preserve all previously admitted exact immutable pins.
+- Promote Bootstrap 0.2.0-rc.4 immutable commit 72f917ac2071e26f844f4fe1925f4413095052fc to the primary GH-021 Template Update source; retain prior primary 47134b8ad0ead59fcb87e240bb7b8686db746754 and prior 7bd2cdee2d3b89c762b50ed0cc1c8e611951138f as compatibility-only and preserve all previously admitted exact immutable pins.
 - Keep the Bootstrap Template Update engine source distinct from the Gateway child source pinned by the Bootstrap manifest.
 
 ### Added
