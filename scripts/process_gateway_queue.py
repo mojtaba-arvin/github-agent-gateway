@@ -721,6 +721,28 @@ def parse_marker(body:str)->dict[str,Any]|None:
     except (ValueError,TypeError): return None
     return value if isinstance(value,dict) else None
 def render(record:dict[str,Any])->str: return MARKER+"\n"+json.dumps(record,ensure_ascii=False,sort_keys=True,indent=2)
+IMMUTABLE_QUEUE_FIELDS=("request_id","request_digest","actor_id","repository","gateway_sha","preview_run","idempotency_key","operation")
+
+def merge_queue_marker_history(markers:list[tuple[dict[str,Any],dict[str,Any]]])->dict[str,Any]:
+    """Restore omitted immutable admission fields while retaining latest retry state."""
+    if not markers:
+        raise ValueError("queue marker history is empty")
+    merged=dict(markers[-1][1])
+    observed:dict[str,Any]={}
+    for _comment,record in markers:
+        for field in IMMUTABLE_QUEUE_FIELDS:
+            value=record.get(field)
+            if value in (None,""):
+                continue
+            if field in observed and observed[field]!=value:
+                raise ValueError(f"queue marker history conflicts on immutable field {field}")
+            observed[field]=value
+    for field,value in observed.items():
+        if merged.get(field) in (None,""):
+            merged[field]=value
+    return merged
+
+
 def epoch(value:str)->int:
     parsed=datetime.fromisoformat(value.replace("Z","+00:00"))
     if parsed.tzinfo is None: parsed=parsed.replace(tzinfo=timezone.utc)
