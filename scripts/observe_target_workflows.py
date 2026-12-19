@@ -7,12 +7,20 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from gateway.mutation_lifecycle import (
+    begin_mutation, finish_mutation, mutation_evidence_scope,
+    mutation_evidence_summary, record_readback,
+)
+
+MUTATION_EVIDENCE: list[dict[str, Any]] = []
 
 API = "https://api.github.com"
 BOT_LOGIN = "github-actions[bot]"
@@ -47,18 +55,36 @@ def request(token: str, method: str, path: str, payload: Any = None) -> tuple[An
     if data is not None:
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(API + path, data=data, method=method, headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=20) as response:
-            raw = response.read(1_000_001)
-            if len(raw) > 1_000_000:
-                raise ValueError("GitHub API response exceeded safety limit")
-            return (json.loads(raw.decode("utf-8")) if raw else None), {
-                key.lower(): value for key, value in response.headers.items()
-            }
-    except urllib.error.HTTPError as exc:
-        raise APIError(exc.code) from exc
-    except urllib.error.URLError as exc:
-        raise RuntimeError("GitHub API transport failed") from exc
+    started = time.monotonic()
+    with mutation_evidence_scope(MUTATION_EVIDENCE, client_family="target_observer"):
+        mutation = begin_mutation(method, path, payload, client_family="target_observer")
+        try:
+            with urllib.request.urlopen(req, timeout=20) as response:
+                raw = response.read(1_000_001)
+                elapsed = int((time.monotonic() - started) * 1000)
+                if len(raw) > 1_000_000:
+                    finish_mutation(mutation, status=response.status, response=raw, elapsed_ms=elapsed,
+                                    response_unreadable=True)
+                    raise ValueError("GitHub API response exceeded safety limit")
+                finish_mutation(mutation, status=response.status, response=raw, elapsed_ms=elapsed)
+                if mutation is None:
+                    record_readback(method, path, status=response.status, response=raw)
+                return (json.loads(raw.decode("utf-8")) if raw else None), {
+                    key.lower(): value for key, value in response.headers.items()
+                }
+        except urllib.error.HTTPError as exc:
+            raw = exc.read()
+            finish_mutation(mutation, status=exc.code, response=raw,
+                            elapsed_ms=int((time.monotonic() - started) * 1000), error=exc)
+            if mutation is None:
+                record_readback(method, path, status=exc.code, response=raw, error=exc)
+            raise APIError(exc.code) from exc
+        except urllib.error.URLError as exc:
+            finish_mutation(mutation, status=None, response=None,
+                            elapsed_ms=int((time.monotonic() - started) * 1000), error=exc)
+            if mutation is None:
+                record_readback(method, path, status=None, error=exc)
+            raise RuntimeError("GitHub API transport failed") from exc
 
 
 def paginate(token: str, path: str, expected_path: str) -> list[dict[str, Any]]:
@@ -374,6 +400,9 @@ def ensure_issue_label(token: str, owner: str, name: str, label: str, color: str
     except APIError as exc:
         if exc.status != 422:
             raise
+    observed, _ = request(token, "GET", f"/repos/{owner}/{name}/labels/{urllib.parse.quote(label, safe='')}")
+    if not isinstance(observed, dict) or observed.get("name") != label or observed.get("color") != color or observed.get("description") != description:
+        raise ValueError("repository label failed exact read-after-write verification")
 
 
 def remove_issue_label(token: str, owner: str, name: str, issue_number: int, label: str) -> None:
@@ -382,6 +411,9 @@ def remove_issue_label(token: str, owner: str, name: str, issue_number: int, lab
     except APIError as exc:
         if exc.status != 404:
             raise
+    labels, _ = request(token, "GET", f"/repos/{owner}/{name}/issues/{issue_number}/labels?per_page=100")
+    if not isinstance(labels, list) or any(isinstance(item, dict) and item.get("name") == label for item in labels):
+        raise ValueError("issue label removal failed exact read-after-write verification")
 
 
 def apply_terminal_issue_policy(token: str, gateway_repository: str, issue: dict[str, Any], status: str) -> str:
@@ -556,6 +588,7 @@ def observe_command(record: dict[str, Any], gateway_repository: str) -> None:
 
 
 def main() -> int:
+    MUTATION_EVIDENCE.clear()
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=("discover", "verify", "observe"))
     parser.add_argument("--record-json", default=os.environ.get("RECORD_JSON", ""))
@@ -573,11 +606,20 @@ def main() -> int:
         record = json.loads(args.record_json)
     except json.JSONDecodeError as exc:
         raise SystemExit("target observation record JSON is invalid") from exc
-    if args.command == "verify":
-        verify_command(record, args.gateway_repository)
-    else:
-        observe_command(record, args.gateway_repository)
-    return 0
+    try:
+        if args.command == "verify":
+            verify_command(record, args.gateway_repository)
+        else:
+            observe_command(record, args.gateway_repository)
+        return 0
+    finally:
+        summary = mutation_evidence_summary(MUTATION_EVIDENCE)
+        write_output("mutation_count", str(summary["mutation_count"]))
+        write_output("mutation_evidence_sha256", summary["mutation_evidence_sha256"])
+        summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary_path and summary["mutation_count"]:
+            with open(summary_path, "a", encoding="utf-8") as handle:
+                handle.write(f"- Mutation evidence: {summary['mutation_count']} writes; sha256={summary['mutation_evidence_sha256']}\n")
 
 
 if __name__ == "__main__":
