@@ -34,15 +34,35 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
         wake = preview.split("  wake_queue:", 1)[1]
         self.assertIn("group: gateway-inbox-queue-wakeup", wake)
         self.assertIn("cancel-in-progress: false", wake)
-        self.assertIn("actions: write", wake)
         self.assertIn("contents: read", wake)
-        self.assertIn("issues: read", wake)
-        self.assertIn("pull-requests: read", wake)
+        self.assertNotIn("actions: write", wake.split("permissions:", 1)[1].split("steps:", 1)[0])
+        self.assertNotIn("issues: read", wake.split("permissions:", 1)[1].split("steps:", 1)[0])
+        self.assertNotIn("pull-requests: read", wake.split("permissions:", 1)[1].split("steps:", 1)[0])
+        self.assertIn("id: gateway-wakeup-token", wake)
+        self.assertIn("permission-actions: write", wake)
+        self.assertIn("GH_TOKEN: ${{ steps.gateway-wakeup-token.outputs.token }}", wake)
         self.assertIn("python scripts/recover_stale_queue_runs.py", wake)
         self.assertIn("if: steps.queue-state.outputs.dispatch_required == 'true'", wake)
         self.assertNotIn("count_runs queued", wake)
         self.assertIn('cron: "*/5 * * * *"', queue)
         self.assertIn("cancel-in-progress: false", queue)
+
+    def test_preview_app_token_is_minted_only_after_trusted_actor_validation(self):
+        preview = (Path(__file__).resolve().parents[1] / ".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
+        request_index = preview.index("Validate the request contract and trusted actor")
+        token_index = preview.index("Mint Gateway App token for trusted queue admission")
+        duplicate_index = preview.index("Reject duplicate request IDs before queue admission")
+        self.assertLess(request_index, token_index)
+        self.assertLess(token_index, duplicate_index)
+        token_step = preview[token_index:duplicate_index]
+        self.assertIn("if: steps.request.outcome == 'success'", token_step)
+        self.assertIn("permission-issues: write", token_step)
+        self.assertIn("permission-actions: write", token_step)
+        duplicate = preview[duplicate_index:preview.index("Persist the validated request in the shared durable Apply queue")]
+        enqueue = preview[preview.index("Persist the validated request in the shared durable Apply queue"):preview.index("Redact a private or unverified request")]
+        self.assertIn("GH_TOKEN: ${{ steps.gateway-queue-token.outputs.token }}", duplicate)
+        self.assertIn("GH_TOKEN: ${{ steps.gateway-queue-token.outputs.token }}", enqueue)
+        self.assertIn("GATEWAY_APP_TOKEN: ${{ github.token }}", preview)
 
     def test_stale_queue_recovery_is_bounded_and_validates_filtered_pagination(self):
         root = Path(__file__).resolve().parents[1]
