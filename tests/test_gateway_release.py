@@ -53,6 +53,20 @@ class GatewayReleaseValidationTests(unittest.TestCase):
             self.assertIn("validated Gateway release " + version, result.stderr)
             self.assertIn("# GitHub Agent Gateway v" + version, notes.read_text(encoding="utf-8"))
 
+    def test_release_publication_uses_least_privilege_gateway_app_token(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github/workflows/gateway-product-release.yml").read_text(encoding="utf-8")
+        token = workflow.split("Mint least-privilege Gateway Release App token", 1)[1].split("Create GitHub Release", 1)[0]
+        self.assertIn("permission-metadata: read", token)
+        self.assertIn("permission-contents: write", token)
+        self.assertIn("GH_TOKEN: ${{ steps.release-token.outputs.token }}", workflow)
+        publish_job = workflow.split("  publish:", 1)[1].split("    steps:", 1)[0]
+        self.assertIn("permissions:\n      contents: read", publish_job)
+        self.assertNotIn("contents: write", publish_job)
+        self.assertNotIn("GH_TOKEN: ${{ github.token }}", workflow)
+        self.assertLess(workflow.index("Reconfirm tag target before publication"), workflow.index("Mint least-privilege Gateway Release App token"))
+        self.assertLess(workflow.index("Mint least-privilege Gateway Release App token"), workflow.index("Create GitHub Release"))
+
     def test_future_release_title_is_exactly_the_tag(self) -> None:
         root = Path(__file__).resolve().parents[1]
         workflow = (root / ".github/workflows/gateway-product-release.yml").read_text(encoding="utf-8")
