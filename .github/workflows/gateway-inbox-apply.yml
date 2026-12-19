@@ -201,8 +201,10 @@ jobs:
           import json, os
           from pathlib import Path
           validated=json.loads(Path("gateway-validation.json").read_text(encoding="utf-8"))
-          if validated.get("status") != "VALIDATED":
-              raise SystemExit("request validation did not complete successfully")
+          if validated.get("request_id") != os.environ["EXPECTED_REQUEST_ID"]:
+              raise SystemExit("request ID does not match workflow dispatch input")
+          if validated.get("repository") != os.environ["EXPECTED_REPOSITORY"]:
+              raise SystemExit("target repository does not match workflow concurrency scope")
           PY
 
       - name: Reject duplicate request IDs and completed replays

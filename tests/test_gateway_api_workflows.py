@@ -40,7 +40,8 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("--expected-request-id", contract)
         self.assertIn("--expected-digest", contract)
         self.assertIn("--expected-repository", contract)
-        self.assertNotIn('validated.get("request_id")', self.apply)
+        self.assertIn('validated.get("request_id") != os.environ["EXPECTED_REQUEST_ID"]', self.apply)
+        self.assertIn('validated.get("repository") != os.environ["EXPECTED_REPOSITORY"]', self.apply)
 
     def test_apply_result_requires_complete_request_correlation_fields(self):
         self.assertIn("run-name: Gateway Issue Inbox / ${{ inputs.request_id }} / ${{ inputs.request_digest }} / ${{ inputs.gateway_request_id || 'queue' }}",self.apply)
