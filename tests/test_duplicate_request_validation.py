@@ -240,6 +240,51 @@ class DuplicateRequestValidationTests(unittest.TestCase):
         self.assertEqual(result["graphql_searches"], 2)
         self.assertEqual(result["idempotency_searches"], 1)
 
+    def test_release_bundle_idempotency_is_scoped_to_target_and_rejects_replay(self):
+        key = "release-bundle-v1:" + "a" * 64
+        def body_for(issue_request_id, target):
+            return "gateway-request:v1\\n" + json.dumps({
+                "schema_version": 1,
+                "request_id": issue_request_id,
+                "operation": "rest.releases.publish_bundle",
+                "target": {"repository": target},
+                "params": {"idempotency_key": key},
+            })
+        same_target = {"number": 9, "body": body_for("other-request", "owner/repo")}
+        data = response(
+            request_nodes=[{"number": 10, "body": body_for("current-request", "owner/repo")}],
+            idempotency_nodes=[same_target],
+        )
+        with self.assertRaises(DuplicateValidationError) as caught:
+            validate_duplicate_request(
+                data, current_issue=10, request_id="current-request",
+                idempotency_key=key, operation="rest.releases.publish_bundle",
+                target_repository="owner/repo",
+            )
+        self.assertEqual(caught.exception.code, "DUPLICATE_IDEMPOTENCY_KEY")
+
+    def test_release_bundle_idempotency_does_not_cross_target_repositories(self):
+        key = "release-bundle-v1:" + "b" * 64
+        def body_for(issue_request_id, target):
+            return "gateway-request:v1\\n" + json.dumps({
+                "schema_version": 1,
+                "request_id": issue_request_id,
+                "operation": "rest.releases.publish_bundle",
+                "target": {"repository": target},
+                "params": {"idempotency_key": key},
+            })
+        other_target = {"number": 9, "body": body_for("other-request", "owner/other")}
+        data = response(
+            request_nodes=[{"number": 10, "body": body_for("current-request", "owner/repo")}],
+            idempotency_nodes=[other_target],
+        )
+        result = validate_duplicate_request(
+            data, current_issue=10, request_id="current-request",
+            idempotency_key=key, operation="rest.releases.publish_bundle",
+            target_repository="owner/repo",
+        )
+        self.assertEqual(result["idempotency_matches"], 1)
+
     def test_duplicate_request_id_in_closed_issue_is_rejected(self):
         other = {"number": 9, "state": "closed", "body": envelope("closed-request")}
         data = response(request_nodes=[{"number": 10, "body": envelope()}, other])
