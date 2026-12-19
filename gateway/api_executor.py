@@ -1787,9 +1787,14 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                 if run.get("status") == "completed":
                     break
         jobs = client.paginate(f"{repo}/actions/runs/{run_id}/jobs")
-        data={"run_id": run_id, "status": run.get("status"),
+        run_repository=((run.get("repository") or {}).get("full_name") or request.repository)
+        workflow_path=str(run.get("path") or "").split("@",1)[0]
+        data={"repository": run_repository, "run_id": run_id,
+            "workflow_id": run.get("workflow_id"), "workflow_path": workflow_path,
+            "target_ref": run.get("head_branch"), "status": run.get("status"),
             "conclusion": run.get("conclusion"), "head_sha": run.get("head_sha"),
-            "head_branch": run.get("head_branch"), "html_url": run.get("html_url"),
+            "head_branch": run.get("head_branch"), "run_url": run.get("html_url"),
+            "html_url": run.get("html_url"),
             "jobs": [{"name":j.get("name"),"status":j.get("status"),"conclusion":j.get("conclusion")} for j in jobs]}
         if op.endswith(".cancel"):
             data["cancelled"] = run.get("status") == "completed" and run.get("conclusion") == "cancelled"
