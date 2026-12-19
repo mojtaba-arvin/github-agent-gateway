@@ -39,9 +39,19 @@ jobs:
           GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}
           GATEWAY_APP_PRIVATE_KEY: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
           INVENTORY_PATH: ${{ runner.temp }}/openstrategist-public-source-inventory.json
+          GATEWAY_API_USAGE_FILE: gateway-api-usage.json
         run: |
           set -euo pipefail
           python scripts/openstrategist_collection.py --output "$INVENTORY_PATH"
+
+      - name: Upload sanitized GitHub App API usage evidence
+        if: always() && hashFiles('gateway-api-usage.json') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: openstrategist-source-discovery-api-usage-${{ github.run_id }}
+          path: gateway-api-usage.json
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Upload short-lived public inventory for acceptance and diagnostics
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
