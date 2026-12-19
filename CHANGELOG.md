@@ -10,7 +10,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ## [0.1.2] - 2026-12-19
 
 ### Changed
-- Release Gateway 0.1.2 with an immutable Skill contract aligned to frozen Bootstrap RC5 snapshot 55535d6d903129dbbea218d9b4f1e005da16bf8f as the primary GH-021 Template Update source; retain RC4 and earlier exact source pins as compatibility-only. The stable Bootstrap 0.2.0 metadata-only commit ef7512189ca516b2279925cfe361324f11c33aa6 is the GH-008 release-metadata/tag target, not an allowed GH-021 Template Update source.
+- Release Gateway 0.1.2 with an immutable Skill contract aligned to frozen Bootstrap RC5 snapshot 55535d6d903129dbbea218d9b4f1e005da16bf8f as the primary GH-021 Template Update source; retain RC4 commit 72f917ac2071e26f844f4fe1925f4413095052fc and earlier exact source pins as compatibility-only. The stable Bootstrap 0.2.0 metadata-only commit ef7512189ca516b2279925cfe361324f11c33aa6 is the GH-008 release-metadata/tag target, not an allowed GH-021 Template Update source.
 - Keep the existing Bootstrap child Skill pin at Gateway 0.1.1 commit 5b34eb3008920a73ecaa1c714e2593ffe5b271e4 until the reviewed child-pin upgrade tracked by #9375 is merged; never use the new 0.1.2 Skill under a consumer lock that still declares 0.1.1.
 
 ### Fixed
