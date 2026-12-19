@@ -570,7 +570,7 @@ def post_issue_comment_verified(token: str, owner: str, name: str, issue_number:
     comment_id = result.get("id") if isinstance(result, dict) else None
     if type(comment_id) is not int or comment_id <= 0:
         raise ValueError("Gateway reconciliation comment creation did not return a valid ID")
-    observed, _ = request(token, "GET", f"/repos/{owner}/{name}/issues/comments/{comment_id}")
+    observed, _ = request(token, "GET", f"/repos/{owner}/{name}/issues/comments/{comment_id}", readback_of=f"/repos/{owner}/{name}/issues/{issue_number}/comments")
     if not isinstance(observed, dict) or observed.get("body") != body:
         raise ValueError("Gateway reconciliation comment failed exact read-after-write verification")
     return comment_id
@@ -587,7 +587,7 @@ def reconcile_unconfirmed_cancel(
     for comment in comments:
         marker = parse_json_marker(comment.get("body"), "gateway-inbox:v1")
         author = comment.get("user") or {}
-        if (author.get("login") == RESULT_BOT_LOGIN and author.get("id") == RESULT_BOT_ID
+        if (author.get("login") == BOT_LOGIN and author.get("id") == BOT_ID
                 and marker and marker.get("request_id") == record["request_id"]
                 and marker.get("status") == "RECONCILED_CANCELLED"):
             existing.append(marker)
@@ -617,7 +617,7 @@ def reconcile_unconfirmed_cancel(
         }
         post_issue_comment_verified(
             token, owner, name, issue_number,
-            "gateway-inbox:v1\\n" + json.dumps(marker, ensure_ascii=False, sort_keys=True, indent=2),
+            "gateway-inbox:v1\n" + json.dumps(marker, ensure_ascii=False, sort_keys=True, indent=2),
         )
     ensure_issue_label(token, owner, name, "gateway-target-cancelled", "d4c5f9",
                        "Target workflow cancellation verified by read-only terminal reconciliation.")
