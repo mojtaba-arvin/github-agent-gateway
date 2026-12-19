@@ -9,6 +9,7 @@ class AgentNativeWatchdogSchedulerContractTests(unittest.TestCase):
         self.assertIn('cron: "*/5 * * * *"', workflow)
         self.assertIn("workflow_dispatch:", workflow)
         self.assertIn("gateway_request_id:", workflow)
+        self.assertIn('default: ""', workflow)
         run_name = next(line for line in workflow.splitlines() if line.startswith("run-name:"))
         self.assertNotIn("inputs.", run_name)
         self.assertIn("github.run_id", run_name)
