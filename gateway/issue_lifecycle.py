@@ -94,6 +94,36 @@ _FAILURE_CLOSE_CATEGORIES: Final[frozenset[str]] = frozenset({
 })
 
 
+_UNCONFIRMED_MUTATION_OUTCOMES: Final[frozenset[str]] = frozenset({
+    "in_flight",
+    "accepted",
+    "accepted_unreadable",
+    "unconfirmed_graphql_errors",
+    "unconfirmed_transport_error",
+    "unconfirmed_upstream_error",
+})
+
+
+def has_unconfirmed_mutation_evidence(evidence: object) -> bool:
+    """Return true when a failed executor may have applied a mutation.
+
+    Rejected writes are known not to have been accepted. Every other recorded
+    mutation outcome is conservatively quarantined when the overall executor
+    failed, because a later read-back or workflow step may have failed.
+    """
+    if not isinstance(evidence, list):
+        return False
+    for item in evidence:
+        if not isinstance(item, dict):
+            continue
+        outcome = item.get("outcome")
+        if outcome in _UNCONFIRMED_MUTATION_OUTCOMES:
+            return True
+        if item.get("accepted") is True:
+            return True
+    return False
+
+
 def close_reason_for_failure(category: object, retryable: object) -> str | None:
     """Close a published deterministic non-retryable failure as not planned.
 
