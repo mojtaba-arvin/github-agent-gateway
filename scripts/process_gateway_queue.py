@@ -543,21 +543,21 @@ def graphql_comment_batch(token:str,owner:str,name:str,issues:list[dict[str,Any]
                 if len(raw)>1_000_000: raise ValueError("GraphQL comment response exceeded safety limit")
                 record_readback("POST","graphql",status=response.status,response=raw)
                 document=json.loads(raw.decode())
-    except urllib.error.HTTPError as exc:
-        detail=exc.read(2048).decode("utf-8","replace")
-        METRICS["api_errors"]+=1
-        METRICS["http_error_responses"]+=1
-        if is_rate_limit_response(exc.code,exc.headers,detail): METRICS["rate_limit_responses"]+=1
-        METRICS["graphql_comment_errors"]+=1
-        raise
-    except urllib.error.URLError:
-        METRICS["api_errors"]+=1
-        METRICS["transport_errors"]+=1
-        METRICS["graphql_comment_errors"]+=1
-        raise
-    except (ValueError,json.JSONDecodeError):
-        METRICS["graphql_comment_errors"]+=1
-        raise
+        except urllib.error.HTTPError as exc:
+            detail=exc.read(2048).decode("utf-8","replace")
+            METRICS["api_errors"]+=1
+            METRICS["http_error_responses"]+=1
+            if is_rate_limit_response(exc.code,exc.headers,detail): METRICS["rate_limit_responses"]+=1
+            METRICS["graphql_comment_errors"]+=1
+            raise
+        except urllib.error.URLError:
+            METRICS["api_errors"]+=1
+            METRICS["transport_errors"]+=1
+            METRICS["graphql_comment_errors"]+=1
+            raise
+        except (ValueError,json.JSONDecodeError):
+            METRICS["graphql_comment_errors"]+=1
+            raise
     if not isinstance(document,dict) or document.get("errors"):
         METRICS["graphql_comment_errors"]+=1
         raise ValueError("GraphQL comment batch was incomplete")
