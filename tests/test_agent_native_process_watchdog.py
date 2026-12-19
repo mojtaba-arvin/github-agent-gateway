@@ -212,7 +212,8 @@ def test_watchdog_run_name_is_safe_for_schedule_and_manual_dispatch():
     scheduler = (root / "agent-native-process-watchdog-scheduler.yml").read_text(encoding="utf-8")
     assert "run-name: Agent Native process watchdog / ${{ github.event_name }} / ${{ github.run_id }}" in workflow
     run_name = next(line for line in workflow.splitlines() if line.startswith("run-name:"))
-    assert "inputs." not in run_name
+    assert "${{ inputs.gateway_request_id" not in run_name
+    assert "github.event.inputs.gateway_request_id || github.run_id" in run_name
     assert 'cron: "*/5 * * * *"' in scheduler
     assert "  workflow_dispatch:" in workflow
     assert "gateway_request_id:" in workflow
