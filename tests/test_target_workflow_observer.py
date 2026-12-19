@@ -78,6 +78,38 @@ class TargetMarkerValidationTests(unittest.TestCase):
         self.assertIsNone(observer.validate_marker(issue, comment, GATEWAY))
 
 
+class ObserverResponse:
+    status = 200
+    headers = {}
+
+    def __init__(self, payload):
+        self.payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self, limit=None):
+        return json.dumps(self.payload).encode("utf-8")
+
+
+class ObserverMutationEvidenceTests(unittest.TestCase):
+    def test_observer_mutation_is_recorded_and_same_route_readback_is_attached(self):
+        observer.MUTATION_EVIDENCE.clear()
+        responses = [ObserverResponse({"id": 9, "body": "created"}),
+                     ObserverResponse({"id": 9, "body": "created"})]
+        with patch("scripts.observe_target_workflows.urllib.request.urlopen", side_effect=responses):
+            observer.request("token", "POST", "/repos/owner/gateway/issues/9/comments", {"body": "created"})
+            observer.request("token", "GET", "/repos/owner/gateway/issues/9/comments")
+        self.assertEqual(len(observer.MUTATION_EVIDENCE), 1)
+        evidence = observer.MUTATION_EVIDENCE[0]
+        self.assertEqual(evidence["client"], "target_observer")
+        self.assertEqual(evidence["outcome"], "accepted")
+        self.assertEqual(evidence["readbacks"][0]["observation"], "found")
+
+
 class UnconfirmedCancelReconciliationTests(unittest.TestCase):
     def fixture(self):
         request_id = "cancel-reconcile-test-01"
