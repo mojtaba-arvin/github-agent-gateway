@@ -858,10 +858,10 @@
         "contents:write"
       ],
       "api_surface": "GET/POST/PATCH/DELETE /repos/{owner}/{repo}/releases; release asset endpoints",
-      "required_behavior": "The single-request publish_from_workflow operation creates or verifies an immutable tag, waits for the exact successful distribution workflow, derives the artifact manifest, and publishes the complete Release. publish_bundle remains available when a prebuilt artifact and explicit manifest already exist.",
+      "required_behavior": "The single-request publish_from_workflow operation creates or verifies an immutable tag, waits for the exact successful distribution workflow, derives the artifact manifest, and publishes the complete Release. The standalone publish_bundle operation verifies and publishes a complete multi-asset bundle from one successful same-repository workflow artifact and an explicit digest manifest.",
       "safety_constraints": "Publishing is consequential and requires approval policy; do not claim artifact provenance unless verified; never silently replace published release assets.",
       "acceptance_criteria": "Create draft, upload approved asset, verify checksum/source, publish only after approval, and read back release state.",
-      "implementation_notes": "For one-command end-to-end release, GH-008 requires Actions:write, Administration:write, and Contents:write. The operation creates/reuses only an exact tag, waits for the exact workflow path/tag/source SHA, verifies one artifact and all assets, then creates/resumes and publishes the Release. The granular and prebuilt-bundle operations remain backward-compatible.",
+      "implementation_notes": "For one-command end-to-end release, publish_from_workflow requires Actions:write, Administration:write, and Contents:write. The standalone publish_bundle operation requires Actions:read and Contents:write; it validates the exact tag/commit, artifact provenance and digest manifest, creates or resumes only an exact draft, verifies remote assets, and publishes only after complete verification. Both paths use the shared guarded Release transaction; granular operations remain backward-compatible.",
       "live_e2e_evidence": {
         "verified_operations": [
           "rest.releases.list",
@@ -870,11 +870,10 @@
           "rest.releases.publish",
           "rest.releases.delete",
           "rest.releases.asset_upload_from_artifact",
-          "rest.releases.publish_from_workflow"
-        ],
-        "pending_operations": [
+          "rest.releases.publish_from_workflow",
           "rest.releases.publish_bundle"
         ],
+        "pending_operations": [],
         "evidence": [
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
@@ -1113,6 +1112,46 @@
               }
             ],
             "note": "One Gateway release request created the tag, reused the exact successful tag-push build after safe recovery, verified the single artifact, uploaded four assets, verified all remote SHA-256 digests, and published the immutable prerelease. The final successful Apply reused the original request ID, exact body digest, and derived idempotency key."
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-repository-bootstrap",
+            "source_issue": 9322,
+            "workflow_run": 50450195958,
+            "operation": "rest.releases.publish_bundle",
+            "result": "success_readback_verified",
+            "release_id": 488780879,
+            "tag_name": "v0.2.0-rc.4",
+            "target_sha": "72f917ac2071e26f844f4fe1925f4413095052fc",
+            "artifact_id": 17289968536,
+            "artifact_run_id": 50441439151,
+            "artifact_name": "bootstrap-0.2.0-rc.4-distribution",
+            "asset_count": 4,
+            "draft": false,
+            "prerelease": true,
+            "immutable": true,
+            "assets": [
+              {
+                "name": "SHA256SUMS",
+                "sha256": "3c20c2354d4e3360bce49705d0ec1c26c04177a51b4ac3f1a88e2b7ea1709906",
+                "remote_digest_verified": true
+              },
+              {
+                "name": "github-repository-bootstrap-0.2.0-rc.4.tar.gz",
+                "sha256": "7a5f608949a7de37a9e7a0ae1b5b0d1c6d9cee753162745fb3d835746f9a8946",
+                "remote_digest_verified": true
+              },
+              {
+                "name": "github-repository-bootstrap-0.2.0-rc.4.zip",
+                "sha256": "d93231e53ed4ae4b4ad395953e0e52e4ed45d08c15f5fd84ebb7301c6617efb7",
+                "remote_digest_verified": true
+              },
+              {
+                "name": "release-manifest.json",
+                "sha256": "2b070e8104dca1a21b41696ca827ca44d628c7a7b84f2d524acb124b175f3a78",
+                "remote_digest_verified": true
+              }
+            ],
+            "note": "Standalone publish_bundle request verified the existing published Release and all four remote asset digests from the exact successful same-repository artifact. No duplicate Release or asset uploads were created; the shared executor's create/upload/publish path is also covered by contract/executor tests and the publish_from_workflow live acceptance."
           }
         ],
         "cleanup_verified": true,
