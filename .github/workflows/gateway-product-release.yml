@@ -79,13 +79,6 @@ jobs:
             exit 1
           fi
 
-      - name: Check out release manifest tooling
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          ref: main
-          path: release-tools
-          persist-credentials: false
-
       - name: Build release provenance manifest
         env:
           RELEASE_TAG: ${{ inputs.tag }}
