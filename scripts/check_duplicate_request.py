@@ -3,7 +3,15 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
+from pathlib import Path
 from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from gateway.api_contract import release_workflow_idempotency_key
 
 
 class DuplicateValidationError(ValueError):
@@ -121,7 +129,7 @@ def validate_duplicate_request(
             "This request_id is already present in another Gateway Issue.",
         )
 
-    requires_idempotency_search = bool(idempotency_key and operation in {"bootstrap.adoption", "bootstrap.self_adoption", "workflow.dispatch"})
+    requires_idempotency_search = bool(idempotency_key and operation in {"bootstrap.adoption", "bootstrap.self_adoption", "workflow.dispatch", "rest.releases.publish_bundle", "rest.releases.publish_from_workflow"})
     idempotency_nodes: list[dict[str, Any]] = []
     if requires_idempotency_search:
         idempotency_nodes = _search_nodes(data, "idempotencyMatches")
@@ -131,8 +139,17 @@ def validate_duplicate_request(
             payload = _request_payload(item.get("body"))
             params = payload.get("params") if payload else None
             payload_target = payload.get("target") if payload else None
+            if (operation == "rest.releases.publish_from_workflow" and isinstance(params, dict)
+                    and not params.get("idempotency_key") and isinstance(payload_target, dict)):
+                try:
+                    target_name = payload_target.get("repository")
+                    if not isinstance(target_name, str):
+                        raise ValueError("target repository is missing")
+                    params["idempotency_key"] = release_workflow_idempotency_key(target_name, params)
+                except (KeyError, TypeError, ValueError):
+                    params["idempotency_key"] = ""
             same_target = (
-                operation != "workflow.dispatch"
+                operation not in {"workflow.dispatch", "rest.releases.publish_bundle", "rest.releases.publish_from_workflow"}
                 or not target_repository
                 or (isinstance(payload_target, dict)
                     and payload_target.get("repository") == target_repository)
@@ -142,6 +159,10 @@ def validate_duplicate_request(
                     and ((operation == "workflow.dispatch" and params.get("idempotency_key") == idempotency_key)
                          or (operation in {"bootstrap.adoption", "bootstrap.self_adoption"}
                              and params.get("operation") in {"apply", "template_update_apply"}
+                             and params.get("idempotency_key") == idempotency_key)
+                         or (operation == "rest.releases.publish_bundle"
+                             and params.get("idempotency_key") == idempotency_key)
+                         or (operation == "rest.releases.publish_from_workflow"
                              and params.get("idempotency_key") == idempotency_key))):
                 raise DuplicateValidationError(
                     "DUPLICATE_IDEMPOTENCY_KEY",

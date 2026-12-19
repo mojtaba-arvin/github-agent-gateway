@@ -62,6 +62,47 @@ def template_update_idempotency_key(
     return "template-update-v1:" + hashlib.sha256(canonical).hexdigest()
 
 
+def release_bundle_idempotency_key(repository: str, params: dict[str, Any]) -> str:
+    """Bind one release publication to its immutable tag, notes, artifact, and asset manifest."""
+    payload = {
+        "repository": repository.casefold(),
+        "tag_name": params["tag_name"],
+        "target_sha": params["target_sha"],
+        "body": params["body"],
+        "artifact_run_id": params["artifact_run_id"],
+        "artifact_name": params["artifact_name"],
+        "assets": sorted(
+            [
+                {
+                    "name": item["name"],
+                    "content_type": item["content_type"],
+                    "artifact_path": item["artifact_path"],
+                    "sha256": item["sha256"],
+                }
+                for item in params["assets"]
+            ],
+            key=lambda item: item["name"],
+        ),
+    }
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return "release-bundle-v1:" + hashlib.sha256(canonical).hexdigest()
+
+
+def release_workflow_idempotency_key(repository: str, params: dict[str, Any]) -> str:
+    """Bind one end-to-end release to the exact source, workflow, and release metadata."""
+    payload = {
+        "repository": repository.casefold(),
+        "tag_name": params["tag_name"],
+        "target_sha": params["target_sha"],
+        "tag_message": params["tag_message"],
+        "body": params["body"],
+        "workflow_path": params["workflow_path"],
+        "artifact_name": params["artifact_name"],
+    }
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return "release-workflow-v1:" + hashlib.sha256(canonical).hexdigest()
+
+
 def _validate_template_update_existing_pr(value: Any) -> None:
     required = {"pull_request_number", "tracking_issue_number", "head_branch", "head_sha"}
     if not isinstance(value, dict) or set(value) != required:
@@ -144,6 +185,8 @@ OPERATIONS: dict[str, Operation] = {
     "rest.releases.delete": Operation("GH-008", {"contents":"write"}, frozenset({"release_id"}), high_risk=True),
     "rest.releases.asset_upload": Operation("GH-008", {"contents":"write"}, frozenset({"release_id","name","content_type","content_base64"}), high_risk=True),
     "rest.releases.asset_upload_from_artifact": Operation("GH-008", {"actions":"read","contents":"write"}, frozenset({"release_id","name","content_type","artifact_run_id","artifact_name","artifact_path","sha256"}), high_risk=True),
+    "rest.releases.publish_bundle": Operation("GH-008", {"actions":"read","contents":"write"}, frozenset({"tag_name","target_sha","body","artifact_run_id","artifact_name","assets","idempotency_key"}), high_risk=True),
+    "rest.releases.publish_from_workflow": Operation("GH-008", {"actions":"write","administration":"write","contents":"write"}, frozenset({"tag_name","target_sha","tag_message","body","workflow_path","artifact_name"}), frozenset({"idempotency_key","poll_timeout_seconds"}), high_risk=True),
     "rest.check_runs.list": Operation("GH-009", {"checks":"read"}, frozenset({"sha"})),
     "rest.deployments.list": Operation("GH-010", {"deployments":"read"}, frozenset(), frozenset({"ref","environment","task"})),
     "rest.deployments.create": Operation("GH-010", {"deployments":"write"}, frozenset({"ref","environment","auto_merge","required_contexts"}), frozenset({"task","payload","description","transient_environment","production_environment"}), high_risk=True),
@@ -1245,6 +1288,66 @@ def parse_request(body: str) -> GatewayRequest:
             raise TaskError("organization must match the target repository owner")
     if "content_base64" in params and (not isinstance(params["content_base64"],str) or len(params["content_base64"]) > 32_000):
         raise TaskError("asset content must be base64 and no larger than 24 KB")
+    if operation == "rest.releases.publish_from_workflow":
+        tag_name = params.get("tag_name")
+        if not isinstance(tag_name, str) or not _valid_git_tag_name(tag_name) or not tag_name.startswith("v"):
+            raise TaskError("tag_name must be one safe v-prefixed immutable release tag")
+        if not isinstance(params.get("target_sha"), str) or not re.fullmatch(r"[0-9a-f]{40}", params["target_sha"]):
+            raise TaskError("target_sha must be a full lowercase 40-character commit SHA")
+        if not isinstance(params.get("tag_message"), str) or not params["tag_message"].strip() or len(params["tag_message"]) > 2000:
+            raise TaskError("tag_message must be bounded and non-empty")
+        if not isinstance(params.get("body"), str) or not params["body"].strip() or len(params["body"]) > 60_000:
+            raise TaskError("body must contain bounded non-empty release notes")
+        workflow_path = params.get("workflow_path")
+        if (not isinstance(workflow_path, str) or not re.fullmatch(r"\.github/workflows/[a-z0-9][a-z0-9._-]{0,100}\.ya?ml", workflow_path)):
+            raise TaskError("workflow_path must be one exact workflow file under .github/workflows")
+        if not isinstance(params.get("artifact_name"), str) or not params["artifact_name"] or len(params["artifact_name"]) > 128:
+            raise TaskError("artifact_name must be a bounded non-empty artifact name")
+        timeout = params.get("poll_timeout_seconds", 600)
+        if type(timeout) is not int or not 60 <= timeout <= 900:
+            raise TaskError("poll_timeout_seconds must be an integer between 60 and 900")
+        expected_key = release_workflow_idempotency_key(repository, params)
+        supplied_key = params.get("idempotency_key")
+        if supplied_key is not None and supplied_key != expected_key:
+            raise TaskError("idempotency_key must bind the exact target, tag, commit, notes, workflow, and artifact")
+        params["idempotency_key"] = expected_key
+    if operation == "rest.releases.publish_bundle":
+        tag_name = params.get("tag_name")
+        if not isinstance(tag_name, str) or not _valid_git_tag_name(tag_name) or not tag_name.startswith("v"):
+            raise TaskError("tag_name must be one safe v-prefixed immutable release tag")
+        if not isinstance(params.get("target_sha"), str) or not re.fullmatch(r"[0-9a-f]{40}", params["target_sha"]):
+            raise TaskError("target_sha must be a full lowercase 40-character commit SHA")
+        if not isinstance(params.get("body"), str) or not params["body"].strip() or len(params["body"]) > 60_000:
+            raise TaskError("body must contain bounded non-empty release notes")
+        if not isinstance(params.get("artifact_name"), str) or not params["artifact_name"] or len(params["artifact_name"]) > 128:
+            raise TaskError("artifact_name must be a bounded non-empty artifact name")
+        assets = params.get("assets")
+        if not isinstance(assets, list) or not 1 <= len(assets) <= 20:
+            raise TaskError("assets must contain between 1 and 20 declared release assets")
+        names, paths = set(), set()
+        for item in assets:
+            required_asset_fields = {"name", "content_type", "artifact_path", "sha256"}
+            if not isinstance(item, dict) or set(item) != required_asset_fields:
+                raise TaskError("each release asset must contain exactly name, content_type, artifact_path, and sha256")
+            name = item["name"]
+            if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", name) or name in names:
+                raise TaskError("release asset names must be safe and unique")
+            names.add(name)
+            artifact_path = item["artifact_path"]
+            if (not isinstance(artifact_path, str) or not artifact_path or len(artifact_path) > 512
+                    or artifact_path.startswith("/") or "\\" in artifact_path
+                    or any(part in {"", ".", ".."} for part in artifact_path.split("/"))):
+                raise TaskError("release asset artifact_path must be a safe relative POSIX path")
+            if artifact_path in paths:
+                raise TaskError("release asset artifact paths must be unique")
+            paths.add(artifact_path)
+            if not isinstance(item["sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", item["sha256"]):
+                raise TaskError("each release asset sha256 must be a full lowercase SHA-256 digest")
+            if not isinstance(item["content_type"], str) or not re.fullmatch(r"[A-Za-z0-9.+-]+/[A-Za-z0-9.+-]+", item["content_type"]):
+                raise TaskError("each release asset content_type is invalid")
+        expected_key = release_bundle_idempotency_key(repository, params)
+        if params.get("idempotency_key") != expected_key:
+            raise TaskError("idempotency_key must bind the exact target, tag, commit, notes, artifact, and asset manifest")
     if operation == "rest.releases.asset_upload_from_artifact":
         if not isinstance(params["artifact_name"],str) or not params["artifact_name"] or len(params["artifact_name"]) > 128:
             raise TaskError("invalid artifact_name")

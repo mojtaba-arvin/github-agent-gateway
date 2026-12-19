@@ -8,6 +8,8 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ## [Unreleased]
 
 ### Fixed
+- Keep Gateway request correlation in the watchdog scheduler run-name through the always-available event payload, with a run-ID fallback for schedule events.
+- Remove workflow-dispatch-only context from the Agent Native scheduler run-name so the five-minute schedule remains valid; pass manual Gateway correlation through the reusable watchdog and its append-only audit.
 - Preserve the exact tag name and peeled commit when updating existing draft Release metadata; fail closed if read-after-write shows tag detachment or target drift.
 - Treat unmatched workflow dispatch and still-pending workflow cancellation as RESULT_UNCONFIRMED; quarantine them instead of allowing an automatic replay.
 

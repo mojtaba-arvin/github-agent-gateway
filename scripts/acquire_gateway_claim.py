@@ -22,6 +22,7 @@ ROOT = next(
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from gateway.api_contract import release_workflow_idempotency_key
 from gateway.mutation_lifecycle import (
     begin_mutation, finish_mutation, mutation_evidence_scope,
     mutation_evidence_summary, record_readback,
@@ -227,7 +228,7 @@ def should_claim_idempotency(request: dict) -> bool:
     )
     # Every workflow.dispatch receives an atomic claim. Without an explicit key,
     # the claim is derived from target repository + workflow + ref + inputs.
-    return bootstrap_apply or operation == "workflow.dispatch"
+    return bootstrap_apply or operation in {"workflow.dispatch", "rest.releases.publish_bundle", "rest.releases.publish_from_workflow"}
 
 
 def parse_request_body(body: str) -> dict:
@@ -298,6 +299,8 @@ def main() -> int:
         target_repository = (request.get("target") or {}).get("repository")
         params = request.get("params") or {}
         idempotency_key = params.get("idempotency_key") or ""
+        if operation == "rest.releases.publish_from_workflow" and not idempotency_key:
+            idempotency_key = release_workflow_idempotency_key(target_repository, params)
 
         expected = {
             "request_id": os.environ["REQUEST_ID"],
@@ -365,7 +368,7 @@ def main() -> int:
                     api, kind="idempotency", key=claim_key, metadata=metadata, main_sha=main_sha, tree_sha=tree_sha
                 )
             except ClaimError as error:
-                if operation == "workflow.dispatch" and str(error) == "CLAIM_ALREADY_HELD":
+                if operation in {"workflow.dispatch", "rest.releases.publish_bundle", "rest.releases.publish_from_workflow"} and str(error) == "CLAIM_ALREADY_HELD":
                     raise ClaimError("DUPLICATE_IDEMPOTENCY_KEY") from error
                 raise
         result.update({
