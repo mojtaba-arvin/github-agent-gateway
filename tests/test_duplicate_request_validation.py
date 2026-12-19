@@ -290,13 +290,13 @@ class DuplicateRequestValidationTests(unittest.TestCase):
         params = {
             "tag_name": "v1.2.3", "target_sha": "a" * 40,
             "tag_message": "Release v1.2.3",
-            "body": "## [1.2.3] - 2026-12-19\\n",
+            "body": "## [1.2.3] - 2026-12-19\n",
             "workflow_path": ".github/workflows/release-distribution.yml",
             "artifact_name": "release-distribution",
         }
         key = release_workflow_idempotency_key("owner/repo", params)
         def body_for(issue_request_id):
-            return "gateway-request:v1\\n" + json.dumps({
+            return "gateway-request:v1\n" + json.dumps({
                 "schema_version": 1, "request_id": issue_request_id,
                 "operation": "rest.releases.publish_from_workflow",
                 "target": {"repository": "owner/repo"}, "params": params,
