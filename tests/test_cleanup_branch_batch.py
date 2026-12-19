@@ -8,6 +8,7 @@ from scripts.cleanup_branch_batch import (
     parse_authorization,
     parse_comment_digest,
     validate_inventory,
+    _normalize_branch_ref_name,
 )
 
 REPO = "mojtaba-arvin/github-agent-gateway"
@@ -49,6 +50,22 @@ def make_inventory(**overrides):
     }
     inventory.update(overrides)
     return inventory
+
+
+class GraphQLRefNameNormalizationTests(unittest.TestCase):
+    def test_normalizes_refs_heads_name(self):
+        self.assertEqual(_normalize_branch_ref_name("refs/heads/feature/example"), "heads/feature/example")
+
+    def test_normalizes_heads_name(self):
+        self.assertEqual(_normalize_branch_ref_name("heads/feature/example"), "heads/feature/example")
+
+    def test_normalizes_name_only(self):
+        self.assertEqual(_normalize_branch_ref_name("feature/example"), "heads/feature/example")
+
+    def test_rejects_empty_or_non_string_names(self):
+        self.assertIsNone(_normalize_branch_ref_name(""))
+        self.assertIsNone(_normalize_branch_ref_name(None))
+        self.assertIsNone(_normalize_branch_ref_name("/feature"))
 
 
 class BatchAuthorizationTests(unittest.TestCase):
