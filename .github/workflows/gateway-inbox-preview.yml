@@ -312,8 +312,6 @@ jobs:
           repositories: github-agent-gateway
           permission-metadata: read
           permission-actions: write
-          permission-issues: read
-          permission-pull-requests: read
 
       - name: Reconcile stale queued runs and inspect exact queue state
         id: queue-state
