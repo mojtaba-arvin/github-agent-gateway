@@ -670,14 +670,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          REQUEST_DIGEST: ${{ inputs.request_digest }}
+          ACTOR_ID: ${{ inputs.actor_id }}
+          TARGET_REPOSITORY: ${{ inputs.repository }}
         run: |
           set -euo pipefail
           python - <<'PY'
-          import json, os, subprocess
+          import hashlib, json, os, subprocess
+          from datetime import datetime, timezone
           from pathlib import Path
           from gateway.issue_lifecycle import close_reason_for_result
           result=json.loads(Path("gateway-result.json").read_text(encoding="utf-8"))
-          if result.get("status") != "error" or close_reason_for_result("error", result):
+          status=result.get("status")
+          if status not in {"error", "result_unconfirmed"}:
+              raise SystemExit(0)
+          if status == "error" and close_reason_for_result("error", result):
               raise SystemExit(0)
           repository=os.environ["GITHUB_REPOSITORY"]
           issue=os.environ["ISSUE_NUMBER"]
@@ -688,6 +696,26 @@ jobs:
                   check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
           except subprocess.CalledProcessError:
               pass
+          if status == "result_unconfirmed":
+              evidence=result.get("mutation_evidence") if isinstance(result.get("mutation_evidence"),list) else []
+              encoded=json.dumps(evidence,ensure_ascii=False,sort_keys=True,separators=(",",":"))
+              record={
+                  "schema_version":1,
+                  "issue_number":int(issue),
+                  "request_id":os.environ["REQUEST_ID"],
+                  "request_digest":os.environ["REQUEST_DIGEST"],
+                  "actor_id":int(os.environ["ACTOR_ID"]),
+                  "repository":os.environ["TARGET_REPOSITORY"],
+                  "operation":result.get("operation",""),
+                  "status":"RESULT_UNCONFIRMED",
+                  "mutation_count":len(evidence),
+                  "mutation_evidence_sha256":hashlib.sha256(encoded.encode("utf-8")).hexdigest(),
+                  "retry_authorized":False,
+                  "observed_at":datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00","Z"),
+              }
+              body="gateway-inbox:v1\n"+json.dumps(record,ensure_ascii=False,sort_keys=True,indent=2)
+              subprocess.run(["gh","api","--method","POST",f"repos/{repository}/issues/{issue}/comments","-F",f"body={body}"],
+                  check=True,stdout=subprocess.DEVNULL)
           PY
 
       - name: Publish structured request-validation rejection
