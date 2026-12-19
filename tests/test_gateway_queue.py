@@ -1938,6 +1938,7 @@ class AsynchronousApplyDispatchTests(unittest.TestCase):
             with patch.dict(os.environ, {
                 "QUEUE": json.dumps([malformed, request]),
                 "GITHUB_REPOSITORY": "mojtaba-arvin/github-agent-gateway",
+                "DEFERRED_REQUEST_IDS": json.dumps(["deferred-request-456"]),
                 "GITHUB_STEP_SUMMARY": str(summary_path),
             }):
                 with patch.object(dispatch_gateway_apply, "dispatch_requests", return_value=(
@@ -1951,6 +1952,8 @@ class AsynchronousApplyDispatchTests(unittest.TestCase):
             self.assertIn("Deferred:", summary)
             self.assertIn("malformed-request-123", summary)
             self.assertIn("valid-request-123", summary)
+            self.assertIn("deferred-request-456", summary)
+
     def test_forty_request_backlog_reports_exact_batch_and_target_deferrals(self):
         same_target=set()
         same_target_results=[queue_batch_slot_disposition(0 if i==0 else 1,same_target,"owner/hot") for i in range(40)]
