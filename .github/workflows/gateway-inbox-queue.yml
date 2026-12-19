@@ -46,9 +46,6 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      issues: write
-      actions: write
-      pull-requests: read
     outputs:
       queue: ${{ steps.scan.outputs.queue }}
     steps:
@@ -61,10 +58,22 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Mint Gateway App token for durable queue processing
+        id: gateway-queue-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-metadata: read
+          permission-issues: write
+          permission-actions: write
+          permission-pull-requests: read
       - name: Discover and lease due queue records
         id: scan
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-queue-token.outputs.token }}
           GATEWAY_REPOSITORY_ID: ${{ github.repository_id }}
           QUEUE_SCAN_MODE: ${{ github.event.schedule == '13,43 * * * *' && 'orphan_reconcile' || inputs.scan_mode || 'active_queue' }}
           GATEWAY_ORPHAN_GRACE_MINUTES: ${{ inputs.orphan_grace_minutes || 10 }}
@@ -72,7 +81,7 @@ jobs:
       - name: Dispatch admitted Apply requests asynchronously
         if: steps.scan.outputs.queue != '[]' && steps.scan.outputs.queue != ''
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-queue-token.outputs.token }}
           QUEUE: ${{ steps.scan.outputs.queue }}
         run: python scripts/dispatch_gateway_apply.py
 
@@ -83,7 +92,6 @@ jobs:
     timeout-minutes: 3
     permissions:
       contents: read
-      actions: write
     steps:
       - name: Check out the protected Gateway source for the continuation decision
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -94,6 +102,16 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Mint Gateway App token for queue continuation
+        id: gateway-continue-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-metadata: read
+          permission-actions: write
       - name: Decide exactly one queue continuation independent of recovery runner state
         id: wakeup
         env:
@@ -114,7 +132,7 @@ jobs:
       - name: Dispatch the next serialized queue scan
         if: steps.wakeup.outputs.dispatch == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-continue-token.outputs.token }}
           QUEUE_RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
@@ -126,7 +144,7 @@ jobs:
       - name: Dispatch target lifecycle observer without holding queue serialization
         if: always() && needs.discover.result == 'success'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-continue-token.outputs.token }}
           QUEUE_RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
