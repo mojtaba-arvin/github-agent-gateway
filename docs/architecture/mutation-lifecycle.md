@@ -2,7 +2,7 @@
 
 ## Scope
 
-Every Gateway-owned mutating GitHub API request must be observable through one request-scoped evidence stream, regardless of whether it is issued by the core REST/GraphQL executor or by the target-scoped App client injected into Bootstrap. A GraphQL query sent over HTTP POST is a read and is not classified as a mutation.
+Every Gateway-owned mutating GitHub API request must be observable through a bounded, request-scoped evidence stream, regardless of whether it is issued by the core REST/GraphQL executor, the target-scoped App client injected into Bootstrap, the atomic-claim controller, the durable queue worker, the target-workflow observer, or the separate Projects v2 provisioner. A GraphQL query sent over HTTP POST is a read and is not classified as a mutation.
 
 ## Durable request preparation
 
@@ -18,13 +18,15 @@ The request-scoped evidence stream records bounded metadata only:
 - accepted, rejected, accepted-but-unreadable, GraphQL-error, or transport/upstream-ambiguous classification;
 - retry safety only when the transport has proven the write was rejected before acceptance.
 
-Core REST/GraphQL requests and Bootstrap App-backed REST/GraphQL requests share the same list through a context-local scope. GraphQL queries are excluded. The evidence limit is bounded; overflow is explicitly counted instead of silently disappearing.
+Core REST/GraphQL requests and Bootstrap App-backed REST/GraphQL requests share the same list through a context-local scope. The other Gateway API controllers use the same begin/finish/read-back helpers with explicit client-family labels; their terminal workflow outputs include an evidence count and digest. Read-back observations are correlated only to the exact mutation route or an explicitly declared related route, never to an unrelated latest write. GraphQL queries are excluded. The evidence limit is bounded; overflow is explicitly counted instead of silently disappearing.
+
+The atomic claim controller verifies both the prepared commit object and the created tag ref before admitting execution. Ambiguous claim creation evidence is passed into the Apply failure publisher so an uncertain claim cannot be mistaken for a safe pre-execution failure. Queue and target-observer control-plane writes are also recorded; explicit verification reads are correlated to their corresponding mutation routes. The separate Projects v2 provisioner records GraphQL mutation evidence and exact query read-backs, including on failure.
 
 ## Reconciliation contract
 
-An HTTP 2xx response proves transport acceptance, not necessarily operation completion. Release metadata updates also preserve the preflighted immutable `tag_name`, require the release `name` to remain bound to that tag, and re-read the peeled tag commit after the PATCH; a detached or retargeted draft is never reported as successful. Each operation adapter must still verify the resource it changed: exact ref absence after branch deletion, exact PR head/base after branch update, repository metadata after settings changes, PR auto-merge state after auto-merge updates, and terminal workflow state after cancellation/dispatch. A GraphQL mutation response containing errors is unconfirmed even if HTTP returned 2xx.
+An HTTP 2xx response proves transport acceptance, not necessarily operation completion. Release metadata updates also preserve the preflighted immutable `tag_name`, require the release `name` to remain bound to that tag, and re-read the peeled tag commit after the PATCH; a detached or retargeted draft is never reported as successful. Workflow dispatch and cancellation are asynchronous: an accepted dispatch without a unique correlated run, or a cancellation request whose run remains active after the bounded poll, is published as RESULT_UNCONFIRMED and quarantined with retry_authorized=false. Each operation adapter must still verify the resource it changed: exact ref absence after branch deletion, exact PR head/base after branch update, repository metadata after settings changes, PR auto-merge state after auto-merge updates, and terminal workflow state after cancellation/dispatch. A GraphQL mutation response containing errors is unconfirmed even if HTTP returned 2xx.
 
-If delivery or read-back is ambiguous, do not replay a non-idempotent write. Keep the durable claim, publish RESULT_UNCONFIRMED, and schedule operation-specific read-only reconciliation against the exact target and resource identity. Only a verified terminal observation may close the request.
+If delivery or read-back is ambiguous, do not replay a non-idempotent write. Keep the durable claim, publish RESULT_UNCONFIRMED, remove the request from automatic queue admission, and quarantine it under gateway-manual-review. The request remains open until operation-specific read-only reconciliation against the exact target and resource identity produces a verified terminal observation. For workflow.run.cancel, the target observer scans authenticated RESULT_UNCONFIRMED records, revalidates the original request digest and exact run identity, and closes the request only after the target run is observed as completed/cancelled. A queued or still-running run, an unavailable run, or a terminal conclusion other than cancelled remains in manual review. Unmatched workflow.dispatch results are never replayed; they remain quarantined for operator review until a unique correlated run is independently established.
 
 ## Security
 
