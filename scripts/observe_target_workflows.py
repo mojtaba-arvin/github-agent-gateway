@@ -884,8 +884,9 @@ def main() -> int:
         return 0
     finally:
         summary = mutation_evidence_summary(MUTATION_EVIDENCE)
-        write_output("mutation_count", str(summary["mutation_count"]))
-        write_output("mutation_evidence_sha256", summary["mutation_evidence_sha256"])
+        if os.environ.get("GITHUB_OUTPUT"):
+            write_output("mutation_count", str(summary["mutation_count"]))
+            write_output("mutation_evidence_sha256", summary["mutation_evidence_sha256"])
         summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
         if summary_path and summary["mutation_count"]:
             with open(summary_path, "a", encoding="utf-8") as handle:
