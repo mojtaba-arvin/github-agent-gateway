@@ -1954,6 +1954,35 @@ class AsynchronousApplyDispatchTests(unittest.TestCase):
             self.assertIn("valid-request-123", summary)
             self.assertIn("deferred-request-456", summary)
 
+    def test_invalid_preview_metadata_is_finalized_as_terminal_rejection(self):
+        from scripts.dispatch_gateway_apply import finalize_validation_failure
+        from scripts.process_gateway_queue import render
+        request = AsynchronousApplyDispatchTests().sample_request("invalid-preview-request")
+        record = {
+            "request_id": request["request_id"],
+            "request_digest": request["request_digest"],
+            "status": "dispatching",
+            "repository": request["repository"],
+            "preview_run": request["preview_run_url"],
+        }
+        marker = {"id": 456, "body": render(record)}
+        with patch.dict(os.environ, {
+            "GH_TOKEN": "test-token",
+            "GITHUB_REPOSITORY": "mojtaba-arvin/github-agent-gateway",
+            "GITHUB_RUN_ID": "9002",
+            "GITHUB_SERVER_URL": "https://github.com",
+        }):
+            with patch("scripts.process_gateway_queue.api", side_effect=[
+                ([marker], {}), ({"id": 789}, {}), ({}, {}), ({}, {}),
+            ]) as api_mock:
+                with patch("scripts.process_gateway_queue.close_terminal_issue") as close_mock:
+                    finalize_validation_failure(request, {"error": "preview_run_url is invalid"})
+        posted = api_mock.call_args_list[1].args[3]["body"]
+        patched = api_mock.call_args_list[2].args[3]["body"]
+        self.assertIn("Status: rejected", posted)
+        self.assertIn('"terminal_status": "rejected"', patched)
+        self.assertIn('"status": "failed"', patched)
+        close_mock.assert_called_once_with("test-token", "mojtaba-arvin", "github-agent-gateway", 6753, "rejected")
     def test_forty_request_backlog_reports_exact_batch_and_target_deferrals(self):
         same_target=set()
         same_target_results=[queue_batch_slot_disposition(0 if i==0 else 1,same_target,"owner/hot") for i in range(40)]
