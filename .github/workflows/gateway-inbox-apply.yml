@@ -89,6 +89,10 @@ on:
         required: true
         type: string
 
+concurrency:
+  group: gateway-apply-${{ inputs.idempotency_key || inputs.request_id }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
