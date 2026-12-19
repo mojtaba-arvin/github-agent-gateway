@@ -166,6 +166,51 @@ class AtomicGatewayClaimTests(unittest.TestCase):
         self.assertEqual(fake.create_ref_calls, 1)
         self.assertEqual(fake.refs, {})
 
+    def test_same_issue_and_exact_request_can_resume_claim_across_workflow_runs(self):
+        fake = FakeGitHub()
+        first = {
+            **metadata(run_id="1001", issue_number="55"),
+            "operation": "rest.releases.publish_from_workflow",
+            "request_digest": "a" * 64,
+            "gateway_sha": "b" * 40,
+        }
+        retry = {
+            **metadata(run_id="2002", issue_number="55"),
+            "operation": "rest.releases.publish_from_workflow",
+            "request_digest": "a" * 64,
+            "gateway_sha": "c" * 40,
+        }
+        first_claim = acquire_claim(
+            fake, kind="idempotency", key="release-workflow-v1:" + "d" * 64,
+            metadata=first, main_sha=MAIN_SHA, tree_sha=TREE_SHA,
+        )
+        retry_claim = acquire_claim(
+            fake, kind="idempotency", key="release-workflow-v1:" + "d" * 64,
+            metadata=retry, main_sha=MAIN_SHA, tree_sha=TREE_SHA,
+        )
+        self.assertFalse(first_claim["recovered_after_ambiguous_create"])
+        self.assertTrue(retry_claim["recovered_after_ambiguous_create"])
+        self.assertEqual(first_claim["ref"], retry_claim["ref"])
+
+    def test_same_issue_cannot_reuse_claim_for_changed_request_digest(self):
+        fake = FakeGitHub()
+        first = {
+            **metadata(run_id="1001", issue_number="55"),
+            "operation": "rest.releases.publish_from_workflow",
+            "request_digest": "a" * 64,
+        }
+        changed = {
+            **metadata(run_id="2002", issue_number="55"),
+            "operation": "rest.releases.publish_from_workflow",
+            "request_digest": "e" * 64,
+        }
+        key = "release-workflow-v1:" + "f" * 64
+        acquire_claim(fake, kind="idempotency", key=key, metadata=first,
+                      main_sha=MAIN_SHA, tree_sha=TREE_SHA)
+        with self.assertRaisesRegex(ClaimError, "CLAIM_ALREADY_HELD"):
+            acquire_claim(fake, kind="idempotency", key=key, metadata=changed,
+                          main_sha=MAIN_SHA, tree_sha=TREE_SHA)
+
     def test_partial_idempotency_claim_failure_keeps_request_tombstone(self):
         fake = FakeGitHub()
         other = metadata(run_id="2002", issue_number="77")
