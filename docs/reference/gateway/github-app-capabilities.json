@@ -868,7 +868,7 @@
           "rest.releases.update",
           "rest.releases.publish",
           "rest.releases.delete",
-          "rest.releases.asset_upload_from_artifact"
+          "rest.releases.asset_upload_from_artifact",\n          "rest.releases.publish_bundle"
         ],
         "pending_operations": [],
         "evidence": [
