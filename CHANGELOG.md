@@ -10,7 +10,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ## [0.1.3] - 2026-12-19
 
 ### Changed
-- Promote the Bootstrap v0.2.1 functional source snapshot 5567e0df7fd25bbde01494a4c712a86ac40d2437 as the primary GH-021 Template Update source. Keep the Bootstrap v0.2.0 stable Release metadata commit ef7512189ca516b2279925cfe361324f11c33aa6 and RC5 functional snapshot 55535d6d903129dbbea218d9b4f1e005da16bf8f as compatibility-only entries for previously bound work.
+- Promote the reviewed Bootstrap v0.2.1 source snapshot 8d648c91cca290e0b238747093491fce6d87f764 as the primary GH-021 Template Update source. Keep the Bootstrap v0.2.0 stable Release metadata commit ef7512189ca516b2279925cfe361324f11c33aa6 and RC5 functional snapshot 55535d6d903129dbbea218d9b4f1e005da16bf8f as compatibility-only entries for previously bound work.
 
 ### Fixed
 - Align the executable GH-021 allowlist, capability catalog, request schema, and canonical Skill instructions on the same immutable Bootstrap source revision.
