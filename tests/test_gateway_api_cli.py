@@ -59,7 +59,7 @@ class ReleaseWorkflowCliOutputTests(unittest.TestCase):
         params = {
             "tag_name": "v1.2.3", "target_sha": "a" * 40,
             "tag_message": "Release v1.2.3",
-            "body": "## [1.2.3] - 2026-12-19\\n",
+            "body": "## [1.2.3] - 2026-12-19\n",
             "workflow_path": ".github/workflows/release-distribution.yml",
             "artifact_name": "release-distribution",
         }
@@ -74,7 +74,7 @@ class ReleaseWorkflowCliOutputTests(unittest.TestCase):
             body = root / "request.json"
             policy = root / "api-policy.json"
             output = root / "github-output"
-            body.write_text("gateway-request:v1\\n" + json.dumps(payload), encoding="utf-8")
+            body.write_text("gateway-request:v1\n" + json.dumps(payload), encoding="utf-8")
             policy.write_text(json.dumps({"trusted_actor_ids": [6056661]}), encoding="utf-8")
             args = argparse.Namespace(
                 body_file=str(body), policy_file=str(policy), actor_id=6056661,
