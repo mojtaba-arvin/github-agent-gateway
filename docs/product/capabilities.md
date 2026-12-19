@@ -54,7 +54,7 @@ Common operations include:
 | `rest.labels.list/create/update/delete` | Manage label definitions |
 | `rest.tags.list/create/delete` | Manage Git tags |
 | `rest.releases.list/create/update/publish/delete` | Manage Releases |
-| `rest.releases.asset_upload_from_artifact` | Upload a release asset from a verified target workflow artifact |\n| `rest.releases.publish_bundle` | Create or resume, verify all assets, and publish one complete Release bundle in one Apply request |
+| `rest.releases.asset_upload_from_artifact` | Upload a release asset from a verified target workflow artifact |\n| `rest.releases.publish_bundle` | Create or resume, verify all assets, and publish one complete Release bundle in one Apply request |\n| `rest.releases.publish_from_workflow` | Create/verify the immutable tag, wait for the exact tag-bound build, and publish the verified Release in one Gateway request |
 | `rest.check_runs.list` and `GET /check-suites/{id}/check-runs` via `rest.request` | Read check runs and annotations by exact commit SHA or check-suite ID |
 | `rest.deployments.list` / `rest.deployment_statuses.list` | Read deployments and statuses |
 | `rest.deployments.create` | Create a deployment with explicit auto-merge and required-check settings; verify ref/environment/SHA |
