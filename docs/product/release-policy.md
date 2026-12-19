@@ -1,6 +1,6 @@
 ## Current distribution model
 
-Gateway v0.1.2 is a source-first GitHub App/workflow product. The canonical deliverable is the repository at the immutable version tag plus the GitHub Release notes and GitHub-generated source archives. No Python package, OCI image, executable, or separately built binary is declared for this release. Therefore, zero manually uploaded Release assets is expected; do not invent or attach unrelated artifacts. If a future version introduces a binary/package/container deliverable, add its build, digest, provenance, and destination contract before publication.
+Gateway v0.1.2 is a source-first GitHub App/workflow product. The canonical deliverable is the repository at the immutable version tag plus the GitHub Release notes and GitHub-generated source archives. No Python package, OCI image, executable, or separately built binary is declared for this release. The tag-bound workflow emits exactly one machine-readable provenance manifest (\`gateway-release-manifest.json\`) as the sole workflow-generated Release asset. Zero manually uploaded assets are expected; do not attach binaries, packages, or unrelated artifacts. If a future version introduces a binary/package/container deliverable, add its build, digest, provenance, and destination contract before publication.
 
 # Gateway product release policy
 
@@ -58,12 +58,13 @@ This version describes the Gateway product/control-plane contract as a whole. In
 2. Set root `VERSION` to the intended stable or prerelease version.
 3. Move the relevant entries from `Unreleased` to a dated version heading in `CHANGELOG.md`.
 4. Merge the reviewed release-candidate changes through the normal PR process.
-5. Verify an active tag ruleset covers `v*` and blocks tag updates and deletion. Then create or verify the `vVERSION` tag at the exact intended commit; never move or overwrite an existing tag. The workflow requires an existing tag and does not create or move one.
-6. From the default branch, explicitly dispatch the **Gateway Product Release** workflow with that tag.
-7. The workflow checks out the selected tag, verifies tag/version/changelog consistency, runs the full unit suite, and creates the GitHub Release only after every check passes.
-8. Verify the Release URL, tag target, prerelease flag, and published notes.
+5. Verify an active tag ruleset covers `v*` and blocks tag updates and deletion.
+6. Submit one GH-008 `rest.releases.publish_from_workflow` request with the exact target SHA, tag message, release notes, workflow path, and artifact name. This operation creates the immutable annotated tag; never move or overwrite an existing tag.
+7. The tag-push triggers the **Gateway Product Release** workflow. It verifies the exact tag target, VERSION and dated changelog section, runs the full unit suite, and uploads the single `gateway-product-release` workflow artifact containing `gateway-release-manifest.json`.
+8. GH-008 inventories the exact workflow run and artifact, creates the GitHub Release, uploads the generated manifest, verifies its remote SHA-256 digest, and publishes the Release.
+9. Verify the Release URL, immutable tag target, prerelease flag, published notes, and manifest asset digest.
 
-The workflow is not a tag-push trigger. Existing tags do not cause retroactive publication. A failed validation creates no Release.
+The workflow does not create tags or Releases itself. GH-008 owns the tag-to-Release transaction. A failed validation prevents Release publication; the immutable tag is never moved or overwritten.
 
 ## Consumer upgrade guidance
 
