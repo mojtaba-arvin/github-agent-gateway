@@ -186,7 +186,7 @@ OPERATIONS: dict[str, Operation] = {
     "rest.releases.asset_upload": Operation("GH-008", {"contents":"write"}, frozenset({"release_id","name","content_type","content_base64"}), high_risk=True),
     "rest.releases.asset_upload_from_artifact": Operation("GH-008", {"actions":"read","contents":"write"}, frozenset({"release_id","name","content_type","artifact_run_id","artifact_name","artifact_path","sha256"}), high_risk=True),
     "rest.releases.publish_bundle": Operation("GH-008", {"actions":"read","contents":"write"}, frozenset({"tag_name","target_sha","body","artifact_run_id","artifact_name","assets","idempotency_key"}), high_risk=True),
-    "rest.releases.publish_from_workflow": Operation("GH-008", {"actions":"write","administration":"write","contents":"write"}, frozenset({"tag_name","target_sha","tag_message","body","workflow_path","artifact_name","idempotency_key","poll_timeout_seconds"}), high_risk=True),
+    "rest.releases.publish_from_workflow": Operation("GH-008", {"actions":"write","administration":"write","contents":"write"}, frozenset({"tag_name","target_sha","tag_message","body","workflow_path","artifact_name"}), high_risk=True),
     "rest.check_runs.list": Operation("GH-009", {"checks":"read"}, frozenset({"sha"})),
     "rest.deployments.list": Operation("GH-010", {"deployments":"read"}, frozenset(), frozenset({"ref","environment","task"})),
     "rest.deployments.create": Operation("GH-010", {"deployments":"write"}, frozenset({"ref","environment","auto_merge","required_contexts"}), frozenset({"task","payload","description","transient_environment","production_environment"}), high_risk=True),
@@ -1307,8 +1307,10 @@ def parse_request(body: str) -> GatewayRequest:
         if type(timeout) is not int or not 60 <= timeout <= 900:
             raise TaskError("poll_timeout_seconds must be an integer between 60 and 900")
         expected_key = release_workflow_idempotency_key(repository, params)
-        if params.get("idempotency_key") != expected_key:
+        supplied_key = params.get("idempotency_key")
+        if supplied_key is not None and supplied_key != expected_key:
             raise TaskError("idempotency_key must bind the exact target, tag, commit, notes, workflow, and artifact")
+        params["idempotency_key"] = expected_key
     if operation == "rest.releases.publish_bundle":
         tag_name = params.get("tag_name")
         if not isinstance(tag_name, str) or not _valid_git_tag_name(tag_name) or not tag_name.startswith("v"):
