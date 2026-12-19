@@ -8,6 +8,7 @@ from scripts.cleanup_branch_batch import (
     parse_authorization,
     parse_comment_digest,
     validate_inventory,
+    _normalize_ref_name,
 )
 
 REPO = "mojtaba-arvin/github-agent-gateway"
@@ -142,6 +143,20 @@ class BatchPreflightTests(unittest.TestCase):
         record = make_record("DELETE")
         with self.assertRaisesRegex(CleanupError, "exact merged-PR content proof"):
             validate_inventory(record, make_inventory())
+
+
+class RefNameNormalizationTests(unittest.TestCase):
+    def test_normalizes_full_git_ref_name(self):
+        self.assertEqual(_normalize_ref_name("refs/heads/feature/topic"), "heads/feature/topic")
+
+    def test_accepts_heads_prefixed_name(self):
+        self.assertEqual(_normalize_ref_name("heads/feature/topic"), "heads/feature/topic")
+
+    def test_accepts_name_without_prefix(self):
+        self.assertEqual(_normalize_ref_name("feature/topic"), "heads/feature/topic")
+
+    def test_ignores_non_branch_refs(self):
+        self.assertIsNone(_normalize_ref_name("refs/tags/v1.0.0"))
 
 
 class MutationTests(unittest.TestCase):

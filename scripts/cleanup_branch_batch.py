@@ -110,7 +110,11 @@ def validate_inventory(record: dict[str, Any], inventory: dict[str, Any]) -> lis
         ref_info = refs.get(ref)
         branch_info = branches.get(branch_name)
         if ref_info is None or branch_info is None:
-            raise CleanupError(f"branch ref is missing from the live inventory: {ref}")
+            sample = ", ".join(sorted(refs)[:8]) or "<empty>"
+            raise CleanupError(
+                f"branch ref is missing from the live inventory: {ref}; "
+                f"GraphQL returned {len(refs)} refs, sample: {sample}"
+            )
         if ref_info.get("sha") != expected_sha or branch_info.get("sha") != expected_sha:
             raise CleanupError(f"branch SHA changed after authorization: {ref}")
         if branch_info.get("protected") is not False:
@@ -228,6 +232,18 @@ def _graphql(
     return data
 
 
+def _normalize_ref_name(name_value: str) -> str | None:
+    if not isinstance(name_value, str) or not name_value:
+        return None
+    if name_value.startswith("refs/heads/"):
+        return name_value[len("refs/"):]
+    if name_value.startswith("refs/"):
+        return None
+    if name_value.startswith("heads/"):
+        return name_value
+    return "heads/" + name_value
+
+
 def _graphql_state(token: str, owner: str, name: str) -> tuple[dict[str, Any], dict[str, Any]]:
     query = """
 query($owner: String!, $name: String!) {
@@ -246,9 +262,9 @@ query($owner: String!, $name: String!) {
         raise CleanupError("GraphQL inventory could not resolve the repository default branch")
     ref_map: dict[str, dict[str, Any]] = {}
     for node in (repository.get("refs") or {}).get("nodes", []):
-        name_value = node.get("name") or ""
-        if name_value.startswith("refs/"):
-            ref_map[name_value[len("refs/"):]] = {
+        ref_key = _normalize_ref_name(node.get("name"))
+        if ref_key:
+            ref_map[ref_key] = {
                 "id": node.get("id"),
                 "sha": ((node.get("target") or {}).get("oid")),
             }
