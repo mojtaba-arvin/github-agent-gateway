@@ -47,6 +47,7 @@
         "rest.releases.asset_upload",
         "rest.releases.asset_upload_from_artifact",
         "rest.releases.publish_bundle",
+        "rest.releases.publish_from_workflow",
         "rest.check_runs.list",
         "rest.deployments.list",
         "rest.deployments.create",
