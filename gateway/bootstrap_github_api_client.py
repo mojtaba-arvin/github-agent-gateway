@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 
 from .api_usage import record_api_request
-from .mutation_lifecycle import begin_mutation, finish_mutation
+from .mutation_lifecycle import annotate_graphql_errors, begin_mutation, finish_mutation
 
 
 class GatewayGitHubApiClientError(RuntimeError):
@@ -297,6 +297,8 @@ class GatewayAppGitHubApiClient:
                 raise ValueError("GraphQL mutation must identify the exact verified target repository")
             response = self._request("POST", "graphql", {"query": query, "variables": variables})
         if not isinstance(response, dict) or response.get("errors"):
+            errors = response.get("errors") if isinstance(response, dict) else None
+            annotate_graphql_errors(len(errors) if isinstance(errors, list) else 0, [item.get("type", "") for item in errors if isinstance(item, dict)] if isinstance(errors, list) else [])
             raise GatewayGitHubApiClientError("GitHub GraphQL request returned an error")
         data = response.get("data")
         if not isinstance(data, dict):
