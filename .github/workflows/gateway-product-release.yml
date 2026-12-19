@@ -73,7 +73,8 @@ jobs:
         run: |
           set -euo pipefail
           version="$(cat VERSION)"
-          heading="$(grep -m1 -E "^## \\[\${version}\\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$" CHANGELOG.md)"
+          pattern="^## \\[\${version}\\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          heading="$(grep -m1 -E "$pattern" CHANGELOG.md)"
           if [[ -z "$heading" ]]; then
             echo "Missing exact dated changelog heading for VERSION." >&2
             exit 1
