@@ -9,6 +9,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [0.1.1] - 2026-12-19
 
+### Changed
 - Promote Bootstrap 0.2.0-rc.4 immutable commit 72f917ac2071e26f844f4fe1925f4413095052fc to the primary GH-021 Template Update source; retain prior primary 47134b8ad0ead59fcb87e240bb7b8686db746754 as compatibility-only and preserve all previously admitted exact immutable pins.
 - Keep the Bootstrap Template Update engine source distinct from the Gateway child source pinned by the Bootstrap manifest.
 
@@ -25,9 +26,8 @@ The format follows the categories in the [Gateway product release policy](docs/p
 - Treat unmatched workflow dispatch and still-pending workflow cancellation as RESULT_UNCONFIRMED; quarantine them instead of allowing an automatic replay.
 - Quarantine failed executions with accepted or ambiguous mutation evidence as RESULT_UNCONFIRMED; keep the durable claim, disable automatic replay, and require read-only reconciliation before closing the request.
 - Bind asynchronous workflow dispatch/cancel outcomes to RESULT_UNCONFIRMED when no unique terminal result is available, and preserve the exact workflow-run identity needed for later reconciliation.
-- Promote Bootstrap PR #793 merge commit 47134b8ad0ead59fcb87e240bb7b8686db746754 (VERSION 0.2.0-rc.1) to the primary GH-021 Template Update source; retain the prior 7bd2cdee2d3b89c762b50ed0cc1c8e611951138f pin as compatibility-only and keep interim PR #791 commit 701ac02bd2049019c01ac9ebf25c587f6ff518b9 revoked.
+- Retain Bootstrap PR #793 merge commit 47134b8ad0ead59fcb87e240bb7b8686db746754 (VERSION 0.2.0-rc.1) as a compatibility-only GH-021 Template Update source; promote Bootstrap 0.2.0-rc.4 commit 72f917ac2071e26f844f4fe1925f4413095052fc as the primary source and keep interim PR #791 commit 701ac02bd2049019c01ac9ebf25c587f6ff518b9 revoked.
 
-### Fixed
 - Approve the exact immutable Bootstrap commit containing the GH-021 Gateway child source-path compatibility fix, while retaining the allowlist for prior reviewed Template Update revisions.
 - Accept Bootstrap PR #782 merge commit `bff8eb83638b51bce4c0461a912366bf074322fc` as a compatibility-only GH-021 Template Update source for the RC4-to-RC5 manifest migration; keep the primary source unchanged.
 
