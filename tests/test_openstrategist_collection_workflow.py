@@ -107,6 +107,7 @@ def test_source_discovery_supports_manual_read_only_acceptance_runs():
     assert "  workflow_dispatch:" in workflow
     dispatch = workflow.split("  workflow_dispatch:", 1)[1].split("\npermissions:", 1)[0]
     assert "gateway_request_id:" in dispatch
+    assert "run-name: OpenStrategist source discovery / ${{ inputs.gateway_request_id }}" in workflow
     assert "repositories:" not in dispatch
     assert "private_key:" not in dispatch
     assert "repositories: agent-native" not in workflow
