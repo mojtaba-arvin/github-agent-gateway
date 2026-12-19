@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from gateway.api_cli import _safe_execution_error, _safe_task_error, run_execute, validate
-from gateway.api_contract import release_bundle_idempotency_key
+from gateway.api_contract import release_bundle_idempotency_key, release_workflow_idempotency_key
 from gateway.api_executor import GitHubAPIError
 from gateway.task import TaskError
 
@@ -52,6 +52,40 @@ class ReleaseBundleCliOutputTests(unittest.TestCase):
             values = output.read_text(encoding="utf-8")
         self.assertEqual(result, 0)
         self.assertIn("idempotency_key=" + params["idempotency_key"], values)
+
+
+class ReleaseWorkflowCliOutputTests(unittest.TestCase):
+    def test_validate_derives_and_exports_one_command_release_idempotency_key(self):
+        params = {
+            "tag_name": "v1.2.3", "target_sha": "a" * 40,
+            "tag_message": "Release v1.2.3",
+            "body": "## [1.2.3] - 2026-12-19\\n",
+            "workflow_path": ".github/workflows/release-distribution.yml",
+            "artifact_name": "release-distribution",
+        }
+        expected_key = release_workflow_idempotency_key("owner/repo", params)
+        payload = {
+            "schema_version": 1, "request_id": "release-workflow-cli-test-01",
+            "operation": "rest.releases.publish_from_workflow",
+            "target": {"repository": "owner/repo"}, "params": params,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            body = root / "request.json"
+            policy = root / "api-policy.json"
+            output = root / "github-output"
+            body.write_text("gateway-request:v1\\n" + json.dumps(payload), encoding="utf-8")
+            policy.write_text(json.dumps({"trusted_actor_ids": [6056661]}), encoding="utf-8")
+            args = argparse.Namespace(
+                body_file=str(body), policy_file=str(policy), actor_id=6056661,
+                actor_login="mojtaba-arvin", expected_digest=None,
+                expected_request_id=None, expected_repository=None,
+            )
+            with patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)}, clear=True):
+                result = validate(args)
+            values = output.read_text(encoding="utf-8")
+        self.assertEqual(result, 0)
+        self.assertIn("idempotency_key=" + expected_key, values)
 
 
 class GatewayInstanceCliTests(unittest.TestCase):
