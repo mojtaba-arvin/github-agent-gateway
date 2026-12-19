@@ -1933,9 +1933,9 @@ def main()->int:
             Path(output_path).write_text(json.dumps(result,sort_keys=True)+"\n",encoding="utf-8")
     print(json.dumps(result,sort_keys=True)); return 0
 def handle_queue_api_error(exc: QueueAPIError) -> int:
-    from gateway.rate_limit import is_rate_limit_response, safe_rate_limit_headers, retry_at_iso
+    from gateway.rate_limit import is_rate_limit_response, safe_github_diagnostic_headers, retry_at_iso
 
-    headers = safe_rate_limit_headers(exc.headers)
+    headers = safe_github_diagnostic_headers(exc.headers)
     limited = is_rate_limit_response(exc.status, exc.headers, exc.message)
     retry_at = retry_at_iso(headers) if limited else ""
     payload = {
