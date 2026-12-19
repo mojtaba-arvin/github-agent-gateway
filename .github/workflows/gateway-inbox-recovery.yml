@@ -47,7 +47,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GATEWAY_REPOSITORY_ID: ${{ github.repository_id }}
+          GATEWAY_API_USAGE_FILE: gateway-recovery-api-usage.json
+          GATEWAY_GH_TOKEN_CREDENTIAL_KIND: job_token
           QUEUE_SCAN_MODE: ${{ inputs.gateway_reconcile_issue_number != '' && 'targeted_reconcile' || 'recovery_only' }}
           GATEWAY_RECONCILE_ISSUE_NUMBER: ${{ inputs.gateway_reconcile_issue_number }}
           GATEWAY_RECOVERY_REQUEST_ID: ${{ inputs.gateway_recovery_request_id }}
         run: python scripts/process_gateway_queue.py
+      - name: Upload sanitized recovery API usage evidence
+        if: always() && hashFiles('gateway-recovery-api-usage.json') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gateway-recovery-api-usage
+          path: gateway-recovery-api-usage.json
+          if-no-files-found: ignore
+          retention-days: 30
