@@ -396,6 +396,40 @@ class TargetTrackerIssueLifecycleTests(unittest.TestCase):
         self.assertLess(calls.index(close_call), calls.index(remove_call))
 
     @patch("scripts.observe_target_workflows.request")
+    def test_existing_terminal_label_metadata_is_updated_before_readback(self, request):
+        expected = {
+            "name": "gateway-target-failed",
+            "color": "b60205",
+            "description": "Target workflow failed; terminal outcome recorded. Remediation, if required, belongs in a separate Issue. No automatic replay.",
+        }
+
+        def fake_request(token, method, path, payload=None, **kwargs):
+            if method == "POST" and path.endswith("/labels"):
+                raise observer.APIError(422)
+            if method == "PATCH" and path.endswith("/labels/gateway-target-failed"):
+                self.assertEqual(payload, {
+                    "new_name": expected["name"],
+                    "color": expected["color"],
+                    "description": expected["description"],
+                })
+                return expected, {}
+            if method == "GET" and path.endswith("/labels/gateway-target-failed"):
+                return expected, {}
+            return None, {}
+
+        request.side_effect = fake_request
+        observer.ensure_issue_label(
+            "gateway-token", "mojtaba-arvin", "github-agent-gateway",
+            "gateway-target-failed", expected["color"], expected["description"],
+        )
+        calls = [(call.args[1], call.args[2]) for call in request.call_args_list]
+        patch_call = ("PATCH", "/repos/mojtaba-arvin/github-agent-gateway/labels/gateway-target-failed")
+        read_call = ("GET", "/repos/mojtaba-arvin/github-agent-gateway/labels/gateway-target-failed")
+        self.assertIn(patch_call, calls)
+        self.assertIn(read_call, calls)
+        self.assertLess(calls.index(patch_call), calls.index(read_call))
+
+    @patch("scripts.observe_target_workflows.request")
     def test_cancelled_run_closes_tracker_after_preserving_outcome_label(self, request):
         label_reads = 0
         def fake_request(token, method, path, payload=None, **kwargs):
