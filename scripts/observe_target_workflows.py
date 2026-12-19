@@ -454,17 +454,13 @@ def apply_terminal_issue_policy(token: str, gateway_repository: str, issue: dict
         ensure_issue_label(token, owner, name, "gateway-target-failed", "b60205",
                            "Target workflow failed; terminal outcome recorded. Remediation, if required, belongs in a separate Issue. No automatic replay.")
         add_issue_label(token, owner, name, number, "gateway-target-failed")
-        request(token, "PATCH", f"/repos/{owner}/{name}/issues/{number}", {
-            "state": "closed", "state_reason": "completed",
-        })
+        close_issue_completed(token, owner, name, number)
         remove_issue_label(token, owner, name, number, "gateway-target-run")
         return "closed_failed"
     ensure_issue_label(token, owner, name, "gateway-target-cancelled", "d4c5f9",
                        "Target workflow cancellation recorded. Any follow-up belongs in a separate Issue. No automatic replay.")
     add_issue_label(token, owner, name, number, "gateway-target-cancelled")
-    request(token, "PATCH", f"/repos/{owner}/{name}/issues/{number}", {
-        "state": "closed", "state_reason": "completed",
-    })
+    close_issue_completed(token, owner, name, number)
     remove_issue_label(token, owner, name, number, "gateway-target-run")
     return "closed_cancelled"
 
