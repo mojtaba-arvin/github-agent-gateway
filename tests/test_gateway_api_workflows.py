@@ -492,6 +492,30 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
+    def test_preview_queue_preserves_release_bundle_idempotency_key_and_target_scope(self):
+        preview = (ROOT / ".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
+        self.assertIn('request.operation in {"gateway.instance.qualify", "bootstrap.adoption", "bootstrap.self_adoption", "rest.installation.repositories.list"}', (ROOT / "gateway/api_cli.py").read_text(encoding="utf-8"))
+        self.assertIn('"$OPERATION" == "rest.releases.publish_bundle"', preview)
+        self.assertIn('idempotency_key: ${{ steps.request.outputs.idempotency_key }}', preview)
+        self.assertIn('--target-repository "$TARGET_REPOSITORY"', preview)
+        claim = (ROOT / "scripts/acquire_gateway_claim.py").read_text(encoding="utf-8")
+        self.assertIn('"rest.releases.publish_bundle"', claim)
+
+    def test_one_command_release_preview_derives_and_searches_idempotency(self):
+        preview = (ROOT / ".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
+        apply = (ROOT / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
+        cli = (ROOT / "gateway/api_cli.py").read_text(encoding="utf-8")
+        claims = (ROOT / "scripts/acquire_gateway_claim.py").read_text(encoding="utf-8")
+        duplicate = (ROOT / "scripts/check_duplicate_request.py").read_text(encoding="utf-8")
+        self.assertIn('"rest.releases.publish_from_workflow"', cli)
+        self.assertIn('"$OPERATION" == "rest.releases.publish_from_workflow"', preview)
+        self.assertIn('in:comments', preview)
+        self.assertIn('in:comments', apply)
+        self.assertIn('"$OPERATION" == "rest.releases.publish_from_workflow"', apply)
+        self.assertIn("release_workflow_idempotency_key", claims)
+        self.assertIn("release_workflow_idempotency_key", duplicate)
+        self.assertIn("gateway-target-apply-${{ inputs.repository }}-${{ inputs.idempotency_key || inputs.request_id }}", apply)
+
 class GatewayTemplateUpdateWorkflowTests(unittest.TestCase):
     def test_template_update_reuses_separate_child_token_and_blocks_idempotency_replay(self):
         apply = (ROOT / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")

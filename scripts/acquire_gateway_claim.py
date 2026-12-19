@@ -13,6 +13,12 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from gateway.api_contract import release_workflow_idempotency_key
+
 
 class GitHubAPIError(Exception):
     def __init__(self, status: int | None):
@@ -55,8 +61,8 @@ def format_claim_message(kind: str, key: str, metadata: dict[str, str]) -> str:
 
 def same_claim_owner(existing: dict[str, str], expected: dict[str, str]) -> bool:
     fields = (
-        "kind", "key_sha256", "issue_number", "run_id",
-        "run_attempt", "request_id_sha256", "target_repository",
+        "kind", "key_sha256", "issue_number", "request_id_sha256",
+        "target_repository", "operation", "request_digest",
     )
     return bool(existing) and all(existing.get(field) == expected.get(field) for field in fields)
 
@@ -176,7 +182,7 @@ def should_claim_idempotency(request: dict) -> bool:
     )
     # Every workflow.dispatch receives an atomic claim. Without an explicit key,
     # the claim is derived from target repository + workflow + ref + inputs.
-    return bootstrap_apply or operation in {"workflow.dispatch", "rest.releases.publish_bundle"}
+    return bootstrap_apply or operation in {"workflow.dispatch", "rest.releases.publish_bundle", "rest.releases.publish_from_workflow"}
 
 
 def parse_request_body(body: str) -> dict:
@@ -243,6 +249,8 @@ def main() -> int:
         target_repository = (request.get("target") or {}).get("repository")
         params = request.get("params") or {}
         idempotency_key = params.get("idempotency_key") or ""
+        if operation == "rest.releases.publish_from_workflow" and not idempotency_key:
+            idempotency_key = release_workflow_idempotency_key(target_repository, params)
 
         expected = {
             "request_id": os.environ["REQUEST_ID"],
@@ -310,7 +318,7 @@ def main() -> int:
                     api, kind="idempotency", key=claim_key, metadata=metadata, main_sha=main_sha, tree_sha=tree_sha
                 )
             except ClaimError as error:
-                if operation in {"workflow.dispatch", "rest.releases.publish_bundle"} and str(error) == "CLAIM_ALREADY_HELD":
+                if operation in {"workflow.dispatch", "rest.releases.publish_bundle", "rest.releases.publish_from_workflow"} and str(error) == "CLAIM_ALREADY_HELD":
                     raise ClaimError("DUPLICATE_IDEMPOTENCY_KEY") from error
                 raise
         result.update({

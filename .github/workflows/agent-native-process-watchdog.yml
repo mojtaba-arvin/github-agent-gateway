@@ -4,6 +4,12 @@ run-name: Agent Native process watchdog / ${{ github.event_name }} / ${{ github.
 
 on:
   workflow_call:
+    inputs:
+      gateway_request_id:
+        description: Optional outer Gateway request correlation ID
+        required: false
+        type: string
+        default: ""
   push:
     branches:
       - main
@@ -66,5 +72,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           TARGET_GITHUB_TOKEN: ${{ steps.target-token.outputs.token }}
+          GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id || '' }}
         run: python scripts/agent_native_process_watchdog.py
 

@@ -15,6 +15,8 @@ from scripts.agent_native_process_watchdog import (
     recovery_dispatch_id,
     matching_recovery_run,
     classify_recovery_run,
+    gateway_request_correlation,
+    audit,
 )
 
 
@@ -209,9 +211,34 @@ def test_watchdog_run_name_is_safe_for_schedule_and_manual_dispatch():
     workflow = (root / "agent-native-process-watchdog.yml").read_text(encoding="utf-8")
     scheduler = (root / "agent-native-process-watchdog-scheduler.yml").read_text(encoding="utf-8")
     assert "run-name: Agent Native process watchdog / ${{ github.event_name }} / ${{ github.run_id }}" in workflow
-    assert "inputs.gateway_request_id" not in workflow
+    run_name = next(line for line in workflow.splitlines() if line.startswith("run-name:"))
+    assert "${{ inputs.gateway_request_id" not in run_name
+    assert "github.event.inputs.gateway_request_id || github.run_id" in run_name
     assert 'cron: "*/5 * * * *"' in scheduler
     assert "  workflow_dispatch:" in workflow
+    assert "gateway_request_id:" in workflow
+    assert "  workflow_call:" in workflow
+
+
+def test_gateway_request_correlation_is_validated_and_added_to_audit_comments():
+    from unittest.mock import patch
+
+    request_id = "gateway-watchdog-manual-recovery-20261219-01"
+    with patch.dict("os.environ", {"GATEWAY_REQUEST_ID": request_id}):
+        assert gateway_request_correlation() == request_id
+        with patch("scripts.agent_native_process_watchdog.request_json") as request:
+            audit("gateway-token", "an-nightly-123-attempt-1", "detected", "Detected startup failure.")
+        body = request.call_args.args[3]["body"]
+        assert f"Gateway dispatch request: {request_id}." in body
+        assert "Detected startup failure." in body
+
+    with patch.dict("os.environ", {"GATEWAY_REQUEST_ID": "invalid value"}):
+        try:
+            gateway_request_correlation()
+        except RuntimeError as error:
+            assert "failed validation" in str(error)
+        else:
+            raise AssertionError("invalid Gateway correlation IDs must fail closed")
 
 
 def test_watchdog_has_event_driven_gateway_triggers_and_dedicated_schedule():
