@@ -7,6 +7,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Fixed
+- Re-authenticate the exact Gateway source Issue with a repository-scoped read-only Gateway App token before Apply, avoiding dependence on the shared GitHub Actions installation API quota; keep write tokens minted only after request validation.
+
 ## [0.1.2] - 2026-12-19
 
 ### Changed
