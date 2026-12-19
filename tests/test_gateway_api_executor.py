@@ -121,6 +121,8 @@ class FakeClient:
         self.pages_site = None
         self.ruleset_deleted = False
         self.review_comments = []
+        self.issue = {"number":7,"title":"generic-rest-test","body":"old body","state":"open","labels":[],"assignees":[],"milestone":None}
+        self.apply_generic_updates = True
         self.ruleset = {"id":17,"name":"Gateway acceptance","target":"branch","enforcement":"disabled",
             "conditions":{"ref_name":{"include":["refs/heads/gateway-acceptance-*"],"exclude":[]}},
             "rules":[{"type":"required_signatures"}]}
@@ -211,7 +213,7 @@ class FakeClient:
                 raise GitHubAPIError(404, "not found")
             return {"name": "bug", "color": "ff0000"}
         if path.endswith("/issues/7"):
-            return {"number": 7, "title": "generic-rest-test"}
+            return dict(self.issue)
         if path.endswith("/pulls/7"):
             return {"head": {"sha": SHA}}
         if path.endswith("/releases/7"):
@@ -309,6 +311,10 @@ class FakeClient:
                      "line":payload["line"],"side":payload["side"],"body":payload["body"]}
             self.review_comments.append(comment)
             return dict(comment), {}
+        if path.endswith("/issues/7") and method == "PATCH":
+            if self.apply_generic_updates:
+                self.issue.update(payload or {})
+            return dict(self.issue), {}
         if path.endswith("/actions/workflows/ci.yml/dispatches"):
             return None, {}
         if path.endswith("/actions/runs/123/cancel"):
@@ -2978,6 +2984,27 @@ class ActionsWorkflowPermissionExecutionTests(unittest.TestCase):
             ("GET", "/repos/" + REPO, None),
             ("GET", "/repos/" + REPO + "/actions/permissions/workflow", None),
         ])
+
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
+    def test_generic_rest_patch_requires_exact_field_readback(self):
+        client = FakeClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.request", {
+                "method": "PATCH", "path": "/issues/7", "body": {"title": "updated title"},
+            }), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["data"]["verified"])
+        self.assertEqual(result["data"]["readback"]["title"], "updated title")
+        self.assertEqual(result["data"]["verified_fields"], ["title"])
+
+    def test_generic_rest_patch_does_not_claim_success_when_readback_differs(self):
+        client = FakeClient()
+        client.apply_generic_updates = False
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "read-back did not match requested field title"):
+                execute(request("rest.request", {
+                    "method": "PATCH", "path": "/issues/7", "body": {"title": "updated title"},
+                }), "app-token")
 
     def test_write_preserves_default_workflow_permissions_and_verifies_readback(self):
         client = self.WorkflowPermissionClient(initial={
