@@ -145,7 +145,11 @@ def paginate(
     path: str,
     expected_path: str,
     expected_repository_id: int | None = None,
+    *,
+    max_items: int | None = None,
 ) -> list[dict[str, Any]]:
+    if max_items is not None and max_items <= 0:
+        return []
     items: list[dict[str, Any]] = []
     current = path
     for _ in range(MAX_PAGES):
@@ -153,6 +157,8 @@ def paginate(
         if not isinstance(page, list):
             raise ValueError("GitHub API collection has an invalid shape")
         items.extend(item for item in page if isinstance(item, dict))
+        if max_items is not None and len(items) >= max_items:
+            return items[:max_items]
         link = headers.get("link", "")
         match = re.search(r'<([^>]+)>;\s*rel="next"', link)
         if not match:
@@ -459,7 +465,7 @@ def load_untrusted_target_issue(token: str, gateway_repository: str, issue_numbe
 def discover(token: str, gateway_repository: str) -> list[dict[str, Any]]:
     owner, name, repository_id = gateway_repository_identity(token, gateway_repository)
     issues_path = f"/repos/{owner}/{name}/issues?state=all&labels=gateway-target-run&sort=created&direction=asc&per_page=100"
-    issues = paginate(token, issues_path, f"/repos/{owner}/{name}/issues", repository_id)
+    issues = paginate(token, issues_path, f"/repos/{owner}/{name}/issues", repository_id, max_items=MAX_RECORDS)
     candidates: list[dict[str, Any]] = []
     for issue in issues:
         if "pull_request" in issue or type(issue.get("number")) is not int:
@@ -493,7 +499,7 @@ def discover(token: str, gateway_repository: str) -> list[dict[str, Any]]:
         # are reconciled. This makes cleanup retryable after a partial API failure.
         candidates.append(record)
     manual_path = f"/repos/{owner}/{name}/issues?state=all&labels=gateway-manual-review&sort=created&direction=asc&per_page=100"
-    manual_issues = paginate(token, manual_path, f"/repos/{owner}/{name}/issues", repository_id)
+    manual_issues = paginate(token, manual_path, f"/repos/{owner}/{name}/issues", repository_id, max_items=max(0, MAX_RECORDS - len(candidates)))
     already = {item.get("issue_number") for item in candidates}
     for issue in manual_issues:
         if "pull_request" in issue or type(issue.get("number")) is not int or issue["number"] in already:
