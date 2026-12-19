@@ -5,7 +5,7 @@ import hashlib, json, tempfile, unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 from pathlib import Path
-from scripts.process_gateway_queue import QueueAPIError, handle_queue_api_error, parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, queue_batch_slot_disposition, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages, queue_continuation_decision, next_scheduled_queue_scan, queue_lag_warning, queue_lag_summary_lines, write_queue_step_summary, queue_decision_record, runner_state_snapshot, queue_workflow_state, classify_queued_workflow_run, verified_result_comments_for_record, is_exact_apply_run, is_exact_legacy_apply_run, is_exact_preview_run, payload_targets_repository, recovery_dispatch_action, requeue_failed_dispatch, inspect_preview_run, inspect_legacy_apply_run, is_exact_legacy_recovery_apply_run, legacy_gh022_payload_matches
+from scripts.process_gateway_queue import QueueAPIError, handle_queue_api_error, parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, queue_batch_slot_disposition, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages, queue_continuation_decision, next_scheduled_queue_scan, queue_lag_warning, queue_lag_summary_lines, write_queue_step_summary, queue_decision_record, runner_state_snapshot, queue_workflow_state, classify_queued_workflow_run, verified_result_comments_for_record, is_exact_apply_run, is_exact_legacy_apply_run, is_exact_preview_run, payload_targets_repository, recovery_dispatch_action, requeue_failed_dispatch, inspect_preview_run, inspect_legacy_apply_run, is_exact_legacy_recovery_apply_run, legacy_gh022_payload_matches, merge_queue_marker_history
 
 class QueueWakeupObservabilityTests(unittest.TestCase):
     def test_rate_limit_error_writes_safe_summary_and_empty_dispatch_batch(self):
@@ -2006,3 +2006,41 @@ class AsynchronousApplyDispatchTests(unittest.TestCase):
         report = workflow.split('case "$ERROR_CODE" in', 1)[1].split("esac", 1)[0]
         self.assertIn("\n          PY\n", report)
         self.assertNotIn("\n              PY\n", report)
+
+
+class QueueMarkerHistoryTests(unittest.TestCase):
+    def test_retry_marker_restores_immutable_preview_from_admission_history(self):
+        preview_url = "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/50515592293"
+        digest = "a" * 64
+        sha = "b" * 40
+        markers = [
+            ({"id": 1}, {
+                "status": "dispatching", "request_id": "capacity-preview-wake-telemetry-smoke-20261219-01",
+                "request_digest": digest, "actor_id": "6056661", "repository": "mojtaba-arvin/github-agent-gateway",
+                "gateway_sha": sha, "preview_run": preview_url, "idempotency_key": "", "operation": "rest.repository.metadata.get",
+            }),
+            ({"id": 2}, {
+                "status": "queued", "retry_safe": True, "attempt": 1, "retry_at": "2026-12-19T17:45:44Z",
+                "request_id": "capacity-preview-wake-telemetry-smoke-20261219-01",
+                "request_digest": digest, "actor_id": "6056661", "repository": "mojtaba-arvin/github-agent-gateway",
+                "gateway_sha": sha, "idempotency_key": "", "operation": "rest.repository.metadata.get",
+                "rate_limit": {"http_status": "403", "remaining": "0"},
+            }),
+        ]
+
+        merged = merge_queue_marker_history(markers)
+
+        self.assertEqual(merged["status"], "queued")
+        self.assertTrue(merged["retry_safe"])
+        self.assertEqual(merged["attempt"], 1)
+        self.assertEqual(merged["preview_run"], preview_url)
+        self.assertEqual(merged["rate_limit"]["remaining"], "0")
+        self.assertEqual(merged["gateway_sha"], sha)
+
+    def test_conflicting_immutable_preview_history_fails_closed(self):
+        markers = [
+            ({"id": 1}, {"status": "dispatching", "preview_run": "https://github.com/o/r/actions/runs/1"}),
+            ({"id": 2}, {"status": "queued", "preview_run": "https://github.com/o/r/actions/runs/2"}),
+        ]
+        with self.assertRaisesRegex(ValueError, "immutable field preview_run"):
+            merge_queue_marker_history(markers)

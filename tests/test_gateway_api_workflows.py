@@ -68,6 +68,10 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         retry=self.apply.split("Queue an explicitly rate-limited request for scheduled retry",1)[1]
         self.assertIn("GATEWAY_SHA: ${{ inputs.gateway_sha }}",retry)
         self.assertNotIn("GATEWAY_SHA: ${{ github.sha }}",retry)
+        self.assertIn("PREVIEW_RUN_URL: ${{ inputs.preview_run_url }}",retry)
+        self.assertIn('"preview_run":os.environ["PREVIEW_RUN_URL"]',retry)
+        queue_source=(ROOT/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        self.assertIn("record=merge_queue_marker_history(markers)",queue_source)
 
     def test_gateway_inbox_control_plane_and_target_tokens_are_separate(self):
         preview = self.preview
