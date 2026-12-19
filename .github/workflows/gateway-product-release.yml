@@ -68,6 +68,22 @@ jobs:
         run: |
           python scripts/validate_gateway_release.py --tag "$RELEASE_TAG" --write-notes "$RUNNER_TEMP/release-notes.md"
 
+      - name: Bind exact dated changelog heading into release notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(cat VERSION)"
+          heading="$(grep -m1 -E "^## \\[\${version}\\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$" CHANGELOG.md)"
+          if [[ -z "$heading" ]]; then
+            echo "Missing exact dated changelog heading for VERSION." >&2
+            exit 1
+          fi
+          {
+            printf '%s\n\n' "$heading"
+            cat "$RUNNER_TEMP/release-notes.md"
+          } > "$RUNNER_TEMP/release-notes.with-heading.md"
+          mv "$RUNNER_TEMP/release-notes.with-heading.md" "$RUNNER_TEMP/release-notes.md"
+
       - name: Run complete test suite on the tagged commit
         run: python3 -m unittest discover -s tests -v
 
