@@ -813,10 +813,16 @@ jobs:
           from pathlib import Path
           from gateway.issue_lifecycle import has_unconfirmed_mutation_evidence
           raw_evidence = os.environ.get("ERROR_MUTATION_EVIDENCE", "[]")
+          if raw_evidence in {"", "[]"} and Path("gateway-result.json").is_file():
+              try:
+                  published_result = json.loads(Path("gateway-result.json").read_text(encoding="utf-8"))
+                  raw_evidence = json.dumps(published_result.get("mutation_evidence", []), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+              except (OSError, TypeError, ValueError):
+                  raw_evidence = "unreadable"
           try:
               mutation_evidence = json.loads(raw_evidence)
           except (TypeError, ValueError):
-              mutation_evidence = [{"outcome": "in_flight"}] if raw_evidence else []
+              mutation_evidence = [{"outcome": "in_flight"}] if raw_evidence not in {"", "[]"} else []
           result_unconfirmed = has_unconfirmed_mutation_evidence(mutation_evidence)
           Path("gateway-failure-unconfirmed.flag").write_text("true" if result_unconfirmed else "false", encoding="utf-8")
           result_status = "RESULT_UNCONFIRMED" if result_unconfirmed else "failed"
@@ -868,16 +874,12 @@ jobs:
         run: |
           set -euo pipefail
           python - <<'PY'
-          import json, os, subprocess, sys
+          import os, subprocess, sys
           from pathlib import Path
-          sys.path.insert(0, '.gateway-lifecycle-policy')
-          from gateway.issue_lifecycle import close_reason_for_failure, has_unconfirmed_mutation_evidence
-          try:
-              evidence=json.loads(os.environ.get("ERROR_MUTATION_EVIDENCE","[]"))
-          except (TypeError, ValueError):
-              evidence=[{"outcome":"in_flight"}]
-          if has_unconfirmed_mutation_evidence(evidence):
+          if Path("gateway-failure-unconfirmed.flag").is_file() and Path("gateway-failure-unconfirmed.flag").read_text(encoding="utf-8").strip() == "true":
               raise SystemExit(0)
+          sys.path.insert(0, '.gateway-lifecycle-policy')
+          from gateway.issue_lifecycle import close_reason_for_failure
           reason=close_reason_for_failure(
               os.environ.get("ERROR_CATEGORY"),
               os.environ.get("ERROR_RETRYABLE","false"),
@@ -895,7 +897,6 @@ jobs:
         if: >-
           always() &&
           steps.publish-failure.outcome == 'success' &&
-          steps.execute.outcome == 'failure' &&
           steps.target-visibility.outputs.private_target != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
