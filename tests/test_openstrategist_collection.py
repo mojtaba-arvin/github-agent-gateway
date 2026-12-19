@@ -247,3 +247,12 @@ class OpenStrategistCollectionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_direct_collector_execution_bootstraps_repository_root_before_gateway_import():
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parents[1] / "scripts/openstrategist_collection.py").read_text(encoding="utf-8")
+    bootstrap = source.index("sys.path.insert(0, ROOT)")
+    gateway_import = source.index("from gateway.api_cli")
+    assert bootstrap < gateway_import
