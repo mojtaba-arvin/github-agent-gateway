@@ -56,6 +56,15 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
         self.assertIn("GH_TOKEN: ${{ github.token }}", queue)
         self.assertIn("repositories: ${{ github.event.repository.name }}", queue)
 
+    def test_preview_recovery_uses_a_separate_actions_read_token(self):
+        root = Path(__file__).resolve().parents[1]
+        preview = (root / ".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
+        wake = preview.split("  wake_queue:", 1)[1]
+        self.assertIn("id: actions-read-token", wake)
+        self.assertIn("permission-actions: read", wake)
+        self.assertIn("GATEWAY_ACTIONS_READ_TOKEN: ${{ steps.actions-read-token.outputs.token }}", wake)
+        self.assertIn("GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}", wake)
+
     def test_stale_queue_recovery_is_bounded_and_validates_filtered_pagination(self):
         root = Path(__file__).resolve().parents[1]
         script = (root / "scripts/recover_stale_queue_runs.py").read_text(encoding="utf-8")
