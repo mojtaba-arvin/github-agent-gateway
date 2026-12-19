@@ -8,6 +8,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ## [Unreleased]
 
 ### Fixed
+- Treat unmatched workflow dispatch and still-pending workflow cancellation as RESULT_UNCONFIRMED; quarantine them instead of allowing an automatic replay.
+
+### Fixed
 - Quarantine failed executions with accepted or ambiguous mutation evidence as RESULT_UNCONFIRMED; keep the durable claim, disable automatic replay, and require read-only reconciliation before closing the request.
 
 ### Added
