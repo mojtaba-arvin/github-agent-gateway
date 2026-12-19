@@ -66,6 +66,10 @@ class GatewayReleaseValidationTests(unittest.TestCase):
         self.assertNotIn("GH_TOKEN: ${{ github.token }}", workflow)
         self.assertLess(workflow.index("Reconfirm tag target before publication"), workflow.index("Mint least-privilege Gateway Release App token"))
         self.assertLess(workflow.index("Mint least-privilege Gateway Release App token"), workflow.index("Create GitHub Release"))
+        self.assertIn("Build release provenance manifest", workflow)
+        self.assertIn("gateway-release-manifest.json#Gateway release provenance manifest", workflow)
+        self.assertLess(workflow.index("Run complete test suite on the tagged commit"), workflow.index("Build release provenance manifest"))
+        self.assertLess(workflow.index("Build release provenance manifest"), workflow.index("Create GitHub Release"))
 
     def test_future_release_title_is_exactly_the_tag(self) -> None:
         root = Path(__file__).resolve().parents[1]
