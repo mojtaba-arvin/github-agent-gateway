@@ -809,18 +809,27 @@ jobs:
         run: |
           set -euo pipefail
           python - <<'PY'
-          import os
+          import hashlib, json, os
           from pathlib import Path
+          from gateway.issue_lifecycle import has_unconfirmed_mutation_evidence
+          raw_evidence = os.environ.get("ERROR_MUTATION_EVIDENCE", "[]")
+          try:
+              mutation_evidence = json.loads(raw_evidence)
+          except (TypeError, ValueError):
+              mutation_evidence = [{"outcome": "in_flight"}] if raw_evidence else []
+          result_unconfirmed = has_unconfirmed_mutation_evidence(mutation_evidence)
+          Path("gateway-failure-unconfirmed.flag").write_text("true" if result_unconfirmed else "false", encoding="utf-8")
+          result_status = "RESULT_UNCONFIRMED" if result_unconfirmed else "failed"
           fields = [
               ("Error category", os.environ.get("ERROR_CATEGORY", "EXECUTOR_OUTCOME_AMBIGUOUS")),
               ("Executor outcome", os.environ.get("EXECUTOR_OUTCOME", "unknown")),
-              ("Error code", os.environ.get("ERROR_CODE", "")),
+              ("Error code", "RESULT_UNCONFIRMED" if result_unconfirmed else os.environ.get("ERROR_CODE", "")),
               ("HTTP status", os.environ.get("ERROR_HTTP_STATUS", "")),
               ("Stage", os.environ.get("ERROR_STAGE", "")),
               ("Retryable", os.environ.get("ERROR_RETRYABLE", "false")),
               ("Accepted permissions", os.environ.get("ERROR_ACCEPTED_PERMISSIONS", "")),
-              ("Recommended action", os.environ.get("ERROR_SUMMARY", "Execution failed.")),
-              ("Mutation evidence", os.environ.get("ERROR_MUTATION_EVIDENCE", "[]")),
+              ("Recommended action", "Do not retry this mutation. Reconcile the exact target resource using read-only evidence." if result_unconfirmed else os.environ.get("ERROR_SUMMARY", "Execution failed.")),
+              ("Mutation evidence", json.dumps(mutation_evidence, ensure_ascii=False, sort_keys=True, separators=(",", ":"))),
           ]
           details = "\n".join(f"{label}: {value}" for label, value in fields if value)
           body = (
@@ -829,7 +838,7 @@ jobs:
               f"Request digest: {os.environ['REQUEST_DIGEST']}\n"
               f"Target repository: {os.environ['TARGET_REPOSITORY']}\n"
               f"Preview workflow run: {os.environ['PREVIEW_RUN_URL']}\n"
-              "Status: failed\n"
+              f"Status: {result_status}\n"
               f"Workflow run: {os.environ['RUN_URL']}\n"
               f"Queue workflow run: {os.environ['QUEUE_RUN_URL']}\n\n"
               f"{details}\n\n"
@@ -855,12 +864,20 @@ jobs:
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           ERROR_CATEGORY: ${{ steps.atomic-claim.outputs.error_category || steps.execute.outputs.error_category }}
           ERROR_RETRYABLE: ${{ steps.atomic-claim.outputs.error_retryable || steps.execute.outputs.error_retryable || 'false' }}
+          ERROR_MUTATION_EVIDENCE: ${{ steps.execute.outputs.error_mutation_evidence || '[]' }}
         run: |
           set -euo pipefail
           python - <<'PY'
-          import os, subprocess, sys
+          import json, os, subprocess, sys
+          from pathlib import Path
           sys.path.insert(0, '.gateway-lifecycle-policy')
-          from gateway.issue_lifecycle import close_reason_for_failure
+          from gateway.issue_lifecycle import close_reason_for_failure, has_unconfirmed_mutation_evidence
+          try:
+              evidence=json.loads(os.environ.get("ERROR_MUTATION_EVIDENCE","[]"))
+          except (TypeError, ValueError):
+              evidence=[{"outcome":"in_flight"}]
+          if has_unconfirmed_mutation_evidence(evidence):
+              raise SystemExit(0)
           reason=close_reason_for_failure(
               os.environ.get("ERROR_CATEGORY"),
               os.environ.get("ERROR_RETRYABLE","false"),
@@ -873,6 +890,66 @@ jobs:
                   "-f","state=closed","-f",f"state_reason={reason}"],check=True,
                   stdout=subprocess.DEVNULL)
           PY
+
+      - name: Quarantine unconfirmed mutation result
+        if: >-
+          always() &&
+          steps.publish-failure.outcome == 'success' &&
+          steps.execute.outcome == 'failure' &&
+          steps.target-visibility.outputs.private_target != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          ACTOR_ID: ${{ inputs.actor_id }}
+          REQUEST_DIGEST: ${{ inputs.request_digest }}
+          TARGET_REPOSITORY: ${{ inputs.repository }}
+          ERROR_MUTATION_EVIDENCE: ${{ steps.execute.outputs.error_mutation_evidence || '[]' }}
+        run: |
+          set -euo pipefail
+          if [[ ! -f gateway-failure-unconfirmed.flag ]] || [[ "$(cat gateway-failure-unconfirmed.flag)" != "true" ]]; then
+            exit 0
+          fi
+          if ! gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/labels?per_page=100" > gateway-labels.json; then
+            echo "::error::Unable to inspect Gateway labels before unconfirmed-result quarantine"
+            exit 1
+          fi
+          if ! python -c 'import json,sys; pages=json.load(open("gateway-labels.json")); sys.exit(0 if any(x.get("name")=="gateway-manual-review" for page in pages for x in page) else 1)'; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/labels" -f name=gateway-manual-review -f color=d93f0b -f description="Gateway mutation outcome requires read-only reconciliation; automatic replay is disabled." >/dev/null
+          fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" -f "labels[]=gateway-manual-review" >/dev/null
+          if gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" --jq '.[].name' | grep -Fxq gateway-request; then
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/gateway-request" >/dev/null
+          fi
+          python - <<'PY'
+          import hashlib, json, os
+          from datetime import datetime, timezone
+          from pathlib import Path
+          raw=os.environ.get("ERROR_MUTATION_EVIDENCE","[]")
+          try:
+              evidence=json.loads(raw)
+          except (TypeError,ValueError):
+              evidence=[{"outcome":"in_flight"}]
+          record={
+              "schema_version":1,
+              "issue_number":int(os.environ["ISSUE_NUMBER"]),
+              "request_id":os.environ["REQUEST_ID"],
+              "actor_id":int(os.environ["ACTOR_ID"]),
+              "request_digest":os.environ["REQUEST_DIGEST"],
+              "repository":os.environ["TARGET_REPOSITORY"],
+              "status":"RESULT_UNCONFIRMED",
+              "failure_code":"RESULT_UNCONFIRMED",
+              "mutation_count":len(evidence) if isinstance(evidence,list) else 0,
+              "mutation_evidence_sha256":hashlib.sha256(raw.encode("utf-8")).hexdigest(),
+              "retry_authorized":False,
+              "observed_at":datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00","Z"),
+          }
+          Path("gateway-inbox-unconfirmed.txt").write_text(
+              "gateway-inbox:v1\n"+json.dumps(record,ensure_ascii=False,sort_keys=True,indent=2),
+              encoding="utf-8")
+          PY
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-inbox-unconfirmed.txt)"
+          echo "Mutation result quarantined as RESULT_UNCONFIRMED; no automatic replay is authorized."
 
       - name: Quarantine ambiguous atomic-claim failures
         if: >-
