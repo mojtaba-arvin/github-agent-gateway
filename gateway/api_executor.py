@@ -66,8 +66,8 @@ def _is_machine_state_index_issue(issue: dict[str, Any]) -> bool:
 
 
 def _safe_github_validation_message(status: int, raw_message: str) -> str:
-    """Extract only bounded, non-secret validation diagnostics from GitHub's JSON error."""
-    if status != 422 or not isinstance(raw_message, str):
+    """Extract bounded, non-secret authorization and validation diagnostics from GitHub JSON."""
+    if status not in {403, 422} or not isinstance(raw_message, str):
         return ""
     try:
         payload = json.loads(raw_message)
@@ -122,6 +122,7 @@ class GitHubAPIError(RuntimeError):
         self.retry_safe = bool(retry_safe)
         self.rate_limited = is_rate_limit_response(status, self.headers, message)
         self.safe_message = _safe_github_validation_message(status, message)
+        self.request_id = self.headers.get("x-github-request-id", "")[:100]
 
 
 class GitHubResponseTooLarge(TaskError):
@@ -1889,9 +1890,23 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     "errors": [{"code": "UPDATE_REJECTED", "message": "GitHub rejected the update. Inspect github_message/github_errors, then rerun preflight; no automatic replay is performed."}],
                 })
             if exc.status == 403:
+                diagnostics: dict[str, Any] = {"http_status": exc.status}
+                if exc.safe_message:
+                    diagnostics["github_message"] = exc.safe_message
+                if exc.request_id:
+                    diagnostics["github_request_id"] = exc.request_id
+                accepted_permissions = " ".join(
+                    exc.headers.get("x-accepted-github-permissions", "").split()
+                )[:160]
+                if accepted_permissions:
+                    diagnostics["accepted_permissions"] = accepted_permissions
                 return _result(op, "error", {
                     "pull_number": pull_number,
-                    "errors": [{"code": "FORBIDDEN", "message": "GitHub denied the update; verify Pull requests:write and Contents:write on the head repository."}],
+                    **diagnostics,
+                    "errors": [{
+                        "code": "FORBIDDEN",
+                        "message": "GitHub denied the update. Inspect github_message, github_request_id, and accepted_permissions; no automatic replay is performed."
+                    }],
                 })
             raise
         if not isinstance(accepted, dict) or accepted.get("message") != "Updating pull request branch.":
