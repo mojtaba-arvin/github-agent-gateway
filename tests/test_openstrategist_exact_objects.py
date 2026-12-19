@@ -101,7 +101,7 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("exact_source_repository_ids", workflow)
         self.assertIn("exact_object_numbers", workflow)
         self.assertIn("exact_workflow_run_ids", workflow)
-        self.assertIn("ref: b8e0ac3c63f82fb6b7d714c8f4868aff1b89c5bb", workflow)
+        self.assertIn("ref: 13ce41432c60bb15a1a7170b7fa38fa6ed2c6b44", workflow)
         self.assertIn("--exact-source-repository-ids", workflow)
         self.assertIn("--exact-object-numbers", workflow)
         self.assertIn("--exact-workflow-run-ids", workflow)
