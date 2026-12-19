@@ -7,6 +7,7 @@ class AgentNativeWatchdogSchedulerContractTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         workflow = (root / ".github/workflows/agent-native-process-watchdog-scheduler.yml").read_text(encoding="utf-8")
         self.assertIn('cron: "2-59/5 * * * *"', workflow)
+        self.assertNotIn('cron: "*/5 * * * *"', workflow)
         self.assertIn("workflow_dispatch:", workflow)
         self.assertIn("gateway_request_id:", workflow)
         self.assertIn('default: ""', workflow)
