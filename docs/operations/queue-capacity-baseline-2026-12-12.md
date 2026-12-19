@@ -26,7 +26,7 @@ Across these five samples:
 
 ## Quota boundary
 
-The queue scanner's environment uses `github.token` (`GITHUB_TOKEN`/workflow token) and its logged API calls are **not** a measurement of the Gateway GitHub App installation-token quota. Apply jobs mint/use installation-scoped App tokens for target operations; those calls are instrumented and reported separately in [the App API usage sample baseline](app-api-usage-samples-2026-12-12.md). That record includes request categories, response status, elapsed time, and allowlisted rate-limit snapshots, while explicitly excluding token-mint and queue-scanner traffic. Never infer App quota consumption from the queue scanner's API-call counters.
+Queue traffic is not a single credential class. The durable queue workflow uses `github.token` for Issue/Comment control-plane reads and writes, but it uses `GATEWAY_ACTIONS_READ_TOKEN` (a scoped App installation token) for Gateway Actions inventory GETs. The preview `wake_queue` job uses App installation tokens for recovery and Actions inventory; the scheduled lease-recovery workflow uses `github.token`. Only requests recorded as `credential_kind=installation` consume the shared App installation budget; `job_token` requests are a separate control-plane resource. The 2026-12-12 baseline predates the new queue/recovery artifacts and excludes these paths. New sanitized artifacts (`gateway-queue-api-usage`, `gateway-preview-wake-api-usage`, and `gateway-recovery-api-usage`) report route family, credential class, status, elapsed time, and allowlisted rate-limit snapshots separately. Never infer App quota consumption from aggregate queue API counters.
 
 ## Optimization guardrails
 

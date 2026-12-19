@@ -2,12 +2,15 @@
 from __future__ import annotations
 import hashlib, json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timezone, timedelta
+from functools import wraps
 from pathlib import Path
 # Direct script execution starts in scripts/; restore the repository import root.
 ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from typing import Any
 from gateway.rate_limit import is_rate_limit_response
+from gateway.api_usage import ApiUsageCollector, capture_api_usage, record_api_request
+from gateway.api_cli import write_usage_artifact
 from gateway.issue_lifecycle import close_reason_for_result, bootstrap_template_apply_waits_for_merge
 from gateway.mutation_lifecycle import (
     begin_mutation, finish_mutation, mutation_evidence_scope,
@@ -102,6 +105,7 @@ def api(token:str,method:str,path:str,payload:Any=None)->tuple[Any,dict[str,str]
     else: METRICS["api_writes"]+=1
     if not path.startswith("/") or path.startswith("//") or ".." in path.split("/"): raise ValueError("unsafe queue API path")
     effective_token=token
+    credential_kind=os.environ.get("GATEWAY_GH_TOKEN_CREDENTIAL_KIND","unknown")
     gateway_repository=os.environ.get("GITHUB_REPOSITORY","")
     gateway_repository_id=os.environ.get("GATEWAY_REPOSITORY_ID","")
     gateway_actions_prefixes=[]
@@ -112,6 +116,7 @@ def api(token:str,method:str,path:str,payload:Any=None)->tuple[Any,dict[str,str]
         actions_read_token=os.environ.get("GATEWAY_ACTIONS_READ_TOKEN","")
         if actions_read_token:
             effective_token=actions_read_token
+            credential_kind="installation"
             METRICS["actions_read_api_calls"]+=1
     data=None if payload is None else json.dumps(payload,separators=(",",":")).encode()
     headers={"Accept":"application/vnd.github+json","Authorization":"Bearer "+effective_token,"X-GitHub-Api-Version":"2022-11-28","User-Agent":"github-agent-gateway-queue"}
@@ -124,6 +129,10 @@ def api(token:str,method:str,path:str,payload:Any=None)->tuple[Any,dict[str,str]
             with urllib.request.urlopen(req,timeout=20) as response:
                 raw=response.read(1_000_001)
                 elapsed=int((time.monotonic()-started)*1000)
+                record_api_request(credential_kind=credential_kind,
+                    api_family="graphql" if request_path.rstrip("/").endswith("/graphql") else "rest",
+                    method=method,endpoint=request_path,status_code=response.status,
+                    elapsed_ms=elapsed,headers=response.headers)
                 if len(raw)>1_000_000:
                     finish_mutation(mutation,status=response.status,response=raw,elapsed_ms=elapsed,
                                     response_unreadable=True)
@@ -134,8 +143,13 @@ def api(token:str,method:str,path:str,payload:Any=None)->tuple[Any,dict[str,str]
                 return (json.loads(raw.decode()) if raw else None),{k.lower():v for k,v in response.headers.items()}
         except urllib.error.HTTPError as exc:
             detail=exc.read(2048).decode("utf-8","replace")
+            elapsed=int((time.monotonic()-started)*1000)
+            record_api_request(credential_kind=credential_kind,
+                api_family="graphql" if request_path.rstrip("/").endswith("/graphql") else "rest",
+                method=method,endpoint=request_path,status_code=exc.code,
+                elapsed_ms=elapsed,headers=exc.headers)
             finish_mutation(mutation,status=exc.code,response=detail.encode("utf-8"),
-                            elapsed_ms=int((time.monotonic()-started)*1000),error=exc)
+                            elapsed_ms=elapsed,error=exc)
             if mutation is None:
                 record_readback(method,path,status=exc.code,response=detail.encode("utf-8"),error=exc,related_to=path.split("?",1)[0])
             METRICS["api_errors"]+=1
@@ -143,8 +157,12 @@ def api(token:str,method:str,path:str,payload:Any=None)->tuple[Any,dict[str,str]
             record_rate_limit_metrics(exc.code,exc.headers,detail)
             raise QueueAPIError(exc.code,exc.headers,detail) from exc
         except urllib.error.URLError as exc:
+            elapsed=int((time.monotonic()-started)*1000)
+            record_api_request(credential_kind=credential_kind,
+                api_family="graphql" if request_path.rstrip("/").endswith("/graphql") else "rest",
+                method=method,endpoint=request_path,status_code=None,elapsed_ms=elapsed)
             finish_mutation(mutation,status=None,response=None,
-                            elapsed_ms=int((time.monotonic()-started)*1000),error=exc)
+                            elapsed_ms=elapsed,error=exc)
             if mutation is None:
                 record_readback(method,path,status=None,error=exc,related_to=path.split("?",1)[0])
             METRICS["api_errors"]+=1
@@ -1415,6 +1433,20 @@ def validation_environment(token:str,base:dict[str,str]|None=None)->dict[str,str
     env["GATEWAY_APP_TOKEN"]=token
     env.pop("GITHUB_TOKEN",None)
     return env
+def capture_queue_api_usage(function):
+    @wraps(function)
+    def wrapped(*args,**kwargs):
+        usage=ApiUsageCollector("gateway.queue.scan","GATEWAY-QUEUE")
+        try:
+            with capture_api_usage(usage):
+                return function(*args,**kwargs)
+        finally:
+            output_path=os.environ.get("GATEWAY_API_USAGE_FILE","")
+            if output_path:
+                write_usage_artifact(usage,output_path)
+    return wrapped
+
+@capture_queue_api_usage
 def main()->int:
     MUTATION_EVIDENCE.clear()
     scan_started=time.monotonic()
