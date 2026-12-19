@@ -927,6 +927,12 @@ jobs:
           from datetime import datetime, timezone
           from pathlib import Path
           raw=os.environ.get("ERROR_MUTATION_EVIDENCE","[]")
+          if raw in {"", "[]"} and Path("gateway-result.json").is_file():
+              try:
+                  published_result=json.loads(Path("gateway-result.json").read_text(encoding="utf-8"))
+                  raw=json.dumps(published_result.get("mutation_evidence",[]),ensure_ascii=False,sort_keys=True,separators=(",",":"))
+              except (OSError,TypeError,ValueError):
+                  raw="unreadable"
           try:
               evidence=json.loads(raw)
           except (TypeError,ValueError):
