@@ -1,6 +1,6 @@
 name: Gateway Issue Inbox App execution
 
-run-name: Gateway Issue Inbox / ${{ inputs.request_id }} / ${{ inputs.request_digest }}
+run-name: Gateway Issue Inbox / ${{ inputs.request_id }} / ${{ inputs.request_digest }} / ${{ inputs.gateway_request_id || 'queue' }}
 
 on:
   workflow_call:
@@ -50,6 +50,11 @@ on:
       request_id:
         description: Validated request identifier
         required: true
+        type: string
+      gateway_request_id:
+        description: Gateway dispatch correlation identifier for controlled Apply recovery
+        required: false
+        default: ''
         type: string
       request_digest:
         description: SHA-256 digest of the exact Issue body
