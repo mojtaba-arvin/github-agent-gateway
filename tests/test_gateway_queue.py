@@ -704,6 +704,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
 
     def test_gateway_actions_gets_use_scoped_read_token_but_writes_and_other_repositories_keep_control_token(self):
         import os
+        from unittest.mock import patch
         from scripts import process_gateway_queue as queue
 
         class Response:
@@ -748,6 +749,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
         import io
         import os
         import urllib.error
+        from unittest.mock import patch
         from scripts import process_gateway_queue as queue
 
         previous = dict(METRICS)
