@@ -5,6 +5,9 @@ from scripts.cleanup_branch_batch import (
     CleanupError,
     body_digest,
     build_delete_mutation,
+    build_delete_mutation_batches,
+    summarize_postflight,
+    _run_gh,
     parse_authorization,
     parse_comment_digest,
     validate_inventory,
@@ -189,6 +192,45 @@ class MutationTests(unittest.TestCase):
     def test_rejects_empty_plan(self):
         with self.assertRaisesRegex(CleanupError, "empty"):
             build_delete_mutation([])
+
+    def test_chunks_mutations_at_bounded_size(self):
+        plan = [{"ref": f"heads/branch-{i}", "ref_id": f"REF_{i}"} for i in range(21)]
+        batches = build_delete_mutation_batches(plan, chunk_size=10)
+        self.assertEqual(len(batches), 3)
+        self.assertEqual([batch.count("deleteRef(input:") for batch in batches], [10, 10, 1])
+
+    def test_postflight_reports_exact_partial_result(self):
+        plan = [
+            {"ref": "heads/a"},
+            {"ref": "heads/b"},
+            {"ref": "heads/c"},
+        ]
+        outcome = summarize_postflight(plan, {"heads/b": {"sha": "b"}}, True)
+        self.assertEqual(outcome["deleted_refs"], ["heads/a", "heads/c"])
+        self.assertEqual(outcome["remaining_refs"], ["heads/b"])
+        self.assertTrue(outcome["graphql_mutation_errors"])
+
+    def test_graphql_structured_partial_response_is_parsed_on_nonzero_exit(self):
+        import json
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        response = {"data": {"delete_0": {"clientMutationId": "branch-cleanup-0"}}, "errors": [{"message": "partial"}]}
+        with patch("scripts.cleanup_branch_batch.subprocess.run", return_value=SimpleNamespace(
+            returncode=1, stdout=json.dumps(response), stderr="sensitive raw output"
+        )):
+            parsed = _run_gh("token", "graphql", "-f", "query=mutation { ... }")
+        self.assertEqual(parsed, response)
+
+    def test_graphql_failure_does_not_echo_query_or_raw_stderr(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        with patch("scripts.cleanup_branch_batch.subprocess.run", return_value=SimpleNamespace(
+            returncode=1, stdout="", stderr="secret and full query"
+        )):
+            with self.assertRaisesRegex(CleanupError, "GitHub GraphQL request failed") as caught:
+                _run_gh("token", "graphql", "-f", "query=private-ref-query")
+        self.assertNotIn("private-ref-query", str(caught.exception))
+        self.assertNotIn("secret", str(caught.exception))
 
 
 if __name__ == "__main__":
