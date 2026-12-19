@@ -1903,7 +1903,25 @@ if __name__=="__main__":
         from gateway.rate_limit import is_rate_limit_response,safe_rate_limit_headers,retry_at_iso
         headers=safe_rate_limit_headers(exc.headers)
         limited=is_rate_limit_response(exc.status,exc.headers,exc.message)
-        print(json.dumps({"category":"RATE_LIMITED" if limited else "API_ERROR","http_status":exc.status,"headers":headers,
-            "retry_at":retry_at_iso(headers) if limited else "",
-            **mutation_evidence_summary(MUTATION_EVIDENCE)},sort_keys=True),file=sys.stderr)
+        retry_at=retry_at_iso(headers) if limited else ""
+        payload={"category":"RATE_LIMITED" if limited else "API_ERROR","http_status":exc.status,"headers":headers,
+            "retry_at":retry_at,**mutation_evidence_summary(MUTATION_EVIDENCE)}
+        print(json.dumps(payload,sort_keys=True),file=sys.stderr)
+        if limited:
+            write_output([])
+            write_queue_step_summary([
+                "### Gateway queue scan deferred by explicit GitHub rate limit",
+                f"- HTTP status: {exc.status}",
+                f"- Retry at (UTC): {retry_at}",
+                f"- Available response headers: `{json.dumps(headers,sort_keys=True)}`",
+                "- No Apply dispatch was authorized by this scan.",
+                "- Durable queue records remain recoverable by the scheduled scanner.",
+            ])
+            output_path=os.environ.get("GITHUB_OUTPUT")
+            if output_path:
+                with open(output_path,"a",encoding="utf-8") as output:
+                    output.write("rate_limit_deferred=true\\n")
+                    output.write(f"rate_limit_http_status={exc.status}\\n")
+                    output.write(f"rate_limit_retry_at={retry_at}\\n")
+                    output.write("rate_limit_headers_json="+json.dumps(headers,sort_keys=True,separators=(",",":"))+"\\n")
         raise SystemExit(0 if limited else 1)
