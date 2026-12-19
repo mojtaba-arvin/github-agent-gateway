@@ -1,6 +1,6 @@
 name: OpenStrategist source installation discovery
 
-run-name: OpenStrategist source discovery
+run-name: OpenStrategist source discovery / ${{ inputs.gateway_request_id }}
 
 on:
   schedule:
