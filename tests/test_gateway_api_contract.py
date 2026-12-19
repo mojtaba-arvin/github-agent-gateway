@@ -65,7 +65,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         skill = (root / "skills/github-agent-gateway/SKILL.md").read_text(encoding="utf-8")
         section = skill.split("## Bootstrap adoption: composite schema-v2 updates (GH-021)", 1)[1]
-        section = section.split("\\n## ", 1)[0]
+        section = section.split("\n## ", 1)[0]
         self.assertIn("docs/reference/gateway/github-app-capabilities.json", section)
         self.assertIn("preview.values.source_commit", section)
         self.assertIn("apply.values.source_commit", section)
