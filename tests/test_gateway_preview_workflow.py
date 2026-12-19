@@ -36,13 +36,21 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
         self.assertIn("cancel-in-progress: false", wake)
         self.assertIn("actions: write", wake)
         self.assertIn("contents: read", wake)
-        self.assertIn("issues: read", wake)
-        self.assertIn("pull-requests: read", wake)
         self.assertIn("python scripts/recover_stale_queue_runs.py", wake)
         self.assertIn("if: steps.queue-state.outputs.dispatch_required == 'true'", wake)
         self.assertNotIn("count_runs queued", wake)
         self.assertIn('cron: "*/5 * * * *"', queue)
         self.assertIn("cancel-in-progress: false", queue)
+
+    def test_queue_actions_inventory_uses_single_repository_read_only_app_token(self):
+        root = Path(__file__).resolve().parents[1]
+        queue = (root / ".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
+        self.assertIn("id: actions-read-token", queue)
+        self.assertIn("permission-metadata: read", queue)
+        self.assertIn("permission-actions: read", queue)
+        self.assertIn("GATEWAY_ACTIONS_READ_TOKEN: ${{ steps.actions-read-token.outputs.token }}", queue)
+        self.assertIn("GH_TOKEN: ${{ github.token }}", queue)
+        self.assertIn("repositories: ${{ github.event.repository.name }}", queue)
 
     def test_stale_queue_recovery_is_bounded_and_validates_filtered_pagination(self):
         root = Path(__file__).resolve().parents[1]
