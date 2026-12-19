@@ -408,7 +408,6 @@ class TargetTrackerIssueLifecycleTests(unittest.TestCase):
                 raise observer.APIError(422)
             if method == "PATCH" and path.endswith("/labels/gateway-target-failed"):
                 self.assertEqual(payload, {
-                    "new_name": expected["name"],
                     "color": expected["color"],
                     "description": expected["description"],
                 })
