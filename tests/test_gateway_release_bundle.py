@@ -1,0 +1,177 @@
+from __future__ import annotations
+
+import base64
+import hashlib
+import unittest
+from unittest.mock import patch
+
+from gateway.api_contract import MARKER, parse_request, release_bundle_idempotency_key, required_permissions_for_request
+from gateway.api_executor import execute
+from gateway.task import TaskError
+
+REPO = "example-org/example-repo"
+SHA = "a" * 40
+TAG_OBJECT = "b" * 40
+VERSION = "1.2.3"
+BODY = "# Release v1.2.3\n\n## [1.2.3] - 2026-12-19\n\n### Fixed\n- Fix release publishing.\n"
+ASSET_BYTES = b"release payload"
+ASSET_SHA = hashlib.sha256(ASSET_BYTES).hexdigest()
+
+
+def make_request(assets=None, **overrides):
+    params = {
+        "tag_name": "v" + VERSION,
+        "target_sha": SHA,
+        "body": BODY,
+        "artifact_run_id": 123,
+        "artifact_name": "bootstrap-distribution",
+        "assets": assets if assets is not None else [{
+            "name": "distribution.zip",
+            "content_type": "application/zip",
+            "artifact_path": "dist/distribution.zip",
+            "sha256": ASSET_SHA,
+        }],
+    }
+    params.update(overrides)
+    params["idempotency_key"] = release_bundle_idempotency_key(REPO, params)
+    payload = {
+        "schema_version": 1,
+        "request_id": "release-bundle-test-0001",
+        "operation": "rest.releases.publish_bundle",
+        "target": {"repository": REPO},
+        "params": params,
+    }
+    return parse_request(MARKER + "\n" + __import__("json").dumps(payload))
+
+
+class BundleContractTests(unittest.TestCase):
+    def test_accepts_exact_manifest_and_least_privilege(self):
+        request = make_request()
+        self.assertEqual(required_permissions_for_request(request), {"actions": "read", "contents": "write"})
+
+    def test_rejects_traversal_asset_path(self):
+        with self.assertRaisesRegex(TaskError, "safe relative POSIX path"):
+            make_request(assets=[{
+                "name": "bad.zip", "content_type": "application/zip",
+                "artifact_path": "../bad.zip", "sha256": ASSET_SHA,
+            }])
+
+    def test_rejects_duplicate_asset_names(self):
+        asset = {"name": "same.zip", "content_type": "application/zip",
+                 "artifact_path": "one.zip", "sha256": ASSET_SHA}
+        second = {**asset, "artifact_path": "two.zip"}
+        with self.assertRaisesRegex(TaskError, "names must be safe and unique"):
+            make_request(assets=[asset, second])
+
+    def test_rejects_duplicate_asset_paths(self):
+        asset = {"name": "one.zip", "content_type": "application/zip",
+                 "artifact_path": "same.zip", "sha256": ASSET_SHA}
+        second = {**asset, "name": "two.zip"}
+        with self.assertRaisesRegex(TaskError, "paths must be unique"):
+            make_request(assets=[asset, second])
+
+    def test_rejects_idempotency_key_not_bound_to_manifest(self):
+        params = {
+            "tag_name": "v" + VERSION, "target_sha": SHA, "body": BODY,
+            "artifact_run_id": 123, "artifact_name": "bootstrap-distribution",
+            "assets": [{"name": "distribution.zip", "content_type": "application/zip",
+                        "artifact_path": "dist/distribution.zip", "sha256": ASSET_SHA}],
+            "idempotency_key": "release-bundle-v1:wrong",
+        }
+        import json
+        payload = {"schema_version": 1, "request_id": "release-bundle-test-0002",
+                   "operation": "rest.releases.publish_bundle", "target": {"repository": REPO},
+                   "params": params}
+        with self.assertRaisesRegex(TaskError, "idempotency_key must bind"):
+            parse_request(MARKER + "\n" + json.dumps(payload))
+
+    def test_rejects_more_than_twenty_assets(self):
+        assets = [{"name": f"asset-{i}.zip", "content_type": "application/zip",
+                   "artifact_path": f"asset-{i}.zip", "sha256": ASSET_SHA} for i in range(21)]
+        with self.assertRaisesRegex(TaskError, "between 1 and 20"):
+            make_request(assets=assets)
+
+
+class BundleClient:
+    def __init__(self):
+        self.release = None
+        self.calls = []
+        self.release_creates = 0
+
+    def get(self, path):
+        if path == "/repos/" + REPO:
+            return {"full_name": REPO, "id": 42}
+        if path.endswith("/git/ref/tags/" + "v" + VERSION):
+            return {"object": {"sha": TAG_OBJECT, "type": "tag"}}
+        if path.endswith("/git/tags/" + TAG_OBJECT):
+            return {"object": {"sha": SHA, "type": "commit"}}
+        if path.endswith("/commits/" + SHA):
+            return {"sha": SHA}
+        if path.endswith("/contents/VERSION?ref=" + SHA):
+            return {"encoding": "base64", "content": base64.b64encode(VERSION.encode()).decode()}
+        if path.endswith("/contents/CHANGELOG.md?ref=" + SHA):
+            changelog = BODY
+            return {"encoding": "base64", "content": base64.b64encode(changelog.encode()).decode()}
+        if path.endswith("/releases/7") and self.release is not None:
+            return dict(self.release, assets=list(self.release["assets"]))
+        raise AssertionError("unexpected GET " + path)
+
+    def paginate(self, path):
+        if path.endswith("/releases"):
+            return [self.release] if self.release is not None else []
+        raise AssertionError("unexpected PAGINATE " + path)
+
+    def request(self, method, path, payload=None, **kwargs):
+        self.calls.append((method, path, payload, kwargs))
+        if method == "POST" and path.endswith("/releases"):
+            self.release_creates += 1
+            self.release = {"id": 7, "tag_name": "v" + VERSION, "name": "v" + VERSION,
+                            "body": BODY, "draft": True, "prerelease": False,
+                            "target_commitish": SHA, "html_url": "https://github.com/" + REPO + "/releases/tag/v" + VERSION,
+                            "assets": []}
+            return dict(self.release), {}
+        if method == "POST" and "/assets?" in path:
+            name = __import__("urllib.parse", fromlist=["parse_qs"]).parse_qs(path.split("?", 1)[1])["name"][0]
+            raw = kwargs["raw"]
+            digest = hashlib.sha256(raw).hexdigest()
+            self.release["assets"].append({"id": len(self.release["assets"]) + 10, "name": name,
+                                           "size": len(raw), "digest": "sha256:" + digest})
+            return {}, {}
+        if method == "PATCH" and path.endswith("/releases/7"):
+            self.release.update(payload)
+            return dict(self.release), {}
+        raise AssertionError("unexpected REQUEST " + method + " " + path)
+
+
+class BundleExecutionTests(unittest.TestCase):
+    def test_single_execution_creates_uploads_verifies_and_publishes(self):
+        request = make_request()
+        client = BundleClient()
+        with patch("gateway.api_executor._release_bundle_artifact_files",
+                   return_value=({"distribution.zip": ASSET_BYTES},
+                                 {"artifact_id": 99, "workflow_run_id": 123, "source_sha": SHA})):
+            result = execute(request, "token", client=client)
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["data"]["verified"])
+        self.assertFalse(result["data"]["draft"])
+        self.assertEqual(len(result["data"]["assets"]), 1)
+        self.assertEqual(client.release_creates, 1)
+        self.assertEqual([call[0] for call in client.calls].count("PATCH"), 1)
+
+    def test_published_replay_is_idempotent_and_does_not_duplicate_release(self):
+        request = make_request()
+        client = BundleClient()
+        with patch("gateway.api_executor._release_bundle_artifact_files",
+                   return_value=({"distribution.zip": ASSET_BYTES},
+                                 {"artifact_id": 99, "workflow_run_id": 123, "source_sha": SHA})):
+            execute(request, "token", client=client)
+            client.calls.clear()
+            result = execute(request, "token", client=client)
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(client.release_creates, 1)
+        self.assertFalse(any("/assets?" in call[1] for call in client.calls))
+        self.assertFalse(any(call[0] == "PATCH" for call in client.calls))
+
+
+if __name__ == "__main__":
+    unittest.main()
