@@ -41,14 +41,16 @@ class GatewayRequestContractTests(unittest.TestCase):
     def test_gh021_release_note_keeps_frozen_source_separate_from_release_metadata(self):
         root = Path(__file__).resolve().parents[1]
         changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
-        unreleased = changelog.split("## [0.1.2] - 2026-12-19", 1)[1].split("\n## [", 1)[0]
+        unreleased = changelog.split("## [Unreleased]", 1)[1].split("\n## [", 1)[0]
+        release_012 = changelog.split("## [0.1.2] - 2026-12-19", 1)[1].split("\n## [", 1)[0]
         rc5 = changelog.split("## [0.1.1-rc.5]", 1)[1].split("\n## [", 1)[0]
         self.assertIn("primary GH-021 Template Update source", unreleased)
         self.assertIn(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, unreleased)
         self.assertIn("stable Bootstrap v0.2.0 Release commit", unreleased)
         self.assertIn("55535d6d903129dbbea218d9b4f1e005da16bf8f", unreleased)
         self.assertIn("compatibility-only", unreleased)
-        self.assertIn("72f917ac2071e26f844f4fe1925f4413095052fc", unreleased)
+        self.assertIn("55535d6d903129dbbea218d9b4f1e005da16bf8f", release_012)
+        self.assertNotIn(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, release_012)
         self.assertIn("compatibility-only GH-021 pins", rc5)
         self.assertIn("queue-lag warning", rc5)
         self.assertIn("active-queue", rc5)
