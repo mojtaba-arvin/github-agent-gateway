@@ -679,6 +679,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
     def test_queue_metrics_count_reads_writes_and_rate_limit_responses(self):
         from unittest.mock import patch
         class Response:
+            status=200
             headers={}
             def __enter__(self): return self
             def __exit__(self,*args): return False
@@ -729,6 +730,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
         import json
         from unittest.mock import patch
         class Response:
+            status=200
             headers={}
             def __enter__(self): return self
             def __exit__(self,*args): return False
