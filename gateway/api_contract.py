@@ -18,8 +18,8 @@ BOOTSTRAP_SOURCE_REPOSITORY = "mojtaba-arvin/github-repository-bootstrap"
 BOOTSTRAP_SOURCE_COMMIT = "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
 BOOTSTRAP_REPOSITORY_ADMIN_SOURCE_COMMIT = "087fc8e3bea86e2cd3605fe4f1205b13b335b54d"
 BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = "f86f6faaf069fbe7cd93a09f551dd294aa63e5cb"
-# Frozen Bootstrap 0.2.0 functional template snapshot; release-metadata-only commit is not an execution source.
-BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "55535d6d903129dbbea218d9b4f1e005da16bf8f"
+# Immutable Bootstrap v0.2.0 stable Release commit; its executable template code is the RC5 snapshot with stable manifest metadata.
+BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "ef7512189ca516b2279925cfe361324f11c33aa6"
 BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
     "f915df7610efad69b31a718ff2a5350e41de9617",
     "653aa7f005ee95a56cbf709ace7608cde36ac82a",
@@ -41,7 +41,7 @@ BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
     "47134b8ad0ead59fcb87e240bb7b8686db746754",
     # Bootstrap 0.2.0-rc.4 candidate; retained as a compatibility-only immutable source.
     "72f917ac2071e26f844f4fe1925f4413095052fc",
-    # Bootstrap 0.2.0-rc.5 candidate; retained as a compatibility-only immutable source.
+    # Bootstrap 0.2.0-rc.5 functional snapshot; retained for historical compatibility only.
     "55535d6d903129dbbea218d9b4f1e005da16bf8f",
 })
 
