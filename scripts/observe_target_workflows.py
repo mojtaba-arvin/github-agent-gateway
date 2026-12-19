@@ -416,6 +416,22 @@ def remove_issue_label(token: str, owner: str, name: str, issue_number: int, lab
         raise ValueError("issue label removal failed exact read-after-write verification")
 
 
+def add_issue_label(token: str, owner: str, name: str, issue_number: int, label: str) -> None:
+    request(token, "POST", f"/repos/{owner}/{name}/issues/{issue_number}/labels", {"labels": [label]})
+    labels, _ = request(token, "GET", f"/repos/{owner}/{name}/issues/{issue_number}/labels?per_page=100")
+    if not isinstance(labels, list) or not any(isinstance(item, dict) and item.get("name") == label for item in labels):
+        raise ValueError("issue label addition failed exact read-after-write verification")
+
+
+def close_issue_completed(token: str, owner: str, name: str, issue_number: int) -> None:
+    request(token, "PATCH", f"/repos/{owner}/{name}/issues/{issue_number}", {
+        "state": "closed", "state_reason": "completed",
+    })
+    observed, _ = request(token, "GET", f"/repos/{owner}/{name}/issues/{issue_number}")
+    if not isinstance(observed, dict) or observed.get("state") != "closed" or observed.get("state_reason") != "completed":
+        raise ValueError("terminal issue closure failed exact read-after-write verification")
+
+
 def apply_terminal_issue_policy(token: str, gateway_repository: str, issue: dict[str, Any], status: str) -> str:
     """Close the tracker after exact terminal evidence while preserving its outcome label.
 
@@ -431,17 +447,13 @@ def apply_terminal_issue_policy(token: str, gateway_repository: str, issue: dict
         raise ValueError("target lifecycle Issue number is invalid")
     owner, name = gateway_repository.split("/", 1)
     if status == "target_succeeded":
-        request(token, "PATCH", f"/repos/{owner}/{name}/issues/{number}", {
-            "state": "closed", "state_reason": "completed",
-        })
+        close_issue_completed(token, owner, name, number)
         remove_issue_label(token, owner, name, number, "gateway-target-run")
         return "closed_completed"
     if status == "target_failed":
         ensure_issue_label(token, owner, name, "gateway-target-failed", "b60205",
                            "Target workflow failed; terminal outcome recorded. Remediation, if required, belongs in a separate Issue. No automatic replay.")
-        request(token, "POST", f"/repos/{owner}/{name}/issues/{number}/labels", {
-            "labels": ["gateway-target-failed"],
-        })
+        add_issue_label(token, owner, name, number, "gateway-target-failed")
         request(token, "PATCH", f"/repos/{owner}/{name}/issues/{number}", {
             "state": "closed", "state_reason": "completed",
         })
@@ -449,9 +461,7 @@ def apply_terminal_issue_policy(token: str, gateway_repository: str, issue: dict
         return "closed_failed"
     ensure_issue_label(token, owner, name, "gateway-target-cancelled", "d4c5f9",
                        "Target workflow cancellation recorded. Any follow-up belongs in a separate Issue. No automatic replay.")
-    request(token, "POST", f"/repos/{owner}/{name}/issues/{number}/labels", {
-        "labels": ["gateway-target-cancelled"],
-    })
+    add_issue_label(token, owner, name, number, "gateway-target-cancelled")
     request(token, "PATCH", f"/repos/{owner}/{name}/issues/{number}", {
         "state": "closed", "state_reason": "completed",
     })
@@ -481,9 +491,7 @@ def apply_unavailable_manual_review(token: str, gateway_repository: str, issue: 
     owner, name = gateway_repository.split("/", 1)
     ensure_issue_label(token, owner, name, "gateway-manual-review", "d93f0b",
                        "Gateway lifecycle record requires operator review; automatic replay is disabled.")
-    request(token, "POST", f"/repos/{owner}/{name}/issues/{number}/labels", {
-        "labels": ["gateway-manual-review"],
-    })
+    add_issue_label(token, owner, name, number, "gateway-manual-review")
     remove_issue_label(token, owner, name, number, "gateway-target-run")
     return "manual_review"
 
@@ -526,6 +534,9 @@ def update_gateway_result_target_outcome(token: str, gateway_repository: str, is
     prefix += f"\nTarget workflow: {status} ({conclusion or 'unknown'})\n"
     updated_body = prefix + "JSON result:\n" + json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2)
     request(token, "PATCH", f"/repos/{owner}/{name}/issues/comments/{comment['id']}", {"body": updated_body})
+    observed, _ = request(token, "GET", f"/repos/{owner}/{name}/issues/comments/{comment['id']}")
+    if not isinstance(observed, dict) or observed.get("body") != updated_body:
+        raise ValueError("Gateway result comment update failed exact read-after-write verification")
 
 
 def observe_command(record: dict[str, Any], gateway_repository: str) -> None:
@@ -570,6 +581,9 @@ def observe_command(record: dict[str, Any], gateway_repository: str) -> None:
     body = MARKER + "\n" + json.dumps(marker, ensure_ascii=False, sort_keys=True, indent=2)
     owner, name = gateway_repository.split("/", 1)
     request(gateway_token, "PATCH", f"/repos/{owner}/{name}/issues/comments/{validated['comment_id']}", {"body": body})
+    observed_comment, _ = request(gateway_token, "GET", f"/repos/{owner}/{name}/issues/comments/{validated['comment_id']}")
+    if not isinstance(observed_comment, dict) or observed_comment.get("body") != body:
+        raise ValueError("target lifecycle marker update failed exact read-after-write verification")
     if status in {"target_succeeded", "target_failed", "target_cancelled"}:
         update_gateway_result_target_outcome(gateway_token, gateway_repository, validated["issue_number"], validated, status, conclusion)
         disposition = apply_terminal_issue_policy(gateway_token, gateway_repository, issue, status)
