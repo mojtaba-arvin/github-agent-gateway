@@ -218,7 +218,7 @@ jobs:
           REQUEST_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:body \"${REQUEST_ID}\""
           IDEMPOTENCY_QUERY="$REQUEST_QUERY"
           INCLUDE_IDEMPOTENCY=false
-          if [[ -n "$IDEMPOTENCY_KEY" && ( "$OPERATION" == "bootstrap.adoption" || "$OPERATION" == "bootstrap.self_adoption" || "$OPERATION" == "workflow.dispatch" ) ]]; then
+          if [[ -n "$IDEMPOTENCY_KEY" && ( "$OPERATION" == "bootstrap.adoption" || "$OPERATION" == "bootstrap.self_adoption" || "$OPERATION" == "workflow.dispatch" || "$OPERATION" == "rest.releases.publish_bundle" ) ]]; then
             IDEMPOTENCY_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:body \"${IDEMPOTENCY_KEY}\""
             INCLUDE_IDEMPOTENCY=true
           fi
