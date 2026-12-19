@@ -1,6 +1,6 @@
 name: Agent Native process watchdog scheduler
 
-run-name: Agent Native scheduled watchdog / ${{ github.event_name }} / ${{ github.event.inputs.gateway_request_id || github.run_id }}
+run-name: Agent Native scheduled watchdog / ${{ github.event_name }} / ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.gateway_request_id || github.run_id }}
 
 on:
   schedule:
@@ -21,7 +21,7 @@ jobs:
   invoke-watchdog:
     uses: ./.github/workflows/agent-native-process-watchdog.yml
     with:
-      gateway_request_id: ${{ github.event.inputs.gateway_request_id || '' }}
+      gateway_request_id: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.gateway_request_id || '' }}
     permissions:
       contents: read
       issues: write
