@@ -122,7 +122,7 @@ class BatchPreflightTests(unittest.TestCase):
         inventory = make_inventory(open_issues=[{
             "number": 5607,
             "title": "chore: bootstrap pending-work state",
-            "body": "<!-- bootstrap-pending-work-state:v2 -->\\n{\\"branches\\":[\\"old-branch\\"]}",
+            "body": "<!-- bootstrap-pending-work-state:v2 -->\nold-branch",
             "labels": [{"name": "bootstrap:state"}],
         }])
         self.assertEqual(len(validate_inventory(self.record, inventory)), 1)
@@ -131,7 +131,7 @@ class BatchPreflightTests(unittest.TestCase):
         inventory = make_inventory(open_issues=[{
             "number": 5607,
             "title": "pending-work",
-            "body": "<!-- bootstrap-pending-work-state:v2 -->\\nold-branch",
+            "body": "<!-- bootstrap-pending-work-state:v2 -->\nold-branch",
             "labels": [{"name": "other"}],
         }])
         with self.assertRaisesRegex(CleanupError, "open issue"):
