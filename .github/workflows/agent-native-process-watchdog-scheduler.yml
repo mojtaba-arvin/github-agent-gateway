@@ -10,7 +10,7 @@ on:
       gateway_request_id:
         description: Gateway request correlation ID
         required: false
-        default: manual
+        default: ""
         type: string
 
 permissions:
