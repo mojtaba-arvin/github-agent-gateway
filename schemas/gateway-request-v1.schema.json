@@ -142,8 +142,8 @@
                   },
                   "source_commit": {
                     "const": "5a970416f0ad503f5f91aca231ab87ec5e30e6cb",
-                    "description": "Exact approved immutable Bootstrap source SHA. Current primary source is Bootstrap 0.2.0 with stable Gateway 0.1.1 child; Bootstrap RC5 and RC4 remain compatibility-only.",
-                    "default": "ef7512189ca516b2279925cfe361324f11c33aa6"
+                    "description": "Exact approved immutable Bootstrap source SHA for standard-agent bootstrap adoption. This source pin is independent from the GH-021 Template Update source catalog.",
+                    "default": "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
                   },
                   "profile": {
                     "const": "standard-agent"
@@ -171,8 +171,8 @@
                   },
                   "source_commit": {
                     "const": "5a970416f0ad503f5f91aca231ab87ec5e30e6cb",
-                    "description": "Exact approved immutable Bootstrap source SHA. Current primary source is Bootstrap 0.2.0 with stable Gateway 0.1.1 child; Bootstrap RC5 and RC4 remain compatibility-only.",
-                    "default": "ef7512189ca516b2279925cfe361324f11c33aa6"
+                    "description": "Exact approved immutable Bootstrap source SHA for standard-agent bootstrap adoption. This source pin is independent from the GH-021 Template Update source catalog.",
+                    "default": "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
                   },
                   "profile": {
                     "const": "standard-agent"
@@ -211,11 +211,11 @@
                   "source_commit": {
                     "type": "string",
                     "enum": [
-                      "8d41897a096cb8377b26150914ca40a962114134",
                       "2398ec4005e3a87c88fa6e07af683da70174623d",
-                      "7611a5c81fa3740fc9f0304093738dcd28a6dde4",
                       "39b749e51aeef586c893a0ffdf7b48bf69c0f819",
                       "855b8b796a7ecb782570266475470bb7037714dc",
+                      "7611a5c81fa3740fc9f0304093738dcd28a6dde4",
+                      "8d41897a096cb8377b26150914ca40a962114134",
                       "7cff4fc14c81933641b7f87359b30574382e6f47",
                       "653aa7f005ee95a56cbf709ace7608cde36ac82a",
                       "84514874908d5c7c8ef37d07a4058dd477c853fe",
@@ -229,7 +229,7 @@
                       "55535d6d903129dbbea218d9b4f1e005da16bf8f"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "Exact approved immutable Bootstrap source SHA. New requests use the frozen functional source snapshot identified by the Gateway capability catalog; release-metadata-only commits are not eligible.",
+                    "description": "Exact approved immutable Bootstrap source SHA. New GH-021 requests use the frozen functional source snapshot selected by the Gateway capability catalog; release-metadata-only commits are not eligible.",
                     "default": "55535d6d903129dbbea218d9b4f1e005da16bf8f"
                   },
                   "existing_pr": {
@@ -285,11 +285,11 @@
                   "source_commit": {
                     "type": "string",
                     "enum": [
-                      "8d41897a096cb8377b26150914ca40a962114134",
                       "2398ec4005e3a87c88fa6e07af683da70174623d",
-                      "7611a5c81fa3740fc9f0304093738dcd28a6dde4",
                       "39b749e51aeef586c893a0ffdf7b48bf69c0f819",
                       "855b8b796a7ecb782570266475470bb7037714dc",
+                      "7611a5c81fa3740fc9f0304093738dcd28a6dde4",
+                      "8d41897a096cb8377b26150914ca40a962114134",
                       "7cff4fc14c81933641b7f87359b30574382e6f47",
                       "653aa7f005ee95a56cbf709ace7608cde36ac82a",
                       "84514874908d5c7c8ef37d07a4058dd477c853fe",
@@ -303,7 +303,7 @@
                       "55535d6d903129dbbea218d9b4f1e005da16bf8f"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "Exact approved immutable Bootstrap source SHA. New requests use the frozen functional source snapshot identified by the Gateway capability catalog; release-metadata-only commits are not eligible.",
+                    "description": "Exact approved immutable Bootstrap source SHA. New GH-021 requests use the frozen functional source snapshot selected by the Gateway capability catalog; release-metadata-only commits are not eligible.",
                     "default": "55535d6d903129dbbea218d9b4f1e005da16bf8f"
                   },
                   "destination_base_sha": {
@@ -592,8 +592,8 @@
                   },
                   "source_commit": {
                     "const": "f86f6faaf069fbe7cd93a09f551dd294aa63e5cb",
-                    "description": "Exact approved immutable Bootstrap source SHA. Current primary source is Bootstrap 0.2.0 with stable Gateway 0.1.1 child; Bootstrap RC5 and RC4 remain compatibility-only.",
-                    "default": "ef7512189ca516b2279925cfe361324f11c33aa6"
+                    "description": "Exact immutable Bootstrap source SHA for the self-adoption workflow; this pin is independent from the GH-021 Template Update source catalog.",
+                    "default": "f86f6faaf069fbe7cd93a09f551dd294aa63e5cb"
                   },
                   "candidate_commit": {
                     "type": "string",
@@ -622,8 +622,8 @@
                   },
                   "source_commit": {
                     "const": "f86f6faaf069fbe7cd93a09f551dd294aa63e5cb",
-                    "description": "Exact approved immutable Bootstrap source SHA. Current primary source is Bootstrap 0.2.0 with stable Gateway 0.1.1 child; Bootstrap RC5 and RC4 remain compatibility-only.",
-                    "default": "ef7512189ca516b2279925cfe361324f11c33aa6"
+                    "description": "Exact immutable Bootstrap source SHA for the self-adoption workflow; this pin is independent from the GH-021 Template Update source catalog.",
+                    "default": "f86f6faaf069fbe7cd93a09f551dd294aa63e5cb"
                   },
                   "candidate_commit": {
                     "type": "string",
