@@ -105,45 +105,69 @@ def _workflow_runs(token: str, owner: str, name: str, workflow_id: int, status: 
 
 
 def recover_queue_worker(token: str, owner: str, name: str, now: int) -> dict[str, Any]:
-    workflow, _ = queue.api(token, "GET", f"/repos/{owner}/{name}/actions/workflows/gateway-inbox-queue.yml")
-    workflow_id = workflow.get("id") if isinstance(workflow, dict) else None
-    if type(workflow_id) is not int or workflow_id <= 0:
-        raise ValueError("the exact durable Apply workflow identity is unavailable")
-    if workflow.get("path") != ".github/workflows/gateway-inbox-queue.yml":
-        raise ValueError("the durable Apply workflow path does not match the protected contract")
-
-    queued = _workflow_runs(token, owner, name, workflow_id, "queued")
-    in_progress = _workflow_runs(token, owner, name, workflow_id, "in_progress")
+    workflow_id: int | None = None
+    queued: list[dict[str, Any]] | None = None
+    in_progress: list[dict[str, Any]] | None = None
     cancelled: list[int] = []
     skipped: list[dict[str, Any]] = []
-    for run in queued:
-        run_id = run.get("id")
-        created_at = run.get("created_at")
-        try:
-            age = max(0, now - queue.epoch(str(created_at or "")))
-        except Exception:
-            skipped.append({"run_id": run_id, "reason": "unknown_age"})
-            continue
-        if age < queue.STALE_QUEUED_RUN_AGE_SECONDS:
-            continue
-        outcome = queue.cancel_verified_stale_queued_run(token, owner, name, run, now)
-        if outcome == "cancelled_verified":
-            cancelled.append(run_id)
-        elif outcome not in {"assigned_jobs", "state_changed", "recent_after_recheck", "terminal_race"}:
-            skipped.append({"run_id": run_id, "reason": outcome})
+    try:
+        workflow, _ = queue.api(token, "GET", f"/repos/{owner}/{name}/actions/workflows/gateway-inbox-queue.yml")
+        workflow_id = workflow.get("id") if isinstance(workflow, dict) else None
+        if type(workflow_id) is not int or workflow_id <= 0:
+            raise ValueError("the exact durable Apply workflow identity is unavailable")
+        if workflow.get("path") != ".github/workflows/gateway-inbox-queue.yml":
+            raise ValueError("the durable Apply workflow path does not match the protected contract")
 
-    queued_after = _workflow_runs(token, owner, name, workflow_id, "queued")
-    in_progress_after = _workflow_runs(token, owner, name, workflow_id, "in_progress")
-    return {
-        "workflow_id": workflow_id,
-        "queued_before": len(queued),
-        "in_progress_before": len(in_progress),
-        "cancelled_run_ids": cancelled,
-        "skipped": skipped,
-        "queued_after": len(queued_after),
-        "in_progress_after": len(in_progress_after),
-        "dispatch_required": not queued_after and not in_progress_after,
-    }
+        queued = _workflow_runs(token, owner, name, workflow_id, "queued")
+        in_progress = _workflow_runs(token, owner, name, workflow_id, "in_progress")
+        for run in queued:
+            run_id = run.get("id")
+            created_at = run.get("created_at")
+            try:
+                age = max(0, now - queue.epoch(str(created_at or "")))
+            except Exception:
+                skipped.append({"run_id": run_id, "reason": "unknown_age"})
+                continue
+            if age < queue.STALE_QUEUED_RUN_AGE_SECONDS:
+                continue
+            outcome = queue.cancel_verified_stale_queued_run(token, owner, name, run, now)
+            if outcome == "cancelled_verified":
+                cancelled.append(run_id)
+            elif outcome not in {"assigned_jobs", "state_changed", "recent_after_recheck", "terminal_race"}:
+                skipped.append({"run_id": run_id, "reason": outcome})
+
+        queued_after = _workflow_runs(token, owner, name, workflow_id, "queued")
+        in_progress_after = _workflow_runs(token, owner, name, workflow_id, "in_progress")
+        return {
+            "workflow_id": workflow_id,
+            "queued_before": len(queued),
+            "in_progress_before": len(in_progress),
+            "cancelled_run_ids": cancelled,
+            "skipped": skipped,
+            "queued_after": len(queued_after),
+            "in_progress_after": len(in_progress_after),
+            "dispatch_required": not queued_after and not in_progress_after,
+        }
+    except queue.QueueAPIError as exc:
+        from gateway.rate_limit import is_rate_limit_response, safe_rate_limit_headers, retry_at_iso
+
+        if not is_rate_limit_response(exc.status, exc.headers, exc.message):
+            raise
+        headers = safe_rate_limit_headers(exc.headers)
+        return {
+            "workflow_id": workflow_id,
+            "queued_before": len(queued) if queued is not None else None,
+            "in_progress_before": len(in_progress) if in_progress is not None else None,
+            "cancelled_run_ids": cancelled,
+            "skipped": skipped,
+            "queued_after": None,
+            "in_progress_after": None,
+            "dispatch_required": False,
+            "rate_limit_deferred": True,
+            "http_status": exc.status,
+            "rate_limit_headers": headers,
+            "retry_at": retry_at_iso(headers, now_epoch=now),
+        }
 
 
 def reconcile_recovery(token: str, owner: str, name: str, now: int) -> dict[str, Any]:
@@ -176,6 +200,7 @@ def main() -> int:
     output_path = os.environ.get("GITHUB_OUTPUT")
     if output_path:
         with open(output_path, "a", encoding="utf-8") as output:
+            deferred = queue_worker.get("rate_limit_deferred") is True
             output.write(f"dispatch_required={'true' if queue_worker['dispatch_required'] else 'false'}\n")
             output.write(f"repository_inventory_available={'true' if repository_inventory.get('available') is True else 'false'}\n")
             output.write(f"repository_inventory_deferred={'true' if summary['repository_inventory_deferred'] else 'false'}\n")
@@ -183,8 +208,17 @@ def main() -> int:
                 str(item) for item in repository_inventory.get("cancelled_run_ids", [])
                 + queue_worker["cancelled_run_ids"]
             ) + "\n")
-            output.write(f"queued_remaining={queue_worker['queued_after']}\n")
-            output.write(f"in_progress_remaining={queue_worker['in_progress_after']}\n")
+            queued_after = queue_worker.get("queued_after")
+            in_progress_after = queue_worker.get("in_progress_after")
+            output.write(f"queued_remaining={queued_after if type(queued_after) is int else 'unknown'}\n")
+            output.write(f"in_progress_remaining={in_progress_after if type(in_progress_after) is int else 'unknown'}\n")
+            output.write(f"rate_limit_deferred={'true' if deferred else 'false'}\n")
+            if deferred:
+                output.write(f"rate_limit_http_status={queue_worker['http_status']}\n")
+                output.write(f"rate_limit_retry_at={queue_worker['retry_at']}\n")
+                output.write("rate_limit_headers_json=" + json.dumps(
+                    queue_worker["rate_limit_headers"], sort_keys=True, separators=(",", ":")
+                ) + "\n")
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary_path:
         with open(summary_path, "a", encoding="utf-8") as summary_file:
@@ -195,9 +229,17 @@ def main() -> int:
                 summary_file.write(f"- Repository-wide inventory error type: {repository_inventory['error_type']}\n")
             summary_file.write(f"- Repository-wide stale runs cancelled and verified: {len(repository_inventory.get('cancelled_run_ids', []))}\n")
             summary_file.write(f"- Durable queue runs cancelled and verified: {len(queue_worker['cancelled_run_ids'])}\n")
-            summary_file.write(f"- Queue runs still queued: {queue_worker['queued_after']}\n")
-            summary_file.write(f"- Queue runs in progress: {queue_worker['in_progress_after']}\n")
-            summary_file.write(f"- One replacement queue scan required: {queue_worker['dispatch_required']}\n")
+            if queue_worker.get("rate_limit_deferred") is True:
+                summary_file.write("### Queue wake deferred by explicit GitHub rate limit\n\n")
+                summary_file.write(f"- HTTP status: {queue_worker['http_status']}\n")
+                summary_file.write(f"- Retry at (UTC): {queue_worker['retry_at']}\n")
+                summary_file.write(f"- Available response headers: `{json.dumps(queue_worker['rate_limit_headers'], sort_keys=True)}`\n")
+                summary_file.write("- Durable queue admission remains queued; no replacement scan was dispatched.\n")
+                summary_file.write("- The scheduled queue worker remains the bounded recovery path.\n")
+            else:
+                summary_file.write(f"- Queue runs still queued: {queue_worker['queued_after']}\n")
+                summary_file.write(f"- Queue runs in progress: {queue_worker['in_progress_after']}\n")
+                summary_file.write(f"- One replacement queue scan required: {queue_worker['dispatch_required']}\n")
     print(json.dumps(summary, sort_keys=True))
     return 0
 
