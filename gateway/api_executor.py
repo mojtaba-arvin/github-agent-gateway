@@ -1658,10 +1658,11 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     })
             if len(candidates) > 1:
                 break
-        return _result(op, "dispatched_unmatched", {
+        return _result(op, "result_unconfirmed", {
             "repository": request.repository, "workflow_id": workflow_id,
-            "workflow_path": workflow_path, "ref": ref, "head_sha": resolved.get("sha")},
-            warning="Dispatch was accepted, but no unique exact target workflow run could be correlated. Do not redispatch.")
+            "workflow_path": workflow_path, "ref": ref, "head_sha": resolved.get("sha"),
+            "outcome": "dispatch_accepted_unmatched", "retry_authorized": False},
+            warning="Dispatch was accepted, but no unique exact target workflow run could be correlated. Do not redispatch; reconcile the exact target run read-only.")
 
     if op in {"workflow.run.get", "workflow.run.cancel"}:
         run_id = p["run_id"]
@@ -1704,8 +1705,9 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
             data["cancelled"] = run.get("status") == "completed" and run.get("conclusion") == "cancelled"
             if run.get("status") != "completed":
                 data["outcome"] = "cancellation_pending"
-                return _result(op,"partial",data,
-                    warning="GitHub accepted the cancellation request, but the run has not reached a terminal state yet.")
+                data["retry_authorized"] = False
+                return _result(op,"result_unconfirmed",data,
+                    warning="GitHub accepted the cancellation request, but the run has not reached a terminal state yet. Do not retry; reconcile this exact run read-only.")
             if data["cancelled"]:
                 data["outcome"] = "cancelled"
             if not data["cancelled"] and run.get("conclusion") != "cancelled":
