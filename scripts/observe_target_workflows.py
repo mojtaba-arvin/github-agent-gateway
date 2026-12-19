@@ -303,8 +303,8 @@ def load_issue_comments(
                 comments = window[0]
                 unverifiable_bot_marker = any(
                     isinstance(comment.get("body"), str)
-                    and (comment["body"].startswith(MARKER + "\\n")
-                         or comment["body"].startswith("gateway-result:v1\\n"))
+                    and (comment["body"].startswith(MARKER + "\n")
+                         or comment["body"].startswith("gateway-result:v1\n"))
                     and (comment.get("user") or {}).get("login") in {BOT_LOGIN, RESULT_BOT_LOGIN}
                     and type((comment.get("user") or {}).get("id")) is not int
                     for comment in comments
