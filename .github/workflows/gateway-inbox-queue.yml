@@ -51,6 +51,7 @@ jobs:
       pull-requests: read
     outputs:
       queue: ${{ steps.scan.outputs.queue }}
+      rate_limit_deferred: ${{ steps.scan.outputs.rate_limit_deferred }}
     steps:
       - name: Check out protected Gateway source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -124,7 +125,7 @@ jobs:
           echo "Next serialized queue scan dispatch accepted at ${DISPATCHED_AT}; current run ${QUEUE_RUN_ID}."
           echo "- Next serialized queue scan dispatch accepted at ${DISPATCHED_AT} (source run ${QUEUE_RUN_ID})." >> "$GITHUB_STEP_SUMMARY"
       - name: Dispatch target lifecycle observer without holding queue serialization
-        if: always() && needs.discover.result == 'success'
+        if: always() && needs.discover.result == 'success' && needs.discover.outputs.rate_limit_deferred != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           QUEUE_RUN_ID: ${{ github.run_id }}
