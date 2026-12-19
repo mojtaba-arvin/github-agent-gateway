@@ -65,6 +65,7 @@ def same_claim_owner(existing: dict[str, str], expected: dict[str, str]) -> bool
     fields = (
         "kind", "key_sha256", "issue_number", "run_id",
         "run_attempt", "request_id_sha256", "target_repository",
+        "operation", "request_digest", "gateway_sha", "lifecycle_state",
     )
     return bool(existing) and all(existing.get(field) == expected.get(field) for field in fields)
 
@@ -257,6 +258,9 @@ def write_outputs(result: dict) -> None:
             output.write("claim_status=acquired\n")
             output.write(f"request_claim_ref={result['request_claim']['ref']}\n")
             output.write(f"idempotency_claim_ref={result.get('idempotency_claim', {}).get('ref', '')}\n")
+            summary = mutation_evidence_summary(MUTATION_EVIDENCE)
+            output.write(f"mutation_count={summary['mutation_count']}\n")
+            output.write(f"mutation_evidence_sha256={summary['mutation_evidence_sha256']}\n")
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary_path:
         lines = [
