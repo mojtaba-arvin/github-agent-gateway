@@ -1189,6 +1189,8 @@ def _release_bundle_artifact_files(client: GitHubClient, request: GatewayRequest
     repo = _repo_path(request)
     run_id = p["artifact_run_id"]
     run = client.get(f"{repo}/actions/runs/{run_id}")
+    if not isinstance(run, dict):
+        raise TaskError("release artifact workflow run metadata is malformed")
     run_repo = (run.get("repository") or {}).get("full_name") if isinstance(run, dict) else None
     if str(run_repo or "").casefold() != request.repository.casefold():
         raise TaskError("release artifact workflow run does not belong to the exact target repository")
@@ -1276,7 +1278,7 @@ def _publish_release_bundle(client: GitHubClient, request: GatewayRequest, token
         release = existing[0]
         if (release.get("name") != p["tag_name"] or release.get("body") != p["body"]
                 or release.get("prerelease") is not expected_prerelease
-                or release.get("target_commitish") not in (None, "", tag_commit)):
+                 ):
             raise TaskError("an existing Release for this tag has conflicting immutable metadata")
         release_id = release.get("id")
         if type(release_id) is not int or release_id <= 0:
