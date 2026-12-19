@@ -468,6 +468,8 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertIn("continue:",workflow)
         self.assertIn("needs: discover",continuation)
         self.assertIn("always() && needs.discover.result == 'success'",continuation)
+        self.assertIn("rate_limit_deferred: ${{ steps.scan.outputs.rate_limit_deferred }}",discover)
+        self.assertIn("needs.discover.outputs.rate_limit_deferred != 'true'",continuation)
         self.assertIn("actions/workflows/gateway-inbox-queue.yml/dispatches",workflow)
         self.assertIn("gateway-target-workflow-observer.yml/dispatches",workflow)
         self.assertNotIn("wake-observer:",workflow)
