@@ -313,10 +313,22 @@ jobs:
           permission-metadata: read
           permission-actions: write
 
+      - name: Mint single-repository Actions inventory read token
+        id: actions-read-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: mojtaba-arvin
+          repositories: github-agent-gateway
+          permission-metadata: read
+          permission-actions: read
+
       - name: Reconcile stale queued runs and inspect exact queue state
         id: queue-state
         env:
           GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
+          GATEWAY_ACTIONS_READ_TOKEN: ${{ steps.actions-read-token.outputs.token }}
         run: |
           set -euo pipefail
           python scripts/recover_stale_queue_runs.py
