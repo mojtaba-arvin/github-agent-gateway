@@ -755,7 +755,7 @@ def apply_terminal_issue_policy(token: str, gateway_repository: str, issue: dict
         return "closed_completed"
     if status == "target_failed":
         ensure_issue_label(token, owner, name, "gateway-target-failed", "b60205",
-                           "Target workflow failed; terminal outcome recorded. Remediation, if required, belongs in a separate Issue. No automatic replay.")
+                           "Terminal target workflow failed; remediation is separate. No automatic replay.")
         add_issue_label(token, owner, name, number, "gateway-target-failed")
         close_issue_completed(token, owner, name, number)
         remove_issue_label(token, owner, name, number, "gateway-target-run")

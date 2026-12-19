@@ -371,7 +371,7 @@ class TargetTrackerIssueLifecycleTests(unittest.TestCase):
             nonlocal label_reads
             if method == "GET" and path.endswith("/labels/gateway-target-failed"):
                 return {"name": "gateway-target-failed", "color": "b60205",
-                        "description": "Target workflow failed; terminal outcome recorded. Remediation, if required, belongs in a separate Issue. No automatic replay."}, {}
+                        "description": "Terminal target workflow failed; remediation is separate. No automatic replay."}, {}
             if method == "GET" and path.endswith("/issues/42/labels?per_page=100"):
                 label_reads += 1
                 return ([{"name": "gateway-target-failed"}] if label_reads == 1 else []), {}
