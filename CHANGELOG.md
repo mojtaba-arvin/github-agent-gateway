@@ -14,8 +14,6 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ### Fixed
 - Align the executable GH-021 allowlist, capability catalog, request schema, and canonical Skill instructions on the same immutable Bootstrap source revision.
-
-### Fixed
 - Re-authenticate the exact Gateway source Issue with a repository-scoped read-only Gateway App token before Apply, avoiding dependence on the shared GitHub Actions installation API quota; keep write tokens minted only after request validation.
 - Use repository-scoped, read-only Gateway App tokens for same-repository PR issue/commit metadata checks, retaining the GitHub Actions token only as a read-only fallback for fork PRs.
 - Publish Gateway GitHub Releases with a repository-scoped Gateway App token instead of depending on the shared GitHub Actions installation API quota.
