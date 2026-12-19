@@ -255,6 +255,17 @@ class TargetTrackerIssueLifecycleTests(unittest.TestCase):
 
     @patch("scripts.observe_target_workflows.request")
     def test_unavailable_target_moves_to_manual_review_without_replay(self, request):
+        label_reads = 0
+        def fake_request(token, method, path, payload=None):
+            nonlocal label_reads
+            if method == "GET" and path.endswith("/labels/gateway-manual-review"):
+                return {"name": "gateway-manual-review", "color": "d93f0b",
+                        "description": "Gateway lifecycle record requires operator review; automatic replay is disabled."}, {}
+            if method == "GET" and path.endswith("/issues/44/labels?per_page=100"):
+                label_reads += 1
+                return ([{"name": "gateway-manual-review"}] if label_reads == 1 else []), {}
+            return None, {}
+        request.side_effect = fake_request
         disposition = observer.apply_unavailable_manual_review(
             "gateway-token", GATEWAY, {"number": 44, "state": "open"}
         )
