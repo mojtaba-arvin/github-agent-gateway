@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from scripts import process_gateway_queue as queue
-from scripts.recover_stale_queue_runs import WORKFLOW_RUN_PAGE_SIZE, _workflow_runs, recover_queue_worker, reconcile_recovery
+from scripts.recover_stale_queue_runs import WORKFLOW_RUN_PAGE_SIZE, _workflow_runs, main, recover_queue_worker, reconcile_recovery
 
 
 OLD = "2026-12-16T05:00:00Z"
@@ -49,6 +52,71 @@ class FakeGitHub:
 
 
 class StaleQueueWorkerRecoveryTests(unittest.TestCase):
+    def test_explicit_rate_limit_defers_queue_wake_with_safe_retry_metadata(self):
+        now = queue.epoch("2026-12-16T06:16:00Z")
+        headers = {
+            "x-ratelimit-remaining": "0",
+            "x-ratelimit-reset": str(now + 120),
+            "x-ratelimit-resource": "core",
+        }
+        error = queue.QueueAPIError(403, headers, "API rate limit exceeded")
+        with patch.object(queue, "api", side_effect=error):
+            result = recover_queue_worker("token", "owner", "repo", now)
+        from gateway.rate_limit import retry_at_iso, safe_rate_limit_headers
+        safe_headers = safe_rate_limit_headers(headers)
+        self.assertTrue(result["rate_limit_deferred"])
+        self.assertFalse(result["dispatch_required"])
+        self.assertEqual(result["http_status"], 403)
+        self.assertEqual(result["rate_limit_headers"], safe_headers)
+        self.assertEqual(result["retry_at"], retry_at_iso(safe_headers, now_epoch=now))
+        self.assertEqual(result["cancelled_run_ids"], [])
+
+    def test_permission_denied_403_is_not_misclassified_as_rate_limit(self):
+        error = queue.QueueAPIError(403, {}, "Resource not accessible by integration")
+        with patch.object(queue, "api", side_effect=error):
+            with self.assertRaises(queue.QueueAPIError):
+                recover_queue_worker("token", "owner", "repo", queue.epoch("2026-12-16T06:16:00Z"))
+
+    def test_main_writes_rate_limit_retry_metadata_to_step_summary_and_outputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output_path = Path(directory) / "output.txt"
+            summary_path = Path(directory) / "summary.md"
+            summary = {
+                "repository_stale_inventory": {"available": True, "cancelled_run_ids": []},
+                "repository_inventory_deferred": False,
+                "queue_worker_recovery": {
+                    "workflow_id": None,
+                    "queued_before": None,
+                    "in_progress_before": None,
+                    "cancelled_run_ids": [],
+                    "skipped": [],
+                    "queued_after": None,
+                    "in_progress_after": None,
+                    "dispatch_required": False,
+                    "rate_limit_deferred": True,
+                    "http_status": 403,
+                    "rate_limit_headers": {"x-ratelimit-remaining": "0", "x-ratelimit-reset": "1797488280"},
+                    "retry_at": "2026-12-16T06:18:00Z",
+                },
+            }
+            with patch.dict(os.environ, {
+                "GH_TOKEN": "test-token",
+                "GITHUB_REPOSITORY": "owner/repo",
+                "GITHUB_OUTPUT": str(output_path),
+                "GITHUB_STEP_SUMMARY": str(summary_path),
+            }):
+                with patch("scripts.recover_stale_queue_runs.reconcile_recovery", return_value=summary):
+                    self.assertEqual(main(), 0)
+            output = output_path.read_text(encoding="utf-8")
+            step_summary = summary_path.read_text(encoding="utf-8")
+            self.assertIn("dispatch_required=false", output)
+            self.assertIn("rate_limit_deferred=true", output)
+            self.assertIn("rate_limit_retry_at=2026-12-16T06:18:00Z", output)
+            self.assertIn("x-ratelimit-remaining", output)
+            self.assertIn("Queue wake deferred by explicit GitHub rate limit", step_summary)
+            self.assertIn("Retry at (UTC): 2026-12-16T06:18:00Z", step_summary)
+            self.assertNotIn("API rate limit exceeded", step_summary)
+
     def test_incomplete_repository_inventory_does_not_block_exact_queue_worker_recovery(self):
         repository_inventory = {"available": False, "error_type": "QueueAPIError"}
         queue_worker = {
