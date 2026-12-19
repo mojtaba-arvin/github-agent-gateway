@@ -1368,7 +1368,7 @@ def _release_workflow_artifact_inventory(
     endpoint = f"{repo}/actions/workflows/{workflow_id}/runs?branch={urllib.parse.quote(tag_name, safe='')}&per_page=100"
     started_at = time.monotonic()
     deadline = started_at + timeout_seconds
-    expected_run_path = f"{request.params['workflow_path']}@refs/tags/{tag_name}"
+    expected_run_path = request.params["workflow_path"]
     selected_run: dict[str, Any] | None = None
     while time.monotonic() < deadline:
         runs = client.paginate(endpoint)
