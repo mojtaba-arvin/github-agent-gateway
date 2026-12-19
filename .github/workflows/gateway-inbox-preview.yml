@@ -289,10 +289,7 @@ jobs:
       group: gateway-inbox-queue-wakeup
       cancel-in-progress: false
     permissions:
-      actions: write
       contents: read
-      issues: read
-      pull-requests: read
     steps:
       - name: Check out protected Gateway source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -305,17 +302,28 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Mint least-privilege Gateway token for queue recovery and wake-up
+        id: gateway-app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: mojtaba-arvin
+          repositories: github-agent-gateway
+          permission-metadata: read
+          permission-actions: write
+
       - name: Reconcile stale queued runs and inspect exact queue state
         id: queue-state
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
         run: |
           set -euo pipefail
           python scripts/recover_stale_queue_runs.py
       - name: Dispatch one serialized Apply queue wake-up
         if: steps.queue-state.outputs.dispatch_required == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
           REQUEST_ID: ${{ needs.preview.outputs.request_id }}
         run: |
           set -euo pipefail
