@@ -81,7 +81,7 @@ class TargetMarkerValidationTests(unittest.TestCase):
 class UnconfirmedCancelReconciliationTests(unittest.TestCase):
     def fixture(self):
         request_id = "cancel-reconcile-test-01"
-        body = "gateway-request:v1\\n" + json.dumps({
+        body = "gateway-request:v1\n" + json.dumps({
             "schema_version": 1,
             "request_id": request_id,
             "operation": "workflow.run.cancel",
@@ -105,17 +105,17 @@ class UnconfirmedCancelReconciliationTests(unittest.TestCase):
             },
         }
         comment_body = (
-            "gateway-result:v1\\n\\n"
-            f"Request: {request_id}\\n"
-            f"Request digest: {digest}\\n"
-            f"Target repository: {TARGET}\\n"
-            "Preview workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/1\\n"
-            "Queue workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/2\\n"
-            "Actor ID: 6056661\\n"
-            "Gateway App: mojtaba-repository-automation[bot]\\n"
-            "Status: result_unconfirmed\\n"
-            "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/3\\n\\n"
-            "JSON result:\\n" + json.dumps(result, sort_keys=True, indent=2)
+            "gateway-result:v1\n\n"
+            f"Request: {request_id}\n"
+            f"Request digest: {digest}\n"
+            f"Target repository: {TARGET}\n"
+            "Preview workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/1\n"
+            "Queue workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/2\n"
+            "Actor ID: 6056661\n"
+            "Gateway App: mojtaba-repository-automation[bot]\n"
+            "Status: result_unconfirmed\n"
+            "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/3\n\n"
+            "JSON result:\n" + json.dumps(result, sort_keys=True, indent=2)
         )
         issue = {
             "number": 88,
