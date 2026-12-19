@@ -36,7 +36,7 @@ jobs:
       - name: Validate GitHub REST OpenAPI endpoint catalog
         run: python scripts/check_capability_openapi.py
       - name: Parse canonical workflow templates
-        run: ruby -e "require 'yaml'; ARGV.each { |path| YAML.parse_file(path) }" templates/target-agent-task.yml templates/python-pypi-release.yml .github/workflows/gateway-product-release.yml .github/workflows/projects-v2-app.yml .github/workflows/control-plane-preview.yml .github/workflows/control-plane-apply.yml .github/workflows/gateway-inbox-preview.yml .github/workflows/gateway-inbox-apply.yml .github/workflows/gateway-inbox-queue.yml .github/workflows/gateway-inbox-recovery.yml .github/workflows/gateway-private-run-cleanup.yml .github/workflows/gateway-privacy-scrub.yml .github/workflows/openstrategist-source-discovery.yml .github/workflows/openstrategist-evidence-ingestion.yml .github/workflows/openstrategist-owner-portfolio-discovery.yml
+        run: ruby -e "require 'yaml'; ARGV.each { |path| YAML.parse_file(path) }" templates/target-agent-task.yml templates/python-pypi-release.yml .github/workflows/gateway-product-release.yml .github/workflows/projects-v2-app.yml .github/workflows/control-plane-preview.yml .github/workflows/control-plane-apply.yml .github/workflows/gateway-inbox-preview.yml .github/workflows/gateway-inbox-apply.yml .github/workflows/gateway-inbox-queue.yml .github/workflows/gateway-inbox-recovery.yml .github/workflows/gateway-branch-cleanup-batch.yml .github/workflows/gateway-private-run-cleanup.yml .github/workflows/gateway-privacy-scrub.yml .github/workflows/openstrategist-source-discovery.yml .github/workflows/openstrategist-evidence-ingestion.yml .github/workflows/openstrategist-owner-portfolio-discovery.yml
 
   branch-name:
     name: Branch name
@@ -51,20 +51,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Mint read-only Gateway App token for linked Issue verification
-        id: gateway-read-token
-        if: github.event.pull_request.head.repo.full_name == github.repository
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
-        with:
-          client-id: ${{ vars.GATEWAY_APP_ID }}
-          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-metadata: read
-          permission-issues: read
       - name: Validate PR head and linked Issue
         env:
-          GITHUB_TOKEN: ${{ steps.gateway-read-token.outputs.token || github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           GITHUB_HEAD_REF: ${{ github.head_ref }}
           GITHUB_PR_BODY: ${{ github.event.pull_request.body }}

@@ -1,0 +1,53 @@
+name: Gateway batch branch cleanup
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+  actions: read
+
+concurrency:
+  group: gateway-branch-cleanup-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  cleanup-reviewed-branch-batch:
+    if: >-
+      github.event.issue.pull_request == null &&
+      github.actor_id == '6056661' &&
+      startsWith(github.event.comment.body, 'gateway-branch-cleanup-batch:v1')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out protected Gateway source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Mint least-privilege Gateway App token for GraphQL ref mutation
+        id: gateway-app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+
+      - name: Preflight and delete the authorized branch batch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GATEWAY_APP_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
+          AUTH_ISSUE_NUMBER: ${{ github.event.issue.number }}
+          CLEANUP_COMMENT_BODY: ${{ github.event.comment.body }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python scripts/cleanup_branch_batch.py

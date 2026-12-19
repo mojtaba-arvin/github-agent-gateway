@@ -1,0 +1,161 @@
+import json
+import unittest
+
+from scripts.cleanup_branch_batch import (
+    CleanupError,
+    body_digest,
+    build_delete_mutation,
+    parse_authorization,
+    parse_comment_digest,
+    validate_inventory,
+)
+
+REPO = "mojtaba-arvin/github-agent-gateway"
+DEFAULT_SHA = "a" * 40
+BRANCH_SHA = "b" * 40
+
+
+def make_record(disposition="DISCARD", **overrides):
+    entry = {
+        "ref": "heads/old-branch",
+        "expected_sha": BRANCH_SHA,
+        "disposition": disposition,
+        "lifecycle_evidence": "Closed PR and issue; all accepted work is already on main.",
+        "confirm_no_linked_issue_work": True,
+    }
+    if disposition == "DISCARD":
+        entry["confirm_unique_content_discard"] = True
+    entry.update(overrides)
+    return {
+        "schema_version": 1,
+        "batch_id": "test-batch",
+        "target_repository": REPO,
+        "default_branch": "main",
+        "expected_default_branch_sha": DEFAULT_SHA,
+        "non_atomic_sha_preflight_acknowledged": True,
+        "refs": [entry],
+    }
+
+
+def make_inventory(**overrides):
+    inventory = {
+        "default_branch": {"name": "main", "sha": DEFAULT_SHA},
+        "refs": {"heads/old-branch": {"id": "REF_123", "sha": BRANCH_SHA}},
+        "branches": {"old-branch": {"sha": BRANCH_SHA, "protected": False}},
+        "open_prs": [],
+        "open_issues": [],
+        "active_runs": [],
+        "merged_prs_by_sha": {},
+    }
+    inventory.update(overrides)
+    return inventory
+
+
+class BatchAuthorizationTests(unittest.TestCase):
+    def test_parse_authorization_accepts_explicit_discard(self):
+        body = "gateway-authorization:v1\n" + json.dumps(make_record())
+        parsed = parse_authorization(body, REPO)
+        self.assertEqual(parsed["batch_id"], "test-batch")
+        self.assertEqual(parsed["refs"][0]["disposition"], "DISCARD")
+
+    def test_body_digest_and_comment_digest_match(self):
+        body = "gateway-authorization:v1\n" + json.dumps(make_record())
+        digest = body_digest(body)
+        self.assertEqual(parse_comment_digest(f"gateway-branch-cleanup-batch:v1\nsha256={digest}"), digest)
+
+    def test_rejects_duplicate_refs(self):
+        record = make_record()
+        record["refs"].append(dict(record["refs"][0]))
+        body = "gateway-authorization:v1\n" + json.dumps(record)
+        with self.assertRaisesRegex(CleanupError, "duplicate"):
+            parse_authorization(body, REPO)
+
+    def test_rejects_discard_without_explicit_confirmation(self):
+        record = make_record()
+        record["refs"][0].pop("confirm_unique_content_discard")
+        body = "gateway-authorization:v1\n" + json.dumps(record)
+        with self.assertRaisesRegex(CleanupError, "confirm_unique_content_discard"):
+            parse_authorization(body, REPO)
+
+    def test_rejects_wrong_repository(self):
+        body = "gateway-authorization:v1\n" + json.dumps(make_record())
+        with self.assertRaisesRegex(CleanupError, "target repository"):
+            parse_authorization(body, "other/repo")
+
+
+class BatchPreflightTests(unittest.TestCase):
+    def setUp(self):
+        self.record = make_record()
+
+    def test_allows_explicitly_authorized_discard(self):
+        plan = validate_inventory(self.record, make_inventory())
+        self.assertEqual(plan[0]["ref_id"], "REF_123")
+        self.assertEqual(plan[0]["disposition"], "DISCARD")
+
+    def test_rejects_stale_default_branch_sha(self):
+        inventory = make_inventory(default_branch={"name": "main", "sha": "c" * 40})
+        with self.assertRaisesRegex(CleanupError, "default branch SHA changed"):
+            validate_inventory(self.record, inventory)
+
+    def test_rejects_changed_branch_sha(self):
+        inventory = make_inventory(refs={"heads/old-branch": {"id": "REF_123", "sha": "c" * 40}})
+        with self.assertRaisesRegex(CleanupError, "branch SHA changed"):
+            validate_inventory(self.record, inventory)
+
+    def test_rejects_protected_branch(self):
+        inventory = make_inventory(branches={"old-branch": {"sha": BRANCH_SHA, "protected": True}})
+        with self.assertRaisesRegex(CleanupError, "protected"):
+            validate_inventory(self.record, inventory)
+
+    def test_rejects_open_pull_request(self):
+        inventory = make_inventory(open_prs=[{"number": 12, "head": {"ref": "old-branch"}, "base": {"ref": "main"}}])
+        with self.assertRaisesRegex(CleanupError, "open pull request"):
+            validate_inventory(self.record, inventory)
+
+    def test_rejects_open_issue_reference(self):
+        inventory = make_inventory(open_issues=[{"number": 13, "title": "Keep old-branch", "body": "active work"}])
+        with self.assertRaisesRegex(CleanupError, "open issue"):
+            validate_inventory(self.record, inventory)
+
+    def test_allows_declared_open_issue_when_branch_work_is_discarded(self):
+        record = make_record(linked_issue_number=99)
+        inventory = make_inventory(open_issues=[{"number": 99, "title": "old-branch investigation", "body": "The rejected branch is no longer used."}])
+        self.assertEqual(len(validate_inventory(record, inventory)), 1)
+
+    def test_rejects_active_workflow_run(self):
+        inventory = make_inventory(active_runs=[{"id": 55, "head_branch": "old-branch"}])
+        with self.assertRaisesRegex(CleanupError, "active Actions run"):
+            validate_inventory(self.record, inventory)
+
+    def test_delete_requires_exact_merged_pr_proof(self):
+        record = make_record("DELETE")
+        inventory = make_inventory(merged_prs_by_sha={
+            BRANCH_SHA: [{
+                "merged_at": "2026-12-19T00:00:00Z",
+                "base": {"ref": "main"},
+                "head": {"sha": BRANCH_SHA},
+            }]
+        })
+        self.assertEqual(validate_inventory(record, inventory)[0]["disposition"], "DELETE")
+
+    def test_delete_rejects_missing_merged_pr_proof(self):
+        record = make_record("DELETE")
+        with self.assertRaisesRegex(CleanupError, "exact merged-PR content proof"):
+            validate_inventory(record, make_inventory())
+
+
+class MutationTests(unittest.TestCase):
+    def test_builds_one_alias_per_ref(self):
+        plan = [{"ref_id": "REF_A"}, {"ref_id": "REF_B"}]
+        query = build_delete_mutation(plan)
+        self.assertIn("delete_0: deleteRef", query)
+        self.assertIn("delete_1: deleteRef", query)
+        self.assertEqual(query.count("deleteRef(input:"), 2)
+
+    def test_rejects_empty_plan(self):
+        with self.assertRaisesRegex(CleanupError, "empty"):
+            build_delete_mutation([])
+
+
+if __name__ == "__main__":
+    unittest.main()

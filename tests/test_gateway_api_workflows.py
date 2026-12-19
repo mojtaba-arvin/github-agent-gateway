@@ -310,15 +310,15 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn('"pages": "pages"', contract)
         self.assertIn('"pages": "write", "administration": "write"', contract)
 
-    def test_policy_pr_metadata_checks_use_scoped_app_tokens_with_fork_fallback(self):
+    def test_policy_issue_lookup_uses_run_scoped_token_and_commit_lookup_stays_scoped(self):
         policy = (ROOT / ".github/workflows/policy.yml").read_text(encoding="utf-8")
         branch = policy.split("  branch-name:", 1)[1].split("  commit-messages:", 1)[0]
         commits = policy.split("  commit-messages:", 1)[1].split("  pr-gate:", 1)[0]
-        self.assertIn("permission-issues: read", branch)
-        self.assertIn("permission-metadata: read", branch)
-        self.assertIn("steps.gateway-read-token.outputs.token || github.token", branch)
-        self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", branch)
-        self.assertNotIn("permission-issues: write", branch)
+        self.assertIn("issues: read", branch)
+        self.assertIn("GITHUB_TOKEN: ${{ github.token }}", branch)
+        self.assertNotIn("create-github-app-token", branch)
+        self.assertNotIn("permission-issues: read", branch)
+        self.assertNotIn("steps.gateway-read-token.outputs.token", branch)
         self.assertIn("permission-pull-requests: read", commits)
         self.assertIn("permission-contents: read", commits)
         self.assertIn("permission-metadata: read", commits)
