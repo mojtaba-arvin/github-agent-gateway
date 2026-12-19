@@ -21,7 +21,7 @@ import urllib.request
 from typing import Any
 from types import SimpleNamespace
 
-from .api_contract import GatewayRequest, TaskError, release_bundle_idempotency_key
+from .api_contract import GatewayRequest, TaskError, release_bundle_idempotency_key, release_workflow_idempotency_key
 from .api_usage import record_api_request
 from .rate_limit import is_rate_limit_response
 
