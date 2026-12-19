@@ -1,0 +1,75 @@
+# GitHub Actions runner capacity observations
+
+This document records timestamp-based observations for GitHub-hosted runner acquisition. It is intentionally separate from GitHub API quota measurements.
+
+## Measurement contract
+
+For each job, calculate:
+
+`runner_wait_seconds = started_at - created_at`
+
+Use the job-level timestamps and runner assignment from the exact workflow run. Keep independent jobs, dependent jobs, and workflow classes separate. Exclude negative intervals caused by rerun/attempt timestamp inconsistencies; do not silently clamp them to zero. A queued job with no runner assignment is a right-censored observation: report its age at the observation time, not as a completed wait duration.
+
+This metric is runner acquisition only when `runner_id` is assigned and the timestamps are valid. Job eligibility/dependency delay must be recorded separately. Do not infer queue wait from whole-workflow duration.
+
+## Repository policy workflow — independent jobs
+
+Seven policy workflow runs were inspected. Three independent jobs (Policy tests, Branch name, Commit messages) yielded 17 valid job-level observations after excluding four negative timestamp intervals from rerun attempts.
+
+| Statistic | Runner wait |
+|---|---:|
+| p50 (nearest rank) | 8 s |
+| p95 (nearest rank) | 76 s |
+| Maximum | 76 s |
+| Valid observations | 17 |
+| Excluded negative intervals | 4 |
+
+The tail came from run #50515140321: Policy tests 13 s (runner 1000318186), Commit messages 48 s (runner 1000318198), Branch name 76 s (runner 1000318208). All three were assigned distinct GitHub-hosted `ubuntu-latest` runners. The small sample and one tail-heavy run do not establish a sustained repository-wide runner shortage.
+
+## Queue worker and Apply workflow — separate classes
+
+| Run | Job | Job created | Runner started | Wait | Runner ID |
+|---|---|---|---|---:|---:|
+| #50515542307 | discover | 17:10:41Z | 17:11:50Z | 69 s | 1000318312 |
+| #50515542307 | continue | 17:12:19Z | 17:13:55Z | 96 s | 1000318395 |
+| #50515709320 | execute | 17:12:14Z | 17:12:58Z | 44 s | 1000318362 |
+
+The dependent `continue` job was created after `discover` completed; its 96-second interval is job-level runner wait after eligibility, not dependency wait. These are individual observations, not a statistically sufficient distribution.
+
+## Preview workflow — censored queue observation
+
+Read-only probe Issue #9934 produced preview run #50515592293. At 17:16:50Z, the `preview` job remained queued, with no runner assigned (`runner_id=0`); it had been created at 17:11:07Z. This is a right-censored observation of at least 343 seconds at that observation time. Do not record it as a completed runner-wait sample until it starts or is cancelled. The preview run uses a unique per-issue/per-event concurrency group, so same-group contention is not the explanation. The provider-side cause remains unverified. A separate new PR policy run (#50516188662) also had its three independent jobs queued at 17:16:50Z; those jobs were too new to count as a wait sample.
+
+## Repository Actions backlog snapshot
+
+At 17:18:08Z, the Actions API reported 36 queued workflow runs: 33 created on 2026-12-19 and three old Dec-07 records. The oldest current-day queued workflow was #50515348057 (created 17:08:53Z; age 555s). Its preview job had acquired runner 1000318269 after 78s and completed, but its follow-on `Wake durable Apply queue when idle` job remained queued from 17:10:22Z with no runner assignment at observation time (age 466s). The independent read-only probe #9934 preview job #155869217558 was also still queued from 17:11:07Z (age 422s; `runner_id=0`). This confirms the queue contains both initial preview jobs and follow-on wake jobs; do not treat all queued workflow runs as one job class or assume all 36 are current runnable work.
+
+The PR policy run #50516188662 had completed its three independent checks but its dependent `PR gate` job remained queued from 17:17:24Z (age 44s at the snapshot). Record this as a dependent-job runner-wait observation only after it receives a runner; keep the prerequisite/eligibility boundary explicit.
+
+Subsequent read-back at 17:21:03Z closed two previously censored queue observations:
+
+| Run | Job | Job created | Runner started | Completed wait | Runner ID |
+|---|---|---|---|---:|---:|
+| #50515348057 | Wake durable Apply queue when idle | 17:10:22Z | 17:20:48Z | 626 s | 1000318523 |
+| #50515592293 | preview (Issue #9934) | 17:11:07Z | 17:20:57Z | 590 s | 1000318531 |
+
+Both completed successfully. These long waits are substantially larger than the 17-job Repository policy distribution and demonstrate why preview and wake continuation must be measured as separate workload classes. The subsequent wake job for #9934 was created at 17:21:03Z and was pending with no runner at the same observation; it is a new censored observation, not a completed wait.
+
+A later queue-drain run #50516203981 completed successfully: its `discover` job was created at 17:17:02Z and started at 17:21:00Z (238 s; runner 1000318530); its `continue` job was created at 17:21:12Z and started at 17:21:31Z (19 s; runner 1000318547). This adds a second completed queue-worker sample with sharply different stage waits; keep discovery and continuation stage distributions separate and gather more comparable runs before changing worker topology.
+
+## Decisions and next evidence
+
+- Do not increase global concurrency, add self-hosted runners, or introduce paid execution based on these small samples.
+- Continue collecting job-level `created_at`, `started_at`, `runner_id`, workflow class, run ID, and concurrency group across peak and non-peak windows.
+- Track queued jobs with no runner as censored age observations; alert on age separately from completed wait percentiles.
+- Distinguish job eligibility, hosted runner acquisition, execution duration, and durable queue continuation delay.
+- Inspect overlapping workers and exact durable leases before changing queue dispatch. Preserve the Issue Inbox as the source of truth; Actions concurrency remains a wake-up mechanism, not the queue.
+- Require at least five comparable completed observations per workload class before selecting a class-specific optimization. A p95 from 17 jobs in one short window is not a production capacity target.
+
+## Evidence
+
+- Policy workflow runs: #50510740470, #50511387759, #50511563686, #50511675844, #50511778311, #50511886332, #50515140321.
+- Queue worker: #50515542307.
+- Apply: #50515709320.
+- Preview: #50515592293; source read-only probe Issue #9934.
+- Detailed discussion and follow-up are tracked in Issue #9900.
