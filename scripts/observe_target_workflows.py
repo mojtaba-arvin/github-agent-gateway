@@ -125,9 +125,9 @@ def validate_unconfirmed_cancel_result(
     if author.get("login") != RESULT_BOT_LOGIN or author.get("id") != RESULT_BOT_ID:
         return None
     body = comment.get("body")
-    if not isinstance(body, str) or not body.startswith("gateway-result:v1\\n"):
+    if not isinstance(body, str) or not body.startswith("gateway-result:v1\n"):
         return None
-    header, separator, rendered = body.partition("\\n\\nJSON result:\\n")
+    header, separator, rendered = body.partition("\n\nJSON result:\n")
     if not separator:
         return None
     metadata: dict[str, str] = {}
@@ -143,11 +143,11 @@ def validate_unconfirmed_cancel_result(
         return None
     issue_author = issue.get("user") or {}
     issue_body = issue.get("body")
-    if (not isinstance(issue_body, str) or not issue_body.startswith(REQUEST_MARKER + "\\n")
+    if (not isinstance(issue_body, str) or not issue_body.startswith(REQUEST_MARKER + "\n")
             or issue_author.get("type") != "User" or type(issue_author.get("id")) is not int):
         return None
     try:
-        envelope = json.loads(issue_body.split("\\n", 1)[1])
+        envelope = json.loads(issue_body.split("\n", 1)[1])
     except (IndexError, json.JSONDecodeError):
         return None
     if not isinstance(envelope, dict) or envelope.get("operation") != "workflow.run.cancel":
