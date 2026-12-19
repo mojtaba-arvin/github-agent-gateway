@@ -7,10 +7,13 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-19
+
 ### Changed
-- Use the stable Bootstrap v0.2.0 Release commit ef7512189ca516b2279925cfe361324f11c33aa6 as the primary GH-021 Template Update source; its manifest pins the RC5 functional template snapshot 55535d6d903129dbbea218d9b4f1e005da16bf8f, which remains compatibility-only. Retain the RC4 and earlier immutable source revisions for their documented compatibility cases.
+- Promote the Bootstrap v0.2.1 functional source snapshot 5567e0df7fd25bbde01494a4c712a86ac40d2437 as the primary GH-021 Template Update source. Keep the Bootstrap v0.2.0 stable Release metadata commit ef7512189ca516b2279925cfe361324f11c33aa6 and RC5 functional snapshot 55535d6d903129dbbea218d9b4f1e005da16bf8f as compatibility-only entries for previously bound work.
 
 ### Fixed
+- Align the executable GH-021 allowlist, capability catalog, request schema, and canonical Skill instructions on the same immutable Bootstrap source revision.
 - Re-authenticate the exact Gateway source Issue with a repository-scoped read-only Gateway App token before Apply, avoiding dependence on the shared GitHub Actions installation API quota; keep write tokens minted only after request validation.
 - Use repository-scoped, read-only Gateway App tokens for same-repository PR issue/commit metadata checks, retaining the GitHub Actions token only as a read-only fallback for fork PRs.
 - Publish Gateway GitHub Releases with a repository-scoped Gateway App token instead of depending on the shared GitHub Actions installation API quota.
