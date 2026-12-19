@@ -1,0 +1,31 @@
+# Shared mutation lifecycle
+
+## Scope
+
+Every Gateway-owned mutating GitHub API request must be observable through one request-scoped evidence stream, regardless of whether it is issued by the core REST/GraphQL executor or by the target-scoped App client injected into Bootstrap. A GraphQL query sent over HTTP POST is a read and is not classified as a mutation.
+
+## Durable request preparation
+
+Before the target executor is allowed to run, the Apply workflow acquires an immutable Git-tag claim. The claim commit binds the source Issue, run/attempt, request-ID digest, exact target repository, operation, request-body digest, and protected Gateway source SHA. Its lifecycle_state=prepared marker is the durable pre-mutation record. A claim is a tombstone: it is not released or silently replayed after an ambiguous outcome.
+
+## Mutation evidence
+
+The request-scoped evidence stream records bounded metadata only:
+
+- operation sequence, client family, HTTP method, and bounded route;
+- SHA-256 digest of the request body, never the body itself;
+- HTTP status, elapsed time, and SHA-256 response digest;
+- accepted, rejected, accepted-but-unreadable, GraphQL-error, or transport/upstream-ambiguous classification;
+- retry safety only when the transport has proven the write was rejected before acceptance.
+
+Core REST/GraphQL requests and Bootstrap App-backed REST/GraphQL requests share the same list through a context-local scope. GraphQL queries are excluded. The evidence limit is bounded; overflow is explicitly counted instead of silently disappearing.
+
+## Reconciliation contract
+
+An HTTP 2xx response proves transport acceptance, not necessarily operation completion. Each operation adapter must still verify the resource it changed: exact ref absence after branch deletion, exact PR head/base after branch update, repository metadata after settings changes, PR auto-merge state after auto-merge updates, and terminal workflow state after cancellation/dispatch. A GraphQL mutation response containing errors is unconfirmed even if HTTP returned 2xx.
+
+If delivery or read-back is ambiguous, do not replay a non-idempotent write. Keep the durable claim, publish RESULT_UNCONFIRMED, and schedule operation-specific read-only reconciliation against the exact target and resource identity. Only a verified terminal observation may close the request.
+
+## Security
+
+Evidence must never contain tokens, authorization headers, raw request/response payloads, private keys, or unbounded error bodies. Existing actor authorization, target installation scoping, expected-SHA preconditions, per-target serialization, and branch/ruleset protections remain mandatory.

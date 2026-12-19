@@ -208,7 +208,10 @@ class GitHubClient:
             self._record_readback(method_upper, path, None)
             return result
         request_bytes = raw if raw is not None else (None if payload is None else _json_bytes(payload))
-        if len(self.mutation_evidence) >= 12:
+        if len(self.mutation_evidence) >= 64:
+            if self.mutation_evidence:
+                last = self.mutation_evidence[-1]
+                last["additional_mutations_omitted"] = int(last.get("additional_mutations_omitted", 0)) + 1
             return self._request(method, path, payload, host=host, content_type=content_type, raw=raw, retryable=retryable)
         entry = {
             "sequence": len(self.mutation_evidence) + 1,

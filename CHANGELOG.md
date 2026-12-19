@@ -7,6 +7,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Added
+- Capture REST and GraphQL mutations from both the core executor and Bootstrap App adapter in one bounded, sanitized evidence stream; bind durable request claims to the exact prepared operation, request digest, and Gateway SHA.
+
 ### Fixed
 - Promote Bootstrap PR #793 merge commit 47134b8ad0ead59fcb87e240bb7b8686db746754 (VERSION 0.2.0-rc.1) to the primary GH-021 Template Update source; retain the prior 7bd2cdee2d3b89c762b50ed0cc1c8e611951138f pin as compatibility-only and keep interim PR #791 commit 701ac02bd2049019c01ac9ebf25c587f6ff518b9 revoked.
 
