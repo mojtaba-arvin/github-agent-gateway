@@ -19,6 +19,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Any
+from types import SimpleNamespace
 
 from .api_contract import GatewayRequest, TaskError
 from .api_usage import record_api_request
@@ -1348,6 +1349,183 @@ def _publish_release_bundle(client: GitHubClient, request: GatewayRequest, token
         "tag_name": p["tag_name"], "target_sha": tag_commit, "version": version,
         "prerelease": expected_prerelease, "draft": False, "verified": True,
         "assets": asset_results, "artifact": artifact_source,
+        "idempotency_key": p["idempotency_key"],
+    })
+
+
+def _release_workflow_artifact_inventory(
+    client: GitHubClient, request: GatewayRequest, token: str, workflow_id: int,
+    tag_name: str, target_sha: str, artifact_name: str, timeout_seconds: int,
+) -> tuple[int, dict[str, bytes], list[dict[str, str]], dict[str, Any]]:
+    """Wait for the exact tag-bound workflow and inventory its single named artifact."""
+    repo = _repo_path(request)
+    workflows = client.paginate(repo + "/actions/workflows")
+    matches = [item for item in workflows if item.get("path") == request.params["workflow_path"]
+               and item.get("state") == "active"]
+    if len(matches) != 1 or matches[0].get("id") != workflow_id:
+        raise TaskError("release workflow identity is not unique and active")
+    workflow = matches[0]
+    endpoint = f"{repo}/actions/workflows/{workflow_id}/runs?branch={urllib.parse.quote(tag_name, safe='')}&per_page=100"
+    deadline = time.monotonic() + timeout_seconds
+    dispatch_attempted = False
+    selected_run: dict[str, Any] | None = None
+    while time.monotonic() < deadline:
+        runs = client.paginate(endpoint)
+        candidates = [
+            item for item in runs
+            if item.get("head_branch") == tag_name and item.get("head_sha") == target_sha
+            and item.get("workflow_id") == workflow_id
+            and item.get("event") in {"push", "workflow_dispatch"}
+            and str(item.get("path", "")).startswith(request.params["workflow_path"])
+        ]
+        candidates.sort(key=lambda item: str(item.get("created_at", "")), reverse=True)
+        active = next((item for item in candidates if item.get("status") in {"queued", "in_progress"}), None)
+        if active:
+            selected_run = active
+        else:
+            successful = next((item for item in candidates
+                               if item.get("status") == "completed" and item.get("conclusion") == "success"), None)
+            if successful:
+                selected_run = successful
+                break
+            failed = next((item for item in candidates
+                           if item.get("status") == "completed" and item.get("conclusion") not in {"success", "neutral", "skipped"}), None)
+            if failed and not dispatch_attempted:
+                dispatch_attempted = True
+                client.request("POST", f"{repo}/actions/workflows/{workflow_id}/dispatches", {
+                    "ref": tag_name,
+                    "inputs": {"source_tag": tag_name, "gateway_request_id": request.request_id},
+                })
+                selected_run = None
+            elif not candidates and not dispatch_attempted and time.monotonic() + 30 >= deadline:
+                dispatch_attempted = True
+                client.request("POST", f"{repo}/actions/workflows/{workflow_id}/dispatches", {
+                    "ref": tag_name,
+                    "inputs": {"source_tag": tag_name, "gateway_request_id": request.request_id},
+                })
+        time.sleep(5)
+    if not selected_run or selected_run.get("status") != "completed" or selected_run.get("conclusion") != "success":
+        raise TaskError("exact tag-bound release distribution workflow did not complete successfully before timeout")
+    run_id = selected_run.get("id")
+    if type(run_id) is not int or run_id <= 0:
+        raise TaskError("successful release workflow run has no valid numeric ID")
+    run = client.get(f"{repo}/actions/runs/{run_id}")
+    if (not isinstance(run, dict) or run.get("head_sha") != target_sha
+            or run.get("head_branch") != tag_name or run.get("workflow_id") != workflow_id
+            or run.get("status") != "completed" or run.get("conclusion") != "success"):
+        raise TaskError("release workflow run failed exact source, workflow, or completion read-back")
+    artifacts = client.paginate(f"{repo}/actions/runs/{run_id}/artifacts")
+    matches = [item for item in artifacts if item.get("name") == artifact_name]
+    if len(matches) != 1 or matches[0].get("expired") is not False:
+        raise TaskError("release workflow must produce exactly one unexpired artifact with the declared name")
+    artifact = matches[0]
+    if type(artifact.get("size_in_bytes")) is not int or not 0 < artifact["size_in_bytes"] <= 100_000_000:
+        raise TaskError("release workflow artifact exceeds the 100 MB compressed-size limit")
+    with tempfile.TemporaryDirectory(prefix="gateway-release-workflow-") as directory:
+        root = Path(directory).resolve()
+        env = os.environ.copy()
+        env["GH_TOKEN"] = token
+        env["GH_PROMPT_DISABLED"] = "1"
+        try:
+            subprocess.run(["gh", "run", "download", str(run_id), "--repo", request.repository,
+                            "--name", artifact_name, "--dir", str(root)],
+                           check=True, env=env, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=180)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise TaskError("the exact release workflow artifact could not be downloaded") from exc
+        paths = sorted(root.rglob("*"))
+        files: dict[str, bytes] = {}
+        assets: list[dict[str, str]] = []
+        total_size = 0
+        for path in paths:
+            if path.is_symlink():
+                raise TaskError("release workflow artifact contains a symlink")
+            if not path.is_file():
+                continue
+            relative = path.relative_to(root).as_posix()
+            name = path.name
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", name) or name in files:
+                raise TaskError("release workflow artifact contains unsafe or duplicate asset names")
+            size = path.stat().st_size
+            total_size += size
+            if size <= 0 or size > 100_000_000 or total_size > 200_000_000:
+                raise TaskError("release workflow assets exceed per-file or aggregate size limits")
+            raw = path.read_bytes()
+            files[name] = raw
+            suffix = path.suffix.lower()
+            content_type = {
+                ".zip": "application/zip", ".gz": "application/gzip",
+                ".json": "application/json", ".txt": "text/plain",
+                ".tar": "application/x-tar", ".sha256": "text/plain",
+            }.get(suffix, "application/octet-stream")
+            assets.append({"name": name, "content_type": content_type,
+                           "artifact_path": relative, "sha256": hashlib.sha256(raw).hexdigest()})
+        if not 1 <= len(assets) <= 20:
+            raise TaskError("release workflow artifact must contain between 1 and 20 regular files")
+    return run_id, files, assets, {
+        "workflow_id": workflow_id, "workflow_path": request.params["workflow_path"],
+        "workflow_run_id": run_id, "artifact_id": artifact.get("id"),
+        "artifact_name": artifact_name, "source_sha": target_sha,
+        "asset_count": len(assets), "total_size": total_size,
+    }
+
+
+def _publish_release_from_workflow(client: GitHubClient, request: GatewayRequest, token: str) -> dict[str, Any]:
+    """One-request end-to-end release: immutable tag, exact build, verified bundle, publication."""
+    p = request.params
+    repo = _repo_path(request)
+    tag_ref = repo + "/git/ref/tags/" + urllib.parse.quote(p["tag_name"], safe="")
+    tag_created = False
+    try:
+        existing_ref = client.get(tag_ref)
+        if not isinstance(existing_ref, dict):
+            raise TaskError("existing release tag ref metadata is malformed")
+    except GitHubAPIError as error:
+        if error.status != 404:
+            raise
+        tag_object, _ = client.request("POST", repo + "/git/tags", {
+            "tag": p["tag_name"], "message": p["tag_message"],
+            "object": p["target_sha"], "type": "commit",
+        })
+        object_sha = tag_object.get("sha") if isinstance(tag_object, dict) else None
+        if not isinstance(object_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", object_sha):
+            raise TaskError("annotated release tag creation returned no valid tag object SHA")
+        try:
+            client.request("POST", repo + "/git/refs", {"ref": "refs/tags/" + p["tag_name"], "sha": object_sha})
+            tag_created = True
+        except GitHubAPIError as create_error:
+            if create_error.status not in {409, 422}:
+                raise
+            if _resolve_tag_commit(client, repo, p["tag_name"]) != p["target_sha"]:
+                raise TaskError("release tag ref creation conflicted with a different tag target") from create_error
+    if _resolve_tag_commit(client, repo, p["tag_name"]) != p["target_sha"]:
+        raise TaskError("existing immutable release tag points to a different source commit")
+    version = _version_marker_at_commit(client, repo, p["target_sha"])
+    if p["tag_name"] != "v" + version:
+        raise TaskError("release tag must exactly match v plus VERSION at the requested source commit")
+    changelog_heading = _changelog_heading_at_commit(client, repo, p["target_sha"], version)
+    if changelog_heading not in p["body"]:
+        raise TaskError("release notes must include the exact matching CHANGELOG.md section heading")
+    workflows = client.paginate(repo + "/actions/workflows")
+    matching_workflows = [item for item in workflows if item.get("path") == p["workflow_path"]
+                          and item.get("state") == "active"]
+    if len(matching_workflows) != 1 or type(matching_workflows[0].get("id")) is not int:
+        raise TaskError("exact release workflow must exist once and be active")
+    workflow_id = matching_workflows[0]["id"]
+    run_id, files, assets, workflow_source = _release_workflow_artifact_inventory(
+        client, request, token, workflow_id, p["tag_name"], p["target_sha"],
+        p["artifact_name"], p.get("poll_timeout_seconds", 600),
+    )
+    bundle_params = {
+        "tag_name": p["tag_name"], "target_sha": p["target_sha"], "body": p["body"],
+        "artifact_run_id": run_id, "artifact_name": p["artifact_name"], "assets": assets,
+    }
+    bundle_params["idempotency_key"] = release_bundle_idempotency_key(request.repository, bundle_params)
+    bundle_request = SimpleNamespace(repository=request.repository, params=bundle_params)
+    bundle_result = _publish_release_bundle(client, bundle_request, token)
+    return _result("rest.releases.publish_from_workflow", "ok", {
+        "tag_created": tag_created, "tag_name": p["tag_name"], "target_sha": p["target_sha"],
+        "workflow": workflow_source, "release": bundle_result.get("data", {}),
         "idempotency_key": p["idempotency_key"],
     })
 
@@ -2867,6 +3045,8 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
             return _result(op, "ok", client.paginate(repo + "/releases"))
         if op == "rest.releases.publish_bundle":
             return _publish_release_bundle(client, request, token)
+        if op == "rest.releases.publish_from_workflow":
+            return _publish_release_from_workflow(client, request, token)
         if op.endswith(".create"):
             tag_name = _segment(p["tag_name"], "tag name")
             if p["name"] != tag_name:
