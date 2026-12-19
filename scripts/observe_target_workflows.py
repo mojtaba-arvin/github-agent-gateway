@@ -610,6 +610,9 @@ def reconcile_unconfirmed_cancel(
                 or marker.get("actor_id") != record["actor_id"]
                 or marker.get("repository") != record["repository"]
                 or marker.get("run_id") != record["run_id"]
+                or marker.get("workflow_id") != record["workflow_id"]
+                or marker.get("workflow_path") != record["workflow_path"]
+                or marker.get("head_sha") != record["head_sha"]
                 or marker.get("status") != "RECONCILED_CANCELLED"):
             raise ValueError("existing cancellation reconciliation marker does not match the authenticated request")
     if not existing:
