@@ -3560,13 +3560,13 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
             updated=(mutation["data"].get("updateProjectV2ItemFieldValue") or {}).get("projectV2Item")
             if not isinstance(updated,dict) or updated.get("id")!=p["item_id"]:
                 raise TaskError("ProjectV2 field mutation did not return the exact target item")
-            value_key,next_key=next(iter(value.items()))
+            value_key,expected_value=next(iter(value.items()))
             observed_key={"text":"text","number":"number","date":"date","singleSelectOptionId":"optionId","iterationId":"iterationId"}[value_key]
             readback_query="query($item:ID!,$name:String!){node(id:$item){... on ProjectV2Item{id fieldValueByName(name:$name){__typename ... on ProjectV2ItemFieldTextValue{text} ... on ProjectV2ItemFieldNumberValue{number} ... on ProjectV2ItemFieldDateValue{date} ... on ProjectV2ItemFieldSingleSelectValue{optionId} ... on ProjectV2ItemFieldIterationValue{iterationId}}}}}"
             readback=_graphql(client,readback_query,{"item":p["item_id"],"name":field_name})
             item_node=readback["data"].get("node")
             field_value=item_node.get("fieldValueByName") if isinstance(item_node,dict) else None
-            if not isinstance(item_node,dict) or item_node.get("id")!=p["item_id"] or not isinstance(field_value,dict) or field_value.get(observed_key)!=value[next_key]:
+            if not isinstance(item_node,dict) or item_node.get("id")!=p["item_id"] or not isinstance(field_value,dict) or field_value.get(observed_key)!=expected_value:
                 raise TaskError("ProjectV2 field update failed exact field-value read-after-write verification")
             return _result(op,"ok",{"project_id":p["project_id"],"item_id":p["item_id"],
                 "field_id":p["field_id"],"field_name":field_name,"value":value,"verified":True})
