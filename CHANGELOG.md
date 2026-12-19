@@ -8,7 +8,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ## [Unreleased]
 
 ### Changed
-- Promote the stable Bootstrap 0.2.0 source commit ef7512189ca516b2279925cfe361324f11c33aa6 to the primary GH-021 Template Update source; retain RC5 commit 55535d6d903129dbbea218d9b4f1e005da16bf8f, RC4 commit 72f917ac2071e26f844f4fe1925f4413095052fc, and all earlier immutable sources as compatibility-only. The stable source manifest pins Gateway 0.1.1 at 5b34eb3008920a73ecaa1c714e2593ffe5b271e4; keep the stable GitHub Release gated on consumer Preview/Apply and destination read-back acceptance.
+- Promote Bootstrap 0.2.0-rc.5 immutable commit 55535d6d903129dbbea218d9b4f1e005da16bf8f to the primary GH-021 Template Update source; retain Bootstrap RC4 72f917ac2071e26f844f4fe1925f4413095052fc and all prior immutable sources as compatibility-only. The Bootstrap manifest now pins stable Gateway 0.1.1 at 5b34eb3008920a73ecaa1c714e2593ffe5b271e4.
 - Record live App-backed GH-008 acceptance for standalone `rest.releases.publish_bundle`: one Gateway request verified the exact Bootstrap RC4 artifact, immutable tag target, published Release, and all four remote asset SHA-256 digests without creating a duplicate Release or uploading duplicate assets.
 
 ## [0.1.1] - 2026-12-19
