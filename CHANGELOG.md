@@ -7,10 +7,13 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-19
+
 - Promote Bootstrap 0.2.0-rc.4 immutable commit 72f917ac2071e26f844f4fe1925f4413095052fc to the primary GH-021 Template Update source; retain prior primary 47134b8ad0ead59fcb87e240bb7b8686db746754 as compatibility-only and preserve all previously admitted exact immutable pins.
 - Keep the Bootstrap Template Update engine source distinct from the Gateway child source pinned by the Bootstrap manifest.
 
 ### Added
+- Publish a complete verified Release from one exact tag-bound distribution workflow through `rest.releases.publish_from_workflow`; Bootstrap RC4 live acceptance verified all four remote asset digests (Gateway Request #9252 / Apply run #50444509298).
 - Capture REST and GraphQL mutations from both the core executor and Bootstrap App adapter in one bounded, sanitized evidence stream; bind durable request claims to the exact prepared operation, request digest, and Gateway SHA.
 - Extend the shared mutation lifecycle across core REST/GraphQL operations, Bootstrap App writes, atomic claims, queue/observer control-plane writes, and the Projects v2 provisioner; add exact read-after-write verification for generic REST writes, review comments, and ProjectV2 item mutations.
 - Reconcile quarantined workflow cancellations by revalidating the immutable request digest and exact target run identity; only a verified completed/cancelled run can clear manual review, and no ambiguous operation is automatically replayed.
