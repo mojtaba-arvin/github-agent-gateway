@@ -306,3 +306,12 @@ class TestScheduledWatchdogWorkflow(unittest.TestCase):
         self.assertIn("permission-actions: write", watchdog)
         self.assertIn("permission-contents: read", watchdog)
         self.assertIn("repositories: agent-native", watchdog)
+
+
+def test_direct_watchdog_execution_bootstraps_repository_root_before_gateway_import():
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parents[1] / "scripts/agent_native_process_watchdog.py").read_text(encoding="utf-8")
+    bootstrap = source.index("sys.path.insert(0, ROOT)")
+    gateway_import = source.index("from gateway.api_usage")
+    assert bootstrap < gateway_import
