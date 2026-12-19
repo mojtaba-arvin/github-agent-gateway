@@ -82,6 +82,21 @@ class FakeGitHub:
 
 
 class AtomicGatewayClaimTests(unittest.TestCase):
+    def test_prepared_claim_binds_operation_digest_and_gateway_revision(self):
+        prepared = {
+            **metadata(),
+            "operation": "rest.refs.delete",
+            "request_digest": "a" * 64,
+            "gateway_sha": "b" * 40,
+            "lifecycle_state": "prepared",
+        }
+        encoded = format_claim_message("request", "request-opaque-01", prepared)
+        parsed = parse_claim_message(encoded)
+        self.assertEqual(parsed["operation"], "rest.refs.delete")
+        self.assertEqual(parsed["request_digest"], "a" * 64)
+        self.assertEqual(parsed["gateway_sha"], "b" * 40)
+        self.assertEqual(parsed["lifecycle_state"], "prepared")
+
     def test_claim_refs_are_deterministic_hashed_and_do_not_leak_keys(self):
         ref = claim_tag_name("idempotency", IDEMPOTENCY_KEY)
         self.assertEqual(ref, claim_tag_name("idempotency", IDEMPOTENCY_KEY))
