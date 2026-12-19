@@ -33,6 +33,14 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("ref: main",checkout)
         self.assertIn('"gateway_sha": os.environ["GATEWAY_SHA"]',self.preview)
 
+    def test_apply_uses_validate_contract_for_exact_request_identity(self):
+        contract = self.apply.split("Validate the exact request digest and request ID", 1)[1].split("Re-check target visibility", 1)[0]
+        self.assertIn("validate-contract", contract)
+        self.assertIn("--expected-request-id", contract)
+        self.assertIn("--expected-digest", contract)
+        self.assertIn("--expected-repository", contract)
+        self.assertNotIn("validated.get(\"request_id\")", self.apply)
+
     def test_apply_result_requires_complete_request_correlation_fields(self):
         self.assertIn("run-name: Gateway Issue Inbox / ${{ inputs.request_id }} / ${{ inputs.request_digest }} / ${{ inputs.gateway_request_id || 'queue' }}",self.apply)
         self.assertIn("gateway_request_id",self.apply)
