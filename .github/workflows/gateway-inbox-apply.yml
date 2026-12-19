@@ -798,6 +798,7 @@ jobs:
           OPERATION: ${{ inputs.operation }}
           QUEUE_ATTEMPT: ${{ inputs.queue_attempt }}
           GATEWAY_SHA: ${{ inputs.gateway_sha }}
+          PREVIEW_RUN_URL: ${{ inputs.preview_run_url }}
           RETRY_AT: ${{ steps.execute.outputs.error_retry_at }}
           RATE_LIMIT_LIMIT: ${{ steps.execute.outputs.error_rate_limit_limit }}
           RATE_LIMIT_REMAINING: ${{ steps.execute.outputs.error_rate_limit_remaining }}
@@ -821,7 +822,7 @@ jobs:
           record={"status":"queued" if attempt < 6 else "manual_review","retry_safe":True,"request_id":os.environ["REQUEST_ID"],"request_digest":os.environ["REQUEST_DIGEST"],
               "actor_id":os.environ["ACTOR_ID"],"repository":os.environ["REPOSITORY"],
               "idempotency_key":os.environ.get("IDEMPOTENCY_KEY",""),"operation":os.environ["OPERATION"],
-              "attempt":attempt,"retry_at":retry_at,"gateway_sha":os.environ["GATEWAY_SHA"],
+              "attempt":attempt,"retry_at":retry_at,"gateway_sha":os.environ["GATEWAY_SHA"],\n              "preview_run":os.environ["PREVIEW_RUN_URL"],
               "rate_limit":{"http_status":os.environ.get("ERROR_HTTP_STATUS",""),"limit":os.environ.get("RATE_LIMIT_LIMIT",""),
               "remaining":os.environ.get("RATE_LIMIT_REMAINING",""),"used":os.environ.get("RATE_LIMIT_USED",""),
               "reset":os.environ.get("RATE_LIMIT_RESET",""),"resource":os.environ.get("RATE_LIMIT_RESOURCE",""),
