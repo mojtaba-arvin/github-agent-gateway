@@ -78,6 +78,124 @@ class TargetMarkerValidationTests(unittest.TestCase):
         self.assertIsNone(observer.validate_marker(issue, comment, GATEWAY))
 
 
+class ObserverResponse:
+    status = 200
+    headers = {}
+
+    def __init__(self, payload):
+        self.payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self, limit=None):
+        return json.dumps(self.payload).encode("utf-8")
+
+
+class ObserverMutationEvidenceTests(unittest.TestCase):
+    def test_observer_mutation_is_recorded_and_same_route_readback_is_attached(self):
+        observer.MUTATION_EVIDENCE.clear()
+        responses = [ObserverResponse({"id": 9, "body": "created"}),
+                     ObserverResponse({"id": 9, "body": "created"})]
+        with patch("scripts.observe_target_workflows.urllib.request.urlopen", side_effect=responses):
+            observer.request("token", "POST", "/repos/owner/gateway/issues/9/comments", {"body": "created"})
+            observer.request("token", "GET", "/repos/owner/gateway/issues/9/comments")
+        self.assertEqual(len(observer.MUTATION_EVIDENCE), 1)
+        evidence = observer.MUTATION_EVIDENCE[0]
+        self.assertEqual(evidence["client"], "target_observer")
+        self.assertEqual(evidence["outcome"], "accepted")
+        self.assertEqual(evidence["readbacks"][0]["observation"], "found")
+
+
+class UnconfirmedCancelReconciliationTests(unittest.TestCase):
+    def fixture(self):
+        request_id = "cancel-reconcile-test-01"
+        body = "gateway-request:v1\n" + json.dumps({
+            "schema_version": 1,
+            "request_id": request_id,
+            "operation": "workflow.run.cancel",
+            "target": {"repository": TARGET},
+            "params": {"run_id": 123},
+        }, separators=(",", ":"))
+        digest = hashlib.sha256(body.encode()).hexdigest()
+        result = {
+            "operation": "workflow.run.cancel",
+            "request_id": request_id,
+            "status": "result_unconfirmed",
+            "data": {
+                "repository": TARGET,
+                "run_id": 123,
+                "workflow_id": 88,
+                "workflow_path": ".github/workflows/ci.yml",
+                "head_sha": "a" * 40,
+                "head_branch": "main",
+                "target_ref": "main",
+                "run_url": f"https://github.com/{TARGET}/actions/runs/123",
+            },
+        }
+        comment_body = (
+            "gateway-result:v1\n\n"
+            f"Request: {request_id}\n"
+            f"Request digest: {digest}\n"
+            f"Target repository: {TARGET}\n"
+            "Preview workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/1\n"
+            "Queue workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/2\n"
+            "Actor ID: 6056661\n"
+            "Gateway App: mojtaba-repository-automation[bot]\n"
+            "Status: result_unconfirmed\n"
+            "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/3\n\n"
+            "JSON result:\n" + json.dumps(result, sort_keys=True, indent=2)
+        )
+        issue = {
+            "number": 88,
+            "body": body,
+            "state": "open",
+            "labels": [{"name": "gateway-manual-review"}],
+            "user": {"id": 6056661, "login": "mojtaba-arvin", "type": "User"},
+        }
+        comment = {
+            "id": 199,
+            "body": comment_body,
+            "created_at": "2026-12-19T02:00:00Z",
+            "user": {"id": observer.RESULT_BOT_ID, "login": observer.RESULT_BOT_LOGIN},
+        }
+        return issue, comment
+
+    def test_authenticates_unconfirmed_cancel_result_for_read_only_reconciliation(self):
+        issue, comment = self.fixture()
+        record = observer.validate_unconfirmed_cancel_result(issue, comment, GATEWAY)
+        self.assertEqual(record["reconcile_kind"], "unconfirmed_cancel")
+        self.assertEqual(record["run_id"], 123)
+        self.assertEqual(record["request_id"], "cancel-reconcile-test-01")
+
+    @patch("scripts.observe_target_workflows.paginate")
+    def test_discovery_includes_authenticated_unconfirmed_cancellations(self, paginate):
+        issue, comment = self.fixture()
+        paginate.side_effect = [[], [issue], [comment]]
+        records = observer.discover("gateway-token", GATEWAY)
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["reconcile_kind"], "unconfirmed_cancel")
+        self.assertEqual(records[0]["run_id"], 123)
+
+    @patch("scripts.observe_target_workflows.request")
+    def test_reconciles_only_exact_completed_cancelled_run(self, request):
+        issue, comment = self.fixture()
+        record = observer.validate_unconfirmed_cancel_result(issue, comment, GATEWAY)
+        request.return_value = ({
+            "id": 123, "repository": {"full_name": TARGET}, "workflow_id": 88,
+            "path": ".github/workflows/ci.yml@refs/heads/main",
+            "head_sha": "a" * 40, "head_branch": "main",
+            "html_url": f"https://github.com/{TARGET}/actions/runs/123",
+            "status": "completed", "conclusion": "cancelled",
+        }, {})
+        status, summary, conclusion = observer.unconfirmed_cancel_state("target-token", record)
+        self.assertEqual(status, "target_cancelled")
+        self.assertEqual(conclusion, "cancelled")
+        self.assertIn("completed/cancelled", summary)
+
 class TargetRunObservationTests(unittest.TestCase):
     def setUp(self):
         self.issue, self.comment, self.marker = fixture()
@@ -165,6 +283,13 @@ class TargetRunObservationTests(unittest.TestCase):
 class TargetTrackerIssueLifecycleTests(unittest.TestCase):
     @patch("scripts.observe_target_workflows.request")
     def test_success_closes_tracker_and_removes_active_index(self, request):
+        def fake_request(token, method, path, payload=None, **kwargs):
+            if method == "GET" and path.endswith("/issues/41"):
+                return {"state": "closed", "state_reason": "completed"}, {}
+            if method == "GET" and path.endswith("/issues/41/labels?per_page=100"):
+                return [], {}
+            return None, {}
+        request.side_effect = fake_request
         disposition = observer.apply_terminal_issue_policy(
             "gateway-token", GATEWAY, {"number": 41, "state": "open"}, "target_succeeded"
         )
@@ -176,6 +301,19 @@ class TargetTrackerIssueLifecycleTests(unittest.TestCase):
 
     @patch("scripts.observe_target_workflows.request")
     def test_failure_closes_tracker_after_preserving_outcome_label(self, request):
+        label_reads = 0
+        def fake_request(token, method, path, payload=None, **kwargs):
+            nonlocal label_reads
+            if method == "GET" and path.endswith("/labels/gateway-target-failed"):
+                return {"name": "gateway-target-failed", "color": "b60205",
+                        "description": "Target workflow failed; terminal outcome recorded. Remediation, if required, belongs in a separate Issue. No automatic replay."}, {}
+            if method == "GET" and path.endswith("/issues/42/labels?per_page=100"):
+                label_reads += 1
+                return ([{"name": "gateway-target-failed"}] if label_reads == 1 else []), {}
+            if method == "GET" and path.endswith("/issues/42"):
+                return {"state": "closed", "state_reason": "completed"}, {}
+            return None, {}
+        request.side_effect = fake_request
         disposition = observer.apply_terminal_issue_policy(
             "gateway-token", GATEWAY, {"number": 42, "state": "open"}, "target_failed"
         )
@@ -194,6 +332,19 @@ class TargetTrackerIssueLifecycleTests(unittest.TestCase):
 
     @patch("scripts.observe_target_workflows.request")
     def test_cancelled_run_closes_tracker_after_preserving_outcome_label(self, request):
+        label_reads = 0
+        def fake_request(token, method, path, payload=None, **kwargs):
+            nonlocal label_reads
+            if method == "GET" and path.endswith("/labels/gateway-target-cancelled"):
+                return {"name": "gateway-target-cancelled", "color": "d4c5f9",
+                        "description": "Target workflow cancellation recorded. Any follow-up belongs in a separate Issue. No automatic replay."}, {}
+            if method == "GET" and path.endswith("/issues/43/labels?per_page=100"):
+                label_reads += 1
+                return ([{"name": "gateway-target-cancelled"}] if label_reads == 1 else []), {}
+            if method == "GET" and path.endswith("/issues/43"):
+                return {"state": "closed", "state_reason": "completed"}, {}
+            return None, {}
+        request.side_effect = fake_request
         disposition = observer.apply_terminal_issue_policy(
             "gateway-token", GATEWAY, {"number": 43, "state": "open"}, "target_cancelled"
         )
@@ -222,6 +373,17 @@ class TargetTrackerIssueLifecycleTests(unittest.TestCase):
 
     @patch("scripts.observe_target_workflows.request")
     def test_unavailable_target_moves_to_manual_review_without_replay(self, request):
+        label_reads = 0
+        def fake_request(token, method, path, payload=None, **kwargs):
+            nonlocal label_reads
+            if method == "GET" and path.endswith("/labels/gateway-manual-review"):
+                return {"name": "gateway-manual-review", "color": "d93f0b",
+                        "description": "Gateway lifecycle record requires operator review; automatic replay is disabled."}, {}
+            if method == "GET" and path.endswith("/issues/44/labels?per_page=100"):
+                label_reads += 1
+                return ([{"name": "gateway-manual-review"}] if label_reads == 1 else []), {}
+            return None, {}
+        request.side_effect = fake_request
         disposition = observer.apply_unavailable_manual_review(
             "gateway-token", GATEWAY, {"number": 44, "state": "open"}
         )
@@ -237,7 +399,7 @@ class TerminalTrackerRediscoveryTests(unittest.TestCase):
         issue, comment, marker = fixture()
         marker["status"] = "target_succeeded"
         comment["body"] = observer.MARKER + "\n" + json.dumps(marker)
-        with patch("scripts.observe_target_workflows.paginate", side_effect=[[issue], [comment]]):
+        with patch("scripts.observe_target_workflows.paginate", side_effect=[[issue], [comment], []]):
             records = observer.discover("gateway-token", GATEWAY)
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]["status"], "target_succeeded")
@@ -267,7 +429,7 @@ class UntrustedTargetTrackerTests(unittest.TestCase):
         issue, comment, marker = fixture()
         issue["labels"] = [{"name": "gateway-target-run"}]
         issue["created_at"] = "2026-12-11T10:00:00Z"
-        with patch("scripts.observe_target_workflows.paginate", side_effect=[[issue], []]):
+        with patch("scripts.observe_target_workflows.paginate", side_effect=[[issue], [], []]):
             records = observer.discover("gateway-token", GATEWAY)
         self.assertEqual(len(records), 1)
         self.assertTrue(records[0]["untrusted"])
@@ -311,7 +473,7 @@ class StaleTargetRunIndexTests(unittest.TestCase):
         issue["labels"] = [{"name": "gateway-target-run"}]
         issue["created_at"] = "2026-12-11T17:40:00Z"
         queue_comment = self.queue_marker_comment()
-        with patch("scripts.observe_target_workflows.paginate", side_effect=[[issue], [queue_comment]]):
+        with patch("scripts.observe_target_workflows.paginate", side_effect=[[issue], [queue_comment], []]):
             records = observer.discover("gateway-token", GATEWAY)
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]["disposition"], "stale_index")
@@ -351,8 +513,19 @@ class GatewayResultTerminalPublicationTests(unittest.TestCase):
                    "body": "gateway-result:v1\n\nRequest: " + REQUEST_ID + "\nStatus: dispatched\nJSON result:\n" + json.dumps(result)}
         paginate.return_value = [comment]
         record = {"request_id": REQUEST_ID, "run_id": 123, "run_url": result["data"]["run_url"]}
+        updated_body = ""
+        def fake_request(token, method, path, payload=None, **kwargs):
+            nonlocal updated_body
+            if method == "PATCH":
+                updated_body = payload["body"]
+                return None, {}
+            if method == "GET":
+                return {"body": updated_body}, {}
+            return None, {}
+        request.side_effect = fake_request
         observer.update_gateway_result_target_outcome("gateway-token", GATEWAY, 7, record, "target_succeeded", "success")
-        updated = json.loads(request.call_args.args[3]["body"].split("JSON result:\n", 1)[1])
+        patch_call = next(call for call in request.call_args_list if call.args[1] == "PATCH")
+        updated = json.loads(patch_call.args[3]["body"].split("JSON result:\n", 1)[1])
         self.assertEqual(updated["status"], "dispatched")
         self.assertEqual(updated["data"]["status"], "target_succeeded")
         self.assertEqual(updated["data"]["conclusion"], "success")
