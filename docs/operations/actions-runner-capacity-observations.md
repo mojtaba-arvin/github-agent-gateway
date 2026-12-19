@@ -40,6 +40,12 @@ The dependent `continue` job was created after `discover` completed; its 96-seco
 
 Read-only probe Issue #9934 produced preview run #50515592293. At 17:16:50Z, the `preview` job remained queued, with no runner assigned (`runner_id=0`); it had been created at 17:11:07Z. This is a right-censored observation of at least 343 seconds at that observation time. Do not record it as a completed runner-wait sample until it starts or is cancelled. The preview run uses a unique per-issue/per-event concurrency group, so same-group contention is not the explanation. The provider-side cause remains unverified. A separate new PR policy run (#50516188662) also had its three independent jobs queued at 17:16:50Z; those jobs were too new to count as a wait sample.
 
+## Repository Actions backlog snapshot
+
+At 17:18:08Z, the Actions API reported 36 queued workflow runs: 33 created on 2026-12-19 and three old Dec-07 records. The oldest current-day queued workflow was #50515348057 (created 17:08:53Z; age 555s). Its preview job had acquired runner 1000318269 after 78s and completed, but its follow-on `Wake durable Apply queue when idle` job remained queued from 17:10:22Z with no runner assignment at observation time (age 466s). The independent read-only probe #9934 preview job #155869217558 was also still queued from 17:11:07Z (age 422s; `runner_id=0`). This confirms the queue contains both initial preview jobs and follow-on wake jobs; do not treat all queued workflow runs as one job class or assume all 36 are current runnable work.
+
+The PR policy run #50516188662 had completed its three independent checks but its dependent `PR gate` job remained queued from 17:17:24Z (age 44s at the snapshot). Record this as a dependent-job runner-wait observation only after it receives a runner; keep the prerequisite/eligibility boundary explicit.
+
 ## Decisions and next evidence
 
 - Do not increase global concurrency, add self-hosted runners, or introduce paid execution based on these small samples.
