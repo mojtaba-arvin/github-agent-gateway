@@ -61,6 +61,17 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-metadata: read
           permission-issues: read
+      - name: Mint read-only Gateway App token for linked Issue verification
+        id: gateway-read-token
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-metadata: read
+          permission-issues: read
       - name: Validate PR head and linked Issue
         env:
           GITHUB_TOKEN: ${{ steps.issue-read-token.outputs.token }}
@@ -90,6 +101,18 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
           permission-metadata: read
+          permission-pull-requests: read
+      - name: Mint read-only Gateway App token for PR commit verification
+        id: gateway-read-token
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-metadata: read
+          permission-contents: read
           permission-pull-requests: read
       - name: Validate PR title and all commit subjects
         env:
