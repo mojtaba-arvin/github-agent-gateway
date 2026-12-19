@@ -66,6 +66,7 @@ def validate_duplicate_request(
     idempotency_key: str = "",
     operation: str = "",
     target_repository: str = "",
+    request_digest: str = "",
 ) -> dict[str, int]:
     if isinstance(response, dict):
         errors = response.get("errors")
@@ -111,10 +112,20 @@ def validate_duplicate_request(
             "gateway-result:v1" in str(body)
             and re.search(r"(?m)^Request: " + re.escape(request_id) + r"\s*$", str(body))
         ):
-            raise DuplicateValidationError(
-                "DUPLICATE_REQUEST_ID",
-                "This request already has a terminal result.",
+            lines = {line.partition(":")[0].strip(): line.partition(":")[2].strip()
+                     for line in str(body).splitlines() if ":" in line}
+            safe_release_retry = (
+                operation == "rest.releases.publish_from_workflow"
+                and bool(request_digest)
+                and lines.get("Status") == "failed"
+                and lines.get("Request digest") == request_digest
+                and lines.get("Error category") in {"PRE_EXECUTION_FAILURE", "EXECUTOR_REJECTED"}
             )
+            if not safe_release_retry:
+                raise DuplicateValidationError(
+                    "DUPLICATE_REQUEST_ID",
+                    "This request already has a terminal result.",
+                )
 
     request_nodes = _search_nodes(data, "requestMatches")
     request_matches = [
@@ -194,6 +205,7 @@ def main() -> int:
     parser.add_argument("--idempotency-key", default="")
     parser.add_argument("--operation", default="")
     parser.add_argument("--target-repository", default="")
+    parser.add_argument("--request-digest", default="")
     args = parser.parse_args()
     response = json.loads(Path(args.response_file).read_text(encoding="utf-8"))
     try:
@@ -204,6 +216,7 @@ def main() -> int:
             idempotency_key=args.idempotency_key,
             operation=args.operation,
             target_repository=args.target_repository,
+            request_digest=args.request_digest,
         )
     except DuplicateValidationError as exc:
         output_path = os.environ.get("GITHUB_OUTPUT")

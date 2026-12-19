@@ -278,7 +278,7 @@ def validate(args: argparse.Namespace) -> int:
     for permission,value in permission_outputs(request).items():
         values["permission_"+PERMISSION_INPUTS[permission].replace("-","_")]=value
     _write_outputs(values)
-    print(json.dumps({"request_id":request.request_id,"operation":request.operation,
+    print(json.dumps({"status":"VALIDATED","request_id":request.request_id,"operation":request.operation,
         "repository":request.repository,"capability_id":request.spec.capability_id,
         "permissions":request.permissions,"explicit_intent_required":request.spec.high_risk},sort_keys=True))
     return 0

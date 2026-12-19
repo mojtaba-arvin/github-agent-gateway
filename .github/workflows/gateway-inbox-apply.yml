@@ -214,6 +214,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           REQUEST_ID: ${{ inputs.request_id }}
+          REQUEST_DIGEST: ${{ inputs.request_digest }}
           IDEMPOTENCY_KEY: ${{ inputs.idempotency_key }}
           OPERATION: ${{ inputs.operation }}
           EXPECTED_REPOSITORY: ${{ inputs.repository }}
@@ -245,6 +246,7 @@ jobs:
             --response-file duplicate-search.json \
             --current-issue "$ISSUE_NUMBER" \
             --request-id "$REQUEST_ID" \
+            --request-digest "$REQUEST_DIGEST" \
             --idempotency-key "$IDEMPOTENCY_KEY" \
             --operation "$OPERATION" \
             --target-repository "$EXPECTED_REPOSITORY"
