@@ -224,7 +224,7 @@
                     ],
                     "pattern": "^[0-9a-f]{40}$",
                     "description": "Exact approved immutable Bootstrap source SHA. Previous approved dev39 and dev34 commits remain compatibility-only.",
-                    "default": "7bd2cdee2d3b89c762b50ed0cc1c8e611951138f"
+                    "default": "47134b8ad0ead59fcb87e240bb7b8686db746754"
                   },
                   "existing_pr": {
                     "type": "object",
@@ -296,7 +296,7 @@
                     ],
                     "pattern": "^[0-9a-f]{40}$",
                     "description": "Exact approved immutable Bootstrap source SHA. Previous approved dev39 and dev34 commits remain compatibility-only.",
-                    "default": "7bd2cdee2d3b89c762b50ed0cc1c8e611951138f"
+                    "default": "47134b8ad0ead59fcb87e240bb7b8686db746754"
                   },
                   "destination_base_sha": {
                     "type": "string",
