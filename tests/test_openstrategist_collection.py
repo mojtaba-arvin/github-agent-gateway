@@ -204,9 +204,14 @@ class OpenStrategistCollectionTests(unittest.TestCase):
     def test_installation_repository_client_uses_installation_credential_class(self):
         client = collection.GitHubAppClient("app-jwt", credential_kind="app_jwt")
         with patch.object(client, "create_installation_token", return_value="installation-token"):
-            with patch.object(collection.GitHubAppClient, "paginate", return_value=[]) as paginate:
+            with patch("scripts.openstrategist_collection.GitHubAppClient") as client_factory:
                 client.list_installation_repositories(123)
-        self.assertEqual(paginate.call_args.args[0].credential_kind, "installation")
+        client_factory.assert_called_once_with(
+            "installation-token", credential_kind="installation", timeout=20
+        )
+        client_factory.return_value.paginate.assert_called_once_with(
+            "/installation/repositories?per_page=100", collection_key="repositories"
+        )
 
     def test_records_transport_failures_without_response_details(self):
         client = collection.GitHubAppClient("test-token", credential_kind="installation")
