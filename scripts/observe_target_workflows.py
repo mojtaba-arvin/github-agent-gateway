@@ -168,7 +168,7 @@ def validate_unconfirmed_cancel_result(
             or result.get("repository") not in {None, repository}):
         return None
     labels = {item.get("name") for item in (issue.get("labels") or []) if isinstance(item, dict)}
-    if issue.get("state") != "open" or "gateway-manual-review" not in labels:
+    if issue.get("state") not in {"open", "closed"} or "gateway-manual-review" not in labels:
         return None
     data = result.get("data")
     if not isinstance(data, dict):
@@ -433,7 +433,7 @@ def discover(token: str, gateway_repository: str) -> list[dict[str, Any]]:
         # Terminal records remain discoverable until their tracker Issue labels/state
         # are reconciled. This makes cleanup retryable after a partial API failure.
         candidates.append(record)
-    manual_path = f"/repos/{owner}/{name}/issues?state=open&labels=gateway-manual-review&sort=created&direction=asc&per_page=100"
+    manual_path = f"/repos/{owner}/{name}/issues?state=all&labels=gateway-manual-review&sort=created&direction=asc&per_page=100"
     manual_issues = paginate(token, manual_path, f"/repos/{owner}/{name}/issues")
     already = {item.get("issue_number") for item in candidates}
     for issue in manual_issues:
