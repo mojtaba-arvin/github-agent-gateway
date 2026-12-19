@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-12
+- Amended: 2026-12-19 (bounded Gateway Actions inventory read token)
 - Owners: Gateway maintainers
 - Related: [ADR-0001](ADR-0001-gateway-control-plane-quota-isolation.md), [ADR-0002](ADR-0002-request-lifecycle-reconciliation.md), [ADR-0003](ADR-0003-bounded-sequential-queue-batches.md), [ADR-0005](ADR-0005-queue-observability-and-manual-review.md), [Issue #3044](https://github.com/mojtaba-arvin/github-agent-gateway/issues/3044)
 
@@ -26,7 +27,7 @@ Existing queue telemetry measures Gateway-local Issue/Actions bookkeeping. On 20
 
 - Gateway-local Issue/Comment bookkeeping, queue writes, explicit workflow dispatch, and cancellation continue to use the Gateway repository's job-scoped `GITHUB_TOKEN` under ADR-0001.
 - Bounded read-only GETs for the Gateway repository's Actions workflow/run inventory use one repository-scoped Gateway App token per queue job with only Metadata:read and Actions:read. This is a narrow exception for the observed 403 inventory failure, not a quota-multiplication strategy: the calls count against the same Gateway App installation budget and must remain measured.
-- The read token is used only for GET requests under the exact Gateway repository `/actions/*` API path. It is never used for Issue/Comment operations, workflow dispatch, cancellation, target repositories, or any mutation.
+- The read token is used only for GET requests under the exact Gateway repository `/actions/*` API path, including the repository-ID API alias when GitHub pagination returns it. It is never used for Issue/Comment operations, workflow dispatch, cancellation, target repositories, or any mutation.
 - Target repository operations continue to use exact target-scoped GitHub App installation tokens.
 - Gateway-source reads performed by protected workflows may use a separately scoped App installation token; those requests still count against the same App installation budget and must be measured.
 - Installation-wide metadata discovery remains isolated to its explicitly registered GH-023 operation.
