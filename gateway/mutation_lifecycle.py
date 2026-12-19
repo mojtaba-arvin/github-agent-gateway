@@ -16,17 +16,22 @@ from typing import Any, Iterator
 _ACTIVE_EVIDENCE: ContextVar[list[dict[str, Any]] | None] = ContextVar(
     "gateway_mutation_evidence", default=None
 )
+_ACTIVE_CLIENT_FAMILY: ContextVar[str] = ContextVar("gateway_mutation_client_family", default="core_executor")
 _MAX_EVIDENCE = 64
 
 
 @contextmanager
-def mutation_evidence_scope(evidence: list[dict[str, Any]]) -> Iterator[None]:
+def mutation_evidence_scope(
+    evidence: list[dict[str, Any]], *, client_family: str = "core_executor"
+) -> Iterator[None]:
     """Bind all nested transport adapters to the current request evidence list."""
-    token = _ACTIVE_EVIDENCE.set(evidence)
+    evidence_token = _ACTIVE_EVIDENCE.set(evidence)
+    client_token = _ACTIVE_CLIENT_FAMILY.set(client_family)
     try:
         yield
     finally:
-        _ACTIVE_EVIDENCE.reset(token)
+        _ACTIVE_CLIENT_FAMILY.reset(client_token)
+        _ACTIVE_EVIDENCE.reset(evidence_token)
 
 
 def _is_mutation(method: str, endpoint: str, payload: Any) -> bool:
@@ -39,7 +44,7 @@ def _is_mutation(method: str, endpoint: str, payload: Any) -> bool:
     return True
 
 
-def begin_mutation(method: str, endpoint: str, payload: Any) -> dict[str, Any] | None:
+def begin_mutation(method: str, endpoint: str, payload: Any, *, client_family: str | None = None) -> dict[str, Any] | None:
     """Append a bounded prepared record without retaining request payloads."""
     evidence = _ACTIVE_EVIDENCE.get()
     if evidence is None or not _is_mutation(method, endpoint, payload):
@@ -55,7 +60,7 @@ def begin_mutation(method: str, endpoint: str, payload: Any) -> dict[str, Any] |
         encoded = b"<unserializable-payload>"
     entry = {
         "sequence": len(evidence) + 1,
-        "client": "bootstrap_app",
+        "client": client_family or _ACTIVE_CLIENT_FAMILY.get(),
         "method": method.upper(),
         "path": str(endpoint)[:500],
         "request_sha256": hashlib.sha256(encoded).hexdigest(),
@@ -113,7 +118,7 @@ def annotate_graphql_errors(error_count: int, error_codes: list[str] | None = No
     if not evidence:
         return
     for entry in reversed(evidence):
-        if entry.get("client") == "bootstrap_app" and entry.get("path") == "graphql" and entry.get("outcome") == "accepted":
+        if entry.get("path") == "graphql" and entry.get("outcome") == "accepted":
             entry["outcome"] = "unconfirmed_graphql_errors"
             entry["accepted"] = None
             entry["error_count"] = max(0, min(int(error_count), 100))
@@ -121,3 +126,52 @@ def annotate_graphql_errors(error_count: int, error_codes: list[str] | None = No
             if safe_codes:
                 entry["error_codes"] = safe_codes[:10]
             return
+
+
+def record_readback(
+    method: str,
+    endpoint: str,
+    *,
+    status: int | None,
+    response: bytes | None = None,
+    error: BaseException | None = None,
+) -> None:
+    """Attach a sanitized read-after-write observation to the latest matching mutation."""
+    evidence = _ACTIVE_EVIDENCE.get()
+    if not evidence or method.upper() not in {"GET", "HEAD", "POST"}:
+        return
+    endpoint = str(endpoint)[:500]
+    entry = next((item for item in reversed(evidence)
+                  if item.get("outcome") in {"accepted", "accepted_unreadable", "unconfirmed_graphql_errors",
+                                             "unconfirmed_transport_error", "unconfirmed_upstream_error"}
+                  and (item.get("path") == endpoint or item.get("path") == "graphql" and endpoint == "graphql")), None)
+    if entry is None:
+        entry = next((item for item in reversed(evidence)
+                      if item.get("outcome") in {"accepted", "accepted_unreadable", "unconfirmed_graphql_errors",
+                                                 "unconfirmed_transport_error", "unconfirmed_upstream_error"}), None)
+    if entry is None:
+        return
+    observation = "not_found" if status == 404 else ("error" if error is not None else "found")
+    entry.setdefault("readbacks", []).append({
+        "method": method.upper(),
+        "path": endpoint,
+        "http_status": status,
+        "response_sha256": hashlib.sha256(response or b"").hexdigest(),
+        "observation": observation,
+        "error_type": type(error).__name__ if error is not None else "",
+    })
+
+
+def mutation_evidence_summary(evidence: list[dict[str, Any]]) -> dict[str, Any]:
+    """Return a compact durable summary without exposing request or response content."""
+    encoded = json.dumps(evidence, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    outcomes: dict[str, int] = {}
+    for item in evidence:
+        if isinstance(item, dict):
+            outcome = str(item.get("outcome", "unknown"))
+            outcomes[outcome] = outcomes.get(outcome, 0) + 1
+    return {
+        "mutation_count": len(evidence),
+        "mutation_evidence_sha256": hashlib.sha256(encoded).hexdigest(),
+        "mutation_outcomes": outcomes,
+    }
