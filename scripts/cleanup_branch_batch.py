@@ -207,16 +207,25 @@ def _paginated(token: str, endpoint: str, collection_key: str | None = None) -> 
     return items
 
 
-def _graphql(token: str, query: str, owner: str | None = None, name: str | None = None) -> dict[str, Any]:
+def _graphql(
+    token: str,
+    query: str,
+    owner: str | None = None,
+    name: str | None = None,
+    allow_errors: bool = False,
+) -> dict[str, Any]:
     args = ["graphql", "-f", f"query={query}"]
     if owner is not None:
         args.extend(["-F", f"owner={owner}"])
     if name is not None:
         args.extend(["-F", f"name={name}"])
     response = _run_gh(token, *args)
-    if response.get("errors"):
+    if response.get("errors") and not allow_errors:
         raise CleanupError("GitHub GraphQL request returned errors")
-    return response.get("data") or {}
+    data = response.get("data") or {}
+    if response.get("errors"):
+        data["_errors"] = response["errors"]
+    return data
 
 
 def _graphql_state(token: str, owner: str, name: str) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -321,6 +330,7 @@ def main() -> int:
     comment_body = os.environ["CLEANUP_COMMENT_BODY"]
     github_token = os.environ["GITHUB_TOKEN"]
     app_token = os.environ["GATEWAY_APP_TOKEN"]
+    partial_result: dict[str, Any] | None = None
     try:
         issue = _run_gh(github_token, f"repos/{repo}/issues/{issue_number}")
         if issue.get("state") != "closed" or (issue.get("user") or {}).get("id") != OWNER_ID:
@@ -349,10 +359,17 @@ def main() -> int:
             if not current or current.get("sha") != item["expected_sha"] or current.get("id") != item["ref_id"]:
                 raise CleanupError(f"branch ref changed between preflight and mutation: {item['ref']}")
         mutation = build_delete_mutation(plan)
-        mutation_result = _graphql(app_token, mutation)
+        mutation_result = _graphql(app_token, mutation, allow_errors=True)
         postflight, _ = _graphql_state(app_token, owner, name)
         remaining_refs = [item["ref"] for item in plan if item["ref"] in postflight["refs"]]
         if remaining_refs:
+            deleted_refs = [item["ref"] for item in plan if item["ref"] not in postflight["refs"]]
+            partial_result = {
+                "batch_id": record["batch_id"],
+                "deleted_refs": deleted_refs,
+                "remaining_refs": remaining_refs,
+                "graphql_mutation_errors": bool(mutation_result.get("_errors")),
+            }
             names = ", ".join(remaining_refs)
             raise CleanupError(f"batch mutation was partial; refs still present: {names}")
         deleted = [item["ref"] for item in plan]
@@ -362,7 +379,7 @@ def main() -> int:
             "default_branch_sha": record["expected_default_branch_sha"],
             "deleted_refs": deleted,
             "verified": True,
-            "graphql_mutation_errors": bool(mutation_result.get("errors")),
+            "graphql_mutation_errors": bool(mutation_result.get("_errors")),
         }
         _post_comment(github_token, repo, issue_number, RESULT_PREFIX + "\n" + json.dumps(result, indent=2, sort_keys=True))
         _summary("## Branch cleanup batch\n\n" + "\n".join(f"- Deleted and verified {ref}." for ref in deleted))
@@ -376,6 +393,8 @@ def main() -> int:
             "error": message,
             "mutation_attempted": "mutation" in locals(),
         }
+        if partial_result is not None:
+            failure.update(partial_result)
         try:
             _post_comment(
                 github_token,
