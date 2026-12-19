@@ -87,6 +87,10 @@ class ReleaseWorkflowClient:
             return {"object": {"sha": TAG_OBJECT, "type": "tag"}}
         if path.endswith("/git/tags/" + TAG_OBJECT):
             return {"object": {"sha": ("c" * 40) if self.conflicting_tag else SHA, "type": "commit"}}
+        if path.endswith("/commits/" + SHA):
+            return {"sha": SHA}
+        if path.endswith("/commits/" + ("c" * 40)):
+            return {"sha": "c" * 40}
         if path.endswith("/contents/VERSION?ref=" + SHA):
             return {"encoding": "base64", "content": base64.b64encode(b"1.2.3").decode()}
         if path.endswith("/contents/CHANGELOG.md?ref=" + SHA):
