@@ -37,7 +37,11 @@
       },
       {
         "permission": "actions:read",
-        "purpose": "Read workflow runs, jobs, artifacts, execution diagnostics, and repository Environment metadata."
+        "purpose": "Read workflow runs, jobs, artifacts, and execution diagnostics."
+      },
+      {
+        "permission": "environments:read",
+        "purpose": "Read repository Environment metadata only; Gateway does not expose Environment secret or variable APIs."
       },
       {
         "permission": "actions:write",
@@ -1739,7 +1743,8 @@
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
-        "actions:read for Environment list/get and deployment-branch-policy read-back",
+        "actions:read for deployment-branch-policy read-back",
+        "environments:read for Environment list/get metadata only",
         "administration:write for Environment create/update/delete and deployment-branch-policy mutation",
         "contents:read and deployments:read for guarded Environment deletion safety preflight"
       ],
