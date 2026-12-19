@@ -280,7 +280,17 @@ jobs:
           path: |
             ${{ runner.temp }}/openstrategist-ingestion/bundles/
             ${{ runner.temp }}/openstrategist-ingestion/candidates/
+            ${{ runner.temp }}/openstrategist-ingestion/source/*/api-usage.json
             ${{ runner.temp }}/openstrategist-ingestion-summary.json
             ${{ runner.temp }}/openstrategist-ingestion-summary.md
           if-no-files-found: warn
           retention-days: 1
+
+      - name: Upload per-repository sanitized collector API usage
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: openstrategist-collector-api-usage-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/openstrategist-ingestion/source/*/api-usage.json
+          if-no-files-found: ignore
+          retention-days: 7
