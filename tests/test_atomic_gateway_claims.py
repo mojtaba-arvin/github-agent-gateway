@@ -107,8 +107,8 @@ class AtomicClaimMutationEvidenceTests(unittest.TestCase):
         responses = [ClaimResponse({"sha": "a" * 40}),
                      ClaimResponse({"sha": "a" * 40, "message": "prepared"})]
         with patch("scripts.acquire_gateway_claim.urllib.request.urlopen", side_effect=responses):
-            api_request("token", "POST", "/git/commits", {"message": "prepared", "tree": TREE_SHA, "parents": [MAIN_SHA]})
-            api_request("token", "GET", "/git/commits/" + "a" * 40)
+            api_request("token", "owner/target", "POST", "/git/commits", {"message": "prepared", "tree": TREE_SHA, "parents": [MAIN_SHA]})
+            api_request("token", "owner/target", "GET", "/git/commits/" + "a" * 40)
         self.assertEqual(len(MUTATION_EVIDENCE), 1)
         evidence = MUTATION_EVIDENCE[0]
         self.assertEqual(evidence["client"], "atomic_claim_controller")
