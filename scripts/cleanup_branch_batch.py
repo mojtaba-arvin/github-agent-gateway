@@ -89,6 +89,19 @@ def body_digest(body: str) -> str:
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 
+def is_machine_maintained_pending_work_index(issue: dict[str, Any]) -> bool:
+    labels = {
+        label.get("name")
+        for label in issue.get("labels", [])
+        if isinstance(label, dict) and isinstance(label.get("name"), str)
+    }
+    body = issue.get("body") or ""
+    return (
+        "bootstrap:state" in labels
+        and body.startswith("<!-- bootstrap-pending-work-state:v2 -->")
+    )
+
+
 def validate_inventory(record: dict[str, Any], inventory: dict[str, Any]) -> list[dict[str, Any]]:
     default_branch = record["default_branch"]
     current_default = inventory["default_branch"]
@@ -126,6 +139,8 @@ def validate_inventory(record: dict[str, Any], inventory: dict[str, Any]) -> lis
                 raise CleanupError(f"an open pull request still references {ref} (PR #{pr.get('number')})")
         linked_issue_number = entry.get("linked_issue_number")
         for issue in open_issues:
+            if is_machine_maintained_pending_work_index(issue):
+                continue
             title = issue.get("title") or ""
             body = issue.get("body") or ""
             if branch_name not in title + "\n" + body and expected_sha not in title + "\n" + body:
