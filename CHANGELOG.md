@@ -11,6 +11,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 - Re-authenticate the exact Gateway source Issue with a repository-scoped read-only Gateway App token before Apply, avoiding dependence on the shared GitHub Actions installation API quota; keep write tokens minted only after request validation.
 - Use repository-scoped, read-only Gateway App tokens for same-repository PR issue/commit metadata checks, retaining the GitHub Actions token only as a read-only fallback for fork PRs.
 - Publish Gateway GitHub Releases with a repository-scoped Gateway App token instead of depending on the shared GitHub Actions installation API quota.
+- Recover stale queued Actions runs through bounded filtered pagination and exact workflow identity checks before issuing one serialized queue wake-up; keep retry diagnostics tied to the durable request ID.
 
 ## [0.1.2] - 2026-12-19
 
