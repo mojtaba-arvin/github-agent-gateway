@@ -783,3 +783,19 @@ class GraphQLCommentBatchTests(unittest.TestCase):
         self.assertEqual(result[7], complete)
         rest.assert_called_once()
 
+
+
+    def test_graphql_window_with_unverifiable_bot_identity_falls_back_to_rest(self):
+        comment = {
+            "id": 99,
+            "body": observer.MARKER + "\n{}",
+            "user": {"login": observer.BOT_LOGIN, "id": None},
+        }
+        complete = [{**comment, "user": {"login": observer.BOT_LOGIN, "id": observer.BOT_ID}}]
+        with patch("scripts.observe_target_workflows.graphql_comment_batch",
+                   return_value={7: ([comment], False)}), patch(
+            "scripts.observe_target_workflows.paginate", return_value=complete
+        ) as rest:
+            result = observer.load_issue_comments("token", "owner", "repo", "owner/repo", 123, [{"number": 7}])
+        self.assertEqual(result[7], complete)
+        rest.assert_called_once()
