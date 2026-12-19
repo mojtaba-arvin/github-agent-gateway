@@ -1,11 +1,17 @@
 name: Agent Native process watchdog scheduler
 
-run-name: Agent Native scheduled watchdog / ${{ github.event_name }} / ${{ github.run_id }}
+run-name: Agent Native scheduled watchdog / ${{ github.event_name }} / ${{ inputs.gateway_request_id || github.run_id }}
 
 on:
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Gateway request correlation ID
+        required: false
+        default: manual
+        type: string
 
 permissions:
   contents: read
