@@ -46,6 +46,15 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
         })
         self.assertTrue(should_claim_idempotency({"operation": request.operation, "params": request.params}))
 
+    def test_derives_idempotency_key_when_caller_omits_it(self):
+        request = make_request()
+        payload = {"schema_version": 1, "request_id": "release-workflow-test-0003",
+                   "operation": "rest.releases.publish_from_workflow",
+                   "target": {"repository": REPO},
+                   "params": {key: value for key, value in request.params.items() if key != "idempotency_key"}}
+        parsed = parse_request(MARKER + "\\n" + json.dumps(payload))
+        self.assertEqual(parsed.params["idempotency_key"], release_workflow_idempotency_key(REPO, parsed.params))
+
     def test_rejects_untrusted_workflow_path(self):
         with self.assertRaisesRegex(TaskError, "exact workflow file"):
             make_request(workflow_path="../release.yml")
