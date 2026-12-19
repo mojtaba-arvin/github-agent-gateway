@@ -2908,9 +2908,14 @@ class P1RestCapabilityTests(unittest.TestCase):
                 "item_id":"ITEM_1","field_id":"FIELD_1","value":{"text":"In progress"}}),"app-token")
             removed=execute(request("graphql.projects.remove_item",{"organization":"example-org","project_id":"PVT_1","item_id":"ITEM_1"}),"app-token")
         self.assertEqual(fields["data"]["data"]["organization"]["projectV2"]["fields"]["nodes"][0]["id"],"FIELD_1")
-        self.assertEqual(added["data"]["data"]["addProjectV2Item"]["item"]["id"],"ITEM_1")
-        self.assertEqual(updated["data"]["data"]["updateProjectV2ItemFieldValue"]["projectV2Item"]["id"],"ITEM_1")
-        self.assertEqual(removed["data"]["data"]["deleteProjectV2Item"]["deletedItemId"],"ITEM_1")
+        self.assertEqual(added["data"]["item_id"],"ITEM_1")
+        self.assertTrue(added["data"]["verified"])
+        self.assertEqual(updated["data"]["field_id"],"FIELD_1")
+        self.assertEqual(updated["data"]["field_name"],"Status")
+        self.assertTrue(updated["data"]["verified"])
+        self.assertEqual(removed["data"]["item_id"],"ITEM_1")
+        self.assertTrue(removed["data"]["deleted"])
+        self.assertTrue(removed["data"]["verified"])
 
     @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_graphql_projects_reject_project_ids_outside_requested_organization(self):
