@@ -81,22 +81,23 @@ def request_json(url: str, token: str, *, method: str = "GET", payload: dict | N
 
 
 def graphql(token: str, query: str, **variables: str) -> dict:
-    result = request_json(
-        "https://api.github.com/graphql", token, method="POST",
-        payload={"query": query, "variables": variables},
-    )
-    if result.get("errors"):
-        errors = result["errors"]
-        annotate_graphql_errors(len(errors), [
-            str(item.get("extensions", {}).get("code", ""))
-            for item in errors if isinstance(item, dict) and isinstance(item.get("extensions"), dict)
-        ])
-        message = "; ".join(str(item.get("message", "GraphQL error")) for item in errors)
-        fail("Projects v2 GraphQL authorization/operation failed: " + message[:1200])
-    data = result.get("data")
-    if not isinstance(data, dict):
-        fail("Projects v2 GraphQL returned no data")
-    return data
+    with mutation_evidence_scope(MUTATION_EVIDENCE, client_family="projects_v2_provisioner"):
+        result = request_json(
+            "https://api.github.com/graphql", token, method="POST",
+            payload={"query": query, "variables": variables},
+        )
+        if result.get("errors"):
+            errors = result["errors"]
+            annotate_graphql_errors(len(errors), [
+                str(item.get("extensions", {}).get("code", ""))
+                for item in errors if isinstance(item, dict) and isinstance(item.get("extensions"), dict)
+            ])
+            message = "; ".join(str(item.get("message", "GraphQL error")) for item in errors)
+            fail("Projects v2 GraphQL authorization/operation failed: " + message[:1200])
+        data = result.get("data")
+        if not isinstance(data, dict):
+            fail("Projects v2 GraphQL returned no data")
+        return data
 
 
 def load_request(path: str) -> dict:
