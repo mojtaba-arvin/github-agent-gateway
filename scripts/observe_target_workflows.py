@@ -489,7 +489,7 @@ def discover(token: str, gateway_repository: str) -> list[dict[str, Any]]:
         if "pull_request" in issue or type(issue.get("number")) is not int or issue["number"] in already:
             continue
         comments_path = f"/repos/{owner}/{name}/issues/{issue['number']}/comments?per_page=100"
-        comments = paginate(token, comments_path, f"/repos/{owner}/{name}/issues/{issue['number']}/comments")
+        comments = paginate(token, comments_path, f"/repos/{owner}/{name}/issues/{issue['number']}/comments", repository_id)
         matches = []
         for comment in comments:
             record = validate_unconfirmed_cancel_result(issue, comment, gateway_repository)
@@ -631,10 +631,10 @@ def post_issue_comment_verified(token: str, owner: str, name: str, issue_number:
 def reconcile_unconfirmed_cancel(
     token: str, gateway_repository: str, issue: dict[str, Any], record: dict[str, Any]
 ) -> None:
-    owner, name = gateway_repository.split("/", 1)
+    owner, name, repository_id = gateway_repository_identity(token, gateway_repository)
     issue_number = record["issue_number"]
     comments_path = f"/repos/{owner}/{name}/issues/{issue_number}/comments?per_page=100"
-    comments = paginate(token, comments_path, f"/repos/{owner}/{name}/issues/{issue_number}/comments")
+    comments = paginate(token, comments_path, f"/repos/{owner}/{name}/issues/{issue_number}/comments", repository_id)
     existing = []
     for comment in comments:
         marker = parse_json_marker(comment.get("body"), "gateway-inbox:v1")
@@ -791,9 +791,9 @@ def apply_unavailable_manual_review(token: str, gateway_repository: str, issue: 
 
 def update_gateway_result_target_outcome(token: str, gateway_repository: str, issue_number: int, record: dict[str, Any], status: str, conclusion: str | None) -> None:
     """Persist the independently observed target conclusion in the original result comment."""
-    owner, name = gateway_repository.split("/", 1)
+    owner, name, repository_id = gateway_repository_identity(token, gateway_repository)
     comments = paginate(token, f"/repos/{owner}/{name}/issues/{issue_number}/comments?per_page=100",
-                        f"/repos/{owner}/{name}/issues/{issue_number}/comments")
+                        f"/repos/{owner}/{name}/issues/{issue_number}/comments", repository_id)
     matches = []
     for comment in comments:
         author, body = comment.get("user") or {}, comment.get("body")
