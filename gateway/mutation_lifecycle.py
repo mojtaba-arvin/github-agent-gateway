@@ -50,7 +50,7 @@ def begin_mutation(method: str, endpoint: str, payload: Any) -> dict[str, Any] |
             last["additional_mutations_omitted"] = int(last.get("additional_mutations_omitted", 0)) + 1
         return None
     try:
-        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8") if payload is not None else b""
+        encoded = json.dumps(payload, separators=(",", ":")).encode("utf-8") if payload is not None else b""
     except (TypeError, ValueError):
         encoded = b"<unserializable-payload>"
     entry = {
