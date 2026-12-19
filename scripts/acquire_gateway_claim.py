@@ -8,10 +8,18 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+
+from gateway.mutation_lifecycle import (
+    begin_mutation, finish_mutation, mutation_evidence_scope,
+    mutation_evidence_summary, record_readback,
+)
+
+MUTATION_EVIDENCE: list[dict] = []
 
 
 class GitHubAPIError(Exception):
@@ -76,14 +84,37 @@ def api_request(token: str, repository: str, method: str, path: str, payload: di
             "Content-Type": "application/json",
         },
     )
-    try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            raw = response.read()
-            return response.status, json.loads(raw.decode("utf-8")) if raw else {}
-    except urllib.error.HTTPError as error:
-        raise GitHubAPIError(error.code) from error
-    except (urllib.error.URLError, TimeoutError, OSError) as error:
-        raise GitHubAPIError(None) from error
+    started = time.monotonic()
+    with mutation_evidence_scope(MUTATION_EVIDENCE, client_family="atomic_claim_controller"):
+        mutation = begin_mutation(method, path, payload, client_family="atomic_claim_controller")
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                raw = response.read()
+                finish_mutation(mutation, status=response.status, response=raw,
+                                elapsed_ms=int((time.monotonic() - started) * 1000))
+                if mutation is None:
+                    record_readback(method, path, status=response.status, response=raw)
+                try:
+                    document = json.loads(raw.decode("utf-8")) if raw else {}
+                except (UnicodeDecodeError, json.JSONDecodeError) as error:
+                    finish_mutation(mutation, status=response.status, response=raw,
+                                    elapsed_ms=int((time.monotonic() - started) * 1000),
+                                    error=error, response_unreadable=True)
+                    raise GitHubAPIError(response.status) from error
+                return response.status, document
+        except urllib.error.HTTPError as error:
+            raw = error.read()
+            finish_mutation(mutation, status=error.code, response=raw,
+                            elapsed_ms=int((time.monotonic() - started) * 1000), error=error)
+            if mutation is None:
+                record_readback(method, path, status=error.code, response=raw, error=error)
+            raise GitHubAPIError(error.code) from error
+        except (urllib.error.URLError, TimeoutError, OSError) as error:
+            finish_mutation(mutation, status=None, response=None,
+                            elapsed_ms=int((time.monotonic() - started) * 1000), error=error)
+            if mutation is None:
+                record_readback(method, path, status=None, error=error)
+            raise GitHubAPIError(None) from error
 
 
 def resolve_existing_claim(api, tag_name: str, expected_metadata: dict[str, str]) -> dict:
@@ -119,16 +150,27 @@ def acquire_claim(api, *, kind: str, key: str, metadata: dict[str, str], main_sh
         raise ClaimError("CLAIM_COMMIT_CREATE_FAILED") from error
     if status not in {200, 201} or not isinstance(commit_data.get("sha"), str):
         raise ClaimError("CLAIM_COMMIT_CREATE_FAILED")
+    _, commit_readback = api("GET", f"/git/commits/{commit_data['sha']}")
+    if (commit_readback.get("message") != message
+            or (commit_readback.get("tree") or {}).get("sha") != tree_sha
+            or not any((parent or {}).get("sha") == main_sha for parent in commit_readback.get("parents", []))):
+        raise ClaimError("CLAIM_COMMIT_READBACK_MISMATCH")
 
     ref_payload = {"ref": f"refs/tags/{tag_name}", "sha": commit_data["sha"]}
     try:
         status, _ = api("POST", "/git/refs", ref_payload)
         if status not in {200, 201}:
             raise GitHubAPIError(status)
+        verified = resolve_existing_claim(api, tag_name, {
+            **metadata, "kind": kind, "key_sha256": sha256_text(key),
+        })
+        if verified.get("commit_sha") != commit_data["sha"]:
+            raise ClaimError("CLAIM_REF_READBACK_MISMATCH")
         return {
             "ref": ref_payload["ref"],
             "commit_sha": commit_data["sha"],
             "recovered_after_ambiguous_create": False,
+            "verified": True,
         }
     except GitHubAPIError as error:
         if error.status in {409, 422} or error.status is None or error.status >= 500:
@@ -232,6 +274,7 @@ def write_outputs(result: dict) -> None:
 
 
 def main() -> int:
+    MUTATION_EVIDENCE.clear()
     parser = argparse.ArgumentParser()
     parser.add_argument("--body-file", required=True)
     args = parser.parse_args()
@@ -321,6 +364,7 @@ def main() -> int:
             "issue_number": issue_number,
             "run_id": run_id,
             "run_attempt": run_attempt,
+            **mutation_evidence_summary(MUTATION_EVIDENCE),
         })
         write_outputs(result)
         print(json.dumps(result, sort_keys=True))
@@ -339,7 +383,11 @@ def main() -> int:
                 output.write("error_stage=atomic_claim\n")
                 output.write("error_retryable=false\n")
                 output.write(f"error_summary={error_summary}\n")
-        print(error_code, file=sys.stderr)
+                summary = mutation_evidence_summary(MUTATION_EVIDENCE)
+                output.write(f"mutation_count={summary['mutation_count']}\n")
+                output.write(f"mutation_evidence_sha256={summary['mutation_evidence_sha256']}\n")
+                output.write("error_mutation_evidence=" + json.dumps(MUTATION_EVIDENCE, separators=(",", ":"), sort_keys=True) + "\n")
+        print(json.dumps({"error_code": error_code, **mutation_evidence_summary(MUTATION_EVIDENCE)}, sort_keys=True), file=sys.stderr)
         return 1
 
 
