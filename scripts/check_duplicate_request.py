@@ -5,6 +5,8 @@ import os
 import re
 from typing import Any
 
+from gateway.api_contract import release_workflow_idempotency_key
+
 
 class DuplicateValidationError(ValueError):
     def __init__(self, code: str, message: str):
@@ -131,6 +133,9 @@ def validate_duplicate_request(
             payload = _request_payload(item.get("body"))
             params = payload.get("params") if payload else None
             payload_target = payload.get("target") if payload else None
+            if (operation == "rest.releases.publish_from_workflow" and isinstance(params, dict)
+                    and not params.get("idempotency_key") and isinstance(payload_target, dict)):
+                params["idempotency_key"] = release_workflow_idempotency_key(payload_target.get("repository", ""), params)
             same_target = (
                 operation not in {"workflow.dispatch", "rest.releases.publish_bundle", "rest.releases.publish_from_workflow"}
                 or not target_repository
