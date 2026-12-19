@@ -46,13 +46,13 @@ class GatewayAppTokenCoverageTests(unittest.TestCase):
         self.assertIn('GATEWAY_DISCOVERY_TOKEN: ${{ steps.gateway-audit-read-token.outputs.token || steps.gateway-source-read-token.outputs.token || steps.gateway-app-token.outputs.token }}', apply)
         self.assertIn('GH_APP_TOKEN: ${{ steps.release-app-token.outputs.token || steps.installation-token.outputs.token || steps.app-token.outputs.token }}', apply)
 
-    def test_adr_0007_documents_separate_queue_wake_and_inventory_tokens(self):
+    def test_adr_0007_documents_repo_token_wake_and_app_inventory(self):
         adr = read("docs/architecture/decisions/ADR-0007-app-api-capacity-efficiency.md")
         self.assertIn("durable queue-record writes continue to use", adr)
-        self.assertIn("queue wake-up and stale queue-worker cancellation", adr)
-        self.assertIn("Metadata:read and Actions:write", adr)
+        self.assertIn("queue wake-up and stale queue-worker cancellation use the Gateway repository's job-scoped", adr)
+        self.assertIn("Issues:read, Pull Requests:read, and Actions:write", adr)
         self.assertIn("Metadata:read and Actions:read", adr)
-        self.assertNotIn("explicit workflow dispatch, and cancellation continue to use", adr)
+        self.assertNotIn("Metadata:read and Actions:write", adr)
 
     def test_other_privileged_gateway_workflows_keep_their_app_tokens(self):
         paths = [
