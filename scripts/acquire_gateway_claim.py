@@ -265,12 +265,20 @@ def main() -> int:
         issue_number = str(int(os.environ["ISSUE_NUMBER"]))
         run_id = str(int(os.environ["GITHUB_RUN_ID"]))
         run_attempt = str(int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")))
+        request_digest = os.environ.get("REQUEST_DIGEST", "")
+        gateway_sha = os.environ.get("GATEWAY_SHA", "")
+        if not re.fullmatch(r"[0-9a-f]{64}", request_digest) or not re.fullmatch(r"[0-9a-f]{40}", gateway_sha):
+            raise ClaimError("CLAIM_LIFECYCLE_BINDING_INVALID")
         metadata = {
             "issue_number": issue_number,
             "run_id": run_id,
             "run_attempt": run_attempt,
             "request_id_sha256": sha256_text(request_id),
             "target_repository": target_repository,
+            "operation": operation,
+            "request_digest": request_digest,
+            "gateway_sha": gateway_sha,
+            "lifecycle_state": "prepared",
         }
         api = lambda method, path, payload=None: api_request(token, gateway_repository, method, path, payload)
 
