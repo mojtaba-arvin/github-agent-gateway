@@ -83,6 +83,19 @@ class SharedMutationLifecycleTests(unittest.TestCase):
         self.assertEqual(evidence[0]["outcome"], "accepted_unreadable")
         self.assertTrue(evidence[0]["accepted"])
 
+    def test_graphql_mutation_errors_are_not_reported_as_accepted(self):
+        evidence = []
+        self.client._target_repository_node_id = "R_target"
+        query = "mutation { createPullRequest(input: $input) { pullRequest { number } } }"
+        with mutation_evidence_scope(evidence):
+            with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen",
+                       return_value=FakeResponse({"errors": [{"type": "VALIDATION"}], "data": {}})):
+                with self.assertRaisesRegex(GatewayGitHubApiClientError, "GraphQL request returned an error"):
+                    self.client.graphql(query, {"input": {"repositoryId": "R_target"}})
+        self.assertEqual(evidence[0]["outcome"], "unconfirmed_graphql_errors")
+        self.assertIsNone(evidence[0]["accepted"])
+        self.assertEqual(evidence[0]["error_count"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
