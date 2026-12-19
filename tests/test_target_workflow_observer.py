@@ -251,7 +251,7 @@ class TargetRunObservationTests(unittest.TestCase):
 class TargetTrackerIssueLifecycleTests(unittest.TestCase):
     @patch("scripts.observe_target_workflows.request")
     def test_success_closes_tracker_and_removes_active_index(self, request):
-        def fake_request(token, method, path, payload=None):
+        def fake_request(token, method, path, payload=None, **kwargs):
             if method == "GET" and path.endswith("/issues/41"):
                 return {"state": "closed", "state_reason": "completed"}, {}
             if method == "GET" and path.endswith("/issues/41/labels?per_page=100"):
@@ -270,7 +270,7 @@ class TargetTrackerIssueLifecycleTests(unittest.TestCase):
     @patch("scripts.observe_target_workflows.request")
     def test_failure_closes_tracker_after_preserving_outcome_label(self, request):
         label_reads = 0
-        def fake_request(token, method, path, payload=None):
+        def fake_request(token, method, path, payload=None, **kwargs):
             nonlocal label_reads
             if method == "GET" and path.endswith("/labels/gateway-target-failed"):
                 return {"name": "gateway-target-failed", "color": "b60205",
@@ -301,7 +301,7 @@ class TargetTrackerIssueLifecycleTests(unittest.TestCase):
     @patch("scripts.observe_target_workflows.request")
     def test_cancelled_run_closes_tracker_after_preserving_outcome_label(self, request):
         label_reads = 0
-        def fake_request(token, method, path, payload=None):
+        def fake_request(token, method, path, payload=None, **kwargs):
             nonlocal label_reads
             if method == "GET" and path.endswith("/labels/gateway-target-cancelled"):
                 return {"name": "gateway-target-cancelled", "color": "d4c5f9",
@@ -342,7 +342,7 @@ class TargetTrackerIssueLifecycleTests(unittest.TestCase):
     @patch("scripts.observe_target_workflows.request")
     def test_unavailable_target_moves_to_manual_review_without_replay(self, request):
         label_reads = 0
-        def fake_request(token, method, path, payload=None):
+        def fake_request(token, method, path, payload=None, **kwargs):
             nonlocal label_reads
             if method == "GET" and path.endswith("/labels/gateway-manual-review"):
                 return {"name": "gateway-manual-review", "color": "d93f0b",
@@ -482,7 +482,7 @@ class GatewayResultTerminalPublicationTests(unittest.TestCase):
         paginate.return_value = [comment]
         record = {"request_id": REQUEST_ID, "run_id": 123, "run_url": result["data"]["run_url"]}
         updated_body = ""
-        def fake_request(token, method, path, payload=None):
+        def fake_request(token, method, path, payload=None, **kwargs):
             nonlocal updated_body
             if method == "PATCH":
                 updated_body = payload["body"]
