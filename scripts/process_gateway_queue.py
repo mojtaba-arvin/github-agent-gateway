@@ -9,6 +9,11 @@ if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from typing import Any
 from gateway.rate_limit import is_rate_limit_response
 from gateway.issue_lifecycle import close_reason_for_result, bootstrap_template_apply_waits_for_merge
+from gateway.mutation_lifecycle import (
+    begin_mutation, finish_mutation, mutation_evidence_scope,
+    mutation_evidence_summary, record_readback,
+)
+MUTATION_EVIDENCE: list[dict[str, Any]] = []
 API="https://api.github.com"
 MARKER="gateway-queue:v1"
 INBOX_MARKER="gateway-inbox:v1"
@@ -84,21 +89,39 @@ def api(token:str,method:str,path:str,payload:Any=None)->tuple[Any,dict[str,str]
     headers={"Accept":"application/vnd.github+json","Authorization":"Bearer "+token,"X-GitHub-Api-Version":"2022-11-28","User-Agent":"github-agent-gateway-queue"}
     if data is not None: headers["Content-Type"]="application/json"
     req=urllib.request.Request(API+path,data=data,method=method,headers=headers)
-    try:
-        with urllib.request.urlopen(req,timeout=20) as response:
-            raw=response.read(1_000_001)
-            if len(raw)>1_000_000: raise ValueError("queue API response exceeded safety limit")
-            return (json.loads(raw.decode()) if raw else None),{k.lower():v for k,v in response.headers.items()}
-    except urllib.error.HTTPError as exc:
-        detail=exc.read(2048).decode("utf-8","replace")
-        METRICS["api_errors"]+=1
-        METRICS["http_error_responses"]+=1
-        if is_rate_limit_response(exc.code,exc.headers,detail): METRICS["rate_limit_responses"]+=1
-        raise QueueAPIError(exc.code,exc.headers,detail) from exc
-    except urllib.error.URLError:
-        METRICS["api_errors"]+=1
-        METRICS["transport_errors"]+=1
-        raise
+    started=time.monotonic()
+    with mutation_evidence_scope(MUTATION_EVIDENCE,client_family="queue_worker"):
+        mutation=begin_mutation(method,path,payload,client_family="queue_worker")
+        try:
+            with urllib.request.urlopen(req,timeout=20) as response:
+                raw=response.read(1_000_001)
+                elapsed=int((time.monotonic()-started)*1000)
+                if len(raw)>1_000_000:
+                    finish_mutation(mutation,status=response.status,response=raw,elapsed_ms=elapsed,
+                                    response_unreadable=True)
+                    raise ValueError("queue API response exceeded safety limit")
+                finish_mutation(mutation,status=response.status,response=raw,elapsed_ms=elapsed)
+                if mutation is None:
+                    record_readback(method,path,status=response.status,response=raw)
+                return (json.loads(raw.decode()) if raw else None),{k.lower():v for k,v in response.headers.items()}
+        except urllib.error.HTTPError as exc:
+            detail=exc.read(2048).decode("utf-8","replace")
+            finish_mutation(mutation,status=exc.code,response=detail.encode("utf-8"),
+                            elapsed_ms=int((time.monotonic()-started)*1000),error=exc)
+            if mutation is None:
+                record_readback(method,path,status=exc.code,response=detail.encode("utf-8"),error=exc)
+            METRICS["api_errors"]+=1
+            METRICS["http_error_responses"]+=1
+            if is_rate_limit_response(exc.code,exc.headers,detail): METRICS["rate_limit_responses"]+=1
+            raise QueueAPIError(exc.code,exc.headers,detail) from exc
+        except urllib.error.URLError as exc:
+            finish_mutation(mutation,status=None,response=None,
+                            elapsed_ms=int((time.monotonic()-started)*1000),error=exc)
+            if mutation is None:
+                record_readback(method,path,status=None,error=exc)
+            METRICS["api_errors"]+=1
+            METRICS["transport_errors"]+=1
+            raise
 def next_page_path(link_header:str,repository:str,repository_id:str)->str|None:
     import re
     match=re.search(r'<([^>]+)>;\s*rel="next"',link_header or "")
@@ -513,11 +536,13 @@ def graphql_comment_batch(token:str,owner:str,name:str,issues:list[dict[str,Any]
         API+"/graphql",data=payload,method="POST",
         headers={"Accept":"application/vnd.github+json","Authorization":"Bearer "+token,
             "Content-Type":"application/json","User-Agent":"github-agent-gateway-queue"})
-    try:
-        with urllib.request.urlopen(request,timeout=20) as response:
-            raw=response.read(1_000_001)
-            if len(raw)>1_000_000: raise ValueError("GraphQL comment response exceeded safety limit")
-            document=json.loads(raw.decode())
+    with mutation_evidence_scope(MUTATION_EVIDENCE,client_family="queue_worker"):
+        try:
+            with urllib.request.urlopen(request,timeout=20) as response:
+                raw=response.read(1_000_001)
+                if len(raw)>1_000_000: raise ValueError("GraphQL comment response exceeded safety limit")
+                record_readback("POST","graphql",status=response.status,response=raw)
+                document=json.loads(raw.decode())
     except urllib.error.HTTPError as exc:
         detail=exc.read(2048).decode("utf-8","replace")
         METRICS["api_errors"]+=1
@@ -1363,6 +1388,7 @@ def validation_environment(token:str,base:dict[str,str]|None=None)->dict[str,str
     env.pop("GITHUB_TOKEN",None)
     return env
 def main()->int:
+    MUTATION_EVIDENCE.clear()
     scan_started=time.monotonic()
     token=os.environ.get("GH_TOKEN",""); repository=os.environ.get("GITHUB_REPOSITORY",""); repository_id=os.environ.get("GATEWAY_REPOSITORY_ID",""); current_sha=os.environ.get("GITHUB_SHA","")
     if not token or repository.count("/")!=1 or not repository_id.isdigit() or len(current_sha)!=40: raise SystemExit("queue runner context is incomplete")
@@ -1796,7 +1822,8 @@ def main()->int:
         "workflow_runs":queue_workflow_state(token,owner,name,int(time.time()))}
     elapsed_ms=int((time.monotonic()-scan_started)*1000)
     lag_warning=queue_lag_warning(oldest_queued_age)
-    metrics={**METRICS,"scan_mode":scan_mode,"scan_elapsed_ms":elapsed_ms,"issues_scanned":len(issues),
+    metrics={**METRICS,**mutation_evidence_summary(MUTATION_EVIDENCE),
+        "scan_mode":scan_mode,"scan_elapsed_ms":elapsed_ms,"issues_scanned":len(issues),
         "requests_selected":len(ready),"batch_limit":MAX_BATCH,
         "queued_requests_seen":queued_requests_seen,"due_requests_seen":due_requests_seen,
         "oldest_selected_wait_seconds":oldest_wait,"oldest_queued_age_seconds":oldest_queued_age,
@@ -1877,5 +1904,6 @@ if __name__=="__main__":
         headers=safe_rate_limit_headers(exc.headers)
         limited=is_rate_limit_response(exc.status,exc.headers,exc.message)
         print(json.dumps({"category":"RATE_LIMITED" if limited else "API_ERROR","http_status":exc.status,"headers":headers,
-            "retry_at":retry_at_iso(headers) if limited else ""},sort_keys=True),file=sys.stderr)
+            "retry_at":retry_at_iso(headers) if limited else "",
+            **mutation_evidence_summary(MUTATION_EVIDENCE)},sort_keys=True),file=sys.stderr)
         raise SystemExit(0 if limited else 1)
