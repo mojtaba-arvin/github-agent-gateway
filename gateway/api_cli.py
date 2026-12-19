@@ -11,6 +11,7 @@ import sys
 from .api_contract import MARKER, PERMISSION_INPUTS, parse_request, permission_outputs, request_digest
 from .api_executor import GitHubAPIError, GitHubClient, execute
 from .api_usage import ApiUsageCollector, capture_api_usage
+from .mutation_lifecycle import mutation_evidence_scope
 from .owner_standing_authorization import owner_standing_authorization
 from .rate_limit import retry_at_iso, safe_rate_limit_headers
 from .protocol import build_protocol_result
@@ -329,7 +330,7 @@ def run_execute(args: argparse.Namespace) -> int:
     standing_authorization = owner_standing_authorization(actor_id_int, actor_login, request.repository) if request.operation == "rest.refs.delete" else None
     usage = ApiUsageCollector(request.operation, request.spec.capability_id)
     try:
-        with capture_api_usage(usage):
+        with capture_api_usage(usage), mutation_evidence_scope(client.mutation_evidence):
             try:
                 execution_data=execute(
                     request,token,client=client,source_issue_number=source_issue_number_int,
