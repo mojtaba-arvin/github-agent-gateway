@@ -55,6 +55,8 @@ Subsequent read-back at 17:21:03Z closed two previously censored queue observati
 
 Both completed successfully. These long waits are substantially larger than the 17-job Repository policy distribution and demonstrate why preview and wake continuation must be measured as separate workload classes. The subsequent wake job for #9934 was created at 17:21:03Z and was pending with no runner at the same observation; it is a new censored observation, not a completed wait.
 
+A later queue-drain run #50516203981 completed successfully: its `discover` job was created at 17:17:02Z and started at 17:21:00Z (238 s; runner 1000318530); its `continue` job was created at 17:21:12Z and started at 17:21:31Z (19 s; runner 1000318547). This adds a second completed queue-worker sample with sharply different stage waits; keep discovery and continuation stage distributions separate and gather more comparable runs before changing worker topology.
+
 ## Decisions and next evidence
 
 - Do not increase global concurrency, add self-hosted runners, or introduce paid execution based on these small samples.
