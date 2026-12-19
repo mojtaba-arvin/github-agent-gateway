@@ -288,6 +288,8 @@ jobs:
           IDEMPOTENCY_KEY: ${{ inputs.idempotency_key }}
           OPERATION: ${{ inputs.operation }}
           TARGET_REPOSITORY: ${{ inputs.repository }}
+          REQUEST_DIGEST: ${{ inputs.request_digest }}
+          GATEWAY_SHA: ${{ inputs.gateway_sha }}
         run: |
           set -euo pipefail
           python .gateway-claim-controller/scripts/acquire_gateway_claim.py --body-file gateway-request.txt
