@@ -4,7 +4,7 @@ import io
 import urllib.error
 from unittest.mock import patch
 from gateway.api_executor import GitHubAPIError, GitHubClient
-from gateway.rate_limit import is_rate_limit_response, retry_at_epoch, retry_at_iso, safe_rate_limit_headers
+from gateway.rate_limit import is_rate_limit_response, retry_at_epoch, retry_at_iso, safe_rate_limit_headers, safe_github_diagnostic_headers
 
 class RateLimitMetadataTests(unittest.TestCase):
     def test_primary_limit_uses_reset_header(self):
