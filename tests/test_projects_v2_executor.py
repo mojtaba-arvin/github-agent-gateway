@@ -10,6 +10,21 @@ from unittest.mock import patch
 from gateway import projects_v2_executor as executor
 
 
+class FakeResponse:
+    def __init__(self, payload, status=200):
+        self.payload = payload
+        self.status = status
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
+
+    def read(self):
+        return json.dumps(self.payload).encode("utf-8")
+
+
 class ProjectsV2ExecutorTests(unittest.TestCase):
     def write_request(self, payload):
         handle = tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False)
@@ -63,6 +78,41 @@ class ProjectsV2ExecutorTests(unittest.TestCase):
         with patch.object(executor, "request_json", return_value={"errors": [{"message": "Resource not accessible"}]}):
             with self.assertRaisesRegex(SystemExit, "authorization/operation failed"):
                 executor.graphql("token", "query { viewer { login } }")
+
+    def test_project_provisioner_mutation_and_graphql_readback_share_evidence(self):
+        executor.MUTATION_EVIDENCE.clear()
+        responses = [
+            FakeResponse({"data": {"createProjectV2": {"projectV2": {"id": "P1"}}}}),
+            FakeResponse({"data": {"node": {"id": "P1"}}}),
+        ]
+        with patch("gateway.projects_v2_executor.urllib.request.urlopen", side_effect=responses):
+            executor.request_json(
+                "https://api.github.com/graphql", "token", method="POST",
+                payload={"query": "mutation($owner:ID!){createProjectV2(input:{ownerId:$owner,title:\"P\"}){projectV2{id}}}", "variables": {"owner": "U1"}},
+            )
+            executor.request_json(
+                "https://api.github.com/graphql", "token", method="POST",
+                payload={"query": "query($id:ID!){node(id:$id){id}}", "variables": {"id": "P1"}},
+            )
+        self.assertEqual(len(executor.MUTATION_EVIDENCE), 1)
+        evidence = executor.MUTATION_EVIDENCE[0]
+        self.assertEqual(evidence["client"], "projects_v2_provisioner")
+        self.assertEqual(evidence["outcome"], "accepted")
+        self.assertEqual(evidence["readbacks"][0]["observation"], "found")
+
+    def test_project_provisioner_graphql_errors_mark_mutation_unconfirmed(self):
+        executor.MUTATION_EVIDENCE.clear()
+        response = FakeResponse({"errors": [{"message": "partial failure", "extensions": {"code": "FORBIDDEN"}}]})
+        with patch("gateway.projects_v2_executor.urllib.request.urlopen", return_value=response):
+            with self.assertRaisesRegex(SystemExit, "authorization/operation failed"):
+                executor.graphql(
+                    "token", "mutation($id:ID!){updateProjectV2(input:{projectId:$id,title:\"X\"}){projectV2{id}}}",
+                    id="P1",
+                )
+        self.assertEqual(len(executor.MUTATION_EVIDENCE), 1)
+        evidence = executor.MUTATION_EVIDENCE[0]
+        self.assertEqual(evidence["outcome"], "unconfirmed_graphql_errors")
+        self.assertEqual(evidence["error_codes"], ["FORBIDDEN"])
 
     def test_full_executor_creates_project_items_fields_and_reads_back(self):
         payload = self.valid_payload()

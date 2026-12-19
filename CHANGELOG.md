@@ -7,13 +7,23 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
-### Added
-- Capture REST and GraphQL mutations from both the core executor and Bootstrap App adapter in one bounded, sanitized evidence stream; bind durable request claims to the exact prepared operation, request digest, and Gateway SHA.
-
 ### Fixed
 - Keep Gateway request correlation in the watchdog scheduler run-name through the always-available event payload, with a run-ID fallback for schedule events.
 - Remove workflow-dispatch-only context from the Agent Native scheduler run-name so the five-minute schedule remains valid; pass manual Gateway correlation through the reusable watchdog and its append-only audit.
 - Preserve the exact tag name and peeled commit when updating existing draft Release metadata; fail closed if read-after-write shows tag detachment or target drift.
+- Treat unmatched workflow dispatch and still-pending workflow cancellation as RESULT_UNCONFIRMED; quarantine them instead of allowing an automatic replay.
+
+### Fixed
+- Quarantine failed executions with accepted or ambiguous mutation evidence as RESULT_UNCONFIRMED; keep the durable claim, disable automatic replay, and require read-only reconciliation before closing the request.
+
+### Added
+- Extend the shared mutation lifecycle across core REST/GraphQL operations, Bootstrap App writes, atomic claims, queue/observer control-plane writes, and the Projects v2 provisioner; add exact read-after-write verification for generic REST writes, review comments, and ProjectV2 item mutations.
+- Reconcile quarantined workflow cancellations by revalidating the immutable request digest and exact target run identity; only a verified completed/cancelled run can clear manual review, and no ambiguous operation is automatically replayed.
+
+### Fixed
+- Bind asynchronous workflow dispatch/cancel outcomes to RESULT_UNCONFIRMED when no unique terminal result is available, and preserve the exact workflow-run identity needed for later reconciliation.
+
+### Fixed
 - Promote Bootstrap PR #793 merge commit 47134b8ad0ead59fcb87e240bb7b8686db746754 (VERSION 0.2.0-rc.1) to the primary GH-021 Template Update source; retain the prior 7bd2cdee2d3b89c762b50ed0cc1c8e611951138f pin as compatibility-only and keep interim PR #791 commit 701ac02bd2049019c01ac9ebf25c587f6ff518b9 revoked.
 
 ### Fixed
