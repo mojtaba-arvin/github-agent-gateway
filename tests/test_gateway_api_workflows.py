@@ -492,6 +492,15 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
+    def test_preview_queue_preserves_release_bundle_idempotency_key_and_target_scope(self):
+        preview = (ROOT / ".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
+        self.assertIn('request.operation in {"gateway.instance.qualify", "bootstrap.adoption", "bootstrap.self_adoption", "rest.installation.repositories.list"}', (ROOT / "gateway/api_cli.py").read_text(encoding="utf-8"))
+        self.assertIn('"$OPERATION" == "rest.releases.publish_bundle"', preview)
+        self.assertIn('idempotency_key: ${{ steps.request.outputs.idempotency_key }}', preview)
+        self.assertIn('--target-repository "$TARGET_REPOSITORY"', preview)
+        claim = (ROOT / "scripts/acquire_gateway_claim.py").read_text(encoding="utf-8")
+        self.assertIn('"rest.releases.publish_bundle"', claim)
+
 class GatewayTemplateUpdateWorkflowTests(unittest.TestCase):
     def test_template_update_reuses_separate_child_token_and_blocks_idempotency_replay(self):
         apply = (ROOT / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
