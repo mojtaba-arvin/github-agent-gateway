@@ -489,6 +489,8 @@ def _verify_generic_rest_readback(method: str, path: str, body: Any, readback: A
     """Require exact read-after-write verification for generic REST mutations."""
     if not isinstance(readback, dict):
         raise TaskError("generic REST mutation read-back did not return an object")
+    if method in {"POST", "PATCH", "PUT"} and not isinstance(body, dict):
+        raise TaskError("generic REST mutation requires an object body for exact read-back verification")
     verified: list[str] = []
     if method == "POST":
         if path == "/labels":
@@ -504,14 +506,18 @@ def _verify_generic_rest_readback(method: str, path: str, body: Any, readback: A
                     if readback.get(key) != body[key]:
                         raise TaskError(f"generic REST issue creation read-back did not match {key}")
                     verified.append(key)
-            if "labels" in (body or {}):
-                expected = sorted(item if isinstance(item, str) else item.get("name", "") for item in body["labels"])
+            if "labels" in body:
+                if not isinstance(body["labels"], list):
+                    raise TaskError("generic REST issue labels must be a list")
+                expected = sorted(item if isinstance(item, str) else item.get("name", "") if isinstance(item, dict) else "" for item in body["labels"])
                 actual = sorted(item.get("name", "") for item in (readback.get("labels") or []) if isinstance(item, dict))
                 if expected != actual:
                     raise TaskError("generic REST issue creation read-back did not match labels")
                 verified.append("labels")
-            if "assignees" in (body or {}):
-                expected = sorted(item if isinstance(item, str) else item.get("login", "") for item in body["assignees"])
+            if "assignees" in body:
+                if not isinstance(body["assignees"], list):
+                    raise TaskError("generic REST issue assignees must be a list")
+                expected = sorted(item if isinstance(item, str) else item.get("login", "") if isinstance(item, dict) else "" for item in body["assignees"])
                 actual = sorted(item.get("login", "") for item in (readback.get("assignees") or []) if isinstance(item, dict))
                 if expected != actual:
                     raise TaskError("generic REST issue creation read-back did not match assignees")
@@ -553,6 +559,9 @@ def _verify_generic_rest_readback(method: str, path: str, body: Any, readback: A
             normalize = lambda value: "".join(value.split())
             if normalize(expected_content) != normalize(actual_content):
                 raise TaskError("generic REST contents update read-back did not match submitted content")
+            expected_path = path.split("?", 1)[0].removeprefix("/contents/")
+            if readback.get("path") != expected_path:
+                raise TaskError("generic REST contents update read-back did not match the exact file path")
             if not isinstance(readback.get("sha"), str) or not re.fullmatch(r"[0-9a-f]{40}", readback["sha"]):
                 raise TaskError("generic REST contents update read-back did not contain a valid blob SHA")
             verified.extend(["content", "sha"])
@@ -3384,7 +3393,8 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                 observed=matches[0]
                 if (observed.get("id") != result["id"] or observed.get("commit_id") != p["commit_id"]
                         or observed.get("path") != p["path"] or observed.get("line") != p["line"]
-                        or observed.get("side") != p["side"] or observed.get("body") != body):
+                        or observed.get("side") != p["side"] or observed.get("body") != body
+                        or any(observed.get(key) != p[key] for key in ("start_line", "start_side") if key in p)):
                     raise TaskError("created review comment failed exact read-after-write verification")
                 return _result(op,"ok",{**observed,"verified":True})
             time.sleep(2)
