@@ -67,7 +67,7 @@ class GatewayReleaseValidationTests(unittest.TestCase):
         self.assertLess(workflow.index("Reconfirm tag target before publication"), workflow.index("Mint least-privilege Gateway Release App token"))
         self.assertLess(workflow.index("Mint least-privilege Gateway Release App token"), workflow.index("Create GitHub Release"))
         self.assertIn("Build release provenance manifest", workflow)
-        self.assertIn("python3 scripts/build_gateway_release_manifest.py", workflow)
+        self.assertIn("python3 .gateway-release-tools/scripts/build_gateway_release_manifest.py", workflow)
         self.assertNotIn("ref: main\\n          path: release-tools", workflow)
         self.assertIn("gateway-release-manifest.json#Gateway release provenance manifest", workflow)
         self.assertLess(workflow.index("Run complete test suite on the tagged commit"), workflow.index("Build release provenance manifest"))
