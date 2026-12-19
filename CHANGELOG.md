@@ -10,7 +10,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ## [0.1.4] - 2026-12-19
 
 ### Changed
-- Promote the reviewed Bootstrap v0.2.1 functional source snapshot d353cfce18f9e16836dd86541a3119de4c73392a as the primary GH-021 Template Update source; retain the previous source 8d648c91cca290e0b238747093491fce6d87f764 as compatibility-only for already-bound work.
+- Promote the reviewed Bootstrap v0.2.1 functional source snapshot d353cfce18f9e16836dd86541a3119de4c73392a as the primary GH-021 Template Update source; retain the previous source 8d648c91cca290e0b238747093491fce6d87f764, Bootstrap v0.2.0 stable Release metadata commit ef7512189ca516b2279925cfe361324f11c33aa6, and RC5 functional snapshot 55535d6d903129dbbea218d9b4f1e005da16bf8f as compatibility-only for already-bound work.
 
 ### Fixed
 - Ensure Template Update writes the exact applied Bootstrap source SHA into the adopter manifest's self-component pin.
