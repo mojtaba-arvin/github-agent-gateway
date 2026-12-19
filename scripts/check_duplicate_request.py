@@ -121,7 +121,7 @@ def validate_duplicate_request(
             "This request_id is already present in another Gateway Issue.",
         )
 
-    requires_idempotency_search = bool(idempotency_key and operation in {"bootstrap.adoption", "bootstrap.self_adoption", "workflow.dispatch", "rest.releases.publish_bundle"})
+    requires_idempotency_search = bool(idempotency_key and operation in {"bootstrap.adoption", "bootstrap.self_adoption", "workflow.dispatch", "rest.releases.publish_bundle", "rest.releases.publish_from_workflow"})
     idempotency_nodes: list[dict[str, Any]] = []
     if requires_idempotency_search:
         idempotency_nodes = _search_nodes(data, "idempotencyMatches")
@@ -132,7 +132,7 @@ def validate_duplicate_request(
             params = payload.get("params") if payload else None
             payload_target = payload.get("target") if payload else None
             same_target = (
-                operation not in {"workflow.dispatch", "rest.releases.publish_bundle"}
+                operation not in {"workflow.dispatch", "rest.releases.publish_bundle", "rest.releases.publish_from_workflow"}
                 or not target_repository
                 or (isinstance(payload_target, dict)
                     and payload_target.get("repository") == target_repository)
