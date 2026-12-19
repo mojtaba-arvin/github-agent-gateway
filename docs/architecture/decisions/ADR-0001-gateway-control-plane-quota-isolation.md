@@ -62,3 +62,8 @@ The current design removes that direct call: Preview only persists a durable que
 - The existing App-token-only control-plane policy must be interpreted with this separation: `GITHUB_TOKEN` is permitted only for Gateway-owned Issue/Actions bookkeeping, never for target operations.
 - Initial and retry Apply admissions now share the durable serialized queue; Preview no longer calls reusable Apply directly.
 - A rate limit on the Gateway-local Actions token remains a separate failure mode and must be reported honestly rather than silently treated as recovered.
+
+
+## Implementation note (2026-12-19)
+
+The Issue Inbox preview wake and scheduled queue scanner continue to use the Gateway-local Actions token for Gateway-owned queue state and dispatch. When an explicit primary or secondary rate-limit response occurs, the queue scripts now preserve the durable request state, emit only the allowlisted response headers and a UTC `retry_at` to the Workflow summary and outputs, and authorize no Apply dispatch from the incomplete scan. The preview wake makes a best-effort sanitized source-Issue annotation; the scheduled scanner remains the bounded recovery path. Permission-denied 403s, transport failures, and ambiguous 5xx responses remain fail-closed. This does not change App permissions or introduce PATs or consumer-repository secrets.
