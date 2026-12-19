@@ -95,3 +95,16 @@ class OpenStrategistDiscoveryWorkflowTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_source_discovery_supports_manual_read_only_acceptance_runs():
+    from pathlib import Path
+
+    workflow = (Path(__file__).resolve().parents[1] /
+                ".github/workflows/openstrategist-source-discovery.yml").read_text(encoding="utf-8")
+    assert "  schedule:" in workflow
+    assert 'cron: "7,22,37,52 * * * *"' in workflow
+    assert "  workflow_dispatch:" in workflow
+    dispatch = workflow.split("  workflow_dispatch:", 1)[1].split("\npermissions:", 1)[0]
+    assert "inputs:" not in dispatch
+    assert "repositories: agent-native" not in workflow
