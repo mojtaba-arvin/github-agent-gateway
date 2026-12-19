@@ -3279,10 +3279,34 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         for key in ("start_line","start_side"):
             if key in p: payload[key]=p[key]
         existing=client.paginate(repo+f"/pulls/{pr_number}/comments")
-        if any(f"gateway-request-id:{request.request_id}" in str(x.get("body","")) for x in existing):
-            return _result(op,"already_applied",{"request_id":request.request_id})
+        matches=[item for item in existing if f"gateway-request-id:{request.request_id}" in str(item.get("body",""))]
+        if len(matches)>1:
+            raise TaskError("multiple review comments share the same Gateway request marker; refusing to infer which write is authoritative")
+        if matches:
+            observed=matches[0]
+            if (observed.get("commit_id") != p["commit_id"] or observed.get("path") != p["path"]
+                    or observed.get("line") != p["line"] or observed.get("side") != p["side"]
+                    or observed.get("body") != body):
+                raise TaskError("existing review comment marker does not match the exact requested payload")
+            return _result(op,"ok",{"id":observed.get("id"),"request_id":request.request_id,
+                "already_applied":True,"verified":True})
         result,_=client.request("POST",repo+f"/pulls/{pr_number}/comments",payload)
-        return _result(op,"ok",result)
+        if not isinstance(result,dict) or type(result.get("id")) is not int or result["id"]<=0:
+            raise TaskError("review comment creation response did not contain a valid comment ID")
+        for _ in range(5):
+            comments=client.paginate(repo+f"/pulls/{pr_number}/comments")
+            matches=[item for item in comments if f"gateway-request-id:{request.request_id}" in str(item.get("body",""))]
+            if len(matches)>1:
+                raise TaskError("multiple review comments share the same Gateway request marker after creation")
+            if matches:
+                observed=matches[0]
+                if (observed.get("id") != result["id"] or observed.get("commit_id") != p["commit_id"]
+                        or observed.get("path") != p["path"] or observed.get("line") != p["line"]
+                        or observed.get("side") != p["side"] or observed.get("body") != body):
+                    raise TaskError("created review comment failed exact read-after-write verification")
+                return _result(op,"ok",{**observed,"verified":True})
+            time.sleep(2)
+        raise TaskError("review comment was accepted but exact read-after-write verification did not complete")
 
     if op.startswith("rest.milestones."):
         if op.endswith(".list"):
