@@ -522,6 +522,110 @@ def target_state(token: str, record: dict[str, Any]) -> tuple[str, str, str | No
     return "target_unavailable", "target workflow returned an unrecognized status", None
 
 
+def unconfirmed_cancel_state(token: str, record: dict[str, Any]) -> tuple[str, str, str | None]:
+    owner, name = record["repository"].split("/", 1)
+    path = f"/repos/{owner}/{name}/actions/runs/{record['run_id']}"
+    try:
+        run, _ = request(token, "GET", path)
+    except APIError as exc:
+        if exc.status in {401, 403, 404}:
+            return "target_unavailable", "target run is not currently visible to the scoped observer", None
+        return "target_unavailable", "target run could not be read; manual review remains required", None
+    except RuntimeError:
+        return "target_unavailable", "target run read was interrupted; no redispatch was attempted", None
+    if not isinstance(run, dict):
+        return "target_unavailable", "target run response was malformed", None
+    run_repository = (run.get("repository") or {}).get("full_name")
+    target_ref_matches = (
+        record["target_ref"] == run.get("head_branch")
+        or record["target_ref"] == f"refs/heads/{run.get('head_branch')}"
+        or record["target_ref"] == run.get("head_sha")
+    )
+    if (run.get("id") != record["run_id"]
+            or not isinstance(run_repository, str) or run_repository.casefold() != record["repository"].casefold()
+            or run.get("workflow_id") != record["workflow_id"]
+            or str(run.get("path", "")).split("@", 1)[0] != record["workflow_path"]
+            or run.get("head_sha") != record["head_sha"]
+            or run.get("head_branch") != record["head_branch"]
+            or run.get("html_url") != record["run_url"]
+            or not target_ref_matches):
+        return "target_unavailable", "target run identity no longer matches the authenticated cancellation result", None
+    status = run.get("status")
+    conclusion = run.get("conclusion")
+    if status in {"queued", "waiting", "requested", "pending"}:
+        return "target_queued", "target workflow is still queued; manual review remains required", None
+    if status == "in_progress":
+        return "target_running", "target workflow is still running; manual review remains required", None
+    if status == "completed":
+        if conclusion == "cancelled":
+            return "target_cancelled", "target workflow reached completed/cancelled", conclusion
+        if conclusion == "success":
+            return "target_succeeded", "target workflow completed successfully without cancellation", conclusion
+        return "target_failed", "target workflow completed without cancellation", str(conclusion or "unknown")
+    return "target_unavailable", "target workflow returned an unrecognized status", None
+
+
+def post_issue_comment_verified(token: str, owner: str, name: str, issue_number: int, body: str) -> int:
+    result, _ = request(token, "POST", f"/repos/{owner}/{name}/issues/{issue_number}/comments", {"body": body})
+    comment_id = result.get("id") if isinstance(result, dict) else None
+    if type(comment_id) is not int or comment_id <= 0:
+        raise ValueError("Gateway reconciliation comment creation did not return a valid ID")
+    observed, _ = request(token, "GET", f"/repos/{owner}/{name}/issues/comments/{comment_id}")
+    if not isinstance(observed, dict) or observed.get("body") != body:
+        raise ValueError("Gateway reconciliation comment failed exact read-after-write verification")
+    return comment_id
+
+
+def reconcile_unconfirmed_cancel(
+    token: str, gateway_repository: str, issue: dict[str, Any], record: dict[str, Any]
+) -> None:
+    owner, name = gateway_repository.split("/", 1)
+    issue_number = record["issue_number"]
+    comments_path = f"/repos/{owner}/{name}/issues/{issue_number}/comments?per_page=100"
+    comments = paginate(token, comments_path, f"/repos/{owner}/{name}/issues/{issue_number}/comments")
+    existing = []
+    for comment in comments:
+        marker = parse_json_marker(comment.get("body"), "gateway-inbox:v1")
+        author = comment.get("user") or {}
+        if (author.get("login") == RESULT_BOT_LOGIN and author.get("id") == RESULT_BOT_ID
+                and marker and marker.get("request_id") == record["request_id"]
+                and marker.get("status") == "RECONCILED_CANCELLED"):
+            existing.append(marker)
+    if len(existing) > 1:
+        raise ValueError("multiple cancellation reconciliation markers exist for the same request")
+    if not existing:
+        marker = {
+            "schema_version": 1,
+            "issue_number": issue_number,
+            "request_id": record["request_id"],
+            "request_digest": record["request_digest"],
+            "actor_id": record["actor_id"],
+            "repository": record["repository"],
+            "operation": "workflow.run.cancel",
+            "run_id": record["run_id"],
+            "workflow_id": record["workflow_id"],
+            "workflow_path": record["workflow_path"],
+            "head_sha": record["head_sha"],
+            "head_branch": record["head_branch"],
+            "target_ref": record["target_ref"],
+            "status": "RECONCILED_CANCELLED",
+            "observed_status": "completed",
+            "observed_conclusion": "cancelled",
+            "retry_authorized": False,
+            "evidence_source": "read-only target workflow run observation",
+            "reconciled_at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        }
+        post_issue_comment_verified(
+            token, owner, name, issue_number,
+            "gateway-inbox:v1\\n" + json.dumps(marker, ensure_ascii=False, sort_keys=True, indent=2),
+        )
+    ensure_issue_label(token, owner, name, "gateway-target-cancelled", "d4c5f9",
+                       "Target workflow cancellation verified by read-only terminal reconciliation.")
+    add_issue_label(token, owner, name, issue_number, "gateway-target-cancelled")
+    close_issue_completed(token, owner, name, issue_number)
+    remove_issue_label(token, owner, name, issue_number, "gateway-manual-review")
+
+
 def ensure_issue_label(token: str, owner: str, name: str, label: str, color: str, description: str) -> None:
     try:
         request(token, "POST", f"/repos/{owner}/{name}/labels", {
