@@ -86,6 +86,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           QUEUE: ${{ steps.scan.outputs.queue }}
+          DEFERRED_REQUEST_IDS: ${{ steps.scan.outputs.deferred_request_ids }}
         run: python scripts/dispatch_gateway_apply.py
 
   continue:
