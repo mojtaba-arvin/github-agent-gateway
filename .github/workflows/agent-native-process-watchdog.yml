@@ -73,5 +73,14 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           TARGET_GITHUB_TOKEN: ${{ steps.target-token.outputs.token }}
           GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id || '' }}
+          GATEWAY_API_USAGE_FILE: agent-native-watchdog-api-usage.json
         run: python scripts/agent_native_process_watchdog.py
+
+      - name: Upload sanitized Agent Native watchdog API usage evidence
+        if: always() && hashFiles('agent-native-watchdog-api-usage.json') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: agent-native-watchdog-api-usage-${{ github.run_id }}
+          path: agent-native-watchdog-api-usage.json
+          retention-days: 7
 
