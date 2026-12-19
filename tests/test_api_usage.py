@@ -223,6 +223,61 @@ class ApiClientInstrumentationTests(unittest.TestCase):
         for secret in ("private-owner", "private-repo", "installation-token", "project-only-token"):
             self.assertNotIn(secret, serialized)
 
+
+    def test_queue_api_usage_separates_job_token_and_installation_actions_reads(self):
+        from scripts import process_gateway_queue
+
+        collector = ApiUsageCollector("gateway.queue.scan", "GATEWAY-QUEUE")
+        process_gateway_queue.MUTATION_EVIDENCE.clear()
+        responses = [
+            FakeResponse(b'{"number":1}', headers={"X-RateLimit-Resource": "core", "X-RateLimit-Remaining": "4900"}),
+            FakeResponse(b'{"workflow_runs":[]}', headers={"X-RateLimit-Resource": "core", "X-RateLimit-Remaining": "4899"}),
+        ]
+        with patch.dict("os.environ", {
+            "GITHUB_REPOSITORY": "mojtaba-arvin/github-agent-gateway",
+            "GATEWAY_REPOSITORY_ID": "123456789",
+            "GATEWAY_ACTIONS_READ_TOKEN": "app-installation-secret",
+            "GATEWAY_GH_TOKEN_CREDENTIAL_KIND": "job_token",
+        }):
+            with patch("scripts.process_gateway_queue.urllib.request.urlopen", side_effect=responses):
+                with capture_api_usage(collector):
+                    process_gateway_queue.api(
+                        "job-token-secret", "GET",
+                        "/repos/mojtaba-arvin/github-agent-gateway/issues/1?per_page=1",
+                    )
+                    process_gateway_queue.api(
+                        "job-token-secret", "GET",
+                        "/repos/mojtaba-arvin/github-agent-gateway/actions/runs?per_page=1",
+                    )
+        snapshot = collector.snapshot()
+        self.assertEqual(snapshot["request_count"], 2)
+        self.assertEqual({item["credential_kind"] for item in snapshot["groups"]}, {"job_token", "installation"})
+        self.assertEqual({item["route_family"] for item in snapshot["groups"]}, {"repository", "repository.actions"})
+        serialized = json.dumps(snapshot)
+        self.assertNotIn("job-token-secret", serialized)
+        self.assertNotIn("app-installation-secret", serialized)
+
+    def test_queue_api_usage_records_rate_limited_http_error(self):
+        from scripts import process_gateway_queue
+
+        collector = ApiUsageCollector("gateway.queue.scan", "GATEWAY-QUEUE")
+        error = urllib.error.HTTPError(
+            "https://api.github.com/repos/private-owner/private-repo/issues",
+            403, "Forbidden", {"X-RateLimit-Resource": "core", "X-RateLimit-Remaining": "0"},
+            io.BytesIO(b"rate limited"),
+        )
+        with patch.dict("os.environ", {"GATEWAY_GH_TOKEN_CREDENTIAL_KIND": "job_token"}):
+            with patch("scripts.process_gateway_queue.urllib.request.urlopen", side_effect=error):
+                with capture_api_usage(collector):
+                    with self.assertRaises(process_gateway_queue.QueueAPIError):
+                        process_gateway_queue.api("job-token-secret", "GET", "/repos/private-owner/private-repo/issues")
+        snapshot = collector.snapshot()
+        self.assertEqual(snapshot["request_count"], 1)
+        self.assertEqual(snapshot["groups"][0]["status_class"], "4xx")
+        self.assertEqual(snapshot["rate_limits"][0]["resource"], "core")
+        self.assertNotIn("private-owner", json.dumps(snapshot))
+        self.assertNotIn("job-token-secret", json.dumps(snapshot))
+
     def test_apply_workflow_uploads_sanitized_usage_artifact(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
         self.assertIn("GATEWAY_API_USAGE_FILE: gateway-api-usage.json", workflow)
