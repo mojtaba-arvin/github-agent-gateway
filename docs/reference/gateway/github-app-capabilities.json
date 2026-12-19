@@ -869,11 +869,11 @@
           "rest.releases.update",
           "rest.releases.publish",
           "rest.releases.delete",
-          "rest.releases.asset_upload_from_artifact"
+          "rest.releases.asset_upload_from_artifact",
+          "rest.releases.publish_from_workflow"
         ],
         "pending_operations": [
-          "rest.releases.publish_bundle",
-          "rest.releases.publish_from_workflow"
+          "rest.releases.publish_bundle"
         ],
         "evidence": [
           {
@@ -1071,6 +1071,48 @@
             "immutable": true,
             "published_at": "2026-12-14T11:27:44Z",
             "result": "success_readback_verified"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-repository-bootstrap",
+            "source_issue": 9252,
+            "apply_workflow_run": 50444509298,
+            "operation": "rest.releases.publish_from_workflow",
+            "tag_name": "v0.2.0-rc.4",
+            "target_sha": "72f917ac2071e26f844f4fe1925f4413095052fc",
+            "gateway_sha": "6858750e0bd0fb89808ea3c7f865d2ad0d5c7e15",
+            "release_id": 488780879,
+            "artifact_id": 17289968536,
+            "artifact_run_id": 50441439151,
+            "workflow_path": ".github/workflows/release-distribution.yml",
+            "artifact_name": "bootstrap-0.2.0-rc.4-distribution",
+            "asset_count": 4,
+            "draft": false,
+            "prerelease": true,
+            "immutable": true,
+            "result": "success_readback_verified",
+            "assets": [
+              {
+                "name": "SHA256SUMS",
+                "sha256": "3c20c2354d4e3360bce49705d0ec1c26c04177a51b4ac3f1a88e2b7ea1709906",
+                "remote_digest_verified": true
+              },
+              {
+                "name": "github-repository-bootstrap-0.2.0-rc.4.tar.gz",
+                "sha256": "7a5f608949a7de37a9e7a0ae1b5b0d1c6d9cee753162745fb3d835746f9a8946",
+                "remote_digest_verified": true
+              },
+              {
+                "name": "github-repository-bootstrap-0.2.0-rc.4.zip",
+                "sha256": "d93231e53ed4ae4b4ad395953e0e52e4ed45d08c15f5fd84ebb7301c6617efb7",
+                "remote_digest_verified": true
+              },
+              {
+                "name": "release-manifest.json",
+                "sha256": "2b070e8104dca1a21b41696ca827ca44d628c7a7b84f2d524acb124b175f3a78",
+                "remote_digest_verified": true
+              }
+            ],
+            "note": "One Gateway release request created the tag, reused the exact successful tag-push build after safe recovery, verified the single artifact, uploaded four assets, verified all remote SHA-256 digests, and published the immutable prerelease. The final successful Apply reused the original request ID, exact body digest, and derived idempotency key."
           }
         ],
         "cleanup_verified": true,
