@@ -73,8 +73,7 @@ def format_claim_message(kind: str, key: str, metadata: dict[str, str]) -> str:
 def same_claim_owner(existing: dict[str, str], expected: dict[str, str]) -> bool:
     fields = (
         "kind", "key_sha256", "issue_number", "request_id_sha256",
-        "target_repository", "operation", "request_digest", "gateway_sha",
-        "lifecycle_state",
+        "target_repository", "operation", "request_digest",
     )
     return bool(existing) and all(existing.get(field) == expected.get(field) for field in fields)
 
