@@ -403,7 +403,7 @@ class GitHubClient:
         for _ in range(MAX_PAGES):
             page, headers = self.request("GET", next_path)
             if isinstance(page, dict):
-                collection = next((page[k] for k in ("jobs","workflow_runs","check_runs","environments","branch_policies","secrets","variables","milestones","releases","deployments","labels","tags","annotations","assets","artifacts","rulesets","comments") if isinstance(page.get(k),list)), None)
+                collection = next((page[k] for k in ("jobs","workflow_runs","workflows","check_runs","environments","branch_policies","secrets","variables","milestones","releases","deployments","labels","tags","annotations","assets","artifacts","rulesets","comments") if isinstance(page.get(k),list)), None)
                 if collection is None:
                     raise TaskError("expected a paginated GitHub API collection")
                 page = collection
