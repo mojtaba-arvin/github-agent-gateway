@@ -464,7 +464,9 @@ class TerminalTrackerRediscoveryTests(unittest.TestCase):
         issue, comment, marker = fixture()
         marker["status"] = "target_succeeded"
         comment["body"] = observer.MARKER + "\n" + json.dumps(marker)
-        with patch("scripts.observe_target_workflows.paginate", side_effect=[[issue], [comment], []]):
+        with patch("scripts.observe_target_workflows.request", return_value=({"id": 123, "full_name": GATEWAY}, {})), patch(
+            "scripts.observe_target_workflows.paginate", side_effect=[[issue], [comment], []]
+        ):
             records = observer.discover("gateway-token", GATEWAY)
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]["status"], "target_succeeded")
@@ -494,7 +496,9 @@ class UntrustedTargetTrackerTests(unittest.TestCase):
         issue, comment, marker = fixture()
         issue["labels"] = [{"name": "gateway-target-run"}]
         issue["created_at"] = "2026-12-11T10:00:00Z"
-        with patch("scripts.observe_target_workflows.paginate", side_effect=[[issue], [], []]):
+        with patch("scripts.observe_target_workflows.request", return_value=({"id": 123, "full_name": GATEWAY}, {})), patch(
+            "scripts.observe_target_workflows.paginate", side_effect=[[issue], [], []]
+        ):
             records = observer.discover("gateway-token", GATEWAY)
         self.assertEqual(len(records), 1)
         self.assertTrue(records[0]["untrusted"])
@@ -507,11 +511,11 @@ class UntrustedTargetTrackerTests(unittest.TestCase):
         issue, comment, marker = fixture()
         issue["labels"] = [{"name": "gateway-target-run"}]
         issue["created_at"] = "2026-12-11T10:00:00Z"
-        request.return_value = (issue, {})
+        request.side_effect = [({"id": 123, "full_name": GATEWAY}, {}), (issue, {})]
         validated, disposition = observer.load_untrusted_target_issue("gateway-token", GATEWAY, 7)
         self.assertEqual(validated["number"], 7)
         self.assertEqual(disposition, "manual_review")
-        request.assert_called_once()
+        self.assertEqual(request.call_count, 2)
         paginate.assert_called_once()
 
 
@@ -548,7 +552,7 @@ class StaleTargetRunIndexTests(unittest.TestCase):
     def test_stale_index_requires_matching_terminal_queue_marker(self, request, paginate):
         issue, _, _ = fixture()
         issue["labels"] = [{"name": "gateway-target-run"}]
-        request.return_value = (issue, {})
+        request.side_effect = [({"id": 123, "full_name": GATEWAY}, {}), (issue, {})]
         paginate.return_value = [self.queue_marker_comment()]
         validated, disposition = observer.load_untrusted_target_issue("gateway-token", GATEWAY, 7)
         self.assertEqual(validated["number"], 7)
