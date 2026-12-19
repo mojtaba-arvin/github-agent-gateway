@@ -103,9 +103,12 @@ def api(token:str,method:str,path:str,payload:Any=None)->tuple[Any,dict[str,str]
     if not path.startswith("/") or path.startswith("//") or ".." in path.split("/"): raise ValueError("unsafe queue API path")
     effective_token=token
     gateway_repository=os.environ.get("GITHUB_REPOSITORY","")
-    gateway_actions_prefix=f"/repos/{gateway_repository}/actions/" if gateway_repository else ""
-    if (method.upper()=="GET" and gateway_actions_prefix
-            and path.split("?",1)[0].startswith(gateway_actions_prefix)):
+    gateway_repository_id=os.environ.get("GATEWAY_REPOSITORY_ID","")
+    gateway_actions_prefixes=[]
+    if gateway_repository: gateway_actions_prefixes.append(f"/repos/{gateway_repository}/actions/")
+    if gateway_repository_id: gateway_actions_prefixes.append(f"/repositories/{gateway_repository_id}/actions/")
+    request_path=path.split("?",1)[0]
+    if (method.upper()=="GET" and any(request_path.startswith(prefix) for prefix in gateway_actions_prefixes)):
         actions_read_token=os.environ.get("GATEWAY_ACTIONS_READ_TOKEN","")
         if actions_read_token:
             effective_token=actions_read_token
