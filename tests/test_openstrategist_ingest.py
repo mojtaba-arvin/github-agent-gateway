@@ -8,7 +8,20 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts import openstrategist_collection as collection
+from scripts import openstrategist_ingest as ingestion
 from scripts.openstrategist_ingest import audit_bundle_file, checkpoint_for, collector_environment, mark_access_failures_unavailable, mark_candidate_unavailable, markdown_summary, safe_failure_code, merge_candidate_state, reconcile_unseen_candidates, safe_bundle_filename, select_batch
+
+
+class ApiUsageArtifactWrapperTests(unittest.TestCase):
+    def test_ingestion_main_writes_usage_artifact_even_when_collection_fails(self):
+        with patch.object(ingestion, "_main", side_effect=RuntimeError("controlled failure")):
+            with patch.object(ingestion, "write_usage_artifact") as write_artifact:
+                with self.assertRaisesRegex(RuntimeError, "controlled failure"):
+                    ingestion.main()
+        write_artifact.assert_called_once()
+        collector = write_artifact.call_args.args[0]
+        self.assertEqual(collector.operation, "openstrategist.evidence_ingestion")
+        self.assertEqual(collector.capability_id, "OPENSTRATEGIST-SOURCE")
 
 
 class ExactRepositoryTokenTests(unittest.TestCase):
