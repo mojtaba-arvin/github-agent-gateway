@@ -67,7 +67,7 @@ def select_batch(repositories: list[dict[str, Any]], run_number: int, batch_size
     return repositories[start : start + batch_size]
 
 
-def collector_environment(token: str) -> dict[str, str]:
+def collector_environment(token: str, usage_path: Path | None = None) -> dict[str, str]:
     environment = os.environ.copy()
     for key in (
         "GATEWAY_APP_PRIVATE_KEY",
@@ -79,6 +79,9 @@ def collector_environment(token: str) -> dict[str, str]:
         environment.pop(key, None)
     environment["GH_TOKEN"] = token
     environment["GITHUB_ACTIONS"] = "true"
+    if usage_path is not None:
+        environment["GATEWAY_API_USAGE_FILE"] = str(usage_path)
+        environment["GATEWAY_API_USAGE_CREDENTIAL_KIND"] = "installation"
     return environment
 
 
@@ -438,7 +441,7 @@ def _main() -> int:
             bundle_dir = source_output / "bundles"
             bundle_dir.mkdir(exist_ok=True)
             candidate_path = source_output / "source-candidate.json"
-            environment = collector_environment(token)
+            environment = collector_environment(token, source_output / "api-usage.json")
             command = [
                 sys.executable,
                 str(args.collector_root / "scripts" / "github_collector.py"),
