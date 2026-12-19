@@ -135,6 +135,7 @@ def record_readback(
     status: int | None,
     response: bytes | None = None,
     error: BaseException | None = None,
+    related_to: str | None = None,
 ) -> None:
     """Attach a sanitized read-after-write observation to the latest matching mutation."""
     evidence = _ACTIVE_EVIDENCE.get()
@@ -144,11 +145,7 @@ def record_readback(
     entry = next((item for item in reversed(evidence)
                   if item.get("outcome") in {"accepted", "accepted_unreadable", "unconfirmed_graphql_errors",
                                              "unconfirmed_transport_error", "unconfirmed_upstream_error"}
-                  and (item.get("path") == endpoint or item.get("path") == "graphql" and endpoint == "graphql")), None)
-    if entry is None:
-        entry = next((item for item in reversed(evidence)
-                      if item.get("outcome") in {"accepted", "accepted_unreadable", "unconfirmed_graphql_errors",
-                                                 "unconfirmed_transport_error", "unconfirmed_upstream_error"}), None)
+                  and (item.get("path") == endpoint or (related_to is not None and item.get("path") == related_to))), None)
     if entry is None:
         return
     observation = "not_found" if status == 404 else ("error" if error is not None else "found")
