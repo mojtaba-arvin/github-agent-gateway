@@ -62,12 +62,12 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("actions: write", preview)
         self.assertIn('GH_TOKEN: ${{ github.token }}', preview)
         self.assertIn('GATEWAY_APP_TOKEN: ${{ github.token }}', preview)
+        self.assertNotIn("actions/create-github-app-token@", preview)
         if "  wake_queue:" in preview:
-            preview_admission, wake_queue = preview.split("  wake_queue:", 1)
-            self.assertNotIn("actions/create-github-app-token@", preview_admission)
-            self.assertIn("actions/create-github-app-token@", wake_queue)
-        else:
-            self.assertNotIn("actions/create-github-app-token@", preview)
+            _, wake_queue = preview.split("  wake_queue:", 1)
+            self.assertIn("issues: read", wake_queue)
+            self.assertIn("pull-requests: read", wake_queue)
+            self.assertIn("actions: write", wake_queue)
         self.assertIn("issues: write", queue)
         self.assertIn("pull-requests: read", queue)
         self.assertIn('GH_TOKEN: ${{ github.token }}', queue)
