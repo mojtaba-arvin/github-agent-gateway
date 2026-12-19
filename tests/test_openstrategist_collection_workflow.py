@@ -75,6 +75,9 @@ class OpenStrategistDiscoveryWorkflowTests(unittest.TestCase):
         self.assertNotIn("ref: 130c514799fb088c57eb896b5d98855d6db5bfb5", workflow)
         ingestion_script = (ROOT / "scripts/openstrategist_ingest.py").read_text(encoding="utf-8")
         self.assertIn('"--max-pr-checks", "5"', ingestion_script)
+        self.assertIn('collector_environment(token, source_output / "api-usage.json")', ingestion_script)
+        self.assertIn('GATEWAY_API_USAGE_CREDENTIAL_KIND', ingestion_script)
+        self.assertIn('source/*/api-usage.json', workflow)
 
     def test_collection_script_does_not_target_arbitrary_destinations(self):
         script = (ROOT / "scripts/openstrategist_collection.py").read_text(encoding="utf-8")
