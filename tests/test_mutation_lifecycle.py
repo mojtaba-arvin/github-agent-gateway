@@ -83,6 +83,31 @@ class SharedMutationLifecycleTests(unittest.TestCase):
         self.assertEqual(evidence[0]["outcome"], "accepted_unreadable")
         self.assertTrue(evidence[0]["accepted"])
 
+    def test_readback_is_correlated_only_to_exact_or_declared_mutation_path(self):
+        from gateway.mutation_lifecycle import begin_mutation, finish_mutation, record_readback
+        evidence = []
+        with mutation_evidence_scope(evidence, client_family="queue_worker"):
+            mutation = begin_mutation("POST", "/repos/owner/target/issues", {"title": "test"})
+            finish_mutation(mutation, status=201, response=b'{"number":7}', elapsed_ms=4)
+            record_readback("GET", "/repos/owner/target/issues/7", status=200, response=b'{"number":7}')
+            self.assertEqual(evidence[0]["readbacks"], [])
+            record_readback("GET", "/repos/owner/target/issues/7", status=200,
+                            response=b'{"number":7}', related_to="/repos/owner/target/issues")
+        self.assertEqual(evidence[0]["client"], "queue_worker")
+        self.assertEqual(evidence[0]["readbacks"][0]["observation"], "found")
+
+    def test_evidence_summary_is_compact_and_does_not_expose_payloads(self):
+        from gateway.mutation_lifecycle import begin_mutation, finish_mutation, mutation_evidence_summary
+        evidence = []
+        with mutation_evidence_scope(evidence, client_family="test_client"):
+            mutation = begin_mutation("PATCH", "/repos/owner/target", {"secret": "never-store"})
+            finish_mutation(mutation, status=200, response=b'{"ok":true}', elapsed_ms=2)
+        summary = mutation_evidence_summary(evidence)
+        self.assertEqual(summary["mutation_count"], 1)
+        self.assertEqual(len(summary["mutation_evidence_sha256"]), 64)
+        self.assertNotIn("never-store", json.dumps(summary))
+        self.assertNotIn("never-store", json.dumps(evidence))
+
     def test_graphql_mutation_errors_are_not_reported_as_accepted(self):
         evidence = []
         self.client._target_repository_node_id = "R_target"

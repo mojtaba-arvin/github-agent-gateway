@@ -602,6 +602,8 @@ jobs:
           QUEUE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ inputs.queue_run_id }}
           GATEWAY_APP_SLUG: ${{ steps.gateway-app-token.outputs.app-slug || steps.release-app-token.outputs.app-slug || steps.installation-token.outputs.app-slug || steps.app-token.outputs.app-slug }}
           RESULT_FILE: gateway-result.json
+          CLAIM_MUTATION_COUNT: ${{ steps.atomic-claim.outputs.mutation_count || '0' }}
+          CLAIM_MUTATION_EVIDENCE_SHA256: ${{ steps.atomic-claim.outputs.mutation_evidence_sha256 || '' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
@@ -626,6 +628,7 @@ jobs:
               f"Queue workflow run: {os.environ['QUEUE_RUN_URL']}\n"
               f"Actor ID: {os.environ['ACTOR_ID']}\n"
               f"Gateway App: {app_slug}[bot]\n"
+              f"Atomic claim evidence: {os.environ.get('CLAIM_MUTATION_COUNT','0')} writes; sha256={os.environ.get('CLAIM_MUTATION_EVIDENCE_SHA256','')}\n"
               f"Status: {result.get('status','unknown')}\n"
               f"Workflow run: {os.environ['RUN_URL']}\n\nJSON result:\n"+rendered)
           Path("gateway-comment.txt").write_text(body,encoding="utf-8")
@@ -683,14 +686,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          REQUEST_DIGEST: ${{ inputs.request_digest }}
+          ACTOR_ID: ${{ inputs.actor_id }}
+          TARGET_REPOSITORY: ${{ inputs.repository }}
         run: |
           set -euo pipefail
           python - <<'PY'
-          import json, os, subprocess
+          import hashlib, json, os, subprocess
+          from datetime import datetime, timezone
           from pathlib import Path
           from gateway.issue_lifecycle import close_reason_for_result
           result=json.loads(Path("gateway-result.json").read_text(encoding="utf-8"))
-          if result.get("status") != "error" or close_reason_for_result("error", result):
+          status=result.get("status")
+          if status not in {"error", "result_unconfirmed"}:
+              raise SystemExit(0)
+          if status == "error" and close_reason_for_result("error", result):
               raise SystemExit(0)
           repository=os.environ["GITHUB_REPOSITORY"]
           issue=os.environ["ISSUE_NUMBER"]
@@ -701,6 +712,26 @@ jobs:
                   check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
           except subprocess.CalledProcessError:
               pass
+          if status == "result_unconfirmed":
+              evidence=result.get("mutation_evidence") if isinstance(result.get("mutation_evidence"),list) else []
+              encoded=json.dumps(evidence,ensure_ascii=False,sort_keys=True,separators=(",",":"))
+              record={
+                  "schema_version":1,
+                  "issue_number":int(issue),
+                  "request_id":os.environ["REQUEST_ID"],
+                  "request_digest":os.environ["REQUEST_DIGEST"],
+                  "actor_id":int(os.environ["ACTOR_ID"]),
+                  "repository":os.environ["TARGET_REPOSITORY"],
+                  "operation":result.get("operation",""),
+                  "status":"RESULT_UNCONFIRMED",
+                  "mutation_count":len(evidence),
+                  "mutation_evidence_sha256":hashlib.sha256(encoded.encode("utf-8")).hexdigest(),
+                  "retry_authorized":False,
+                  "observed_at":datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00","Z"),
+              }
+              body="gateway-inbox:v1\n"+json.dumps(record,ensure_ascii=False,sort_keys=True,indent=2)
+              subprocess.run(["gh","api","--method","POST",f"repos/{repository}/issues/{issue}/comments","-F",f"body={body}"],
+                  check=True,stdout=subprocess.DEVNULL)
           PY
 
       - name: Publish structured request-validation rejection
@@ -818,22 +849,40 @@ jobs:
           ERROR_RETRYABLE: ${{ steps.atomic-claim.outputs.error_retryable || steps.execute.outputs.error_retryable || 'false' }}
           ERROR_ACCEPTED_PERMISSIONS: ${{ steps.execute.outputs.error_accepted_permissions }}
           ERROR_SUMMARY: ${{ steps.atomic-claim.outputs.error_summary || steps.execute.outputs.error_summary || (steps.execute.outcome == 'failure' && 'The executor failed without publishing structured diagnostics. Inspect the exact workflow step; do not retry an ambiguous Apply.' || steps.execute.outcome == 'success' && 'The executor completed but a later result-publication step failed; treat the outcome as ambiguous and do not retry.' || steps.execute.outcome == 'skipped' && 'Execution stopped before the registered executor ran. Inspect the first failed preflight or validation step.' || 'The executor outcome could not be established; do not retry.') }}
-          ERROR_MUTATION_EVIDENCE: ${{ steps.execute.outputs.error_mutation_evidence || '[]' }}
+          ERROR_MUTATION_EVIDENCE: ${{ steps.atomic-claim.outputs.error_mutation_evidence || steps.execute.outputs.error_mutation_evidence || '[]' }}
+          CLAIM_MUTATION_COUNT: ${{ steps.atomic-claim.outputs.mutation_count || '0' }}
+          CLAIM_MUTATION_EVIDENCE_SHA256: ${{ steps.atomic-claim.outputs.mutation_evidence_sha256 || '' }}
         run: |
           set -euo pipefail
           python - <<'PY'
-          import os
+          import hashlib, json, os
           from pathlib import Path
+          from gateway.issue_lifecycle import has_unconfirmed_mutation_evidence
+          raw_evidence = os.environ.get("ERROR_MUTATION_EVIDENCE", "[]")
+          if raw_evidence in {"", "[]"} and Path("gateway-result.json").is_file():
+              try:
+                  published_result = json.loads(Path("gateway-result.json").read_text(encoding="utf-8"))
+                  raw_evidence = json.dumps(published_result.get("mutation_evidence", []), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+              except (OSError, TypeError, ValueError):
+                  raw_evidence = "unreadable"
+          try:
+              mutation_evidence = json.loads(raw_evidence)
+          except (TypeError, ValueError):
+              mutation_evidence = [{"outcome": "in_flight"}] if raw_evidence not in {"", "[]"} else []
+          result_unconfirmed = has_unconfirmed_mutation_evidence(mutation_evidence)
+          Path("gateway-failure-unconfirmed.flag").write_text("true" if result_unconfirmed else "false", encoding="utf-8")
+          result_status = "RESULT_UNCONFIRMED" if result_unconfirmed else "failed"
           fields = [
               ("Error category", os.environ.get("ERROR_CATEGORY", "EXECUTOR_OUTCOME_AMBIGUOUS")),
               ("Executor outcome", os.environ.get("EXECUTOR_OUTCOME", "unknown")),
-              ("Error code", os.environ.get("ERROR_CODE", "")),
+              ("Error code", "RESULT_UNCONFIRMED" if result_unconfirmed else os.environ.get("ERROR_CODE", "")),
               ("HTTP status", os.environ.get("ERROR_HTTP_STATUS", "")),
               ("Stage", os.environ.get("ERROR_STAGE", "")),
               ("Retryable", os.environ.get("ERROR_RETRYABLE", "false")),
               ("Accepted permissions", os.environ.get("ERROR_ACCEPTED_PERMISSIONS", "")),
-              ("Recommended action", os.environ.get("ERROR_SUMMARY", "Execution failed.")),
-              ("Mutation evidence", os.environ.get("ERROR_MUTATION_EVIDENCE", "[]")),
+              ("Recommended action", "Do not retry this mutation. Reconcile the exact target resource using read-only evidence." if result_unconfirmed else os.environ.get("ERROR_SUMMARY", "Execution failed.")),
+              ("Mutation evidence", json.dumps(mutation_evidence, ensure_ascii=False, sort_keys=True, separators=(",", ":"))),
+              ("Atomic claim evidence", f"{os.environ.get('CLAIM_MUTATION_COUNT','0')} writes; sha256={os.environ.get('CLAIM_MUTATION_EVIDENCE_SHA256','')}"),
           ]
           details = "\n".join(f"{label}: {value}" for label, value in fields if value)
           body = (
@@ -842,7 +891,7 @@ jobs:
               f"Request digest: {os.environ['REQUEST_DIGEST']}\n"
               f"Target repository: {os.environ['TARGET_REPOSITORY']}\n"
               f"Preview workflow run: {os.environ['PREVIEW_RUN_URL']}\n"
-              "Status: failed\n"
+              f"Status: {result_status}\n"
               f"Workflow run: {os.environ['RUN_URL']}\n"
               f"Queue workflow run: {os.environ['QUEUE_RUN_URL']}\n\n"
               f"{details}\n\n"
@@ -868,10 +917,14 @@ jobs:
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           ERROR_CATEGORY: ${{ steps.atomic-claim.outputs.error_category || steps.execute.outputs.error_category }}
           ERROR_RETRYABLE: ${{ steps.atomic-claim.outputs.error_retryable || steps.execute.outputs.error_retryable || 'false' }}
+          ERROR_MUTATION_EVIDENCE: ${{ steps.atomic-claim.outputs.error_mutation_evidence || steps.execute.outputs.error_mutation_evidence || '[]' }}
         run: |
           set -euo pipefail
           python - <<'PY'
           import os, subprocess, sys
+          from pathlib import Path
+          if Path("gateway-failure-unconfirmed.flag").is_file() and Path("gateway-failure-unconfirmed.flag").read_text(encoding="utf-8").strip() == "true":
+              raise SystemExit(0)
           sys.path.insert(0, '.gateway-lifecycle-policy')
           from gateway.issue_lifecycle import close_reason_for_failure
           reason=close_reason_for_failure(
@@ -886,6 +939,71 @@ jobs:
                   "-f","state=closed","-f",f"state_reason={reason}"],check=True,
                   stdout=subprocess.DEVNULL)
           PY
+
+      - name: Quarantine unconfirmed mutation result
+        if: >-
+          always() &&
+          steps.publish-failure.outcome == 'success' &&
+          steps.target-visibility.outputs.private_target != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          ACTOR_ID: ${{ inputs.actor_id }}
+          REQUEST_DIGEST: ${{ inputs.request_digest }}
+          TARGET_REPOSITORY: ${{ inputs.repository }}
+          ERROR_MUTATION_EVIDENCE: ${{ steps.atomic-claim.outputs.error_mutation_evidence || steps.execute.outputs.error_mutation_evidence || '[]' }}
+        run: |
+          set -euo pipefail
+          if [[ ! -f gateway-failure-unconfirmed.flag ]] || [[ "$(cat gateway-failure-unconfirmed.flag)" != "true" ]]; then
+            exit 0
+          fi
+          if ! gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/labels?per_page=100" > gateway-labels.json; then
+            echo "::error::Unable to inspect Gateway labels before unconfirmed-result quarantine"
+            exit 1
+          fi
+          if ! python -c 'import json,sys; pages=json.load(open("gateway-labels.json")); sys.exit(0 if any(x.get("name")=="gateway-manual-review" for page in pages for x in page) else 1)'; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/labels" -f name=gateway-manual-review -f color=d93f0b -f description="Gateway mutation outcome requires read-only reconciliation; automatic replay is disabled." >/dev/null
+          fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" -f "labels[]=gateway-manual-review" >/dev/null
+          if gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" --jq '.[].name' | grep -Fxq gateway-request; then
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/gateway-request" >/dev/null
+          fi
+          python - <<'PY'
+          import hashlib, json, os
+          from datetime import datetime, timezone
+          from pathlib import Path
+          raw=os.environ.get("ERROR_MUTATION_EVIDENCE","[]")
+          if raw in {"", "[]"} and Path("gateway-result.json").is_file():
+              try:
+                  published_result=json.loads(Path("gateway-result.json").read_text(encoding="utf-8"))
+                  raw=json.dumps(published_result.get("mutation_evidence",[]),ensure_ascii=False,sort_keys=True,separators=(",",":"))
+              except (OSError,TypeError,ValueError):
+                  raw="unreadable"
+          try:
+              evidence=json.loads(raw)
+          except (TypeError,ValueError):
+              evidence=[{"outcome":"in_flight"}]
+          record={
+              "schema_version":1,
+              "issue_number":int(os.environ["ISSUE_NUMBER"]),
+              "request_id":os.environ["REQUEST_ID"],
+              "actor_id":int(os.environ["ACTOR_ID"]),
+              "request_digest":os.environ["REQUEST_DIGEST"],
+              "repository":os.environ["TARGET_REPOSITORY"],
+              "status":"RESULT_UNCONFIRMED",
+              "failure_code":"RESULT_UNCONFIRMED",
+              "mutation_count":len(evidence) if isinstance(evidence,list) else 0,
+              "mutation_evidence_sha256":hashlib.sha256(raw.encode("utf-8")).hexdigest(),
+              "retry_authorized":False,
+              "observed_at":datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00","Z"),
+          }
+          Path("gateway-inbox-unconfirmed.txt").write_text(
+              "gateway-inbox:v1\n"+json.dumps(record,ensure_ascii=False,sort_keys=True,indent=2),
+              encoding="utf-8")
+          PY
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-inbox-unconfirmed.txt)"
+          echo "Mutation result quarantined as RESULT_UNCONFIRMED; no automatic replay is authorized."
 
       - name: Quarantine ambiguous atomic-claim failures
         if: >-
@@ -907,6 +1025,9 @@ jobs:
           ERROR_SUMMARY: ${{ steps.atomic-claim.outputs.error_summary || 'Atomic claim admission could not be verified; automatic replay is disabled.' }}
         run: |
           set -euo pipefail
+          if [[ -f gateway-failure-unconfirmed.flag ]] && [[ "$(cat gateway-failure-unconfirmed.flag)" == "true" ]]; then
+            exit 0
+          fi
           if ! gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/labels?per_page=100" > gateway-labels.json; then
             echo "::error::Unable to inspect Gateway labels before manual-review quarantine"
             exit 1
