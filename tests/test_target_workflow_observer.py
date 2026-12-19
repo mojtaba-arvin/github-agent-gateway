@@ -399,7 +399,7 @@ class TerminalTrackerRediscoveryTests(unittest.TestCase):
         issue, comment, marker = fixture()
         marker["status"] = "target_succeeded"
         comment["body"] = observer.MARKER + "\n" + json.dumps(marker)
-        with patch("scripts.observe_target_workflows.paginate", side_effect=[[issue], [comment]]):
+        with patch("scripts.observe_target_workflows.paginate", side_effect=[[issue], [comment], []]):
             records = observer.discover("gateway-token", GATEWAY)
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]["status"], "target_succeeded")
@@ -429,7 +429,7 @@ class UntrustedTargetTrackerTests(unittest.TestCase):
         issue, comment, marker = fixture()
         issue["labels"] = [{"name": "gateway-target-run"}]
         issue["created_at"] = "2026-12-11T10:00:00Z"
-        with patch("scripts.observe_target_workflows.paginate", side_effect=[[issue], []]):
+        with patch("scripts.observe_target_workflows.paginate", side_effect=[[issue], [], []]):
             records = observer.discover("gateway-token", GATEWAY)
         self.assertEqual(len(records), 1)
         self.assertTrue(records[0]["untrusted"])
@@ -473,7 +473,7 @@ class StaleTargetRunIndexTests(unittest.TestCase):
         issue["labels"] = [{"name": "gateway-target-run"}]
         issue["created_at"] = "2026-12-11T17:40:00Z"
         queue_comment = self.queue_marker_comment()
-        with patch("scripts.observe_target_workflows.paginate", side_effect=[[issue], [queue_comment]]):
+        with patch("scripts.observe_target_workflows.paginate", side_effect=[[issue], [queue_comment], []]):
             records = observer.discover("gateway-token", GATEWAY)
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]["disposition"], "stale_index")
