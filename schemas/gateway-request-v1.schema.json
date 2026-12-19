@@ -222,11 +222,12 @@
                       "7bd2cdee2d3b89c762b50ed0cc1c8e611951138f",
                       "e38363c597a69a708dc7bc90bfa69c313297e523",
                       "bff8eb83638b51bce4c0461a912366bf074322fc",
-                      "47134b8ad0ead59fcb87e240bb7b8686db746754"
+                      "47134b8ad0ead59fcb87e240bb7b8686db746754",
+                      "72f917ac2071e26f844f4fe1925f4413095052fc"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "Exact approved immutable Bootstrap source SHA. Previous approved dev39 and dev34 commits remain compatibility-only.",
-                    "default": "47134b8ad0ead59fcb87e240bb7b8686db746754"
+                    "description": "Exact approved immutable Bootstrap source SHA. Current primary source is Bootstrap 0.2.0-rc.4; prior approved immutable sources remain compatibility-only.",
+                    "default": "72f917ac2071e26f844f4fe1925f4413095052fc"
                   },
                   "existing_pr": {
                     "type": "object",
@@ -294,11 +295,12 @@
                       "7bd2cdee2d3b89c762b50ed0cc1c8e611951138f",
                       "e38363c597a69a708dc7bc90bfa69c313297e523",
                       "bff8eb83638b51bce4c0461a912366bf074322fc",
-                      "47134b8ad0ead59fcb87e240bb7b8686db746754"
+                      "47134b8ad0ead59fcb87e240bb7b8686db746754",
+                      "72f917ac2071e26f844f4fe1925f4413095052fc"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "Exact approved immutable Bootstrap source SHA. Previous approved dev39 and dev34 commits remain compatibility-only.",
-                    "default": "47134b8ad0ead59fcb87e240bb7b8686db746754"
+                    "description": "Exact approved immutable Bootstrap source SHA. Current primary source is Bootstrap 0.2.0-rc.4; prior approved immutable sources remain compatibility-only.",
+                    "default": "72f917ac2071e26f844f4fe1925f4413095052fc"
                   },
                   "destination_base_sha": {
                     "type": "string",
