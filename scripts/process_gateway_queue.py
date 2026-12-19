@@ -1964,7 +1964,7 @@ def main()->int:
         if output_path:
             Path(output_path).write_text(json.dumps(result,sort_keys=True)+"\n",encoding="utf-8")
     print(json.dumps(result,sort_keys=True)); return 0
-remove wrapperdef handle_queue_api_error(exc: QueueAPIError) -> int:
+def handle_queue_api_error(exc: QueueAPIError) -> int:
     from gateway.rate_limit import is_rate_limit_response, safe_github_diagnostic_headers, retry_at_iso
 
     headers = safe_github_diagnostic_headers(exc.headers)
