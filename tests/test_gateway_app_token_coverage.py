@@ -121,9 +121,11 @@ class GatewayAppTokenCoverageTests(unittest.TestCase):
 
     def test_intentional_github_token_uses_remain_target_local_or_read_only(self):
         policy = read(".github/workflows/policy.yml")
-        self.assertIn("GITHUB_TOKEN: ${{ steps.gateway-read-token.outputs.token || github.token }}", policy)
+        self.assertIn("GITHUB_TOKEN: ${{ github.token }}", policy)
         self.assertIn("pull-requests: read", policy)
-        self.assertIn("issues: read", policy)
+        commit_job = policy.split("  commit-messages:", 1)[1].split("  pr-gate:", 1)[0]
+        self.assertNotIn("actions/create-github-app-token@", commit_job)
+        self.assertNotIn("gateway-read-token", commit_job)
         target_task = read(".github/workflows/agent-task.yml")
         self.assertIn("GITHUB_TOKEN: ${{ github.token }}", target_task)
         template_update = read(".github/workflows/template-update.yml")
