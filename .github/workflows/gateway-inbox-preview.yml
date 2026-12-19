@@ -311,6 +311,7 @@ jobs:
           owner: mojtaba-arvin
           repositories: github-agent-gateway
           permission-metadata: read
+          permission-issues: read
           permission-actions: write
 
       - name: Reconcile stale queued runs and inspect exact queue state
