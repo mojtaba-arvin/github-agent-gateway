@@ -102,14 +102,14 @@ def api(token:str,method:str,path:str,payload:Any=None)->tuple[Any,dict[str,str]
                     raise ValueError("queue API response exceeded safety limit")
                 finish_mutation(mutation,status=response.status,response=raw,elapsed_ms=elapsed)
                 if mutation is None:
-                    record_readback(method,path,status=response.status,response=raw)
+                    record_readback(method,path,status=response.status,response=raw,related_to=path.split("?",1)[0])
                 return (json.loads(raw.decode()) if raw else None),{k.lower():v for k,v in response.headers.items()}
         except urllib.error.HTTPError as exc:
             detail=exc.read(2048).decode("utf-8","replace")
             finish_mutation(mutation,status=exc.code,response=detail.encode("utf-8"),
                             elapsed_ms=int((time.monotonic()-started)*1000),error=exc)
             if mutation is None:
-                record_readback(method,path,status=exc.code,response=detail.encode("utf-8"),error=exc)
+                record_readback(method,path,status=exc.code,response=detail.encode("utf-8"),error=exc,related_to=path.split("?",1)[0])
             METRICS["api_errors"]+=1
             METRICS["http_error_responses"]+=1
             if is_rate_limit_response(exc.code,exc.headers,detail): METRICS["rate_limit_responses"]+=1
@@ -118,7 +118,7 @@ def api(token:str,method:str,path:str,payload:Any=None)->tuple[Any,dict[str,str]
             finish_mutation(mutation,status=None,response=None,
                             elapsed_ms=int((time.monotonic()-started)*1000),error=exc)
             if mutation is None:
-                record_readback(method,path,status=None,error=exc)
+                record_readback(method,path,status=None,error=exc,related_to=path.split("?",1)[0])
             METRICS["api_errors"]+=1
             METRICS["transport_errors"]+=1
             raise
