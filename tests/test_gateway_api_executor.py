@@ -4396,7 +4396,7 @@ class ReplacementPrRefDeleteTests(unittest.TestCase):
                     },
                     "merge_commit_sha": ReplacementPrRefDeleteTests.MERGE_SHA,
                 }
-            if path.endswith("/compare/" + self.MERGE_SHA + "..." + self.DEFAULT_SHA):
+            if path.endswith("/compare/" + self.MERGE_SHA + "..." + self.DEFAULT_SHA + "?per_page=1"):
                 return {
                     "ahead_by": 4,
                     "behind_by": 0,
@@ -4457,6 +4457,28 @@ class ReplacementPrRefDeleteTests(unittest.TestCase):
         )
         params.update(overrides)
         return params
+
+    def test_ref_delete_bounds_replacement_pr_reachability_after_oversized_unbounded_compare(self):
+        class OversizedUnboundedCompareClient(self.ReplacementPrClient):
+            def get(self, path):
+                unbounded = "/repos/example-org/example-repo/compare/" + self.MERGE_SHA + "..." + self.DEFAULT_SHA
+                if path == unbounded:
+                    self.get_calls.append(path)
+                    raise GitHubResponseTooLarge("GET", path, 1_000_000, 1_000_001)
+                if path.endswith("?per_page=1"):
+                    self.get_calls.append(path)
+                return super().get(path)
+
+        client = OversizedUnboundedCompareClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.refs.delete", self._params()), "app-token")
+        self.assertTrue(result["data"]["replacement_pr_content_preserved"])
+        bounded_path = "/repos/example-org/example-repo/compare/" + self.MERGE_SHA + "..." + self.DEFAULT_SHA + "?per_page=1"
+        self.assertIn(bounded_path, client.get_calls)
+        self.assertNotIn(
+            "/repos/example-org/example-repo/compare/" + self.MERGE_SHA + "..." + self.DEFAULT_SHA,
+            client.get_calls,
+        )
 
     def test_ref_delete_accepts_squash_replayed_content_from_replacement_pr(self):
         client = self.ReplacementPrClient()
