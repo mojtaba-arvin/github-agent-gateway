@@ -761,7 +761,7 @@ def apply_terminal_issue_policy(token: str, gateway_repository: str, issue: dict
         remove_issue_label(token, owner, name, number, "gateway-target-run")
         return "closed_failed"
     ensure_issue_label(token, owner, name, "gateway-target-cancelled", "d4c5f9",
-                       "Target workflow cancellation recorded. Any follow-up belongs in a separate Issue. No automatic replay.")
+                       "Target workflow cancelled; follow-up is separate. No automatic replay.")
     add_issue_label(token, owner, name, number, "gateway-target-cancelled")
     close_issue_completed(token, owner, name, number)
     remove_issue_label(token, owner, name, number, "gateway-target-run")
