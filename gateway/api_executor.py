@@ -485,6 +485,96 @@ def _require_object(value: Any, label: str) -> dict[str, Any]:
         raise TaskError(f"{label} must be an object")
     return value
 
+def _verify_generic_rest_readback(method: str, path: str, body: Any, readback: Any) -> list[str]:
+    """Require exact read-after-write verification for generic REST mutations."""
+    if not isinstance(readback, dict):
+        raise TaskError("generic REST mutation read-back did not return an object")
+    if method in {"POST", "PATCH", "PUT"} and not isinstance(body, dict):
+        raise TaskError("generic REST mutation requires an object body for exact read-back verification")
+    verified: list[str] = []
+    if method == "POST":
+        if path == "/labels":
+            keys = ("name", "color", "description")
+            for key in keys:
+                if key in (body or {}) and readback.get(key) != body[key]:
+                    raise TaskError(f"generic REST label creation read-back did not match {key}")
+                if key in (body or {}):
+                    verified.append(key)
+        elif path == "/issues":
+            for key in ("title", "body", "state"):
+                if key in (body or {}):
+                    if readback.get(key) != body[key]:
+                        raise TaskError(f"generic REST issue creation read-back did not match {key}")
+                    verified.append(key)
+            if "labels" in body:
+                if not isinstance(body["labels"], list):
+                    raise TaskError("generic REST issue labels must be a list")
+                expected = sorted(item if isinstance(item, str) else item.get("name", "") if isinstance(item, dict) else "" for item in body["labels"])
+                actual = sorted(item.get("name", "") for item in (readback.get("labels") or []) if isinstance(item, dict))
+                if expected != actual:
+                    raise TaskError("generic REST issue creation read-back did not match labels")
+                verified.append("labels")
+            if "assignees" in body:
+                if not isinstance(body["assignees"], list):
+                    raise TaskError("generic REST issue assignees must be a list")
+                expected = sorted(item if isinstance(item, str) else item.get("login", "") if isinstance(item, dict) else "" for item in body["assignees"])
+                actual = sorted(item.get("login", "") for item in (readback.get("assignees") or []) if isinstance(item, dict))
+                if expected != actual:
+                    raise TaskError("generic REST issue creation read-back did not match assignees")
+                verified.append("assignees")
+            if "milestone" in (body or {}):
+                milestone = readback.get("milestone")
+                observed = milestone.get("number") if isinstance(milestone, dict) else None
+                if observed != body["milestone"]:
+                    raise TaskError("generic REST issue creation read-back did not match milestone")
+                verified.append("milestone")
+        elif path == "/releases":
+            for key in ("tag_name", "name", "draft", "prerelease", "body"):
+                if key in (body or {}):
+                    if readback.get(key) != body[key]:
+                        raise TaskError(f"generic REST release creation read-back did not match {key}")
+                    verified.append(key)
+        elif path == "/git/refs":
+            if readback.get("ref") != (body or {}).get("ref"):
+                raise TaskError("generic REST ref creation read-back did not match ref")
+            observed = readback.get("object", {}).get("sha") if isinstance(readback.get("object"), dict) else None
+            if observed != (body or {}).get("sha"):
+                raise TaskError("generic REST ref creation read-back did not match target SHA")
+            verified.extend(["ref", "sha"])
+        elif path == "/pages":
+            for key in ("build_type", "cname", "https_enforced"):
+                if key in (body or {}):
+                    expected = body[key]
+                    if readback.get(key) != expected:
+                        raise TaskError(f"generic REST Pages read-back did not match {key}")
+                    verified.append(key)
+        else:
+            raise TaskError("generic REST create has no registered exact read-back verifier")
+    elif method in {"PATCH", "PUT"}:
+        if path.startswith("/contents/"):
+            expected_content = (body or {}).get("content")
+            actual_content = readback.get("content")
+            if not isinstance(expected_content, str) or not isinstance(actual_content, str) or readback.get("encoding") != "base64":
+                raise TaskError("generic REST contents update read-back is missing exact base64 content")
+            normalize = lambda value: "".join(value.split())
+            if normalize(expected_content) != normalize(actual_content):
+                raise TaskError("generic REST contents update read-back did not match submitted content")
+            expected_path = path.split("?", 1)[0].removeprefix("/contents/")
+            if readback.get("path") != expected_path:
+                raise TaskError("generic REST contents update read-back did not match the exact file path")
+            if not isinstance(readback.get("sha"), str) or not re.fullmatch(r"[0-9a-f]{40}", readback["sha"]):
+                raise TaskError("generic REST contents update read-back did not contain a valid blob SHA")
+            verified.extend(["content", "sha"])
+        else:
+            if not isinstance(body, dict) or not body:
+                raise TaskError("generic REST update requires a non-empty object body for exact verification")
+            for key, expected in body.items():
+                if key not in readback or readback.get(key) != expected:
+                    raise TaskError(f"generic REST update read-back did not match requested field {key}")
+                verified.append(key)
+    return verified
+
+
 def _result(operation: str, status: str, data: Any = None, **extra: Any) -> dict[str, Any]:
     return {"operation": operation, "status": status, "data": data, **extra}
 
@@ -1567,25 +1657,27 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                 and (re.fullmatch(r"[0-9a-f]{40}", ref) or run.get("head_branch") == ref)
             ]
             if len(exact_matches) != 1:
-                return _result(op, "dispatched_unmatched", {
+                return _result(op, "result_unconfirmed", {
                     "request_id": request.request_id,
                     "workflow_id": workflow_id,
                     "workflow_path": workflow_path,
                     "target_ref": ref,
                     "matching_run_count": len(exact_matches),
-                }, warning="A prior run contains this request ID but cannot be uniquely verified against the exact workflow/ref identity. Do not redispatch.")
+                    "retry_authorized": False,
+                }, warning="A prior run contains this request ID but cannot be uniquely verified against the exact workflow/ref identity. Do not redispatch; reconcile the exact target run read-only.")
             previous = exact_matches[0]
             previous_id = previous.get("id")
             previous_url = previous.get("html_url")
             expected_previous_url = f"https://github.com/{request.repository}/actions/runs/{previous_id}"
             if (type(previous_id) is not int or previous_id <= 0 or previous_url != expected_previous_url
                     or not isinstance(previous.get("head_branch"), str) or not previous.get("head_branch")):
-                return _result(op, "dispatched_unmatched", {
+                return _result(op, "result_unconfirmed", {
                     "request_id": request.request_id,
                     "workflow_id": workflow_id,
                     "workflow_path": workflow_path,
                     "target_ref": ref,
-                }, warning="A prior run contains this request ID but its exact run identity is incomplete. Do not redispatch.")
+                    "retry_authorized": False,
+                }, warning="A prior run contains this request ID but its exact run identity is incomplete. Do not redispatch; reconcile the exact target run read-only.")
             previous_status = previous.get("status")
             previous_conclusion = previous.get("conclusion")
             previous_data = {
@@ -1658,10 +1750,11 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     })
             if len(candidates) > 1:
                 break
-        return _result(op, "dispatched_unmatched", {
+        return _result(op, "result_unconfirmed", {
             "repository": request.repository, "workflow_id": workflow_id,
-            "workflow_path": workflow_path, "ref": ref, "head_sha": resolved.get("sha")},
-            warning="Dispatch was accepted, but no unique exact target workflow run could be correlated. Do not redispatch.")
+            "workflow_path": workflow_path, "ref": ref, "head_sha": resolved.get("sha"),
+            "outcome": "dispatch_accepted_unmatched", "retry_authorized": False},
+            warning="Dispatch was accepted, but no unique exact target workflow run could be correlated. Do not redispatch; reconcile the exact target run read-only.")
 
     if op in {"workflow.run.get", "workflow.run.cancel"}:
         run_id = p["run_id"]
@@ -1696,16 +1789,22 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                 if run.get("status") == "completed":
                     break
         jobs = client.paginate(f"{repo}/actions/runs/{run_id}/jobs")
-        data={"run_id": run_id, "status": run.get("status"),
+        run_repository=((run.get("repository") or {}).get("full_name") or request.repository)
+        workflow_path=str(run.get("path") or "").split("@",1)[0]
+        data={"repository": run_repository, "run_id": run_id,
+            "workflow_id": run.get("workflow_id"), "workflow_path": workflow_path,
+            "target_ref": run.get("head_branch"), "status": run.get("status"),
             "conclusion": run.get("conclusion"), "head_sha": run.get("head_sha"),
-            "head_branch": run.get("head_branch"), "html_url": run.get("html_url"),
+            "head_branch": run.get("head_branch"), "run_url": run.get("html_url"),
+            "html_url": run.get("html_url"),
             "jobs": [{"name":j.get("name"),"status":j.get("status"),"conclusion":j.get("conclusion")} for j in jobs]}
         if op.endswith(".cancel"):
             data["cancelled"] = run.get("status") == "completed" and run.get("conclusion") == "cancelled"
             if run.get("status") != "completed":
                 data["outcome"] = "cancellation_pending"
-                return _result(op,"partial",data,
-                    warning="GitHub accepted the cancellation request, but the run has not reached a terminal state yet.")
+                data["retry_authorized"] = False
+                return _result(op,"result_unconfirmed",data,
+                    warning="GitHub accepted the cancellation request, but the run has not reached a terminal state yet. Do not retry; reconcile this exact run read-only.")
             if data["cancelled"]:
                 data["outcome"] = "cancelled"
             if not data["cancelled"] and run.get("conclusion") != "cancelled":
@@ -1943,8 +2042,9 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                 raise TaskError("Pages site read-back did not confirm requested cname")
             if "https_enforced" in expected_body and readback.get("https_enforced") is not expected_body["https_enforced"]:
                 raise TaskError("Pages site read-back did not confirm requested https_enforced state")
+        verified_fields = _verify_generic_rest_readback(method, p["path"], p.get("body"), readback)
         return _result(op, "ok", {"method": method, "path": p["path"], "response": response,
-                                 "readback": readback, "verified": True})
+                                 "readback": readback, "verified_fields": verified_fields, "verified": True})
 
     if op.startswith("rest.labels."):
         if op.endswith(".list"):
@@ -3295,10 +3395,35 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         for key in ("start_line","start_side"):
             if key in p: payload[key]=p[key]
         existing=client.paginate(repo+f"/pulls/{pr_number}/comments")
-        if any(f"gateway-request-id:{request.request_id}" in str(x.get("body","")) for x in existing):
-            return _result(op,"already_applied",{"request_id":request.request_id})
+        matches=[item for item in existing if f"gateway-request-id:{request.request_id}" in str(item.get("body",""))]
+        if len(matches)>1:
+            raise TaskError("multiple review comments share the same Gateway request marker; refusing to infer which write is authoritative")
+        if matches:
+            observed=matches[0]
+            if (observed.get("commit_id") != p["commit_id"] or observed.get("path") != p["path"]
+                    or observed.get("line") != p["line"] or observed.get("side") != p["side"]
+                    or observed.get("body") != body):
+                raise TaskError("existing review comment marker does not match the exact requested payload")
+            return _result(op,"ok",{"id":observed.get("id"),"request_id":request.request_id,
+                "already_applied":True,"verified":True})
         result,_=client.request("POST",repo+f"/pulls/{pr_number}/comments",payload)
-        return _result(op,"ok",result)
+        if not isinstance(result,dict) or type(result.get("id")) is not int or result["id"]<=0:
+            raise TaskError("review comment creation response did not contain a valid comment ID")
+        for _ in range(5):
+            comments=client.paginate(repo+f"/pulls/{pr_number}/comments")
+            matches=[item for item in comments if f"gateway-request-id:{request.request_id}" in str(item.get("body",""))]
+            if len(matches)>1:
+                raise TaskError("multiple review comments share the same Gateway request marker after creation")
+            if matches:
+                observed=matches[0]
+                if (observed.get("id") != result["id"] or observed.get("commit_id") != p["commit_id"]
+                        or observed.get("path") != p["path"] or observed.get("line") != p["line"]
+                        or observed.get("side") != p["side"] or observed.get("body") != body
+                        or any(observed.get(key) != p[key] for key in ("start_line", "start_side") if key in p)):
+                    raise TaskError("created review comment failed exact read-after-write verification")
+                return _result(op,"ok",{**observed,"verified":True})
+            time.sleep(2)
+        raise TaskError("review comment was accepted but exact read-after-write verification did not complete")
 
     if op.startswith("rest.milestones."):
         if op.endswith(".list"):
@@ -3440,16 +3565,56 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
             if not isinstance(project,dict) or not isinstance(project.get("id"),str):
                 raise TaskError("Project was not found in the requested organization")
             query="mutation($project:ID!,$content:ID!){addProjectV2Item(input:{projectId:$project,contentId:$content}){item{id}}}"
-            return _result(op,"ok",_graphql(client,query,{"project":project["id"],"content":p["content_node_id"]}))
+            mutation=_graphql(client,query,{"project":project["id"],"content":p["content_node_id"]})
+            item=(mutation["data"].get("addProjectV2Item") or {}).get("item")
+            item_id=item.get("id") if isinstance(item,dict) else None
+            if not isinstance(item_id,str) or not item_id:
+                raise TaskError("ProjectV2 add-item mutation did not return the created item ID")
+            readback_query="query($item:ID!){node(id:$item){... on ProjectV2Item{id content{... on Issue{id} ... on PullRequest{id}}}}}"
+            readback=_graphql(client,readback_query,{"item":item_id})
+            node=readback["data"].get("node")
+            content=node.get("content") if isinstance(node,dict) else None
+            if not isinstance(node,dict) or node.get("id")!=item_id or not isinstance(content,dict) or content.get("id")!=p["content_node_id"]:
+                raise TaskError("ProjectV2 item creation failed exact item/content read-after-write verification")
+            return _result(op,"ok",{"project_id":project["id"],"item_id":item_id,
+                "content_node_id":p["content_node_id"],"verified":True})
         if op == "graphql.projects.update_field":
             _require_organization_project(client, org, p["project_id"])
             value=_require_object(p["value"],"ProjectV2 field value")
             if len(value)!=1 or set(value)-{"text","number","date","singleSelectOptionId","iterationId"}:
                 raise TaskError("ProjectV2 field value must contain exactly one supported typed value")
+            field_query="query($project:ID!){node(id:$project){... on ProjectV2{id fields(first:100){nodes{... on ProjectV2FieldCommon{id name} ... on ProjectV2SingleSelectField{id name} ... on ProjectV2IterationField{id name}}}}}}"
+            fields_result=_graphql(client,field_query,{"project":p["project_id"]})
+            project_node=fields_result["data"].get("node")
+            fields=((project_node or {}).get("fields") or {}).get("nodes",[]) if isinstance(project_node,dict) else []
+            field_name=next((item.get("name") for item in fields if isinstance(item,dict) and item.get("id")==p["field_id"]),None)
+            if not isinstance(field_name,str) or not field_name:
+                raise TaskError("ProjectV2 field ID was not found in the target project")
             query="mutation($project:ID!,$item:ID!,$field:ID!,$value:ProjectV2FieldValue!){updateProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,fieldId:$field,value:$value}){projectV2Item{id}}}"
-            return _result(op,"ok",_graphql(client,query,{"project":p["project_id"],"item":p["item_id"],"field":p["field_id"],"value":value}))
+            mutation=_graphql(client,query,{"project":p["project_id"],"item":p["item_id"],"field":p["field_id"],"value":value})
+            updated=(mutation["data"].get("updateProjectV2ItemFieldValue") or {}).get("projectV2Item")
+            if not isinstance(updated,dict) or updated.get("id")!=p["item_id"]:
+                raise TaskError("ProjectV2 field mutation did not return the exact target item")
+            value_key,expected_value=next(iter(value.items()))
+            observed_key={"text":"text","number":"number","date":"date","singleSelectOptionId":"optionId","iterationId":"iterationId"}[value_key]
+            readback_query="query($item:ID!,$name:String!){node(id:$item){... on ProjectV2Item{id fieldValueByName(name:$name){__typename ... on ProjectV2ItemFieldTextValue{text} ... on ProjectV2ItemFieldNumberValue{number} ... on ProjectV2ItemFieldDateValue{date} ... on ProjectV2ItemFieldSingleSelectValue{optionId} ... on ProjectV2ItemFieldIterationValue{iterationId}}}}}"
+            readback=_graphql(client,readback_query,{"item":p["item_id"],"name":field_name})
+            item_node=readback["data"].get("node")
+            field_value=item_node.get("fieldValueByName") if isinstance(item_node,dict) else None
+            if not isinstance(item_node,dict) or item_node.get("id")!=p["item_id"] or not isinstance(field_value,dict) or field_value.get(observed_key)!=expected_value:
+                raise TaskError("ProjectV2 field update failed exact field-value read-after-write verification")
+            return _result(op,"ok",{"project_id":p["project_id"],"item_id":p["item_id"],
+                "field_id":p["field_id"],"field_name":field_name,"value":value,"verified":True})
         _require_organization_project(client, org, p["project_id"])
         query="mutation($project:ID!,$item:ID!){deleteProjectV2Item(input:{projectId:$project,itemId:$item}){deletedItemId}}"
-        return _result(op,"ok",_graphql(client,query,{"project":p["project_id"],"item":p["item_id"]}))
+        mutation=_graphql(client,query,{"project":p["project_id"],"item":p["item_id"]})
+        deleted_id=(mutation["data"].get("deleteProjectV2Item") or {}).get("deletedItemId")
+        if deleted_id!=p["item_id"]:
+            raise TaskError("ProjectV2 remove-item mutation did not confirm the exact item ID")
+        readback=_graphql(client,"query($item:ID!){node(id:$item){id}}",{"item":p["item_id"]})
+        if readback["data"].get("node") is not None:
+            raise TaskError("ProjectV2 item still exists after deletion read-back")
+        return _result(op,"ok",{"project_id":p["project_id"],"item_id":p["item_id"],
+            "deleted":True,"verified":True})
 
     raise TaskError("operation has no registered executor")
