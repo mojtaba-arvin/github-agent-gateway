@@ -82,6 +82,7 @@ class ApiUsageCollector:
         status_code: int | None,
         elapsed_ms: int,
         headers: Any = None,
+        rate_limit_cost: int | None = None,
     ) -> None:
         if credential_kind not in {"installation", "app_jwt", "user", "job_token", "anonymous", "unknown"}:
             credential_kind = "unknown"
@@ -111,6 +112,8 @@ class ApiUsageCollector:
             })
             group["count"] += 1
             group["elapsed_ms"] += duration
+            if type(rate_limit_cost) is int and rate_limit_cost > 0:
+                group["rate_limit_cost"] = group.get("rate_limit_cost", 0) + rate_limit_cost
             if safe_headers:
                 limit_key = (credential_kind, resource)
                 self._rate_limits[limit_key] = {
