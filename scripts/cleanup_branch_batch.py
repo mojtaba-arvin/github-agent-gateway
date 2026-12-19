@@ -1,0 +1,485 @@
+#!/usr/bin/env python3
+"""Safely remove a reviewed batch of obsolete Gateway branches in one run."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+from typing import Any
+
+AUTH_PREFIX = "gateway-authorization:v1"
+COMMENT_PREFIX = "gateway-branch-cleanup-batch:v1"
+RESULT_PREFIX = "gateway-branch-cleanup-result:v1"
+OWNER_ID = 6056661
+ACTIVE_RUN_STATUSES = ("queued", "in_progress", "waiting", "pending", "requested")
+SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+class CleanupError(RuntimeError):
+    pass
+
+
+def parse_authorization(body: str, repository: str) -> dict[str, Any]:
+    lines = body.splitlines()
+    if not lines or lines[0].strip() != AUTH_PREFIX:
+        raise CleanupError("authorization issue body must start with gateway-authorization:v1")
+    try:
+        record = json.loads("\n".join(lines[1:]))
+    except json.JSONDecodeError as exc:
+        raise CleanupError("authorization issue body contains invalid JSON") from exc
+    if record.get("schema_version") != 1:
+        raise CleanupError("unsupported authorization schema version")
+    if record.get("target_repository") != repository:
+        raise CleanupError("authorization target repository does not match this workflow")
+    default_branch = record.get("default_branch")
+    if not isinstance(default_branch, str) or not default_branch:
+        raise CleanupError("authorization default_branch is missing")
+    if not SHA_RE.fullmatch(str(record.get("expected_default_branch_sha", ""))):
+        raise CleanupError("authorization expected_default_branch_sha is invalid")
+    if record.get("non_atomic_sha_preflight_acknowledged") is not True:
+        raise CleanupError("authorization must acknowledge the non-atomic SHA preflight")
+    refs = record.get("refs")
+    if not isinstance(refs, list) or not refs or len(refs) > 100:
+        raise CleanupError("authorization refs must contain between 1 and 100 entries")
+    seen: set[str] = set()
+    for entry in refs:
+        if not isinstance(entry, dict):
+            raise CleanupError("each authorization ref must be an object")
+        ref = entry.get("ref")
+        if not isinstance(ref, str) or not ref.startswith("heads/"):
+            raise CleanupError("each ref must use heads/<branch> form")
+        branch_name = ref[len("heads/"):]
+        if not branch_name or branch_name == default_branch or branch_name.startswith("/") or branch_name.endswith("/"):
+            raise CleanupError("default branch or malformed ref cannot be deleted")
+        if ".." in branch_name or branch_name in seen:
+            raise CleanupError("authorization contains a malformed or duplicate ref")
+        seen.add(branch_name)
+        if not SHA_RE.fullmatch(str(entry.get("expected_sha", ""))):
+            raise CleanupError(f"expected_sha is invalid for {ref}")
+        if entry.get("disposition") not in {"DELETE", "DISCARD"}:
+            raise CleanupError(f"unsupported lifecycle disposition for {ref}")
+        evidence = entry.get("lifecycle_evidence")
+        if not isinstance(evidence, str) or len(evidence.strip()) < 30:
+            raise CleanupError(f"lifecycle evidence is incomplete for {ref}")
+        if entry.get("confirm_no_linked_issue_work") is not True:
+            raise CleanupError(f"confirm_no_linked_issue_work is required for {ref}")
+        if entry["disposition"] == "DISCARD" and entry.get("confirm_unique_content_discard") is not True:
+            raise CleanupError(f"DISCARD requires confirm_unique_content_discard for {ref}")
+        linked_issue = entry.get("linked_issue_number")
+        if linked_issue is not None and (not isinstance(linked_issue, int) or linked_issue <= 0):
+            raise CleanupError(f"linked_issue_number is invalid for {ref}")
+    return record
+
+
+def parse_comment_digest(comment_body: str) -> str:
+    lines = comment_body.splitlines()
+    if len(lines) != 2 or lines[0].strip() != COMMENT_PREFIX:
+        raise CleanupError("comment must contain the batch cleanup command and SHA-256 digest")
+    digest = lines[1].strip()
+    if not digest.startswith("sha256=") or not DIGEST_RE.fullmatch(digest[7:]):
+        raise CleanupError("comment SHA-256 digest is malformed")
+    return digest[7:]
+
+
+def body_digest(body: str) -> str:
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
+def is_machine_maintained_pending_work_index(issue: dict[str, Any]) -> bool:
+    labels = {
+        label.get("name")
+        for label in issue.get("labels", [])
+        if isinstance(label, dict) and isinstance(label.get("name"), str)
+    }
+    body = issue.get("body") or ""
+    return (
+        "bootstrap:state" in labels
+        and body.startswith("<!-- bootstrap-pending-work-state:v2 -->")
+    )
+
+
+def validate_inventory(record: dict[str, Any], inventory: dict[str, Any]) -> list[dict[str, Any]]:
+    default_branch = record["default_branch"]
+    current_default = inventory["default_branch"]
+    if current_default.get("name") != default_branch:
+        raise CleanupError("default branch name changed after authorization")
+    if current_default.get("sha") != record["expected_default_branch_sha"]:
+        raise CleanupError("default branch SHA changed after authorization")
+    plan: list[dict[str, Any]] = []
+    refs = inventory["refs"]
+    branches = inventory["branches"]
+    open_prs = inventory["open_prs"]
+    open_issues = inventory["open_issues"]
+    active_runs = inventory["active_runs"]
+    merged_prs_by_sha = inventory.get("merged_prs_by_sha", {})
+    for entry in record["refs"]:
+        ref = entry["ref"]
+        branch_name = ref[len("heads/"):]
+        expected_sha = entry["expected_sha"]
+        ref_info = refs.get(ref)
+        branch_info = branches.get(branch_name)
+        if ref_info is None or branch_info is None:
+            sample = ", ".join(sorted(refs)[:8]) or "<empty>"
+            raise CleanupError(
+                f"branch ref is missing from the live inventory: {ref}; "
+                f"GraphQL returned {len(refs)} refs, sample: {sample}"
+            )
+        if ref_info.get("sha") != expected_sha or branch_info.get("sha") != expected_sha:
+            raise CleanupError(f"branch SHA changed after authorization: {ref}")
+        if branch_info.get("protected") is not False:
+            raise CleanupError(f"ref is protected or protection status is unknown: {ref}")
+        for pr in open_prs:
+            head_ref = (pr.get("head") or {}).get("ref")
+            base_ref = (pr.get("base") or {}).get("ref")
+            if head_ref == branch_name or base_ref == branch_name:
+                raise CleanupError(f"an open pull request still references {ref} (PR #{pr.get('number')})")
+        linked_issue_number = entry.get("linked_issue_number")
+        for issue in open_issues:
+            if is_machine_maintained_pending_work_index(issue):
+                continue
+            title = issue.get("title") or ""
+            body = issue.get("body") or ""
+            if branch_name not in title + "\n" + body and expected_sha not in title + "\n" + body:
+                continue
+            if (
+                linked_issue_number == issue.get("number")
+                and entry["disposition"] == "DISCARD"
+                and entry.get("confirm_no_linked_issue_work") is True
+                and entry.get("confirm_unique_content_discard") is True
+            ):
+                continue
+            raise CleanupError(f"an open issue still references {ref} (Issue #{issue.get('number')})")
+        for run in active_runs:
+            if run.get("head_branch") == branch_name:
+                raise CleanupError(f"an active Actions run still references {ref} (run {run.get('id')})")
+        if entry["disposition"] == "DELETE":
+            proofs = merged_prs_by_sha.get(expected_sha, [])
+            proof = any(
+                pr.get("merged_at")
+                and (pr.get("base") or {}).get("ref") == default_branch
+                and (pr.get("head") or {}).get("sha") == expected_sha
+                for pr in proofs
+            )
+            if not proof:
+                raise CleanupError(f"DELETE requires exact merged-PR content proof for {ref}")
+        elif entry.get("confirm_unique_content_discard") is not True:
+            raise CleanupError(f"DISCARD was not explicitly confirmed for {ref}")
+        plan.append({
+            "ref": ref,
+            "branch_name": branch_name,
+            "expected_sha": expected_sha,
+            "ref_id": ref_info["id"],
+            "disposition": entry["disposition"],
+        })
+    return plan
+
+
+def build_delete_mutation(plan: list[dict[str, Any]]) -> str:
+    if not plan:
+        raise CleanupError("delete plan is empty")
+    fields = []
+    for index, item in enumerate(plan):
+        ref_id = json.dumps(item["ref_id"])
+        client_id = json.dumps(f"branch-cleanup-{index}")
+        fields.append(
+            f"  delete_{index}: deleteRef(input: {{refId: {ref_id}, clientMutationId: {client_id}}}) "
+            "{ clientMutationId }"
+        )
+    return "mutation {\n" + "\n".join(fields) + "\n}"
+
+
+def build_delete_mutation_batches(
+    plan: list[dict[str, Any]], chunk_size: int = 10
+) -> list[str]:
+    if not plan:
+        raise CleanupError("delete plan is empty")
+    if type(chunk_size) is not int or chunk_size < 1 or chunk_size > 20:
+        raise CleanupError("delete mutation chunk_size must be between 1 and 20")
+    return [
+        build_delete_mutation(plan[offset:offset + chunk_size])
+        for offset in range(0, len(plan), chunk_size)
+    ]
+
+
+def summarize_postflight(
+    plan: list[dict[str, Any]], postflight_refs: dict[str, Any], mutation_errors: bool
+) -> dict[str, Any]:
+    deleted_refs = [item["ref"] for item in plan if item["ref"] not in postflight_refs]
+    remaining_refs = [item["ref"] for item in plan if item["ref"] in postflight_refs]
+    return {
+        "deleted_refs": deleted_refs,
+        "remaining_refs": remaining_refs,
+        "graphql_mutation_errors": mutation_errors,
+    }
+
+
+def _run_gh(token: str, *args: str) -> Any:
+    env = os.environ.copy()
+    env["GH_TOKEN"] = token
+    result = subprocess.run(
+        ["gh", "api", *args],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=45,
+    )
+    if result.returncode:
+        if args and args[0] == "graphql" and result.stdout:
+            try:
+                response = json.loads(result.stdout)
+                if isinstance(response, dict) and response.get("errors"):
+                    return response
+            except json.JSONDecodeError:
+                pass
+        endpoint = "GitHub GraphQL request" if args and args[0] == "graphql" else "GitHub API request"
+        raise CleanupError(f"{endpoint} failed before a structured response was available")
+    try:
+        return json.loads(result.stdout)
+    except json.JSONDecodeError as exc:
+        raise CleanupError("GitHub API returned invalid JSON") from exc
+
+
+def _paginated(token: str, endpoint: str, collection_key: str | None = None) -> list[dict[str, Any]]:
+    pages = _run_gh(token, "--paginate", "--slurp", endpoint)
+    if not isinstance(pages, list):
+        raise CleanupError(f"paginated response was malformed for {endpoint}")
+    items: list[dict[str, Any]] = []
+    for page in pages:
+        if isinstance(page, list):
+            items.extend(x for x in page if isinstance(x, dict))
+        elif isinstance(page, dict) and collection_key:
+            items.extend(x for x in page.get(collection_key, []) if isinstance(x, dict))
+        elif isinstance(page, dict):
+            items.append(page)
+    return items
+
+
+def _graphql(
+    token: str,
+    query: str,
+    owner: str | None = None,
+    name: str | None = None,
+    allow_errors: bool = False,
+) -> dict[str, Any]:
+    args = ["graphql", "-f", f"query={query}"]
+    if owner is not None:
+        args.extend(["-F", f"owner={owner}"])
+    if name is not None:
+        args.extend(["-F", f"name={name}"])
+    response = _run_gh(token, *args)
+    if response.get("errors") and not allow_errors:
+        raise CleanupError("GitHub GraphQL request returned errors")
+    data = response.get("data") or {}
+    if response.get("errors"):
+        data["_errors"] = response["errors"]
+    return data
+
+
+def _normalize_ref_name(name_value: str) -> str | None:
+    if not isinstance(name_value, str) or not name_value:
+        return None
+    if name_value.startswith("refs/heads/"):
+        return name_value[len("refs/"):]
+    if name_value.startswith("refs/"):
+        return None
+    if name_value.startswith("heads/"):
+        return name_value
+    return "heads/" + name_value
+
+
+def _graphql_state(token: str, owner: str, name: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    query = """
+query($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    defaultBranchRef { name target { oid } }
+    refs(refPrefix: "refs/heads/", first: 100) {
+      nodes { id name target { oid } }
+    }
+  }
+  rateLimit { remaining resetAt cost }
+}
+"""
+    data = _graphql(token, query, owner, name)
+    repository = data.get("repository")
+    if not repository or not repository.get("defaultBranchRef"):
+        raise CleanupError("GraphQL inventory could not resolve the repository default branch")
+    ref_map: dict[str, dict[str, Any]] = {}
+    for node in (repository.get("refs") or {}).get("nodes", []):
+        ref_key = _normalize_ref_name(node.get("name"))
+        if ref_key:
+            ref_map[ref_key] = {
+                "id": node.get("id"),
+                "sha": ((node.get("target") or {}).get("oid")),
+            }
+    default = repository["defaultBranchRef"]
+    return {
+        "default_branch": {
+            "name": default.get("name"),
+            "sha": ((default.get("target") or {}).get("oid")),
+        },
+        "refs": ref_map,
+    }, data.get("rateLimit") or {}
+
+
+def _get_inventory(repo: str, github_token: str, app_token: str, record: dict[str, Any]) -> dict[str, Any]:
+    owner, name = repo.split("/", 1)
+    graph, rate = _graphql_state(app_token, owner, name)
+    branches_raw = _paginated(github_token, f"repos/{repo}/branches?per_page=100")
+    branches = {
+        item["name"]: {
+            "sha": ((item.get("commit") or {}).get("sha")),
+            "protected": item.get("protected"),
+        }
+        for item in branches_raw if item.get("name")
+    }
+    open_prs = _paginated(github_token, f"repos/{repo}/pulls?state=open&per_page=100")
+    open_issues = [
+        item for item in _paginated(github_token, f"repos/{repo}/issues?state=open&per_page=100")
+        if "pull_request" not in item
+    ]
+    active_runs: list[dict[str, Any]] = []
+    for status in ACTIVE_RUN_STATUSES:
+        active_runs.extend(
+            _paginated(
+                github_token,
+                f"repos/{repo}/actions/runs?status={status}&per_page=100",
+                "workflow_runs",
+            )
+        )
+    merged_prs_by_sha: dict[str, list[dict[str, Any]]] = {}
+    for entry in record["refs"]:
+        if entry["disposition"] != "DELETE":
+            continue
+        sha = entry["expected_sha"]
+        merged_prs_by_sha[sha] = _paginated(
+            github_token,
+            f"repos/{repo}/commits/{sha}/pulls?per_page=100",
+        )
+    inventory = dict(graph)
+    inventory.update({
+        "branches": branches,
+        "open_prs": open_prs,
+        "open_issues": open_issues,
+        "active_runs": active_runs,
+        "merged_prs_by_sha": merged_prs_by_sha,
+        "graphql_rate_limit": rate,
+    })
+    return inventory
+
+
+def _post_comment(token: str, repo: str, issue_number: int, body: str) -> None:
+    _run_gh(
+        token,
+        "--method", "POST",
+        f"repos/{repo}/issues/{issue_number}/comments",
+        "-f", f"body={body}",
+    )
+
+
+def _summary(body: str) -> None:
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if path:
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(body + "\n")
+
+
+def main() -> int:
+    repo = os.environ["GITHUB_REPOSITORY"]
+    issue_number = int(os.environ["AUTH_ISSUE_NUMBER"])
+    comment_body = os.environ["CLEANUP_COMMENT_BODY"]
+    github_token = os.environ["GITHUB_TOKEN"]
+    app_token = os.environ["GATEWAY_APP_TOKEN"]
+    partial_result: dict[str, Any] | None = None
+    try:
+        issue = _run_gh(github_token, f"repos/{repo}/issues/{issue_number}")
+        if issue.get("state") != "closed" or (issue.get("user") or {}).get("id") != OWNER_ID:
+            raise CleanupError("authorization issue must be closed and authored by the repository owner")
+        body = issue.get("body") or ""
+        digest = parse_comment_digest(comment_body)
+        if body_digest(body) != digest:
+            raise CleanupError("authorization issue body SHA-256 does not match the owner command")
+        record = parse_authorization(body, repo)
+        inventory = _get_inventory(repo, github_token, app_token, record)
+        plan = validate_inventory(record, inventory)
+        remaining = int(inventory.get("graphql_rate_limit", {}).get("remaining", 0))
+        required = len(plan) * 2 + 50
+        if remaining < required:
+            reset_at = inventory.get("graphql_rate_limit", {}).get("resetAt", "unknown")
+            raise CleanupError(
+                f"GraphQL quota is insufficient for this batch; remaining={remaining}, "
+                f"required={required}, resetAt={reset_at}. No refs were deleted."
+            )
+        owner, name = repo.split("/", 1)
+        fresh, _ = _graphql_state(app_token, owner, name)
+        if fresh["default_branch"] != inventory["default_branch"]:
+            raise CleanupError("default branch changed between preflight and mutation")
+        for item in plan:
+            current = fresh["refs"].get(item["ref"])
+            if not current or current.get("sha") != item["expected_sha"] or current.get("id") != item["ref_id"]:
+                raise CleanupError(f"branch ref changed between preflight and mutation: {item['ref']}")
+        mutation_errors = False
+        for mutation in build_delete_mutation_batches(plan, chunk_size=10):
+            try:
+                mutation_result = _graphql(app_token, mutation, allow_errors=True)
+            except CleanupError:
+                mutation_errors = True
+                break
+            if mutation_result.get("_errors"):
+                mutation_errors = True
+                break
+
+        postflight, _ = _graphql_state(app_token, owner, name)
+        outcome = summarize_postflight(plan, postflight["refs"], mutation_errors)
+        if outcome["remaining_refs"]:
+            partial_result = {
+                "batch_id": record["batch_id"],
+                **outcome,
+            }
+            raise CleanupError(
+                f"batch mutation incomplete; deleted {len(outcome['deleted_refs'])} refs; "
+                f"{len(outcome['remaining_refs'])} remain. A fresh lifecycle review is required."
+            )
+        deleted = outcome["deleted_refs"]
+        result = {
+            "batch_id": record["batch_id"],
+            "authorization_issue": issue_number,
+            "default_branch_sha": record["expected_default_branch_sha"],
+            "deleted_refs": deleted,
+            "verified": True,
+            "graphql_mutation_errors": outcome["graphql_mutation_errors"],
+        }
+        _post_comment(github_token, repo, issue_number, RESULT_PREFIX + "\n" + json.dumps(result, indent=2, sort_keys=True))
+        _summary("## Branch cleanup batch\n\n" + "\n".join(f"- Deleted and verified {ref}." for ref in deleted))
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return 0
+    except Exception as exc:
+        message = str(exc) if isinstance(exc, CleanupError) else "unexpected cleanup failure; inspect the workflow log"
+        failure = {
+            "batch_issue": issue_number,
+            "verified": False,
+            "error": message,
+            "mutation_attempted": "mutation" in locals(),
+        }
+        if partial_result is not None:
+            failure.update(partial_result)
+        try:
+            _post_comment(
+                github_token,
+                repo,
+                issue_number,
+                "gateway-branch-cleanup-result:v1\n" + json.dumps(failure, indent=2, sort_keys=True),
+            )
+        except Exception:
+            pass
+        _summary("## Branch cleanup batch failed\n\n" + message)
+        print(json.dumps(failure, indent=2, sort_keys=True), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

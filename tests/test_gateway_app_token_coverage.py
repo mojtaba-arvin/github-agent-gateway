@@ -32,6 +32,10 @@ class GatewayAppTokenCoverageTests(unittest.TestCase):
             preview_admission, wake_queue = preview.split("  wake_queue:", 1)
             self.assertNotIn("actions/create-github-app-token@", preview_admission)
             self.assertIn("actions/create-github-app-token@", wake_queue)
+            self.assertIn("id: actions-read-token", wake_queue)
+            self.assertIn("permission-actions: read", wake_queue)
+            self.assertIn('GATEWAY_ACTIONS_READ_TOKEN: ${{ steps.actions-read-token.outputs.token }}', wake_queue)
+            self.assertIn('GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}', wake_queue)
         else:
             self.assertNotIn("actions/create-github-app-token@", preview)
         self.assertIn("issues: write", queue)

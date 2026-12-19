@@ -1,12 +1,51 @@
 from __future__ import annotations
 import ast
+import os
 import hashlib, json, tempfile, unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 from pathlib import Path
-from scripts.process_gateway_queue import parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, queue_batch_slot_disposition, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages, queue_continuation_decision, next_scheduled_queue_scan, queue_lag_warning, queue_lag_summary_lines, write_queue_step_summary, queue_decision_record, runner_state_snapshot, queue_workflow_state, classify_queued_workflow_run, verified_result_comments_for_record, is_exact_apply_run, is_exact_legacy_apply_run, is_exact_preview_run, payload_targets_repository, recovery_dispatch_action, requeue_failed_dispatch, inspect_preview_run, inspect_legacy_apply_run, is_exact_legacy_recovery_apply_run, legacy_gh022_payload_matches
+from scripts.process_gateway_queue import QueueAPIError, handle_queue_api_error, parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, queue_batch_slot_disposition, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages, queue_continuation_decision, next_scheduled_queue_scan, queue_lag_warning, queue_lag_summary_lines, write_queue_step_summary, queue_decision_record, runner_state_snapshot, queue_workflow_state, classify_queued_workflow_run, verified_result_comments_for_record, is_exact_apply_run, is_exact_legacy_apply_run, is_exact_preview_run, payload_targets_repository, recovery_dispatch_action, requeue_failed_dispatch, inspect_preview_run, inspect_legacy_apply_run, is_exact_legacy_recovery_apply_run, legacy_gh022_payload_matches
 
 class QueueWakeupObservabilityTests(unittest.TestCase):
+    def test_rate_limit_error_writes_safe_summary_and_empty_dispatch_batch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output_path = Path(directory) / "github-output"
+            summary_path = Path(directory) / "step-summary"
+            headers = {
+                "x-ratelimit-remaining": "0",
+                "x-ratelimit-reset": str(epoch("2026-12-16T06:18:00Z")),
+                "x-ratelimit-resource": "core",
+            }
+            error = QueueAPIError(403, headers, "API rate limit exceeded")
+            with patch.dict(os.environ, {
+                "GITHUB_OUTPUT": str(output_path),
+                "GITHUB_STEP_SUMMARY": str(summary_path),
+            }):
+                self.assertEqual(handle_queue_api_error(error), 0)
+            output = output_path.read_text(encoding="utf-8")
+            summary = summary_path.read_text(encoding="utf-8")
+            self.assertIn("queue=[]", output)
+            self.assertIn("rate_limit_deferred=true", output)
+            self.assertIn("rate_limit_retry_at=", output)
+            self.assertIn("x-ratelimit-remaining", output)
+            self.assertIn("Gateway queue scan deferred by explicit GitHub rate limit", summary)
+            self.assertIn("Retry at (UTC):", summary)
+            self.assertNotIn("API rate limit exceeded", summary)
+
+    def test_permission_denied_queue_api_error_remains_terminal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output_path = Path(directory) / "github-output"
+            summary_path = Path(directory) / "step-summary"
+            error = QueueAPIError(403, {}, "Resource not accessible by integration")
+            with patch.dict(os.environ, {
+                "GITHUB_OUTPUT": str(output_path),
+                "GITHUB_STEP_SUMMARY": str(summary_path),
+            }):
+                self.assertEqual(handle_queue_api_error(error), 1)
+            self.assertFalse(output_path.exists())
+            self.assertFalse(summary_path.exists())
+
     def test_queue_lag_warning_is_thresholded_and_does_not_recommend_serialization_bypass(self):
         self.assertIsNone(queue_lag_warning(None))
         self.assertIsNone(queue_lag_warning(899))
@@ -429,6 +468,9 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertIn("continue:",workflow)
         self.assertIn("needs: discover",continuation)
         self.assertIn("always() && needs.discover.result == 'success'",continuation)
+        self.assertIn("rate_limit_deferred: ${{ steps.scan.outputs.rate_limit_deferred }}",discover)
+        self.assertIn("needs.discover.outputs.rate_limit_deferred != 'true'",continuation)
+        self.assertIn("if: steps.wakeup.outputs.dispatch == 'true' && needs.discover.outputs.rate_limit_deferred != 'true'",continuation)
         self.assertIn("actions/workflows/gateway-inbox-queue.yml/dispatches",workflow)
         self.assertIn("gateway-target-workflow-observer.yml/dispatches",workflow)
         self.assertNotIn("wake-observer:",workflow)
