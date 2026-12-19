@@ -1928,6 +1928,32 @@ class AsynchronousApplyDispatchTests(unittest.TestCase):
             "error": "workflow_dispatch was not accepted",
         }])
 
+    def test_per_request_dispatch_failure_keeps_batch_job_successful_and_reports_ids(self):
+        import json
+        from scripts import dispatch_gateway_apply
+        request = AsynchronousApplyDispatchTests().sample_request("valid-request-123")
+        malformed = dict(request, request_id="malformed-request-123", preview_run_url="not-a-url")
+        with tempfile.TemporaryDirectory() as directory:
+            summary_path = Path(directory) / "summary.md"
+            with patch.dict(os.environ, {
+                "QUEUE": json.dumps([malformed, request]),
+                "GITHUB_REPOSITORY": "mojtaba-arvin/github-agent-gateway",
+                "DEFERRED_REQUEST_IDS": json.dumps(["deferred-request-456"]),
+                "GITHUB_STEP_SUMMARY": str(summary_path),
+            }):
+                with patch.object(dispatch_gateway_apply, "dispatch_requests", return_value=(
+                    ["valid-request-123"], [{"request_id": "malformed-request-123", "error": "preview_run_url is invalid"}]
+                )):
+                    self.assertEqual(dispatch_gateway_apply.main(), 0)
+            summary = summary_path.read_text(encoding="utf-8")
+            self.assertIn("Selected:", summary)
+            self.assertIn("Dispatched:", summary)
+            self.assertIn("Failed:", summary)
+            self.assertIn("Deferred:", summary)
+            self.assertIn("malformed-request-123", summary)
+            self.assertIn("valid-request-123", summary)
+            self.assertIn("deferred-request-456", summary)
+
     def test_forty_request_backlog_reports_exact_batch_and_target_deferrals(self):
         same_target=set()
         same_target_results=[queue_batch_slot_disposition(0 if i==0 else 1,same_target,"owner/hot") for i in range(40)]
