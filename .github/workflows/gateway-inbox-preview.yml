@@ -331,9 +331,19 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
           GATEWAY_ACTIONS_READ_TOKEN: ${{ steps.actions-read-token.outputs.token }}
+          GATEWAY_API_USAGE_FILE: gateway-preview-wake-api-usage.json
+          GATEWAY_GH_TOKEN_CREDENTIAL_KIND: installation
         run: |
           set -euo pipefail
           python scripts/recover_stale_queue_runs.py
+      - name: Upload sanitized preview wake API usage evidence
+        if: always() && hashFiles('gateway-preview-wake-api-usage.json') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gateway-preview-wake-api-usage
+          path: gateway-preview-wake-api-usage.json
+          if-no-files-found: ignore
+          retention-days: 30
       - name: Publish sanitized rate-limit retry metadata to source Issue
         if: steps.queue-state.outputs.rate_limit_deferred == 'true'
         continue-on-error: true
