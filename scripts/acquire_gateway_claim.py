@@ -176,7 +176,7 @@ def should_claim_idempotency(request: dict) -> bool:
     )
     # Every workflow.dispatch receives an atomic claim. Without an explicit key,
     # the claim is derived from target repository + workflow + ref + inputs.
-    return bootstrap_apply or operation in {"workflow.dispatch", "rest.releases.publish_bundle"}
+    return bootstrap_apply or operation in {"workflow.dispatch", "rest.releases.publish_bundle", "rest.releases.publish_from_workflow"}
 
 
 def parse_request_body(body: str) -> dict:
