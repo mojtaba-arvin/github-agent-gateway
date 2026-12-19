@@ -70,11 +70,14 @@ class OpenStrategistDiscoveryWorkflowTests(unittest.TestCase):
 
     def test_ingestion_uses_collector_with_immutable_full_bundle_identity(self):
         workflow = INGESTION_WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("ref: b8e0ac3c63f82fb6b7d714c8f4868aff1b89c5bb", workflow)
+        self.assertIn("ref: 13ce41432c60bb15a1a7170b7fa38fa6ed2c6b44", workflow)
         self.assertNotIn("ref: 2734c14a041698b6e0acf2f0238a2f4384f22c1f", workflow)
         self.assertNotIn("ref: 130c514799fb088c57eb896b5d98855d6db5bfb5", workflow)
         ingestion_script = (ROOT / "scripts/openstrategist_ingest.py").read_text(encoding="utf-8")
         self.assertIn('"--max-pr-checks", "5"', ingestion_script)
+        self.assertIn('collector_environment(token, source_output / "api-usage.json")', ingestion_script)
+        self.assertIn('GATEWAY_API_USAGE_CREDENTIAL_KIND', ingestion_script)
+        self.assertIn('source/*/api-usage.json', workflow)
 
     def test_collection_script_does_not_target_arbitrary_destinations(self):
         script = (ROOT / "scripts/openstrategist_collection.py").read_text(encoding="utf-8")
