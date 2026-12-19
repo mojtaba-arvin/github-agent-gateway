@@ -335,11 +335,11 @@ jobs:
               raise SystemExit(0)
           headers = json.loads(os.environ["HEADERS_JSON"])
           body = (
-              "The durable Gateway queue wake was deferred by an explicit GitHub API rate limit.\\n\\n"
-              f"Request ID: `{request_id}`\\n"
-              f"HTTP status: `{os.environ['HTTP_STATUS']}`\\n"
-              f"Retry at (UTC): `{os.environ['RETRY_AT']}`\\n"
-              f"Available rate-limit headers: `{json.dumps(headers, sort_keys=True)}`\\n\\n"
+              "The durable Gateway queue wake was deferred by an explicit GitHub API rate limit.\n\n"
+              f"Request ID: `{request_id}`\n"
+              f"HTTP status: `{os.environ['HTTP_STATUS']}`\n"
+              f"Retry at (UTC): `{os.environ['RETRY_AT']}`\n"
+              f"Available rate-limit headers: `{json.dumps(headers, sort_keys=True)}`\n\n"
               "The request remains queued. The scheduled queue scanner is the recovery path; no target mutation was issued by this wake attempt."
           )
           result = subprocess.run(
