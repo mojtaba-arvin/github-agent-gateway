@@ -38,10 +38,10 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertIn("47134b8ad0ead59fcb87e240bb7b8686db746754", release)
         self.assertIn("7bd2cdee2d3b89c762b50ed0cc1c8e611951138f", release)
 
-    def test_gh021_unreleased_note_keeps_frozen_source_separate_from_release_metadata(self):
+    def test_gh021_release_note_keeps_frozen_source_separate_from_release_metadata(self):
         root = Path(__file__).resolve().parents[1]
         changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
-        unreleased = changelog.split("## [Unreleased]", 1)[1].split("\n## [", 1)[0]
+        unreleased = changelog.split("## [0.1.2] - 2026-12-19", 1)[1].split("\n## [", 1)[0]
         rc5 = changelog.split("## [0.1.1-rc.5]", 1)[1].split("\n## [", 1)[0]
         self.assertIn("primary GH-021 Template Update source", unreleased)
         self.assertIn(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, unreleased)
@@ -81,6 +81,14 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(template_update["apply"]["values"]["source_commit"], primary)
         self.assertIn(primary, template_update["accepted_source_commits"])
         self.assertNotIn("ef7512189ca516b2279925cfe361324f11c33aa6", template_update["accepted_source_commits"])
+
+        routing = (root / ".agents/skills/github-operation-routing/SKILL.md").read_text(encoding="utf-8")
+        routing_section = routing.split("### Existing-adopter Template Update", 1)[1].split("\\n## ", 1)[0]
+        self.assertIn("docs/reference/gateway/github-app-capabilities.json", routing_section)
+        self.assertIn("preview.values.source_commit", routing_section)
+        self.assertIn("apply.values.source_commit", routing_section)
+        self.assertNotIn("55535d6d903129dbbea218d9b4f1e005da16bf8f", routing_section)
+        self.assertNotIn("ef7512189ca516b2279925cfe361324f11c33aa6", routing_section)
 
     def test_gateway_failure_close_preserves_request_index_until_reconciliation(self):
         root = Path(__file__).resolve().parents[1]
