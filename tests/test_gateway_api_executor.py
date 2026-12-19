@@ -120,6 +120,7 @@ class FakeClient:
         self.milestone = {"number":3,"open_issues":0,"closed_issues":0,"title":"test","description":"","state":"open","due_on":None}
         self.pages_site = None
         self.ruleset_deleted = False
+        self.review_comments = []
         self.ruleset = {"id":17,"name":"Gateway acceptance","target":"branch","enforcement":"disabled",
             "conditions":{"ref_name":{"include":["refs/heads/gateway-acceptance-*"],"exclude":[]}},
             "rules":[{"type":"required_signatures"}]}
@@ -286,7 +287,7 @@ class FakeClient:
         if path.endswith("/pulls/7/files"):
             return [{"filename": "main.py", "patch": "@@ -1,2 +1,2 @@\n keep\n+added\n"}]
         if path.endswith("/pulls/7/comments"):
-            return []
+            return list(self.review_comments)
         if path.endswith("/labels"):
             return []
         if path.endswith("/tags"):
@@ -303,6 +304,11 @@ class FakeClient:
             return {"permission": "admin", "role_name": "admin", "user": {
                 "login": "someone-else", "id": 1234,
             }}, {}
+        if path.endswith("/pulls/7/comments") and method == "POST":
+            comment={"id":42,"commit_id":payload["commit_id"],"path":payload["path"],
+                     "line":payload["line"],"side":payload["side"],"body":payload["body"]}
+            self.review_comments.append(comment)
+            return dict(comment), {}
         if path.endswith("/actions/workflows/ci.yml/dispatches"):
             return None, {}
         if path.endswith("/actions/runs/123/cancel"):
