@@ -14,6 +14,7 @@ import urllib.error
 import urllib.request
 
 from .api_usage import record_api_request
+from .mutation_lifecycle import begin_mutation, finish_mutation
 
 
 class GatewayGitHubApiClientError(RuntimeError):
@@ -85,34 +86,50 @@ class GatewayAppGitHubApiClient:
         )
         started = time.monotonic()
         api_family = "graphql" if endpoint == "graphql" else "rest"
+        mutation = begin_mutation(method, endpoint, payload)
+        status = None
+        raw = b""
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 raw = response.read()
+                status = getattr(response, "status", 200)
+                elapsed_ms = int((time.monotonic() - started) * 1000)
                 record_api_request(
                     credential_kind="installation", api_family=api_family, method=method,
-                    endpoint=endpoint, status_code=getattr(response, "status", 200),
-                    elapsed_ms=int((time.monotonic() - started) * 1000), headers=getattr(response, "headers", {}),
+                    endpoint=endpoint, status_code=status,
+                    elapsed_ms=elapsed_ms, headers=getattr(response, "headers", {}),
                 )
         except urllib.error.HTTPError as exc:
+            elapsed_ms = int((time.monotonic() - started) * 1000)
             record_api_request(
                 credential_kind="installation", api_family=api_family, method=method,
                 endpoint=endpoint, status_code=exc.code,
-                elapsed_ms=int((time.monotonic() - started) * 1000), headers=exc.headers,
+                elapsed_ms=elapsed_ms, headers=exc.headers,
             )
+            finish_mutation(mutation, status=exc.code, response=None, elapsed_ms=elapsed_ms, error=exc)
             raise GatewayGitHubApiClientError(f"GitHub API returned HTTP {exc.code}") from None
-        except (urllib.error.URLError, TimeoutError, OSError):
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            elapsed_ms = int((time.monotonic() - started) * 1000)
             record_api_request(
                 credential_kind="installation", api_family=api_family, method=method,
                 endpoint=endpoint, status_code=None,
-                elapsed_ms=int((time.monotonic() - started) * 1000), headers={},
+                elapsed_ms=elapsed_ms, headers={},
             )
+            finish_mutation(mutation, status=None, response=None, elapsed_ms=elapsed_ms, error=exc)
             raise GatewayGitHubApiClientError("GitHub API transport failed") from None
         if not raw:
+            finish_mutation(mutation, status=status, response=raw, elapsed_ms=elapsed_ms)
             return {}
         try:
-            return json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
+            result = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            finish_mutation(
+                mutation, status=status, response=raw, elapsed_ms=elapsed_ms,
+                error=exc, response_unreadable=True,
+            )
             raise GatewayGitHubApiClientError("GitHub API returned invalid JSON") from None
+        finish_mutation(mutation, status=status, response=raw, elapsed_ms=elapsed_ms)
+        return result
 
     def _public_source_rest(self, endpoint: str) -> Any:
         """Read only allowlisted Bootstrap source endpoints with the Gateway discovery token."""
