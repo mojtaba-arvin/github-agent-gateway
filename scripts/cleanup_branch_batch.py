@@ -228,6 +228,21 @@ def _graphql(
     return data
 
 
+def _normalize_branch_ref_name(value: Any) -> str | None:
+    """Normalize GraphQL ref names to the authorization manifest's heads/<name> form."""
+    if not isinstance(value, str) or not value:
+        return None
+    if value.startswith("refs/heads/"):
+        branch_name = value[len("refs/heads/"):]
+    elif value.startswith("heads/"):
+        branch_name = value[len("heads/"):]
+    else:
+        branch_name = value
+    if not branch_name or branch_name.startswith("/") or branch_name.endswith("/"):
+        return None
+    return "heads/" + branch_name
+
+
 def _graphql_state(token: str, owner: str, name: str) -> tuple[dict[str, Any], dict[str, Any]]:
     query = """
 query($owner: String!, $name: String!) {
@@ -246,9 +261,9 @@ query($owner: String!, $name: String!) {
         raise CleanupError("GraphQL inventory could not resolve the repository default branch")
     ref_map: dict[str, dict[str, Any]] = {}
     for node in (repository.get("refs") or {}).get("nodes", []):
-        name_value = node.get("name") or ""
-        if name_value.startswith("refs/"):
-            ref_map[name_value[len("refs/"):]] = {
+        normalized_ref = _normalize_branch_ref_name(node.get("name"))
+        if normalized_ref is not None:
+            ref_map[normalized_ref] = {
                 "id": node.get("id"),
                 "sha": ((node.get("target") or {}).get("oid")),
             }
