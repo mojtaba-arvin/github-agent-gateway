@@ -626,7 +626,10 @@ def _validate_openstrategist_preflight_context(raw: Any, request_id: str) -> Non
                         stage="request_validation", field="params.inputs.execution_context_json",
                         code="INVALID_FIELD_VALUE")
     if (
-        context.get("workflow") != ".github/workflows/openstrategist-evidence-processing.yml"
+        context.get("workflow") not in {
+            ".github/workflows/openstrategist-evidence-processing.yml",
+            ".github/workflows/collect-github-evidence.yml",
+        }
         or context.get("ref") != "main"
         or context.get("gateway_request_id") != request_id
         or context.get("request_id") != request_id
@@ -640,20 +643,36 @@ def _validate_openstrategist_preflight_context(raw: Any, request_id: str) -> Non
                         stage="request_validation", field="params.inputs.execution_context_json",
                         code="INVALID_FIELD_VALUE")
     workflow_inputs = context.get("workflow_inputs")
-    if (
-        not isinstance(workflow_inputs, dict)
-        or set(workflow_inputs) != {
-            "process_repository_corpus", "persist_ledger",
-            "persist_decision_proposals", "verification_nonce",
-        }
-        or workflow_inputs.get("process_repository_corpus") != "true"
-        or workflow_inputs.get("persist_ledger") != "false"
-        or workflow_inputs.get("persist_decision_proposals") != "false"
-        or not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", str(workflow_inputs.get("verification_nonce", "")))
+    if not isinstance(workflow_inputs, dict) or any(
+        not isinstance(key, str) or not isinstance(value, str)
+        for key, value in workflow_inputs.items()
     ):
-        raise TaskError("OpenStrategist preflight may dispatch only the bounded read-only falsification inputs",
+        raise TaskError("OpenStrategist workflow inputs must be string-valued",
                         stage="request_validation", field="params.inputs.execution_context_json",
                         code="INVALID_FIELD_VALUE")
+    if context["workflow"] == ".github/workflows/openstrategist-evidence-processing.yml":
+        if (
+            set(workflow_inputs) != {
+                "process_repository_corpus", "persist_ledger",
+                "persist_decision_proposals", "verification_nonce",
+            }
+            or workflow_inputs.get("process_repository_corpus") != "true"
+            or workflow_inputs.get("persist_ledger") != "false"
+            or workflow_inputs.get("persist_decision_proposals") != "false"
+            or not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", workflow_inputs.get("verification_nonce", ""))
+        ):
+            raise TaskError("OpenStrategist preflight may dispatch only the bounded read-only falsification inputs",
+                            stage="request_validation", field="params.inputs.execution_context_json",
+                            code="INVALID_FIELD_VALUE")
+    else:
+        if (
+            set(workflow_inputs) != {"mapping_path", "max_pages_per_endpoint"}
+            or workflow_inputs.get("mapping_path") != "data/projects/collector-map.json"
+            or not re.fullmatch(r"(?:[1-9]|10)", workflow_inputs.get("max_pages_per_endpoint", ""))
+        ):
+            raise TaskError("OpenStrategist preflight may dispatch only the bounded read-only evidence collector inputs",
+                            stage="request_validation", field="params.inputs.execution_context_json",
+                            code="INVALID_FIELD_VALUE")
     for field, limit in (("changed_paths", 100), ("input_evidence_ids", 100), ("hypothesis_ids", 20),
                          ("measurement_contracts", 10)):
         value = context.get(field)
