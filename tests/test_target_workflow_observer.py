@@ -48,6 +48,69 @@ class ObserverWorkflowTriggerTests(unittest.TestCase):
         self.assertNotIn("      - Gateway target workflow lifecycle observer", workflow)
 
 
+class PaginationSafetyTests(unittest.TestCase):
+    def test_canonical_repository_id_path_is_bound_to_exact_repo_and_endpoint(self):
+        self.assertTrue(observer.pagination_path_is_allowed(
+            "https://api.github.com/repositories/123/issues?per_page=100&page=2",
+            "/repos/owner/repo/issues",
+            123,
+        ))
+        self.assertTrue(observer.pagination_path_is_allowed(
+            "https://api.github.com/repos/owner/repo/issues?per_page=100&page=2",
+            "/repos/owner/repo/issues",
+            123,
+        ))
+        self.assertFalse(observer.pagination_path_is_allowed(
+            "https://api.github.com/repositories/456/issues?per_page=100&page=2",
+            "/repos/owner/repo/issues",
+            123,
+        ))
+        self.assertFalse(observer.pagination_path_is_allowed(
+            "https://api.github.com/repos/owner/repo/pulls?per_page=100&page=2",
+            "/repos/owner/repo/issues",
+            123,
+        ))
+        self.assertFalse(observer.pagination_path_is_allowed(
+            "https://evil.invalid/repositories/123/issues?per_page=100&page=2",
+            "/repos/owner/repo/issues",
+            123,
+        ))
+
+    @patch("scripts.observe_target_workflows.request")
+    def test_paginate_follows_canonical_repository_id_link(self, request):
+        request.side_effect = [
+            ([{"number": 1}], {
+                "link": '<https://api.github.com/repositories/123/issues?per_page=100&page=2>; rel="next"'
+            }),
+            ([{"number": 2}], {}),
+        ]
+        items = observer.paginate(
+            "token",
+            "/repos/owner/repo/issues?per_page=100",
+            "/repos/owner/repo/issues",
+            123,
+        )
+        self.assertEqual([item["number"] for item in items], [1, 2])
+        self.assertEqual(
+            request.call_args_list[1].args[2],
+            "/repositories/123/issues?per_page=100&page=2",
+        )
+
+    @patch("scripts.observe_target_workflows.request")
+    def test_paginate_rejects_foreign_repository_before_following_link(self, request):
+        request.return_value = ([], {
+            "link": '<https://api.github.com/repositories/456/issues?per_page=100&page=2>; rel="next"'
+        })
+        with self.assertRaisesRegex(ValueError, "exact repository identity or endpoint"):
+            observer.paginate(
+                "token",
+                "/repos/owner/repo/issues?per_page=100",
+                "/repos/owner/repo/issues",
+                123,
+            )
+        self.assertEqual(request.call_count, 1)
+
+
 class TargetMarkerValidationTests(unittest.TestCase):
     def test_accepts_exact_gateway_authored_marker_and_body_digest(self):
         issue, comment, marker = fixture()
@@ -172,8 +235,10 @@ class UnconfirmedCancelReconciliationTests(unittest.TestCase):
         self.assertEqual(record["request_id"], "cancel-reconcile-test-01")
 
     @patch("scripts.observe_target_workflows.paginate")
-    def test_discovery_includes_authenticated_unconfirmed_cancellations(self, paginate):
+    @patch("scripts.observe_target_workflows.request")
+    def test_discovery_includes_authenticated_unconfirmed_cancellations(self, request, paginate):
         issue, comment = self.fixture()
+        request.return_value = ({"id": 123, "full_name": GATEWAY}, {})
         paginate.side_effect = [[], [issue], [comment]]
         records = observer.discover("gateway-token", GATEWAY)
         self.assertEqual(len(records), 1)
@@ -399,7 +464,9 @@ class TerminalTrackerRediscoveryTests(unittest.TestCase):
         issue, comment, marker = fixture()
         marker["status"] = "target_succeeded"
         comment["body"] = observer.MARKER + "\n" + json.dumps(marker)
-        with patch("scripts.observe_target_workflows.paginate", side_effect=[[issue], [comment], []]):
+        with patch("scripts.observe_target_workflows.request", return_value=({"id": 123, "full_name": GATEWAY}, {})), patch(
+            "scripts.observe_target_workflows.paginate", side_effect=[[issue], [comment], []]
+        ):
             records = observer.discover("gateway-token", GATEWAY)
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]["status"], "target_succeeded")
@@ -429,7 +496,9 @@ class UntrustedTargetTrackerTests(unittest.TestCase):
         issue, comment, marker = fixture()
         issue["labels"] = [{"name": "gateway-target-run"}]
         issue["created_at"] = "2026-12-11T10:00:00Z"
-        with patch("scripts.observe_target_workflows.paginate", side_effect=[[issue], [], []]):
+        with patch("scripts.observe_target_workflows.request", return_value=({"id": 123, "full_name": GATEWAY}, {})), patch(
+            "scripts.observe_target_workflows.paginate", side_effect=[[issue], [], []]
+        ):
             records = observer.discover("gateway-token", GATEWAY)
         self.assertEqual(len(records), 1)
         self.assertTrue(records[0]["untrusted"])
@@ -442,11 +511,11 @@ class UntrustedTargetTrackerTests(unittest.TestCase):
         issue, comment, marker = fixture()
         issue["labels"] = [{"name": "gateway-target-run"}]
         issue["created_at"] = "2026-12-11T10:00:00Z"
-        request.return_value = (issue, {})
+        request.side_effect = [({"id": 123, "full_name": GATEWAY}, {}), (issue, {})]
         validated, disposition = observer.load_untrusted_target_issue("gateway-token", GATEWAY, 7)
         self.assertEqual(validated["number"], 7)
         self.assertEqual(disposition, "manual_review")
-        request.assert_called_once()
+        self.assertEqual(request.call_count, 2)
         paginate.assert_called_once()
 
 
@@ -473,7 +542,9 @@ class StaleTargetRunIndexTests(unittest.TestCase):
         issue["labels"] = [{"name": "gateway-target-run"}]
         issue["created_at"] = "2026-12-11T17:40:00Z"
         queue_comment = self.queue_marker_comment()
-        with patch("scripts.observe_target_workflows.paginate", side_effect=[[issue], [queue_comment], []]):
+        with patch("scripts.observe_target_workflows.request", return_value=({"id": 123, "full_name": GATEWAY}, {})), patch(
+            "scripts.observe_target_workflows.paginate", side_effect=[[issue], [queue_comment], []]
+        ):
             records = observer.discover("gateway-token", GATEWAY)
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]["disposition"], "stale_index")
@@ -483,7 +554,7 @@ class StaleTargetRunIndexTests(unittest.TestCase):
     def test_stale_index_requires_matching_terminal_queue_marker(self, request, paginate):
         issue, _, _ = fixture()
         issue["labels"] = [{"name": "gateway-target-run"}]
-        request.return_value = (issue, {})
+        request.side_effect = [({"id": 123, "full_name": GATEWAY}, {}), (issue, {})]
         paginate.return_value = [self.queue_marker_comment()]
         validated, disposition = observer.load_untrusted_target_issue("gateway-token", GATEWAY, 7)
         self.assertEqual(validated["number"], 7)
@@ -519,6 +590,8 @@ class GatewayResultTerminalPublicationTests(unittest.TestCase):
             if method == "PATCH":
                 updated_body = payload["body"]
                 return None, {}
+            if method == "GET" and path == f"/repos/{GATEWAY}":
+                return {"id": 123, "full_name": GATEWAY}, {}
             if method == "GET":
                 return {"body": updated_body}, {}
             return None, {}
@@ -533,7 +606,8 @@ class GatewayResultTerminalPublicationTests(unittest.TestCase):
         self.assertEqual(updated["data"]["target_workflow"]["conclusion"], "success")
 
     @patch("scripts.observe_target_workflows.paginate")
-    def test_actions_bot_lookalike_is_not_accepted_as_gateway_result(self, paginate):
+    @patch("scripts.observe_target_workflows.request", return_value=({"id": 123, "full_name": GATEWAY}, {}))
+    def test_actions_bot_lookalike_is_not_accepted_as_gateway_result(self, request, paginate):
         comment = {"id": 555, "user": {"id": observer.BOT_ID, "login": observer.BOT_LOGIN},
                    "body": "gateway-result:v1\\n\\nRequest: " + REQUEST_ID}
         paginate.return_value = [comment]
@@ -543,7 +617,8 @@ class GatewayResultTerminalPublicationTests(unittest.TestCase):
                 "target_failed", "failure")
 
     @patch("scripts.observe_target_workflows.paginate", return_value=[])
-    def test_missing_result_comment_fails_closed(self, paginate):
+    @patch("scripts.observe_target_workflows.request", return_value=({"id": 123, "full_name": GATEWAY}, {}))
+    def test_missing_result_comment_fails_closed(self, request, paginate):
         with self.assertRaisesRegex(ValueError, "missing or ambiguous"):
             observer.update_gateway_result_target_outcome("gateway-token", GATEWAY, 7,
                 {"request_id": REQUEST_ID, "run_id": 123, "run_url": "https://github.com/x/y/actions/runs/123"},
