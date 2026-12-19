@@ -185,7 +185,7 @@ class FakeClient:
         if path.endswith("/git/ref/heads/gateway-acceptance"):
             return {"ref": "refs/heads/gateway-acceptance", "object": {"sha": SHA}}
         if path.endswith("/contents/gateway-acceptance.txt?ref=gateway-acceptance"):
-            return {"path": "gateway-acceptance.txt", "sha": "file-blob-sha", "encoding": "base64", "content": "Z2F0ZXdheQ=="
+            return {"path": "gateway-acceptance.txt", "sha": "file-blob-sha", "encoding": "base64", "content": "Z2F0ZXdheQ=="}
         if "/git/ref/heads/old-branch" in path:
             if self.deleted_ref:
                 raise GitHubAPIError(404, "not found")
