@@ -296,6 +296,17 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn('"pages": "pages"', contract)
         self.assertIn('"pages": "write", "administration": "write"', contract)
 
+    def test_apply_reauthenticates_source_issue_with_scoped_gateway_app_token(self):
+        token = self.apply.split("Mint a read-only Gateway App token for source Issue verification", 1)[1].split("\n      - name:", 1)[0]
+        request = self.apply.split("Re-fetch and authenticate the exact source Issue", 1)[1].split("Validate envelope, schema, and operation parameters", 1)[0]
+        self.assertIn("permission-issues: read", token)
+        self.assertIn("permission-metadata: read", token)
+        self.assertIn("repositories: ${{ github.event.repository.name }}", token)
+        self.assertIn("GH_TOKEN: ${{ steps.gateway-source-issue-token.outputs.token }}", request)
+        self.assertNotIn("GH_TOKEN: ${{ github.token }}", request)
+        self.assertNotIn("permission-issues: write", token)
+        self.assertNotIn("permission-actions: write", token)
+
     def test_apply_revalidates_exact_issue_and_does_not_forward_app_token(self):
         self.assertIn("EXPECTED_DIGEST",self.apply)
         self.assertIn("EXPECTED_ACTOR_ID",self.apply)
