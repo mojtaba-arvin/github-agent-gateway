@@ -104,12 +104,16 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertIn("gateway-manual-review", quarantine)
         self.assertIn("gateway-request", quarantine)
 
-    def test_product_release_workflow_accepts_gateway_dispatch_correlation(self):
+    def test_product_release_workflow_is_tag_push_artifact_source(self):
         root = Path(__file__).resolve().parents[1]
         workflow = (root / ".github/workflows/gateway-product-release.yml").read_text(encoding="utf-8")
-        self.assertIn("run-name: Gateway Product Release / ${{ inputs.gateway_request_id || inputs.tag }}", workflow)
-        self.assertTrue(_run_name_contains_request_input(workflow, "gateway_request_id"))
-        self.assertTrue(_workflow_declares_dispatch_input(workflow, "gateway_request_id"))
+        self.assertIn("run-name: Gateway Product Release / ${{ github.ref_name }}", workflow)
+        self.assertIn('  push:\n    tags:\n      - "v*"', workflow)
+        self.assertNotIn("workflow_dispatch:", workflow)
+        self.assertIn("name: gateway-product-release", workflow)
+        self.assertIn("actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a", workflow)
+        self.assertIn("gateway-release-manifest.json", workflow)
+        self.assertNotIn("gh release create", workflow)
 
     def test_gh012_homepage_acceptance_is_explicitly_pending(self):
         root = Path(__file__).resolve().parents[1]
