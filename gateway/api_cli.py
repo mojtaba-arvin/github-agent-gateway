@@ -273,7 +273,7 @@ def validate(args: argparse.Namespace) -> int:
         values["idempotency_key"] = request.params.get("idempotency_key", "")
         if request.operation == "bootstrap.adoption":
             values["bootstrap_mode"] = request.params.get("operation", "")
-    elif request.operation == "workflow.dispatch":
+    elif request.operation in {"workflow.dispatch", "rest.releases.publish_bundle"}:
         values["idempotency_key"] = request.params.get("idempotency_key", "")
     for permission,value in permission_outputs(request).items():
         values["permission_"+PERMISSION_INPUTS[permission].replace("-","_")]=value
