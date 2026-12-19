@@ -45,7 +45,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         rc5 = changelog.split("## [0.1.1-rc.5]", 1)[1].split("\n## [", 1)[0]
         self.assertIn("primary GH-021 Template Update source", unreleased)
         self.assertIn(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, unreleased)
-        self.assertIn("frozen functional source snapshot", unreleased)
+        self.assertIn("frozen Bootstrap 0.2.0 functional source snapshot", unreleased)
         self.assertIn("ef7512189ca516b2279925cfe361324f11c33aa6", unreleased)
         self.assertIn("metadata-only", unreleased)
         self.assertIn("must not be used", unreleased)
