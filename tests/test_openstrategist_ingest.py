@@ -23,6 +23,12 @@ class ApiUsageArtifactWrapperTests(unittest.TestCase):
         self.assertEqual(collector.operation, "openstrategist.evidence_ingestion")
         self.assertEqual(collector.capability_id, "OPENSTRATEGIST-SOURCE")
 
+    def test_ingestion_workflow_uploads_per_repository_collector_usage(self):
+        workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/openstrategist-evidence-ingestion.yml").read_text(encoding="utf-8")
+        self.assertIn("source/*/api-usage.json", workflow)
+        self.assertIn("openstrategist-collector-api-usage-${{ github.run_id }}", workflow)
+        self.assertIn("retention-days: 7", workflow)
+
 
 class ExactRepositoryTokenTests(unittest.TestCase):
     def test_collector_subprocess_receives_only_the_exact_source_token(self):
