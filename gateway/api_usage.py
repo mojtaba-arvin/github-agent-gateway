@@ -83,7 +83,7 @@ class ApiUsageCollector:
         elapsed_ms: int,
         headers: Any = None,
     ) -> None:
-        if credential_kind not in {"installation", "app_jwt", "user", "anonymous", "unknown"}:
+        if credential_kind not in {"installation", "app_jwt", "user", "job_token", "anonymous", "unknown"}:
             credential_kind = "unknown"
         if api_family not in {"rest", "graphql", "upload"}:
             api_family = "other"
@@ -146,7 +146,7 @@ class ApiUsageCollector:
     def render_markdown(self) -> str:
         data = self.snapshot()
         lines = [
-            "### GitHub App API usage",
+            "### GitHub API usage",
             f"- Operation: `{data['operation']}` ({data['capability_id']})",
             f"- HTTP attempts: {data['request_count']}",
             f"- Aggregate elapsed time: {data['elapsed_ms']} ms",
