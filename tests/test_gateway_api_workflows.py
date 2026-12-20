@@ -48,6 +48,15 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("ref: main",checkout)
         self.assertIn('"gateway_sha": os.environ["GATEWAY_SHA"]',self.preview)
 
+    def test_explicit_retry_restores_original_admission_and_blocks_manual_review(self):
+        source=(ROOT/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        self.assertIn("restore_retry_admission_record",self.preview)
+        self.assertIn('if "gateway-manual-review" in labels:',self.preview)
+        self.assertIn("retry_preview_gateway_sha",source)
+        self.assertIn("retry_preview_run",source)
+        self.assertIn("MANUAL_REVIEW_REQUIRED",source)
+        self.assertIn("retry_authorized",source)
+
     def test_apply_uses_validate_contract_for_exact_request_identity(self):
         contract = self.apply.split("id: contract", 1)[1].split("\n      - name:", 1)[0]
         self.assertIn("validate-contract", contract)
