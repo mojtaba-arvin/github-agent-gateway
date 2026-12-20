@@ -53,6 +53,7 @@ class AdmissionCandidateExportTests(unittest.TestCase):
         rendered = str(first)
         self.assertNotIn("Owner/Private-Repo", rendered)
         self.assertNotIn("request-secret-id", rendered)
+        self.assertEqual(first["operation_variant"], "default")
 
     def test_bootstrap_apply_and_graphql_mutation_flags_come_from_validated_spec(self):
         apply = admission_candidate_record(
@@ -75,7 +76,9 @@ class AdmissionCandidateExportTests(unittest.TestCase):
         )
         self.assertTrue(apply["is_apply"])
         self.assertTrue(apply["mutates_target"])
+        self.assertEqual(apply["operation_variant"], "template_update_apply")
         self.assertTrue(graphql["graphql_mutation"])
+        self.assertEqual(graphql["operation_variant"], "mutation")
         self.assertFalse(graphql["is_apply"])
 
     def test_read_only_repository_admin_audit_is_not_marked_as_target_mutation(self):
@@ -89,6 +92,7 @@ class AdmissionCandidateExportTests(unittest.TestCase):
             self.record, self.issue, self.now,
         )
         self.assertFalse(audit["mutates_target"])
+        self.assertEqual(audit["operation_variant"], "repository_admin_audit")
         self.assertFalse(audit["is_apply"])
 
     def test_active_request_has_no_due_time(self):
