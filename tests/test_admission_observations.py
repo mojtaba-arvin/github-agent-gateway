@@ -41,7 +41,7 @@ def usage_snapshot(
         "retry_after_epoch": retry_after,
     }
     return {
-        "schema_version": 2,
+        "schema_version": 3,
         "generated_at_epoch": generated_at,
         "operation": operation,
         "capability_id": "GH-020",
