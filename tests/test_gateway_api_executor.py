@@ -2196,6 +2196,7 @@ class P1RestCapabilityTests(unittest.TestCase):
                     "number": 61,
                     "title": "E-007 work",
                     "body": "Preserve old-branch until issue is complete.",
+                    "repository_url": f"https://api.github.com/repos/{REPO}",
                 }]
         client = LinkedIssue()
         with patch("gateway.api_executor.GitHubClient", return_value=client):
@@ -2211,6 +2212,7 @@ class P1RestCapabilityTests(unittest.TestCase):
                     "number": 42,
                     "title": "retire old-branch",
                     "body": "request for old-branch",
+                    "repository_url": f"https://api.github.com/repos/{REPO}",
                 }]
         client = SourceIssue()
         with patch("gateway.api_executor.GitHubClient", return_value=client), patch.dict(
