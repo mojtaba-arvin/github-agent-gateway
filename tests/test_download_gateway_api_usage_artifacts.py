@@ -175,6 +175,49 @@ class ArtifactDownloadTests(unittest.TestCase):
             self.assertNotIn("artifact_name", result["artifacts"][-1])
             self.assertNotIn("gateway-admission-candidates-901", json.dumps(result))
 
+    def test_requested_candidate_artifact_is_pinned_instead_of_newer_latest(self):
+        payload = {
+            "artifacts": [
+                artifact(22, name="gateway-admission-candidates-901",
+                         created_at="2026-12-20T00:02:00Z"),
+                artifact(23, name="gateway-admission-candidates-899",
+                         created_at="2026-12-19T23:59:00Z"),
+            ]
+        }
+        calls = []
+
+        def fake_gh(args):
+            calls.append(args)
+            if args[0] == "api":
+                return json.dumps(payload)
+            destination = Path(args[args.index("--dir") + 1])
+            (destination / "gateway-admission-candidates.json").write_text(
+                json.dumps({"artifact_id": 23}), encoding="utf-8",
+            )
+            return ""
+
+        with tempfile.TemporaryDirectory() as temp, patch.object(downloader, "_gh", side_effect=fake_gh):
+            result = downloader.download_usage_artifacts(
+                "owner/repo", Path(temp), candidate_artifact_id=23,
+            )
+            latest = json.loads((Path(temp) / "candidates" / "latest.json").read_text())
+        candidate_calls = [
+            call for call in calls
+            if call[0] == "run" and call[call.index("--name") + 1].startswith("gateway-admission-candidates-")
+        ]
+        self.assertEqual(len(candidate_calls), 1)
+        self.assertEqual(candidate_calls[0][candidate_calls[0].index("--name") + 1],
+                         "gateway-admission-candidates-899")
+        self.assertEqual(latest["artifact_id"], 23)
+        self.assertTrue(result["candidate_artifact_downloaded"])
+        self.assertEqual(result["artifacts"][-1]["artifact_id"], 23)
+
+    def test_requested_candidate_artifact_must_exist_in_bounded_unexpired_inventory(self):
+        payload = {"artifacts": [artifact(22, name="gateway-admission-candidates-901")]}
+        with patch.object(downloader, "_gh", return_value=json.dumps(payload)):
+            with self.assertRaisesRegex(ValueError, "requested candidate artifact ID"):
+                downloader.list_usage_artifacts("owner/repo", candidate_artifact_id=99)
+
     def test_failed_or_malformed_artifact_download_is_skipped(self):
         payload = {"artifacts": [artifact(12)]}
 
