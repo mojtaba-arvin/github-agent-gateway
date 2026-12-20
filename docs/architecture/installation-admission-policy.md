@@ -23,11 +23,13 @@ A request is classified from observed API-family and rate-limit-resource signals
 
 ## Priority and fairness
 
-Priority is derived from a reviewed operation allowlist:
+Priority is derived from the reviewed API operation registry and explicit recovery allowlist:
 
 1. **Recovery** — workflow cancellation and Gateway reconciliation operations.
-2. **Apply/release** — explicitly enumerated mutating operations such as PR branch updates, ref changes, workflow dispatch, and Bootstrap Apply.
+2. **Apply/release** — operations whose registered permission set includes a write permission, plus explicitly enumerated internal mutations.
 3. **Background** — reads, inventory, and unrecognized operations by default.
+
+For GraphQL, the caller must pass the mutation classification produced by the trusted query parser; the request body cannot set its own priority.
 
 Within a priority class, older admitted work is selected first. Aging promotes a request one priority level per configured aging interval, with a floor at Recovery. The interval is a required policy value; this module does not invent a default.
 
