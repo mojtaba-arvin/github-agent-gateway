@@ -84,6 +84,7 @@ class RequestDemand:
     estimated_cost_units: int
     mutates_target: bool = True
     due_at_epoch: int = 0
+    graphql_mutation: bool = False
 
     def __post_init__(self) -> None:
         if not self.request_id or not self.operation or not self.target_repository:
@@ -96,7 +97,9 @@ class RequestDemand:
             raise ValueError("request resource class must be explicit")
         if not isinstance(self.priority_class, PriorityClass):
             raise ValueError("request priority class must be explicit")
-        if self.priority_class != priority_for_operation(self.operation):
+        if self.priority_class != priority_for_operation(
+            self.operation, graphql_mutation=self.graphql_mutation,
+        ):
             raise ValueError("request priority must match the reviewed operation allowlist")
 
 
