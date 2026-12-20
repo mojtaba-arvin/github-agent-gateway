@@ -54,3 +54,25 @@ The latest fresh installation Core snapshot reported 5,618 remaining units. Two 
 The candidate snapshot contained one active `workflow.dispatch` and zero due candidates. Therefore this run validates collection and aggregation, but it does not yet demonstrate a shadow admission or deferral decision. `GATEWAY_ADMISSION_POLICY_JSON` remains unconfigured (`policy_configured=false`, `shadow_decisions_enabled=false`). No numeric production concurrency, reserve, or retry defaults are selected from this narrow workload sample.
 
 The observer remains manual-only and read-only. Broader workload coverage, a reviewed shadow-only policy configuration, and a bounded candidate set that exercises safe deferral are still required before the live acceptance criterion or production-default boundary can be marked complete.
+
+
+## Paginated 14-day admission observation (2026-12-20)
+
+The bounded artifact inventory pagination fix was merged in PR #10234. The subsequent manual-only observer run [#50624605567](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/50624605567) used a 900-second rate-limit snapshot freshness window and a 1,209,600-second (14-day) operation-cost window.
+
+- 99 usage artifacts were downloaded and all 99 were valid schema-v4 installation telemetry artifacts.
+- No cost artifacts were stale or future-dated.
+- The metadata scan visited 6 pages and hit the 100-artifact selection bound (inventory_truncated=true). The report is therefore a bounded recent sample, not a complete inventory of all 4,873 repository artifacts.
+- The latest candidate snapshot was read back from artifact [#17365571121](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/50624573556/artifacts/17365571121). It contained one active workflow.dispatch and one due, read-only rest.rulesets.get request. The active request had a known cost distribution; the queued rest.rulesets.get operation did not.
+
+| Operation | Resource | Samples | p50 cost units | p95 cost units | Status |
+|---|---|---:|---:|---:|---|
+| rest.refs.delete/default | REST Core | 76 | 26 | 39 | Ready |
+| workflow.dispatch/default | REST Core | 11 | 8 | 11 | Ready |
+| gateway.instance.qualify/default | REST Core | 10 | 9 | 9 | Ready |
+| rest.branch_protection.get/default | REST Core | 1 | — | — | Insufficient samples |
+| rest.rulesets.list/default | REST Core | 1 | — | — | Insufficient samples |
+
+The latest fresh installation REST Core budget reported 5,201 remaining units, observed at epoch 1,797,769,385 with reset at epoch 1,797,770,457. There were 89 stale rate-limit snapshots; only one fresh resource-budget snapshot remained eligible. No fresh GraphQL Points, Search, Upload, or secondary-limit budget was available in this observation.
+
+The policy remains unconfigured (policy_configured=false, shadow_decisions_enabled=false). No numeric global in-flight limit or recovery reservation is inferred from this report. The artifact scan reached its configured selection bound, the latest queued rest.rulesets.get candidate lacks five cost samples, and the fresh capacity evidence covers only REST Core. This run validates the expanded cost-sample coverage but does not yet satisfy controlled shadow/live acceptance.
