@@ -22,6 +22,7 @@ def usage_snapshot(
     remaining: int | None = 20,
     credential_kind: str = "installation",
     resource_class: str = "rest_core",
+    operation_variant: str | None = None,
     secondary: bool = False,
     retry_after: int | None = None,
 ) -> dict:
@@ -41,9 +42,10 @@ def usage_snapshot(
         "retry_after_epoch": retry_after,
     }
     return {
-        "schema_version": 3,
+        "schema_version": 4,
         "generated_at_epoch": generated_at,
         "operation": operation,
+        "operation_variant": operation_variant or ("mutation" if operation == "graphql.request" else "default"),
         "capability_id": "GH-020",
         "groups": [group],
         "rate_limits": [rate_limit],
@@ -125,6 +127,9 @@ def candidate(
     return {
         "request_id": request_id,
         "operation": operation,
+        "operation_variant": extra.pop(
+            "operation_variant", "mutation" if operation == "graphql.request" else "default"
+        ),
         "resource_class": resource_class,
         "target_id": target_id,
         "admitted_at_epoch": 90,
@@ -271,7 +276,7 @@ class UsageAggregationTests(unittest.TestCase):
 
     def test_invalid_artifacts_are_counted_and_ignored(self):
         result = aggregate_usage_snapshots(
-            [None, {"schema_version": 2}, usage_snapshot()],
+            [None, {"schema_version": 3}, usage_snapshot()],
             now_epoch=100,
             snapshot_max_age_seconds=30,
             cost_sample_max_age_seconds=50,
