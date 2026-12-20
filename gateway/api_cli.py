@@ -10,7 +10,7 @@ import sys
 
 from .api_contract import MARKER, PERMISSION_INPUTS, parse_request, permission_outputs, request_digest
 from .api_executor import GitHubAPIError, GitHubClient, execute
-from .api_usage import ApiUsageCollector, capture_api_usage
+from .api_usage import ApiUsageCollector, capture_api_usage, operation_variant_for_request
 from .mutation_lifecycle import mutation_evidence_scope
 from .owner_standing_authorization import owner_standing_authorization
 from .rate_limit import retry_at_iso, safe_rate_limit_headers
@@ -328,7 +328,15 @@ def run_execute(args: argparse.Namespace) -> int:
         if target_app_id <= 0 or target_installation_id <= 0:
             raise TaskError("Gateway App identity or installation ID output is invalid")
     standing_authorization = owner_standing_authorization(actor_id_int, actor_login, request.repository) if request.operation == "rest.refs.delete" else None
-    usage = ApiUsageCollector(request.operation, request.spec.capability_id)
+    usage = ApiUsageCollector(
+        request.operation,
+        request.spec.capability_id,
+        operation_variant_for_request(
+            request.operation,
+            request.params,
+            graphql_mutation=request.spec.graphql_mutation is True,
+        ),
+    )
     try:
         with capture_api_usage(usage), mutation_evidence_scope(client.mutation_evidence):
             try:

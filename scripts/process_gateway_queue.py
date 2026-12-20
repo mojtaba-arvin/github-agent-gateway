@@ -9,7 +9,7 @@ ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from typing import Any
 from gateway.rate_limit import is_rate_limit_response
-from gateway.api_usage import ApiUsageCollector, capture_api_usage, record_api_request
+from gateway.api_usage import ApiUsageCollector, capture_api_usage, operation_variant_for_request, record_api_request
 from gateway.api_cli import write_usage_artifact
 from gateway.issue_lifecycle import close_reason_for_result, bootstrap_template_apply_waits_for_merge
 from gateway.mutation_lifecycle import (
@@ -275,6 +275,7 @@ def runner_state_snapshot()->dict[str,str]:
         "GITHUB_EVENT_NAME","GITHUB_EVENT_SCHEDULE","GITHUB_REF","GITHUB_JOB","RUNNER_NAME","RUNNER_OS")
     return {name.lower():os.environ.get(name,"") for name in names}
 
+MAX_ADMISSION_SHADOW_CANDIDATES=100
 MAX_REPOSITORY_QUEUED_RUNS=100
 MAX_REPOSITORY_RUN_INVENTORY=10
 MAX_STALE_RUN_SOURCE_LOOKUPS=3
@@ -747,6 +748,45 @@ def epoch(value:str)->int:
     parsed=datetime.fromisoformat(value.replace("Z","+00:00"))
     if parsed.tzinfo is None: parsed=parsed.replace(tzinfo=timezone.utc)
     return int(parsed.timestamp())
+
+def admission_candidate_record(request:Any,record:dict[str,Any],issue:dict[str,Any],
+        now_epoch:int,*,active:bool=False)->dict[str,Any]|None:
+    """Return a privacy-safe shadow candidate derived from a validated Gateway request."""
+    request_id=request.request_id
+    repository=request.repository
+    operation=request.operation
+    if not isinstance(request_id,str) or not request_id or not isinstance(repository,str) or not repository:
+        return None
+    if not isinstance(operation,str) or not operation:
+        return None
+    started=record.get("queued_at") or record.get("admitted_at") or issue.get("created_at")
+    try:
+        admitted_at=epoch(str(started))
+        retry_at=record.get("retry_at")
+        due_at=0 if active else epoch(str(retry_at)) if isinstance(retry_at,str) else now_epoch
+    except (ValueError,OverflowError):
+        return None
+    permissions=request.permissions
+    if not isinstance(permissions,dict):
+        return None
+    mutates_target=any(access=="write" for access in permissions.values())
+    params=request.params if isinstance(request.params,dict) else {}
+    if operation=="bootstrap.adoption" and params.get("operation")=="repository_admin_audit":
+        mutates_target=False
+    is_bootstrap=operation in {"bootstrap.adoption","bootstrap.self_adoption"}
+    return {
+        "request_id":hashlib.sha256(request_id.encode("utf-8")).hexdigest(),
+        "operation":operation,
+        "operation_variant":operation_variant_for_request(
+            operation,params,graphql_mutation=request.spec.graphql_mutation is True,
+        ),
+        "target_id":"sha256:"+hashlib.sha256(repository.casefold().encode("utf-8")).hexdigest(),
+        "admitted_at_epoch":admitted_at,
+        "due_at_epoch":due_at,
+        "mutates_target":mutates_target,
+        "graphql_mutation":request.spec.graphql_mutation is True,
+        "is_apply":request.spec.high_risk is True if is_bootstrap else False,
+    }
 
 def parse_result(body:str)->dict[str,Any]|None:
     """Parse the stable result header and bounded structured payload used for identity verification."""
@@ -1540,6 +1580,8 @@ def main()->int:
     else:
         preview_runs,preview_inventory_complete=[],True
     ready=[]; ready_repositories:set[str]=set(); seen_request_ids:dict[str,dict[str,Any]]={}; seen_idempotency:dict[tuple[str,str,str],dict[str,Any]]={}; queued_age_seconds=[]; due_queue_age_seconds=[]; due_not_selected=[]; due_issue_numbers=set(); queued_requests_seen=0; due_requests_seen=0; inventory_counts={"records":0,"queued":0,"dispatching":0,"manual_review":0,"completed":0,"failed":0,"other_status":0,"malformed_markers":0,"unmarked_gateway_issues":0,"open_issues":0,"closed_issues":0,"records_with_queue_run_id":0,"records_with_terminal_result":0,"result_comment_candidates":0,"source_identity_mismatches":0,"request_identity_mismatches":0,"invalid_request_contracts":0}; summary=[]; selected_wait_seconds=[]; manual_reviews=[]
+    shadow_active_requests:list[dict[str,Any]]=[]; shadow_requests:list[dict[str,Any]]=[]
+    shadow_active_requests_truncated=False; shadow_requests_truncated=False
     for issue in issues:
         if not isinstance(issue.get("number"),int) or not is_gateway_request_issue(issue): continue
         issue_labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
@@ -1745,6 +1787,13 @@ def main()->int:
             note_due_not_selected(issue,record,"targeted reconciliation mode is read-only")
             continue
         if status=="dispatching":
+            if scan_mode!="inventory_only":
+                active_candidate=admission_candidate_record(request,record,issue,now,active=True)
+                if active_candidate is not None:
+                    if len(shadow_active_requests)<MAX_ADMISSION_SHADOW_CANDIDATES:
+                        shadow_active_requests.append(active_candidate)
+                    else:
+                        shadow_active_requests_truncated=True
             if scan_mode not in {"recovery_only","targeted_reconcile","all"}:
                 summary.append("Dispatching state is owned by the recovery-only scanner; active queue admission skipped it.")
                 continue
@@ -1863,11 +1912,6 @@ def main()->int:
             summary.append(f"Issue #{issue['number']}: maximum retry count reached; manual review required.")
             note_due_not_selected(issue,record,"maximum automatic retry count reached")
             continue
-        slot_disposition=queue_batch_slot_disposition(len(ready),ready_repositories,request.repository)
-        if slot_disposition=="target_serialization":
-            summary.append(f"Issue #{issue['number']}: another request for this target is already in the batch; deferred to the next drain.")
-            note_due_not_selected(issue,record,"another request for this target is already in the current batch")
-            continue
         try:
             admitted_sha=admitted_gateway_revision(record)
         except ValueError:
@@ -1877,6 +1921,17 @@ def main()->int:
             index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
             summary.append(f"Issue #{issue['number']}: admitted Gateway revision is missing or invalid; manual review required.")
             note_due_not_selected(issue,record,"immutable admitted Gateway SHA is missing or invalid")
+            continue
+        shadow_candidate=admission_candidate_record(request,record,issue,now)
+        if shadow_candidate is not None:
+            if len(shadow_requests)<MAX_ADMISSION_SHADOW_CANDIDATES:
+                shadow_requests.append(shadow_candidate)
+            else:
+                shadow_requests_truncated=True
+        slot_disposition=queue_batch_slot_disposition(len(ready),ready_repositories,request.repository)
+        if slot_disposition=="target_serialization":
+            summary.append(f"Issue #{issue['number']}: another request for this target is already in the batch; deferred to the next drain.")
+            note_due_not_selected(issue,record,"another request for this target is already in the current batch")
             continue
         queue_run_id=os.environ.get("GITHUB_RUN_ID","")
         queue_run_url=(os.environ.get("GITHUB_SERVER_URL","https://github.com")+"/"+repository+"/actions/runs/"+queue_run_id) if queue_run_id.isdigit() else ""
@@ -1899,6 +1954,20 @@ def main()->int:
         if ready or METRICS["api_writes"]!=0:
             raise RuntimeError("inventory_only must not schedule requests or perform API writes")
     write_output(ready)
+    candidate_path=os.environ.get("GATEWAY_ADMISSION_CANDIDATES_FILE","")
+    if candidate_path and scan_mode in {"all","active_queue"}:
+        candidate_snapshot={
+            "schema_version":1,
+            "observed_at_epoch":now,
+            "active_requests":shadow_active_requests,
+            "requests":shadow_requests,
+            "active_requests_truncated":shadow_active_requests_truncated,
+            "requests_truncated":shadow_requests_truncated,
+        }
+        Path(candidate_path).write_text(
+            json.dumps(candidate_snapshot,sort_keys=True,separators=(",",":"))+"\n",
+            encoding="utf-8",
+        )
     deferred_ids=[item["request_id"] for item in due_not_selected if item.get("request_id")]
     output_path=os.environ.get("GITHUB_OUTPUT")
     if output_path:

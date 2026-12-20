@@ -38,13 +38,17 @@ class ArtifactInventoryTests(unittest.TestCase):
                 artifact(3, expired=True),
                 artifact(4, size=downloader.MAX_ARTIFACT_BYTES + 1),
                 artifact(5, run_id=0),
+                artifact(6, name="gateway-admission-candidates-456"),
             ]
         }
         with patch.object(downloader, "_gh", return_value=json.dumps(payload)):
             result = downloader.list_usage_artifacts("owner/repo")
-        self.assertEqual(len(result), 1)
-        self.assertEqual(result[0]["artifact_id"], 1)
-        self.assertEqual(result[0]["artifact_name"], "gateway-api-usage-12-1001")
+        self.assertEqual(len(result), 2)
+        usage = next(item for item in result if item["kind"] == "usage")
+        candidate = next(item for item in result if item["kind"] == "candidate")
+        self.assertEqual(usage["artifact_id"], 1)
+        self.assertEqual(usage["artifact_name"], "gateway-api-usage-12-1001")
+        self.assertEqual(candidate["artifact_name"], "gateway-admission-candidates-456")
 
     def test_inventory_rejects_invalid_repository_identity(self):
         with self.assertRaisesRegex(ValueError, "repository identity"):
@@ -85,6 +89,49 @@ class ArtifactDownloadTests(unittest.TestCase):
         self.assertTrue(result["artifacts"][0]["downloaded"])
         self.assertNotIn("artifact_name", result["artifacts"][0])
 
+    def test_latest_candidate_artifact_is_copied_to_stable_path(self):
+        payload = {
+            "artifacts": [
+                artifact(21, name="gateway-api-usage-21-900"),
+                artifact(22, name="gateway-admission-candidates-901",
+                         created_at="2026-12-20T00:02:00Z"),
+                artifact(23, name="gateway-admission-candidates-899",
+                         created_at="2026-12-19T23:59:00Z"),
+            ]
+        }
+        calls = []
+
+        def fake_gh(args):
+            calls.append(args)
+            if args[0] == "api":
+                return json.dumps(payload)
+            destination = Path(args[args.index("--dir") + 1])
+            name = args[args.index("--name") + 1]
+            filename = (
+                "gateway-admission-candidates.json"
+                if name.startswith("gateway-admission-candidates-")
+                else "gateway-api-usage.json"
+            )
+            (destination / filename).write_text(
+                json.dumps({"schema_version": 1}), encoding="utf-8",
+            )
+            return ""
+
+        with tempfile.TemporaryDirectory() as temp, patch.object(downloader, "_gh", side_effect=fake_gh):
+            result = downloader.download_usage_artifacts("owner/repo", Path(temp))
+            latest = Path(temp) / "candidates" / "latest.json"
+            self.assertTrue(latest.is_file())
+            self.assertTrue(result["candidate_artifact_downloaded"])
+            candidate_calls = [
+                call for call in calls
+                if call[0] == "run" and call[call.index("--name") + 1].startswith("gateway-admission-candidates-")
+            ]
+            self.assertEqual(len(candidate_calls), 1)
+            self.assertEqual(candidate_calls[0][candidate_calls[0].index("--name") + 1],
+                             "gateway-admission-candidates-901")
+            self.assertNotIn("artifact_name", result["artifacts"][-1])
+            self.assertNotIn("gateway-admission-candidates-901", json.dumps(result))
+
     def test_failed_or_malformed_artifact_download_is_skipped(self):
         payload = {"artifacts": [artifact(12)]}
 
@@ -98,7 +145,7 @@ class ArtifactDownloadTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp, patch.object(downloader, "_gh", side_effect=fake_gh):
             result = downloader.download_usage_artifacts("owner/repo", Path(temp))
             self.assertFalse(result["artifacts"][0]["downloaded"])
-            self.assertEqual(list(Path(temp).rglob("*")), [])
+            self.assertEqual(list(Path(temp).rglob("*.json")), [])
 
     def test_cli_download_failure_does_not_emit_artifact_name_in_manifest(self):
         payload = {"artifacts": [artifact(13, name="gateway-api-usage-999-888")]}

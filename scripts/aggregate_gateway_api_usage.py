@@ -39,7 +39,7 @@ def _render_summary(result: dict[str, Any]) -> str:
         "",
         f"- Generated at (UTC epoch): {result['generated_at_epoch']}",
         f"- Usage artifacts considered: {result['artifacts_considered']}",
-        f"- Valid schema-v3 artifacts: {result['artifacts_valid']}",
+        f"- Valid schema-v4 artifacts: {result['artifacts_valid']}",
         f"- Invalid artifacts: {result['artifacts_invalid']}",
         f"- Stale cost artifacts: {result['stale_cost_artifacts']}",
         f"- Future-dated cost artifacts: {result['future_cost_artifacts']}",
@@ -47,18 +47,18 @@ def _render_summary(result: dict[str, Any]) -> str:
         f"- Policy configured: {str(result['policy_configured']).lower()}",
         f"- Shadow decisions enabled: {str(result['shadow_decisions_enabled']).lower()}",
         "",
-        "| Operation | Resource class | Samples | p50 units | p95 units | Evidence |",
-        "|---|---|---:|---:|---:|---|",
+        "| Operation | Variant | Resource class | Samples | p50 units | p95 units | Evidence |",
+        "|---|---|---|---:|---:|---:|---|",
     ]
     for item in result["operation_costs"]:
         lines.append(
-            f"| {item['operation']} | {item['resource_class']} | {item['sample_count']} | "
+            f"| {item['operation']} | {item['operation_variant']} | {item['resource_class']} | {item['sample_count']} | "
             f"{item['p50_cost_units'] if item['p50_cost_units'] is not None else '—'} | "
             f"{item['p95_cost_units'] if item['p95_cost_units'] is not None else '—'} | "
             f"{item['sample_status']} |"
         )
     if not result["operation_costs"]:
-        lines.append("| — | — | 0 | — | — | no samples |")
+        lines.append("| — | — | — | 0 | — | — | no samples |")
     if result.get("shadow_decisions"):
         lines.extend([
             "",
