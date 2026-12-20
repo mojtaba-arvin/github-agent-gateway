@@ -275,6 +275,7 @@ class TargetRunObservationTests(unittest.TestCase):
             "path": ".github/workflows/ci.yml@refs/heads/main", "head_sha": "a" * 40,
             "head_branch": "main", "html_url": self.record["run_url"],
             "event": "workflow_dispatch", "display_title": f"CI / {REQUEST_ID}",
+            "pull_requests": [],
             "status": "completed", "conclusion": "success",
         }, {})
         status, summary, conclusion = observer.target_state("target-token", self.record)
