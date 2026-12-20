@@ -220,7 +220,7 @@ jobs:
                   "preview_run": os.environ["RUN_URL"],
               }
           Path("gateway-queue-comment.txt").write_text(
-              "gateway-queue:v1\\n" + json.dumps(record, ensure_ascii=False, sort_keys=True, indent=2),
+              "gateway-queue:v1\n" + json.dumps(record, ensure_ascii=False, sort_keys=True, indent=2),
               encoding="utf-8",
           )
           PY
