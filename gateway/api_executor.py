@@ -657,8 +657,10 @@ def _active_branch_workflow_run(
             "inspect sanitized API-usage evidence before retrying"
         )
     for run in runs:
-        if not isinstance(run, dict) or run.get("head_branch") != branch:
-            raise TaskError(f"active workflow inventory returned a mismatched branch for {branch}; page_count=1")
+        if not isinstance(run, dict):
+            raise TaskError(f"active workflow inventory contains a malformed run for branch {branch}; page_count=1")
+        if run.get("head_branch") != branch:
+            continue
         head_sha = run.get("head_sha")
         if not isinstance(head_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", head_sha):
             raise TaskError(f"active workflow inventory omitted a valid head SHA for branch {branch}; page_count=1")
