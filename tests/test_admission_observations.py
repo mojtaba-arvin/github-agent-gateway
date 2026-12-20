@@ -449,7 +449,7 @@ class ShadowDecisionTests(unittest.TestCase):
 
     def test_shadow_marks_stale_or_future_candidate_snapshot_not_evaluated(self):
         aggregate = self.aggregate_with_ready_cost()
-        policy = policy_from_mapping(policy_config())
+        policy = policy_from_mapping({**policy_config(), "snapshot_max_age_seconds": 50})
         stale = self.candidate_snapshot([candidate()])
         stale["observed_at_epoch"] = 0
         stale_result = build_shadow_decisions(aggregate, stale, policy, now_epoch=100)
