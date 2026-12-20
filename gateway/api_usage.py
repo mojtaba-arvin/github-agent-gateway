@@ -6,11 +6,11 @@ repository/ref identifiers.
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
 import re
+import time
+from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from threading import Lock
-import time
 from typing import Any, Iterator, Mapping
 from urllib.parse import urlsplit
 
