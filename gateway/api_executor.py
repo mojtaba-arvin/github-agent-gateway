@@ -1953,15 +1953,6 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         base_sha = live_base_object.get("sha") if isinstance(live_base_object, dict) else None
         if not isinstance(base_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", base_sha):
             raise TaskError("GitHub did not resolve the live pull request base branch SHA")
-        commit_policy_evidence = {
-            "observed_commit_actor": {
-                "id": commit_policy["actor_id"], "login": commit_policy["actor_login"],
-            },
-            "target_commit_identity_policy": {
-                key: value for key, value in commit_policy.items()
-                if key not in {"actor_id", "actor_login", "allowed", "reason"}
-            },
-        }
         comparison = client.get(repo + "/compare/" + base_sha + "..." + current_head_sha)
         if not isinstance(comparison, dict) or type(comparison.get("behind_by")) is not int:
             raise TaskError("GitHub compare response did not establish the pull request's behind count")
@@ -1989,6 +1980,15 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     "message": "GitHub's update-branch commit author is not explicitly allowed by the target COMMIT_IDENTITY.md policy and PR authorization label. Reconcile the branch through a maintainer-authored PR; Gateway will not weaken the target policy or impersonate the maintainer.",
                 }],
             })
+        commit_policy_evidence = {
+            "observed_commit_actor": {
+                "id": commit_policy["actor_id"], "login": commit_policy["actor_login"],
+            },
+            "target_commit_identity_policy": {
+                key: value for key, value in commit_policy.items()
+                if key not in {"actor_id", "actor_login", "allowed", "reason"}
+            },
+        }
         try:
             accepted, _ = client.request("PUT", pull_path + "/update-branch",
                                          {"expected_head_sha": expected_head_sha}, retryable=False)
@@ -2024,7 +2024,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                             diagnostics["github_errors"] = safe_errors
                 return _result(op, "error", {
                     "pull_number": pull_number, "expected_head_sha": expected_head_sha,
-                    **diagnostics,
+                    **commit_policy_evidence, **diagnostics,
                     "errors": [{"code": "UPDATE_REJECTED", "message": "GitHub rejected the update. Inspect github_message/github_errors, then rerun preflight; no automatic replay is performed."}],
                 })
             if exc.status == 403:
@@ -2040,7 +2040,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     diagnostics["accepted_permissions"] = accepted_permissions
                 return _result(op, "error", {
                     "pull_number": pull_number,
-                    **diagnostics,
+                    **commit_policy_evidence, **diagnostics,
                     "errors": [{
                         "code": "FORBIDDEN",
                         "message": "GitHub denied the update. Inspect github_message, github_request_id, and accepted_permissions; no automatic replay is performed."
