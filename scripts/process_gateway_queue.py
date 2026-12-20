@@ -1325,7 +1325,7 @@ def reconcile_terminal_result_after_marker_conflict(token:str,repository:str,iss
     """Resolve only a preview_run-only marker conflict backed by one exact terminal Apply result."""
     if not markers or type(issue_number) is not int or issue_number<=0:
         return None
-    latest_comment,latest_record=markers[-1]
+    _latest_comment,latest_record=markers[-1]
     observed:dict[str,list[Any]]={}
     for _comment,record in markers:
         if not isinstance(record,dict):
@@ -1380,7 +1380,7 @@ def reconcile_terminal_result_after_marker_conflict(token:str,repository:str,iss
     if len(verified_candidates)!=1:
         return None
 
-    candidate,terminal,result_comment=verified_candidates[0]
+    candidate,terminal,_result_comment=verified_candidates[0]
     result_comment_id=str(terminal["terminal_result_comment_id"])
     verified_preview_id=parse_actions_run_id(candidate["preview_run"],repository,server_url)
     if not verified_preview_id:
