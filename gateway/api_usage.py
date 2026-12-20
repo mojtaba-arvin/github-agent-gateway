@@ -30,11 +30,9 @@ _GIT_SEGMENTS = {"blobs", "commits", "ref", "refs", "trees"}
 _OPERATION_VARIANT_PATTERN = re.compile(r"^[a-z0-9._-]{1,64}$")
 _BOOTSTRAP_ADOPTION_VARIANTS = frozenset({
     "template_update_preview", "template_update_apply", "repository_admin_audit",
-    "repository_admin_record", "apply",
+    "repository_admin_record", "preview", "apply",
 })
-_BOOTSTRAP_SELF_ADOPTION_VARIANTS = frozenset({
-    "self_adoption_preview", "self_adoption_apply",
-})
+_BOOTSTRAP_SELF_ADOPTION_VARIANTS = frozenset({"preview", "apply"})
 
 
 def operation_variant_for_request(
