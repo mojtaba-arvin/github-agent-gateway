@@ -72,6 +72,8 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
         self.assertIn("STALE_QUEUED_RUN_AGE_SECONDS", script)
         self.assertIn("cancel_stale_queue_worker", script)
         self.assertIn("/force-cancel", script)
+        self.assertIn('queue.api(token, "DELETE"', script)
+        self.assertIn("deleted_run_ids", script)
         self.assertIn("read_zero_jobs", script)
         self.assertIn('".github/workflows/gateway-inbox-queue.yml"', script)
         self.assertIn("dispatch_required", script)
