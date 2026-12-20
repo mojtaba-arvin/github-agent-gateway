@@ -1,0 +1,75 @@
+# Installation-aware admission policy
+
+## Status
+
+The deterministic policy core is implemented in `gateway/admission.py`. It is deliberately a pure decision engine and is not yet connected to production dispatch. No new concurrency, rate-limit, or reserve defaults are enabled by this change.
+
+The accepted capacity-management decision in ADR-0008 remains authoritative: durable Issues remain the source of truth; target mutations remain serialized; rate-limit deferral must not drop or replay accepted work; and numeric budgets must come from measured evidence.
+
+## Resource buckets
+
+The policy keeps independent provider capacity domains separate:
+
+| Bucket | Signal | Treatment |
+| --- | --- | --- |
+| `rest_core` | REST `core` rate-limit resource | Core request budget |
+| `graphql_points` | GraphQL rate-limit resource | Point budget, not REST request count |
+| `search` | Search rate-limit resource | Search-specific budget |
+| `secondary` | Explicit secondary-limit classification | Separate cooldown using `Retry-After` / reset evidence |
+| `upload` | Upload API family or upload resource | Upload-specific budget |
+| `unknown` | Missing or unrecognized resource evidence | Fail closed; do not silently assume REST core |
+
+A request is classified from observed API-family and rate-limit-resource signals. A caller-supplied priority is not accepted as authoritative.
+
+## Priority and fairness
+
+Priority is derived from a reviewed operation allowlist:
+
+1. **Recovery** — workflow cancellation and Gateway reconciliation operations.
+2. **Apply/release** — explicitly enumerated mutating operations such as PR branch updates, ref changes, workflow dispatch, and Bootstrap Apply.
+3. **Background** — reads, inventory, and unrecognized operations by default.
+
+Within a priority class, older admitted work is selected first. Aging promotes a request one priority level per configured aging interval, with a floor at Recovery. The interval is a required policy value; this module does not invent a default.
+
+## Reservations and bounds
+
+The policy requires explicit configuration for:
+
+- maximum installation-wide in-flight operations;
+- minimum global slots reserved for actionable recovery work;
+- per-resource headroom reserved for recovery;
+- resource snapshot maximum age; and
+- fairness aging interval.
+
+The caller must also provide an estimated resource cost for each request and the active in-flight cost by resource. Missing, stale, or unknown resource snapshots defer work instead of assuming capacity. Exhaustion in one bucket does not freeze unrelated buckets. The existing one-mutation-per-target invariant remains independent of the global limit.
+
+All numeric policy values are constructor-required. They must be derived from the baseline and per-operation p50/p95 API usage; they must not be copied from examples or guessed.
+
+## Decision outcomes
+
+The pure selector returns an explicit decision for every request, including:
+
+- `admitted_within_measured_budget`;
+- `global_in_flight_capacity`;
+- `reserved_recovery_capacity`;
+- `reserved_resource_headroom`;
+- `resource_rate_limited`;
+- `resource_capacity`;
+- `resource_snapshot_stale` / `resource_snapshot_unavailable`;
+- `target_mutation_already_in_flight`; and
+- `not_due`.
+
+Deferrals carry a retry time when a trusted reset, retry-after, or durable due time is available. The selector performs no network calls and does not mutate queue state; production integration must persist deferrals and leases through the existing durable Issue queue and revalidate before Apply.
+
+## Rollout boundary
+
+The next integration stage must:
+
+1. collect installation-scoped resource snapshots and per-operation cost distributions;
+2. publish shadow admission decisions without changing dispatch;
+3. compare predicted decisions against actual API usage and terminal queue outcomes;
+4. configure explicit limits and reserves from those measurements;
+5. enable bucket-specific deferral while preserving durable admission and target serialization; and
+6. verify bounded concurrency, recovery reservation, fairness under aging, and no lost/replayed requests in controlled live runs.
+
+Until these conditions pass, production continues using the existing durable queue and rate-limit deferral behavior. The policy core alone does not close the capacity-controller issue.
