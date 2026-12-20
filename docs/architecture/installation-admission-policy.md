@@ -65,7 +65,7 @@ Per-operation/resource-class cost samples are aggregated per logical operation r
 
 The optional shadow evaluator requires both an explicit policy object and a candidate snapshot. It requires opaque SHA-256 target identifiers, explicit mutation classification, trusted GraphQL mutation classification, and validated Bootstrap Apply state. Requests without sufficient cost samples are marked `not_evaluated`. Shadow decisions are reports only; they never alter queue markers, dispatch, retry timing, or target state.
 
-The CLI `scripts/aggregate_gateway_api_usage.py` consumes a directory of downloaded `gateway-api-usage.json` artifacts and writes a bounded JSON report plus an optional Markdown summary. It performs no network calls. Workflow scheduling and cross-run artifact download remain a separate integration step.
+The CLI `scripts/aggregate_gateway_api_usage.py` consumes a directory of downloaded `gateway-api-usage.json` artifacts and writes a bounded JSON report plus an optional Markdown summary. It performs no network calls. The manual-only workflow `gateway-admission-observer.yml` downloads at most 100 bounded artifacts and runs the aggregator; operators must supply explicit snapshot and cost-sample freshness windows. It publishes a short-lived sanitized observation artifact. Live queue-candidate export is still separate, so the workflow does not yet emit shadow decisions.
 
 ## Decision outcomes
 
