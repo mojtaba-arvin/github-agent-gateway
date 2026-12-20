@@ -930,6 +930,10 @@ def render_inbox_diagnosis(issue_number:int,request_id:str,diagnosis:dict[str,An
         "retry_authorized":False,
         "observed_at":observed_at,
     }
+    for field in ("resolution","terminal_status","terminal_result_comment_id",
+            "verified_preview_run_id","source_marker_comment_ids"):
+        if field in diagnosis:
+            record[field]=diagnosis[field]
     return INBOX_MARKER+"\n"+json.dumps(record,ensure_ascii=False,sort_keys=True,indent=2)
 
 
@@ -1336,7 +1340,7 @@ def verified_result_comments_for_record(token:str,repository:str,record:dict[str
 
 def reconcile_terminal_result_after_marker_conflict(token:str,repository:str,issue_number:int,
         markers:list[tuple[dict[str,Any],dict[str,Any]]],comments:list[dict[str,Any]],
-        server_url:str="https://github.com")->tuple[dict[str,Any],bool]|None:
+        server_url:str="https://github.com")->tuple[dict[str,Any],bool,bool]|None:
     """Resolve only a preview_run-only marker conflict backed by one exact terminal Apply result."""
     if not markers or type(issue_number) is not int or issue_number<=0:
         return None
@@ -1400,6 +1404,23 @@ def reconcile_terminal_result_after_marker_conflict(token:str,repository:str,iss
     verified_preview_id=parse_actions_run_id(candidate["preview_run"],repository,server_url)
     if not verified_preview_id:
         return None
+    inbox_resolution_exists=False
+    for comment in comments:
+        body=str(comment.get("body") or "")
+        if not body.startswith(INBOX_MARKER):
+            continue
+        try:
+            inbox_record=json.loads(body[len(INBOX_MARKER):].strip())
+        except (ValueError,TypeError):
+            continue
+        if (
+            isinstance(inbox_record,dict)
+            and inbox_record.get("status")=="RESOLVED"
+            and inbox_record.get("failure_code")=="QUEUE_MARKER_HISTORY_CONFLICT"
+            and str(inbox_record.get("terminal_result_comment_id") or "")==result_comment_id
+        ):
+            inbox_resolution_exists=True
+            break
     existing=latest_record.get("queue_marker_history_resolution")
     if (
         isinstance(existing,dict)
@@ -1408,7 +1429,7 @@ def reconcile_terminal_result_after_marker_conflict(token:str,repository:str,iss
         and latest_record.get("preview_run")==candidate["preview_run"]
         and latest_record.get("status")==terminal.get("status")
     ):
-        return dict(latest_record),False
+        return dict(latest_record),False,not inbox_resolution_exists
 
     resolved=dict(terminal)
     resolved["queue_marker_history_resolution"]={
@@ -1429,7 +1450,7 @@ def reconcile_terminal_result_after_marker_conflict(token:str,repository:str,iss
         "previous_latest_reason":str(latest_record.get("reason") or "")[:300],
         "resolved_at":datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00","Z"),
     }
-    return resolved,True
+    return resolved,True,not inbox_resolution_exists
 
 
 def write_output(items:list[dict[str,str]])->None:
@@ -1767,10 +1788,26 @@ def main()->int:
                 os.environ.get("GITHUB_SERVER_URL","https://github.com")
             )
             if resolution is not None:
-                resolved_record,publish_resolution=resolution
-                if publish_resolution:
+                resolved_record,publish_queue_marker,publish_inbox_marker=resolution
+                if publish_queue_marker:
                     api(token,"POST",f"/repos/{owner}/{name}/issues/{issue['number']}/comments",
                         {"body":render(resolved_record)})
+                if publish_inbox_marker:
+                    audit=resolved_record.get("queue_marker_history_resolution") or {}
+                    diagnosis={
+                        "status":"RESOLVED",
+                        "failure_code":"QUEUE_MARKER_HISTORY_CONFLICT",
+                        "reason":"A single exact terminal Apply result was verified against one recorded preview run. Original queue-marker comments are retained; no replay occurred.",
+                        "workflow_run":resolved_record.get("terminal_result_run") or "",
+                        "resolution":"verified_terminal_result",
+                        "terminal_status":resolved_record.get("terminal_status") or "",
+                        "terminal_result_comment_id":resolved_record.get("terminal_result_comment_id") or "",
+                        "verified_preview_run_id":audit.get("verified_preview_run_id") or "",
+                        "source_marker_comment_ids":audit.get("source_marker_comment_ids") or [],
+                    }
+                    observed_at=datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00","Z")
+                    api(token,"POST",f"/repos/{owner}/{name}/issues/{issue['number']}/comments",
+                        {"body":render_inbox_diagnosis(int(issue["number"]),str(resolved_record.get("request_id") or ""),diagnosis,observed_at)})
                 try:
                     closed=close_terminal_issue(
                         token,owner,name,int(issue["number"]),
