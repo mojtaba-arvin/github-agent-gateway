@@ -299,15 +299,24 @@ def select_admissions(
                 continue
             if candidate.mutates_target and candidate.target_repository in busy_targets:
                 continue
-            budget = capacity.budgets.get(candidate.resource_class)
-            if budget is None or budget.remaining_units is None:
-                continue
-            if now_epoch - budget.observed_at_epoch > policy.snapshot_max_age_seconds:
-                continue
-            if budget.retry_after_epoch is not None and budget.retry_after_epoch > now_epoch:
-                continue
-            available = budget.remaining_units - capacity.active_cost_by_resource.get(candidate.resource_class, 0)
-            if available >= candidate.estimated_cost_units:
+            actionable = True
+            for resource_class, estimated_cost in candidate.resource_costs:
+                budget = capacity.budgets.get(resource_class)
+                if (
+                    resource_class == ResourceClass.UNKNOWN
+                    or budget is None
+                    or budget.remaining_units is None
+                    or budget.observed_at_epoch > now_epoch
+                    or now_epoch - budget.observed_at_epoch > policy.snapshot_max_age_seconds
+                    or (budget.retry_after_epoch is not None and budget.retry_after_epoch > now_epoch)
+                ):
+                    actionable = False
+                    break
+                available = budget.remaining_units - capacity.active_cost_by_resource.get(resource_class, 0)
+                if available < estimated_cost:
+                    actionable = False
+                    break
+            if actionable:
                 return True
         return False
 
