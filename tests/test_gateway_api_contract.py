@@ -6,7 +6,7 @@ from pathlib import Path
 import unittest
 
 from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, CAPABILITY_TRANSPORTS, MARKER, OPERATIONS, PERMISSION_INPUTS, parse_request, permission_outputs, required_permissions_for_request, template_update_idempotency_key
-from gateway.api_executor import GitHubClient, TaskError, _run_name_contains_request_input, _workflow_declares_dispatch_input
+from gateway.api_executor import GitHubAPIError, GitHubClient, TaskError, _run_name_contains_request_input, _workflow_declares_dispatch_input
 
 REPOSITORY = "example-org/example-repo"
 SHA = "a" * 40
@@ -1308,6 +1308,8 @@ class PullRequestBranchUpdateExecutorTests(unittest.TestCase):
                     # Deliberately differs from pull.base.sha ("b" * 40):
                     # the executor must resolve the live base branch tip.
                     return {"object": {"sha": "a" * 40}}
+                if path.endswith("/contents/COMMIT_IDENTITY.md?ref=main"):
+                    raise GitHubAPIError(404, "policy file not found")
                 if "/compare/" in path:
                     self.compare_reads += 1
                     self.assert_live_base_path = path.startswith(
@@ -1340,6 +1342,8 @@ class PullRequestBranchUpdateExecutorTests(unittest.TestCase):
                     return PullRequestBranchUpdateExecutorTests._pull()
                 if path.endswith("/git/ref/heads/main"):
                     return {"object": {"sha": "a" * 40}}
+                if path.endswith("/contents/COMMIT_IDENTITY.md?ref=main"):
+                    raise GitHubAPIError(404, "policy file not found")
                 if "/compare/" in path:
                     return {"behind_by": 1}
                 raise AssertionError(path)
@@ -1376,6 +1380,8 @@ class PullRequestBranchUpdateExecutorTests(unittest.TestCase):
                     return PullRequestBranchUpdateExecutorTests._pull()
                 if path.endswith("/git/ref/heads/main"):
                     return {"object": {"sha": "a" * 40}}
+                if path.endswith("/contents/COMMIT_IDENTITY.md?ref=main"):
+                    raise GitHubAPIError(404, "policy file not found")
                 if "/compare/" in path:
                     return {"behind_by": 1}
                 raise AssertionError(path)
