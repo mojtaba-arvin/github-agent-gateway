@@ -260,7 +260,8 @@ def select_admissions(
                 continue
             if budget.retry_after_epoch is not None and budget.retry_after_epoch > now_epoch:
                 continue
-            if budget.remaining_units - capacity.active_cost_by_resource.get(candidate.resource_class, 0) > 0:
+            available = budget.remaining_units - capacity.active_cost_by_resource.get(candidate.resource_class, 0)
+            if available >= candidate.estimated_cost_units:
                 return True
         return False
 
