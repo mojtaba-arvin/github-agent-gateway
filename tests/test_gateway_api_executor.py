@@ -3178,6 +3178,8 @@ class P1RestCapabilityTests(unittest.TestCase):
 
         self.assertEqual(result["status"], "error")
         self.assertEqual(result["data"]["http_status"], 422)
+        self.assertEqual(result["data"]["observed_commit_actor"]["id"], 365439602)
+        self.assertFalse(result["data"]["target_commit_identity_policy"]["policy_present"])
         self.assertEqual(result["data"]["github_message"], "Validation Failed")
         self.assertEqual(result["data"]["github_errors"], [{
             "resource": "PullRequest", "field": "head", "code": "custom",
