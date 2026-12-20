@@ -1938,7 +1938,7 @@ def main()->int:
             "requests":shadow_requests,
         }
         Path(candidate_path).write_text(
-            json.dumps(candidate_snapshot,sort_keys=True,separators=(",",":"))+"\\n",
+            json.dumps(candidate_snapshot,sort_keys=True,separators=(",",":"))+"\n",
             encoding="utf-8",
         )
     deferred_ids=[item["request_id"] for item in due_not_selected if item.get("request_id")]
