@@ -1924,6 +1924,14 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         base_sha = live_base_object.get("sha") if isinstance(live_base_object, dict) else None
         if not isinstance(base_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", base_sha):
             raise TaskError("GitHub did not resolve the live pull request base branch SHA")
+        comparison = client.get(repo + "/compare/" + base_sha + "..." + current_head_sha)
+        if not isinstance(comparison, dict) or type(comparison.get("behind_by")) is not int:
+            raise TaskError("GitHub compare response did not establish the pull request's behind count")
+        if comparison["behind_by"] == 0:
+            return _result(op, "ok", {
+                "pull_number": pull_number, "updated": False, "already_up_to_date": True,
+                "head_sha": current_head_sha, "base_sha": base_sha, "verified": True,
+            })
         commit_policy = _update_branch_commit_policy(
             client, repo, base_ref, pull,
             actor_id=365439602, actor_login="mojtaba-repository-automation[bot]",
@@ -1942,14 +1950,6 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     "code": "COMMIT_IDENTITY_POLICY_REJECTED",
                     "message": "GitHub's update-branch commit author is not explicitly allowed by the target COMMIT_IDENTITY.md policy and PR authorization label. Reconcile the branch through a maintainer-authored PR; Gateway will not weaken the target policy or impersonate the maintainer.",
                 }],
-            })
-        comparison = client.get(repo + "/compare/" + base_sha + "..." + current_head_sha)
-        if not isinstance(comparison, dict) or type(comparison.get("behind_by")) is not int:
-            raise TaskError("GitHub compare response did not establish the pull request's behind count")
-        if comparison["behind_by"] == 0:
-            return _result(op, "ok", {
-                "pull_number": pull_number, "updated": False, "already_up_to_date": True,
-                "head_sha": current_head_sha, "base_sha": base_sha, "verified": True,
             })
         try:
             accepted, _ = client.request("PUT", pull_path + "/update-branch",
