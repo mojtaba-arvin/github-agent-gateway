@@ -2044,3 +2044,124 @@ class QueueMarkerHistoryTests(unittest.TestCase):
         ]
         with self.assertRaisesRegex(ValueError, "immutable field preview_run"):
             merge_queue_marker_history(markers)
+
+
+class QueueMarkerConflictReconciliationTests(unittest.TestCase):
+    repository="mojtaba-arvin/github-agent-gateway"
+    request_id="queue-marker-conflict-10378"
+    digest="a"*64
+    gateway_sha="b"*40
+    preview_one="https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/100"
+    preview_two="https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/200"
+    queue_url="https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/300"
+
+    def marker(self,comment_id,preview,status="dispatching"):
+        record={
+            "request_id":self.request_id,
+            "request_digest":self.digest,
+            "actor_id":"6056661",
+            "repository":self.repository,
+            "gateway_sha":self.gateway_sha,
+            "preview_run":preview,
+            "idempotency_key":"",
+            "operation":"rest.refs.delete",
+            "status":status,
+            "queue_run_id":"300",
+            "queue_run_url":self.queue_url,
+            "execution_gateway_sha":"c"*40,
+        }
+        if status=="manual_review":
+            record["reason"]="queue marker history conflicts on immutable field preview_run"
+        return ({"id":comment_id},record)
+
+    def result_comment(self,preview):
+        body=(
+            "gateway-result:v1\\n\\n"
+            f"Request: {self.request_id}\\n"
+            f"Request digest: {self.digest}\\n"
+            f"Target repository: {self.repository}\\n"
+            f"Preview workflow run: {preview}\\n"
+            "Status: ok\\n"
+            "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/400\\n"
+            f"Queue workflow run: {self.queue_url}\\n"
+        )
+        return {
+            "id":99,
+            "user":{"login":"mojtaba-repository-automation[bot]"},
+            "body":body,
+            "html_url":"https://github.com/mojtaba-arvin/github-agent-gateway/issues/10378#issuecomment-99",
+            "created_at":"2026-12-20T16:30:00Z",
+        }
+
+    def test_verified_terminal_result_resolves_only_preview_conflict_and_preserves_original_markers(self):
+        markers=[
+            self.marker(11,self.preview_one),
+            self.marker(12,self.preview_two,"manual_review"),
+        ]
+        result=self.result_comment(self.preview_one)
+        def verify(_token,_repository,record,_comments,_server_url,_issue_number):
+            return [result] if record.get("preview_run")==self.preview_one else []
+        with patch("scripts.process_gateway_queue.verified_result_comments_for_record",side_effect=verify):
+            resolution=reconcile_terminal_result_after_marker_conflict(
+                "token",self.repository,10378,markers,[result]
+            )
+        self.assertIsNotNone(resolution)
+        resolved,publish=resolution
+        self.assertTrue(publish)
+        self.assertEqual(resolved["status"],"completed")
+        self.assertEqual(resolved["terminal_status"],"ok")
+        self.assertEqual(resolved["preview_run"],self.preview_one)
+        audit=resolved["queue_marker_history_resolution"]
+        self.assertEqual(audit["failure_code"],"QUEUE_MARKER_HISTORY_CONFLICT")
+        self.assertEqual(audit["resolution"],"verified_terminal_result")
+        self.assertEqual(audit["conflicting_preview_run_ids"],["100","200"])
+        self.assertEqual(audit["source_marker_comment_ids"],[11,12])
+        self.assertEqual(audit["verified_result_comment_id"],"99")
+        self.assertEqual(markers[0][1]["preview_run"],self.preview_one)
+        self.assertEqual(markers[1][1]["preview_run"],self.preview_two)
+
+    def test_conflict_without_one_verified_terminal_result_remains_unresolved(self):
+        markers=[self.marker(11,self.preview_one),self.marker(12,self.preview_two,"manual_review")]
+        with patch("scripts.process_gateway_queue.verified_result_comments_for_record",return_value=[]):
+            self.assertIsNone(reconcile_terminal_result_after_marker_conflict(
+                "token",self.repository,10378,markers,[self.result_comment(self.preview_one)]
+            ))
+
+    def test_non_preview_immutable_conflict_never_auto_resolves(self):
+        markers=[self.marker(11,self.preview_one),self.marker(12,self.preview_two,"manual_review")]
+        markers[1][1]["request_digest"]="d"*64
+        with patch("scripts.process_gateway_queue.verified_result_comments_for_record") as verify:
+            self.assertIsNone(reconcile_terminal_result_after_marker_conflict(
+                "token",self.repository,10378,markers,[self.result_comment(self.preview_one)]
+            ))
+        verify.assert_not_called()
+
+    def test_multiple_verified_preview_candidates_remain_ambiguous(self):
+        markers=[self.marker(11,self.preview_one),self.marker(12,self.preview_two,"manual_review")]
+        result=self.result_comment(self.preview_one)
+        with patch("scripts.process_gateway_queue.verified_result_comments_for_record",return_value=[result]):
+            self.assertIsNone(reconcile_terminal_result_after_marker_conflict(
+                "token",self.repository,10378,markers,[result]
+            ))
+
+    def test_existing_resolution_marker_is_idempotent(self):
+        markers=[self.marker(11,self.preview_one),self.marker(12,self.preview_two,"manual_review")]
+        result=self.result_comment(self.preview_one)
+        def verify(_token,_repository,record,_comments,_server_url,_issue_number):
+            return [result] if record.get("preview_run")==self.preview_one else []
+        with patch("scripts.process_gateway_queue.verified_result_comments_for_record",side_effect=verify):
+            first=reconcile_terminal_result_after_marker_conflict(
+                "token",self.repository,10378,markers,[result]
+            )
+        resolved,_publish=first
+        markers.append(({"id":13},resolved))
+        with patch("scripts.process_gateway_queue.verified_result_comments_for_record",side_effect=verify):
+            second=reconcile_terminal_result_after_marker_conflict(
+                "token",self.repository,10378,markers,[result]
+            )
+        self.assertIsNotNone(second)
+        second_record,publish=second
+        self.assertFalse(publish)
+        self.assertEqual(second_record["queue_marker_history_resolution"]["verified_result_comment_id"],"99")
+
+
