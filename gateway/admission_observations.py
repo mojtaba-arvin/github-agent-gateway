@@ -301,24 +301,57 @@ def build_shadow_decisions(
             retry_after_epoch=item.get("retry_after_epoch"),
         )
 
-    active_costs_raw = candidates.get("active_cost_by_resource", {})
-    if not isinstance(active_costs_raw, Mapping):
-        raise ValueError("active_cost_by_resource must be an object")
-    try:
-        active_costs = {
-            ResourceClass(key): value for key, value in active_costs_raw.items()
-        }
-    except (TypeError, ValueError) as exc:
-        raise ValueError("active resource cost contains an unknown resource class") from exc
-    active_targets = candidates.get("active_mutations_by_target", [])
-    if not isinstance(active_targets, list) or any(
-        not isinstance(item, str) or not TARGET_ID_PATTERN.fullmatch(item)
-        for item in active_targets
-    ):
-        raise ValueError("active mutation targets must be hashed opaque identifiers")
-    active_count = _integer(candidates.get("active_in_flight_total"))
-    if active_count is None:
-        raise ValueError("active in-flight count is invalid")
+    active_costs: dict[ResourceClass, int] = defaultdict(int)
+    active_targets: list[str] = []
+    active_costs_complete = True
+    if "active_requests" in candidates:
+        raw_active_requests = candidates.get("active_requests")
+        if not isinstance(raw_active_requests, list) or len(raw_active_requests) > MAX_SHADOW_CANDIDATES:
+            raise ValueError("active request snapshot must be a bounded array")
+        active_count = len(raw_active_requests)
+        seen_active_ids: set[str] = set()
+        for active in raw_active_requests:
+            if not isinstance(active, dict):
+                raise ValueError("active request entry is malformed")
+            active_id = active.get("request_id")
+            active_operation = active.get("operation")
+            target_id = active.get("target_id")
+            if (
+                not isinstance(active_id, str) or not REQUEST_ID_PATTERN.fullmatch(active_id)
+                or active_id in seen_active_ids
+                or not isinstance(active_operation, str) or not OPERATION_PATTERN.fullmatch(active_operation)
+                or not isinstance(target_id, str) or not TARGET_ID_PATTERN.fullmatch(target_id)
+                or type(active.get("mutates_target")) is not bool
+            ):
+                raise ValueError("active request identity or mutation metadata is invalid")
+            seen_active_ids.add(active_id)
+            active_operation_costs = costs_by_operation.get(active_operation)
+            if not active_operation_costs:
+                active_costs_complete = False
+                continue
+            for resource_class, cost in active_operation_costs.items():
+                active_costs[resource_class] += cost
+            if active["mutates_target"]:
+                active_targets.append(target_id)
+    else:
+        active_costs_raw = candidates.get("active_cost_by_resource", {})
+        if not isinstance(active_costs_raw, Mapping):
+            raise ValueError("active_cost_by_resource must be an object")
+        try:
+            active_costs = {
+                ResourceClass(key): value for key, value in active_costs_raw.items()
+            }
+        except (TypeError, ValueError) as exc:
+            raise ValueError("active resource cost contains an unknown resource class") from exc
+        active_targets = candidates.get("active_mutations_by_target", [])
+        if not isinstance(active_targets, list) or any(
+            not isinstance(item, str) or not TARGET_ID_PATTERN.fullmatch(item)
+            for item in active_targets
+        ):
+            raise ValueError("active mutation targets must be hashed opaque identifiers")
+        active_count = _integer(candidates.get("active_in_flight_total"))
+        if active_count is None:
+            raise ValueError("active in-flight count is invalid")
 
     demand_by_id: dict[str, RequestDemand] = {}
     unevaluated: dict[str, dict[str, Any]] = {}
@@ -336,6 +369,13 @@ def build_shadow_decisions(
         if request_id in seen_request_ids:
             raise ValueError("candidate request IDs must be unique")
         seen_request_ids.add(request_id)
+        if not active_costs_complete:
+            unevaluated[request_id] = {
+                "request_id": request_id,
+                "status": "not_evaluated",
+                "reason": "active_cost_samples_insufficient",
+            }
+            continue
         resource_costs = costs_by_operation.get(operation)
         if not resource_costs:
             unevaluated[request_id] = {
