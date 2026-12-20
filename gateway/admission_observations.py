@@ -65,6 +65,7 @@ def aggregate_usage_snapshots(
     latest_secondary: dict[str, Any] | None = None
     invalid_artifacts = 0
     non_installation_groups_skipped = 0
+    non_installation_rate_limit_snapshots_skipped = 0
     stale_rate_limit_snapshots = 0
     future_rate_limit_snapshots = 0
     unknown_resource_snapshots = 0
@@ -127,7 +128,10 @@ def aggregate_usage_snapshots(
                 cost_samples[(operation, operation_variant, resource_class)].append(artifact_costs[resource_class])
 
         for rate_limit in snapshot["rate_limits"]:
-            if not isinstance(rate_limit, dict) or rate_limit.get("credential_kind") not in VALID_CREDENTIAL_KINDS:
+            if not isinstance(rate_limit, dict):
+                continue
+            if rate_limit.get("credential_kind") != "installation":
+                non_installation_rate_limit_snapshots_skipped += 1
                 continue
             resource_class = rate_limit.get("resource_class")
             if resource_class not in RESOURCE_CLASS_NAMES:
@@ -153,10 +157,10 @@ def aggregate_usage_snapshots(
                 "source_operation": operation,
                 "source_operation_variant": operation_variant,
                 "source_capability_id": (
-                str(snapshot.get("capability_id") or "")[:80]
-                if re.fullmatch(r"[A-Za-z0-9._-]{1,80}", str(snapshot.get("capability_id") or ""))
-                else ""
-            ),
+                    str(snapshot.get("capability_id") or "")[:80]
+                    if re.fullmatch(r"[A-Za-z0-9._-]{1,80}", str(snapshot.get("capability_id") or ""))
+                    else ""
+                ),
             }
             if resource_class == ResourceClass.SECONDARY.value:
                 if latest_secondary is None or (
@@ -211,6 +215,7 @@ def aggregate_usage_snapshots(
         "artifacts_valid": valid_artifacts,
         "artifacts_invalid": invalid_artifacts,
         "non_installation_groups_skipped": non_installation_groups_skipped,
+        "non_installation_rate_limit_snapshots_skipped": non_installation_rate_limit_snapshots_skipped,
         "stale_rate_limit_snapshots": stale_rate_limit_snapshots,
         "future_rate_limit_snapshots": future_rate_limit_snapshots,
         "unknown_resource_snapshots": unknown_resource_snapshots,
