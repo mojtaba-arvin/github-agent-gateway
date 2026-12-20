@@ -121,13 +121,16 @@ def cancel_stale_queue_worker(
     This helper is intentionally not used for target-repository workflow runs.
     """
     run_id = run.get("id")
+    current_run_id = os.environ.get("GITHUB_RUN_ID", "").strip()
     if (
         type(run_id) is not int
         or run_id <= 0
         or run.get("workflow_id") != workflow_id
         or run.get("path") != ".github/workflows/gateway-inbox-queue.yml"
+        or run.get("event") not in {"workflow_dispatch", "schedule"}
+        or run.get("head_branch") != "main"
         or run.get("status") != "queued"
-        or run_id == int(os.environ.get("GITHUB_RUN_ID", "0") or "0")
+        or (current_run_id.isdigit() and run_id == int(current_run_id))
     ):
         return "not_exact_queue_worker"
 
