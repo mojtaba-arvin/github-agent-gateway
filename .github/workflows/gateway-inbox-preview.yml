@@ -68,6 +68,9 @@ jobs:
               comment=event.get("comment") or {}
               if comment.get("body") != "/gateway retry" or str((comment.get("user") or {}).get("id")) != str((issue.get("user") or {}).get("id")):
                   raise SystemExit("Only the original request author may explicitly resubmit with /gateway retry")
+              labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
+              if "gateway-manual-review" in labels:
+                  raise SystemExit("Gateway manual-review requests cannot be reopened or retried automatically")
               if issue.get("state") != "open":
                   subprocess.run(["gh","api","--method","PATCH",f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{issue['number']}", "-f","state=open"],check=True,stdout=subprocess.DEVNULL)
           elif issue.get("state") != "open":
