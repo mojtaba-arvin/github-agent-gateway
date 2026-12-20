@@ -57,6 +57,7 @@ jobs:
 
       - name: Aggregate installation resource and operation-cost evidence
         env:
+          PYTHONPATH: ${{ github.workspace }}
           SNAPSHOT_MAX_AGE_SECONDS: ${{ inputs.snapshot_max_age_seconds }}
           COST_SAMPLE_MAX_AGE_SECONDS: ${{ inputs.cost_sample_max_age_seconds }}
           GATEWAY_ADMISSION_POLICY_JSON: ${{ vars.GATEWAY_ADMISSION_POLICY_JSON }}
