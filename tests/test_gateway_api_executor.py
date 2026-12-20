@@ -127,6 +127,10 @@ class FakeClient:
         self.pages_site = None
         self.ruleset_deleted = False
         self.review_comments = []
+        self.open_issues = []
+        self.search_calls = []
+        self.search_issue_incomplete = False
+        self.search_issue_total_count = None
         self.issue = {"number":7,"title":"generic-rest-test","body":"old body","state":"open","labels":[],"assignees":[],"milestone":None}
         self.apply_generic_updates = True
         self.ruleset = {"id":17,"name":"Gateway acceptance","target":"branch","enforcement":"disabled",
@@ -135,6 +139,26 @@ class FakeClient:
 
     def get(self, path):
         self.get_calls.append(path)
+        if path.startswith("/search/issues?"):
+            self.search_calls.append(path)
+            items = [
+                dict(
+                    issue,
+                    repository_url=issue.get("repository_url")
+                    or f"https://api.github.com/repos/{REPO}",
+                )
+                for issue in self.open_issues
+            ]
+            total_count = (
+                self.search_issue_total_count
+                if self.search_issue_total_count is not None
+                else len(items)
+            )
+            return {
+                "total_count": total_count,
+                "incomplete_results": self.search_issue_incomplete,
+                "items": items,
+            }
         if path == "/repos/example-org/example-repo":
             return {"full_name": REPO, "default_branch": "main", "node_id": "MDEwOlJlcG9zaXRvcnkx"}
         if path.endswith("/environments/old-env"):
@@ -1408,6 +1432,53 @@ class P1RestCapabilityTests(unittest.TestCase):
         self.assertEqual(result["data"]["comparison_mode"], "merge_base")
         self.assertEqual(result["data"]["lifecycle_disposition"], "DELETE")
 
+    def test_ref_delete_uses_bounded_search_for_branch_and_expected_sha(self):
+        client = FakeClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.refs.delete", delete_params()), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(len(client.search_calls), 2)
+        self.assertTrue(
+            all(path.startswith("/search/issues?") and "per_page=20" in path for path in client.search_calls)
+        )
+        self.assertTrue(any("old-branch" in path for path in client.search_calls))
+        self.assertTrue(any(SHA in path for path in client.search_calls))
+        self.assertFalse(any("/issues?state=open&per_page=100" in path for path in client.paginate_calls))
+
+    def test_ref_delete_fails_closed_when_dependency_search_is_incomplete(self):
+        client = FakeClient()
+        client.search_issue_incomplete = True
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaises(TaskError) as raised:
+                execute(request("rest.refs.delete", delete_params()), "app-token")
+        self.assertEqual(raised.exception.stage, "open_issue_dependency_inventory")
+        self.assertEqual(raised.exception.code, "OPEN_ISSUE_DEPENDENCY_INVENTORY_INCOMPLETE")
+        self.assertFalse(client.deleted_ref)
+
+    def test_ref_delete_fails_closed_when_dependency_search_returns_foreign_repository_issue(self):
+        client = FakeClient()
+        client.open_issues = [{
+            "number": 534,
+            "title": "unrelated",
+            "body": "",
+            "repository_url": "https://api.github.com/repos/other-org/other-repo",
+        }]
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaises(TaskError) as raised:
+                execute(request("rest.refs.delete", delete_params()), "app-token")
+        self.assertEqual(raised.exception.stage, "open_issue_dependency_inventory")
+        self.assertEqual(raised.exception.code, "OPEN_ISSUE_DEPENDENCY_INVENTORY_INVALID")
+        self.assertFalse(client.deleted_ref)
+
+    def test_ref_delete_fails_closed_when_dependency_search_is_truncated(self):
+        client = FakeClient()
+        client.search_issue_total_count = 21
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaises(TaskError) as raised:
+                execute(request("rest.refs.delete", delete_params()), "app-token")
+        self.assertEqual(raised.exception.code, "OPEN_ISSUE_DEPENDENCY_INVENTORY_INCOMPLETE")
+        self.assertFalse(client.deleted_ref)
+
     def test_ref_delete_ignores_only_trusted_machine_state_index_issues(self):
         state_issue = {
             "number": 530,
@@ -1418,10 +1489,9 @@ class P1RestCapabilityTests(unittest.TestCase):
         }
 
         class StateIndex(FakeClient):
-            def paginate(self, path):
-                if path.endswith("/issues?state=open&per_page=100"):
-                    return [state_issue]
-                return super().paginate(path)
+            def __init__(self):
+                super().__init__()
+                self.open_issues = [state_issue]
 
         for state_label in ("bootstrap:state", "gateway:state"):
             state_issue["labels"] = [{"name": state_label}]
@@ -1453,10 +1523,9 @@ class P1RestCapabilityTests(unittest.TestCase):
         ]
         for issue in issues:
             class BlockingIssue(FakeClient):
-                def paginate(self, path):
-                    if path.endswith("/issues?state=open&per_page=100"):
-                        return [issue]
-                    return super().paginate(path)
+                def __init__(self):
+                    super().__init__()
+                    self.open_issues = [issue]
 
             with self.subTest(issue=issue["number"]), patch(
                 "gateway.api_executor.GitHubClient", return_value=BlockingIssue()
@@ -1475,6 +1544,10 @@ class P1RestCapabilityTests(unittest.TestCase):
         }
 
         class PrefixRelatedIssue(FakeClient):
+            def __init__(self):
+                super().__init__()
+                self.open_issues = [unrelated_issue]
+
             def get(self, path):
                 self.get_calls.append(path)
                 if path.endswith("/git/ref/heads/" + target_branch.replace("/", "%2F")):
@@ -2117,10 +2190,13 @@ class P1RestCapabilityTests(unittest.TestCase):
 
     def test_ref_delete_rejects_open_issue_dependency(self):
         class LinkedIssue(FakeClient):
-            def paginate(self, path):
-                if path.endswith("/issues?state=open&per_page=100"):
-                    return [{"number": 61, "title": "E-007 work", "body": "Preserve old-branch until issue is complete."}]
-                return super().paginate(path)
+            def __init__(self):
+                super().__init__()
+                self.open_issues = [{
+                    "number": 61,
+                    "title": "E-007 work",
+                    "body": "Preserve old-branch until issue is complete.",
+                }]
         client = LinkedIssue()
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             with self.assertRaises(TaskError):
@@ -2129,10 +2205,13 @@ class P1RestCapabilityTests(unittest.TestCase):
 
     def test_ref_delete_ignores_its_own_source_issue_but_not_other_dependencies(self):
         class SourceIssue(FakeClient):
-            def paginate(self, path):
-                if path.endswith("/issues?state=open&per_page=100"):
-                    return [{"number": 42, "title": "retire old-branch", "body": "request for old-branch"}]
-                return super().paginate(path)
+            def __init__(self):
+                super().__init__()
+                self.open_issues = [{
+                    "number": 42,
+                    "title": "retire old-branch",
+                    "body": "request for old-branch",
+                }]
         client = SourceIssue()
         with patch("gateway.api_executor.GitHubClient", return_value=client), patch.dict(
             "os.environ", {"GATEWAY_SOURCE_ISSUE_NUMBER": "42"}
