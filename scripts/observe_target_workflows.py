@@ -723,6 +723,8 @@ def target_state(token: str, record: dict[str, Any]) -> tuple[str, str, str | No
     if not isinstance(run, dict):
         return "target_unavailable", "target run response was malformed", None
     run_repository = (run.get("repository") or {}).get("full_name")
+    # GitHub may omit or return an empty pull_requests association for closed-PR runs.
+    # The authenticated dispatch marker plus exact repository, branch, and head SHA are authoritative.
     if (run.get("id") != record["run_id"]
             or not isinstance(run_repository, str) or run_repository.casefold() != record["repository"].casefold()
             or run.get("workflow_id") != record["workflow_id"]
