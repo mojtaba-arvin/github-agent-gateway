@@ -50,6 +50,52 @@ def usage_snapshot(
     }
 
 
+def usage_snapshot_multi(
+    core_cost: int = 1,
+    graphql_cost: int = 2,
+    *,
+    generated_at: int = 99,
+    observed_at: int = 99,
+    graphql_cost_known: bool = True,
+) -> dict:
+    snapshot = usage_snapshot(generated_at=generated_at, observed_at=observed_at)
+    snapshot["groups"] = [
+        {
+            "credential_kind": "installation",
+            "resource_class": "rest_core",
+            "observed_cost_units": core_cost,
+            "cost_units_known_count": 1,
+            "count": 1,
+        },
+        {
+            "credential_kind": "installation",
+            "resource_class": "graphql_points",
+            "observed_cost_units": graphql_cost if graphql_cost_known else 0,
+            "cost_units_known_count": 1 if graphql_cost_known else 0,
+            "count": 1,
+        },
+    ]
+    snapshot["rate_limits"] = [
+        {
+            "credential_kind": "installation",
+            "resource_class": "rest_core",
+            "observed_at_epoch": observed_at,
+            "remaining_units": 20,
+            "reset_at_epoch": 500,
+            "retry_after_epoch": None,
+        },
+        {
+            "credential_kind": "installation",
+            "resource_class": "graphql_points",
+            "observed_at_epoch": observed_at,
+            "remaining_units": 20,
+            "reset_at_epoch": 500,
+            "retry_after_epoch": None,
+        },
+    ]
+    return snapshot
+
+
 def policy_config() -> dict:
     return {
         "max_in_flight": 3,
@@ -106,6 +152,42 @@ class UsageAggregationTests(unittest.TestCase):
         self.assertEqual(cost["p95_cost_units"], 10)
         self.assertEqual(cost["sample_status"], "ready")
         self.assertEqual(result["resource_budgets"][0]["remaining_units"], 20)
+
+    def test_operation_costs_preserve_every_resource_bucket(self):
+        snapshots = [
+            usage_snapshot_multi(core_cost, graphql_cost, generated_at=95 + index, observed_at=95 + index)
+            for index, (core_cost, graphql_cost) in enumerate(((1, 2), (2, 3), (3, 4), (4, 5), (10, 12)))
+        ]
+        result = aggregate_usage_snapshots(
+            snapshots,
+            now_epoch=100,
+            snapshot_max_age_seconds=20,
+            cost_sample_max_age_seconds=50,
+        )
+        costs = {item["resource_class"]: item for item in result["operation_costs"]}
+        self.assertEqual(set(costs), {"rest_core", "graphql_points"})
+        self.assertEqual(costs["rest_core"]["p95_cost_units"], 10)
+        self.assertEqual(costs["graphql_points"]["p95_cost_units"], 12)
+        self.assertEqual({item["resource_class"] for item in result["resource_budgets"]},
+                         {"rest_core", "graphql_points"})
+
+    def test_missing_cost_for_one_bucket_makes_whole_operation_insufficient(self):
+        snapshots = [
+            usage_snapshot_multi(
+                core_cost=cost, graphql_cost=0, graphql_cost_known=False,
+            )
+            for cost in (1, 2, 3, 4, 10)
+        ]
+        result = aggregate_usage_snapshots(
+            snapshots,
+            now_epoch=100,
+            snapshot_max_age_seconds=30,
+            cost_sample_max_age_seconds=50,
+        )
+        costs = {item["resource_class"]: item for item in result["operation_costs"]}
+        self.assertEqual(costs["rest_core"]["sample_status"], "ready")
+        self.assertEqual(costs["graphql_points"]["sample_count"], 0)
+        self.assertEqual(costs["graphql_points"]["sample_status"], "insufficient_samples")
 
     def test_non_installation_usage_does_not_contribute_to_installation_cost(self):
         snapshots = [
@@ -248,6 +330,70 @@ class ShadowDecisionTests(unittest.TestCase):
         self.assertEqual(decisions[0]["status"], "admitted")
         self.assertEqual(decisions[0]["reason"], "admitted_within_measured_budget")
         self.assertEqual(decisions[0]["effective_priority"], 1)
+
+    def test_shadow_decisions_account_for_all_resource_buckets(self):
+        snapshots = [
+            usage_snapshot_multi(core_cost, graphql_cost)
+            for core_cost, graphql_cost in ((1, 2), (2, 3), (3, 4), (4, 5), (10, 12))
+        ]
+        aggregate = aggregate_usage_snapshots(
+            snapshots,
+            now_epoch=100,
+            snapshot_max_age_seconds=30,
+            cost_sample_max_age_seconds=50,
+        )
+        policy = policy_from_mapping(policy_config())
+        decisions = build_shadow_decisions(
+            aggregate,
+            self.candidate_snapshot([candidate()]),
+            policy,
+            now_epoch=100,
+        )
+        self.assertEqual(decisions[0]["status"], "admitted")
+        self.assertEqual(
+            decisions[0]["resource_costs"],
+            [
+                {"resource_class": "graphql_points", "cost_units": 12},
+                {"resource_class": "rest_core", "cost_units": 10},
+            ],
+        )
+
+        graphql_budget = next(
+            item for item in aggregate["resource_budgets"]
+            if item["resource_class"] == "graphql_points"
+        )
+        graphql_budget["remaining_units"] = 5
+        blocked = build_shadow_decisions(
+            aggregate,
+            self.candidate_snapshot([candidate()]),
+            policy,
+            now_epoch=100,
+        )
+        self.assertEqual(blocked[0]["status"], "deferred")
+        self.assertEqual(blocked[0]["reason"], "resource_capacity")
+        self.assertEqual(blocked[0]["blocked_resource_class"], "graphql_points")
+
+    def test_shadow_requires_cost_samples_for_every_resource_bucket(self):
+        snapshots = [
+            usage_snapshot_multi(
+                core_cost=cost, graphql_cost=0, graphql_cost_known=False,
+            )
+            for cost in (1, 2, 3, 4, 10)
+        ]
+        aggregate = aggregate_usage_snapshots(
+            snapshots,
+            now_epoch=100,
+            snapshot_max_age_seconds=30,
+            cost_sample_max_age_seconds=50,
+        )
+        decisions = build_shadow_decisions(
+            aggregate,
+            self.candidate_snapshot([candidate()]),
+            policy_from_mapping(policy_config()),
+            now_epoch=100,
+        )
+        self.assertEqual(decisions[0]["status"], "not_evaluated")
+        self.assertEqual(decisions[0]["reason"], "insufficient_cost_samples")
 
     def test_shadow_refuses_to_guess_cost_before_minimum_sample_count(self):
         aggregate = aggregate_usage_snapshots(
