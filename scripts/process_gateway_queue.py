@@ -686,6 +686,21 @@ def comment_scan_group(issue:dict[str,Any])->str:
     if MANUAL_REVIEW_LABEL in labels: return "manual_review"
     return "other"
 
+def should_load_issue_comments(issue:dict[str,Any],scan_mode:str)->bool:
+    """Load manual-review history during orphan reconciliation, including closed issues."""
+    labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
+    if scan_mode=="active_queue":
+        return "gateway-request" in labels
+    if scan_mode=="orphan_reconcile":
+        return bool({"gateway-request",MANUAL_REVIEW_LABEL}&labels)
+    if scan_mode=="manual_review":
+        return (
+            issue.get("state")=="open"
+            and MANUAL_REVIEW_LABEL in labels
+            and "gateway-request" not in labels
+        )
+    return True
+
 def targeted_reconciliation_issue(token:str,owner:str,name:str,issue_number:str)->dict[str,Any]|None:
     if not isinstance(issue_number,str) or not issue_number.isdigit() or int(issue_number)<=0:
         raise ValueError("targeted reconciliation issue number is invalid")
@@ -1643,8 +1658,7 @@ def main()->int:
     if len(issues)>MAX_ISSUES: raise ValueError("queue and manual-review indexes exceeded the combined scan limit")
     issues.sort(key=lambda item:(str(item.get("created_at","")),int(item.get("number",0))))
     comment_issues=[issue for issue in issues if isinstance(issue.get("number"),int) and is_gateway_request_issue(issue)
-        and (scan_mode not in {"active_queue","orphan_reconcile"} or "gateway-request" in {item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)})
-        and (scan_mode!="manual_review" or (issue.get("state")=="open" and MANUAL_REVIEW_LABEL in {item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)} and "gateway-request" not in {item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}))]
+        and should_load_issue_comments(issue,scan_mode)]
     comments_by_issue=load_issue_comments(token,owner,name,repository,repository_id,comment_issues)
     issues.sort(key=lambda item:queue_issue_order_key(item,comments_by_issue))
     try: orphan_grace_minutes=max(5,min(1440,int(os.environ.get("GATEWAY_ORPHAN_GRACE_MINUTES","10"))))
