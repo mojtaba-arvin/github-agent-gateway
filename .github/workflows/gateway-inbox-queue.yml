@@ -79,6 +79,7 @@ jobs:
           GATEWAY_ACTIONS_READ_TOKEN: ${{ steps.actions-read-token.outputs.token }}
           GATEWAY_REPOSITORY_ID: ${{ github.repository_id }}
           GATEWAY_API_USAGE_FILE: gateway-queue-api-usage.json
+          GATEWAY_ADMISSION_CANDIDATES_FILE: gateway-admission-candidates.json
           GATEWAY_GH_TOKEN_CREDENTIAL_KIND: job_token
           QUEUE_SCAN_MODE: ${{ github.event.schedule == '13,43 * * * *' && 'orphan_reconcile' || inputs.scan_mode || 'active_queue' }}
           GATEWAY_ORPHAN_GRACE_MINUTES: ${{ inputs.orphan_grace_minutes || 10 }}
@@ -91,6 +92,14 @@ jobs:
           QUEUE: ${{ steps.scan.outputs.queue }}
           DEFERRED_REQUEST_IDS: ${{ steps.scan.outputs.deferred_request_ids }}
         run: python scripts/dispatch_gateway_apply.py
+      - name: Upload privacy-safe admission candidates for shadow observation
+        if: always() && hashFiles('gateway-admission-candidates.json') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gateway-admission-candidates-${{ github.run_id }}
+          path: gateway-admission-candidates.json
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Upload sanitized queue API usage evidence
         id: upload
         if: always() && hashFiles('gateway-queue-api-usage.json') != ''
