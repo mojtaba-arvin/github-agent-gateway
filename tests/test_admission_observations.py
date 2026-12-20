@@ -194,6 +194,18 @@ class UsageAggregationTests(unittest.TestCase):
         self.assertEqual(costs["graphql_points"]["sample_count"], 0)
         self.assertEqual(costs["graphql_points"]["sample_status"], "insufficient_samples")
 
+    def test_non_installation_rate_limit_snapshots_do_not_set_capacity(self):
+        snapshot = usage_snapshot()
+        snapshot["rate_limits"][0]["credential_kind"] = "job_token"
+        result = aggregate_usage_snapshots(
+            [snapshot],
+            now_epoch=100,
+            snapshot_max_age_seconds=30,
+            cost_sample_max_age_seconds=50,
+        )
+        self.assertEqual(result["resource_budgets"], [])
+        self.assertEqual(result["non_installation_rate_limit_snapshots_skipped"], 1)
+
     def test_non_installation_usage_does_not_contribute_to_installation_cost(self):
         snapshots = [
             usage_snapshot(100, credential_kind="job_token"),
