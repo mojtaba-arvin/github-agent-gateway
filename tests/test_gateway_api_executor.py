@@ -997,7 +997,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         self.assertFalse(any("/runs?event=workflow_dispatch" in path for path in client.paginate_calls))
         self.assertTrue(client.dispatch_payload["return_run_details"])
         self.assertEqual(client.dispatch_api_version, "2026-03-10")
-        self.assertIn("/actions/runs/123", client.get_calls)
+        self.assertTrue(any(path.endswith("/actions/runs/123") for path in client.get_calls))
 
     def test_tag_dispatch_validates_default_branch_workflow_and_correlates_tag_ref(self):
         class TagDispatch(FakeClient):
@@ -1096,7 +1096,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
                 "request_id_input": "gateway_request_id"}), "app-token")
         self.assertEqual(result["status"], "dispatched")
         self.assertEqual(result["data"]["run_id"], 123)
-        self.assertNotEqual(result["data"]["correlation_source"], "workflow_dispatch_response")
+        self.assertEqual(result["data"]["correlation_source"], "run_name_fallback")
 
     def test_workflow_dispatch_encodes_boolean_and_number_inputs_as_rest_strings(self):
         client = FakeClient()
@@ -1172,6 +1172,12 @@ class P0WorkflowExecutionTests(unittest.TestCase):
 
     def test_workflow_dispatch_waits_for_delayed_run_visibility(self):
         class Delayed(FakeClient):
+            def request(self, method, path, payload=None, **kwargs):
+                if path.endswith("/actions/workflows/ci.yml/dispatches"):
+                    self.calls.append((method, path, payload, kwargs))
+                    return None, {}
+                return super().request(method, path, payload, **kwargs)
+
             def get(self, path):
                 if path.endswith("/actions/workflows/ci.yml/runs?event=workflow_dispatch&per_page=20"):
                     self.workflow_runs_calls += 1
@@ -4340,7 +4346,21 @@ class WorkflowDispatchCurrentRunExclusionTests(unittest.TestCase):
         }
 
         class CurrentAndTargetRuns(FakeClient):
+            def request(self, method, path, payload=None, **kwargs):
+                if path.endswith("/actions/workflows/ci.yml/dispatches"):
+                    self.calls.append((method, path, payload, kwargs))
+                    self.dispatch_payload = dict(payload or {})
+                    return {
+                        "workflow_run_id": 124,
+                        "run_url": f"https://api.github.com/repos/{REPO}/actions/runs/124",
+                        "html_url": f"https://github.com/{REPO}/actions/runs/124",
+                    }, {}
+                return super().request(method, path, payload, **kwargs)
+
             def get(self, path):
+                if path.endswith("/actions/runs/124"):
+                    self.get_calls.append(path)
+                    return target
                 if "/runs?event=workflow_dispatch&per_page=20" in path:
                     self.get_calls.append(path)
                     self.workflow_runs_calls += 1
