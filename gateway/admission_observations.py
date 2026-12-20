@@ -251,16 +251,29 @@ def build_shadow_decisions(
         raise ValueError("aggregate snapshot does not match schema version 1")
     if not isinstance(candidates, Mapping) or candidates.get("schema_version") != 1:
         raise ValueError("candidate snapshot does not match schema version 1")
-    candidate_observed_at = _integer(candidates.get("observed_at_epoch"))
-    if (
-        candidate_observed_at is None
-        or candidate_observed_at > now_epoch
-        or now_epoch - candidate_observed_at > policy.snapshot_max_age_seconds
-    ):
-        raise ValueError("candidate snapshot is stale or future-dated")
     raw_requests = candidates.get("requests")
     if not isinstance(raw_requests, list) or len(raw_requests) > MAX_SHADOW_CANDIDATES:
         raise ValueError("candidate snapshot requests must be a bounded array")
+    candidate_observed_at = _integer(candidates.get("observed_at_epoch"))
+    candidate_freshness_reason = None
+    if candidate_observed_at is None:
+        candidate_freshness_reason = "candidate_snapshot_timestamp_invalid"
+    elif candidate_observed_at > now_epoch:
+        candidate_freshness_reason = "candidate_snapshot_future"
+    elif now_epoch - candidate_observed_at > policy.snapshot_max_age_seconds:
+        candidate_freshness_reason = "candidate_snapshot_stale"
+    if candidate_freshness_reason:
+        return [
+            {
+                "request_id": item["request_id"],
+                "status": "not_evaluated",
+                "reason": candidate_freshness_reason,
+            }
+            for item in raw_requests
+            if isinstance(item, dict)
+            and isinstance(item.get("request_id"), str)
+            and REQUEST_ID_PATTERN.fullmatch(item["request_id"])
+        ]
     for flag in ("active_requests_truncated", "requests_truncated"):
         if flag in candidates and type(candidates[flag]) is not bool:
             raise ValueError("candidate snapshot truncation flags must be booleans")
