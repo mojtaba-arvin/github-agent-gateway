@@ -59,6 +59,7 @@ def aggregate_usage_snapshots(
         raise ValueError("minimum cost sample count must be positive")
 
     cost_samples: dict[tuple[str, str], list[int]] = defaultdict(list)
+    operation_resources: dict[str, set[str]] = defaultdict(set)
     latest_budgets: dict[str, dict[str, Any]] = {}
     latest_secondary: dict[str, Any] | None = None
     invalid_artifacts = 0
@@ -94,6 +95,7 @@ def aggregate_usage_snapshots(
             cost_sample_eligible = False
         artifact_costs: dict[str, int] = defaultdict(int)
         artifact_cost_known: set[str] = set()
+        artifact_cost_unknown: set[str] = set()
 
         for group in snapshot["groups"]:
             if not isinstance(group, dict):
@@ -105,14 +107,19 @@ def aggregate_usage_snapshots(
             if resource_class not in RESOURCE_CLASS_NAMES:
                 unknown_resource_snapshots += 1
                 continue
+            if resource_class == ResourceClass.SECONDARY.value:
+                continue
+            operation_resources[operation].add(resource_class)
             observed_cost = _integer(group.get("observed_cost_units"))
             known_count = _integer(group.get("cost_units_known_count"))
             if observed_cost is not None and known_count is not None and known_count > 0:
                 artifact_costs[resource_class] += observed_cost
                 artifact_cost_known.add(resource_class)
+            else:
+                artifact_cost_unknown.add(resource_class)
 
         if cost_sample_eligible:
-            for resource_class in artifact_cost_known:
+            for resource_class in artifact_cost_known - artifact_cost_unknown:
                 cost_samples[(operation, resource_class)].append(artifact_costs[resource_class])
 
         for rate_limit in snapshot["rate_limits"]:
@@ -168,18 +175,20 @@ def aggregate_usage_snapshots(
                 latest_budgets[resource_class] = candidate
 
     operation_costs: list[dict[str, Any]] = []
-    for (operation, resource_class), values in sorted(cost_samples.items()):
-        sample_count = len(values)
-        enough_samples = sample_count >= min_cost_samples
-        operation_costs.append({
-            "operation": operation,
-            "resource_class": resource_class,
-            "sample_count": sample_count,
-            "observed_cost_units_total": sum(values),
-            "p50_cost_units": _percentile(values, 0.50) if enough_samples else None,
-            "p95_cost_units": _percentile(values, 0.95) if enough_samples else None,
-            "sample_status": "ready" if enough_samples else "insufficient_samples",
-        })
+    for operation, resource_classes in sorted(operation_resources.items()):
+        for resource_class in sorted(resource_classes):
+            values = cost_samples.get((operation, resource_class), [])
+            sample_count = len(values)
+            enough_samples = sample_count >= min_cost_samples
+            operation_costs.append({
+                "operation": operation,
+                "resource_class": resource_class,
+                "sample_count": sample_count,
+                "observed_cost_units_total": sum(values),
+                "p50_cost_units": _percentile(values, 0.50) if enough_samples else None,
+                "p95_cost_units": _percentile(values, 0.95) if enough_samples else None,
+                "sample_status": "ready" if enough_samples else "insufficient_samples",
+            })
 
     secondary_cooldown = None
     if latest_secondary is not None:
