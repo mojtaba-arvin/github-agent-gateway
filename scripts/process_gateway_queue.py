@@ -275,6 +275,7 @@ def runner_state_snapshot()->dict[str,str]:
         "GITHUB_EVENT_NAME","GITHUB_EVENT_SCHEDULE","GITHUB_REF","GITHUB_JOB","RUNNER_NAME","RUNNER_OS")
     return {name.lower():os.environ.get(name,"") for name in names}
 
+MAX_ADMISSION_SHADOW_CANDIDATES=100
 MAX_REPOSITORY_QUEUED_RUNS=100
 MAX_REPOSITORY_RUN_INVENTORY=10
 MAX_STALE_RUN_SOURCE_LOOKUPS=3
@@ -1577,6 +1578,7 @@ def main()->int:
         preview_runs,preview_inventory_complete=[],True
     ready=[]; ready_repositories:set[str]=set(); seen_request_ids:dict[str,dict[str,Any]]={}; seen_idempotency:dict[tuple[str,str,str],dict[str,Any]]={}; queued_age_seconds=[]; due_queue_age_seconds=[]; due_not_selected=[]; due_issue_numbers=set(); queued_requests_seen=0; due_requests_seen=0; inventory_counts={"records":0,"queued":0,"dispatching":0,"manual_review":0,"completed":0,"failed":0,"other_status":0,"malformed_markers":0,"unmarked_gateway_issues":0,"open_issues":0,"closed_issues":0,"records_with_queue_run_id":0,"records_with_terminal_result":0,"result_comment_candidates":0,"source_identity_mismatches":0,"request_identity_mismatches":0,"invalid_request_contracts":0}; summary=[]; selected_wait_seconds=[]; manual_reviews=[]
     shadow_active_requests:list[dict[str,Any]]=[]; shadow_requests:list[dict[str,Any]]=[]
+    shadow_active_requests_truncated=False; shadow_requests_truncated=False
     for issue in issues:
         if not isinstance(issue.get("number"),int) or not is_gateway_request_issue(issue): continue
         issue_labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
@@ -1785,7 +1787,10 @@ def main()->int:
             if scan_mode!="inventory_only":
                 active_candidate=admission_candidate_record(request,record,issue,now,active=True)
                 if active_candidate is not None:
-                    shadow_active_requests.append(active_candidate)
+                    if len(shadow_active_requests)<MAX_ADMISSION_SHADOW_CANDIDATES:
+                        shadow_active_requests.append(active_candidate)
+                    else:
+                        shadow_active_requests_truncated=True
             if scan_mode not in {"recovery_only","targeted_reconcile","all"}:
                 summary.append("Dispatching state is owned by the recovery-only scanner; active queue admission skipped it.")
                 continue
@@ -1934,7 +1939,10 @@ def main()->int:
         ready.append({"issue_number":str(issue["number"]),"request_id":request.request_id,"request_digest":digest,"actor_id":str(actor["id"]),"repository":request.repository,"idempotency_key":str(request.params.get("idempotency_key","")),"operation":request.operation,"queue_attempt":str(record["attempt"]),"queue_run_id":queue_run_id,"preview_run_url":record.get("preview_run",""),"gateway_sha":admitted_sha,"self_dispatches_inbox":is_serialized_inbox_self_dispatch(request,repository)})
         shadow_candidate=admission_candidate_record(request,record,issue,now)
         if shadow_candidate is not None:
-            shadow_requests.append(shadow_candidate)
+            if len(shadow_requests)<MAX_ADMISSION_SHADOW_CANDIDATES:
+                shadow_requests.append(shadow_candidate)
+            else:
+                shadow_requests_truncated=True
         try: selected_wait_seconds.append(max(0,now-epoch(str(issue.get("created_at","")))))
         except (ValueError,OverflowError): pass
         summary.append(f"Issue #{issue['number']}: scheduled Apply attempt {record['attempt']} with {lease_minutes}-minute lease.")
@@ -1950,6 +1958,8 @@ def main()->int:
             "observed_at_epoch":now,
             "active_requests":shadow_active_requests,
             "requests":shadow_requests,
+            "active_requests_truncated":shadow_active_requests_truncated,
+            "requests_truncated":shadow_requests_truncated,
         }
         Path(candidate_path).write_text(
             json.dumps(candidate_snapshot,sort_keys=True,separators=(",",":"))+"\n",
