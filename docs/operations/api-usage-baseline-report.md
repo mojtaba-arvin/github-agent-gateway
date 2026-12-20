@@ -3,7 +3,7 @@
 The repository has two offline reporters for different artifact generations:
 
 - `scripts/report_api_usage_baseline.py` is retained for historical schema-v1 artifacts and the latency baseline recorded below.
-- `scripts/aggregate_gateway_api_usage.py` is the current schema-v3 path. It aggregates installation-only resource-class cost and timestamped quota snapshots, and optionally evaluates shadow candidates. Neither reporter calls GitHub or changes queue state.
+- `scripts/aggregate_gateway_api_usage.py` is the current schema-v4 path. It aggregates installation-only resource-class cost and timestamped quota snapshots, and optionally evaluates shadow candidates. Neither reporter calls GitHub or changes queue state.
 
 ## Collecting current schema-v3 samples
 
