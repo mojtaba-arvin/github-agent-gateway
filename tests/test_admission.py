@@ -75,6 +75,7 @@ def make_request(
     due_at: int = 0,
     graphql_mutation: bool = False,
     is_apply: bool = False,
+    resource_costs=None,
 ) -> RequestDemand:
     return RequestDemand(
         request_id=request_id,
@@ -88,6 +89,7 @@ def make_request(
         due_at_epoch=due_at,
         graphql_mutation=graphql_mutation,
         is_apply=is_apply,
+        resource_costs=resource_costs or (),
     )
 
 
@@ -216,6 +218,64 @@ class AdmissionPolicyTests(unittest.TestCase):
         self.assertEqual(by_id["graphql"].reason, "resource_rate_limited")
         self.assertEqual(by_id["graphql"].retry_at_epoch, 250)
 
+    def test_multi_resource_request_requires_capacity_in_every_bucket(self):
+        policy = make_policy(
+            max_in_flight=3, reserved_recovery_slots=0,
+            reserve_core=0, reserve_graphql=0,
+        )
+        request = make_request(
+            "multi",
+            resource=ResourceClass.REST_CORE,
+            cost=5,
+            resource_costs={
+                ResourceClass.REST_CORE: 5,
+                ResourceClass.GRAPHQL_POINTS: 3,
+            },
+        )
+        capacity = make_capacity({
+            ResourceClass.REST_CORE: make_budget(ResourceClass.REST_CORE, 20),
+            ResourceClass.GRAPHQL_POINTS: make_budget(ResourceClass.GRAPHQL_POINTS, 2),
+        })
+        decision = select_admissions([request], policy, capacity, now_epoch=100)[0]
+        self.assertFalse(decision.admitted)
+        self.assertEqual(decision.reason, "resource_capacity")
+        self.assertEqual(decision.blocked_resource_class, ResourceClass.GRAPHQL_POINTS)
+        self.assertEqual(
+            decision.resource_costs,
+            (
+                (ResourceClass.GRAPHQL_POINTS, 3),
+                (ResourceClass.REST_CORE, 5),
+            ),
+        )
+
+    def test_selected_multi_resource_costs_are_charged_to_every_bucket(self):
+        policy = make_policy(
+            max_in_flight=3, reserved_recovery_slots=0,
+            reserve_core=0, reserve_graphql=0,
+        )
+        requests = [
+            make_request(
+                "first", resource=ResourceClass.REST_CORE, cost=8,
+                resource_costs={
+                    ResourceClass.REST_CORE: 8,
+                    ResourceClass.GRAPHQL_POINTS: 8,
+                },
+            ),
+            make_request(
+                "second", resource=ResourceClass.GRAPHQL_POINTS, cost=5,
+            ),
+        ]
+        capacity = make_capacity({
+            ResourceClass.REST_CORE: make_budget(ResourceClass.REST_CORE, 20),
+            ResourceClass.GRAPHQL_POINTS: make_budget(ResourceClass.GRAPHQL_POINTS, 10),
+        })
+        decisions = select_admissions(requests, policy, capacity, now_epoch=100)
+        by_id = {item.request_id: item for item in decisions}
+        self.assertTrue(by_id["first"].admitted)
+        self.assertFalse(by_id["second"].admitted)
+        self.assertEqual(by_id["second"].reason, "resource_capacity")
+        self.assertEqual(by_id["second"].blocked_resource_class, ResourceClass.GRAPHQL_POINTS)
+
     def test_secondary_cooldown_defers_all_resource_buckets(self):
         policy = make_policy(max_in_flight=3, reserved_recovery_slots=0)
         requests = [
@@ -230,21 +290,19 @@ class AdmissionPolicyTests(unittest.TestCase):
         self.assertTrue(all(item.reason == "secondary_rate_limit_cooldown" for item in decisions))
         self.assertTrue(all(item.retry_at_epoch == 220 for item in decisions))
 
-    def test_secondary_limit_is_not_collapsed_into_rest_core(self):
+    def test_secondary_limit_is_a_global_cooldown_not_a_request_bucket(self):
+        with self.assertRaisesRegex(ValueError, "global cooldown overlay"):
+            make_request("secondary", resource=ResourceClass.SECONDARY)
         policy = make_policy(max_in_flight=2, reserved_recovery_slots=0)
-        budgets = {
-            ResourceClass.REST_CORE: make_budget(ResourceClass.REST_CORE, 20),
-            ResourceClass.SECONDARY: make_budget(ResourceClass.SECONDARY, 0, reset_at=None, retry_after=220),
-        }
-        requests = [
-            make_request("core", resource=ResourceClass.REST_CORE),
-            make_request("secondary", resource=ResourceClass.SECONDARY),
-        ]
-        decisions = select_admissions(requests, policy, make_capacity(budgets), now_epoch=100)
-        by_id = {item.request_id: item for item in decisions}
-        self.assertTrue(by_id["core"].admitted)
-        self.assertFalse(by_id["secondary"].admitted)
-        self.assertEqual(by_id["secondary"].retry_at_epoch, 220)
+        decision = select_admissions(
+            [make_request("core", resource=ResourceClass.REST_CORE)],
+            policy,
+            make_capacity(secondary_cooldown_until=220),
+            now_epoch=100,
+        )[0]
+        self.assertFalse(decision.admitted)
+        self.assertEqual(decision.reason, "secondary_rate_limit_cooldown")
+        self.assertEqual(decision.retry_at_epoch, 220)
 
     def test_normal_work_preserves_measured_resource_headroom_for_recovery(self):
         policy = make_policy(reserve_core=3, reserved_recovery_slots=0)

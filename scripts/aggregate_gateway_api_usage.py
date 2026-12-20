@@ -62,12 +62,13 @@ def _render_summary(result: dict[str, Any]) -> str:
     if result.get("shadow_decisions"):
         lines.extend([
             "",
-            "| Request | Shadow status | Reason | Retry at (UTC epoch) |",
-            "|---|---|---|---:|",
+            "| Request | Shadow status | Reason | Blocked resource | Retry at (UTC epoch) |",
+            "|---|---|---|---|---:|",
         ])
         for item in result["shadow_decisions"]:
             lines.append(
                 f"| {item['request_id']} | {item['status']} | {item['reason']} | "
+                f"{item.get('blocked_resource_class') or '—'} | "
                 f"{item.get('retry_at_epoch') if item.get('retry_at_epoch') is not None else '—'} |"
             )
     lines.extend(["", "This report is observational only; it does not dispatch, defer, or mutate queue requests.", ""])

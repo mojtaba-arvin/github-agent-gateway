@@ -86,6 +86,7 @@ class RequestDemand:
     due_at_epoch: int = 0
     graphql_mutation: bool = False
     is_apply: bool = False
+    resource_costs: tuple[tuple[ResourceClass, int], ...] | Mapping[ResourceClass, int] = ()
 
     def __post_init__(self) -> None:
         if not self.request_id or not self.operation or not self.target_repository:
@@ -98,10 +99,31 @@ class RequestDemand:
             raise ValueError("request resource class must be explicit")
         if not isinstance(self.priority_class, PriorityClass):
             raise ValueError("request priority class must be explicit")
+        if self.resource_class == ResourceClass.SECONDARY:
+            raise ValueError("secondary rate limits are represented by the global cooldown overlay")
         if self.priority_class != priority_for_operation(
             self.operation, graphql_mutation=self.graphql_mutation, is_apply=self.is_apply,
         ):
             raise ValueError("request priority must match the reviewed operation allowlist")
+        if isinstance(self.resource_costs, Mapping):
+            raw_costs = list(self.resource_costs.items())
+        elif self.resource_costs:
+            raw_costs = list(self.resource_costs)
+        else:
+            raw_costs = [(self.resource_class, self.estimated_cost_units)]
+        normalized_costs: dict[ResourceClass, int] = {}
+        for item in raw_costs:
+            if not isinstance(item, (tuple, list)) or len(item) != 2:
+                raise ValueError("resource costs must be resource/cost pairs")
+            resource, cost = item
+            if not isinstance(resource, ResourceClass) or resource == ResourceClass.SECONDARY:
+                raise ValueError("request resource costs must use concrete resource buckets")
+            if type(cost) is not int or cost < 1 or resource in normalized_costs:
+                raise ValueError("resource costs must be unique positive integer amounts")
+            normalized_costs[resource] = cost
+        if not normalized_costs or normalized_costs.get(self.resource_class) != self.estimated_cost_units:
+            raise ValueError("primary resource and estimated cost must match the resource-cost map")
+        object.__setattr__(self, "resource_costs", tuple(sorted(normalized_costs.items(), key=lambda item: item[0].value)))
 
 
 @dataclass(frozen=True)
@@ -132,6 +154,8 @@ class AdmissionDecision:
     priority_class: PriorityClass
     effective_priority: int
     retry_at_epoch: int | None = None
+    resource_costs: tuple[tuple[ResourceClass, int], ...] = ()
+    blocked_resource_class: ResourceClass | None = None
 
 
 def resource_class_for_request(
@@ -213,6 +237,7 @@ def _defer(
     reason: str,
     effective: int,
     retry_at_epoch: int | None = None,
+    blocked_resource_class: ResourceClass | None = None,
 ) -> AdmissionDecision:
     return AdmissionDecision(
         request_id=request.request_id,
@@ -222,6 +247,8 @@ def _defer(
         priority_class=request.priority_class,
         effective_priority=effective,
         retry_at_epoch=retry_at_epoch,
+        resource_costs=request.resource_costs,
+        blocked_resource_class=blocked_resource_class,
     )
 
 
@@ -272,15 +299,24 @@ def select_admissions(
                 continue
             if candidate.mutates_target and candidate.target_repository in busy_targets:
                 continue
-            budget = capacity.budgets.get(candidate.resource_class)
-            if budget is None or budget.remaining_units is None:
-                continue
-            if now_epoch - budget.observed_at_epoch > policy.snapshot_max_age_seconds:
-                continue
-            if budget.retry_after_epoch is not None and budget.retry_after_epoch > now_epoch:
-                continue
-            available = budget.remaining_units - capacity.active_cost_by_resource.get(candidate.resource_class, 0)
-            if available >= candidate.estimated_cost_units:
+            actionable = True
+            for resource_class, estimated_cost in candidate.resource_costs:
+                budget = capacity.budgets.get(resource_class)
+                if (
+                    resource_class == ResourceClass.UNKNOWN
+                    or budget is None
+                    or budget.remaining_units is None
+                    or budget.observed_at_epoch > now_epoch
+                    or now_epoch - budget.observed_at_epoch > policy.snapshot_max_age_seconds
+                    or (budget.retry_after_epoch is not None and budget.retry_after_epoch > now_epoch)
+                ):
+                    actionable = False
+                    break
+                available = budget.remaining_units - capacity.active_cost_by_resource.get(resource_class, 0)
+                if available < estimated_cost:
+                    actionable = False
+                    break
+            if actionable:
                 return True
         return False
 
@@ -316,45 +352,54 @@ def select_admissions(
             decisions.append(_defer(request, "reserved_recovery_capacity", effective))
             continue
 
-        budget = capacity.budgets.get(request.resource_class)
-        if request.resource_class == ResourceClass.UNKNOWN or budget is None:
-            decisions.append(_defer(request, "resource_snapshot_unavailable", effective))
-            continue
-        if budget.observed_at_epoch > now_epoch:
-            decisions.append(_defer(request, "resource_snapshot_from_future", effective))
-            continue
-        if now_epoch - budget.observed_at_epoch > policy.snapshot_max_age_seconds:
-            decisions.append(_defer(request, "resource_snapshot_stale", effective, budget.reset_at_epoch))
-            continue
+        resource_block: tuple[str, int | None, ResourceClass] | None = None
+        for resource_class, estimated_cost in request.resource_costs:
+            budget = capacity.budgets.get(resource_class)
+            if resource_class == ResourceClass.UNKNOWN or budget is None:
+                resource_block = ("resource_snapshot_unavailable", None, resource_class)
+                break
+            if budget.observed_at_epoch > now_epoch:
+                resource_block = ("resource_snapshot_from_future", None, resource_class)
+                break
+            if now_epoch - budget.observed_at_epoch > policy.snapshot_max_age_seconds:
+                resource_block = ("resource_snapshot_stale", budget.reset_at_epoch, resource_class)
+                break
 
-        retry_candidates = [
-            value for value in (budget.retry_after_epoch, budget.reset_at_epoch)
-            if value is not None and value > now_epoch
-        ]
-        if budget.remaining_units == 0 or (
-            budget.retry_after_epoch is not None and budget.retry_after_epoch > now_epoch
-        ):
-            retry_at = max(retry_candidates) if retry_candidates else None
-            decisions.append(_defer(request, "resource_rate_limited", effective, retry_at))
-            continue
-        if budget.remaining_units is None:
-            decisions.append(_defer(request, "resource_remaining_unknown", effective, budget.reset_at_epoch))
-            continue
+            retry_candidates = [
+                value for value in (budget.retry_after_epoch, budget.reset_at_epoch)
+                if value is not None and value > now_epoch
+            ]
+            if budget.remaining_units == 0 or (
+                budget.retry_after_epoch is not None and budget.retry_after_epoch > now_epoch
+            ):
+                retry_at = max(retry_candidates) if retry_candidates else None
+                resource_block = ("resource_rate_limited", retry_at, resource_class)
+                break
+            if budget.remaining_units is None:
+                resource_block = ("resource_remaining_unknown", budget.reset_at_epoch, resource_class)
+                break
 
-        available = (
-            budget.remaining_units
-            - capacity.active_cost_by_resource.get(request.resource_class, 0)
-            - selected_cost.get(request.resource_class, 0)
-        )
-        if available < request.estimated_cost_units:
-            decisions.append(_defer(request, "resource_capacity", effective, budget.reset_at_epoch))
-            continue
-        reserve = policy.resource_reserve_units[request.resource_class]
-        remaining_after_request = available - request.estimated_cost_units
-        if request.priority_class != PriorityClass.RECOVERY and remaining_after_request < reserve:
-            decisions.append(_defer(request, "reserved_resource_headroom", effective, budget.reset_at_epoch))
-            continue
+            available = (
+                budget.remaining_units
+                - capacity.active_cost_by_resource.get(resource_class, 0)
+                - selected_cost.get(resource_class, 0)
+            )
+            if available < estimated_cost:
+                resource_block = ("resource_capacity", budget.reset_at_epoch, resource_class)
+                break
+            reserve = policy.resource_reserve_units[resource_class]
+            remaining_after_request = available - estimated_cost
+            if request.priority_class != PriorityClass.RECOVERY and remaining_after_request < reserve:
+                resource_block = ("reserved_resource_headroom", budget.reset_at_epoch, resource_class)
+                break
 
+        if resource_block is not None:
+            reason, retry_at, blocked_resource = resource_block
+            decisions.append(_defer(
+                request, reason, effective, retry_at,
+                blocked_resource_class=blocked_resource,
+            ))
+            continue
         decisions.append(AdmissionDecision(
             request_id=request.request_id,
             admitted=True,
@@ -362,11 +407,11 @@ def select_admissions(
             resource_class=request.resource_class,
             priority_class=request.priority_class,
             effective_priority=effective,
+            resource_costs=request.resource_costs,
         ))
         selected_count += 1
-        selected_cost[request.resource_class] = (
-            selected_cost.get(request.resource_class, 0) + request.estimated_cost_units
-        )
+        for resource_class, estimated_cost in request.resource_costs:
+            selected_cost[resource_class] = selected_cost.get(resource_class, 0) + estimated_cost
         if request.mutates_target:
             busy_targets.add(request.target_repository)
 
