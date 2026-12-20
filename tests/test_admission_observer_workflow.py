@@ -16,6 +16,20 @@ class AdmissionObserverWorkflowTests(unittest.TestCase):
         self.assertIn("cost_sample_max_age_seconds:", workflow)
         self.assertIn("required: true", workflow)
 
+    def test_queue_exports_candidate_artifact_after_apply_dispatch_step(self):
+        workflow = (
+            Path(__file__).resolve().parents[1]
+            / ".github/workflows/gateway-inbox-queue.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("GATEWAY_ADMISSION_CANDIDATES_FILE: gateway-admission-candidates.json", workflow)
+        self.assertIn("gateway-admission-candidates-${{ github.run_id }}", workflow)
+        self.assertIn("actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02", workflow)
+        self.assertIn("retention-days: 7", workflow)
+        self.assertLess(
+            workflow.index("name: Dispatch Apply batch"),
+            workflow.index("name: Upload privacy-safe admission candidates for shadow observation"),
+        )
+
     def test_observer_has_read_only_permissions_and_no_dispatch_side_effects(self):
         workflow = (
             Path(__file__).resolve().parents[1]
