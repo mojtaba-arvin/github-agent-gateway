@@ -15,7 +15,7 @@ RECENT = "2026-12-16T06:16:00Z"
 
 
 class FakeGitHub:
-    def __init__(self, *, jobs=None, in_progress=None):
+    def __init__(self, *, jobs=None, in_progress=None, cancel_conflicts=False):
         self.workflow = {"id": 77, "path": ".github/workflows/gateway-inbox-queue.yml"}
         self.run = {
             "id": 9001,
@@ -30,6 +30,7 @@ class FakeGitHub:
         self.jobs = [] if jobs is None else jobs
         self.in_progress = [] if in_progress is None else in_progress
         self.calls = []
+        self.cancel_conflicts = cancel_conflicts
 
     def __call__(self, token, method, path, payload=None):
         self.calls.append((method, path))
@@ -45,10 +46,14 @@ class FakeGitHub:
         if path.endswith("/actions/runs/9001"):
             return dict(self.run), {}
         if path.endswith("/actions/runs/9001/cancel") and method == "POST":
+            if self.cancel_conflicts:
+                raise queue.QueueAPIError(409, {}, "cancel conflict")
             self.run["status"] = "completed"
             self.run["conclusion"] = "cancelled"
             return {}, {}
         if path.endswith("/actions/runs/9001/force-cancel") and method == "POST":
+            if self.cancel_conflicts:
+                raise queue.QueueAPIError(409, {}, "force-cancel conflict")
             self.run["status"] = "completed"
             self.run["conclusion"] = "cancelled"
             return {}, {}
@@ -208,25 +213,18 @@ class StaleQueueWorkerRecoveryTests(unittest.TestCase):
         self.assertIn(("POST", "/repos/owner/repo/actions/runs/9001/cancel"), fake.calls)
         self.assertIn(("POST", "/repos/owner/repo/actions/runs/9001/force-cancel"), fake.calls)
 
-    def test_force_cancel_409_keeps_stale_queue_worker_in_manual_review(self):
-        class ConflictGitHub(FakeGitHub):
-            def __call__(self, token, method, path, payload=None):
-                if path.endswith("/actions/runs/9001/cancel") and method == "POST":
-                    self.calls.append((method, path))
-                    raise queue.QueueAPIError(409, {}, "cancel conflict")
-                if path.endswith("/actions/runs/9001/force-cancel") and method == "POST":
-                    self.calls.append((method, path))
-                    raise queue.QueueAPIError(409, {}, "force-cancel conflict")
-                return super().__call__(token, method, path, payload)
-
-        fake = ConflictGitHub()
+    def test_force_cancel_409_dispatches_one_serialized_replacement_after_zero_job_readback(self):
+        fake = FakeGitHub(cancel_conflicts=True)
         with patch.object(queue, "api", side_effect=fake), patch.object(queue.time, "sleep", return_value=None):
             result = recover_queue_worker("token", "owner", "repo", queue.epoch("2026-12-16T06:16:00Z"))
         self.assertEqual(result["cancelled_run_ids"], [])
         self.assertEqual(result["queued_after"], 1)
-        self.assertFalse(result["dispatch_required"])
-        self.assertEqual(result["skipped"], [{"run_id": 9001, "reason": "force_cancel_conflict_manual_review"}])
+        self.assertEqual(result["in_progress_after"], 0)
+        self.assertTrue(result["dispatch_required"])
+        self.assertEqual(result["replacement_dispatch_run_id"], 9001)
+        self.assertEqual(result["skipped"], [{"run_id": 9001, "reason": "force_cancel_conflict_replacement_candidate"}])
         self.assertIn(("POST", "/repos/owner/repo/actions/runs/9001/force-cancel"), fake.calls)
+        self.assertGreaterEqual(sum(1 for method, path in fake.calls if method == "GET" and path.endswith("/actions/runs/9001/jobs?per_page=100")), 2)
 
     def test_status_filtered_total_count_is_not_treated_as_filtered_run_count(self):
         fake = FakeGitHub()
