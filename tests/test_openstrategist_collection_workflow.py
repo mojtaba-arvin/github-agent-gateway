@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from pathlib import Path
+import os
 import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -12,9 +14,16 @@ INGESTION_WORKFLOW = ROOT / ".github/workflows/openstrategist-evidence-ingestion
 
 class OpenStrategistDiscoveryWorkflowTests(unittest.TestCase):
     def test_ingestion_entrypoint_resolves_gateway_package_when_run_as_script(self):
+        environment = os.environ.copy()
+        environment.pop("PYTHONPATH", None)
         result = subprocess.run(
             [sys.executable, str(ROOT / "scripts" / "openstrategist_ingest.py"), "--help"],
-            cwd=ROOT, capture_output=True, text=True, timeout=10,
+            cwd=tempfile.gettempdir(),
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("usage:", result.stdout.lower())
