@@ -23,6 +23,7 @@ VALID_CREDENTIAL_KINDS = frozenset({"installation"})
 RESOURCE_CLASS_NAMES = frozenset(item.value for item in ResourceClass)
 REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 OPERATION_PATTERN = re.compile(r"^[a-z0-9._-]{1,128}$")
+OPERATION_VARIANT_PATTERN = re.compile(r"^[a-z0-9._-]{1,64}$")
 TARGET_ID_PATTERN = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 
@@ -46,7 +47,7 @@ def aggregate_usage_snapshots(
     max_snapshots: int = MAX_USAGE_SNAPSHOTS,
     min_cost_samples: int = MIN_COST_SAMPLES_FOR_PERCENTILES,
 ) -> dict[str, Any]:
-    """Aggregate sanitized schema-v3 artifacts without network access or side effects."""
+    """Aggregate sanitized schema-v4 artifacts without network access or side effects."""
     if type(now_epoch) is not int or now_epoch < 0:
         raise ValueError("now_epoch must be a non-negative integer")
     if type(snapshot_max_age_seconds) is not int or snapshot_max_age_seconds < 1:
@@ -58,8 +59,8 @@ def aggregate_usage_snapshots(
     if type(min_cost_samples) is not int or min_cost_samples < 1:
         raise ValueError("minimum cost sample count must be positive")
 
-    cost_samples: dict[tuple[str, str], list[int]] = defaultdict(list)
-    operation_resources: dict[str, set[str]] = defaultdict(set)
+    cost_samples: dict[tuple[str, str, str], list[int]] = defaultdict(list)
+    operation_resources: dict[tuple[str, str], set[str]] = defaultdict(set)
     latest_budgets: dict[str, dict[str, Any]] = {}
     latest_secondary: dict[str, Any] | None = None
     invalid_artifacts = 0
@@ -74,9 +75,11 @@ def aggregate_usage_snapshots(
     for snapshot in snapshots:
         if (
             not isinstance(snapshot, dict)
-            or snapshot.get("schema_version") != 3
+            or snapshot.get("schema_version") != 4
             or not isinstance(snapshot.get("operation"), str)
             or not OPERATION_PATTERN.fullmatch(snapshot["operation"])
+            or not isinstance(snapshot.get("operation_variant"), str)
+            or not OPERATION_VARIANT_PATTERN.fullmatch(snapshot["operation_variant"])
             or _integer(snapshot.get("generated_at_epoch")) is None
             or not isinstance(snapshot.get("groups"), list)
             or not isinstance(snapshot.get("rate_limits"), list)
@@ -84,6 +87,7 @@ def aggregate_usage_snapshots(
             invalid_artifacts += 1
             continue
         operation = snapshot["operation"]
+        operation_variant = snapshot["operation_variant"]
         generated_at = snapshot["generated_at_epoch"]
         valid_artifacts += 1
         cost_sample_eligible = True
@@ -109,7 +113,7 @@ def aggregate_usage_snapshots(
                 continue
             if resource_class == ResourceClass.SECONDARY.value:
                 continue
-            operation_resources[operation].add(resource_class)
+            operation_resources[(operation, operation_variant)].add(resource_class)
             observed_cost = _integer(group.get("observed_cost_units"))
             known_count = _integer(group.get("cost_units_known_count"))
             if observed_cost is not None and known_count is not None and known_count > 0:
@@ -120,7 +124,7 @@ def aggregate_usage_snapshots(
 
         if cost_sample_eligible:
             for resource_class in artifact_cost_known - artifact_cost_unknown:
-                cost_samples[(operation, resource_class)].append(artifact_costs[resource_class])
+                cost_samples[(operation, operation_variant, resource_class)].append(artifact_costs[resource_class])
 
         for rate_limit in snapshot["rate_limits"]:
             if not isinstance(rate_limit, dict) or rate_limit.get("credential_kind") not in VALID_CREDENTIAL_KINDS:
@@ -147,6 +151,7 @@ def aggregate_usage_snapshots(
                 "reset_at_epoch": _integer(rate_limit.get("reset_at_epoch")),
                 "retry_after_epoch": _integer(rate_limit.get("retry_after_epoch")),
                 "source_operation": operation,
+                "source_operation_variant": operation_variant,
                 "source_capability_id": (
                 str(snapshot.get("capability_id") or "")[:80]
                 if re.fullmatch(r"[A-Za-z0-9._-]{1,80}", str(snapshot.get("capability_id") or ""))
@@ -155,10 +160,11 @@ def aggregate_usage_snapshots(
             }
             if resource_class == ResourceClass.SECONDARY.value:
                 if latest_secondary is None or (
-                    observed_at, operation, candidate["source_capability_id"]
+                    observed_at, operation, operation_variant, candidate["source_capability_id"]
                 ) > (
                     latest_secondary["observed_at_epoch"],
                     latest_secondary["source_operation"],
+                    latest_secondary["source_operation_variant"],
                     latest_secondary["source_capability_id"],
                 ):
                     latest_secondary = candidate
@@ -166,22 +172,24 @@ def aggregate_usage_snapshots(
 
             current = latest_budgets.get(resource_class)
             if current is None or (
-                observed_at, operation, candidate["source_capability_id"]
+                observed_at, operation, operation_variant, candidate["source_capability_id"]
             ) > (
                 current["observed_at_epoch"],
                 current["source_operation"],
+                current["source_operation_variant"],
                 current["source_capability_id"],
             ):
                 latest_budgets[resource_class] = candidate
 
     operation_costs: list[dict[str, Any]] = []
-    for operation, resource_classes in sorted(operation_resources.items()):
+    for (operation, operation_variant), resource_classes in sorted(operation_resources.items()):
         for resource_class in sorted(resource_classes):
-            values = cost_samples.get((operation, resource_class), [])
+            values = cost_samples.get((operation, operation_variant, resource_class), [])
             sample_count = len(values)
             enough_samples = sample_count >= min_cost_samples
             operation_costs.append({
                 "operation": operation,
+                "operation_variant": operation_variant,
                 "resource_class": resource_class,
                 "sample_count": sample_count,
                 "observed_cost_units_total": sum(values),
