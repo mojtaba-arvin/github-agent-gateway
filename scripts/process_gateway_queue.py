@@ -9,7 +9,7 @@ ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from typing import Any
 from gateway.rate_limit import is_rate_limit_response
-from gateway.api_usage import ApiUsageCollector, capture_api_usage, record_api_request
+from gateway.api_usage import ApiUsageCollector, capture_api_usage, operation_variant_for_request, record_api_request
 from gateway.api_cli import write_usage_artifact
 from gateway.issue_lifecycle import close_reason_for_result, bootstrap_template_apply_waits_for_merge
 from gateway.mutation_lifecycle import (
@@ -777,6 +777,9 @@ def admission_candidate_record(request:Any,record:dict[str,Any],issue:dict[str,A
     return {
         "request_id":hashlib.sha256(request_id.encode("utf-8")).hexdigest(),
         "operation":operation,
+        "operation_variant":operation_variant_for_request(
+            operation,params,graphql_mutation=request.spec.graphql_mutation is True,
+        ),
         "target_id":"sha256:"+hashlib.sha256(repository.casefold().encode("utf-8")).hexdigest(),
         "admitted_at_epoch":admitted_at,
         "due_at_epoch":due_at,
