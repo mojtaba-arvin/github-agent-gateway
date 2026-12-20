@@ -83,7 +83,9 @@ def _list_usage_artifacts(repository: str) -> tuple[list[dict[str, Any]], dict[s
             })
         usage_count = sum(1 for item in selected if item["kind"] == "usage")
         latest_candidate_found = any(item["kind"] == "candidate" for item in selected)
-        if usage_count >= MAX_ARTIFACTS - 1 and latest_candidate_found:
+        if usage_count >= MAX_ARTIFACTS or (
+            usage_count >= MAX_ARTIFACTS - 1 and latest_candidate_found
+        ):
             inventory_truncated = len(page_artifacts) == ARTIFACT_PAGE_SIZE
             break
         if len(page_artifacts) < ARTIFACT_PAGE_SIZE:
