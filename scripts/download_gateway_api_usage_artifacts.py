@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Download a bounded set of sanitized Gateway API-usage artifacts with gh."""
+"""Download bounded sanitized usage and queue-candidate artifacts with gh."""
 from __future__ import annotations
 
 import argparse
 import json
 import os
 import re
-import subprocess
 import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +15,8 @@ MAX_ARTIFACTS = 100
 MAX_ARTIFACT_BYTES = 1_000_000
 MAX_TOTAL_BYTES = 50_000_000
 REPOSITORY_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
-ARTIFACT_PREFIX = "gateway-api-usage-"
+USAGE_ARTIFACT_PREFIX = "gateway-api-usage-"
+CANDIDATE_ARTIFACT_PREFIX = "gateway-admission-candidates-"
 
 
 def _gh(args: list[str]) -> str:
@@ -49,9 +50,16 @@ def list_usage_artifacts(repository: str) -> list[dict[str, Any]]:
         artifact_id = item.get("id")
         run_id = run.get("id") if isinstance(run, dict) else None
         created_at = item.get("created_at")
+        if not isinstance(name, str):
+            continue
+        if name.startswith(USAGE_ARTIFACT_PREFIX):
+            kind = "usage"
+        elif name.startswith(CANDIDATE_ARTIFACT_PREFIX):
+            kind = "candidate"
+        else:
+            continue
         if (
-            not isinstance(name, str) or not name.startswith(ARTIFACT_PREFIX)
-            or item.get("expired") is not False
+            item.get("expired") is not False
             or type(size) is not int or size < 0 or size > MAX_ARTIFACT_BYTES
             or type(artifact_id) is not int or artifact_id <= 0
             or type(run_id) is not int or run_id <= 0
@@ -59,6 +67,7 @@ def list_usage_artifacts(repository: str) -> list[dict[str, Any]]:
         ):
             continue
         selected.append({
+            "kind": kind,
             "artifact_id": artifact_id,
             "artifact_name": name,
             "workflow_run_id": run_id,
@@ -84,12 +93,19 @@ def list_usage_artifacts(repository: str) -> list[dict[str, Any]]:
 def download_usage_artifacts(repository: str, output_dir: Path) -> dict[str, Any]:
     artifacts = list_usage_artifacts(repository)
     output_dir.mkdir(parents=True, exist_ok=True)
+    shutil.rmtree(output_dir / "usage", ignore_errors=True)
+    shutil.rmtree(output_dir / "candidates", ignore_errors=True)
+    usage_artifacts = [item for item in artifacts if item["kind"] == "usage"]
+    candidate_artifacts = [item for item in artifacts if item["kind"] == "candidate"]
+    selected = usage_artifacts + candidate_artifacts[:1]
     manifest = []
-    for item in artifacts:
-        destination = output_dir / str(item["artifact_id"])
+    latest_candidate_downloaded = False
+    for item in selected:
+        destination = output_dir / item["kind"] / str(item["artifact_id"])
         if destination.exists():
             shutil.rmtree(destination)
         destination.mkdir(parents=True, exist_ok=True)
+        expected_file = "gateway-api-usage.json" if item["kind"] == "usage" else "gateway-admission-candidates.json"
         try:
             _gh([
                 "run", "download", str(item["workflow_run_id"]),
@@ -97,9 +113,14 @@ def download_usage_artifacts(repository: str, output_dir: Path) -> dict[str, Any
                 "--name", item["artifact_name"],
                 "--dir", str(destination),
             ])
-            files = list(destination.rglob("gateway-api-usage.json"))
+            files = list(destination.rglob(expected_file))
             if len(files) != 1 or files[0].stat().st_size > MAX_ARTIFACT_BYTES:
-                raise ValueError("downloaded artifact did not contain one bounded usage file")
+                raise ValueError("downloaded artifact did not contain one bounded expected file")
+            if item["kind"] == "candidate":
+                latest_path = output_dir / "candidates" / "latest.json"
+                latest_path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(files[0], latest_path)
+                latest_candidate_downloaded = True
             manifest.append({
                 **{key: value for key, value in item.items() if key != "artifact_name"},
                 "downloaded": True,
@@ -110,13 +131,14 @@ def download_usage_artifacts(repository: str, output_dir: Path) -> dict[str, Any
                 **{key: value for key, value in item.items() if key != "artifact_name"},
                 "downloaded": False,
             })
+    usage_downloaded = sum(1 for item in manifest if item["kind"] == "usage" and item["downloaded"])
     return {
         "schema_version": 1,
         "artifacts_considered": len(artifacts),
-        "artifacts_downloaded": sum(1 for item in manifest if item["downloaded"]),
+        "usage_artifacts_downloaded": usage_downloaded,
+        "candidate_artifact_downloaded": latest_candidate_downloaded,
         "artifacts": manifest,
     }
-
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -135,8 +157,8 @@ def main(argv: list[str] | None = None) -> int:
         encoding="utf-8",
     )
     print(
-        f"Downloaded {result['artifacts_downloaded']}/{result['artifacts_considered']} "
-        "sanitized API-usage artifacts."
+        f"Downloaded {result['usage_artifacts_downloaded']} usage artifacts; "
+        f"latest candidate downloaded={str(result['candidate_artifact_downloaded']).lower()}."
     )
     return 0
 

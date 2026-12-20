@@ -23,6 +23,7 @@ VALID_CREDENTIAL_KINDS = frozenset({"installation"})
 RESOURCE_CLASS_NAMES = frozenset(item.value for item in ResourceClass)
 REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 OPERATION_PATTERN = re.compile(r"^[a-z0-9._-]{1,128}$")
+OPERATION_VARIANT_PATTERN = re.compile(r"^[a-z0-9._-]{1,64}$")
 TARGET_ID_PATTERN = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 
@@ -46,7 +47,7 @@ def aggregate_usage_snapshots(
     max_snapshots: int = MAX_USAGE_SNAPSHOTS,
     min_cost_samples: int = MIN_COST_SAMPLES_FOR_PERCENTILES,
 ) -> dict[str, Any]:
-    """Aggregate sanitized schema-v3 artifacts without network access or side effects."""
+    """Aggregate sanitized schema-v4 artifacts without network access or side effects."""
     if type(now_epoch) is not int or now_epoch < 0:
         raise ValueError("now_epoch must be a non-negative integer")
     if type(snapshot_max_age_seconds) is not int or snapshot_max_age_seconds < 1:
@@ -58,12 +59,13 @@ def aggregate_usage_snapshots(
     if type(min_cost_samples) is not int or min_cost_samples < 1:
         raise ValueError("minimum cost sample count must be positive")
 
-    cost_samples: dict[tuple[str, str], list[int]] = defaultdict(list)
-    operation_resources: dict[str, set[str]] = defaultdict(set)
+    cost_samples: dict[tuple[str, str, str], list[int]] = defaultdict(list)
+    operation_resources: dict[tuple[str, str], set[str]] = defaultdict(set)
     latest_budgets: dict[str, dict[str, Any]] = {}
     latest_secondary: dict[str, Any] | None = None
     invalid_artifacts = 0
     non_installation_groups_skipped = 0
+    non_installation_rate_limit_snapshots_skipped = 0
     stale_rate_limit_snapshots = 0
     future_rate_limit_snapshots = 0
     unknown_resource_snapshots = 0
@@ -74,9 +76,11 @@ def aggregate_usage_snapshots(
     for snapshot in snapshots:
         if (
             not isinstance(snapshot, dict)
-            or snapshot.get("schema_version") != 3
+            or snapshot.get("schema_version") != 4
             or not isinstance(snapshot.get("operation"), str)
             or not OPERATION_PATTERN.fullmatch(snapshot["operation"])
+            or not isinstance(snapshot.get("operation_variant"), str)
+            or not OPERATION_VARIANT_PATTERN.fullmatch(snapshot["operation_variant"])
             or _integer(snapshot.get("generated_at_epoch")) is None
             or not isinstance(snapshot.get("groups"), list)
             or not isinstance(snapshot.get("rate_limits"), list)
@@ -84,6 +88,7 @@ def aggregate_usage_snapshots(
             invalid_artifacts += 1
             continue
         operation = snapshot["operation"]
+        operation_variant = snapshot["operation_variant"]
         generated_at = snapshot["generated_at_epoch"]
         valid_artifacts += 1
         cost_sample_eligible = True
@@ -109,7 +114,7 @@ def aggregate_usage_snapshots(
                 continue
             if resource_class == ResourceClass.SECONDARY.value:
                 continue
-            operation_resources[operation].add(resource_class)
+            operation_resources[(operation, operation_variant)].add(resource_class)
             observed_cost = _integer(group.get("observed_cost_units"))
             known_count = _integer(group.get("cost_units_known_count"))
             if observed_cost is not None and known_count is not None and known_count > 0:
@@ -120,10 +125,13 @@ def aggregate_usage_snapshots(
 
         if cost_sample_eligible:
             for resource_class in artifact_cost_known - artifact_cost_unknown:
-                cost_samples[(operation, resource_class)].append(artifact_costs[resource_class])
+                cost_samples[(operation, operation_variant, resource_class)].append(artifact_costs[resource_class])
 
         for rate_limit in snapshot["rate_limits"]:
-            if not isinstance(rate_limit, dict) or rate_limit.get("credential_kind") not in VALID_CREDENTIAL_KINDS:
+            if not isinstance(rate_limit, dict):
+                continue
+            if rate_limit.get("credential_kind") != "installation":
+                non_installation_rate_limit_snapshots_skipped += 1
                 continue
             resource_class = rate_limit.get("resource_class")
             if resource_class not in RESOURCE_CLASS_NAMES:
@@ -147,18 +155,20 @@ def aggregate_usage_snapshots(
                 "reset_at_epoch": _integer(rate_limit.get("reset_at_epoch")),
                 "retry_after_epoch": _integer(rate_limit.get("retry_after_epoch")),
                 "source_operation": operation,
+                "source_operation_variant": operation_variant,
                 "source_capability_id": (
-                str(snapshot.get("capability_id") or "")[:80]
-                if re.fullmatch(r"[A-Za-z0-9._-]{1,80}", str(snapshot.get("capability_id") or ""))
-                else ""
-            ),
+                    str(snapshot.get("capability_id") or "")[:80]
+                    if re.fullmatch(r"[A-Za-z0-9._-]{1,80}", str(snapshot.get("capability_id") or ""))
+                    else ""
+                ),
             }
             if resource_class == ResourceClass.SECONDARY.value:
                 if latest_secondary is None or (
-                    observed_at, operation, candidate["source_capability_id"]
+                    observed_at, operation, operation_variant, candidate["source_capability_id"]
                 ) > (
                     latest_secondary["observed_at_epoch"],
                     latest_secondary["source_operation"],
+                    latest_secondary["source_operation_variant"],
                     latest_secondary["source_capability_id"],
                 ):
                     latest_secondary = candidate
@@ -166,22 +176,24 @@ def aggregate_usage_snapshots(
 
             current = latest_budgets.get(resource_class)
             if current is None or (
-                observed_at, operation, candidate["source_capability_id"]
+                observed_at, operation, operation_variant, candidate["source_capability_id"]
             ) > (
                 current["observed_at_epoch"],
                 current["source_operation"],
+                current["source_operation_variant"],
                 current["source_capability_id"],
             ):
                 latest_budgets[resource_class] = candidate
 
     operation_costs: list[dict[str, Any]] = []
-    for operation, resource_classes in sorted(operation_resources.items()):
+    for (operation, operation_variant), resource_classes in sorted(operation_resources.items()):
         for resource_class in sorted(resource_classes):
-            values = cost_samples.get((operation, resource_class), [])
+            values = cost_samples.get((operation, operation_variant, resource_class), [])
             sample_count = len(values)
             enough_samples = sample_count >= min_cost_samples
             operation_costs.append({
                 "operation": operation,
+                "operation_variant": operation_variant,
                 "resource_class": resource_class,
                 "sample_count": sample_count,
                 "observed_cost_units_total": sum(values),
@@ -203,6 +215,7 @@ def aggregate_usage_snapshots(
         "artifacts_valid": valid_artifacts,
         "artifacts_invalid": invalid_artifacts,
         "non_installation_groups_skipped": non_installation_groups_skipped,
+        "non_installation_rate_limit_snapshots_skipped": non_installation_rate_limit_snapshots_skipped,
         "stale_rate_limit_snapshots": stale_rate_limit_snapshots,
         "future_rate_limit_snapshots": future_rate_limit_snapshots,
         "unknown_resource_snapshots": unknown_resource_snapshots,
@@ -254,17 +267,45 @@ def build_shadow_decisions(
     raw_requests = candidates.get("requests")
     if not isinstance(raw_requests, list) or len(raw_requests) > MAX_SHADOW_CANDIDATES:
         raise ValueError("candidate snapshot requests must be a bounded array")
+    candidate_observed_at = _integer(candidates.get("observed_at_epoch"))
+    candidate_freshness_reason = None
+    if candidate_observed_at is None:
+        candidate_freshness_reason = "candidate_snapshot_timestamp_invalid"
+    elif candidate_observed_at > now_epoch:
+        candidate_freshness_reason = "candidate_snapshot_future"
+    elif now_epoch - candidate_observed_at > policy.snapshot_max_age_seconds:
+        candidate_freshness_reason = "candidate_snapshot_stale"
+    if candidate_freshness_reason:
+        return [
+            {
+                "request_id": item["request_id"],
+                "status": "not_evaluated",
+                "reason": candidate_freshness_reason,
+            }
+            for item in raw_requests
+            if isinstance(item, dict)
+            and isinstance(item.get("request_id"), str)
+            and REQUEST_ID_PATTERN.fullmatch(item["request_id"])
+        ]
+    for flag in ("active_requests_truncated", "requests_truncated"):
+        if flag in candidates and type(candidates[flag]) is not bool:
+            raise ValueError("candidate snapshot truncation flags must be booleans")
 
     operation_cost_records = aggregate.get("operation_costs", [])
     budget_records = aggregate.get("resource_budgets", [])
     if not isinstance(operation_cost_records, list) or not isinstance(budget_records, list):
         raise ValueError("aggregate cost and budget collections must be arrays")
-    operation_records: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    operation_records: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
     for item in operation_cost_records:
-        if isinstance(item, dict) and isinstance(item.get("operation"), str):
-            operation_records[item["operation"]].append(item)
-    costs_by_operation: dict[str, dict[ResourceClass, int]] = {}
-    for operation, records in operation_records.items():
+        if (
+            isinstance(item, dict)
+            and isinstance(item.get("operation"), str)
+            and isinstance(item.get("operation_variant"), str)
+            and OPERATION_VARIANT_PATTERN.fullmatch(item["operation_variant"])
+        ):
+            operation_records[(item["operation"], item["operation_variant"])].append(item)
+    costs_by_operation: dict[tuple[str, str], dict[ResourceClass, int]] = {}
+    for operation_key, records in operation_records.items():
         resource_costs: dict[ResourceClass, int] = {}
         complete = bool(records)
         for item in records:
@@ -284,7 +325,7 @@ def build_shadow_decisions(
                 break
             resource_costs[resource] = cost
         if complete and resource_costs:
-            costs_by_operation[operation] = resource_costs
+            costs_by_operation[operation_key] = resource_costs
     budgets: dict[ResourceClass, ResourceBudget] = {}
     for item in budget_records:
         if not isinstance(item, dict):
@@ -301,42 +342,95 @@ def build_shadow_decisions(
             retry_after_epoch=item.get("retry_after_epoch"),
         )
 
-    active_costs_raw = candidates.get("active_cost_by_resource", {})
-    if not isinstance(active_costs_raw, Mapping):
-        raise ValueError("active_cost_by_resource must be an object")
-    try:
-        active_costs = {
-            ResourceClass(key): value for key, value in active_costs_raw.items()
-        }
-    except (TypeError, ValueError) as exc:
-        raise ValueError("active resource cost contains an unknown resource class") from exc
-    active_targets = candidates.get("active_mutations_by_target", [])
-    if not isinstance(active_targets, list) or any(
-        not isinstance(item, str) or not TARGET_ID_PATTERN.fullmatch(item)
-        for item in active_targets
-    ):
-        raise ValueError("active mutation targets must be hashed opaque identifiers")
-    active_count = _integer(candidates.get("active_in_flight_total"))
-    if active_count is None:
-        raise ValueError("active in-flight count is invalid")
+    active_costs: dict[ResourceClass, int] = defaultdict(int)
+    active_targets: list[str] = []
+    active_costs_complete = not (
+        candidates.get("active_requests_truncated") is True
+        or candidates.get("requests_truncated") is True
+    )
+    active_cost_failure_reason = (
+        "candidate_snapshot_truncated" if not active_costs_complete else "active_cost_samples_insufficient"
+    )
+    if "active_requests" in candidates:
+        raw_active_requests = candidates.get("active_requests")
+        if not isinstance(raw_active_requests, list) or len(raw_active_requests) > MAX_SHADOW_CANDIDATES:
+            raise ValueError("active request snapshot must be a bounded array")
+        active_count = len(raw_active_requests)
+        seen_active_ids: set[str] = set()
+        for active in raw_active_requests:
+            if not isinstance(active, dict):
+                raise ValueError("active request entry is malformed")
+            active_id = active.get("request_id")
+            active_operation = active.get("operation")
+            active_variant = active.get("operation_variant")
+            target_id = active.get("target_id")
+            if (
+                not isinstance(active_id, str) or not REQUEST_ID_PATTERN.fullmatch(active_id)
+                or active_id in seen_active_ids
+                or not isinstance(active_operation, str) or not OPERATION_PATTERN.fullmatch(active_operation)
+                or not isinstance(active_variant, str) or not OPERATION_VARIANT_PATTERN.fullmatch(active_variant)
+                or not isinstance(target_id, str) or not TARGET_ID_PATTERN.fullmatch(target_id)
+                or type(active.get("mutates_target")) is not bool
+            ):
+                raise ValueError("active request identity or mutation metadata is invalid")
+            seen_active_ids.add(active_id)
+            active_operation_costs = costs_by_operation.get((active_operation, active_variant))
+            if not active_operation_costs:
+                active_costs_complete = False
+                continue
+            for resource_class, cost in active_operation_costs.items():
+                active_costs[resource_class] += cost
+            if active["mutates_target"]:
+                active_targets.append(target_id)
+    else:
+        active_costs_raw = candidates.get("active_cost_by_resource", {})
+        if not isinstance(active_costs_raw, Mapping):
+            raise ValueError("active_cost_by_resource must be an object")
+        try:
+            active_costs = {
+                ResourceClass(key): value for key, value in active_costs_raw.items()
+            }
+        except (TypeError, ValueError) as exc:
+            raise ValueError("active resource cost contains an unknown resource class") from exc
+        active_targets = candidates.get("active_mutations_by_target", [])
+        if not isinstance(active_targets, list) or any(
+            not isinstance(item, str) or not TARGET_ID_PATTERN.fullmatch(item)
+            for item in active_targets
+        ):
+            raise ValueError("active mutation targets must be hashed opaque identifiers")
+        active_count = _integer(candidates.get("active_in_flight_total"))
+        if active_count is None:
+            raise ValueError("active in-flight count is invalid")
 
     demand_by_id: dict[str, RequestDemand] = {}
     unevaluated: dict[str, dict[str, Any]] = {}
     seen_request_ids: set[str] = set()
+    variants_by_id: dict[str, str] = {}
     for raw in raw_requests:
         if not isinstance(raw, dict):
             continue
         request_id = raw.get("request_id")
         operation = raw.get("operation")
+        operation_variant = raw.get("operation_variant")
         if (
             not isinstance(request_id, str) or not REQUEST_ID_PATTERN.fullmatch(request_id)
             or not isinstance(operation, str) or not OPERATION_PATTERN.fullmatch(operation)
+            or not isinstance(operation_variant, str)
+            or not OPERATION_VARIANT_PATTERN.fullmatch(operation_variant)
         ):
             continue
         if request_id in seen_request_ids:
             raise ValueError("candidate request IDs must be unique")
         seen_request_ids.add(request_id)
-        resource_costs = costs_by_operation.get(operation)
+        variants_by_id[request_id] = operation_variant
+        if not active_costs_complete:
+            unevaluated[request_id] = {
+                "request_id": request_id,
+                "status": "not_evaluated",
+                "reason": active_cost_failure_reason,
+            }
+            continue
+        resource_costs = costs_by_operation.get((operation, operation_variant))
         if not resource_costs:
             unevaluated[request_id] = {
                 "request_id": request_id,
@@ -427,6 +521,7 @@ def build_shadow_decisions(
     rendered = {
         item.request_id: {
             "request_id": item.request_id,
+            "operation_variant": variants_by_id[item.request_id],
             "status": "admitted" if item.admitted else "deferred",
             "reason": item.reason,
             "resource_class": item.resource_class.value,

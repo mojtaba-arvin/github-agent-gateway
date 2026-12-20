@@ -6,11 +6,12 @@ repository/ref identifiers.
 """
 from __future__ import annotations
 
+import re
+import time
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from threading import Lock
-import time
-from typing import Any, Iterator
+from typing import Any, Iterator, Mapping
 from urllib.parse import urlsplit
 
 from .admission import ResourceClass, resource_class_for_request
@@ -26,6 +27,32 @@ _ROUTE_SEGMENTS = {
     "pulls", "releases", "rulesets", "tags", "topics",
 }
 _GIT_SEGMENTS = {"blobs", "commits", "ref", "refs", "trees"}
+_OPERATION_VARIANT_PATTERN = re.compile(r"^[a-z0-9._-]{1,64}$")
+_BOOTSTRAP_ADOPTION_VARIANTS = frozenset({
+    "template_update_preview", "template_update_apply", "repository_admin_audit",
+    "repository_admin_record", "preview", "apply",
+})
+_BOOTSTRAP_SELF_ADOPTION_VARIANTS = frozenset({"preview", "apply"})
+
+
+def operation_variant_for_request(
+    operation: str,
+    params: Mapping[str, Any] | None = None,
+    *,
+    graphql_mutation: bool = False,
+) -> str:
+    """Return a low-cardinality, allowlisted variant for materially different request costs."""
+    if operation == "graphql.request":
+        return "mutation" if graphql_mutation else "query"
+    if operation in {"bootstrap.adoption", "bootstrap.self_adoption"}:
+        mode = params.get("operation") if isinstance(params, Mapping) else None
+        allowed = (
+            _BOOTSTRAP_ADOPTION_VARIANTS
+            if operation == "bootstrap.adoption"
+            else _BOOTSTRAP_SELF_ADOPTION_VARIANTS
+        )
+        return mode if isinstance(mode, str) and mode in allowed else "unknown"
+    return "default"
 
 
 def normalize_route_family(endpoint: str, api_family: str) -> str:
@@ -65,9 +92,12 @@ def _status_class(status_code: int | None) -> str:
 class ApiUsageCollector:
     """Thread-safe aggregate of actual HTTP attempts for one logical operation."""
 
-    def __init__(self, operation: str, capability_id: str) -> None:
+    def __init__(self, operation: str, capability_id: str, operation_variant: str = "default") -> None:
+        if not isinstance(operation_variant, str) or not _OPERATION_VARIANT_PATTERN.fullmatch(operation_variant):
+            raise ValueError("operation variant must be a bounded lowercase identifier")
         self.operation = operation
         self.capability_id = capability_id
+        self.operation_variant = operation_variant
         self._lock = Lock()
         self._request_count = 0
         self._elapsed_ms = 0
@@ -175,9 +205,10 @@ class ApiUsageCollector:
                 for (scope, resource_class), values in self._rate_limits.items()
             ]
             return {
-                "schema_version": 3,
+                "schema_version": 4,
                 "generated_at_epoch": int(time.time()),
                 "operation": self.operation,
+                "operation_variant": self.operation_variant,
                 "capability_id": self.capability_id,
                 "request_count": self._request_count,
                 "elapsed_ms": self._elapsed_ms,
@@ -197,7 +228,7 @@ class ApiUsageCollector:
         data = self.snapshot()
         lines = [
             "### GitHub API usage",
-            f"- Operation: `{data['operation']}` ({data['capability_id']})",
+            f"- Operation: `{data['operation']}` ({data['capability_id']}) / variant `{data['operation_variant']}`",
             f"- HTTP attempts: {data['request_count']}",
             f"- Aggregate elapsed time: {data['elapsed_ms']} ms",
             "",
