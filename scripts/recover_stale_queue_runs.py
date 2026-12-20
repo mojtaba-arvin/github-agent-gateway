@@ -193,7 +193,33 @@ def cancel_stale_queue_worker(
                 return "state_changed"
             if not read_zero_jobs():
                 return "assigned_jobs"
-            return "force_cancel_conflict_replacement_candidate"
+
+            # A bounded DELETE is the preferred cleanup when GitHub has left an
+            # exact stale zero-job queue run orphaned. If GitHub also rejects that
+            # request, retain the record and authorize only a serialized replacement.
+            try:
+                queue.api(token, "DELETE", f"/repos/{owner}/{name}/actions/runs/{run_id}")
+            except queue.QueueAPIError as delete_exc:
+                if delete_exc.status not in {404, 403, 409}:
+                    raise
+                if delete_exc.status == 404:
+                    return "deleted_verified"
+                latest, _ = queue.api(token, "GET", f"/repos/{owner}/{name}/actions/runs/{run_id}")
+                if latest.get("status") == "completed":
+                    return "terminal_race"
+                if latest.get("status") != "queued" or any(latest.get(key) != run.get(key) for key in identity):
+                    return "state_changed"
+                if not read_zero_jobs():
+                    return "assigned_jobs"
+                return "delete_conflict_replacement_candidate"
+
+            try:
+                queue.api(token, "GET", f"/repos/{owner}/{name}/actions/runs/{run_id}")
+            except queue.QueueAPIError as read_exc:
+                if read_exc.status == 404:
+                    return "deleted_verified"
+                raise
+            return "delete_unverified"
 
     for _ in range(6):
         latest, _ = queue.api(token, "GET", f"/repos/{owner}/{name}/actions/runs/{run_id}")
@@ -284,7 +310,10 @@ def recover_queue_worker(token: str, owner: str, name: str, now: int) -> dict[st
         replacement_candidates = {
             item.get("run_id")
             for item in skipped
-            if item.get("reason") == "force_cancel_conflict_replacement_candidate"
+            if item.get("reason") in {
+                "force_cancel_conflict_replacement_candidate",
+                "delete_conflict_replacement_candidate",
+            }
         }
         # The queue workflow's shared concurrency group is the serialization boundary.
         # If GitHub refuses both cancel endpoints, allow one replacement only when the
