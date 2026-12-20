@@ -637,6 +637,38 @@ def _workflow_runs_page(client: "GitHubClient", path: str) -> list[dict[str, Any
         raise TaskError("workflow run lookup response is invalid")
     return response["workflow_runs"]
 
+def _active_branch_workflow_run(
+    client: "GitHubClient", repo: str, branch: str, expected_sha: str, status: str
+) -> dict[str, Any] | None:
+    """Read one server-filtered active-run page for the exact branch and SHA."""
+    path = (repo + "/actions/runs?branch=" + urllib.parse.quote(branch, safe="")
+            + "&status=" + status + "&per_page=20")
+    response = client.get(path)
+    if not isinstance(response, dict) or not isinstance(response.get("workflow_runs"), list):
+        raise TaskError(f"active workflow inventory is malformed for branch {branch} at expected SHA {expected_sha}; page_count=1")
+    runs = response["workflow_runs"]
+    total_count = response.get("total_count")
+    if type(total_count) is not int or total_count < len(runs) or len(runs) > 20:
+        raise TaskError(f"active workflow inventory is incomplete for branch {branch} at expected SHA {expected_sha}; page_count=1")
+    if total_count > 20:
+        raise TaskError(
+            f"active workflow inventory exceeds the 20-record bound for exact branch {branch} "
+            f"at expected SHA {expected_sha}; page_count=1; total_count={total_count}; "
+            "inspect sanitized API-usage evidence before retrying"
+        )
+    for run in runs:
+        if not isinstance(run, dict):
+            raise TaskError(f"active workflow inventory contains a malformed run for branch {branch}; page_count=1")
+        if run.get("head_branch") != branch:
+            continue
+        head_sha = run.get("head_sha")
+        if not isinstance(head_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", head_sha):
+            raise TaskError(f"active workflow inventory omitted a valid head SHA for branch {branch}; page_count=1")
+        if head_sha == expected_sha:
+            return run
+    return None
+
+
 
 def _workflow_declares_dispatch_input(yaml_text: str, input_name: str) -> bool:
     in_dispatch = False
@@ -3024,14 +3056,16 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         ):
             raise TaskError("an open Issue other than this deletion request references the branch or SHA; lifecycle dependency must be resolved first")
         active_workflow_statuses = ("queued", "in_progress", "waiting", "pending", "requested")
-        branch_runs_query = repo + "/actions/runs?branch=" + urllib.parse.quote(branch, safe="")
         for workflow_status in active_workflow_statuses:
-            workflow_runs = _call_with_stage(
-                client, "active_workflow_inventory_" + workflow_status, client.paginate,
-                branch_runs_query + "&status=" + workflow_status + "&per_page=20",
+            active_run = _call_with_stage(
+                client, "active_workflow_inventory_" + workflow_status,
+                _active_branch_workflow_run, client, repo, branch, expected_sha, workflow_status,
             )
-            if any(run.get("status") in set(active_workflow_statuses) for run in workflow_runs):
-                raise TaskError("branch has an active or pending workflow run")
+            if active_run is not None:
+                raise TaskError(
+                    f"branch has an active or pending workflow run on exact branch {branch} "
+                    f"and expected SHA {expected_sha}; run_id={active_run.get('id')}; status={workflow_status}"
+                )
         if p.get("lifecycle_disposition") not in {"DELETE", "DISCARD"}:
             raise TaskError("explicit DELETE/DISCARD lifecycle disposition is required")
         if owner_standing_authorization is None and p.get("confirm_no_linked_issue_work") is not True:
