@@ -28,6 +28,11 @@ class AdmissionObserverWorkflowTests(unittest.TestCase):
         self.assertNotIn("dispatch_gateway_apply.py", workflow)
         self.assertIn("scripts/download_gateway_api_usage_artifacts.py", workflow)
         self.assertIn("scripts/aggregate_gateway_api_usage.py", workflow)
+        self.assertIn("GATEWAY_ADMISSION_POLICY_JSON", workflow)
+        self.assertIn("vars.GATEWAY_ADMISSION_POLICY_JSON", workflow)
+        self.assertIn("candidates/latest.json", workflow)
+        self.assertIn("--policy-json", workflow)
+        self.assertIn("--candidates-json", workflow)
         self.assertIn("retention-days: 7", workflow)
 
 
