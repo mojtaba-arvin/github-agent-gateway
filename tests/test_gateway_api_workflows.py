@@ -220,7 +220,9 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("permission-pull-requests: write",wake)
     def test_apply_dispatcher_has_only_gateway_actions_permission(self):
         queue=(ROOT/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
-        discover=queue.split("  discover:\n",1)[1].split("  continue:\n",1)[0]
+        discover=queue.split("  discover:\n",1)[1]
+        self.assertNotIn("  continue:\n",queue)
+        self.assertNotIn("needs: discover",queue)
         self.assertIn("runs-on: ubuntu-latest",discover)
         self.assertIn("timeout-minutes: 10",discover)
         self.assertIn("contents: read",discover)
@@ -230,6 +232,13 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("contents: write",discover)
         self.assertNotIn("pull-requests: write",discover)
         self.assertIn("scripts/dispatch_gateway_apply.py",discover)
+        self.assertIn("id: dispatch-apply",discover)
+        self.assertIn("id: upload",discover)
+        self.assertIn("id: wakeup",discover)
+        self.assertIn("Dispatch the next serialized queue scan",discover)
+        self.assertIn("Dispatch target lifecycle observer without holding queue serialization",discover)
+        self.assertIn("steps.scan.outcome == 'success'",discover)
+        self.assertNotIn("Check out the protected Gateway source for the continuation decision",queue)
         self.assertNotIn("  apply:\n",queue)
         self.assertNotIn("uses: ./.github/workflows/gateway-inbox-apply.yml",queue)
         self.assertIn("issues: write", self.apply.split("  execute:\n",1)[1].split("  privacy-cleanup:\n",1)[0])
