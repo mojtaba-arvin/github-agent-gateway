@@ -84,6 +84,7 @@ jobs:
           GATEWAY_ORPHAN_GRACE_MINUTES: ${{ inputs.orphan_grace_minutes || 10 }}
         run: python scripts/process_gateway_queue.py
       - name: Dispatch admitted Apply requests asynchronously
+        id: dispatch-apply
         if: steps.scan.outputs.queue != '[]' && steps.scan.outputs.queue != ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -91,6 +92,7 @@ jobs:
           DEFERRED_REQUEST_IDS: ${{ steps.scan.outputs.deferred_request_ids }}
         run: python scripts/dispatch_gateway_apply.py
       - name: Upload sanitized queue API usage evidence
+        id: upload
         if: always() && hashFiles('gateway-queue-api-usage.json') != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -98,8 +100,47 @@ jobs:
           path: gateway-queue-api-usage.json
           if-no-files-found: ignore
           retention-days: 30
+      - name: Decide exactly one queue continuation without another runner
+        id: wakeup
+        if: success() && steps.scan.outputs.rate_limit_deferred != 'true'
+        env:
+          QUEUE: ${{ steps.scan.outputs.queue }}
+          DISCOVER_RESULT: success
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os
+          from scripts.process_gateway_queue import queue_continuation_decision
+          requests = json.loads(os.environ.get("QUEUE") or "[]")
+          same_group_dispatch = any(item.get("self_dispatches_inbox") is True for item in requests if isinstance(item, dict))
+          decision = queue_continuation_decision(requests, os.environ.get("DISCOVER_RESULT", ""), same_group_dispatch)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("dispatch=" + str(decision["dispatch"]).lower() + "\\n")
+              output.write("reason=" + decision["reason"] + "\\n")
+          print("Queue continuation decision: " + decision["reason"])
+      - name: Dispatch the next serialized queue scan
+        if: steps.wakeup.outputs.dispatch == 'true' && steps.scan.outputs.rate_limit_deferred != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUEUE_RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/gateway-inbox-queue.yml/dispatches" \\
+            -f ref=main -f "inputs[gateway_request_id]=queue-drain-$QUEUE_RUN_ID" >/dev/null
+          DISPATCHED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+          echo "Next serialized queue scan dispatch accepted at ${DISPATCHED_AT}; current run ${QUEUE_RUN_ID}."
+          echo "- Next serialized queue scan dispatch accepted at ${DISPATCHED_AT} (source run ${QUEUE_RUN_ID})." >> "$GITHUB_STEP_SUMMARY"
+      - name: Dispatch target lifecycle observer without holding queue serialization
+        if: always() && steps.scan.outcome == 'success' && steps.scan.outputs.rate_limit_deferred != 'true' && (steps.dispatch-apply.outcome == 'success' || steps.dispatch-apply.outcome == 'skipped') && (steps.upload.outcome == 'success' || steps.upload.outcome == 'skipped')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUEUE_RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/gateway-target-workflow-observer.yml/dispatches" \\
+            -f ref=main -f "inputs[gateway_request_id]=queue-completion-$QUEUE_RUN_ID" >/dev/null
+          echo "Target lifecycle observer dispatched asynchronously after queue reconciliation."
 
-  continue:
     needs: discover
     if: always() && needs.discover.result == 'success'
     runs-on: ubuntu-latest
