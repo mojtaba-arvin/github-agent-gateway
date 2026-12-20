@@ -40,6 +40,27 @@ MAX_BRANCH_DELETE_PATH_DEPTH = 32
 MACHINE_STATE_INDEX_LABELS = frozenset({"bootstrap:state", "gateway:state"})
 
 
+def _graphql_rate_limit_cost(payload: Any) -> int | None:
+    """Extract only the numeric cost signal from a successful GraphQL response."""
+    if not isinstance(payload, dict):
+        return None
+    extensions = payload.get("extensions")
+    if isinstance(extensions, dict):
+        cost_metadata = extensions.get("cost")
+        if isinstance(cost_metadata, dict):
+            actual_cost = cost_metadata.get("actualQueryCost")
+            if type(actual_cost) is int and 0 < actual_cost <= 1_000_000:
+                return actual_cost
+    data = payload.get("data")
+    if isinstance(data, dict):
+        rate_limit = data.get("rateLimit")
+        if isinstance(rate_limit, dict):
+            cost = rate_limit.get("cost")
+            if type(cost) is int and 0 < cost <= 1_000_000:
+                return cost
+    return None
+
+
 def _is_mutation_request(method: str, path: str, payload: Any) -> bool:
     method_upper = method.upper()
     if method_upper in {"GET", "HEAD", "OPTIONS"}:
@@ -337,22 +358,38 @@ class GitHubClient:
                     response_limit = MAX_TREE_RESPONSE if nonrecursive_tree_read else MAX_RESPONSE
                     body = response.read(response_limit + 1)
                     response_headers = {k.lower(): v for k, v in getattr(response, "headers", {}).items()}
+                    elapsed_ms = int((time.monotonic() - started) * 1000)
                     self._last_response_metadata = {
                         "http_status": getattr(response, "status", 200),
                         "response_sha256": hashlib.sha256(body).hexdigest(),
-                        "elapsed_ms": int((time.monotonic() - started) * 1000),
+                        "elapsed_ms": elapsed_ms,
                         "response_size": len(body),
                     }
-                    record_api_request(
-                        credential_kind=self.credential_kind, api_family=api_family, method=method,
-                        endpoint=path, status_code=getattr(response, "status", 200),
-                        elapsed_ms=int((time.monotonic() - started) * 1000), headers=response_headers,
-                    )
                     if len(body) > response_limit:
+                        record_api_request(
+                            credential_kind=self.credential_kind, api_family=api_family, method=method,
+                            endpoint=path, status_code=getattr(response, "status", 200),
+                            elapsed_ms=elapsed_ms, headers=response_headers,
+                        )
                         raise GitHubResponseTooLarge(
                             method.upper(), parsed_path.path, response_limit, len(body)
                         )
-                    decoded = json.loads(body.decode("utf-8")) if body else None
+                    try:
+                        decoded = json.loads(body.decode("utf-8")) if body else None
+                    except (UnicodeDecodeError, json.JSONDecodeError):
+                        record_api_request(
+                            credential_kind=self.credential_kind, api_family=api_family, method=method,
+                            endpoint=path, status_code=getattr(response, "status", 200),
+                            elapsed_ms=elapsed_ms, headers=response_headers,
+                        )
+                        raise
+                    rate_limit_cost = _graphql_rate_limit_cost(decoded) if api_family == "graphql" else None
+                    record_api_request(
+                        credential_kind=self.credential_kind, api_family=api_family, method=method,
+                        endpoint=path, status_code=getattr(response, "status", 200),
+                        elapsed_ms=elapsed_ms, headers=response_headers,
+                        rate_limit_cost=rate_limit_cost,
+                    )
                     if _is_mutation_request(method, path, payload):
                         self.mutation_succeeded = True
                     return decoded, response_headers
