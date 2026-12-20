@@ -311,14 +311,17 @@ class ShadowDecisionTests(unittest.TestCase):
             cost_sample_max_age_seconds=50,
         )
 
-    def candidate_snapshot(self, requests: list[dict]) -> dict:
-        return {
-            "schema_version": 1,
-            "active_in_flight_total": 0,
-            "active_cost_by_resource": {},
-            "active_mutations_by_target": [],
-            "requests": requests,
-        }
+    def candidate_snapshot(self, requests: list[dict], *, active_requests: list[dict] | None = None) -> dict:
+        snapshot = {"schema_version": 1, "requests": requests}
+        if active_requests is None:
+            snapshot.update({
+                "active_in_flight_total": 0,
+                "active_cost_by_resource": {},
+                "active_mutations_by_target": [],
+            })
+        else:
+            snapshot["active_requests"] = active_requests
+        return snapshot
 
     def test_shadow_decisions_use_p95_cost_without_mutating_queue(self):
         aggregate = self.aggregate_with_ready_cost()
@@ -396,6 +399,46 @@ class ShadowDecisionTests(unittest.TestCase):
         )
         self.assertEqual(decisions[0]["status"], "not_evaluated")
         self.assertEqual(decisions[0]["reason"], "insufficient_cost_samples")
+
+    def test_shadow_derives_active_resource_load_and_target_locks(self):
+        aggregate = self.aggregate_with_ready_cost()
+        active = candidate("active-1", target_id=TARGET_ID, mutates_target=True)
+        decisions = build_shadow_decisions(
+            aggregate,
+            self.candidate_snapshot(
+                [candidate("req-1", target_id=TARGET_ID, mutates_target=True)],
+                active_requests=[active],
+            ),
+            policy_from_mapping(policy_config()),
+            now_epoch=100,
+        )
+        self.assertEqual(decisions[0]["status"], "deferred")
+        self.assertEqual(decisions[0]["reason"], "target_already_active")
+
+    def test_shadow_refuses_to_guess_active_cost_when_any_active_operation_lacks_samples(self):
+        snapshots = [
+            usage_snapshot(cost, operation=OPERATION)
+            for cost in (1, 2, 3, 4)
+        ] + [
+            usage_snapshot(cost, operation="rest.issues.list")
+            for cost in (1, 2, 3, 4, 10)
+        ]
+        aggregate = aggregate_usage_snapshots(
+            snapshots,
+            now_epoch=100,
+            snapshot_max_age_seconds=30,
+            cost_sample_max_age_seconds=50,
+        )
+        active = candidate("active-1", operation=OPERATION)
+        current = candidate("req-1", operation="rest.issues.list", mutates_target=False)
+        decisions = build_shadow_decisions(
+            aggregate,
+            self.candidate_snapshot([current], active_requests=[active]),
+            policy_from_mapping(policy_config()),
+            now_epoch=100,
+        )
+        self.assertEqual(decisions[0]["status"], "not_evaluated")
+        self.assertEqual(decisions[0]["reason"], "active_cost_samples_insufficient")
 
     def test_shadow_refuses_to_guess_cost_before_minimum_sample_count(self):
         aggregate = aggregate_usage_snapshots(
