@@ -244,6 +244,8 @@ class FakeClient:
             return {"id":88,"sha":SHA,"environment":"gateway-smoke","ref":"main","task":"deploy"}
         if path.endswith("/deployments/3"):
             return {"id":3,"sha":SHA,"environment":"production"}
+        if "/actions/runs?branch=" in path:
+            return {"total_count": 0, "workflow_runs": []}
         raise AssertionError("unexpected GET " + path)
 
     def paginate(self, path):
@@ -273,7 +275,7 @@ class FakeClient:
         if path.endswith("/issues?state=open&per_page=100"):
             return []
         if "/actions/runs?branch=" in path:
-            return {"total_count": 0, "workflow_runs": []}
+            return []
         if path.endswith("/pulls?state=open&per_page=100"):
             return []
         if path.endswith("/check-runs"):
