@@ -5,7 +5,7 @@ import hashlib, json, tempfile, unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 from pathlib import Path
-from scripts.process_gateway_queue import QueueAPIError, handle_queue_api_error, parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, queue_batch_slot_disposition, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages, queue_continuation_decision, next_scheduled_queue_scan, queue_lag_warning, queue_lag_summary_lines, write_queue_step_summary, queue_decision_record, runner_state_snapshot, queue_workflow_state, classify_queued_workflow_run, verified_result_comments_for_record, is_exact_apply_run, is_exact_legacy_apply_run, is_exact_preview_run, payload_targets_repository, recovery_dispatch_action, requeue_failed_dispatch, inspect_preview_run, inspect_legacy_apply_run, is_exact_legacy_recovery_apply_run, legacy_gh022_payload_matches, merge_queue_marker_history, reconcile_terminal_result_after_marker_conflict, should_load_issue_comments
+from scripts.process_gateway_queue import QueueAPIError, handle_queue_api_error, parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, queue_batch_slot_disposition, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages, queue_continuation_decision, next_scheduled_queue_scan, queue_lag_warning, queue_lag_summary_lines, write_queue_step_summary, queue_decision_record, runner_state_snapshot, queue_workflow_state, classify_queued_workflow_run, verified_result_comments_for_record, is_exact_apply_run, is_exact_legacy_apply_run, is_exact_preview_run, payload_targets_repository, recovery_dispatch_action, requeue_failed_dispatch, inspect_preview_run, inspect_legacy_apply_run, is_exact_legacy_recovery_apply_run, legacy_gh022_payload_matches, merge_queue_marker_history, restore_retry_admission_record, reconcile_terminal_result_after_marker_conflict, should_load_issue_comments
 
 class QueueWakeupObservabilityTests(unittest.TestCase):
     def test_rate_limit_error_writes_safe_summary_and_empty_dispatch_batch(self):
@@ -2036,6 +2036,47 @@ class QueueMarkerHistoryTests(unittest.TestCase):
         self.assertEqual(merged["preview_run"], preview_url)
         self.assertEqual(merged["rate_limit"]["remaining"], "0")
         self.assertEqual(merged["gateway_sha"], sha)
+
+
+    def test_explicit_retry_preserves_admission_identity_and_rate_limit_attempt(self):
+        old_preview="https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/100"
+        retry_preview="https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/200"
+        digest="a"*64
+        admitted_sha="b"*40
+        identity={"request_id":"retry-identity-01","request_digest":digest,"actor_id":"6056661",
+            "repository":"mojtaba-arvin/github-agent-gateway","idempotency_key":"key-1",
+            "operation":"rest.releases.publish_from_workflow"}
+        prior=dict(identity,status="queued",dispatch_authorized=False,attempt=3,retry_safe=True,
+            queue_reason="recovery_dispatch_not_accepted",gateway_sha=admitted_sha,
+            preview_run=old_preview,rate_limit={"http_status":"403","remaining":"0"})
+        updated=restore_retry_admission_record(
+            [({"id":1},prior)],identity,retry_preview,"c"*40,"2026-12-20T18:30:00Z",[],
+            "mojtaba-arvin/github-agent-gateway")
+        self.assertEqual(updated["gateway_sha"],admitted_sha)
+        self.assertEqual(updated["preview_run"],old_preview)
+        self.assertEqual(updated["retry_preview_run"],retry_preview)
+        self.assertEqual(updated["retry_preview_gateway_sha"],"c"*40)
+        self.assertEqual(updated["attempt"],3)
+        self.assertTrue(updated["retry_safe"])
+        self.assertEqual(updated["queue_reason"],"recovery_dispatch_not_accepted")
+        self.assertTrue(updated["dispatch_authorized"])
+
+    def test_explicit_retry_rejects_manual_review_and_preserves_fail_closed_identity(self):
+        preview="https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/100"
+        identity={"request_id":"retry-identity-02","request_digest":"a"*64,"actor_id":"6056661",
+            "repository":"mojtaba-arvin/github-agent-gateway","idempotency_key":"",
+            "operation":"rest.repository.metadata.get"}
+        prior=dict(identity,status="queued",gateway_sha="b"*40,preview_run=preview)
+        with self.assertRaisesRegex(ValueError,"quarantined or terminal"):
+            restore_retry_admission_record([({"id":1},prior)],identity,preview,"c"*40,
+                "2026-12-20T18:30:00Z",[{"request_id":identity["request_id"],
+                "status":"MANUAL_REVIEW_REQUIRED","retry_authorized":False}],
+                "mojtaba-arvin/github-agent-gateway")
+        conflicting=dict(prior,gateway_sha="d"*40)
+        with self.assertRaisesRegex(ValueError,"immutable field gateway_sha"):
+            restore_retry_admission_record([({"id":1},prior),({"id":2},conflicting)],
+                identity,preview,"c"*40,"2026-12-20T18:30:00Z",[],
+                "mojtaba-arvin/github-agent-gateway")
 
     def test_conflicting_immutable_preview_history_fails_closed(self):
         markers = [

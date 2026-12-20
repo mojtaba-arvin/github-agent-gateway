@@ -68,6 +68,9 @@ jobs:
               comment=event.get("comment") or {}
               if comment.get("body") != "/gateway retry" or str((comment.get("user") or {}).get("id")) != str((issue.get("user") or {}).get("id")):
                   raise SystemExit("Only the original request author may explicitly resubmit with /gateway retry")
+              labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
+              if "gateway-manual-review" in labels:
+                  raise SystemExit("Gateway manual-review requests cannot be reopened or retried automatically")
               if issue.get("state") != "open":
                   subprocess.run(["gh","api","--method","PATCH",f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{issue['number']}", "-f","state=open"],check=True,stdout=subprocess.DEVNULL)
           elif issue.get("state") != "open":
@@ -168,24 +171,57 @@ jobs:
         run: |
           set -euo pipefail
           python - <<'PY'
-          import json, os
+          import json, os, subprocess
           from datetime import datetime, timezone
           from pathlib import Path
-          record = {
-              "status": "queued",
-              "dispatch_authorized": True,
-              "attempt": 0,
+          from scripts.process_gateway_queue import parse_marker, restore_retry_admission_record
+          identity = {
               "request_id": os.environ["REQUEST_ID"],
               "request_digest": os.environ["REQUEST_DIGEST"],
               "actor_id": os.environ["ACTOR_ID"],
               "repository": os.environ["REPOSITORY"],
               "idempotency_key": os.environ.get("IDEMPOTENCY_KEY", ""),
               "operation": os.environ["OPERATION"],
-              "retry_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
-              "gateway_sha": os.environ["GATEWAY_SHA"],
-              "queue_reason": "initial_admission",
-              "preview_run": os.environ["RUN_URL"],
           }
+          now = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+          event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+          is_retry = event.get("action") == "created"
+          if is_retry:
+              path = f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{os.environ['ISSUE_NUMBER']}/comments?per_page=100"
+              pages = json.loads(subprocess.check_output(["gh", "api", "--paginate", "--slurp", path], text=True))
+              comments = [comment for page in pages if isinstance(page, list) for comment in page if isinstance(comment, dict)]
+              trusted = {"github-actions[bot]", "mojtaba-repository-automation[bot]"}
+              queue_markers, inbox_records = [], []
+              for comment in comments:
+                  if (comment.get("user") or {}).get("login") not in trusted:
+                      continue
+                  body = comment.get("body") or ""
+                  if body.startswith("gateway-queue:v1"):
+                      marker = parse_marker(body)
+                      if marker is not None:
+                          queue_markers.append((comment, marker))
+                  elif body.startswith("gateway-inbox:v1"):
+                      try:
+                          diagnosis = json.loads(body[len("gateway-inbox:v1"):].strip())
+                      except (ValueError, TypeError):
+                          continue
+                      if isinstance(diagnosis, dict):
+                          inbox_records.append(diagnosis)
+              record = restore_retry_admission_record(
+                  queue_markers, identity, os.environ["RUN_URL"], os.environ["GATEWAY_SHA"],
+                  now, inbox_records, os.environ["GITHUB_REPOSITORY"]
+              )
+          else:
+              record = {
+                  **identity,
+                  "status": "queued",
+                  "dispatch_authorized": True,
+                  "attempt": 0,
+                  "retry_at": now,
+                  "gateway_sha": os.environ["GATEWAY_SHA"],
+                  "queue_reason": "initial_admission",
+                  "preview_run": os.environ["RUN_URL"],
+              }
           Path("gateway-queue-comment.txt").write_text(
               "gateway-queue:v1\n" + json.dumps(record, ensure_ascii=False, sort_keys=True, indent=2),
               encoding="utf-8",
