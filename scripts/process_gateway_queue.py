@@ -1929,6 +1929,18 @@ def main()->int:
         if ready or METRICS["api_writes"]!=0:
             raise RuntimeError("inventory_only must not schedule requests or perform API writes")
     write_output(ready)
+    candidate_path=os.environ.get("GATEWAY_ADMISSION_CANDIDATES_FILE","")
+    if candidate_path and scan_mode in {"all","active_queue"}:
+        candidate_snapshot={
+            "schema_version":1,
+            "observed_at_epoch":now,
+            "active_requests":shadow_active_requests,
+            "requests":shadow_requests,
+        }
+        Path(candidate_path).write_text(
+            json.dumps(candidate_snapshot,sort_keys=True,separators=(",",":"))+"\\n",
+            encoding="utf-8",
+        )
     deferred_ids=[item["request_id"] for item in due_not_selected if item.get("request_id")]
     output_path=os.environ.get("GITHUB_OUTPUT")
     if output_path:
