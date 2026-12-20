@@ -9,7 +9,6 @@ from typing import Any, Mapping, Sequence
 from .admission import (
     AdmissionPolicy,
     CapacityState,
-    PriorityClass,
     RequestDemand,
     ResourceBudget,
     ResourceClass,
