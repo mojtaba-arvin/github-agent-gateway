@@ -180,6 +180,17 @@ class StaleQueueWorkerRecoveryTests(unittest.TestCase):
         self.assertFalse(result["dispatch_required"])
         self.assertFalse(any(method == "POST" for method, _ in fake.calls))
 
+    def test_force_cancel_is_scoped_to_exact_main_queue_workflow(self):
+        fake = FakeGitHub()
+        fake.run["path"] = ".github/workflows/other-workflow.yml"
+        with patch.object(queue, "api", side_effect=fake), patch.object(queue.time, "sleep", return_value=None):
+            result = recover_queue_worker("token", "owner", "repo", queue.epoch("2026-12-16T06:16:00Z"))
+        self.assertEqual(result["cancelled_run_ids"], [])
+        self.assertEqual(result["queued_after"], 1)
+        self.assertFalse(result["dispatch_required"])
+        self.assertEqual(result["skipped"], [{"run_id": 9001, "reason": "not_exact_queue_worker"}])
+        self.assertFalse(any(method == "POST" for method, _ in fake.calls))
+
     def test_queue_worker_cancel_409_uses_force_cancel_after_exact_zero_job_recheck(self):
         class ConflictGitHub(FakeGitHub):
             def __call__(self, token, method, path, payload=None):
