@@ -1,0 +1,328 @@
+"""Deterministic, evidence-configured admission policy for installation capacity.
+
+This module is a pure policy engine. It does not mint tokens, perform network I/O,
+or persist queue state. Production callers must supply measured policy values,
+fresh resource snapshots, and durable request/lease state.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum, IntEnum
+from typing import Mapping, Sequence
+
+
+class ResourceClass(str, Enum):
+    REST_CORE = "rest_core"
+    GRAPHQL_POINTS = "graphql_points"
+    SEARCH = "search"
+    SECONDARY = "secondary"
+    UPLOAD = "upload"
+    UNKNOWN = "unknown"
+
+
+class PriorityClass(IntEnum):
+    RECOVERY = 0
+    APPLY_RELEASE = 1
+    BACKGROUND = 2
+
+
+@dataclass(frozen=True)
+class ResourceBudget:
+    resource_class: ResourceClass
+    remaining_units: int | None
+    observed_at_epoch: int
+    reset_at_epoch: int | None = None
+    retry_after_epoch: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.observed_at_epoch < 0:
+            raise ValueError("resource snapshot observation time must be non-negative")
+        if self.remaining_units is not None and self.remaining_units < 0:
+            raise ValueError("resource remaining units must be non-negative")
+        if self.reset_at_epoch is not None and self.reset_at_epoch < 0:
+            raise ValueError("resource reset time must be non-negative")
+        if self.retry_after_epoch is not None and self.retry_after_epoch < 0:
+            raise ValueError("resource retry time must be non-negative")
+
+
+@dataclass(frozen=True)
+class AdmissionPolicy:
+    """All numeric limits are required; callers must derive them from evidence."""
+
+    max_in_flight: int
+    reserved_recovery_slots: int
+    aging_interval_seconds: int
+    snapshot_max_age_seconds: int
+    resource_reserve_units: Mapping[ResourceClass, int]
+
+    def __post_init__(self) -> None:
+        if self.max_in_flight < 1:
+            raise ValueError("max_in_flight must be positive")
+        if not 0 <= self.reserved_recovery_slots < self.max_in_flight:
+            raise ValueError("reserved recovery slots must be within the global capacity")
+        if self.aging_interval_seconds < 1:
+            raise ValueError("aging interval must be positive")
+        if self.snapshot_max_age_seconds < 1:
+            raise ValueError("snapshot max age must be positive")
+        missing = set(ResourceClass) - set(self.resource_reserve_units)
+        if missing:
+            raise ValueError("resource reserve configuration must cover every resource class")
+        if any(value < 0 for value in self.resource_reserve_units.values()):
+            raise ValueError("resource reserves must be non-negative")
+
+
+@dataclass(frozen=True)
+class RequestDemand:
+    request_id: str
+    operation: str
+    target_repository: str
+    resource_class: ResourceClass
+    priority_class: PriorityClass
+    admitted_at_epoch: int
+    estimated_cost_units: int
+    mutates_target: bool = True
+    due_at_epoch: int = 0
+
+    def __post_init__(self) -> None:
+        if not self.request_id or not self.operation or not self.target_repository:
+            raise ValueError("request identity, operation, and target are required")
+        if self.admitted_at_epoch < 0 or self.due_at_epoch < 0:
+            raise ValueError("request timestamps must be non-negative")
+        if self.estimated_cost_units < 1:
+            raise ValueError("estimated resource cost must be positive")
+
+
+@dataclass(frozen=True)
+class CapacityState:
+    budgets: Mapping[ResourceClass, ResourceBudget]
+    active_in_flight_total: int
+    active_cost_by_resource: Mapping[ResourceClass, int]
+    active_mutations_by_target: frozenset[str]
+
+    def __post_init__(self) -> None:
+        if self.active_in_flight_total < 0:
+            raise ValueError("active in-flight count must be non-negative")
+        if any(value < 0 for value in self.active_cost_by_resource.values()):
+            raise ValueError("active resource cost must be non-negative")
+
+
+@dataclass(frozen=True)
+class AdmissionDecision:
+    request_id: str
+    admitted: bool
+    reason: str
+    resource_class: ResourceClass
+    priority_class: PriorityClass
+    effective_priority: int
+    retry_at_epoch: int | None = None
+
+
+def resource_class_for_request(
+    api_family: str,
+    rate_limit_resource: str | None,
+    *,
+    secondary_rate_limit: bool = False,
+) -> ResourceClass:
+    """Classify provider resource signals without collapsing independent buckets."""
+    if secondary_rate_limit:
+        return ResourceClass.SECONDARY
+    resource = str(rate_limit_resource or "").strip().casefold()
+    family = str(api_family or "").strip().casefold()
+    if family == "upload":
+        return ResourceClass.UPLOAD
+    if family == "graphql" or resource == "graphql":
+        return ResourceClass.GRAPHQL_POINTS
+    if resource == "search":
+        return ResourceClass.SEARCH
+    if resource == "core" or family == "rest":
+        return ResourceClass.REST_CORE
+    if resource in {"code_scanning_upload", "dependency_snapshots"}:
+        return ResourceClass.UPLOAD
+    return ResourceClass.UNKNOWN
+
+
+_RECOVERY_OPERATIONS = frozenset({
+    "workflow.run.cancel",
+    "gateway.queue.reconcile",
+    "gateway.mutation.reconcile",
+})
+_APPLY_RELEASE_OPERATIONS = frozenset({
+    "workflow.dispatch",
+    "rest.pull_requests.update_branch",
+    "rest.pull_requests.apply_artifact_patch",
+    "rest.refs.create",
+    "rest.refs.delete",
+    "bootstrap.adoption.apply",
+    "bootstrap.self_adoption.apply",
+    "bootstrap.template_update.apply",
+})
+
+
+def priority_for_operation(operation: str) -> PriorityClass:
+    """Derive priority from a reviewed operation allowlist, never request input."""
+    normalized = str(operation or "").strip().casefold()
+    if normalized in _RECOVERY_OPERATIONS:
+        return PriorityClass.RECOVERY
+    if normalized in _APPLY_RELEASE_OPERATIONS:
+        return PriorityClass.APPLY_RELEASE
+    return PriorityClass.BACKGROUND
+
+
+def effective_priority(
+    priority_class: PriorityClass,
+    admitted_at_epoch: int,
+    now_epoch: int,
+    aging_interval_seconds: int,
+) -> int:
+    if aging_interval_seconds < 1:
+        raise ValueError("aging interval must be positive")
+    age_seconds = max(0, now_epoch - admitted_at_epoch)
+    promotions = age_seconds // aging_interval_seconds
+    return max(int(PriorityClass.RECOVERY), int(priority_class) - promotions)
+
+
+def _defer(
+    request: RequestDemand,
+    reason: str,
+    effective: int,
+    retry_at_epoch: int | None = None,
+) -> AdmissionDecision:
+    return AdmissionDecision(
+        request_id=request.request_id,
+        admitted=False,
+        reason=reason,
+        resource_class=request.resource_class,
+        priority_class=request.priority_class,
+        effective_priority=effective,
+        retry_at_epoch=retry_at_epoch,
+    )
+
+
+def select_admissions(
+    requests: Sequence[RequestDemand],
+    policy: AdmissionPolicy,
+    capacity: CapacityState,
+    *,
+    now_epoch: int,
+) -> list[AdmissionDecision]:
+    """Return a deterministic decision for every request in priority/fairness order.
+
+    This function is intentionally side-effect free. The caller must persist each
+    deferral/lease through the durable Issue queue and revalidate before Apply.
+    """
+    if now_epoch < 0:
+        raise ValueError("current time must be non-negative")
+    ordered = sorted(
+        requests,
+        key=lambda item: (
+            effective_priority(
+                item.priority_class, item.admitted_at_epoch, now_epoch,
+                policy.aging_interval_seconds,
+            ),
+            item.admitted_at_epoch,
+            item.request_id,
+        ),
+    )
+    effective_by_id = {
+        item.request_id: effective_priority(
+            item.priority_class, item.admitted_at_epoch, now_epoch,
+            policy.aging_interval_seconds,
+        )
+        for item in ordered
+    }
+    selected_cost: dict[ResourceClass, int] = {}
+    busy_targets = set(capacity.active_mutations_by_target)
+    selected_count = 0
+
+    def recovery_is_actionable() -> bool:
+        for candidate in ordered:
+            if candidate.priority_class != PriorityClass.RECOVERY or candidate.due_at_epoch > now_epoch:
+                continue
+            if candidate.mutates_target and candidate.target_repository in busy_targets:
+                continue
+            budget = capacity.budgets.get(candidate.resource_class)
+            if budget is None or budget.remaining_units is None:
+                continue
+            if now_epoch - budget.observed_at_epoch > policy.snapshot_max_age_seconds:
+                continue
+            if budget.retry_after_epoch is not None and budget.retry_after_epoch > now_epoch:
+                continue
+            if budget.remaining_units - capacity.active_cost_by_resource.get(candidate.resource_class, 0) > 0:
+                return True
+        return False
+
+    recovery_waiting = recovery_is_actionable()
+    decisions: list[AdmissionDecision] = []
+
+    for request in ordered:
+        effective = effective_by_id[request.request_id]
+        if request.due_at_epoch > now_epoch:
+            decisions.append(_defer(request, "not_due", effective, request.due_at_epoch))
+            continue
+        if request.mutates_target and request.target_repository in busy_targets:
+            decisions.append(_defer(request, "target_mutation_already_in_flight", effective))
+            continue
+        if capacity.active_in_flight_total + selected_count >= policy.max_in_flight:
+            decisions.append(_defer(request, "global_in_flight_capacity", effective))
+            continue
+        if (
+            recovery_waiting
+            and request.priority_class != PriorityClass.RECOVERY
+            and capacity.active_in_flight_total + selected_count
+            >= policy.max_in_flight - policy.reserved_recovery_slots
+        ):
+            decisions.append(_defer(request, "reserved_recovery_capacity", effective))
+            continue
+
+        budget = capacity.budgets.get(request.resource_class)
+        if request.resource_class == ResourceClass.UNKNOWN or budget is None:
+            decisions.append(_defer(request, "resource_snapshot_unavailable", effective))
+            continue
+        if now_epoch - budget.observed_at_epoch > policy.snapshot_max_age_seconds:
+            decisions.append(_defer(request, "resource_snapshot_stale", effective, budget.reset_at_epoch))
+            continue
+
+        retry_candidates = [
+            value for value in (budget.retry_after_epoch, budget.reset_at_epoch)
+            if value is not None and value > now_epoch
+        ]
+        if budget.remaining_units == 0 or (
+            budget.retry_after_epoch is not None and budget.retry_after_epoch > now_epoch
+        ):
+            retry_at = max(retry_candidates) if retry_candidates else None
+            decisions.append(_defer(request, "resource_rate_limited", effective, retry_at))
+            continue
+        if budget.remaining_units is None:
+            decisions.append(_defer(request, "resource_remaining_unknown", effective, budget.reset_at_epoch))
+            continue
+
+        available = (
+            budget.remaining_units
+            - capacity.active_cost_by_resource.get(request.resource_class, 0)
+            - selected_cost.get(request.resource_class, 0)
+        )
+        if available < request.estimated_cost_units:
+            decisions.append(_defer(request, "resource_capacity", effective, budget.reset_at_epoch))
+            continue
+        reserve = policy.resource_reserve_units[request.resource_class]
+        remaining_after_request = available - request.estimated_cost_units
+        if request.priority_class != PriorityClass.RECOVERY and remaining_after_request < reserve:
+            decisions.append(_defer(request, "reserved_resource_headroom", effective, budget.reset_at_epoch))
+            continue
+
+        decisions.append(AdmissionDecision(
+            request_id=request.request_id,
+            admitted=True,
+            reason="admitted_within_measured_budget",
+            resource_class=request.resource_class,
+            priority_class=request.priority_class,
+            effective_priority=effective,
+        ))
+        selected_count += 1
+        selected_cost[request.resource_class] = (
+            selected_cost.get(request.resource_class, 0) + request.estimated_cost_units
+        )
+        if request.mutates_target:
+            busy_targets.add(request.target_repository)
+
+    return decisions
