@@ -123,8 +123,8 @@ jobs:
           try:
               source_issue_number = int(os.environ.get("GATEWAY_SOURCE_ISSUE_NUMBER", "0"))
               requester_id = int(os.environ.get("GATEWAY_REQUESTER_ID", "0"))
-              except ValueError as exc:
-              raise SystemExit("Gateway issue, requester, and page-limit inputs must be integers") from exc
+          except ValueError as exc:
+              raise SystemExit("Gateway issue and requester inputs must be integers") from exc
           if source_issue_number <= 0:
               raise SystemExit("a valid originating Gateway Issue number is required")
 
