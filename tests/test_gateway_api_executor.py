@@ -3035,6 +3035,67 @@ class P1RestCapabilityTests(unittest.TestCase):
         self.assertIn("projectsV2", result["data"]["data"]["organization"])
 
 
+    def test_update_branch_commit_policy_rejects_owner_only_policy_before_mutation(self):
+        policy_text = (
+            "# Commit identity policy\n"
+            "Only maintainer-authored commits are permitted.\n"
+            "Do not use bot identities as the author.\n"
+        )
+        class OwnerOnlyPolicy(FakeClient):
+            def get(self, path):
+                if path.endswith("/pulls/12"):
+                    return {
+                        "number": 12, "state": "open", "merged": False, "labels": [],
+                        "head": {"repo": {"full_name": REPO}, "sha": "b" * 40},
+                        "base": {"ref": "main"},
+                    }
+                if path.endswith("/git/ref/heads/main"):
+                    return {"object": {"sha": "c" * 40}}
+                if path.endswith("/contents/COMMIT_IDENTITY.md?ref=main"):
+                    return {
+                        "encoding": "base64",
+                        "content": base64.b64encode(policy_text.encode()).decode(),
+                        "sha": "d" * 40,
+                    }
+                return super().get(path)
+        client = OwnerOnlyPolicy()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.pull_requests.update_branch", {
+                "pull_number": 12, "expected_head_sha": "b" * 40,
+            }), "app-token")
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["data"]["errors"][0]["code"], "COMMIT_IDENTITY_POLICY_REJECTED")
+        self.assertEqual(result["data"]["observed_commit_actor"]["id"], 365439602)
+        self.assertEqual(result["data"]["observed_commit_actor"]["login"], "mojtaba-repository-automation[bot]")
+        self.assertEqual(result["data"]["target_commit_identity_policy"]["policy_blob_sha"], "d" * 40)
+        self.assertFalse(any(method == "PUT" for method, _, _, _ in client.calls))
+
+    def test_update_branch_commit_policy_allows_explicit_bot_allowlist_and_pr_label(self):
+        policy_text = (
+            "# Commit identity policy\n"
+            "Genuine automation may author commits only for mojtaba-repository-automation[bot].\n"
+            "The allow-automation-commits label is required.\n"
+        )
+        pull = {
+            "labels": [{"name": "allow-automation-commits"}],
+        }
+        class ExplicitBotPolicy(FakeClient):
+            def get(self, path):
+                if path.endswith("/contents/COMMIT_IDENTITY.md?ref=main"):
+                    return {
+                        "encoding": "base64",
+                        "content": base64.b64encode(policy_text.encode()).decode(),
+                        "sha": "e" * 40,
+                    }
+                return super().get(path)
+        result = __import__("gateway.api_executor", fromlist=["_update_branch_commit_policy"])._update_branch_commit_policy(
+            ExplicitBotPolicy(), "/repos/" + REPO, "main", pull,
+            actor_id=365439602, actor_login="mojtaba-repository-automation[bot]",
+        )
+        self.assertTrue(result["allowed"])
+        self.assertTrue(result["actor_allowlisted"])
+        self.assertTrue(result["authorization_label_present"])
+
     def test_update_branch_returns_sanitized_github_422_diagnostics(self):
         """Keep structured validation metadata without echoing arbitrary upstream text."""
         class RejectedUpdate(FakeClient):
@@ -3049,6 +3110,8 @@ class P1RestCapabilityTests(unittest.TestCase):
                     }
                 if path.endswith("/git/ref/heads/main"):
                     return {"object": {"sha": "c" * 40}}
+                if path.endswith("/contents/COMMIT_IDENTITY.md?ref=main"):
+                    raise GitHubAPIError(404, "policy file not found")
                 if path.endswith("/compare/" + "c" * 40 + "..." + "b" * 40):
                     return {"behind_by": 1}
                 return super().get(path)
