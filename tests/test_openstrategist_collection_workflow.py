@@ -3,6 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 import unittest
 
+from scripts.openstrategist_collection import configured_max_pages
+
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/openstrategist-source-discovery.yml"
 INGESTION_WORKFLOW = ROOT / ".github/workflows/openstrategist-evidence-ingestion.yml"
@@ -31,46 +33,41 @@ class OpenStrategistDiscoveryWorkflowTests(unittest.TestCase):
         self.assertNotIn("actions: write", workflow)
         self.assertNotIn("issues: write", workflow)
 
-    def test_ingestion_workflow_is_scheduled_and_gateway_dispatchable(self):
+    def test_ingestion_workflow_requires_gateway_identity_and_exact_read_only_scope(self):
         workflow = INGESTION_WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn('cron: "31 */6 * * *"', workflow)
-        self.assertIn("\n  workflow_dispatch:", workflow)
-        self.assertIn("gateway_request_id:", workflow)
-        self.assertIn("inputs.gateway_request_id", workflow)
-        self.assertNotIn("\n  push:", workflow)
-        self.assertNotIn("\n  pull_request:", workflow)
-        self.assertIn("permission-contents: write", workflow)
-        self.assertIn("permission-pull-requests: write", workflow)
-        self.assertIn("permission-checks: read", workflow)
-        self.assertIn("GITHUB_RUN_NUMBER", workflow)
-        self.assertIn("batch_size:", workflow)
-        self.assertIn("type: number", workflow)
-        self.assertIn("default: 25", workflow)
-        self.assertIn("BATCH_SIZE: ${{ inputs.batch_size || 25 }}", workflow)
-        self.assertIn('--batch-size "$BATCH_SIZE"', workflow)
-        self.assertIn("safe_bundle_id", workflow)
-        self.assertIn("rm -f", workflow)
-        self.assertIn("--no-renames --diff-filter=ACM", workflow)
-        self.assertIn("--no-renames --diff-filter=D", workflow)
-        self.assertIn("persist-credentials: true", workflow)
-        self.assertNotIn("OPENSTRATEGIST_EVIDENCE_WRITER_TOKEN", workflow)
-        self.assertIn("repositories: openstrategist", workflow)
-        self.assertIn("GATEWAY_APP_PRIVATE_KEY", workflow)
-        self.assertIn("GATEWAY_APP_PRIVATE_KEY", workflow)
-        ingestion_script = (ROOT / "scripts/openstrategist_ingest.py").read_text(encoding="utf-8")
-        self.assertIn("audit_evidence_bundle.py", ingestion_script)
-        self.assertIn("safe_bundle_filename", ingestion_script)
-        self.assertIn("replace", ingestion_script)
-        self.assertNotIn("gh pr checks", workflow)
-        self.assertIn("check-runs?per_page=100", workflow)
-        self.assertIn("policy-gate", workflow)
-        self.assertIn("deadline=$((SECONDS + 1200))", workflow)
-        self.assertIn("current_head_sha", workflow)
-        self.assertIn("gh pr merge", workflow)
-        self.assertIn("git -C \"$DESTINATION_DIR\" fetch origin main", workflow)
-        self.assertIn("rev-parse \"origin/main:$path\"", workflow)
-        self.assertIn("openstrategist-changed-paths.txt", workflow)
-        self.assertIn("[OpenStrategist] Collection Inbox", workflow)
+        dispatch = workflow.split("  workflow_dispatch:", 1)[1].split("\npermissions:", 1)[0]
+        for name in ("gateway_request_id", "gateway_source_issue_number", "gateway_requester_id", "gateway_requester_login", "exact_source_repository_ids"):
+            self.assertIn(f"      {name}:", dispatch)
+            block = dispatch.split(f"      {name}:", 1)[1].split("\n      ", 1)[0]
+            self.assertIn("required: true", block)
+        self.assertNotIn("\n  schedule:", workflow)
+        self.assertNotIn("batch_size:", workflow)
+        self.assertNotIn("Persist accepted bundles", workflow)
+        self.assertNotIn("gh pr create", workflow)
+        self.assertNotIn("gh pr merge", workflow)
+        self.assertNotIn("permission-contents: write", workflow)
+        self.assertNotIn("permission-pull-requests: write", workflow)
+        self.assertIn("permission-contents: read", workflow)
+        self.assertIn("mojtaba-repository-automation[bot]", workflow)
+        self.assertIn("requested != allowed", workflow)
+        self.assertIn('OPENSTRATEGIST_MAX_PAGES: "1"', workflow)
+        self.assertIn('--max-pages-per-endpoint "1"', workflow)
+        self.assertIn("source/*/api-usage.json", workflow)
+        self.assertIn("retention-days: 7", workflow)
+
+    def test_ingest_script_requires_exact_collector_map_repository_ids(self):
+        script = (ROOT / "scripts/openstrategist_ingest.py").read_text(encoding="utf-8")
+        self.assertIn("allowlisted_repository_ids", script)
+        self.assertIn("exact source repository IDs are required; batch discovery is disabled", script)
+        self.assertIn("set(exact_repository_ids) != allowed_repository_ids", script)
+        self.assertIn("--max-pages-per-endpoint", script)
+
+    def test_collection_page_limit_is_bounded_and_configurable(self):
+        self.assertEqual(configured_max_pages(None), 20)
+        self.assertEqual(configured_max_pages("1"), 1)
+        for raw in ("0", "21", "unbounded"):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                configured_max_pages(raw)
 
     def test_ingestion_uses_collector_with_immutable_full_bundle_identity(self):
         workflow = INGESTION_WORKFLOW.read_text(encoding="utf-8")
