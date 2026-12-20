@@ -85,6 +85,7 @@ class RequestDemand:
     mutates_target: bool = True
     due_at_epoch: int = 0
     graphql_mutation: bool = False
+    is_apply: bool = False
 
     def __post_init__(self) -> None:
         if not self.request_id or not self.operation or not self.target_repository:
@@ -98,7 +99,7 @@ class RequestDemand:
         if not isinstance(self.priority_class, PriorityClass):
             raise ValueError("request priority class must be explicit")
         if self.priority_class != priority_for_operation(
-            self.operation, graphql_mutation=self.graphql_mutation,
+            self.operation, graphql_mutation=self.graphql_mutation, is_apply=self.is_apply,
         ):
             raise ValueError("request priority must match the reviewed operation allowlist")
 
@@ -172,12 +173,14 @@ _APPLY_RELEASE_OPERATIONS = frozenset({
 })
 
 
-def priority_for_operation(operation: str, *, graphql_mutation: bool = False) -> PriorityClass:
+def priority_for_operation(
+    operation: str, *, graphql_mutation: bool = False, is_apply: bool = False,
+) -> PriorityClass:
     """Derive priority from the reviewed API registry, never request-supplied priority."""
     normalized = str(operation or "").strip().casefold()
     if normalized in _RECOVERY_OPERATIONS:
         return PriorityClass.RECOVERY
-    if normalized in _APPLY_RELEASE_OPERATIONS or graphql_mutation:
+    if normalized in _APPLY_RELEASE_OPERATIONS or graphql_mutation or is_apply:
         return PriorityClass.APPLY_RELEASE
     spec = OPERATIONS.get(normalized)
     if spec is not None and any(permission == "write" for permission in spec.permissions.values()):
