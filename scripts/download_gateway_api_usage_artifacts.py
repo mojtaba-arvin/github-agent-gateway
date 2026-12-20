@@ -32,9 +32,15 @@ def _gh(args: list[str]) -> str:
     return result.stdout
 
 
-def _list_usage_artifacts(repository: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+def _list_usage_artifacts(
+    repository: str, candidate_artifact_id: int | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     if not REPOSITORY_PATTERN.fullmatch(repository):
         raise ValueError("repository identity is invalid")
+    if candidate_artifact_id is not None and (
+        type(candidate_artifact_id) is not int or candidate_artifact_id <= 0
+    ):
+        raise ValueError("candidate artifact ID must be a positive integer")
     selected: list[dict[str, Any]] = []
     pages_scanned = 0
     inventory_truncated = False
@@ -103,9 +109,19 @@ def _list_usage_artifacts(repository: str) -> tuple[list[dict[str, Any]], dict[s
         key=lambda item: (item["created_at"], item["artifact_id"]),
         reverse=True,
     )
-    selected = usage_artifacts[:MAX_ARTIFACTS - (1 if candidate_artifacts else 0)]
-    if candidate_artifacts:
-        selected.append(candidate_artifacts[0])
+    selected_candidate = None
+    if candidate_artifact_id is not None:
+        selected_candidate = next(
+            (item for item in candidate_artifacts if item["artifact_id"] == candidate_artifact_id),
+            None,
+        )
+        if selected_candidate is None:
+            raise ValueError("requested candidate artifact ID is not in the bounded unexpired candidate inventory")
+    elif candidate_artifacts:
+        selected_candidate = candidate_artifacts[0]
+    selected = usage_artifacts[:MAX_ARTIFACTS - (1 if selected_candidate else 0)]
+    if selected_candidate is not None:
+        selected.append(selected_candidate)
     total_size = 0
     bounded = []
     for item in selected:
@@ -119,13 +135,17 @@ def _list_usage_artifacts(repository: str) -> tuple[list[dict[str, Any]], dict[s
     }
 
 
-def list_usage_artifacts(repository: str) -> list[dict[str, Any]]:
-    """Return a bounded inventory, scanning multiple metadata pages when needed."""
-    return _list_usage_artifacts(repository)[0]
+def list_usage_artifacts(
+    repository: str, candidate_artifact_id: int | None = None,
+) -> list[dict[str, Any]]:
+    """Return a bounded inventory, optionally pinning one exact candidate artifact."""
+    return _list_usage_artifacts(repository, candidate_artifact_id)[0]
 
 
-def download_usage_artifacts(repository: str, output_dir: Path) -> dict[str, Any]:
-    artifacts, inventory = _list_usage_artifacts(repository)
+def download_usage_artifacts(
+    repository: str, output_dir: Path, candidate_artifact_id: int | None = None,
+) -> dict[str, Any]:
+    artifacts, inventory = _list_usage_artifacts(repository, candidate_artifact_id)
     output_dir.mkdir(parents=True, exist_ok=True)
     shutil.rmtree(output_dir / "usage", ignore_errors=True)
     shutil.rmtree(output_dir / "candidates", ignore_errors=True)
@@ -180,12 +200,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY"), required=False)
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--manifest", required=True, type=Path)
+    parser.add_argument("--candidate-artifact-id", type=int)
     args = parser.parse_args(argv)
     if not os.environ.get("GH_TOKEN"):
         parser.error("GH_TOKEN is required for Actions artifact access")
     if not args.repository:
         parser.error("--repository or GITHUB_REPOSITORY is required")
-    result = download_usage_artifacts(args.repository, args.output_dir)
+    result = download_usage_artifacts(args.repository, args.output_dir, args.candidate_artifact_id)
     args.manifest.parent.mkdir(parents=True, exist_ok=True)
     args.manifest.write_text(
         json.dumps(result, sort_keys=True, separators=(",", ":")) + "\n",

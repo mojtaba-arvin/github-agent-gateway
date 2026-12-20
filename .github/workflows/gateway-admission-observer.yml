@@ -21,6 +21,10 @@ on:
         description: Optional one-run policy JSON for read-only shadow evaluation; does not configure production admission
         required: false
         type: string
+      candidate_artifact_id:
+        description: Optional exact candidate artifact ID to pin for this shadow run; never falls back when supplied
+        required: false
+        type: string
 
 permissions:
   actions: read
@@ -53,11 +57,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+          CANDIDATE_ARTIFACT_ID: ${{ inputs.candidate_artifact_id }}
         run: |
           set -euo pipefail
-          python scripts/download_gateway_api_usage_artifacts.py \
-            --output-dir artifacts/current \
-            --manifest artifacts/manifest.json
+          if [ -n "$CANDIDATE_ARTIFACT_ID" ]; then
+            python scripts/download_gateway_api_usage_artifacts.py \
+              --output-dir artifacts/current \
+              --manifest artifacts/manifest.json \
+              --candidate-artifact-id "$CANDIDATE_ARTIFACT_ID"
+          else
+            python scripts/download_gateway_api_usage_artifacts.py \
+              --output-dir artifacts/current \
+              --manifest artifacts/manifest.json
+          fi
 
       - name: Aggregate installation resource and operation-cost evidence
         env:

@@ -52,6 +52,22 @@ class AdmissionObserverWorkflowTests(unittest.TestCase):
         self.assertIn("--candidates-json", workflow)
         self.assertIn("retention-days: 7", workflow)
 
+    def test_exact_candidate_artifact_input_is_pinned_without_latest_fallback(self):
+        workflow = (
+            Path(__file__).resolve().parents[1]
+            / ".github/workflows/gateway-admission-observer.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("candidate_artifact_id:", workflow)
+        self.assertIn("Optional exact candidate artifact ID to pin", workflow)
+        self.assertIn("CANDIDATE_ARTIFACT_ID: ${{ inputs.candidate_artifact_id }}", workflow)
+        self.assertIn('if [ -n "$CANDIDATE_ARTIFACT_ID" ]; then', workflow)
+        self.assertIn('--candidate-artifact-id "$CANDIDATE_ARTIFACT_ID"', workflow)
+        self.assertIn("scripts/download_gateway_api_usage_artifacts.py", workflow)
+        self.assertIn("actions: read", workflow)
+        self.assertIn("contents: read", workflow)
+        self.assertNotIn("issues: write", workflow)
+        self.assertNotIn("pull-requests: write", workflow)
+
     def test_one_run_policy_input_is_read_only_and_does_not_change_repository_configuration(self):
         workflow = (
             Path(__file__).resolve().parents[1]
