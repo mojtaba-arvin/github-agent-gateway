@@ -237,6 +237,7 @@ def _defer(
     reason: str,
     effective: int,
     retry_at_epoch: int | None = None,
+    blocked_resource_class: ResourceClass | None = None,
 ) -> AdmissionDecision:
     return AdmissionDecision(
         request_id=request.request_id,
@@ -246,6 +247,8 @@ def _defer(
         priority_class=request.priority_class,
         effective_priority=effective,
         retry_at_epoch=retry_at_epoch,
+        resource_costs=request.resource_costs,
+        blocked_resource_class=blocked_resource_class,
     )
 
 
