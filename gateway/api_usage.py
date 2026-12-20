@@ -149,6 +149,9 @@ class ApiUsageCollector:
                     "resource_class": resource_class_name,
                     "observed_at_epoch": observed_at_epoch,
                 })
+                if resource_class == ResourceClass.SECONDARY:
+                    for field in ("limit", "remaining", "reset", "used"):
+                        snapshot.pop(field, None)
                 remaining = safe_headers.get("x-ratelimit-remaining")
                 reset = safe_headers.get("x-ratelimit-reset")
                 if resource_class != ResourceClass.SECONDARY:
