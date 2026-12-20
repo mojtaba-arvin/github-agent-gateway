@@ -222,6 +222,15 @@ class AdmissionPolicyTests(unittest.TestCase):
         self.assertFalse(decision.admitted)
         self.assertEqual(decision.reason, "resource_snapshot_stale")
 
+    def test_future_dated_resource_snapshot_fails_closed(self):
+        policy = make_policy()
+        capacity = make_capacity({
+            ResourceClass.REST_CORE: make_budget(ResourceClass.REST_CORE, 50, observed_at=150),
+        })
+        decision = select_admissions([make_request("future")], policy, capacity, now_epoch=100)[0]
+        self.assertFalse(decision.admitted)
+        self.assertEqual(decision.reason, "resource_snapshot_from_future")
+
     def test_missing_or_unknown_resource_snapshot_fails_closed(self):
         policy = make_policy()
         decision = select_admissions(
