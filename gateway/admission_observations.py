@@ -72,7 +72,7 @@ def aggregate_usage_snapshots(
     for snapshot in snapshots:
         if (
             not isinstance(snapshot, dict)
-            or snapshot.get("schema_version") != 2
+            or snapshot.get("schema_version") != 3
             or not isinstance(snapshot.get("operation"), str)
             or not OPERATION_PATTERN.fullmatch(snapshot["operation"])
             or _integer(snapshot.get("generated_at_epoch")) is None
