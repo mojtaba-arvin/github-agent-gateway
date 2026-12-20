@@ -2374,6 +2374,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                         "workflow_path": workflow_path, "target_ref": ref, "run_id": run_id, "run_url": run_url,
                         "head_sha": run.get("head_sha"), "head_branch": run.get("head_branch"),
                         "status": run.get("status"), "conclusion": run.get("conclusion"),
+                        "correlation_source": "run_name_fallback",
                     })
             if len(candidates) > 1:
                 break
