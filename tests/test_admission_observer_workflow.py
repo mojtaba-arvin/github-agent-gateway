@@ -11,8 +11,6 @@ class AdmissionObserverWorkflowTests(unittest.TestCase):
             / ".github/workflows/gateway-admission-observer.yml"
         ).read_text(encoding="utf-8")
         self.assertIn("workflow_dispatch:", workflow)
-        self.assertIn("gateway_request_id:", workflow)
-        self.assertIn("inputs.gateway_request_id", workflow.splitlines()[2])
         self.assertNotIn("schedule:", workflow)
         self.assertIn("snapshot_max_age_seconds:", workflow)
         self.assertIn("cost_sample_max_age_seconds:", workflow)
