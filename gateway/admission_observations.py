@@ -251,6 +251,13 @@ def build_shadow_decisions(
         raise ValueError("aggregate snapshot does not match schema version 1")
     if not isinstance(candidates, Mapping) or candidates.get("schema_version") != 1:
         raise ValueError("candidate snapshot does not match schema version 1")
+    candidate_observed_at = _integer(candidates.get("observed_at_epoch"))
+    if (
+        candidate_observed_at is None
+        or candidate_observed_at > now_epoch
+        or now_epoch - candidate_observed_at > policy.snapshot_max_age_seconds
+    ):
+        raise ValueError("candidate snapshot is stale or future-dated")
     raw_requests = candidates.get("requests")
     if not isinstance(raw_requests, list) or len(raw_requests) > MAX_SHADOW_CANDIDATES:
         raise ValueError("candidate snapshot requests must be a bounded array")
