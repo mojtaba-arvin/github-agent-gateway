@@ -5,7 +5,7 @@ import hashlib, json, tempfile, unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 from pathlib import Path
-from scripts.process_gateway_queue import QueueAPIError, handle_queue_api_error, parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, queue_batch_slot_disposition, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages, queue_continuation_decision, next_scheduled_queue_scan, queue_lag_warning, queue_lag_summary_lines, write_queue_step_summary, queue_decision_record, runner_state_snapshot, queue_workflow_state, classify_queued_workflow_run, verified_result_comments_for_record, is_exact_apply_run, is_exact_legacy_apply_run, is_exact_preview_run, payload_targets_repository, recovery_dispatch_action, requeue_failed_dispatch, inspect_preview_run, inspect_legacy_apply_run, is_exact_legacy_recovery_apply_run, legacy_gh022_payload_matches, merge_queue_marker_history, reconcile_terminal_result_after_marker_conflict
+from scripts.process_gateway_queue import QueueAPIError, handle_queue_api_error, parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, queue_batch_slot_disposition, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages, queue_continuation_decision, next_scheduled_queue_scan, queue_lag_warning, queue_lag_summary_lines, write_queue_step_summary, queue_decision_record, runner_state_snapshot, queue_workflow_state, classify_queued_workflow_run, verified_result_comments_for_record, is_exact_apply_run, is_exact_legacy_apply_run, is_exact_preview_run, payload_targets_repository, recovery_dispatch_action, requeue_failed_dispatch, inspect_preview_run, inspect_legacy_apply_run, is_exact_legacy_recovery_apply_run, legacy_gh022_payload_matches, merge_queue_marker_history, reconcile_terminal_result_after_marker_conflict, should_load_issue_comments
 
 class QueueWakeupObservabilityTests(unittest.TestCase):
     def test_rate_limit_error_writes_safe_summary_and_empty_dispatch_batch(self):
@@ -2164,4 +2164,34 @@ class QueueMarkerConflictReconciliationTests(unittest.TestCase):
         self.assertFalse(publish)
         self.assertEqual(second_record["queue_marker_history_resolution"]["verified_result_comment_id"],"99")
 
+
+class QueueCommentIssueSelectionTests(unittest.TestCase):
+    def issue(self,state,labels):
+        return {"number":10323,"state":state,"labels":[{"name":label} for label in labels],"body":"gateway-request:v1"}
+
+    def test_orphan_reconcile_loads_closed_manual_review_issue_history(self):
+        issue=self.issue("closed",["gateway-manual-review"])
+        self.assertTrue(should_load_issue_comments(issue,"orphan_reconcile"))
+
+    def test_orphan_reconcile_loads_open_and_closed_active_queue_history(self):
+        for state in ("open","closed"):
+            self.assertTrue(should_load_issue_comments(
+                self.issue(state,["gateway-request"]),"orphan_reconcile"
+            ))
+
+    def test_active_queue_excludes_manual_review_only_issues(self):
+        self.assertFalse(should_load_issue_comments(
+            self.issue("closed",["gateway-manual-review"]),"active_queue"
+        ))
+
+    def test_manual_review_scan_is_open_only_and_read_only(self):
+        self.assertTrue(should_load_issue_comments(
+            self.issue("open",["gateway-manual-review"]),"manual_review"
+        ))
+        self.assertFalse(should_load_issue_comments(
+            self.issue("closed",["gateway-manual-review"]),"manual_review"
+        ))
+        self.assertFalse(should_load_issue_comments(
+            self.issue("open",["gateway-manual-review","gateway-request"]),"manual_review"
+        ))
 
