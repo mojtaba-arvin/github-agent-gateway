@@ -187,7 +187,7 @@ class UsageAggregationTests(unittest.TestCase):
 
     def test_invalid_artifacts_are_counted_and_ignored(self):
         result = aggregate_usage_snapshots(
-            [None, {"schema_version": 1}, usage_snapshot()],
+            [None, {"schema_version": 2}, usage_snapshot()],
             now_epoch=100,
             snapshot_max_age_seconds=30,
             cost_sample_max_age_seconds=50,
