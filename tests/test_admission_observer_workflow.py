@@ -11,8 +11,6 @@ class AdmissionObserverWorkflowTests(unittest.TestCase):
             / ".github/workflows/gateway-admission-observer.yml"
         ).read_text(encoding="utf-8")
         self.assertIn("workflow_dispatch:", workflow)
-        self.assertIn("gateway_request_id:", workflow)
-        self.assertIn("inputs.gateway_request_id", workflow.splitlines()[2])
         self.assertNotIn("schedule:", workflow)
         self.assertIn("snapshot_max_age_seconds:", workflow)
         self.assertIn("cost_sample_max_age_seconds:", workflow)
@@ -28,7 +26,7 @@ class AdmissionObserverWorkflowTests(unittest.TestCase):
         self.assertIn("actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02", workflow)
         self.assertIn("retention-days: 7", workflow)
         self.assertLess(
-            workflow.index("name: Dispatch admitted Apply requests asynchronously"),
+            workflow.index("name: Dispatch Apply batch"),
             workflow.index("name: Upload privacy-safe admission candidates for shadow observation"),
         )
 
