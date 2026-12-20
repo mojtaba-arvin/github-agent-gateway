@@ -1953,6 +1953,15 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         base_sha = live_base_object.get("sha") if isinstance(live_base_object, dict) else None
         if not isinstance(base_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", base_sha):
             raise TaskError("GitHub did not resolve the live pull request base branch SHA")
+        commit_policy_evidence = {
+            "observed_commit_actor": {
+                "id": commit_policy["actor_id"], "login": commit_policy["actor_login"],
+            },
+            "target_commit_identity_policy": {
+                key: value for key, value in commit_policy.items()
+                if key not in {"actor_id", "actor_login", "allowed", "reason"}
+            },
+        }
         comparison = client.get(repo + "/compare/" + base_sha + "..." + current_head_sha)
         if not isinstance(comparison, dict) or type(comparison.get("behind_by")) is not int:
             raise TaskError("GitHub compare response did not establish the pull request's behind count")
@@ -2055,6 +2064,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
             if refreshed.get("state") != "open" or refreshed.get("merged") is True:
                 return _result(op, "partial", {
                     "pull_number": pull_number, "accepted": True, "verified": False,
+                    **commit_policy_evidence,
                     "reason": "pull_request_state_changed_during_update",
                 }, warning="GitHub accepted the update, but the PR is no longer open and unmerged.")
             if str(refreshed_repo.get("full_name", "")).casefold() != request.repository.casefold():
@@ -2073,11 +2083,13 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                         and after["behind_by"] == 0 and new_head_sha != expected_head_sha):
                     return _result(op, "ok", {
                         "pull_number": pull_number, "updated": True, "verified": True,
+                    **commit_policy_evidence,
                         "previous_head_sha": expected_head_sha, "head_sha": new_head_sha,
                         "base_sha": new_base_sha, "behind_by": 0,
                     })
         return _result(op, "partial", {
             "pull_number": pull_number, "accepted": True, "verified": False,
+                    **commit_policy_evidence,
             "previous_head_sha": expected_head_sha,
         }, warning="GitHub accepted the branch update, but bounded read-back did not prove completion. Inspect the PR before retrying.")
 
