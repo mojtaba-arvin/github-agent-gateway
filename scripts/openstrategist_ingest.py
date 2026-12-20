@@ -330,6 +330,34 @@ def markdown_summary(summary: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def allowlisted_repository_ids(collector_root: Path) -> set[int]:
+    mapping_path = collector_root / "data" / "projects" / "collector-map.json"
+    try:
+        mapping = json.loads(mapping_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError("the reviewed collector map is unavailable or invalid") from exc
+    projects = mapping.get("projects") if isinstance(mapping, dict) else None
+    if not isinstance(projects, list):
+        raise ValueError("the reviewed collector map has no project list")
+    result: set[int] = set()
+    for project in projects:
+        if not isinstance(project, dict) or not isinstance(project.get("repository_ids"), list):
+            raise ValueError("the reviewed collector map contains an invalid project entry")
+        for value in project["repository_ids"]:
+            if isinstance(value, str) and value.isdigit():
+                repository_id = int(value)
+            elif type(value) is int and value > 0:
+                repository_id = value
+            else:
+                raise ValueError("the reviewed collector map contains an invalid repository ID")
+            if repository_id <= 0 or repository_id in result:
+                raise ValueError("the reviewed collector map contains duplicate or invalid repository IDs")
+            result.add(repository_id)
+    if not result:
+        raise ValueError("the reviewed collector map has no allowlisted repository IDs")
+    return result
+
+
 def _main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--collector-root", required=True, type=Path)
@@ -340,6 +368,7 @@ def _main() -> int:
     parser.add_argument("--existing-checkpoints-dir", type=Path)
     parser.add_argument("--batch-size", type=int, default=MAX_BATCH_SIZE)
     parser.add_argument("--run-number", type=int, default=1)
+    parser.add_argument("--max-pages-per-endpoint", type=int, default=1)
     parser.add_argument("--run-id", default=os.environ.get("GITHUB_RUN_ID", "local"))
     parser.add_argument("--run-attempt", default=os.environ.get("GITHUB_RUN_ATTEMPT", "1"))
     parser.add_argument("--exact-source-repository-ids", default="")
@@ -348,6 +377,8 @@ def _main() -> int:
     args = parser.parse_args()
     if not 1 <= args.batch_size <= MAX_BATCH_SIZE:
         parser.error(f"--batch-size must be between 1 and {MAX_BATCH_SIZE}")
+    if not 1 <= args.max_pages_per_endpoint <= 10:
+        parser.error("--max-pages-per-endpoint must be between 1 and 10")
 
     try:
         exact_repository_ids = parse_exact_ids(
@@ -359,7 +390,12 @@ def _main() -> int:
         exact_workflow_run_ids = parse_exact_ids(
             args.exact_workflow_run_ids, field="--exact-workflow-run-ids"
         )
-    except ValueError as exc:
+        allowed_repository_ids = allowlisted_repository_ids(args.collector_root)
+        if not exact_repository_ids:
+            raise ValueError("exact source repository IDs are required; batch discovery is disabled")
+        if set(exact_repository_ids) != allowed_repository_ids:
+            raise ValueError("requested source repository IDs must exactly match the reviewed collector map")
+    except (OSError, ValueError) as exc:
         parser.error(str(exc))
 
     app_id = os.environ.get("GATEWAY_APP_ID", "")
@@ -411,7 +447,14 @@ def _main() -> int:
         )
         return 0 if summary["failed"] == 0 else 2
 
-    selected = select_batch(repositories, args.run_number, args.batch_size)
+    selected = [
+        repository for repository in repositories
+        if repository["repository_id"] in set(exact_repository_ids)
+    ]
+    if len(selected) != len(exact_repository_ids):
+        print("ERROR: one or more exact allowlisted repositories are not currently public and active in the Gateway App installation.", file=sys.stderr)
+        return 2
+    selected.sort(key=lambda item: (item["repository_id"], item["full_name"].lower()))
     args.output_dir.mkdir(parents=True, exist_ok=True)
     (args.output_dir / "bundles").mkdir(exist_ok=True)
     (args.output_dir / "candidates").mkdir(exist_ok=True)
@@ -457,7 +500,7 @@ def _main() -> int:
                 "--candidate-output", str(candidate_path),
                 "--installation-id", str(repository["installation_id"]),
                 "--output-dir", str(bundle_dir),
-                "--max-pages-per-endpoint", "2",
+                "--max-pages-per-endpoint", str(args.max_pages_per_endpoint),
                 "--max-pr-checks", "5",
             ]
             subprocess.run(
