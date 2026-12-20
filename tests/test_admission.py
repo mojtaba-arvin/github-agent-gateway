@@ -168,7 +168,7 @@ class AdmissionPolicyTests(unittest.TestCase):
         policy = make_policy(max_in_flight=2, reserved_recovery_slots=0)
         budgets = {
             ResourceClass.REST_CORE: make_budget(ResourceClass.REST_CORE, 20),
-            ResourceClass.SECONDARY: make_budget(ResourceClass.SECONDARY, 0, retry_after=220),
+            ResourceClass.SECONDARY: make_budget(ResourceClass.SECONDARY, 0, reset_at=None, retry_after=220),
         }
         requests = [
             make_request("core", resource=ResourceClass.REST_CORE),
@@ -193,17 +193,25 @@ class AdmissionPolicyTests(unittest.TestCase):
         recovery_decision = select_admissions([recovery], policy, capacity, now_epoch=100)[0]
         self.assertTrue(recovery_decision.admitted)
 
-    def test_recovery_work_uses_the_reserved_global_slot_under_saturation(self):
-        policy = make_policy(max_in_flight=4, reserved_recovery_slots=1)
+    def test_recovery_work_keeps_its_reserved_global_slot_under_saturation(self):
+        policy = make_policy(
+            max_in_flight=4, reserved_recovery_slots=1, aging_interval_seconds=100,
+        )
         requests = [
-            make_request("apply", priority=PriorityClass.APPLY_RELEASE),
-            make_request("recovery", operation="workflow.run.cancel"),
+            make_request(
+                "aged-background", operation="rest.issues.list",
+                priority=PriorityClass.BACKGROUND, admitted_at=0, mutates=False,
+            ),
+            make_request(
+                "recovery", operation="workflow.run.cancel",
+                admitted_at=100, mutates=False,
+            ),
         ]
-        decisions = select_admissions(requests, policy, make_capacity(active=3), now_epoch=100)
+        decisions = select_admissions(requests, policy, make_capacity(active=3), now_epoch=200)
         by_id = {item.request_id: item for item in decisions}
+        self.assertFalse(by_id["aged-background"].admitted)
+        self.assertEqual(by_id["aged-background"].reason, "reserved_recovery_capacity")
         self.assertTrue(by_id["recovery"].admitted)
-        self.assertFalse(by_id["apply"].admitted)
-        self.assertEqual(by_id["apply"].reason, "global_in_flight_capacity")
 
     def test_resource_snapshot_staleness_fails_closed(self):
         policy = make_policy(snapshot_max_age_seconds=10)
