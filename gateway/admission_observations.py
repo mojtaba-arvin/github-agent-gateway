@@ -261,6 +261,9 @@ def build_shadow_decisions(
     raw_requests = candidates.get("requests")
     if not isinstance(raw_requests, list) or len(raw_requests) > MAX_SHADOW_CANDIDATES:
         raise ValueError("candidate snapshot requests must be a bounded array")
+    for flag in ("active_requests_truncated", "requests_truncated"):
+        if flag in candidates and type(candidates[flag]) is not bool:
+            raise ValueError("candidate snapshot truncation flags must be booleans")
 
     operation_cost_records = aggregate.get("operation_costs", [])
     budget_records = aggregate.get("resource_budgets", [])
@@ -310,7 +313,13 @@ def build_shadow_decisions(
 
     active_costs: dict[ResourceClass, int] = defaultdict(int)
     active_targets: list[str] = []
-    active_costs_complete = True
+    active_costs_complete = not (
+        candidates.get("active_requests_truncated") is True
+        or candidates.get("requests_truncated") is True
+    )
+    active_cost_failure_reason = (
+        "candidate_snapshot_truncated" if not active_costs_complete else "active_cost_samples_insufficient"
+    )
     if "active_requests" in candidates:
         raw_active_requests = candidates.get("active_requests")
         if not isinstance(raw_active_requests, list) or len(raw_active_requests) > MAX_SHADOW_CANDIDATES:
@@ -380,7 +389,7 @@ def build_shadow_decisions(
             unevaluated[request_id] = {
                 "request_id": request_id,
                 "status": "not_evaluated",
-                "reason": "active_cost_samples_insufficient",
+                "reason": active_cost_failure_reason,
             }
             continue
         resource_costs = costs_by_operation.get(operation)
