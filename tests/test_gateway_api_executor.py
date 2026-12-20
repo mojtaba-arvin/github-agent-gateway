@@ -3040,6 +3040,7 @@ class P1RestCapabilityTests(unittest.TestCase):
             "# Commit identity policy\n"
             "Only maintainer-authored commits are permitted.\n"
             "Do not use bot identities as the author.\n"
+            "The allow-automation-commits label is required. See scripts/check_commit_identity.py.\n"
         )
         class OwnerOnlyPolicy(FakeClient):
             def get(self, path):
@@ -3111,7 +3112,7 @@ class P1RestCapabilityTests(unittest.TestCase):
         policy_text = (
             "# Commit identity policy\n"
             "Genuine automation may author commits only for mojtaba-repository-automation[bot].\n"
-            "The allow-automation-commits label is required.\n"
+            "The allow-automation-commits label is required. See scripts/check_commit_identity.py.\n"
         )
         pull = {
             "labels": [{"name": "allow-automation-commits"}],
