@@ -114,6 +114,8 @@ class FakeClient:
         self.deleted_release = False
         self.release_assets = []
         self.workflow_runs_calls = 0
+        self.dispatch_payload = None
+        self.dispatch_api_version = None
         self.cancelled_run = False
         self.deleted_environment = False
         self.environment_referenced = False
@@ -206,7 +208,7 @@ class FakeClient:
             return {"content": base64.b64encode(yaml.encode()).decode()}
         if path.endswith("/actions/runs/123"):
             return {"id": 123, "workflow_id": 77, "path": ".github/workflows/ci.yml@refs/heads/main",
-                    "repository": {"full_name": REPO},
+                    "repository": {"full_name": REPO}, "event": "workflow_dispatch",
                     "status": "completed" if self.cancelled_run else "in_progress",
                     "conclusion": "cancelled" if self.cancelled_run else None,
                     "head_sha": SHA, "head_branch": "main", "html_url": "https://github.com/example-org/example-repo/actions/runs/123"}
@@ -350,6 +352,14 @@ class FakeClient:
                 self.issue.update(payload or {})
             return dict(self.issue), {}
         if path.endswith("/actions/workflows/ci.yml/dispatches"):
+            self.dispatch_payload = dict(payload or {})
+            self.dispatch_api_version = kwargs.get("api_version")
+            if self.dispatch_payload.get("return_run_details"):
+                return {
+                    "workflow_run_id": 123,
+                    "run_url": "https://api.github.com/repos/example-org/example-repo/actions/runs/123",
+                    "html_url": "https://github.com/example-org/example-repo/actions/runs/123",
+                }, {}
             return None, {}
         if path.endswith("/actions/runs/123/cancel"):
             self.cancelled_run = True
@@ -972,24 +982,29 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         self.assertTrue(_run_name_contains_request_input(workflow, "gateway_request_id"))
         self.assertTrue(_run_name_contains_request_input(workflow, "gateway_recovery_request_id"))
         self.assertFalse(_run_name_contains_request_input(workflow, "other_request_id"))
-    def test_workflow_dispatch_uses_bounded_run_lookup_without_pagination(self):
+    def test_workflow_dispatch_uses_returned_run_details_without_post_dispatch_polling(self):
         client = FakeClient()
         with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep"):
             result = execute(request("workflow.dispatch", {
                 "workflow": "ci.yml", "ref": SHA, "inputs": {},
                 "request_id_input": "gateway_request_id"}), "app-token")
         self.assertEqual(result["status"], "dispatched")
+        self.assertEqual(result["data"]["run_id"], 123)
+        self.assertEqual(result["data"]["correlation_source"], "workflow_dispatch_response")
         run_reads = [path for path in client.get_calls if "/runs?event=workflow_dispatch" in path]
-        self.assertTrue(run_reads)
-        self.assertTrue(all("per_page=20" in path for path in run_reads))
+        self.assertEqual(len(run_reads), 1)
+        self.assertIn("per_page=20", run_reads[0])
         self.assertFalse(any("/runs?event=workflow_dispatch" in path for path in client.paginate_calls))
+        self.assertTrue(client.dispatch_payload["return_run_details"])
+        self.assertEqual(client.dispatch_api_version, "2026-03-10")
+        self.assertTrue(any(path.endswith("/actions/runs/123") for path in client.get_calls))
 
     def test_tag_dispatch_validates_default_branch_workflow_and_correlates_tag_ref(self):
         class TagDispatch(FakeClient):
             def get(self, path):
                 response = super().get(path)
-                if "/runs?event=workflow_dispatch&per_page=20" in path and response.get("workflow_runs"):
-                    response["workflow_runs"][0]["head_branch"] = "v0.1.0"
+                if path.endswith("/actions/runs/123"):
+                    response["head_branch"] = "v0.1.0"
                 return response
 
         client = TagDispatch()
@@ -1012,7 +1027,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
 
     @patch("gateway.api_executor.time.sleep")
     @patch("gateway.api_executor.GitHubClient", FakeClient)
-    def test_workflow_dispatch_correlates_exact_request_id_to_run(self, _sleep):
+    def test_workflow_dispatch_correlates_exact_run_id_from_response(self, _sleep):
         result = execute(request("workflow.dispatch", {
             "workflow": "ci.yml", "ref": SHA, "inputs": {},
             "request_id_input": "gateway_request_id"}), "app-token")
@@ -1028,13 +1043,13 @@ class P0WorkflowExecutionTests(unittest.TestCase):
     def test_workflow_dispatch_does_not_correlate_a_foreign_repository_run(self):
         class ForeignRepository(FakeClient):
             def get(self, path):
-                response=super().get(path)
-                if "/runs?event=workflow_dispatch&per_page=20" in path and response.get("workflow_runs"):
-                    response["workflow_runs"][0]["repository"]={"full_name":"other-org/other-repo"}
+                response = super().get(path)
+                if path.endswith("/actions/runs/123"):
+                    response["repository"] = {"full_name": "other-org/other-repo"}
                 return response
         with patch("gateway.api_executor.GitHubClient", ForeignRepository), patch("gateway.api_executor.time.sleep"):
-            result=execute(request("workflow.dispatch", {"workflow":"ci.yml","ref":SHA,"inputs":{},
-                "request_id_input":"gateway_request_id"}),"app-token")
+            result = execute(request("workflow.dispatch", {"workflow": "ci.yml", "ref": SHA, "inputs": {},
+                "request_id_input": "gateway_request_id"}), "app-token")
         self.assertEqual(result["status"], "result_unconfirmed")
         self.assertFalse(result["data"]["retry_authorized"])
         self.assertEqual(result["data"]["repository"], REPO)
@@ -1042,30 +1057,46 @@ class P0WorkflowExecutionTests(unittest.TestCase):
     def test_workflow_dispatch_does_not_correlate_a_different_workflow_path(self):
         class WrongWorkflow(FakeClient):
             def get(self, path):
-                response=super().get(path)
-                if "/runs?event=workflow_dispatch&per_page=20" in path and response.get("workflow_runs"):
-                    response["workflow_runs"][0]["path"]=".github/workflows/other.yml@refs/heads/main"
+                response = super().get(path)
+                if path.endswith("/actions/runs/123"):
+                    response["path"] = ".github/workflows/other.yml@refs/heads/main"
                 return response
         with patch("gateway.api_executor.GitHubClient", WrongWorkflow), patch("gateway.api_executor.time.sleep"):
-            result=execute(request("workflow.dispatch", {"workflow":"ci.yml","ref":SHA,"inputs":{},
-                "request_id_input":"gateway_request_id"}),"app-token")
+            result = execute(request("workflow.dispatch", {"workflow": "ci.yml", "ref": SHA, "inputs": {},
+                "request_id_input": "gateway_request_id"}), "app-token")
         self.assertEqual(result["status"], "result_unconfirmed")
         self.assertFalse(result["data"]["retry_authorized"])
 
-    def test_workflow_dispatch_does_not_choose_between_duplicate_matching_runs(self):
-        class DuplicateRuns(FakeClient):
-            def get(self, path):
-                response=super().get(path)
-                if "/runs?event=workflow_dispatch&per_page=20" in path and response.get("workflow_runs"):
-                    first=response["workflow_runs"][0]
-                    response["workflow_runs"].append(dict(first, id=124,
-                        html_url="https://github.com/example-org/example-repo/actions/runs/124"))
-                return response
-        with patch("gateway.api_executor.GitHubClient", DuplicateRuns), patch("gateway.api_executor.time.sleep"):
-            result=execute(request("workflow.dispatch", {"workflow":"ci.yml","ref":SHA,"inputs":{},
-                "request_id_input":"gateway_request_id"}),"app-token")
+    def test_workflow_dispatch_does_not_accept_mismatched_run_detail_urls(self):
+        class MismatchedRunURL(FakeClient):
+            def request(self, method, path, payload=None, **kwargs):
+                response, headers = super().request(method, path, payload, **kwargs)
+                if path.endswith("/actions/workflows/ci.yml/dispatches") and isinstance(response, dict):
+                    response["html_url"] = "https://github.com/example-org/example-repo/actions/runs/124"
+                return response, headers
+        with patch("gateway.api_executor.GitHubClient", MismatchedRunURL), patch("gateway.api_executor.time.sleep"):
+            result = execute(request("workflow.dispatch", {"workflow": "ci.yml", "ref": SHA, "inputs": {},
+                "request_id_input": "gateway_request_id"}), "app-token")
         self.assertEqual(result["status"], "result_unconfirmed")
         self.assertFalse(result["data"]["retry_authorized"])
+
+    def test_workflow_dispatch_falls_back_when_api_does_not_return_run_details(self):
+        class LegacyDispatch(FakeClient):
+            def request(self, method, path, payload=None, **kwargs):
+                if path.endswith("/actions/workflows/ci.yml/dispatches"):
+                    self.calls.append((method, path, payload, kwargs))
+                    self.dispatch_payload = dict(payload or {})
+                    self.dispatch_api_version = kwargs.get("api_version")
+                    return None, {}
+                return super().request(method, path, payload, **kwargs)
+        client = LegacyDispatch()
+        with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep"):
+            result = execute(request("workflow.dispatch", {
+                "workflow": "ci.yml", "ref": SHA, "inputs": {},
+                "request_id_input": "gateway_request_id"}), "app-token")
+        self.assertEqual(result["status"], "dispatched")
+        self.assertEqual(result["data"]["run_id"], 123)
+        self.assertEqual(result["data"]["correlation_source"], "run_name_fallback")
 
     def test_workflow_dispatch_encodes_boolean_and_number_inputs_as_rest_strings(self):
         client = FakeClient()
@@ -1141,6 +1172,12 @@ class P0WorkflowExecutionTests(unittest.TestCase):
 
     def test_workflow_dispatch_waits_for_delayed_run_visibility(self):
         class Delayed(FakeClient):
+            def request(self, method, path, payload=None, **kwargs):
+                if path.endswith("/actions/workflows/ci.yml/dispatches"):
+                    self.calls.append((method, path, payload, kwargs))
+                    return None, {}
+                return super().request(method, path, payload, **kwargs)
+
             def get(self, path):
                 if path.endswith("/actions/workflows/ci.yml/runs?event=workflow_dispatch&per_page=20"):
                     self.workflow_runs_calls += 1
@@ -4302,14 +4339,28 @@ class WorkflowDispatchCurrentRunExclusionTests(unittest.TestCase):
         target = {
             "id": 124, "workflow_id": 77,
             "path": ".github/workflows/ci.yml@refs/heads/main",
-            "repository": {"full_name": REPO}, "head_branch": "main", "head_sha": SHA,
+            "repository": {"full_name": REPO}, "event": "workflow_dispatch", "head_branch": "main", "head_sha": SHA,
             "display_title": "ci / gateway-20261207-acceptance",
             "html_url": f"https://github.com/{REPO}/actions/runs/124",
             "status": "queued", "conclusion": None,
         }
 
         class CurrentAndTargetRuns(FakeClient):
+            def request(self, method, path, payload=None, **kwargs):
+                if path.endswith("/actions/workflows/ci.yml/dispatches"):
+                    self.calls.append((method, path, payload, kwargs))
+                    self.dispatch_payload = dict(payload or {})
+                    return {
+                        "workflow_run_id": 124,
+                        "run_url": f"https://api.github.com/repos/{REPO}/actions/runs/124",
+                        "html_url": f"https://github.com/{REPO}/actions/runs/124",
+                    }, {}
+                return super().request(method, path, payload, **kwargs)
+
             def get(self, path):
+                if path.endswith("/actions/runs/124"):
+                    self.get_calls.append(path)
+                    return target
                 if "/runs?event=workflow_dispatch&per_page=20" in path:
                     self.get_calls.append(path)
                     self.workflow_runs_calls += 1

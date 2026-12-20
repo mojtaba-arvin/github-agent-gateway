@@ -222,11 +222,11 @@ class GitHubClient:
 
     def request(self, method: str, path: str, payload: Any = None, *, host: str = API,
                 content_type: str = "application/json", raw: bytes | None = None,
-                retryable: bool | None = None) -> tuple[Any, dict[str, str]]:
+                retryable: bool | None = None, api_version: str | None = None) -> tuple[Any, dict[str, str]]:
         method_upper = method.upper()
         if not _is_mutation_request(method_upper, path, payload):
             try:
-                result = self._request(method, path, payload, host=host, content_type=content_type, raw=raw, retryable=retryable)
+                result = self._request(method, path, payload, host=host, content_type=content_type, raw=raw, retryable=retryable, api_version=api_version)
             except Exception as exc:
                 self._record_readback(method_upper, path, exc)
                 raise
@@ -323,7 +323,7 @@ class GitHubClient:
 
     def _request(self, method: str, path: str, payload: Any = None, *, host: str = API,
                 content_type: str = "application/json", raw: bytes | None = None,
-                retryable: bool | None = None) -> tuple[Any, dict[str, str]]:
+                retryable: bool | None = None, api_version: str | None = None) -> tuple[Any, dict[str, str]]:
         self._last_response_metadata = {}
         if not path.startswith("/") or path.startswith("//") or ".." in path.split("/"):
             raise TaskError("unsafe API resource path")
@@ -333,7 +333,7 @@ class GitHubClient:
         headers = {
             "Accept": "application/vnd.github+json",
             "Authorization": "Bearer " + self.token,
-            "X-GitHub-Api-Version": API_VERSION,
+            "X-GitHub-Api-Version": api_version or API_VERSION,
             "User-Agent": "github-agent-gateway",
         }
         if data is not None:
@@ -2253,9 +2253,104 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
             inputs[p["source_issue_number_input"]] = str(source_issue_number)
             inputs[p["actor_id_input"]] = str(actor_id)
             inputs[p["actor_login_input"]] = actor_login
-        client.request("POST", f"{repo}/actions/workflows/{workflow}/dispatches", {"ref": ref, "inputs": inputs})
-        # Dispatch acceptance is not execution success. Correlate a single exact
-        # run identity; ambiguity remains non-success and is never redispatched.
+        dispatch_response, _ = client.request(
+            "POST",
+            f"{repo}/actions/workflows/{workflow}/dispatches",
+            {"ref": ref, "inputs": inputs, "return_run_details": True},
+            api_version="2026-03-10",
+        )
+        # Newer GitHub REST API versions can return the exact run ID from the
+        # dispatch response. Prefer that authoritative correlation over waiting
+        # for run-name to become visible while a run is still queued.
+        if isinstance(dispatch_response, dict) and "workflow_run_id" in dispatch_response:
+            run_id = dispatch_response.get("workflow_run_id")
+            run_url = dispatch_response.get("run_url")
+            html_url = dispatch_response.get("html_url")
+            expected_run_url = f"https://api.github.com/repos/{request.repository}/actions/runs/{run_id}"
+            expected_html_url = f"https://github.com/{request.repository}/actions/runs/{run_id}"
+            if (
+                type(run_id) is not int
+                or run_id <= 0
+                or run_url != expected_run_url
+                or html_url != expected_html_url
+            ):
+                return _result(op, "result_unconfirmed", {
+                    "request_id": request.request_id,
+                    "workflow_id": workflow_id,
+                    "workflow_path": workflow_path,
+                    "target_ref": ref,
+                    "run_id": run_id if type(run_id) is int and run_id > 0 else None,
+                    "retry_authorized": False,
+                }, warning="GitHub accepted the workflow dispatch but returned incomplete or mismatched run details. Do not redispatch; reconcile the target run read-only.")
+            try:
+                run = client.get(f"{repo}/actions/runs/{run_id}")
+            except Exception:
+                return _result(op, "result_unconfirmed", {
+                    "request_id": request.request_id,
+                    "workflow_id": workflow_id,
+                    "workflow_path": workflow_path,
+                    "target_ref": ref,
+                    "run_id": run_id,
+                    "run_url": html_url,
+                    "retry_authorized": False,
+                }, warning="GitHub returned a run ID, but exact run read-back failed. Do not redispatch; reconcile the target run read-only.")
+            if not isinstance(run, dict):
+                return _result(op, "result_unconfirmed", {
+                    "request_id": request.request_id,
+                    "repository": request.repository,
+                    "workflow_id": workflow_id,
+                    "workflow_path": workflow_path,
+                    "target_ref": ref,
+                    "run_id": run_id,
+                    "run_url": html_url,
+                    "retry_authorized": False,
+                }, warning="GitHub returned a run ID, but the run read-back was not an object. Do not redispatch; reconcile the target run read-only.")
+            run_repository = str(((run.get("repository") or {}).get("full_name")) or "")
+            run_path = str(run.get("path") or "").split("@", 1)[0]
+            run_branch = run.get("head_branch")
+            exact_run = (
+                run.get("id") == run_id
+                and run.get("workflow_id") == workflow_id
+                and run_path == workflow_path
+                and run_repository.casefold() == request.repository.casefold()
+                and run.get("event") == "workflow_dispatch"
+                and run.get("head_sha") == resolved.get("sha")
+                and isinstance(run_branch, str)
+                and bool(run_branch)
+                and (re.fullmatch(r"[0-9a-f]{40}", ref) or run_branch == ref)
+                and run.get("html_url") == html_url
+            )
+            if not exact_run:
+                return _result(op, "result_unconfirmed", {
+                    "request_id": request.request_id,
+                    "repository": request.repository,
+                    "workflow_id": workflow_id,
+                    "workflow_path": workflow_path,
+                    "target_ref": ref,
+                    "run_id": run_id,
+                    "run_url": html_url,
+                    "head_sha": run.get("head_sha") if isinstance(run, dict) else None,
+                    "head_branch": run_branch,
+                    "retry_authorized": False,
+                }, warning="GitHub returned a run ID, but exact workflow/ref read-back did not match. Do not redispatch; reconcile the target run read-only.")
+            return _result(op, "dispatched", {
+                "request_id": request.request_id,
+                "repository": request.repository,
+                "workflow_id": workflow_id,
+                "workflow_path": workflow_path,
+                "target_ref": ref,
+                "run_id": run_id,
+                "run_url": html_url,
+                "head_sha": run.get("head_sha"),
+                "head_branch": run_branch,
+                "status": run.get("status"),
+                "conclusion": run.get("conclusion"),
+                "correlation_source": "workflow_dispatch_response",
+            })
+
+        # Compatibility fallback for GitHub API versions that do not return
+        # run details. Dispatch acceptance is not execution success; correlate a
+        # single exact run identity and never replay the POST.
         for _ in range(15):
             time.sleep(2)
             runs = _workflow_runs_page(client, runs_path)
@@ -2279,6 +2374,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                         "workflow_path": workflow_path, "target_ref": ref, "run_id": run_id, "run_url": run_url,
                         "head_sha": run.get("head_sha"), "head_branch": run.get("head_branch"),
                         "status": run.get("status"), "conclusion": run.get("conclusion"),
+                        "correlation_source": "run_name_fallback",
                     })
             if len(candidates) > 1:
                 break
