@@ -419,7 +419,7 @@ class ApiClientInstrumentationTests(unittest.TestCase):
         )
         self.assertEqual(
             operation_variant_for_request(
-                "bootstrap.self_adoption", {"operation": "self_adoption_preview"},
+                "bootstrap.self_adoption", {"operation": "preview"},
             ),
             "preview",
         )
