@@ -2049,12 +2049,14 @@ class P1RestCapabilityTests(unittest.TestCase):
             def get(self, path):
                 if "/actions/runs?branch=" in path:
                     if "status=queued" in path:
-                        return {"total_count": 1, "workflow_runs": [
-                            {"id": 80, "head_branch": "another-branch", "head_sha": SHA}
-                        ]}
+                        unrelated = [
+                            {"id": 80 + index, "head_branch": f"unrelated-{index}", "head_sha": SHA}
+                            for index in range(20)
+                        ]
+                        return {"total_count": 20, "workflow_runs": unrelated}
                     if "status=in_progress" in path:
                         return {"total_count": 1, "workflow_runs": [
-                            {"id": 81, "head_branch": "old-branch", "head_sha": "b" * 40}
+                            {"id": 101, "head_branch": "old-branch", "head_sha": "b" * 40}
                         ]}
                     return {"total_count": 0, "workflow_runs": []}
                 return super().get(path)
@@ -2143,7 +2145,7 @@ class P1RestCapabilityTests(unittest.TestCase):
             def get(self, path):
                 if "/actions/runs?branch=" in path:
                     return {"total_count": 1, "workflow_runs": [
-                        {"id": 78, "head_branch": "old-branch", "head_sha": SHA}
+                        {"id": 78, "head_branch": "old-branch", "head_sha": SHA, "pull_requests": []}
                     ]}
                 return super().get(path)
         client = ActiveWorkflow()
