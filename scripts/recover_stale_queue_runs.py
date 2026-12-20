@@ -106,6 +106,105 @@ def _workflow_runs(token: str, owner: str, name: str, workflow_id: int, status: 
     raise AssertionError("unreachable workflow inventory retry state")
 
 
+def cancel_stale_queue_worker(
+    token: str,
+    owner: str,
+    name: str,
+    workflow_id: int,
+    run: dict[str, Any],
+    now: int,
+) -> str:
+    """Cancel only an unassigned stale run of the exact durable queue workflow.
+
+    A 409 from the normal cancel endpoint is revalidated with an exact run read-back
+    and a second zero-job inventory. Only then is force-cancel used as a last resort.
+    This helper is intentionally not used for target-repository workflow runs.
+    """
+    run_id = run.get("id")
+    current_run_id = os.environ.get("GITHUB_RUN_ID", "").strip()
+    if (
+        type(run_id) is not int
+        or run_id <= 0
+        or run.get("workflow_id") != workflow_id
+        or run.get("path") != ".github/workflows/gateway-inbox-queue.yml"
+        or run.get("event") not in {"workflow_dispatch", "schedule"}
+        or run.get("head_branch") != "main"
+        or run.get("status") != "queued"
+        or (current_run_id.isdigit() and run_id == int(current_run_id))
+    ):
+        return "not_exact_queue_worker"
+
+    created_at = run.get("created_at")
+    if not isinstance(created_at, str) or now - queue.epoch(created_at) < queue.STALE_QUEUED_RUN_AGE_SECONDS:
+        return "recent_or_unknown_age"
+
+    identity = ("workflow_id", "path", "event", "head_branch", "created_at")
+
+    def read_zero_jobs() -> bool:
+        payload, _ = queue.api(
+            token, "GET", f"/repos/{owner}/{name}/actions/runs/{run_id}/jobs?per_page=100"
+        )
+        jobs = payload.get("jobs") if isinstance(payload, dict) else None
+        total = payload.get("total_count") if isinstance(payload, dict) else None
+        if not isinstance(jobs, list) or type(total) is not int or total != len(jobs):
+            raise ValueError("stale queue worker job inventory is incomplete")
+        return not jobs
+
+    def read_unchanged_queued_run() -> bool:
+        live, _ = queue.api(token, "GET", f"/repos/{owner}/{name}/actions/runs/{run_id}")
+        return (
+            live.get("status") == "queued"
+            and all(live.get(key) == run.get(key) for key in identity)
+            and now - queue.epoch(str(live.get("created_at") or "")) >= queue.STALE_QUEUED_RUN_AGE_SECONDS
+        )
+
+    if not read_zero_jobs():
+        return "assigned_jobs"
+    if not read_unchanged_queued_run():
+        return "state_changed"
+
+    force_cancel = False
+    try:
+        queue.api(token, "POST", f"/repos/{owner}/{name}/actions/runs/{run_id}/cancel")
+    except queue.QueueAPIError as exc:
+        if exc.status != 409:
+            raise
+        # The standard endpoint did not cancel this stale queued run. Revalidate
+        # exact identity and zero assigned jobs before the documented last-resort path.
+        latest, _ = queue.api(token, "GET", f"/repos/{owner}/{name}/actions/runs/{run_id}")
+        if latest.get("status") == "completed":
+            return "terminal_race"
+        if latest.get("status") != "queued" or any(latest.get(key) != run.get(key) for key in identity):
+            return "state_changed"
+        if not read_zero_jobs():
+            return "assigned_jobs"
+        force_cancel = True
+
+    if force_cancel:
+        try:
+            queue.api(token, "POST", f"/repos/{owner}/{name}/actions/runs/{run_id}/force-cancel")
+        except queue.QueueAPIError as exc:
+            if exc.status != 409:
+                raise
+            latest, _ = queue.api(token, "GET", f"/repos/{owner}/{name}/actions/runs/{run_id}")
+            if latest.get("status") == "completed":
+                return "terminal_race"
+            if latest.get("status") != "queued" or any(latest.get(key) != run.get(key) for key in identity):
+                return "state_changed"
+            if not read_zero_jobs():
+                return "assigned_jobs"
+            return "force_cancel_conflict_manual_review"
+
+    for _ in range(6):
+        latest, _ = queue.api(token, "GET", f"/repos/{owner}/{name}/actions/runs/{run_id}")
+        if latest.get("status") == "completed":
+            return "cancelled_verified" if latest.get("conclusion") == "cancelled" else "terminal_race"
+        if latest.get("status") != "queued" or any(latest.get(key) != run.get(key) for key in identity):
+            return "state_changed"
+        queue.time.sleep(1)
+    return "force_cancel_unverified" if force_cancel else "cancel_unverified"
+
+
 def recover_queue_worker(token: str, owner: str, name: str, now: int) -> dict[str, Any]:
     workflow_id: int | None = None
     queued: list[dict[str, Any]] | None = None
@@ -132,7 +231,7 @@ def recover_queue_worker(token: str, owner: str, name: str, now: int) -> dict[st
                 continue
             if age < queue.STALE_QUEUED_RUN_AGE_SECONDS:
                 continue
-            outcome = queue.cancel_verified_stale_queued_run(token, owner, name, run, now)
+            outcome = cancel_stale_queue_worker(token, owner, name, workflow_id, run, now)
             if outcome == "cancelled_verified":
                 cancelled.append(run_id)
             elif outcome not in {"assigned_jobs", "state_changed", "recent_after_recheck", "terminal_race"}:
