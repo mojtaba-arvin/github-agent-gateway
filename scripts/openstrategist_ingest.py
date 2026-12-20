@@ -377,8 +377,8 @@ def _main() -> int:
     args = parser.parse_args()
     if not 1 <= args.batch_size <= MAX_BATCH_SIZE:
         parser.error(f"--batch-size must be between 1 and {MAX_BATCH_SIZE}")
-    if not 1 <= args.max_pages_per_endpoint <= 10:
-        parser.error("--max-pages-per-endpoint must be between 1 and 10")
+    if args.max_pages_per_endpoint != 1:
+        parser.error("the approved OpenStrategist collector scope permits exactly one page per endpoint")
 
     try:
         exact_repository_ids = parse_exact_ids(
@@ -415,7 +415,7 @@ def _main() -> int:
     ]
     repositories.sort(key=lambda item: (item["repository_id"], item["full_name"].lower()))
 
-    if exact_repository_ids or exact_object_numbers or exact_workflow_run_ids:
+    if exact_object_numbers or exact_workflow_run_ids:
         try:
             summary = collect_exact_objects(
                 app_client=app_client,
