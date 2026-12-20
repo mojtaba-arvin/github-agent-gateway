@@ -3060,7 +3060,7 @@ class P1RestCapabilityTests(unittest.TestCase):
                         "sha": "d" * 40,
                     }
                 if path.endswith("/contents/scripts/check_commit_identity.py?ref=main"):
-                    validator = 'AUTO_LOGINS = {"github-actions[bot]", "dependabot[bot]"}\\n'
+                    validator = 'AUTO_LOGINS = {"github-actions[bot]", "dependabot[bot]"}\n'
                     return {
                         "encoding": "base64",
                         "content": base64.b64encode(validator.encode()).decode(),
