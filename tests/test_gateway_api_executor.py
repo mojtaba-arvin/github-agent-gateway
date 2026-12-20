@@ -4339,7 +4339,7 @@ class WorkflowDispatchCurrentRunExclusionTests(unittest.TestCase):
         target = {
             "id": 124, "workflow_id": 77,
             "path": ".github/workflows/ci.yml@refs/heads/main",
-            "repository": {"full_name": REPO}, "head_branch": "main", "head_sha": SHA,
+            "repository": {"full_name": REPO}, "event": "workflow_dispatch", "head_branch": "main", "head_sha": SHA,
             "display_title": "ci / gateway-20261207-acceptance",
             "html_url": f"https://github.com/{REPO}/actions/runs/124",
             "status": "queued", "conclusion": None,
