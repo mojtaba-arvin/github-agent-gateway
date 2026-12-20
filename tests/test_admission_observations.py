@@ -412,6 +412,19 @@ class ShadowDecisionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "stale or future-dated"):
             build_shadow_decisions(aggregate, future, policy, now_epoch=100)
 
+    def test_shadow_refuses_truncated_candidate_inventory(self):
+        aggregate = self.aggregate_with_ready_cost()
+        snapshot = self.candidate_snapshot([candidate()])
+        snapshot["requests_truncated"] = True
+        decisions = build_shadow_decisions(
+            aggregate,
+            snapshot,
+            policy_from_mapping(policy_config()),
+            now_epoch=100,
+        )
+        self.assertEqual(decisions[0]["status"], "not_evaluated")
+        self.assertEqual(decisions[0]["reason"], "candidate_snapshot_truncated")
+
     def test_shadow_derives_active_resource_load_and_target_locks(self):
         aggregate = self.aggregate_with_ready_cost()
         active = candidate("active-1", target_id=TARGET_ID, mutates_target=True)
