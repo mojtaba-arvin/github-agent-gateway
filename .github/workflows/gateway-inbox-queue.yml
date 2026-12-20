@@ -84,6 +84,7 @@ jobs:
           GATEWAY_ORPHAN_GRACE_MINUTES: ${{ inputs.orphan_grace_minutes || 10 }}
         run: python scripts/process_gateway_queue.py
       - name: Dispatch admitted Apply requests asynchronously
+        id: dispatch-apply
         if: steps.scan.outputs.queue != '[]' && steps.scan.outputs.queue != ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -91,6 +92,7 @@ jobs:
           DEFERRED_REQUEST_IDS: ${{ steps.scan.outputs.deferred_request_ids }}
         run: python scripts/dispatch_gateway_apply.py
       - name: Upload sanitized queue API usage evidence
+        id: upload
         if: always() && hashFiles('gateway-queue-api-usage.json') != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -98,30 +100,12 @@ jobs:
           path: gateway-queue-api-usage.json
           if-no-files-found: ignore
           retention-days: 30
-
-  continue:
-    needs: discover
-    if: always() && needs.discover.result == 'success'
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    permissions:
-      contents: read
-      actions: write
-    steps:
-      - name: Check out the protected Gateway source for the continuation decision
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          ref: main
-          persist-credentials: false
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Decide exactly one queue continuation independent of recovery runner state
+      - name: Decide exactly one queue continuation without another runner
         id: wakeup
+        if: success() && steps.scan.outputs.rate_limit_deferred != 'true'
         env:
-          QUEUE: ${{ needs.discover.outputs.queue }}
-          DISCOVER_RESULT: ${{ needs.discover.result }}
+          QUEUE: ${{ steps.scan.outputs.queue }}
+          DISCOVER_RESULT: success
         run: |
           set -euo pipefail
           python - <<'PY'
@@ -135,7 +119,7 @@ jobs:
               output.write("reason=" + decision["reason"] + "\n")
           print("Queue continuation decision: " + decision["reason"])
       - name: Dispatch the next serialized queue scan
-        if: steps.wakeup.outputs.dispatch == 'true' && needs.discover.outputs.rate_limit_deferred != 'true'
+        if: steps.wakeup.outputs.dispatch == 'true' && steps.scan.outputs.rate_limit_deferred != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           QUEUE_RUN_ID: ${{ github.run_id }}
@@ -147,7 +131,7 @@ jobs:
           echo "Next serialized queue scan dispatch accepted at ${DISPATCHED_AT}; current run ${QUEUE_RUN_ID}."
           echo "- Next serialized queue scan dispatch accepted at ${DISPATCHED_AT} (source run ${QUEUE_RUN_ID})." >> "$GITHUB_STEP_SUMMARY"
       - name: Dispatch target lifecycle observer without holding queue serialization
-        if: always() && needs.discover.result == 'success' && needs.discover.outputs.rate_limit_deferred != 'true'
+        if: always() && steps.scan.outcome == 'success' && steps.scan.outputs.rate_limit_deferred != 'true' && (steps.dispatch-apply.outcome == 'success' || steps.dispatch-apply.outcome == 'skipped') && (steps.upload.outcome == 'success' || steps.upload.outcome == 'skipped')
         env:
           GH_TOKEN: ${{ github.token }}
           QUEUE_RUN_ID: ${{ github.run_id }}

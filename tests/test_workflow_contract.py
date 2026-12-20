@@ -78,14 +78,15 @@ class CanonicalContractTests(unittest.TestCase):
 
     def test_durable_queue_dispatches_lifecycle_observer_from_continuation(self):
         workflow = (ROOT / ".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
-        continuation = workflow.split("  continue:", 1)[1]
-        self.assertIn("needs: discover", continuation)
+        discover = workflow.split("  discover:", 1)[1]
+        self.assertNotIn("  continue:", workflow)
+        self.assertNotIn("needs: discover", workflow)
         self.assertNotIn("needs: [discover, apply]", workflow)
         self.assertNotIn("  apply:", workflow)
-        self.assertIn("if: always() && needs.discover.result == 'success'", continuation)
-        self.assertIn("      actions: write", continuation)
-        self.assertIn("actions/workflows/gateway-target-workflow-observer.yml/dispatches", continuation)
-        self.assertIn("inputs[gateway_request_id]=queue-completion-$QUEUE_RUN_ID", continuation)
+        self.assertIn("      actions: write", discover)
+        self.assertIn("if: always() && steps.scan.outcome == 'success'", discover)
+        self.assertIn("actions/workflows/gateway-target-workflow-observer.yml/dispatches", discover)
+        self.assertIn("inputs[gateway_request_id]=queue-completion-$QUEUE_RUN_ID", discover)
         self.assertNotIn("  wake-observer:", workflow)
     def test_queue_recovery_is_a_separate_scheduled_workflow(self):
         recovery = (ROOT / ".github/workflows/gateway-inbox-recovery.yml").read_text(encoding="utf-8")

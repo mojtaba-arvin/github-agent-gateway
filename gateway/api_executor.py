@@ -5,6 +5,7 @@ headers, methods, and GraphQL documents are selected by this module, never by ca
 """
 from __future__ import annotations
 
+import ast
 import base64
 import fnmatch
 import hashlib
@@ -843,6 +844,83 @@ def _validate_ci_patch_paths(patch: bytes, allowed_prefix: str) -> list[str]:
     if len(paths) != len(set(paths)):
         raise TaskError("formatter patch contains duplicate file paths")
     return sorted(paths)
+
+
+def _update_branch_commit_policy(
+    client: GitHubClient, repo: str, base_branch: str, pull: dict[str, Any],
+    *, actor_id: int, actor_login: str,
+) -> dict[str, Any]:
+    """Fail closed unless the target policy's own validator allowlists the commit author."""
+    policy_path = f"{repo}/contents/COMMIT_IDENTITY.md?ref={urllib.parse.quote(base_branch, safe='')}"
+    try:
+        policy_file = client.get(policy_path)
+    except GitHubAPIError as exc:
+        if exc.status == 404:
+            return {
+                "policy_present": False, "policy_path": "COMMIT_IDENTITY.md",
+                "policy_ref": base_branch, "actor_id": actor_id, "actor_login": actor_login,
+                "allowed": True, "reason": "no_explicit_commit_identity_policy",
+            }
+        raise
+    if (not isinstance(policy_file, dict) or policy_file.get("encoding") != "base64"
+            or not isinstance(policy_file.get("content"), str)
+            or not isinstance(policy_file.get("sha"), str)):
+        raise TaskError("target COMMIT_IDENTITY.md policy response is incomplete")
+    try:
+        policy_text = base64.b64decode(
+            "".join(policy_file["content"].split()), validate=True
+        ).decode("utf-8")
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise TaskError("target COMMIT_IDENTITY.md policy is not valid base64 UTF-8") from exc
+    if "allow-automation-commits" not in policy_text or "scripts/check_commit_identity.py" not in policy_text:
+        raise TaskError("target commit-identity policy does not expose its enforceable automation contract")
+
+    validator_path = f"{repo}/contents/scripts/check_commit_identity.py?ref={urllib.parse.quote(base_branch, safe='')}"
+    try:
+        validator_file = client.get(validator_path)
+    except GitHubAPIError as exc:
+        if exc.status == 404:
+            raise TaskError("target commit-identity validator is missing; refusing an unverified bot exception") from exc
+        raise
+    if (not isinstance(validator_file, dict) or validator_file.get("encoding") != "base64"
+            or not isinstance(validator_file.get("content"), str)
+            or not isinstance(validator_file.get("sha"), str)):
+        raise TaskError("target commit-identity validator response is incomplete")
+    try:
+        validator_text = base64.b64decode(
+            "".join(validator_file["content"].split()), validate=True
+        ).decode("utf-8")
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise TaskError("target commit-identity validator is not valid base64 UTF-8") from exc
+    match = re.search(r"(?m)^AUTO_LOGINS\s*=\s*(\{[^\n]*\})\s*$", validator_text)
+    if match is None:
+        raise TaskError("target commit-identity validator has no statically verifiable AUTO_LOGINS set")
+    try:
+        allowed_logins = ast.literal_eval(match.group(1))
+    except (SyntaxError, ValueError) as exc:
+        raise TaskError("target commit-identity validator AUTO_LOGINS set is not a literal") from exc
+    if (not isinstance(allowed_logins, set)
+            or any(not isinstance(login, str) for login in allowed_logins)):
+        raise TaskError("target commit-identity validator AUTO_LOGINS set is malformed")
+    labels = {
+        str(item.get("name", "")).casefold()
+        for item in pull.get("labels", [])
+        if isinstance(item, dict)
+    } if isinstance(pull.get("labels"), list) else set()
+    actor_allowlisted = actor_login.casefold() in {login.casefold() for login in allowed_logins}
+    authorization_label_present = "allow-automation-commits" in labels
+    return {
+        "policy_present": True, "policy_path": "COMMIT_IDENTITY.md",
+        "policy_ref": base_branch, "policy_blob_sha": policy_file["sha"],
+        "validator_path": "scripts/check_commit_identity.py",
+        "validator_blob_sha": validator_file["sha"],
+        "actor_id": actor_id, "actor_login": actor_login,
+        "actor_allowlisted": actor_allowlisted,
+        "authorization_label_present": authorization_label_present,
+        "allowed": actor_allowlisted and authorization_label_present,
+        "reason": "explicit_bot_allowlist_and_pr_label" if actor_allowlisted and authorization_label_present
+                  else "bot_actor_not_explicitly_authorized",
+    }
 
 
 def _maintainer_commit_identity(
@@ -1883,6 +1961,34 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                 "pull_number": pull_number, "updated": False, "already_up_to_date": True,
                 "head_sha": current_head_sha, "base_sha": base_sha, "verified": True,
             })
+        commit_policy = _update_branch_commit_policy(
+            client, repo, base_ref, pull,
+            actor_id=365439602, actor_login="mojtaba-repository-automation[bot]",
+        )
+        if not commit_policy["allowed"]:
+            return _result(op, "error", {
+                "pull_number": pull_number, "expected_head_sha": expected_head_sha,
+                "observed_commit_actor": {
+                    "id": commit_policy["actor_id"], "login": commit_policy["actor_login"],
+                },
+                "target_commit_identity_policy": {
+                    key: value for key, value in commit_policy.items()
+                    if key not in {"actor_id", "actor_login", "allowed", "reason"}
+                },
+                "errors": [{
+                    "code": "COMMIT_IDENTITY_POLICY_REJECTED",
+                    "message": "GitHub's update-branch commit author is not explicitly allowed by the target COMMIT_IDENTITY.md policy and PR authorization label. Reconcile the branch through a maintainer-authored PR; Gateway will not weaken the target policy or impersonate the maintainer.",
+                }],
+            })
+        commit_policy_evidence = {
+            "observed_commit_actor": {
+                "id": commit_policy["actor_id"], "login": commit_policy["actor_login"],
+            },
+            "target_commit_identity_policy": {
+                key: value for key, value in commit_policy.items()
+                if key not in {"actor_id", "actor_login", "allowed", "reason"}
+            },
+        }
         try:
             accepted, _ = client.request("PUT", pull_path + "/update-branch",
                                          {"expected_head_sha": expected_head_sha}, retryable=False)
@@ -1918,7 +2024,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                             diagnostics["github_errors"] = safe_errors
                 return _result(op, "error", {
                     "pull_number": pull_number, "expected_head_sha": expected_head_sha,
-                    **diagnostics,
+                    **commit_policy_evidence, **diagnostics,
                     "errors": [{"code": "UPDATE_REJECTED", "message": "GitHub rejected the update. Inspect github_message/github_errors, then rerun preflight; no automatic replay is performed."}],
                 })
             if exc.status == 403:
@@ -1934,7 +2040,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     diagnostics["accepted_permissions"] = accepted_permissions
                 return _result(op, "error", {
                     "pull_number": pull_number,
-                    **diagnostics,
+                    **commit_policy_evidence, **diagnostics,
                     "errors": [{
                         "code": "FORBIDDEN",
                         "message": "GitHub denied the update. Inspect github_message, github_request_id, and accepted_permissions; no automatic replay is performed."
@@ -1958,6 +2064,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
             if refreshed.get("state") != "open" or refreshed.get("merged") is True:
                 return _result(op, "partial", {
                     "pull_number": pull_number, "accepted": True, "verified": False,
+                    **commit_policy_evidence,
                     "reason": "pull_request_state_changed_during_update",
                 }, warning="GitHub accepted the update, but the PR is no longer open and unmerged.")
             if str(refreshed_repo.get("full_name", "")).casefold() != request.repository.casefold():
@@ -1976,11 +2083,13 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                         and after["behind_by"] == 0 and new_head_sha != expected_head_sha):
                     return _result(op, "ok", {
                         "pull_number": pull_number, "updated": True, "verified": True,
+                    **commit_policy_evidence,
                         "previous_head_sha": expected_head_sha, "head_sha": new_head_sha,
                         "base_sha": new_base_sha, "behind_by": 0,
                     })
         return _result(op, "partial", {
             "pull_number": pull_number, "accepted": True, "verified": False,
+                    **commit_policy_evidence,
             "previous_head_sha": expected_head_sha,
         }, warning="GitHub accepted the branch update, but bounded read-back did not prove completion. Inspect the PR before retrying.")
 
