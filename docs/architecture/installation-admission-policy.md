@@ -49,7 +49,7 @@ All numeric policy values are constructor-required. They must be derived from th
 
 ## Observe-only telemetry schema
 
-The API usage artifact schema v2 now records the resource class alongside each safe route-family aggregate. Groups include `observed_cost_units` and `cost_units_known_count`: REST core, Search, and Upload attempts count as one observed request unit; GraphQL contributes provider-reported point cost only when the response exposes it. Unknown or missing GraphQL point costs are not fabricated.
+The API usage artifact schema v3 now records the resource class alongside each safe route-family aggregate. Groups include `observed_cost_units` and `cost_units_known_count`: REST core, Search, and Upload attempts count as one observed request unit; GraphQL contributes provider-reported point cost only when the response exposes it. Unknown or missing GraphQL point costs are not fabricated.
 
 Installation rate-limit snapshots include `observed_at_epoch`, `remaining_units`, `reset_at_epoch`, and, when present, absolute `retry_after_epoch`. Only artifacts marked `credential_kind=installation` are eligible for installation-capacity calculations; user and job-token usage remains separately identified.
 
