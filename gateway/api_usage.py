@@ -175,7 +175,8 @@ class ApiUsageCollector:
                 for (scope, resource_class), values in self._rate_limits.items()
             ]
             return {
-                "schema_version": 2,
+                "schema_version": 3,
+                "generated_at_epoch": int(time.time()),
                 "operation": self.operation,
                 "capability_id": self.capability_id,
                 "request_count": self._request_count,

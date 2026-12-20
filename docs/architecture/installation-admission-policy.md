@@ -49,13 +49,23 @@ All numeric policy values are constructor-required. They must be derived from th
 
 ## Observe-only telemetry schema
 
-The API usage artifact schema v2 now records the resource class alongside each safe route-family aggregate. Groups include `observed_cost_units` and `cost_units_known_count`: REST core, Search, and Upload attempts count as one observed request unit; GraphQL contributes provider-reported point cost only when the response exposes it. Unknown or missing GraphQL point costs are not fabricated.
+The API usage artifact schema v3 now records the resource class alongside each safe route-family aggregate. Groups include `observed_cost_units` and `cost_units_known_count`: REST core, Search, and Upload attempts count as one observed request unit; GraphQL contributes provider-reported point cost only when the response exposes it. Unknown or missing GraphQL point costs are not fabricated.
 
 Installation rate-limit snapshots include `observed_at_epoch`, `remaining_units`, `reset_at_epoch`, and, when present, absolute `retry_after_epoch`. Only artifacts marked `credential_kind=installation` are eligible for installation-capacity calculations; user and job-token usage remains separately identified.
 
 A detected secondary/abuse limit is recorded as a separate `secondary` cooldown event. Its retry-after time is represented as a global cooldown overlay, not as REST-core remaining headroom. The admission state carries `secondary_cooldown_until_epoch`, which defers all API resource buckets until the cooldown expires.
 
 Artifacts remain sanitized aggregates: no token, raw URL, request/response body, owner/repository identifier, or branch/ref value is stored. The schema provides observations only; it does not change dispatch or infer numeric budgets.
+
+## Bounded aggregation and shadow evaluation
+
+`gateway.admission_observations` aggregates at most 100 sanitized schema-v3 usage artifacts. It uses only `credential_kind=installation` for capacity and cost evidence, filters rate-limit snapshots by their own observation time, and filters operation-cost samples by the artifact's `generated_at_epoch`. The snapshot age and cost-sample window are explicit inputs, not guessed constants.
+
+Per-operation/resource-class cost samples are aggregated per logical operation run. Nearest-rank p50/p95 values are published only after at least five valid samples; otherwise the operation is marked `insufficient_samples` and cannot be used to guess an admission cost. The aggregator selects the latest fresh snapshot for each resource class and the latest secondary-limit event for the global cooldown.
+
+The optional shadow evaluator requires both an explicit policy object and a candidate snapshot. It requires opaque SHA-256 target identifiers, explicit mutation classification, trusted GraphQL mutation classification, and validated Bootstrap Apply state. Requests without sufficient cost samples are marked `not_evaluated`. Shadow decisions are reports only; they never alter queue markers, dispatch, retry timing, or target state.
+
+The CLI `scripts/aggregate_gateway_api_usage.py` consumes a directory of downloaded `gateway-api-usage.json` artifacts and writes a bounded JSON report plus an optional Markdown summary. It performs no network calls. Workflow scheduling and cross-run artifact download remain a separate integration step.
 
 ## Decision outcomes
 
