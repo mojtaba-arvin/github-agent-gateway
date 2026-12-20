@@ -43,7 +43,7 @@ class FakeGitHub:
             return {"total_count": len(self.in_progress), "workflow_runs": self.in_progress}, {}
         if path.endswith("/actions/runs/9001/jobs?per_page=100"):
             return {"total_count": len(self.jobs), "jobs": self.jobs}, {}
-        if path.endswith("/actions/runs/9001"):
+        if path.endswith("/actions/runs/9001") and method == "GET":
             if self.run_deleted:
                 raise queue.QueueAPIError(404, {}, "Not Found")
             return dict(self.run), {}
