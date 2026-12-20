@@ -109,7 +109,7 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn('OPENSTRATEGIST_MAX_PAGES: "1"', workflow)
         self.assertIn('--max-pages-per-endpoint "1"', workflow)
         self.assertIn("permission-contents: read", workflow)
-        self.assertNotIn("\\n  schedule:", workflow)
+        self.assertNotIn("\n  schedule:", workflow)
         self.assertNotIn("Persist accepted bundles", workflow)
         self.assertNotIn("gh pr merge", workflow)
         self.assertNotIn("permission-contents: write", workflow)
