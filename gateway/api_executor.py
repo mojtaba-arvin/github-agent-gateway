@@ -813,6 +813,55 @@ def _validate_ci_patch_paths(patch: bytes, allowed_prefix: str) -> list[str]:
     return sorted(paths)
 
 
+def _update_branch_commit_policy(
+    client: GitHubClient, repo: str, base_branch: str, pull: dict[str, Any],
+    *, actor_id: int, actor_login: str,
+) -> dict[str, Any]:
+    """Fail closed when the GitHub-generated update commit is not explicitly allowed."""
+    policy_path = f"{repo}/contents/COMMIT_IDENTITY.md?ref={urllib.parse.quote(base_branch, safe='')}"
+    try:
+        policy_file = client.get(policy_path)
+    except GitHubAPIError as exc:
+        if exc.status == 404:
+            return {
+                "policy_present": False, "policy_path": "COMMIT_IDENTITY.md",
+                "policy_ref": base_branch, "actor_id": actor_id, "actor_login": actor_login,
+                "allowed": True, "reason": "no_explicit_commit_identity_policy",
+            }
+        raise
+    if (not isinstance(policy_file, dict) or policy_file.get("encoding") != "base64"
+            or not isinstance(policy_file.get("content"), str)
+            or not isinstance(policy_file.get("sha"), str)):
+        raise TaskError("target COMMIT_IDENTITY.md policy response is incomplete")
+    try:
+        policy_text = base64.b64decode(
+            "".join(policy_file["content"].split()), validate=True
+        ).decode("utf-8")
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise TaskError("target COMMIT_IDENTITY.md policy is not valid base64 UTF-8") from exc
+    labels = {
+        str(item.get("name", "")).casefold()
+        for item in pull.get("labels", [])
+        if isinstance(item, dict)
+    } if isinstance(pull.get("labels"), list) else set()
+    exact_actor_pattern = (
+        r"(?<![A-Za-z0-9._-])" + re.escape(actor_login)
+        + r"(?![A-Za-z0-9._-])"
+    )
+    actor_allowlisted = bool(re.search(exact_actor_pattern, policy_text, re.IGNORECASE))
+    authorization_label_present = "allow-automation-commits" in labels
+    return {
+        "policy_present": True, "policy_path": "COMMIT_IDENTITY.md",
+        "policy_ref": base_branch, "policy_blob_sha": policy_file["sha"],
+        "actor_id": actor_id, "actor_login": actor_login,
+        "actor_allowlisted": actor_allowlisted,
+        "authorization_label_present": authorization_label_present,
+        "allowed": actor_allowlisted and authorization_label_present,
+        "reason": "explicit_bot_allowlist_and_pr_label" if actor_allowlisted and authorization_label_present
+                  else "bot_actor_not_explicitly_authorized",
+    }
+
+
 def _maintainer_commit_identity(
     client: GitHubClient, request: GatewayRequest, pull: dict[str, Any],
     default_branch: str, actor_id: int | None, actor_login: str | None,
@@ -1843,6 +1892,25 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         base_sha = live_base_object.get("sha") if isinstance(live_base_object, dict) else None
         if not isinstance(base_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", base_sha):
             raise TaskError("GitHub did not resolve the live pull request base branch SHA")
+        commit_policy = _update_branch_commit_policy(
+            client, repo, base_ref, pull,
+            actor_id=365439602, actor_login="mojtaba-repository-automation[bot]",
+        )
+        if not commit_policy["allowed"]:
+            return _result(op, "error", {
+                "pull_number": pull_number, "expected_head_sha": expected_head_sha,
+                "observed_commit_actor": {
+                    "id": commit_policy["actor_id"], "login": commit_policy["actor_login"],
+                },
+                "target_commit_identity_policy": {
+                    key: value for key, value in commit_policy.items()
+                    if key not in {"actor_id", "actor_login", "allowed", "reason"}
+                },
+                "errors": [{
+                    "code": "COMMIT_IDENTITY_POLICY_REJECTED",
+                    "message": "GitHub's update-branch commit author is not explicitly allowed by the target COMMIT_IDENTITY.md policy and PR authorization label. Reconcile the branch through a maintainer-authored PR; Gateway will not weaken the target policy or impersonate the maintainer.",
+                }],
+            })
         comparison = client.get(repo + "/compare/" + base_sha + "..." + current_head_sha)
         if not isinstance(comparison, dict) or type(comparison.get("behind_by")) is not int:
             raise TaskError("GitHub compare response did not establish the pull request's behind count")
