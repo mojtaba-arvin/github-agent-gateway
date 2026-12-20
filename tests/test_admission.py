@@ -73,6 +73,7 @@ def make_request(
     cost: int = 1,
     mutates: bool = True,
     due_at: int = 0,
+    graphql_mutation: bool = False,
 ) -> RequestDemand:
     return RequestDemand(
         request_id=request_id,
@@ -84,6 +85,7 @@ def make_request(
         estimated_cost_units=cost,
         mutates_target=mutates,
         due_at_epoch=due_at,
+        graphql_mutation=graphql_mutation,
     )
 
 
@@ -118,6 +120,24 @@ class ResourceClassificationTests(unittest.TestCase):
         )
         self.assertEqual(resource_class_for_request("rest", None), ResourceClass.UNKNOWN)
 
+    def test_graphql_mutation_priority_requires_trusted_parsed_classification(self):
+        request = make_request(
+            "graphql-mutation",
+            operation="graphql.request",
+            resource=ResourceClass.GRAPHQL_POINTS,
+            priority=PriorityClass.APPLY_RELEASE,
+            graphql_mutation=True,
+        )
+        self.assertEqual(request.priority_class, PriorityClass.APPLY_RELEASE)
+        with self.assertRaisesRegex(ValueError, "reviewed operation allowlist"):
+            make_request(
+                "graphql-spoof",
+                operation="graphql.request",
+                resource=ResourceClass.GRAPHQL_POINTS,
+                priority=PriorityClass.APPLY_RELEASE,
+                graphql_mutation=False,
+            )
+
     def test_request_cannot_spoof_a_higher_priority_class(self):
         with self.assertRaisesRegex(ValueError, "reviewed operation allowlist"):
             make_request(
@@ -131,6 +151,8 @@ class ResourceClassificationTests(unittest.TestCase):
         self.assertEqual(priority_for_operation("rest.pull_requests.update_branch"), PriorityClass.APPLY_RELEASE)
         self.assertEqual(priority_for_operation("bootstrap.self_adoption.apply"), PriorityClass.APPLY_RELEASE)
         self.assertEqual(priority_for_operation("rest.issues.list"), PriorityClass.BACKGROUND)
+        self.assertEqual(priority_for_operation("rest.refs.delete"), PriorityClass.APPLY_RELEASE)
+        self.assertEqual(priority_for_operation("graphql.request", graphql_mutation=True), PriorityClass.APPLY_RELEASE)
         self.assertEqual(priority_for_operation("unknown.user.supplied.priority"), PriorityClass.BACKGROUND)
 
 
