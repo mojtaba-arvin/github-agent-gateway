@@ -196,6 +196,46 @@ class ApiClientInstrumentationTests(unittest.TestCase):
         self.assertEqual(snapshot["groups"][0]["credential_kind"], "installation")
         self.assertEqual(snapshot["groups"][0]["route_family"], "repository")
 
+    def test_shared_executor_records_graphql_rate_limit_cost_from_response(self):
+        response = FakeResponse(
+            b'{"data":{"repository":{"name":"private-repo"},"rateLimit":{"cost":1,"remaining":4999}}}',
+            headers={"X-RateLimit-Resource": "graphql", "X-RateLimit-Remaining": "4999"},
+        )
+        collector = ApiUsageCollector("graphql.request", "GH-004", "query")
+        with patch("gateway.api_executor.urllib.request.build_opener", return_value=FakeOpener(response)):
+            with capture_api_usage(collector):
+                result = GitHubClient("secret-token").request(
+                    "POST", "/graphql",
+                    {"query": "query { repository { name } rateLimit { cost } }"},
+                )[0]
+        self.assertEqual(result["data"]["rateLimit"]["cost"], 1)
+        snapshot = collector.snapshot()
+        self.assertEqual(snapshot["request_count"], 1)
+        group = snapshot["groups"][0]
+        self.assertEqual(group["resource_class"], "graphql_points")
+        self.assertEqual(group["observed_cost_units"], 1)
+        self.assertEqual(group["cost_units_known_count"], 1)
+        self.assertEqual(group["rate_limit_cost"], 1)
+        serialized = json.dumps(snapshot)
+        self.assertNotIn("private-repo", serialized)
+        self.assertNotIn("secret-token", serialized)
+
+    def test_shared_executor_uses_actual_query_cost_extension(self):
+        response = FakeResponse(
+            b'{"data":{"repository":{"name":"private-repo"}},"extensions":{"cost":{"actualQueryCost":7,"requestedQueryCost":9}}}',
+            headers={"X-RateLimit-Resource": "graphql", "X-RateLimit-Remaining": "4990"},
+        )
+        collector = ApiUsageCollector("graphql.request", "GH-004", "query")
+        with patch("gateway.api_executor.urllib.request.build_opener", return_value=FakeOpener(response)):
+            with capture_api_usage(collector):
+                GitHubClient("secret-token").request(
+                    "POST", "/graphql",
+                    {"query": "query { repository { name } }"},
+                )
+        group = collector.snapshot()["groups"][0]
+        self.assertEqual(group["observed_cost_units"], 7)
+        self.assertEqual(group["cost_units_known_count"], 1)
+
     def test_shared_executor_records_rate_limited_http_error(self):
         error = urllib.error.HTTPError(
             "https://api.github.com/repos/owner/repo/releases",
