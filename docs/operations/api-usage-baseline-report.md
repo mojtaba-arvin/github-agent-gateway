@@ -3,15 +3,15 @@
 The repository has two offline reporters for different artifact generations:
 
 - `scripts/report_api_usage_baseline.py` is retained for historical schema-v1 artifacts and the latency baseline recorded below.
-- `scripts/aggregate_gateway_api_usage.py` is the current schema-v4 path. It aggregates installation-only resource-class cost and timestamped quota snapshots, and optionally evaluates shadow candidates. Neither reporter calls GitHub or changes queue state.
+- `scripts/aggregate_gateway_api_usage.py` is the current schema-v4 path. It aggregates installation-only operation-variant/resource-class cost and timestamped quota snapshots, and optionally evaluates shadow candidates. Neither reporter calls GitHub or changes queue state.
 
-## Collecting current schema-v3 samples
+## Collecting current schema-v4 samples
 
 Download the JSON file from each relevant Actions artifact into a directory, then run the bounded aggregator with explicit freshness windows:
 
     python scripts/aggregate_gateway_api_usage.py --input-dir artifacts/current --snapshot-max-age-seconds "$SNAPSHOT_MAX_AGE_SECONDS" --cost-sample-max-age-seconds "$COST_SAMPLE_MAX_AGE_SECONDS" --output admission-observations.json --summary admission-observations.md
 
-Both freshness values must be selected by the operator; the command does not invent defaults. The aggregator keeps only installation-credential evidence for capacity calculations, filters stale/future cost samples and quota snapshots, and publishes nearest-rank p50/p95 operation/resource costs only after five valid operation samples. Secondary-limit retry-after is reported as a global cooldown, separate from Core headroom.
+Both freshness values must be selected by the operator; the command does not invent defaults. The aggregator keeps only installation-credential evidence for capacity calculations, filters stale/future cost samples and quota snapshots, and publishes nearest-rank p50/p95 operation-variant/resource costs only after five valid samples for every observed resource bucket. Variants isolate GraphQL queries from mutations and distinguish Bootstrap submodes. Secondary-limit retry-after is reported as a global cooldown, separate from Core headroom.
 
 Optional shadow evaluation requires both `--policy-json` and `--candidates-json`. The policy file must contain every resource reserve and all measured limits. The candidate file must use hashed target identifiers and trusted mutation classification. The evaluator writes decisions only; it does not dispatch, defer, or mutate requests. The queue workflow now uploads a privacy-safe snapshot of active requests and validated due candidates in the current batch window (including target-serialization deferrals) with SHA-256 request/target identifiers. The manual-only `gateway-admission-observer.yml` workflow downloads usage and latest candidate artifacts and aggregates them using operator-supplied freshness windows. It emits shadow decisions only when the reviewed `GATEWAY_ADMISSION_POLICY_JSON` repository variable is configured; otherwise it publishes telemetry only.
 
