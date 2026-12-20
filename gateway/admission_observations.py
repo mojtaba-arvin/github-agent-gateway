@@ -46,7 +46,7 @@ def aggregate_usage_snapshots(
     max_snapshots: int = MAX_USAGE_SNAPSHOTS,
     min_cost_samples: int = MIN_COST_SAMPLES_FOR_PERCENTILES,
 ) -> dict[str, Any]:
-    """Aggregate sanitized schema-v2 artifacts without network access or side effects."""
+    """Aggregate sanitized schema-v3 artifacts without network access or side effects."""
     if type(now_epoch) is not int or now_epoch < 0:
         raise ValueError("now_epoch must be a non-negative integer")
     if type(snapshot_max_age_seconds) is not int or snapshot_max_age_seconds < 1:
