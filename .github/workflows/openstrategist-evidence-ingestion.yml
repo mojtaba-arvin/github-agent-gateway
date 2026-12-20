@@ -151,7 +151,7 @@ jobs:
       - name: Install pinned Gateway App and schema validation dependencies
         run: python -m pip install --disable-pip-version-check PyJWT==2.10.1 cryptography==51.0.1 jsonschema==4.23.0
 
-      - name: Discover, collect, and validate bounded public evidence
+      - name: Collect exact allowlisted evidence and validate bundle
         id: collect
         env:
           GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}
@@ -197,12 +197,12 @@ jobs:
         run: |
           set -euo pipefail
           if [ ! -s "$SUMMARY_MARKDOWN" ]; then
-            printf '%s\n' "# OpenStrategist automated collection" "" "- Run: ${GITHUB_RUN_ID}" "- Result: collection did not produce a summary; inspect the sanitized workflow status." > "$RUNNER_TEMP/inbox-summary.md"
+            printf '%s\n' "# OpenStrategist exact collection" "" "- Run: ${GITHUB_RUN_ID}" "- Result: collection did not produce a summary; inspect the sanitized workflow status." > "$RUNNER_TEMP/inbox-summary.md"
             SUMMARY_MARKDOWN="$RUNNER_TEMP/inbox-summary.md"
           fi
           issue_number="$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --search '"[OpenStrategist] Collection Inbox" in:title' --json number,title --jq '.[] | select(.title == "[OpenStrategist] Collection Inbox") | .number' | head -n 1)"
           if [ -z "$issue_number" ]; then
-            issue_number="$(gh api --method POST "repos/$GITHUB_REPOSITORY/issues" -f title="[OpenStrategist] Collection Inbox" -f body="Machine-maintained audit stream for automated OpenStrategist collection. No human-created requests or workflow dispatches are required." --jq .number)"
+            issue_number="$(gh api --method POST "repos/$GITHUB_REPOSITORY/issues" -f title="[OpenStrategist] Collection Inbox" -f body="Machine-maintained audit stream for Gateway-authorized exact-scope OpenStrategist collection. Each run requires a Gateway request and current owner-approved preflight." --jq .number)"
           fi
           gh issue comment "$issue_number" --body-file "$SUMMARY_MARKDOWN"
 
