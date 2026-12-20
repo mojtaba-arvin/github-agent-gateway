@@ -116,6 +116,7 @@ class ApiUsageCollector:
                 "status_class": status,
                 "rate_limit_resource": resource,
                 "resource_class": resource_class_name,
+                "secondary_rate_limit": bool(secondary_rate_limit),
                 "count": 0,
                 "elapsed_ms": 0,
                 "observed_cost_units": 0,
@@ -123,6 +124,9 @@ class ApiUsageCollector:
             })
             group["count"] += 1
             group["elapsed_ms"] += duration
+            group["secondary_rate_limit"] = bool(
+                group.get("secondary_rate_limit", False) or secondary_rate_limit
+            )
             if type(rate_limit_cost) is int and rate_limit_cost > 0:
                 group["rate_limit_cost"] = group.get("rate_limit_cost", 0) + rate_limit_cost
             if resource_class == ResourceClass.GRAPHQL_POINTS:
@@ -147,10 +151,12 @@ class ApiUsageCollector:
                 })
                 remaining = safe_headers.get("x-ratelimit-remaining")
                 reset = safe_headers.get("x-ratelimit-reset")
-                if isinstance(remaining, str) and remaining.isdigit():
-                    snapshot["remaining_units"] = int(remaining)
-                if isinstance(reset, str) and reset.isdigit():
-                    snapshot["reset_at_epoch"] = int(reset)
+                if resource_class != ResourceClass.SECONDARY:
+                    if isinstance(remaining, str) and remaining.isdigit():
+                        snapshot["remaining_units"] = int(remaining)
+                    if isinstance(reset, str) and reset.isdigit():
+                        snapshot["reset_at_epoch"] = int(reset)
+                snapshot["secondary_rate_limit"] = bool(secondary_rate_limit)
                 retry_after = safe_headers.get("retry-after")
                 if retry_after:
                     snapshot["retry_after_epoch"] = retry_at_epoch(
