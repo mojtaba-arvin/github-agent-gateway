@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import Any
 
 MAX_ARTIFACTS = 100
+MAX_ARTIFACT_PAGES = 10
+ARTIFACT_PAGE_SIZE = 100
 MAX_ARTIFACT_BYTES = 1_000_000
 MAX_TOTAL_BYTES = 50_000_000
 REPOSITORY_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -30,56 +32,78 @@ def _gh(args: list[str]) -> str:
     return result.stdout
 
 
-def list_usage_artifacts(repository: str) -> list[dict[str, Any]]:
+def _list_usage_artifacts(repository: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     if not REPOSITORY_PATTERN.fullmatch(repository):
         raise ValueError("repository identity is invalid")
-    payload = json.loads(_gh([
-        "api",
-        f"repos/{repository}/actions/artifacts?per_page=100",
-    ]))
-    artifacts = payload.get("artifacts") if isinstance(payload, dict) else None
-    if not isinstance(artifacts, list):
-        raise ValueError("Actions artifact inventory is malformed")
-    selected = []
-    for item in artifacts:
-        if not isinstance(item, dict):
-            continue
-        name = item.get("name")
-        run = item.get("workflow_run") or {}
-        size = item.get("size_in_bytes")
-        artifact_id = item.get("id")
-        run_id = run.get("id") if isinstance(run, dict) else None
-        created_at = item.get("created_at")
-        if not isinstance(name, str):
-            continue
-        if name.startswith(USAGE_ARTIFACT_PREFIX):
-            kind = "usage"
-        elif name.startswith(CANDIDATE_ARTIFACT_PREFIX):
-            kind = "candidate"
-        else:
-            continue
-        if (
-            item.get("expired") is not False
-            or type(size) is not int or size < 0 or size > MAX_ARTIFACT_BYTES
-            or type(artifact_id) is not int or artifact_id <= 0
-            or type(run_id) is not int or run_id <= 0
-            or not isinstance(created_at, str)
-        ):
-            continue
-        selected.append({
-            "kind": kind,
-            "artifact_id": artifact_id,
-            "artifact_name": name,
-            "workflow_run_id": run_id,
-            "created_at": created_at,
-            "size_in_bytes": size,
-        })
-    selected.sort(
+    selected: list[dict[str, Any]] = []
+    pages_scanned = 0
+    inventory_truncated = False
+    latest_candidate_found = False
+    for page in range(1, MAX_ARTIFACT_PAGES + 1):
+        payload = json.loads(_gh([
+            "api",
+            f"repos/{repository}/actions/artifacts?per_page={ARTIFACT_PAGE_SIZE}&page={page}",
+        ]))
+        page_artifacts = payload.get("artifacts") if isinstance(payload, dict) else None
+        if not isinstance(page_artifacts, list):
+            raise ValueError("Actions artifact inventory is malformed")
+        pages_scanned = page
+        for item in page_artifacts:
+            if not isinstance(item, dict):
+                continue
+            name = item.get("name")
+            run = item.get("workflow_run") or {}
+            size = item.get("size_in_bytes")
+            artifact_id = item.get("id")
+            run_id = run.get("id") if isinstance(run, dict) else None
+            created_at = item.get("created_at")
+            if not isinstance(name, str):
+                continue
+            if name.startswith(USAGE_ARTIFACT_PREFIX):
+                kind = "usage"
+            elif name.startswith(CANDIDATE_ARTIFACT_PREFIX):
+                kind = "candidate"
+            else:
+                continue
+            if (
+                item.get("expired") is not False
+                or type(size) is not int or size < 0 or size > MAX_ARTIFACT_BYTES
+                or type(artifact_id) is not int or artifact_id <= 0
+                or type(run_id) is not int or run_id <= 0
+                or not isinstance(created_at, str)
+            ):
+                continue
+            selected.append({
+                "kind": kind,
+                "artifact_id": artifact_id,
+                "artifact_name": name,
+                "workflow_run_id": run_id,
+                "created_at": created_at,
+                "size_in_bytes": size,
+            })
+        usage_count = sum(1 for item in selected if item["kind"] == "usage")
+        latest_candidate_found = any(item["kind"] == "candidate" for item in selected)
+        if usage_count >= MAX_ARTIFACTS - 1 and latest_candidate_found:
+            inventory_truncated = len(page_artifacts) == ARTIFACT_PAGE_SIZE
+            break
+        if len(page_artifacts) < ARTIFACT_PAGE_SIZE:
+            break
+        if page == MAX_ARTIFACT_PAGES:
+            inventory_truncated = True
+
+    usage_artifacts = sorted(
+        (item for item in selected if item["kind"] == "usage"),
         key=lambda item: (item["created_at"], item["artifact_id"]),
         reverse=True,
     )
-    if len(selected) > MAX_ARTIFACTS:
-        selected = selected[:MAX_ARTIFACTS]
+    candidate_artifacts = sorted(
+        (item for item in selected if item["kind"] == "candidate"),
+        key=lambda item: (item["created_at"], item["artifact_id"]),
+        reverse=True,
+    )
+    selected = usage_artifacts[:MAX_ARTIFACTS - (1 if candidate_artifacts else 0)]
+    if candidate_artifacts:
+        selected.append(candidate_artifacts[0])
     total_size = 0
     bounded = []
     for item in selected:
@@ -87,11 +111,19 @@ def list_usage_artifacts(repository: str) -> list[dict[str, Any]]:
             continue
         total_size += item["size_in_bytes"]
         bounded.append(item)
-    return bounded
+    return bounded, {
+        "inventory_pages_scanned": pages_scanned,
+        "inventory_truncated": inventory_truncated,
+    }
+
+
+def list_usage_artifacts(repository: str) -> list[dict[str, Any]]:
+    """Return a bounded inventory, scanning multiple metadata pages when needed."""
+    return _list_usage_artifacts(repository)[0]
 
 
 def download_usage_artifacts(repository: str, output_dir: Path) -> dict[str, Any]:
-    artifacts = list_usage_artifacts(repository)
+    artifacts, inventory = _list_usage_artifacts(repository)
     output_dir.mkdir(parents=True, exist_ok=True)
     shutil.rmtree(output_dir / "usage", ignore_errors=True)
     shutil.rmtree(output_dir / "candidates", ignore_errors=True)
@@ -135,6 +167,7 @@ def download_usage_artifacts(repository: str, output_dir: Path) -> dict[str, Any
     return {
         "schema_version": 1,
         "artifacts_considered": len(artifacts),
+        **inventory,
         "usage_artifacts_downloaded": usage_downloaded,
         "candidate_artifact_downloaded": latest_candidate_downloaded,
         "artifacts": manifest,
