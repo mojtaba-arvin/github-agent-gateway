@@ -213,6 +213,31 @@ class ApiClientInstrumentationTests(unittest.TestCase):
         self.assertEqual(snapshot["groups"][0]["status_class"], "4xx")
         self.assertEqual(snapshot["rate_limits"][0]["remaining"], "0")
 
+    def test_shared_executor_records_secondary_limit_as_global_cooldown(self):
+        error = urllib.error.HTTPError(
+            "https://api.github.com/repos/owner/repo/issues",
+            403,
+            "Forbidden",
+            {
+                "Retry-After": "60",
+                "X-RateLimit-Remaining": "4999",
+                "X-RateLimit-Resource": "core",
+            },
+            io.BytesIO(b'{"message":"You have exceeded a secondary rate limit."}'),
+        )
+        collector = ApiUsageCollector("rest.issues.list", "GH-000")
+        with patch("gateway.api_usage.time.time", return_value=1000):
+            with patch("gateway.api_executor.urllib.request.build_opener", return_value=FakeOpener(error)):
+                with capture_api_usage(collector):
+                    with self.assertRaises(GitHubAPIError) as caught:
+                        GitHubClient("secret-token").request("GET", "/repos/owner/repo/issues")
+        self.assertTrue(caught.exception.rate_limited)
+        self.assertTrue(caught.exception.secondary_rate_limited)
+        rate_limit = collector.snapshot()["rate_limits"][0]
+        self.assertEqual(rate_limit["resource_class"], "secondary")
+        self.assertEqual(rate_limit["retry_after_epoch"], 1060)
+        self.assertNotIn("remaining_units", rate_limit)
+
     def test_bootstrap_adapter_records_target_and_source_installation_reads(self):
         target = GatewayAppGitHubApiClient("target-token", "owner/target", source_token="source-token")
         collector = ApiUsageCollector("bootstrap.adoption", "GH-021")
