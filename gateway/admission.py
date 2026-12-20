@@ -67,8 +67,8 @@ class AdmissionPolicy:
         missing = set(ResourceClass) - set(self.resource_reserve_units)
         if missing:
             raise ValueError("resource reserve configuration must cover every resource class")
-        if any(value < 0 for value in self.resource_reserve_units.values()):
-            raise ValueError("resource reserves must be non-negative")
+        if any(type(value) is not int or value < 0 for value in self.resource_reserve_units.values()):
+            raise ValueError("resource reserves must be non-negative integers")
 
 
 @dataclass(frozen=True)
@@ -90,6 +90,10 @@ class RequestDemand:
             raise ValueError("request timestamps must be non-negative")
         if self.estimated_cost_units < 1:
             raise ValueError("estimated resource cost must be positive")
+        if not isinstance(self.resource_class, ResourceClass):
+            raise ValueError("request resource class must be explicit")
+        if not isinstance(self.priority_class, PriorityClass):
+            raise ValueError("request priority class must be explicit")
 
 
 @dataclass(frozen=True)
@@ -102,8 +106,10 @@ class CapacityState:
     def __post_init__(self) -> None:
         if self.active_in_flight_total < 0:
             raise ValueError("active in-flight count must be non-negative")
-        if any(value < 0 for value in self.active_cost_by_resource.values()):
-            raise ValueError("active resource cost must be non-negative")
+        if any(type(value) is not int or value < 0 for value in self.active_cost_by_resource.values()):
+            raise ValueError("active resource cost must be non-negative integers")
+        if any(key != value.resource_class for key, value in self.budgets.items()):
+            raise ValueError("resource budget key must match its resource class")
 
 
 @dataclass(frozen=True)
@@ -134,7 +140,7 @@ def resource_class_for_request(
         return ResourceClass.GRAPHQL_POINTS
     if resource == "search":
         return ResourceClass.SEARCH
-    if resource == "core" or family == "rest":
+    if resource == "core":
         return ResourceClass.REST_CORE
     if resource in {"code_scanning_upload", "dependency_snapshots"}:
         return ResourceClass.UPLOAD
@@ -174,6 +180,10 @@ def effective_priority(
     now_epoch: int,
     aging_interval_seconds: int,
 ) -> int:
+    if not isinstance(priority_class, PriorityClass):
+        raise ValueError("priority class must be explicit")
+    if admitted_at_epoch < 0 or now_epoch < 0:
+        raise ValueError("aging timestamps must be non-negative")
     if aging_interval_seconds < 1:
         raise ValueError("aging interval must be positive")
     age_seconds = max(0, now_epoch - admitted_at_epoch)
@@ -212,6 +222,9 @@ def select_admissions(
     """
     if now_epoch < 0:
         raise ValueError("current time must be non-negative")
+    request_ids = [item.request_id for item in requests]
+    if len(request_ids) != len(set(request_ids)):
+        raise ValueError("request IDs must be unique within an admission batch")
     ordered = sorted(
         requests,
         key=lambda item: (
