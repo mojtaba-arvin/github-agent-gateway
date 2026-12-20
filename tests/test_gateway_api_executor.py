@@ -2042,6 +2042,41 @@ class P1RestCapabilityTests(unittest.TestCase):
         self.assertFalse(client.deleted_ref)
         self.assertEqual(len(client.workflow_paths), 2)
 
+    def test_ref_delete_ignores_active_runs_on_other_branches_and_mismatched_target_sha(self):
+        class UnrelatedAndStaleRuns(FakeClient):
+            def get(self, path):
+                if "/actions/runs?branch=" in path:
+                    if "status=queued" in path:
+                        return {"total_count": 1, "workflow_runs": [
+                            {"id": 80, "head_branch": "another-branch", "head_sha": SHA}
+                        ]}
+                    if "status=in_progress" in path:
+                        return {"total_count": 1, "workflow_runs": [
+                            {"id": 81, "head_branch": "old-branch", "head_sha": "b" * 40}
+                        ]}
+                    return {"total_count": 0, "workflow_runs": []}
+                return super().get(path)
+        client = UnrelatedAndStaleRuns()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.refs.delete", delete_params()), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(client.deleted_ref)
+
+    def test_ref_delete_fails_closed_when_exact_branch_active_inventory_exceeds_bound(self):
+        class OversizedActiveInventory(FakeClient):
+            def get(self, path):
+                if "/actions/runs?branch=" in path and "status=queued" in path:
+                    return {"total_count": 21, "workflow_runs": [
+                        {"id": 82, "head_branch": "old-branch", "head_sha": SHA}
+                    ]}
+                return super().get(path)
+        client = OversizedActiveInventory()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "exact branch old-branch.*expected SHA.*page_count=1.*total_count=21"):
+                execute(request("rest.refs.delete", delete_params()), "app-token")
+        self.assertFalse(client.deleted_ref)
+        self.assertFalse(any(call[0] == "DELETE" for call in client.calls))
+
     def test_ref_delete_rejects_incomplete_comparison_window(self):
         class IncompleteCompare(FakeClient):
             def get(self, path):
