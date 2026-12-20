@@ -85,7 +85,7 @@ class ApiUsageCollectorTests(unittest.TestCase):
                 rate_limit_cost=3,
             )
         snapshot = collector.snapshot()
-        self.assertEqual(snapshot["schema_version"], 2)
+        self.assertEqual(snapshot["schema_version"], 3)
         self.assertEqual(snapshot["request_count"], 2)
         self.assertEqual(snapshot["elapsed_ms"], 20)
         self.assertEqual(len(snapshot["groups"]), 2)
