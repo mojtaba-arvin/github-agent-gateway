@@ -176,6 +176,7 @@ class ApiUsageCollector:
             ]
             return {
                 "schema_version": 2,
+                "generated_at_epoch": int(time.time()),
                 "operation": self.operation,
                 "capability_id": self.capability_id,
                 "request_count": self._request_count,
