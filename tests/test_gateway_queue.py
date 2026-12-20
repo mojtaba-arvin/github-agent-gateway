@@ -453,8 +453,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
     def test_queue_workflow_dispatches_child_apply_runs_asynchronously(self):
         root=Path(__file__).resolve().parents[1]
         workflow=(root/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
-        discover=workflow.split("  discover:\n",1)[1].split("  continue:\n",1)[0]
-        continuation=workflow.split("  continue:\n",1)[1]
+        discover=workflow.split("  discover:\n",1)[1]
         apply=(root/".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
         self.assertIn("run: python scripts/dispatch_gateway_apply.py",discover)
         self.assertIn("timeout-minutes: 10",discover)
@@ -465,14 +464,15 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertIn("gateway-target-apply-",apply)
         self.assertIn("workflow_dispatch:",apply)
         self.assertIn("queue_attempt:",apply)
-        self.assertIn("continue:",workflow)
-        self.assertIn("needs: discover",continuation)
-        self.assertIn("always() && needs.discover.result == 'success'",continuation)
+        self.assertNotIn("continue:",workflow)
+        self.assertNotIn("needs: discover",workflow)
         self.assertIn("rate_limit_deferred: ${{ steps.scan.outputs.rate_limit_deferred }}",discover)
-        self.assertIn("needs.discover.outputs.rate_limit_deferred != 'true'",continuation)
-        self.assertIn("if: steps.wakeup.outputs.dispatch == 'true' && needs.discover.outputs.rate_limit_deferred != 'true'",continuation)
-        self.assertIn("actions/workflows/gateway-inbox-queue.yml/dispatches",workflow)
-        self.assertIn("gateway-target-workflow-observer.yml/dispatches",workflow)
+        self.assertIn("id: wakeup",discover)
+        self.assertIn("queue_continuation_decision",discover)
+        self.assertIn("if: steps.wakeup.outputs.dispatch == 'true' && steps.scan.outputs.rate_limit_deferred != 'true'",discover)
+        self.assertIn("actions/workflows/gateway-inbox-queue.yml/dispatches",discover)
+        self.assertIn("gateway-target-workflow-observer.yml/dispatches",discover)
+        self.assertIn("always() && steps.scan.outcome == 'success'",discover)
         self.assertNotIn("wake-observer:",workflow)
     def test_queue_workflow_exposes_non_apply_recovery_modes(self):
         root=Path(__file__).resolve().parents[1]
@@ -480,7 +480,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertNotIn("- manual_review",workflow)
         self.assertNotIn("- terminal_recovery",workflow)
         self.assertNotIn("- all",workflow)
-        self.assertIn("needs.discover.outputs.queue",workflow)
+        self.assertIn("QUEUE: ${{ steps.scan.outputs.queue }}",workflow)
         source=(root/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         self.assertIn('scan_mode=="manual_review"',source)
         self.assertIn('scan_mode=="terminal_recovery"',source)
@@ -1476,17 +1476,17 @@ class SerializedInboxSelfDispatchTests(unittest.TestCase):
         self.assertNotIn("  recover:", workflow)
         self.assertNotIn("recovery-dispatch:", workflow)
         self.assertNotIn("\n  apply:", workflow)
-        self.assertIn("needs: discover", workflow)
-        discover = workflow.split("  discover:", 1)[1].split("  continue:", 1)[0]
+        self.assertNotIn("needs: discover", workflow)
+        self.assertNotIn("  continue:", workflow)
+        discover = workflow.split("  discover:", 1)[1]
         self.assertIn("actions: write", discover)
         self.assertIn("Dispatch admitted Apply requests asynchronously", discover)
         self.assertIn("QUEUE: ${{ steps.scan.outputs.queue }}", discover)
         self.assertNotIn("needs.recover.result", workflow)
-        continuation = workflow.split("  continue:", 1)[1]
-        self.assertIn("queue_continuation_decision", continuation)
-        self.assertEqual(continuation.count("actions/workflows/gateway-inbox-queue.yml/dispatches"), 1)
-        self.assertIn("gateway-target-workflow-observer.yml/dispatches", continuation)
-        self.assertIn("Next serialized queue scan dispatch accepted at", continuation)
+        self.assertIn("queue_continuation_decision", discover)
+        self.assertEqual(discover.count("actions/workflows/gateway-inbox-queue.yml/dispatches"), 1)
+        self.assertIn("gateway-target-workflow-observer.yml/dispatches", discover)
+        self.assertIn("Next serialized queue scan dispatch accepted at", discover)
         self.assertNotIn("wake-observer:", workflow)
         self.assertIn('    - cron: "*/5 * * * *"', recovery)
         self.assertIn("gateway_reconcile_issue_number:", recovery)
