@@ -292,6 +292,9 @@ def select_admissions(
         if request.resource_class == ResourceClass.UNKNOWN or budget is None:
             decisions.append(_defer(request, "resource_snapshot_unavailable", effective))
             continue
+        if budget.observed_at_epoch > now_epoch:
+            decisions.append(_defer(request, "resource_snapshot_from_future", effective))
+            continue
         if now_epoch - budget.observed_at_epoch > policy.snapshot_max_age_seconds:
             decisions.append(_defer(request, "resource_snapshot_stale", effective, budget.reset_at_epoch))
             continue
