@@ -1318,6 +1318,105 @@ def verified_result_comments_for_record(token:str,repository:str,record:dict[str
         verified.append(comment)
     return verified
 
+
+def reconcile_terminal_result_after_marker_conflict(token:str,repository:str,issue_number:int,
+        markers:list[tuple[dict[str,Any],dict[str,Any]]],comments:list[dict[str,Any]],
+        server_url:str="https://github.com")->tuple[dict[str,Any],bool]|None:
+    """Resolve only a preview_run-only marker conflict backed by one exact terminal Apply result."""
+    if not markers or type(issue_number) is not int or issue_number<=0:
+        return None
+    latest_comment,latest_record=markers[-1]
+    observed:dict[str,list[Any]]={}
+    for _comment,record in markers:
+        if not isinstance(record,dict):
+            return None
+        for field in IMMUTABLE_QUEUE_FIELDS:
+            value=record.get(field)
+            if value in (None,""):
+                continue
+            values=observed.setdefault(field,[])
+            if value not in values:
+                values.append(value)
+    conflicts={field:values for field,values in observed.items() if len(values)>1}
+    if set(conflicts)!={"preview_run"}:
+        return None
+    for field in ("request_id","request_digest","actor_id","repository","gateway_sha","operation"):
+        if len(observed.get(field,[]))!=1:
+            return None
+
+    candidates:dict[tuple[str,str,str],dict[str,Any]]={}
+    for _comment,marker_record in markers:
+        preview_run=marker_record.get("preview_run")
+        if not isinstance(preview_run,str) or not preview_run:
+            continue
+        candidate=dict(marker_record)
+        for field,values in observed.items():
+            if field!="preview_run" and len(values)==1 and candidate.get(field) in (None,""):
+                candidate[field]=values[0]
+        for field,value in latest_record.items():
+            if candidate.get(field) in (None,"") and value not in (None,""):
+                candidate[field]=value
+        candidate["preview_run"]=preview_run
+        key=(preview_run,str(candidate.get("queue_run_id") or ""),str(candidate.get("queue_run_url") or ""))
+        candidates.setdefault(key,candidate)
+
+    verified_candidates=[]
+    for candidate in candidates.values():
+        verified=verified_result_comments_for_record(
+            token,repository,candidate,comments,server_url,issue_number
+        )
+        if len(verified)!=1:
+            continue
+        terminal=terminal_record(candidate,verified)
+        if not isinstance(terminal,dict) or terminal.get("status") not in {"completed","failed"}:
+            continue
+        if not terminal.get("terminal_result_comment_id"):
+            continue
+        if close_reason_for_result(
+            terminal.get("terminal_status"),terminal.get("terminal_result_payload")
+        ) is None:
+            continue
+        verified_candidates.append((candidate,terminal,verified[0]))
+    if len(verified_candidates)!=1:
+        return None
+
+    candidate,terminal,result_comment=verified_candidates[0]
+    result_comment_id=str(terminal["terminal_result_comment_id"])
+    verified_preview_id=parse_actions_run_id(candidate["preview_run"],repository,server_url)
+    if not verified_preview_id:
+        return None
+    existing=latest_record.get("queue_marker_history_resolution")
+    if (
+        isinstance(existing,dict)
+        and existing.get("verified_result_comment_id")==result_comment_id
+        and existing.get("verified_preview_run_id")==verified_preview_id
+        and latest_record.get("preview_run")==candidate["preview_run"]
+        and latest_record.get("status")==terminal.get("status")
+    ):
+        return dict(latest_record),False
+
+    resolved=dict(terminal)
+    resolved["queue_marker_history_resolution"]={
+        "schema_version":1,
+        "failure_code":"QUEUE_MARKER_HISTORY_CONFLICT",
+        "resolution":"verified_terminal_result",
+        "conflicting_fields":["preview_run"],
+        "conflicting_preview_run_ids":sorted({
+            run_id for value in conflicts["preview_run"]
+            if (run_id:=parse_actions_run_id(value,repository,server_url))
+        }),
+        "source_marker_comment_ids":[
+            item["id"] for item,_record in markers if type(item.get("id")) is int
+        ],
+        "verified_preview_run_id":verified_preview_id,
+        "verified_result_comment_id":result_comment_id,
+        "previous_latest_status":str(latest_record.get("status") or ""),
+        "previous_latest_reason":str(latest_record.get("reason") or "")[:300],
+        "resolved_at":datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00","Z"),
+    }
+    return resolved,True
+
+
 def write_output(items:list[dict[str,str]])->None:
     target=os.environ.get("GITHUB_OUTPUT")
     if target:
@@ -1649,6 +1748,38 @@ def main()->int:
         try:
             record=merge_queue_marker_history(markers)
         except ValueError as exc:
+            resolution=reconcile_terminal_result_after_marker_conflict(
+                token,repository,int(issue["number"]),markers,comments,
+                os.environ.get("GITHUB_SERVER_URL","https://github.com")
+            )
+            if resolution is not None:
+                resolved_record,publish_resolution=resolution
+                if publish_resolution:
+                    api(token,"POST",f"/repos/{owner}/{name}/issues/{issue['number']}/comments",
+                        {"body":render(resolved_record)})
+                try:
+                    closed=close_terminal_issue(
+                        token,owner,name,int(issue["number"]),
+                        resolved_record.get("terminal_status"),
+                        resolved_record.get("terminal_result_payload")
+                    )
+                except QueueAPIError as close_exc:
+                    summary.append(f"Issue #{issue['number']}: verified terminal result after marker conflict; closure deferred ({close_exc.status}).")
+                    continue
+                if not closed:
+                    summary.append(f"Issue #{issue['number']}: marker conflict has a verified result but lifecycle policy did not authorize closure; no replay.")
+                    continue
+                for label in ("gateway-request",MANUAL_REVIEW_LABEL):
+                    try:
+                        api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/{label}")
+                    except QueueAPIError as label_exc:
+                        if label_exc.status==404:
+                            mark_handled_http_error(label_exc,404)
+                        else:
+                            summary.append(f"Issue #{issue['number']}: terminal result recorded; label cleanup deferred ({label_exc.status}).")
+                summary.append(f"Issue #{issue['number']}: verified terminal Apply result reconciled after preview-marker conflict; original marker comments retained, no replay.")
+                note_due_not_selected(issue,latest_record,"verified terminal result reconciled after marker conflict; no replay required")
+                continue
             record=dict(latest_record)
             quarantine_request(token,owner,name,repository,repository_id,issue,comment,record,comments,
                 "QUEUE_MARKER_HISTORY_CONFLICT",str(exc),manual_reviews)
