@@ -41,6 +41,7 @@ def aggregate_usage_snapshots(
     *,
     now_epoch: int,
     snapshot_max_age_seconds: int,
+    cost_sample_max_age_seconds: int,
     max_snapshots: int = MAX_USAGE_SNAPSHOTS,
     min_cost_samples: int = MIN_COST_SAMPLES_FOR_PERCENTILES,
 ) -> dict[str, Any]:
@@ -49,6 +50,8 @@ def aggregate_usage_snapshots(
         raise ValueError("now_epoch must be a non-negative integer")
     if type(snapshot_max_age_seconds) is not int or snapshot_max_age_seconds < 1:
         raise ValueError("snapshot max age must be a positive integer")
+    if type(cost_sample_max_age_seconds) is not int or cost_sample_max_age_seconds < 1:
+        raise ValueError("cost sample max age must be a positive integer")
     if type(max_snapshots) is not int or max_snapshots < 1 or len(snapshots) > max_snapshots:
         raise ValueError("usage snapshot count exceeds the configured bound")
     if type(min_cost_samples) is not int or min_cost_samples < 1:
@@ -62,6 +65,8 @@ def aggregate_usage_snapshots(
     stale_rate_limit_snapshots = 0
     future_rate_limit_snapshots = 0
     unknown_resource_snapshots = 0
+    stale_cost_artifacts = 0
+    future_cost_artifacts = 0
     valid_artifacts = 0
 
     for snapshot in snapshots:
@@ -70,13 +75,22 @@ def aggregate_usage_snapshots(
             or snapshot.get("schema_version") != 2
             or not isinstance(snapshot.get("operation"), str)
             or not snapshot["operation"]
+            or _integer(snapshot.get("generated_at_epoch")) is None
             or not isinstance(snapshot.get("groups"), list)
             or not isinstance(snapshot.get("rate_limits"), list)
         ):
             invalid_artifacts += 1
             continue
         operation = snapshot["operation"]
+        generated_at = snapshot["generated_at_epoch"]
         valid_artifacts += 1
+        cost_sample_eligible = True
+        if generated_at > now_epoch:
+            future_cost_artifacts += 1
+            cost_sample_eligible = False
+        elif now_epoch - generated_at > cost_sample_max_age_seconds:
+            stale_cost_artifacts += 1
+            cost_sample_eligible = False
         artifact_costs: dict[str, int] = defaultdict(int)
         artifact_cost_known: set[str] = set()
 
@@ -96,8 +110,9 @@ def aggregate_usage_snapshots(
                 artifact_costs[resource_class] += observed_cost
                 artifact_cost_known.add(resource_class)
 
-        for resource_class in artifact_cost_known:
-            cost_samples[(operation, resource_class)].append(artifact_costs[resource_class])
+        if cost_sample_eligible:
+            for resource_class in artifact_cost_known:
+                cost_samples[(operation, resource_class)].append(artifact_costs[resource_class])
 
         for rate_limit in snapshot["rate_limits"]:
             if not isinstance(rate_limit, dict) or rate_limit.get("credential_kind") not in VALID_CREDENTIAL_KINDS:
@@ -177,6 +192,9 @@ def aggregate_usage_snapshots(
         "stale_rate_limit_snapshots": stale_rate_limit_snapshots,
         "future_rate_limit_snapshots": future_rate_limit_snapshots,
         "unknown_resource_snapshots": unknown_resource_snapshots,
+        "stale_cost_artifacts": stale_cost_artifacts,
+        "future_cost_artifacts": future_cost_artifacts,
+        "cost_sample_window_seconds": cost_sample_max_age_seconds,
         "operation_costs": operation_costs,
         "resource_budgets": [latest_budgets[key] for key in sorted(latest_budgets)],
         "secondary_cooldown_until_epoch": secondary_cooldown,
