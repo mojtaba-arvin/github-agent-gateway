@@ -3154,8 +3154,49 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         open_prs = _call_with_stage(client, "open_pull_request_inventory", client.paginate, repo + "/pulls?state=open&per_page=100")
         if any((pr.get("head") or {}).get("ref") == branch or (pr.get("base") or {}).get("ref") == branch for pr in open_prs):
             raise TaskError("branch is referenced by an open pull request")
-        open_issues = _call_with_stage(client, "open_issue_dependency_inventory", client.paginate,
-            repo + "/issues?state=open&per_page=100")
+        repo_parts = repo.strip("/").split("/")
+        if len(repo_parts) != 3 or repo_parts[0] != "repos":
+            raise TaskError("target repository identity is invalid; refusing branch deletion")
+        repository_full_name = f"{repo_parts[1]}/{repo_parts[2]}"
+        open_issues_by_number: dict[int, dict[str, Any]] = {}
+        for search_term in (branch, expected_sha):
+            query = (
+                f'repo:{repository_full_name} is:issue is:open '
+                f'in:title,body "{search_term}"'
+            )
+            search_path = (
+                "/search/issues?q=" + urllib.parse.quote(query, safe="") + "&per_page=20"
+            )
+            search_result = _call_with_stage(
+                client, "open_issue_dependency_inventory", client.get, search_path
+            )
+            if (
+                not isinstance(search_result, dict)
+                or not isinstance(search_result.get("items"), list)
+                or type(search_result.get("total_count")) is not int
+                or search_result.get("incomplete_results") is not False
+                or search_result["total_count"] != len(search_result["items"])
+            ):
+                raise TaskError(
+                    "open Issue dependency search is incomplete or truncated; refusing branch deletion",
+                    stage="open_issue_dependency_inventory",
+                    field="params.ref",
+                    code="OPEN_ISSUE_DEPENDENCY_INVENTORY_INCOMPLETE",
+                )
+            for issue in search_result["items"]:
+                if (
+                    not isinstance(issue, dict)
+                    or issue.get("repository_url") != API + repo
+                    or type(issue.get("number")) is not int
+                ):
+                    raise TaskError(
+                        "open Issue dependency search returned an unbound result; refusing branch deletion",
+                        stage="open_issue_dependency_inventory",
+                        field="params.ref",
+                        code="OPEN_ISSUE_DEPENDENCY_INVENTORY_INVALID",
+                    )
+                open_issues_by_number[issue["number"]] = issue
+        open_issues = list(open_issues_by_number.values())
         source_issue_raw = os.environ.get("GATEWAY_SOURCE_ISSUE_NUMBER", "")
         try:
             source_issue_number = int(source_issue_raw) if source_issue_raw else None
