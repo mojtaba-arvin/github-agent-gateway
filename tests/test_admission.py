@@ -118,6 +118,14 @@ class ResourceClassificationTests(unittest.TestCase):
         )
         self.assertEqual(resource_class_for_request("rest", None), ResourceClass.UNKNOWN)
 
+    def test_request_cannot_spoof_a_higher_priority_class(self):
+        with self.assertRaisesRegex(ValueError, "reviewed operation allowlist"):
+            make_request(
+                "spoofed",
+                operation="rest.issues.list",
+                priority=PriorityClass.RECOVERY,
+            )
+
     def test_priority_is_derived_from_reviewed_operation_allowlist(self):
         self.assertEqual(priority_for_operation("workflow.run.cancel"), PriorityClass.RECOVERY)
         self.assertEqual(priority_for_operation("rest.pull_requests.update_branch"), PriorityClass.APPLY_RELEASE)
