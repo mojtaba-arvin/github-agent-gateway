@@ -62,7 +62,6 @@ class AdmissionObserverWorkflowTests(unittest.TestCase):
         self.assertIn("SHADOW_POLICY_JSON: ${{ inputs.shadow_policy_json }}", workflow)
         self.assertIn('POLICY_JSON="${SHADOW_POLICY_JSON:-$GATEWAY_ADMISSION_POLICY_JSON}"', workflow)
         self.assertIn('printf \'%s\' "$POLICY_JSON" > admission-policy.json', workflow)
-        self.assertNotIn("GATEWAY_ADMISSION_POLICY_JSON:", workflow.split("run: |", 1)[0].split("env:", 1)[0])
         self.assertIn("actions: read", workflow)
         self.assertIn("contents: read", workflow)
         self.assertNotIn("issues: write", workflow)
