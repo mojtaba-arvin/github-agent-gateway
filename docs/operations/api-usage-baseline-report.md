@@ -38,3 +38,19 @@ Five comparable live queue-scan artifacts are recorded in Issue #9898:
 For this narrow window, queue-scan operation elapsed p50 is 7,064 ms and nearest-rank p95 is 8,808 ms (92 total API attempts). App installation Actions inventory made 9 GETs per run; group elapsed p50/p95 is 3,180/4,233 ms and per-run average request latency p50/p95 is 353.33/470.33 ms. Job-token Search made 7 GETs per run; group elapsed p50/p95 is 2,903/3,146 ms and per-run average request latency p50/p95 is 414.71/449.43 ms.
 
 The minimum remaining snapshots were 1,697 (installation Core), 4,875 (job-token Core), and 16 (job-token Search). They are cumulative snapshots, not per-run quota deltas. This satisfies the five-sample threshold only for queue scanning in one short, non-peak window. It does not establish a production-wide baseline or justify capacity defaults. Preview wake recovery, scheduled recovery, Apply execution, and remaining direct App-token workflow clients still need comparable samples; preview-wake artifact capture was added by merged PR #9920 and awaits the next legitimate preview wake.
+
+
+## Current admission observer evidence (2026-12-20)
+
+The manual-only schema-v4 observer completed after its GH-001 correlation and workspace-import fixes. Run [#50622259208](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/50622259208) published artifact [#17364252427](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/50622259208/artifacts/17364252427) (SHA-256 `c39106c407d1f57cb577599424779e3d462e2dc3386df69b34ddfa3e799e4f8b`). Its manifest records six valid usage artifacts and a downloaded candidate snapshot [#17364422993](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/50622259208/artifacts/17364422993).
+
+| Operation | Resource | Samples | p50 cost units | p95 cost units | Status |
+|---|---|---:|---:|---:|---|
+| `workflow.dispatch/default` | REST Core | 5 | 8 | 11 | Ready |
+| `rest.refs.delete/default` | REST Core | 1 | — | — | Insufficient samples |
+
+The latest fresh installation Core snapshot reported 5,618 remaining units. Two older rate-limit snapshots were stale and excluded. Remaining units are cumulative provider snapshots, not per-operation cost deltas.
+
+The candidate snapshot contained one active `workflow.dispatch` and zero due candidates. Therefore this run validates collection and aggregation, but it does not yet demonstrate a shadow admission or deferral decision. `GATEWAY_ADMISSION_POLICY_JSON` remains unconfigured (`policy_configured=false`, `shadow_decisions_enabled=false`). No numeric production concurrency, reserve, or retry defaults are selected from this narrow workload sample.
+
+The observer remains manual-only and read-only. Broader workload coverage, a reviewed shadow-only policy configuration, and a bounded candidate set that exercises safe deferral are still required before the live acceptance criterion or production-default boundary can be marked complete.
