@@ -39,7 +39,7 @@ def _render_summary(result: dict[str, Any]) -> str:
         "",
         f"- Generated at (UTC epoch): {result['generated_at_epoch']}",
         f"- Usage artifacts considered: {result['artifacts_considered']}",
-        f"- Valid schema-v2 artifacts: {result['artifacts_valid']}",
+        f"- Valid schema-v3 artifacts: {result['artifacts_valid']}",
         f"- Invalid artifacts: {result['artifacts_invalid']}",
         f"- Stale cost artifacts: {result['stale_cost_artifacts']}",
         f"- Future-dated cost artifacts: {result['future_cost_artifacts']}",
