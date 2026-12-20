@@ -1918,6 +1918,9 @@ def main()->int:
                 record["batch_authorization"]=batch_authorization
         api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
         ready.append({"issue_number":str(issue["number"]),"request_id":request.request_id,"request_digest":digest,"actor_id":str(actor["id"]),"repository":request.repository,"idempotency_key":str(request.params.get("idempotency_key","")),"operation":request.operation,"queue_attempt":str(record["attempt"]),"queue_run_id":queue_run_id,"preview_run_url":record.get("preview_run",""),"gateway_sha":admitted_sha,"self_dispatches_inbox":is_serialized_inbox_self_dispatch(request,repository)})
+        shadow_candidate=admission_candidate(request,record,issue)
+        if shadow_candidate is not None:
+            shadow_requests.append(shadow_candidate)
         try: selected_wait_seconds.append(max(0,now-epoch(str(issue.get("created_at","")))))
         except (ValueError,OverflowError): pass
         summary.append(f"Issue #{issue['number']}: scheduled Apply attempt {record['attempt']} with {lease_minutes}-minute lease.")
