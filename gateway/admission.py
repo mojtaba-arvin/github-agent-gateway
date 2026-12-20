@@ -110,6 +110,7 @@ class CapacityState:
     active_in_flight_total: int
     active_cost_by_resource: Mapping[ResourceClass, int]
     active_mutations_by_target: frozenset[str]
+    secondary_cooldown_until_epoch: int | None = None
 
     def __post_init__(self) -> None:
         if self.active_in_flight_total < 0:
@@ -118,6 +119,8 @@ class CapacityState:
             raise ValueError("active resource cost must be non-negative integers")
         if any(key != value.resource_class for key, value in self.budgets.items()):
             raise ValueError("resource budget key must match its resource class")
+        if self.secondary_cooldown_until_epoch is not None and self.secondary_cooldown_until_epoch < 0:
+            raise ValueError("secondary cooldown time must be non-negative")
 
 
 @dataclass(frozen=True)
@@ -262,6 +265,8 @@ def select_admissions(
     selected_count = 0
 
     def recovery_is_actionable() -> bool:
+        if capacity.secondary_cooldown_until_epoch is not None and capacity.secondary_cooldown_until_epoch > now_epoch:
+            return False
         for candidate in ordered:
             if candidate.priority_class != PriorityClass.RECOVERY or candidate.due_at_epoch > now_epoch:
                 continue
@@ -286,6 +291,15 @@ def select_admissions(
         effective = effective_by_id[request.request_id]
         if request.due_at_epoch > now_epoch:
             decisions.append(_defer(request, "not_due", effective, request.due_at_epoch))
+            continue
+        if (
+            capacity.secondary_cooldown_until_epoch is not None
+            and capacity.secondary_cooldown_until_epoch > now_epoch
+        ):
+            decisions.append(_defer(
+                request, "secondary_rate_limit_cooldown", effective,
+                capacity.secondary_cooldown_until_epoch,
+            ))
             continue
         if request.mutates_target and request.target_repository in busy_targets:
             decisions.append(_defer(request, "target_mutation_already_in_flight", effective))
