@@ -845,8 +845,8 @@ def _update_branch_commit_policy(
         if isinstance(item, dict)
     } if isinstance(pull.get("labels"), list) else set()
     exact_actor_pattern = (
-        r"(?<![A-Za-z0-9._-])" + re.escape(actor_login)
-        + r"(?![A-Za-z0-9._-])"
+        r"(?<![A-Za-z0-9_-])" + re.escape(actor_login)
+        + r"(?![A-Za-z0-9_-])"
     )
     actor_allowlisted = bool(re.search(exact_actor_pattern, policy_text, re.IGNORECASE))
     authorization_label_present = "allow-automation-commits" in labels
