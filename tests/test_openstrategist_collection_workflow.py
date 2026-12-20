@@ -39,7 +39,7 @@ class OpenStrategistDiscoveryWorkflowTests(unittest.TestCase):
         dispatch = workflow.split("  workflow_dispatch:", 1)[1].split("\npermissions:", 1)[0]
         for name in ("gateway_request_id", "gateway_source_issue_number", "gateway_requester_id", "gateway_requester_login", "exact_source_repository_ids"):
             self.assertIn(f"      {name}:", dispatch)
-            match = re.search(rf"(?ms)^      {re.escape(name)}:\n(.*?)(?=^      [a-z_]+:|\\Z)", dispatch)
+            match = re.search(rf"(?ms)^      {re.escape(name)}:\n(.*?)(?=^      [a-z_]+:|\Z)", dispatch)
             self.assertIsNotNone(match, name)
             self.assertIn("required: true", match.group(1), name)
         self.assertNotIn("\n  schedule:", workflow)
