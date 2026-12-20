@@ -55,8 +55,8 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          python scripts/download_gateway_api_usage_artifacts.py \\
-            --output-dir artifacts/current \\
+          python scripts/download_gateway_api_usage_artifacts.py \
+            --output-dir artifacts/current \
             --manifest artifacts/manifest.json
 
       - name: Aggregate installation resource and operation-cost evidence
@@ -71,20 +71,20 @@ jobs:
           POLICY_JSON="${SHADOW_POLICY_JSON:-$GATEWAY_ADMISSION_POLICY_JSON}"
           if [ -n "$POLICY_JSON" ] && [ -f artifacts/current/candidates/latest.json ]; then
             printf '%s' "$POLICY_JSON" > admission-policy.json
-            python scripts/aggregate_gateway_api_usage.py \\
-              --input-dir artifacts/current \\
-              --snapshot-max-age-seconds "$SNAPSHOT_MAX_AGE_SECONDS" \\
-              --cost-sample-max-age-seconds "$COST_SAMPLE_MAX_AGE_SECONDS" \\
-              --policy-json admission-policy.json \\
-              --candidates-json artifacts/current/candidates/latest.json \\
-              --output admission-observations.json \\
+            python scripts/aggregate_gateway_api_usage.py \
+              --input-dir artifacts/current \
+              --snapshot-max-age-seconds "$SNAPSHOT_MAX_AGE_SECONDS" \
+              --cost-sample-max-age-seconds "$COST_SAMPLE_MAX_AGE_SECONDS" \
+              --policy-json admission-policy.json \
+              --candidates-json artifacts/current/candidates/latest.json \
+              --output admission-observations.json \
               --summary admission-observations.md
           else
-            python scripts/aggregate_gateway_api_usage.py \\
-              --input-dir artifacts/current \\
-              --snapshot-max-age-seconds "$SNAPSHOT_MAX_AGE_SECONDS" \\
-              --cost-sample-max-age-seconds "$COST_SAMPLE_MAX_AGE_SECONDS" \\
-              --output admission-observations.json \\
+            python scripts/aggregate_gateway_api_usage.py \
+              --input-dir artifacts/current \
+              --snapshot-max-age-seconds "$SNAPSHOT_MAX_AGE_SECONDS" \
+              --cost-sample-max-age-seconds "$COST_SAMPLE_MAX_AGE_SECONDS" \
+              --output admission-observations.json \
               --summary admission-observations.md
           fi
 
