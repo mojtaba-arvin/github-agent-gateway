@@ -485,7 +485,7 @@ class ShadowDecisionTests(unittest.TestCase):
             now_epoch=100,
         )
         self.assertEqual(decisions[0]["status"], "deferred")
-        self.assertEqual(decisions[0]["reason"], "target_already_active")
+        self.assertEqual(decisions[0]["reason"], "target_mutation_already_in_flight")
 
     def test_shadow_refuses_to_guess_active_cost_when_any_active_operation_lacks_samples(self):
         snapshots = [
