@@ -39,10 +39,16 @@ The sanitized per-repository API-usage artifact is retained for seven days for o
 
 - Only public repositories listed in the reviewed collector map are eligible.
 - Source tokens are scoped to one immutable repository ID and read-only permissions.
-- No source code, Issue/PR bodies or comments, commit messages/patches, profiles, workflow logs, source artifacts, or secrets are exported.
+- No source code, Issue/PR bodies or comments, commit messages/patches, profiles, workflow logs, source-repository artifacts, or secrets are exported.
 - External metadata is treated as untrusted and minimized.
 - Evidence identity and provenance remain deterministic; missing or unavailable source objects are reported as unavailable rather than fabricated.
 - Tokens, private keys, and App JWTs never enter repository files, Issues, artifacts, or logs.
+
+## Operator-owned portfolio inventory
+
+The separate owner-portfolio discovery operation remains a read-only inventory path. GH-023 (`rest.installation.repositories.list`) uses the existing Gateway App with `metadata:read` because GitHub's installation-repositories endpoint is installation-scoped. It authenticates the Issue actor, verifies the exact owner identity, emits only explicitly public repositories, and paginates the installation inventory. Private/internal and unknown-visibility records are never emitted.
+
+This inventory path is separate from evidence ingestion. It does not authorize evidence collection, destination persistence, or any downstream project execution.
 
 ## Current limitations
 
