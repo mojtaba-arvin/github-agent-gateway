@@ -85,7 +85,7 @@ class ApiUsageCollectorTests(unittest.TestCase):
                 rate_limit_cost=3,
             )
         snapshot = collector.snapshot()
-        self.assertEqual(snapshot["schema_version"], 3)
+        self.assertEqual(snapshot["schema_version"], 4)
         self.assertEqual(snapshot["request_count"], 2)
         self.assertEqual(snapshot["elapsed_ms"], 20)
         self.assertEqual(len(snapshot["groups"]), 2)
@@ -400,6 +400,41 @@ class ApiClientInstrumentationTests(unittest.TestCase):
         self.assertIn("path: gateway-api-usage.json", workflow)
         self.assertIn("retention-days: 30", workflow)
         self.assertIn("hashFiles('gateway-api-usage.json')", workflow)
+
+    def test_operation_variant_separates_graphql_and_bootstrap_cost_profiles(self):
+        self.assertEqual(
+            operation_variant_for_request("graphql.request", {}, graphql_mutation=True),
+            "mutation",
+        )
+        self.assertEqual(
+            operation_variant_for_request("graphql.request", {}, graphql_mutation=False),
+            "query",
+        )
+        self.assertEqual(
+            operation_variant_for_request(
+                "bootstrap.adoption", {"operation": "template_update_apply"},
+            ),
+            "template_update_apply",
+        )
+        self.assertEqual(
+            operation_variant_for_request(
+                "bootstrap.self_adoption", {"operation": "self_adoption_preview"},
+            ),
+            "self_adoption_preview",
+        )
+        self.assertEqual(
+            operation_variant_for_request(
+                "bootstrap.adoption", {"operation": "unrecognized"},
+            ),
+            "unknown",
+        )
+        self.assertEqual(operation_variant_for_request("rest.issues.list", {}), "default")
+
+    def test_collector_accepts_an_explicit_operation_variant(self):
+        usage = ApiUsageCollector("graphql.request", "GH-004", "mutation")
+        snapshot = usage.snapshot()
+        self.assertEqual(snapshot["operation_variant"], "mutation")
+        self.assertEqual(snapshot["schema_version"], 4)
 
     def test_usage_artifact_persists_only_sanitized_aggregate(self):
         collector = ApiUsageCollector("rest.releases.create", "GH-012")
