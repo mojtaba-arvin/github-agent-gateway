@@ -1,4 +1,4 @@
-name: OpenStrategist automated public evidence ingestion
+name: OpenStrategist exact read-only evidence collection
 
 run-name: OpenStrategist exact evidence collection / ${{ inputs.gateway_request_id }}
 
@@ -25,11 +25,6 @@ on:
         description: JSON array of repository IDs that exactly matches the reviewed OpenStrategist collector map
         required: true
         type: string
-      max_pages_per_endpoint:
-        description: Maximum pages per source endpoint; the approved scope is exactly one
-        required: true
-        default: 1
-        type: number
 permissions:
   contents: read
 
@@ -100,7 +95,6 @@ jobs:
           GATEWAY_REQUESTER_ID: ${{ inputs.gateway_requester_id }}
           GATEWAY_REQUESTER_LOGIN: ${{ inputs.gateway_requester_login }}
           EXACT_SOURCE_REPOSITORY_IDS: ${{ inputs.exact_source_repository_ids }}
-          MAX_PAGES_PER_ENDPOINT: ${{ inputs.max_pages_per_endpoint }}
           DESTINATION_DIR: ${{ github.workspace }}/openstrategist-destination
         run: |
           set -euo pipefail
@@ -129,18 +123,19 @@ jobs:
           try:
               source_issue_number = int(os.environ.get("GATEWAY_SOURCE_ISSUE_NUMBER", "0"))
               requester_id = int(os.environ.get("GATEWAY_REQUESTER_ID", "0"))
-              max_pages = int(os.environ.get("MAX_PAGES_PER_ENDPOINT", "0"))
-          except ValueError as exc:
+              except ValueError as exc:
               raise SystemExit("Gateway issue, requester, and page-limit inputs must be integers") from exc
           if source_issue_number <= 0:
               raise SystemExit("a valid originating Gateway Issue number is required")
-          if max_pages != 1:
-              raise SystemExit("the approved OpenStrategist collection scope is exactly one page per endpoint")
 
           destination = Path(os.environ["DESTINATION_DIR"])
           mapping = json.loads((destination / "data/projects/collector-map.json").read_text(encoding="utf-8"))
           owner = mapping.get("owner", {})
-          if requester_id != owner.get("github_user_id") or os.environ.get("GATEWAY_REQUESTER_LOGIN") != owner.get("login"):
+          try:
+              owner_id = int(owner.get("github_user_id", 0))
+          except (TypeError, ValueError):
+              raise SystemExit("the reviewed collector-map owner ID is invalid")
+          if requester_id != owner_id or os.environ.get("GATEWAY_REQUESTER_LOGIN") != owner.get("login"):
               raise SystemExit("the Gateway request actor does not match the reviewed collector-map owner")
           allowed = {
               int(repository_id)
@@ -164,7 +159,7 @@ jobs:
           GITHUB_RUN_ID: ${{ github.run_id }}
           GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
           EXACT_SOURCE_REPOSITORY_IDS: ${{ inputs.exact_source_repository_ids }}
-          MAX_PAGES_PER_ENDPOINT: ${{ inputs.max_pages_per_endpoint }}
+          MAX_PAGES_PER_ENDPOINT: "1"
           OPENSTRATEGIST_MAX_PAGES: "1"
           OUTPUT_DIR: ${{ runner.temp }}/openstrategist-ingestion
           SUMMARY_JSON: ${{ runner.temp }}/openstrategist-ingestion-summary.json
@@ -183,7 +178,7 @@ jobs:
             --run-id "$GITHUB_RUN_ID" \
             --run-attempt "$GITHUB_RUN_ATTEMPT" \
             --exact-source-repository-ids "$EXACT_SOURCE_REPOSITORY_IDS" \
-            --max-pages-per-endpoint "$MAX_PAGES_PER_ENDPOINT"
+            --max-pages-per-endpoint "1"
 
       - name: Upload sanitized GitHub App API usage evidence
         if: always() && hashFiles('gateway-api-usage.json') != ''
