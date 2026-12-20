@@ -13,7 +13,7 @@ Download the JSON file from each relevant Actions artifact into a directory, the
 
 Both freshness values must be selected by the operator; the command does not invent defaults. The aggregator keeps only installation-credential evidence for capacity calculations, filters stale/future cost samples and quota snapshots, and publishes nearest-rank p50/p95 operation/resource costs only after five valid operation samples. Secondary-limit retry-after is reported as a global cooldown, separate from Core headroom.
 
-Optional shadow evaluation requires both `--policy-json` and `--candidates-json`. The policy file must contain every resource reserve and all measured limits. The candidate file must use hashed target identifiers and trusted mutation classification. The evaluator writes decisions only; it does not dispatch, defer, or mutate requests. Cross-run artifact download and live queue-candidate export are not yet wired to a workflow.
+Optional shadow evaluation requires both `--policy-json` and `--candidates-json`. The policy file must contain every resource reserve and all measured limits. The candidate file must use hashed target identifiers and trusted mutation classification. The evaluator writes decisions only; it does not dispatch, defer, or mutate requests. The manual-only `gateway-admission-observer.yml` workflow now downloads and aggregates cross-run artifacts using operator-supplied freshness windows. Live queue-candidate export is not yet wired, so the workflow currently publishes telemetry only.
 
 ## Interpretation rules
 
