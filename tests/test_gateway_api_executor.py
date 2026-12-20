@@ -2675,7 +2675,7 @@ class P1RestCapabilityTests(unittest.TestCase):
                 if path.endswith("/commits/" + SHA):
                     return {"sha": SHA}
                 if path.endswith("/contents/VERSION?ref=" + SHA):
-                    return {"encoding": "base64", "content": base64.b64encode(b"1.2.3-dev.1\\n").decode()}
+                    return {"encoding": "base64", "content": base64.b64encode(b"1.2.3-dev.1\n").decode()}
                 return super().get(path)
             def paginate(self, path):
                 if path.endswith("/releases"):
@@ -3126,7 +3126,7 @@ class P1RestCapabilityTests(unittest.TestCase):
                         "sha": "e" * 40,
                     }
                 if path.endswith("/contents/scripts/check_commit_identity.py?ref=main"):
-                    validator = 'AUTO_LOGINS = {"mojtaba-repository-automation[bot]"}\\n'
+                    validator = 'AUTO_LOGINS = {"mojtaba-repository-automation[bot]"}\n'
                     return {
                         "encoding": "base64",
                         "content": base64.b64encode(validator.encode()).decode(),
