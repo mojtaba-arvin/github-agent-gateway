@@ -1768,6 +1768,10 @@ def main()->int:
             note_due_not_selected(issue,record,"targeted reconciliation mode is read-only")
             continue
         if status=="dispatching":
+            if scan_mode!="inventory_only":
+                active_candidate=admission_candidate(request,record,issue,active=True)
+                if active_candidate is not None:
+                    shadow_active_requests.append(active_candidate)
             if scan_mode not in {"recovery_only","targeted_reconcile","all"}:
                 summary.append("Dispatching state is owned by the recovery-only scanner; active queue admission skipped it.")
                 continue
