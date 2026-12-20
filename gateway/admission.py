@@ -94,6 +94,8 @@ class RequestDemand:
             raise ValueError("request resource class must be explicit")
         if not isinstance(self.priority_class, PriorityClass):
             raise ValueError("request priority class must be explicit")
+        if self.priority_class != priority_for_operation(self.operation):
+            raise ValueError("request priority must match the reviewed operation allowlist")
 
 
 @dataclass(frozen=True)
