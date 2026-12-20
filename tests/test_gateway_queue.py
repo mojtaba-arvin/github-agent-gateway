@@ -2106,8 +2106,9 @@ class QueueMarkerConflictReconciliationTests(unittest.TestCase):
                 "token",self.repository,10378,markers,[result]
             )
         self.assertIsNotNone(resolution)
-        resolved,publish=resolution
-        self.assertTrue(publish)
+        resolved,publish_queue,publish_inbox=resolution
+        self.assertTrue(publish_queue)
+        self.assertTrue(publish_inbox)
         self.assertEqual(resolved["status"],"completed")
         self.assertEqual(resolved["terminal_status"],"ok")
         self.assertEqual(resolved["preview_run"],self.preview_one)
@@ -2153,16 +2154,44 @@ class QueueMarkerConflictReconciliationTests(unittest.TestCase):
             first=reconcile_terminal_result_after_marker_conflict(
                 "token",self.repository,10378,markers,[result]
             )
-        resolved,_publish=first
+        resolved,_publish_queue,_publish_inbox=first
+        markers.append(({"id":13},resolved))
+        inbox_record={
+            "status":"RESOLVED",
+            "failure_code":"QUEUE_MARKER_HISTORY_CONFLICT",
+            "terminal_result_comment_id":"99",
+        }
+        inbox_comment={"id":14,"body":"gateway-inbox:v1\n"+json.dumps(inbox_record)}
+        comments=[result,inbox_comment]
+        with patch("scripts.process_gateway_queue.verified_result_comments_for_record",side_effect=verify):
+            second=reconcile_terminal_result_after_marker_conflict(
+                "token",self.repository,10378,markers,comments
+            )
+        self.assertIsNotNone(second)
+        second_record,publish_queue,publish_inbox=second
+        self.assertFalse(publish_queue)
+        self.assertFalse(publish_inbox)
+        self.assertEqual(second_record["queue_marker_history_resolution"]["verified_result_comment_id"],"99")
+
+    def test_existing_queue_resolution_publishes_missing_inbox_resolution_only(self):
+        markers=[self.marker(11,self.preview_one),self.marker(12,self.preview_two,"manual_review")]
+        result=self.result_comment(self.preview_one)
+        def verify(_token,_repository,record,_comments,_server_url,_issue_number):
+            return [result] if record.get("preview_run")==self.preview_one else []
+        with patch("scripts.process_gateway_queue.verified_result_comments_for_record",side_effect=verify):
+            first=reconcile_terminal_result_after_marker_conflict(
+                "token",self.repository,10378,markers,[result]
+            )
+        resolved,_publish_queue,_publish_inbox=first
         markers.append(({"id":13},resolved))
         with patch("scripts.process_gateway_queue.verified_result_comments_for_record",side_effect=verify):
             second=reconcile_terminal_result_after_marker_conflict(
                 "token",self.repository,10378,markers,[result]
             )
         self.assertIsNotNone(second)
-        second_record,publish=second
-        self.assertFalse(publish)
-        self.assertEqual(second_record["queue_marker_history_resolution"]["verified_result_comment_id"],"99")
+        _record,publish_queue,publish_inbox=second
+        self.assertFalse(publish_queue)
+        self.assertTrue(publish_inbox)
 
 
 class QueueCommentIssueSelectionTests(unittest.TestCase):
