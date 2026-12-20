@@ -273,7 +273,7 @@ class FakeClient:
         if path.endswith("/issues?state=open&per_page=100"):
             return []
         if "/actions/runs?branch=" in path:
-            return []
+            return {"total_count": 0, "workflow_runs": []}
         if path.endswith("/pulls?state=open&per_page=100"):
             return []
         if path.endswith("/check-runs"):
@@ -2006,11 +2006,11 @@ class P1RestCapabilityTests(unittest.TestCase):
             def __init__(self):
                 super().__init__()
                 self.workflow_paths = []
-            def paginate(self, path):
+            def get(self, path):
                 if "/actions/runs?branch=" in path:
                     self.workflow_paths.append(path)
-                    return []
-                return super().paginate(path)
+                    return {"total_count": 0, "workflow_runs": []}
+                return super().get(path)
         client = ActiveWorkflowInventory()
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             result = execute(request("rest.refs.delete", delete_params()), "app-token")
@@ -2026,13 +2026,15 @@ class P1RestCapabilityTests(unittest.TestCase):
             def __init__(self):
                 super().__init__()
                 self.workflow_paths = []
-            def paginate(self, path):
+            def get(self, path):
                 if "/actions/runs?branch=" in path:
                     self.workflow_paths.append(path)
                     if "status=in_progress" in path:
-                        return [{"status": "in_progress"}]
-                    return []
-                return super().paginate(path)
+                        return {"total_count": 1, "workflow_runs": [
+                            {"id": 77, "head_branch": "old-branch", "head_sha": SHA}
+                        ]}
+                    return {"total_count": 0, "workflow_runs": []}
+                return super().get(path)
         client = ActiveWorkflowInventory()
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             with self.assertRaisesRegex(TaskError, "active or pending workflow run"):
@@ -2101,10 +2103,12 @@ class P1RestCapabilityTests(unittest.TestCase):
 
     def test_ref_delete_rejects_active_workflow_and_incomplete_branch_inventory(self):
         class ActiveWorkflow(FakeClient):
-            def paginate(self, path):
+            def get(self, path):
                 if "/actions/runs?branch=" in path:
-                    return [{"status": "in_progress"}]
-                return super().paginate(path)
+                    return {"total_count": 1, "workflow_runs": [
+                        {"id": 78, "head_branch": "old-branch", "head_sha": SHA}
+                    ]}
+                return super().get(path)
         client = ActiveWorkflow()
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             with self.assertRaises(TaskError):
