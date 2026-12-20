@@ -24,7 +24,7 @@ from types import SimpleNamespace
 
 from .api_contract import GatewayRequest, TaskError, release_bundle_idempotency_key, release_workflow_idempotency_key
 from .api_usage import record_api_request
-from .rate_limit import is_rate_limit_response
+from .rate_limit import is_rate_limit_response, is_secondary_rate_limit_response
 
 API = "https://api.github.com"
 UPLOAD_API = "https://uploads.github.com"
@@ -122,6 +122,7 @@ class GitHubAPIError(RuntimeError):
         self.stage: str | None = None
         self.retry_safe = bool(retry_safe)
         self.rate_limited = is_rate_limit_response(status, self.headers, message)
+        self.secondary_rate_limited = is_secondary_rate_limit_response(status, self.headers, message)
         self.safe_message = _safe_github_validation_message(status, message)
         self.request_id = self.headers.get("x-github-request-id", "")[:100]
 
@@ -364,10 +365,12 @@ class GitHubClient:
                     "elapsed_ms": int((time.monotonic() - started) * 1000),
                     "response_size": len(detail_bytes),
                 }
+                secondary_rate_limit = is_secondary_rate_limit_response(exc.code, exc.headers, detail)
                 record_api_request(
                     credential_kind=self.credential_kind, api_family=api_family, method=method,
                     endpoint=path, status_code=exc.code,
                     elapsed_ms=int((time.monotonic() - started) * 1000), headers=exc.headers,
+                    secondary_rate_limit=secondary_rate_limit,
                 )
                 if is_rate_limit_response(exc.code, exc.headers, detail):
                     raise GitHubAPIError(exc.code, detail, exc.headers, retry_safe=not self.mutation_succeeded) from exc

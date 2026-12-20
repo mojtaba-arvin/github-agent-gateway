@@ -4,13 +4,20 @@ import io
 import urllib.error
 from unittest.mock import patch
 from gateway.api_executor import GitHubAPIError, GitHubClient
-from gateway.rate_limit import is_rate_limit_response, retry_at_epoch, retry_at_iso, safe_rate_limit_headers, safe_github_diagnostic_headers
+from gateway.rate_limit import is_rate_limit_response, is_secondary_rate_limit_response, retry_at_epoch, retry_at_iso, safe_rate_limit_headers, safe_github_diagnostic_headers
 
 class RateLimitMetadataTests(unittest.TestCase):
     def test_primary_limit_uses_reset_header(self):
         headers = {"X-RateLimit-Limit":"5000","X-RateLimit-Remaining":"0","X-RateLimit-Used":"5000","X-RateLimit-Reset":"2000","X-RateLimit-Resource":"core"}
         self.assertTrue(is_rate_limit_response(403, headers, "API rate limit exceeded"))
         self.assertEqual(retry_at_epoch(headers, now_epoch=1000), 2000)
+    def test_secondary_classifier_separates_primary_and_abuse_limits(self):
+        self.assertTrue(is_secondary_rate_limit_response(403, {}, "secondary rate limit"))
+        self.assertTrue(is_secondary_rate_limit_response(403, {}, "abuse detection"))
+        self.assertTrue(is_secondary_rate_limit_response(429, {}, "Too Many Requests"))
+        self.assertFalse(is_secondary_rate_limit_response(403, {"X-RateLimit-Remaining": "0"}, "API rate limit exceeded"))
+        self.assertFalse(is_secondary_rate_limit_response(403, {}, "Resource not accessible"))
+
     def test_secondary_limit_uses_retry_after(self):
         headers = {"Retry-After":"75","X-RateLimit-Remaining":"10"}
         self.assertTrue(is_rate_limit_response(403, headers, "secondary rate limit"))

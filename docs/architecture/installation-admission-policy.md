@@ -47,6 +47,16 @@ The caller must also provide an estimated resource cost for each request and the
 
 All numeric policy values are constructor-required. They must be derived from the baseline and per-operation p50/p95 API usage; they must not be copied from examples or guessed.
 
+## Observe-only telemetry schema
+
+The API usage artifact schema v2 now records the resource class alongside each safe route-family aggregate. Groups include `observed_cost_units` and `cost_units_known_count`: REST core, Search, and Upload attempts count as one observed request unit; GraphQL contributes provider-reported point cost only when the response exposes it. Unknown or missing GraphQL point costs are not fabricated.
+
+Installation rate-limit snapshots include `observed_at_epoch`, `remaining_units`, `reset_at_epoch`, and, when present, absolute `retry_after_epoch`. Only artifacts marked `credential_kind=installation` are eligible for installation-capacity calculations; user and job-token usage remains separately identified.
+
+A detected secondary/abuse limit is recorded as a separate `secondary` cooldown event. Its retry-after time is represented as a global cooldown overlay, not as REST-core remaining headroom. The admission state carries `secondary_cooldown_until_epoch`, which defers all API resource buckets until the cooldown expires.
+
+Artifacts remain sanitized aggregates: no token, raw URL, request/response body, owner/repository identifier, or branch/ref value is stored. The schema provides observations only; it does not change dispatch or infer numeric budgets.
+
 ## Decision outcomes
 
 The pure selector returns an explicit decision for every request, including:

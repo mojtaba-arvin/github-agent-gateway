@@ -97,6 +97,7 @@ def make_capacity(
     active: int = 0,
     active_cost: dict[ResourceClass, int] | None = None,
     busy_targets: frozenset[str] = frozenset(),
+    secondary_cooldown_until: int | None = None,
 ) -> CapacityState:
     return CapacityState(
         budgets=budgets or {
@@ -107,6 +108,7 @@ def make_capacity(
         active_in_flight_total=active,
         active_cost_by_resource=active_cost or {},
         active_mutations_by_target=busy_targets,
+        secondary_cooldown_until_epoch=secondary_cooldown_until,
     )
 
 
@@ -213,6 +215,20 @@ class AdmissionPolicyTests(unittest.TestCase):
         self.assertFalse(by_id["graphql"].admitted)
         self.assertEqual(by_id["graphql"].reason, "resource_rate_limited")
         self.assertEqual(by_id["graphql"].retry_at_epoch, 250)
+
+    def test_secondary_cooldown_defers_all_resource_buckets(self):
+        policy = make_policy(max_in_flight=3, reserved_recovery_slots=0)
+        requests = [
+            make_request("core", resource=ResourceClass.REST_CORE),
+            make_request("graphql", resource=ResourceClass.GRAPHQL_POINTS),
+            make_request("recovery", operation="workflow.run.cancel", resource=ResourceClass.REST_CORE),
+        ]
+        capacity = make_capacity(secondary_cooldown_until=220)
+        decisions = select_admissions(requests, policy, capacity, now_epoch=100)
+        self.assertEqual(len(decisions), 3)
+        self.assertTrue(all(not item.admitted for item in decisions))
+        self.assertTrue(all(item.reason == "secondary_rate_limit_cooldown" for item in decisions))
+        self.assertTrue(all(item.retry_at_epoch == 220 for item in decisions))
 
     def test_secondary_limit_is_not_collapsed_into_rest_core(self):
         policy = make_policy(max_in_flight=2, reserved_recovery_slots=0)
