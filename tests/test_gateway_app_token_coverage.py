@@ -100,7 +100,10 @@ class GatewayAppTokenCoverageTests(unittest.TestCase):
         self.assertIn("id: gateway-inbox-token", workflow)
         self.assertIn("permission-issues: write", workflow)
         self.assertIn("steps.gateway-inbox-token.outputs.token", workflow)
-        self.assertIn("steps.destination-token.outputs.token", workflow)
+        self.assertIn("id: destination-read-token", workflow)
+        self.assertIn("steps.destination-read-token.outputs.token", workflow)
+        self.assertIn("permission-contents: read", workflow)
+        self.assertNotIn("permission-contents: write", workflow)
         self.assertNotIn("github.token", workflow)
 
     def test_legacy_branch_cleanup_uses_exact_app_permissions(self):
