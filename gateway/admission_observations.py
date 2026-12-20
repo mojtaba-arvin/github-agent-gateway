@@ -290,12 +290,17 @@ def build_shadow_decisions(
     budget_records = aggregate.get("resource_budgets", [])
     if not isinstance(operation_cost_records, list) or not isinstance(budget_records, list):
         raise ValueError("aggregate cost and budget collections must be arrays")
-    operation_records: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    operation_records: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
     for item in operation_cost_records:
-        if isinstance(item, dict) and isinstance(item.get("operation"), str):
-            operation_records[item["operation"]].append(item)
-    costs_by_operation: dict[str, dict[ResourceClass, int]] = {}
-    for operation, records in operation_records.items():
+        if (
+            isinstance(item, dict)
+            and isinstance(item.get("operation"), str)
+            and isinstance(item.get("operation_variant"), str)
+            and OPERATION_VARIANT_PATTERN.fullmatch(item["operation_variant"])
+        ):
+            operation_records[(item["operation"], item["operation_variant"])].append(item)
+    costs_by_operation: dict[tuple[str, str], dict[ResourceClass, int]] = {}
+    for operation_key, records in operation_records.items():
         resource_costs: dict[ResourceClass, int] = {}
         complete = bool(records)
         for item in records:
@@ -315,7 +320,7 @@ def build_shadow_decisions(
                 break
             resource_costs[resource] = cost
         if complete and resource_costs:
-            costs_by_operation[operation] = resource_costs
+            costs_by_operation[operation_key] = resource_costs
     budgets: dict[ResourceClass, ResourceBudget] = {}
     for item in budget_records:
         if not isinstance(item, dict):
@@ -352,17 +357,19 @@ def build_shadow_decisions(
                 raise ValueError("active request entry is malformed")
             active_id = active.get("request_id")
             active_operation = active.get("operation")
+            active_variant = active.get("operation_variant")
             target_id = active.get("target_id")
             if (
                 not isinstance(active_id, str) or not REQUEST_ID_PATTERN.fullmatch(active_id)
                 or active_id in seen_active_ids
                 or not isinstance(active_operation, str) or not OPERATION_PATTERN.fullmatch(active_operation)
+                or not isinstance(active_variant, str) or not OPERATION_VARIANT_PATTERN.fullmatch(active_variant)
                 or not isinstance(target_id, str) or not TARGET_ID_PATTERN.fullmatch(target_id)
                 or type(active.get("mutates_target")) is not bool
             ):
                 raise ValueError("active request identity or mutation metadata is invalid")
             seen_active_ids.add(active_id)
-            active_operation_costs = costs_by_operation.get(active_operation)
+            active_operation_costs = costs_by_operation.get((active_operation, active_variant))
             if not active_operation_costs:
                 active_costs_complete = False
                 continue
@@ -393,19 +400,24 @@ def build_shadow_decisions(
     demand_by_id: dict[str, RequestDemand] = {}
     unevaluated: dict[str, dict[str, Any]] = {}
     seen_request_ids: set[str] = set()
+    variants_by_id: dict[str, str] = {}
     for raw in raw_requests:
         if not isinstance(raw, dict):
             continue
         request_id = raw.get("request_id")
         operation = raw.get("operation")
+        operation_variant = raw.get("operation_variant")
         if (
             not isinstance(request_id, str) or not REQUEST_ID_PATTERN.fullmatch(request_id)
             or not isinstance(operation, str) or not OPERATION_PATTERN.fullmatch(operation)
+            or not isinstance(operation_variant, str)
+            or not OPERATION_VARIANT_PATTERN.fullmatch(operation_variant)
         ):
             continue
         if request_id in seen_request_ids:
             raise ValueError("candidate request IDs must be unique")
         seen_request_ids.add(request_id)
+        variants_by_id[request_id] = operation_variant
         if not active_costs_complete:
             unevaluated[request_id] = {
                 "request_id": request_id,
@@ -413,7 +425,7 @@ def build_shadow_decisions(
                 "reason": active_cost_failure_reason,
             }
             continue
-        resource_costs = costs_by_operation.get(operation)
+        resource_costs = costs_by_operation.get((operation, operation_variant))
         if not resource_costs:
             unevaluated[request_id] = {
                 "request_id": request_id,
@@ -504,6 +516,7 @@ def build_shadow_decisions(
     rendered = {
         item.request_id: {
             "request_id": item.request_id,
+            "operation_variant": variants_by_id[item.request_id],
             "status": "admitted" if item.admitted else "deferred",
             "reason": item.reason,
             "resource_class": item.resource_class.value,
