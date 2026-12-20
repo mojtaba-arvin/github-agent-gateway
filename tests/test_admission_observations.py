@@ -312,7 +312,7 @@ class ShadowDecisionTests(unittest.TestCase):
         )
 
     def candidate_snapshot(self, requests: list[dict], *, active_requests: list[dict] | None = None) -> dict:
-        snapshot = {"schema_version": 1, "requests": requests}
+        snapshot = {"schema_version": 1, "observed_at_epoch": 100, "requests": requests}
         if active_requests is None:
             snapshot.update({
                 "active_in_flight_total": 0,
@@ -399,6 +399,18 @@ class ShadowDecisionTests(unittest.TestCase):
         )
         self.assertEqual(decisions[0]["status"], "not_evaluated")
         self.assertEqual(decisions[0]["reason"], "insufficient_cost_samples")
+
+    def test_shadow_rejects_stale_or_future_candidate_snapshot(self):
+        aggregate = self.aggregate_with_ready_cost()
+        policy = policy_from_mapping(policy_config())
+        stale = self.candidate_snapshot([candidate()])
+        stale["observed_at_epoch"] = 0
+        with self.assertRaisesRegex(ValueError, "stale or future-dated"):
+            build_shadow_decisions(aggregate, stale, policy, now_epoch=100)
+        future = self.candidate_snapshot([candidate()])
+        future["observed_at_epoch"] = 101
+        with self.assertRaisesRegex(ValueError, "stale or future-dated"):
+            build_shadow_decisions(aggregate, future, policy, now_epoch=100)
 
     def test_shadow_derives_active_resource_load_and_target_locks(self):
         aggregate = self.aggregate_with_ready_cost()
