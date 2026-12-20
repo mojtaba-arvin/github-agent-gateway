@@ -34,6 +34,16 @@ def is_rate_limit_response(status: int, headers: Any = None, message: str = "") 
         or "rate limit" in lowered or "abuse detection" in lowered or bool(values.get("retry-after"))
     ))
 
+def is_secondary_rate_limit_response(status: int, headers: Any = None, message: str = "") -> bool:
+    """Identify explicit GitHub secondary/abuse limits without relabeling primary exhaustion."""
+    if status == 429:
+        return True
+    if status != 403:
+        return False
+    lowered = str(message or "").casefold()
+    return "secondary rate limit" in lowered or "abuse detection" in lowered
+
+
 def retry_at_epoch(headers: Any = None, *, now_epoch: int | None = None, attempt: int = 1) -> int:
     values = safe_rate_limit_headers(headers)
     now = int(datetime.now(timezone.utc).timestamp()) if now_epoch is None else int(now_epoch)
