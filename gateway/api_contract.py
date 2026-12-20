@@ -18,8 +18,8 @@ BOOTSTRAP_SOURCE_REPOSITORY = "mojtaba-arvin/github-repository-bootstrap"
 BOOTSTRAP_SOURCE_COMMIT = "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
 BOOTSTRAP_REPOSITORY_ADMIN_SOURCE_COMMIT = "087fc8e3bea86e2cd3605fe4f1205b13b335b54d"
 BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = "f86f6faaf069fbe7cd93a09f551dd294aa63e5cb"
-# Reviewed Bootstrap 0.2.1 functional source snapshot; current primary GH-021 Template Update source.
-BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "d353cfce18f9e16836dd86541a3119de4c73392a"
+# Reviewed Bootstrap 0.2.2 functional source snapshot; current primary GH-021 Template Update source.
+BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "e6bae7a2be0bb20ce78536e1da6869564685a3db"
 BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
     "f915df7610efad69b31a718ff2a5350e41de9617",
     "653aa7f005ee95a56cbf709ace7608cde36ac82a",
@@ -33,7 +33,8 @@ BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
     "3a46eef64de7932054916dcfe3acda0c2f6ae392",
     "7bd2cdee2d3b89c762b50ed0cc1c8e611951138f",
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
-    # Previous primary source; compatibility-only for already-bound work.
+    # Previous Bootstrap 0.2.1 source revisions; compatibility-only for already-bound work.
+    "d353cfce18f9e16836dd86541a3119de4c73392a",
     "8d648c91cca290e0b238747093491fce6d87f764",
     # Bootstrap PR #779: current manifest-declared Gateway child path compatibility.
     "e38363c597a69a708dc7bc90bfa69c313297e523",
