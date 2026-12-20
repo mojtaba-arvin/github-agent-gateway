@@ -22,6 +22,7 @@ MIN_COST_SAMPLES_FOR_PERCENTILES = 5
 VALID_CREDENTIAL_KINDS = frozenset({"installation"})
 RESOURCE_CLASS_NAMES = frozenset(item.value for item in ResourceClass)
 REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+OPERATION_PATTERN = re.compile(r"^[a-z0-9._-]{1,128}$")
 TARGET_ID_PATTERN = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 
@@ -233,6 +234,8 @@ def build_shadow_decisions(
     now_epoch: int,
 ) -> list[dict[str, Any]]:
     """Evaluate sanitized queued candidates without mutating or dispatching anything."""
+    if not isinstance(aggregate, Mapping) or aggregate.get("schema_version") != 1:
+        raise ValueError("aggregate snapshot does not match schema version 1")
     if not isinstance(candidates, Mapping) or candidates.get("schema_version") != 1:
         raise ValueError("candidate snapshot does not match schema version 1")
     raw_requests = candidates.get("requests")
@@ -290,6 +293,7 @@ def build_shadow_decisions(
 
     demand_by_id: dict[str, RequestDemand] = {}
     unevaluated: dict[str, dict[str, Any]] = {}
+    seen_request_ids: set[str] = set()
     for raw in raw_requests:
         if not isinstance(raw, dict):
             continue
@@ -298,9 +302,12 @@ def build_shadow_decisions(
         resource_name = raw.get("resource_class")
         if (
             not isinstance(request_id, str) or not REQUEST_ID_PATTERN.fullmatch(request_id)
-            or not isinstance(operation, str) or not operation
+            or not isinstance(operation, str) or not OPERATION_PATTERN.fullmatch(operation)
         ):
             continue
+        if request_id in seen_request_ids:
+            raise ValueError("candidate request IDs must be unique")
+        seen_request_ids.add(request_id)
         try:
             resource = ResourceClass(resource_name)
         except (TypeError, ValueError):
@@ -331,17 +338,41 @@ def build_shadow_decisions(
                 "reason": "invalid_request_timestamps",
             }
             continue
-        if any(key in raw and type(raw[key]) is not bool for key in ("mutates_target", "graphql_mutation", "is_apply")):
+        if type(raw.get("mutates_target")) is not bool:
+            unevaluated[request_id] = {
+                "request_id": request_id,
+                "status": "not_evaluated",
+                "reason": "missing_mutation_classification",
+            }
+            continue
+        if any(
+            key in raw and type(raw[key]) is not bool
+            for key in ("graphql_mutation", "is_apply")
+        ):
             unevaluated[request_id] = {
                 "request_id": request_id,
                 "status": "not_evaluated",
                 "reason": "invalid_trusted_classification",
             }
             continue
+        if operation == "graphql.request" and type(raw.get("graphql_mutation")) is not bool:
+            unevaluated[request_id] = {
+                "request_id": request_id,
+                "status": "not_evaluated",
+                "reason": "missing_graphql_mutation_classification",
+            }
+            continue
+        if operation in {"bootstrap.adoption", "bootstrap.self_adoption"} and type(raw.get("is_apply")) is not bool:
+            unevaluated[request_id] = {
+                "request_id": request_id,
+                "status": "not_evaluated",
+                "reason": "missing_bootstrap_apply_classification",
+            }
+            continue
+        graphql_mutation = raw.get("graphql_mutation") is True
+        is_apply = raw.get("is_apply") is True
         priority = priority_for_operation(
-            operation,
-            graphql_mutation=raw.get("graphql_mutation") is True,
-            is_apply=raw.get("is_apply") is True,
+            operation, graphql_mutation=graphql_mutation, is_apply=is_apply,
         )
         demand_by_id[request_id] = RequestDemand(
             request_id=request_id,
@@ -351,10 +382,10 @@ def build_shadow_decisions(
             priority_class=priority,
             admitted_at_epoch=admitted_at,
             estimated_cost_units=estimated_cost,
-            mutates_target=raw.get("mutates_target") is True,
+            mutates_target=raw["mutates_target"],
             due_at_epoch=due_at,
-            graphql_mutation=raw.get("graphql_mutation") is True,
-            is_apply=raw.get("is_apply") is True,
+            graphql_mutation=graphql_mutation,
+            is_apply=is_apply,
         )
 
     capacity = CapacityState(
