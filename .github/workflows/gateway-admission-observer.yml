@@ -17,6 +17,10 @@ on:
         description: Maximum age for operation-cost samples, selected from the baseline window
         required: true
         type: number
+      shadow_policy_json:
+        description: Optional one-run policy JSON for read-only shadow evaluation; does not configure production admission
+        required: false
+        type: string
 
 permissions:
   actions: read
@@ -61,10 +65,12 @@ jobs:
           SNAPSHOT_MAX_AGE_SECONDS: ${{ inputs.snapshot_max_age_seconds }}
           COST_SAMPLE_MAX_AGE_SECONDS: ${{ inputs.cost_sample_max_age_seconds }}
           GATEWAY_ADMISSION_POLICY_JSON: ${{ vars.GATEWAY_ADMISSION_POLICY_JSON }}
+          SHADOW_POLICY_JSON: ${{ inputs.shadow_policy_json }}
         run: |
           set -euo pipefail
-          if [ -n "$GATEWAY_ADMISSION_POLICY_JSON" ] && [ -f artifacts/current/candidates/latest.json ]; then
-            printf '%s' "$GATEWAY_ADMISSION_POLICY_JSON" > admission-policy.json
+          POLICY_JSON="${SHADOW_POLICY_JSON:-$GATEWAY_ADMISSION_POLICY_JSON}"
+          if [ -n "$POLICY_JSON" ] && [ -f artifacts/current/candidates/latest.json ]; then
+            printf '%s' "$POLICY_JSON" > admission-policy.json
             python scripts/aggregate_gateway_api_usage.py \
               --input-dir artifacts/current \
               --snapshot-max-age-seconds "$SNAPSHOT_MAX_AGE_SECONDS" \
