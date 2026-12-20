@@ -332,6 +332,7 @@ def main() -> int:
         with open(output_path, "a", encoding="utf-8") as output:
             deferred = queue_worker.get("rate_limit_deferred") is True
             output.write(f"dispatch_required={'true' if queue_worker['dispatch_required'] else 'false'}\n")
+            output.write("deleted_run_ids=" + ",".join(str(item) for item in queue_worker.get("deleted_run_ids", [])) + "\n")
             output.write(f"repository_inventory_available={'true' if repository_inventory.get('available') is True else 'false'}\n")
             output.write(f"repository_inventory_deferred={'true' if summary['repository_inventory_deferred'] else 'false'}\n")
             output.write("cancelled_run_ids=" + ",".join(
@@ -359,6 +360,7 @@ def main() -> int:
                 summary_file.write(f"- Repository-wide inventory error type: {repository_inventory['error_type']}\n")
             summary_file.write(f"- Repository-wide stale runs cancelled and verified: {len(repository_inventory.get('cancelled_run_ids', []))}\n")
             summary_file.write(f"- Durable queue runs cancelled and verified: {len(queue_worker['cancelled_run_ids'])}\n")
+            summary_file.write(f"- Durable queue worker records deleted and verified: {len(queue_worker.get('deleted_run_ids', []))}\n")
             if queue_worker.get("rate_limit_deferred") is True:
                 summary_file.write("### Queue wake deferred by explicit GitHub rate limit\n\n")
                 summary_file.write(f"- HTTP status: {queue_worker['http_status']}\n")
