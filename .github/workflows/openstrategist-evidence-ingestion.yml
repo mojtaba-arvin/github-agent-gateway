@@ -1,40 +1,30 @@
-name: OpenStrategist automated public evidence ingestion
+name: OpenStrategist exact read-only evidence collection
 
-run-name: OpenStrategist evidence ingestion / ${{ inputs.gateway_request_id || github.run_number }}
+run-name: OpenStrategist exact evidence collection / ${{ inputs.gateway_request_id }}
 
 on:
-  schedule:
-    - cron: "31 */6 * * *"
-    # One-time acceptance window for 2026-12-13 12:35 UTC; remove after the run.
-    - cron: "35 12 13 12 *"
   workflow_dispatch:
     inputs:
       gateway_request_id:
         description: Correlation ID supplied by the central Gateway
-        required: false
-        default: ""
+        required: true
         type: string
-      batch_size:
-        description: Maximum number of source repositories to collect in this run (1-25)
-        required: false
-        default: 25
+      gateway_source_issue_number:
+        description: Original Gateway request Issue number
+        required: true
         type: number
+      gateway_requester_id:
+        description: Trusted Gateway requester's GitHub user ID
+        required: true
+        type: string
+      gateway_requester_login:
+        description: Trusted Gateway requester's GitHub login
+        required: true
+        type: string
       exact_source_repository_ids:
-        description: JSON array of allowlisted public source repository IDs for exact-object collection
-        required: false
-        default: ""
+        description: JSON array of repository IDs that exactly matches the reviewed OpenStrategist collector map
+        required: true
         type: string
-      exact_object_numbers:
-        description: JSON array of exact Issue or Pull Request numbers
-        required: false
-        default: ""
-        type: string
-      exact_workflow_run_ids:
-        description: JSON array of exact Actions workflow run IDs
-        required: false
-        default: ""
-        type: string
-
 permissions:
   contents: read
 
@@ -73,47 +63,104 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-issues: write
 
-      - name: Mint exact-destination Gateway writer token
-        id: destination-token
+      - name: Mint exact-destination Gateway read token
+        id: destination-read-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
           client-id: ${{ vars.GATEWAY_APP_ID }}
           private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
           owner: mojtaba-arvin
           repositories: openstrategist
-          permission-contents: write
-          permission-pull-requests: write
-          permission-checks: read
+          permission-contents: read
 
-      - name: Check out OpenStrategist evidence destination
+      - name: Check out read-only OpenStrategist source state
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: mojtaba-arvin/openstrategist
           ref: main
           path: openstrategist-destination
-          token: ${{ steps.destination-token.outputs.token }}
-          persist-credentials: true
+          token: ${{ steps.destination-read-token.outputs.token }}
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
+      - name: Validate Gateway authorization and exact collection scope
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id }}
+          GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.gateway_source_issue_number }}
+          GATEWAY_REQUESTER_ID: ${{ inputs.gateway_requester_id }}
+          GATEWAY_REQUESTER_LOGIN: ${{ inputs.gateway_requester_login }}
+          EXACT_SOURCE_REPOSITORY_IDS: ${{ inputs.exact_source_repository_ids }}
+          DESTINATION_DIR: ${{ github.workspace }}/openstrategist-destination
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          def positive_integer_array(raw, label):
+              try:
+                  values = json.loads(raw)
+              except json.JSONDecodeError as exc:
+                  raise SystemExit(f"{label} must be a JSON array of positive integers") from exc
+              if not isinstance(values, list) or not values:
+                  raise SystemExit(f"{label} must be a non-empty JSON array")
+              if any(type(value) is not int or value <= 0 for value in values):
+                  raise SystemExit(f"{label} must contain only positive integers")
+              if len(set(values)) != len(values):
+                  raise SystemExit(f"{label} must not contain duplicate IDs")
+              return set(values)
+
+          if os.environ.get("GITHUB_ACTOR") != "mojtaba-repository-automation[bot]":
+              raise SystemExit("collection must be dispatched by the trusted Gateway App")
+          if not os.environ.get("GATEWAY_REQUEST_ID", "").strip():
+              raise SystemExit("a Gateway request ID is required")
+          try:
+              source_issue_number = int(os.environ.get("GATEWAY_SOURCE_ISSUE_NUMBER", "0"))
+              requester_id = int(os.environ.get("GATEWAY_REQUESTER_ID", "0"))
+          except ValueError as exc:
+              raise SystemExit("Gateway issue and requester inputs must be integers") from exc
+          if source_issue_number <= 0:
+              raise SystemExit("a valid originating Gateway Issue number is required")
+
+          destination = Path(os.environ["DESTINATION_DIR"])
+          mapping = json.loads((destination / "data/projects/collector-map.json").read_text(encoding="utf-8"))
+          owner = mapping.get("owner", {})
+          try:
+              owner_id = int(owner.get("github_user_id", 0))
+          except (TypeError, ValueError):
+              raise SystemExit("the reviewed collector-map owner ID is invalid")
+          if requester_id != owner_id or os.environ.get("GATEWAY_REQUESTER_LOGIN") != owner.get("login"):
+              raise SystemExit("the Gateway request actor does not match the reviewed collector-map owner")
+          allowed = {
+              int(repository_id)
+              for project in mapping.get("projects", [])
+              for repository_id in project.get("repository_ids", [])
+          }
+          requested = positive_integer_array(os.environ.get("EXACT_SOURCE_REPOSITORY_IDS", ""), "exact_source_repository_ids")
+          if requested != allowed:
+              raise SystemExit("requested repositories must exactly match the reviewed collector map")
+          print(f"Gateway authorization accepted for {len(requested)} exact allowlisted repository ID(s); persistence is disabled.")
+          PY
+
       - name: Install pinned Gateway App and schema validation dependencies
         run: python -m pip install --disable-pip-version-check PyJWT==2.10.1 cryptography==51.0.1 jsonschema==4.23.0
 
-      - name: Discover, collect, and validate bounded public evidence
+      - name: Collect exact allowlisted evidence and validate bundle
         id: collect
         env:
           GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}
           GATEWAY_APP_PRIVATE_KEY: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
           GITHUB_RUN_ID: ${{ github.run_id }}
           GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
-          GITHUB_RUN_NUMBER: ${{ github.run_number }}
-          BATCH_SIZE: ${{ inputs.batch_size || 25 }}
           EXACT_SOURCE_REPOSITORY_IDS: ${{ inputs.exact_source_repository_ids }}
-          EXACT_OBJECT_NUMBERS: ${{ inputs.exact_object_numbers }}
-          EXACT_WORKFLOW_RUN_IDS: ${{ inputs.exact_workflow_run_ids }}
+          MAX_PAGES_PER_ENDPOINT: "1"
+          OPENSTRATEGIST_MAX_PAGES: "1"
           OUTPUT_DIR: ${{ runner.temp }}/openstrategist-ingestion
           SUMMARY_JSON: ${{ runner.temp }}/openstrategist-ingestion-summary.json
           SUMMARY_MARKDOWN: ${{ runner.temp }}/openstrategist-ingestion-summary.md
@@ -128,13 +175,10 @@ jobs:
             --output-dir "$OUTPUT_DIR" \
             --summary-json "$SUMMARY_JSON" \
             --summary-markdown "$SUMMARY_MARKDOWN" \
-            --batch-size "$BATCH_SIZE" \
-            --run-number "$GITHUB_RUN_NUMBER" \
             --run-id "$GITHUB_RUN_ID" \
             --run-attempt "$GITHUB_RUN_ATTEMPT" \
             --exact-source-repository-ids "$EXACT_SOURCE_REPOSITORY_IDS" \
-            --exact-object-numbers "$EXACT_OBJECT_NUMBERS" \
-            --exact-workflow-run-ids "$EXACT_WORKFLOW_RUN_IDS"
+            --max-pages-per-endpoint "1"
 
       - name: Upload sanitized GitHub App API usage evidence
         if: always() && hashFiles('gateway-api-usage.json') != ''
@@ -145,123 +189,6 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Persist accepted bundles through a reviewed destination PR
-        if: steps.collect.outcome == 'success'
-        env:
-          GH_TOKEN: ${{ steps.destination-token.outputs.token }}
-          OUTPUT_DIR: ${{ runner.temp }}/openstrategist-ingestion
-          SUMMARY_MARKDOWN: ${{ runner.temp }}/openstrategist-ingestion-summary.md
-          SUMMARY_JSON: ${{ runner.temp }}/openstrategist-ingestion-summary.json
-          DESTINATION_DIR: ${{ github.workspace }}/openstrategist-destination
-        run: |
-          set -euo pipefail
-          if ! find "$OUTPUT_DIR/bundles" "$OUTPUT_DIR/candidates" "$OUTPUT_DIR/checkpoints" -type f -name '*.json' -print -quit | grep -q .; then
-            echo "No evidence or candidate state changes were produced; no destination PR is needed."
-            exit 0
-          fi
-          collection_mode="$(jq -r '.collection_mode // "batch"' "$SUMMARY_JSON")"
-          if [ "$collection_mode" = "exact_object" ]; then
-            branch="feat/issue-69-exact-evidence-run-${GITHUB_RUN_ID}"
-            exact_refs="$(jq -r '[.results[].exact_object_numbers[]?, .results[].workflow_run_ids[]?] | unique | map("#" + tostring) | join(", ")' "$SUMMARY_JSON")"
-            if [ -n "$exact_refs" ]; then
-              echo "" >> "$SUMMARY_MARKDOWN"
-              echo "Refs $exact_refs." >> "$SUMMARY_MARKDOWN"
-            fi
-            pr_title="feat(ingestion): collect exact historical GitHub objects"
-          else
-            branch="feat/issue-36-evidence-ingestion-run-${GITHUB_RUN_ID}"
-            echo "" >> "$SUMMARY_MARKDOWN"
-            echo "Refs #36." >> "$SUMMARY_MARKDOWN"
-            pr_title="feat(ingestion): ingest public github evidence batch"
-          fi
-          mkdir -p "$DESTINATION_DIR/data/ingestion/github" "$DESTINATION_DIR/data/source-candidates/github"
-          while IFS= read -r -d '' bundle_path; do
-            repository_id="$(basename "$(dirname "$bundle_path")")"
-            bundle_id="$(jq -r '.bundle_id' "$bundle_path")"
-            if [ -z "$bundle_id" ] || [ "$bundle_id" = "null" ] || [[ "$bundle_id" == */* ]]; then
-              echo "Evidence Bundle has an invalid logical bundle ID."
-              exit 1
-            fi
-            safe_bundle_id="$(printf '%s' "$bundle_id" | tr ':' '-')"
-            destination_bundle_dir="$DESTINATION_DIR/data/ingestion/github/$repository_id"
-            mkdir -p "$destination_bundle_dir"
-            rm -f "$destination_bundle_dir/$bundle_id.json"
-            cp "$bundle_path" "$destination_bundle_dir/$safe_bundle_id.json"
-          done < <(find "$OUTPUT_DIR/bundles" -type f -name '*.json' -print0)
-          cp -R "$OUTPUT_DIR/candidates/." "$DESTINATION_DIR/data/source-candidates/github/"
-          mkdir -p "$DESTINATION_DIR/data/ingestion/github/checkpoints"
-          cp -R "$OUTPUT_DIR/checkpoints/." "$DESTINATION_DIR/data/ingestion/github/checkpoints/"
-          git -C "$DESTINATION_DIR" config user.name "github-actions[bot]"
-          git -C "$DESTINATION_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git -C "$DESTINATION_DIR" checkout -b "$branch"
-          git -C "$DESTINATION_DIR" add data/ingestion/github data/source-candidates/github
-          changed_paths="$RUNNER_TEMP/openstrategist-changed-paths.txt"
-          deleted_paths="$RUNNER_TEMP/openstrategist-deleted-paths.txt"
-          git -C "$DESTINATION_DIR" diff --cached --no-renames --diff-filter=ACM --name-only > "$changed_paths"
-          git -C "$DESTINATION_DIR" diff --cached --no-renames --diff-filter=D --name-only > "$deleted_paths"
-          if git -C "$DESTINATION_DIR" diff --cached --quiet; then
-            echo "No new evidence changes to persist."
-            exit 0
-          fi
-          git -C "$DESTINATION_DIR" commit -m "feat(ingestion): append github evidence batch"
-          git -C "$DESTINATION_DIR" push --set-upstream origin "$branch"
-          pr_url="$(gh pr create \
-            --repo mojtaba-arvin/openstrategist \
-            --base main \
-            --head "$branch" \
-            --title "$pr_title" \
-            --body-file "$SUMMARY_MARKDOWN")"
-          echo "Created destination PR: $pr_url"
-          pr_head_sha="$(gh pr view "$pr_url" --repo mojtaba-arvin/openstrategist --json headRefOid --jq .headRefOid)"
-          if [[ ! "$pr_head_sha" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "Destination PR did not expose a valid exact head SHA."
-            exit 1
-          fi
-          echo "Waiting for required policy-gate on exact PR head $pr_head_sha."
-          deadline=$((SECONDS + 1200))
-          while true; do
-            checks_json="$(gh api "repos/mojtaba-arvin/openstrategist/commits/$pr_head_sha/check-runs?per_page=100")"
-            policy_state="$(jq -r '[.check_runs[] | select(.name == "policy-gate")] | if length == 0 then "missing" else max_by(.id) | "\(.status):\(.conclusion // "pending")" end' <<< "$checks_json")"
-            if [ "$policy_state" = "completed:success" ]; then
-              echo "Required policy-gate succeeded for exact PR head $pr_head_sha."
-              break
-            fi
-            if [[ "$policy_state" == completed:* ]]; then
-              echo "Required policy-gate completed unsuccessfully for exact PR head: $policy_state"
-              exit 1
-            fi
-            if [ "$SECONDS" -ge "$deadline" ]; then
-              echo "Timed out waiting for policy-gate on exact PR head $pr_head_sha."
-              exit 1
-            fi
-            echo "policy-gate state: $policy_state; retrying in 10 seconds."
-            sleep 10
-          done
-          current_head_sha="$(gh pr view "$pr_url" --repo mojtaba-arvin/openstrategist --json headRefOid --jq .headRefOid)"
-          if [ "$current_head_sha" != "$pr_head_sha" ]; then
-            echo "Destination PR head changed while waiting for policy-gate; refusing to merge stale evidence."
-            exit 1
-          fi
-          gh pr merge "$pr_url" --repo mojtaba-arvin/openstrategist --squash --delete-branch
-          git -C "$DESTINATION_DIR" fetch origin main
-          while IFS= read -r path; do
-            [ -n "$path" ] || continue
-            expected_blob="$(git -C "$DESTINATION_DIR" hash-object "$DESTINATION_DIR/$path")"
-            actual_blob="$(git -C "$DESTINATION_DIR" rev-parse "origin/main:$path")"
-            if [ "$expected_blob" != "$actual_blob" ]; then
-              echo "Destination read-back verification failed for an accepted evidence path."
-              exit 1
-            fi
-          done < "$changed_paths"
-          while IFS= read -r path; do
-            [ -n "$path" ] || continue
-            if git -C "$DESTINATION_DIR" rev-parse --verify "origin/main:$path" >/dev/null 2>&1; then
-              echo "Destination read-back found a legacy bundle path that should have been removed."
-              exit 1
-            fi
-          done < "$deleted_paths"
-          echo "Verified added/updated blobs and confirmed legacy bundle paths are absent on destination main."
-
       - name: Publish sanitized summary to the Gateway Issue Inbox
         if: always()
         env:
@@ -270,12 +197,12 @@ jobs:
         run: |
           set -euo pipefail
           if [ ! -s "$SUMMARY_MARKDOWN" ]; then
-            printf '%s\n' "# OpenStrategist automated collection" "" "- Run: ${GITHUB_RUN_ID}" "- Result: collection did not produce a summary; inspect the sanitized workflow status." > "$RUNNER_TEMP/inbox-summary.md"
+            printf '%s\n' "# OpenStrategist exact collection" "" "- Run: ${GITHUB_RUN_ID}" "- Result: collection did not produce a summary; inspect the sanitized workflow status." > "$RUNNER_TEMP/inbox-summary.md"
             SUMMARY_MARKDOWN="$RUNNER_TEMP/inbox-summary.md"
           fi
           issue_number="$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --search '"[OpenStrategist] Collection Inbox" in:title' --json number,title --jq '.[] | select(.title == "[OpenStrategist] Collection Inbox") | .number' | head -n 1)"
           if [ -z "$issue_number" ]; then
-            issue_number="$(gh api --method POST "repos/$GITHUB_REPOSITORY/issues" -f title="[OpenStrategist] Collection Inbox" -f body="Machine-maintained audit stream for automated OpenStrategist collection. No human-created requests or workflow dispatches are required." --jq .number)"
+            issue_number="$(gh api --method POST "repos/$GITHUB_REPOSITORY/issues" -f title="[OpenStrategist] Collection Inbox" -f body="Machine-maintained audit stream for Gateway-authorized exact-scope OpenStrategist collection. Each run requires a Gateway request and current owner-approved preflight." --jq .number)"
           fi
           gh issue comment "$issue_number" --body-file "$SUMMARY_MARKDOWN"
 
@@ -287,6 +214,7 @@ jobs:
           path: |
             ${{ runner.temp }}/openstrategist-ingestion/bundles/
             ${{ runner.temp }}/openstrategist-ingestion/candidates/
+            ${{ runner.temp }}/openstrategist-ingestion/checkpoints/
             ${{ runner.temp }}/openstrategist-ingestion/source/*/api-usage.json
             ${{ runner.temp }}/openstrategist-ingestion-summary.json
             ${{ runner.temp }}/openstrategist-ingestion-summary.md
