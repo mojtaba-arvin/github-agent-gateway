@@ -2677,7 +2677,7 @@ class P1RestCapabilityTests(unittest.TestCase):
                 if path.endswith("/commits/" + SHA):
                     return {"sha": SHA}
                 if path.endswith("/contents/VERSION?ref=" + SHA):
-                    return {"encoding": "base64", "content": base64.b64encode(b"1.2.3-dev.1\\n").decode()}
+                    return {"encoding": "base64", "content": base64.b64encode(b"1.2.3-dev.1\n").decode()}
                 return super().get(path)
             def paginate(self, path):
                 if path.endswith("/releases"):
@@ -3042,6 +3042,7 @@ class P1RestCapabilityTests(unittest.TestCase):
             "# Commit identity policy\n"
             "Only maintainer-authored commits are permitted.\n"
             "Do not use bot identities as the author.\n"
+            "The allow-automation-commits label is required. See scripts/check_commit_identity.py.\n"
         )
         class OwnerOnlyPolicy(FakeClient):
             def get(self, path):
@@ -3053,11 +3054,20 @@ class P1RestCapabilityTests(unittest.TestCase):
                     }
                 if path.endswith("/git/ref/heads/main"):
                     return {"object": {"sha": "c" * 40}}
+                if "/compare/" in path:
+                    return {"behind_by": 1}
                 if path.endswith("/contents/COMMIT_IDENTITY.md?ref=main"):
                     return {
                         "encoding": "base64",
                         "content": base64.b64encode(policy_text.encode()).decode(),
                         "sha": "d" * 40,
+                    }
+                if path.endswith("/contents/scripts/check_commit_identity.py?ref=main"):
+                    validator = 'AUTO_LOGINS = {"github-actions[bot]", "dependabot[bot]"}\n'
+                    return {
+                        "encoding": "base64",
+                        "content": base64.b64encode(validator.encode()).decode(),
+                        "sha": "f" * 40,
                     }
                 return super().get(path)
         client = OwnerOnlyPolicy()
@@ -3072,11 +3082,39 @@ class P1RestCapabilityTests(unittest.TestCase):
         self.assertEqual(result["data"]["target_commit_identity_policy"]["policy_blob_sha"], "d" * 40)
         self.assertFalse(any(method == "PUT" for method, _, _, _ in client.calls))
 
+    def test_update_branch_does_not_read_commit_policy_when_branch_is_already_up_to_date(self):
+        class UpToDate(FakeClient):
+            policy_reads = 0
+            def get(self, path):
+                if path.endswith("/pulls/12"):
+                    return {
+                        "number": 12, "state": "open", "merged": False, "labels": [],
+                        "head": {"repo": {"full_name": REPO}, "sha": "b" * 40},
+                        "base": {"ref": "main"},
+                    }
+                if path.endswith("/git/ref/heads/main"):
+                    return {"object": {"sha": "c" * 40}}
+                if "/compare/" in path:
+                    return {"behind_by": 0}
+                if path.endswith("/contents/COMMIT_IDENTITY.md?ref=main"):
+                    self.policy_reads += 1
+                    raise AssertionError("policy must not be checked for a no-op")
+                return super().get(path)
+        client = UpToDate()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.pull_requests.update_branch", {
+                "pull_number": 12, "expected_head_sha": "b" * 40,
+            }), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["data"]["already_up_to_date"])
+        self.assertEqual(client.policy_reads, 0)
+        self.assertFalse(any(method == "PUT" for method, _, _, _ in client.calls))
+
     def test_update_branch_commit_policy_allows_explicit_bot_allowlist_and_pr_label(self):
         policy_text = (
             "# Commit identity policy\n"
             "Genuine automation may author commits only for mojtaba-repository-automation[bot].\n"
-            "The allow-automation-commits label is required.\n"
+            "The allow-automation-commits label is required. See scripts/check_commit_identity.py.\n"
         )
         pull = {
             "labels": [{"name": "allow-automation-commits"}],
@@ -3088,6 +3126,13 @@ class P1RestCapabilityTests(unittest.TestCase):
                         "encoding": "base64",
                         "content": base64.b64encode(policy_text.encode()).decode(),
                         "sha": "e" * 40,
+                    }
+                if path.endswith("/contents/scripts/check_commit_identity.py?ref=main"):
+                    validator = 'AUTO_LOGINS = {"mojtaba-repository-automation[bot]"}\n'
+                    return {
+                        "encoding": "base64",
+                        "content": base64.b64encode(validator.encode()).decode(),
+                        "sha": "g" * 40,
                     }
                 return super().get(path)
         result = __import__("gateway.api_executor", fromlist=["_update_branch_commit_policy"])._update_branch_commit_policy(
@@ -3135,6 +3180,8 @@ class P1RestCapabilityTests(unittest.TestCase):
 
         self.assertEqual(result["status"], "error")
         self.assertEqual(result["data"]["http_status"], 422)
+        self.assertEqual(result["data"]["observed_commit_actor"]["id"], 365439602)
+        self.assertFalse(result["data"]["target_commit_identity_policy"]["policy_present"])
         self.assertEqual(result["data"]["github_message"], "Validation Failed")
         self.assertEqual(result["data"]["github_errors"], [{
             "resource": "PullRequest", "field": "head", "code": "custom",
