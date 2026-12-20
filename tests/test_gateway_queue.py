@@ -2076,14 +2076,14 @@ class QueueMarkerConflictReconciliationTests(unittest.TestCase):
 
     def result_comment(self,preview):
         body=(
-            "gateway-result:v1\\n\\n"
-            f"Request: {self.request_id}\\n"
-            f"Request digest: {self.digest}\\n"
-            f"Target repository: {self.repository}\\n"
-            f"Preview workflow run: {preview}\\n"
-            "Status: ok\\n"
-            "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/400\\n"
-            f"Queue workflow run: {self.queue_url}\\n"
+            "gateway-result:v1\n\n"
+            f"Request: {self.request_id}\n"
+            f"Request digest: {self.digest}\n"
+            f"Target repository: {self.repository}\n"
+            f"Preview workflow run: {preview}\n"
+            "Status: ok\n"
+            "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/400\n"
+            f"Queue workflow run: {self.queue_url}\n"
         )
         return {
             "id":99,
