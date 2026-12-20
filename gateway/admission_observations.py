@@ -75,7 +75,7 @@ def aggregate_usage_snapshots(
             not isinstance(snapshot, dict)
             or snapshot.get("schema_version") != 2
             or not isinstance(snapshot.get("operation"), str)
-            or not snapshot["operation"]
+            or not OPERATION_PATTERN.fullmatch(snapshot["operation"])
             or _integer(snapshot.get("generated_at_epoch")) is None
             or not isinstance(snapshot.get("groups"), list)
             or not isinstance(snapshot.get("rate_limits"), list)
@@ -140,7 +140,11 @@ def aggregate_usage_snapshots(
                 "reset_at_epoch": _integer(rate_limit.get("reset_at_epoch")),
                 "retry_after_epoch": _integer(rate_limit.get("retry_after_epoch")),
                 "source_operation": operation,
-                "source_capability_id": str(snapshot.get("capability_id") or "")[:80],
+                "source_capability_id": (
+                str(snapshot.get("capability_id") or "")[:80]
+                if re.fullmatch(r"[A-Za-z0-9._-]{1,80}", str(snapshot.get("capability_id") or ""))
+                else ""
+            ),
             }
             if resource_class == ResourceClass.SECONDARY.value:
                 if latest_secondary is None or (
