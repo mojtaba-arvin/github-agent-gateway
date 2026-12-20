@@ -255,20 +255,36 @@ def build_shadow_decisions(
     if not isinstance(raw_requests, list) or len(raw_requests) > MAX_SHADOW_CANDIDATES:
         raise ValueError("candidate snapshot requests must be a bounded array")
 
-    if aggregate.get("schema_version") != 1:
-        raise ValueError("aggregate snapshot does not match schema version 1")
     operation_cost_records = aggregate.get("operation_costs", [])
     budget_records = aggregate.get("resource_budgets", [])
     if not isinstance(operation_cost_records, list) or not isinstance(budget_records, list):
         raise ValueError("aggregate cost and budget collections must be arrays")
-    costs = {
-        (item.get("operation"), item.get("resource_class")): item.get("p95_cost_units")
-        for item in operation_cost_records
-        if isinstance(item, dict) and item.get("sample_status") == "ready"
-        and isinstance(item.get("operation"), str)
-        and isinstance(item.get("resource_class"), str)
-        and type(item.get("p95_cost_units")) is int and item["p95_cost_units"] > 0
-    }
+    operation_records: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for item in operation_cost_records:
+        if isinstance(item, dict) and isinstance(item.get("operation"), str):
+            operation_records[item["operation"]].append(item)
+    costs_by_operation: dict[str, dict[ResourceClass, int]] = {}
+    for operation, records in operation_records.items():
+        resource_costs: dict[ResourceClass, int] = {}
+        complete = bool(records)
+        for item in records:
+            try:
+                resource = ResourceClass(item.get("resource_class"))
+            except (TypeError, ValueError):
+                complete = False
+                break
+            cost = item.get("p95_cost_units")
+            if (
+                resource == ResourceClass.SECONDARY
+                or item.get("sample_status") != "ready"
+                or type(cost) is not int or cost < 1
+                or resource in resource_costs
+            ):
+                complete = False
+                break
+            resource_costs[resource] = cost
+        if complete and resource_costs:
+            costs_by_operation[operation] = resource_costs
     budgets: dict[ResourceClass, ResourceBudget] = {}
     for item in budget_records:
         if not isinstance(item, dict):
@@ -312,7 +328,6 @@ def build_shadow_decisions(
             continue
         request_id = raw.get("request_id")
         operation = raw.get("operation")
-        resource_name = raw.get("resource_class")
         if (
             not isinstance(request_id, str) or not REQUEST_ID_PATTERN.fullmatch(request_id)
             or not isinstance(operation, str) or not OPERATION_PATTERN.fullmatch(operation)
@@ -321,19 +336,16 @@ def build_shadow_decisions(
         if request_id in seen_request_ids:
             raise ValueError("candidate request IDs must be unique")
         seen_request_ids.add(request_id)
-        try:
-            resource = ResourceClass(resource_name)
-        except (TypeError, ValueError):
-            unevaluated[request_id] = {"request_id": request_id, "status": "not_evaluated", "reason": "unknown_resource_class"}
-            continue
-        estimated_cost = costs.get((operation, resource.value))
-        if estimated_cost is None:
+        resource_costs = costs_by_operation.get(operation)
+        if not resource_costs:
             unevaluated[request_id] = {
                 "request_id": request_id,
                 "status": "not_evaluated",
                 "reason": "insufficient_cost_samples",
             }
             continue
+        ordered_costs = tuple(sorted(resource_costs.items(), key=lambda item: item[0].value))
+        resource, estimated_cost = ordered_costs[0]
         target_id = raw.get("target_id")
         if not isinstance(target_id, str) or not TARGET_ID_PATTERN.fullmatch(target_id):
             unevaluated[request_id] = {
@@ -399,6 +411,7 @@ def build_shadow_decisions(
             due_at_epoch=due_at,
             graphql_mutation=graphql_mutation,
             is_apply=is_apply,
+            resource_costs=ordered_costs,
         )
 
     capacity = CapacityState(
@@ -420,6 +433,13 @@ def build_shadow_decisions(
             "priority_class": item.priority_class.name.lower(),
             "effective_priority": item.effective_priority,
             "retry_at_epoch": item.retry_at_epoch,
+            "resource_costs": [
+                {"resource_class": resource.value, "cost_units": cost}
+                for resource, cost in item.resource_costs
+            ],
+            "blocked_resource_class": (
+                item.blocked_resource_class.value if item.blocked_resource_class else None
+            ),
         }
         for item in decisions
     }
