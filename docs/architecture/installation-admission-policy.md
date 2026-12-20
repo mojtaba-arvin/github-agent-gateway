@@ -57,6 +57,16 @@ A detected secondary/abuse limit is recorded as a separate `secondary` cooldown 
 
 Artifacts remain sanitized aggregates: no token, raw URL, request/response body, owner/repository identifier, or branch/ref value is stored. The schema provides observations only; it does not change dispatch or infer numeric budgets.
 
+## Bounded aggregation and shadow evaluation
+
+`gateway.admission_observations` aggregates at most 100 sanitized schema-v2 usage artifacts. It uses only `credential_kind=installation` for capacity and cost evidence, filters rate-limit snapshots by their own observation time, and filters operation-cost samples by the artifact's `generated_at_epoch`. The snapshot age and cost-sample window are explicit inputs, not guessed constants.
+
+Per-operation/resource-class cost samples are aggregated per logical operation run. Nearest-rank p50/p95 values are published only after at least five valid samples; otherwise the operation is marked `insufficient_samples` and cannot be used to guess an admission cost. The aggregator selects the latest fresh snapshot for each resource class and the latest secondary-limit event for the global cooldown.
+
+The optional shadow evaluator requires both an explicit policy object and a candidate snapshot. It requires opaque SHA-256 target identifiers, explicit mutation classification, trusted GraphQL mutation classification, and validated Bootstrap Apply state. Requests without sufficient cost samples are marked `not_evaluated`. Shadow decisions are reports only; they never alter queue markers, dispatch, retry timing, or target state.
+
+The CLI `scripts/aggregate_gateway_api_usage.py` consumes a directory of downloaded `gateway-api-usage.json` artifacts and writes a bounded JSON report plus an optional Markdown summary. It performs no network calls. Workflow scheduling and cross-run artifact download remain a separate integration step.
+
 ## Decision outcomes
 
 The pure selector returns an explicit decision for every request, including:
