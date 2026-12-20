@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,6 +15,23 @@ from scripts.openstrategist_ingest import audit_bundle_file, checkpoint_for, col
 
 
 class ApiUsageArtifactWrapperTests(unittest.TestCase):
+    def test_direct_script_help_bootstraps_repository_root_before_gateway_imports(self):
+        repository_root = Path(__file__).resolve().parents[1]
+        script = repository_root / "scripts" / "openstrategist_ingest.py"
+        environment = os.environ.copy()
+        environment.pop("PYTHONPATH", None)
+        result = subprocess.run(
+            [sys.executable, str(script), "--help"],
+            cwd=tempfile.gettempdir(),
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        self.assertIn("--collector-root", result.stdout)
+
     def test_ingestion_main_writes_usage_artifact_even_when_collection_fails(self):
         with patch.object(ingestion, "_main", side_effect=RuntimeError("controlled failure")):
             with patch.object(ingestion, "write_usage_artifact") as write_artifact:
