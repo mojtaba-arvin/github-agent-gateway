@@ -95,20 +95,26 @@ class MinimizedMetadataTests(unittest.TestCase):
 
 
 class WorkflowContractTests(unittest.TestCase):
-    def test_gateway_workflow_exposes_exact_mode_and_pins_reviewed_collector_source(self):
+    def test_gateway_workflow_exposes_only_exact_read_only_authorized_collection(self):
         root = Path(__file__).resolve().parents[1]
         workflow = (root / ".github/workflows/openstrategist-evidence-ingestion.yml").read_text(encoding="utf-8")
-        self.assertIn("exact_source_repository_ids", workflow)
-        self.assertIn("exact_object_numbers", workflow)
-        self.assertIn("exact_workflow_run_ids", workflow)
         self.assertIn("ref: 13ce41432c60bb15a1a7170b7fa38fa6ed2c6b44", workflow)
-        self.assertIn("--exact-source-repository-ids", workflow)
-        self.assertIn("--exact-object-numbers", workflow)
-        self.assertIn("--exact-workflow-run-ids", workflow)
-        self.assertIn('branch="feat/issue-69-exact-evidence-run-${GITHUB_RUN_ID}"', workflow)
-        self.assertNotIn('branch="feat/exact-github-evidence-run-', workflow)
-        self.assertIn("policy-gate", workflow)
-        self.assertIn("rev-parse \"origin/main:$path\"", workflow)
+        self.assertIn("gateway_request_id:", workflow)
+        self.assertIn("gateway_source_issue_number:", workflow)
+        self.assertIn("gateway_requester_id:", workflow)
+        self.assertIn("gateway_requester_login:", workflow)
+        self.assertIn("exact_source_repository_ids:", workflow)
+        self.assertIn("mojtaba-repository-automation[bot]", workflow)
+        self.assertIn("requested != allowed", workflow)
+        self.assertIn('OPENSTRATEGIST_MAX_PAGES: "1"', workflow)
+        self.assertIn('--max-pages-per-endpoint "1"', workflow)
+        self.assertIn("permission-contents: read", workflow)
+        self.assertNotIn("\\n  schedule:", workflow)
+        self.assertNotIn("Persist accepted bundles", workflow)
+        self.assertNotIn("gh pr merge", workflow)
+        self.assertNotIn("permission-contents: write", workflow)
+        self.assertNotIn("permission-pull-requests: write", workflow)
+
 
 
 class DeterministicEvidenceTests(unittest.TestCase):
