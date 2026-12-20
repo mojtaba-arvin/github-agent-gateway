@@ -86,6 +86,7 @@ class RequestDemand:
     due_at_epoch: int = 0
     graphql_mutation: bool = False
     is_apply: bool = False
+    resource_costs: tuple[tuple[ResourceClass, int], ...] | Mapping[ResourceClass, int] = ()
 
     def __post_init__(self) -> None:
         if not self.request_id or not self.operation or not self.target_repository:
@@ -98,10 +99,31 @@ class RequestDemand:
             raise ValueError("request resource class must be explicit")
         if not isinstance(self.priority_class, PriorityClass):
             raise ValueError("request priority class must be explicit")
+        if self.resource_class == ResourceClass.SECONDARY:
+            raise ValueError("secondary rate limits are represented by the global cooldown overlay")
         if self.priority_class != priority_for_operation(
             self.operation, graphql_mutation=self.graphql_mutation, is_apply=self.is_apply,
         ):
             raise ValueError("request priority must match the reviewed operation allowlist")
+        if isinstance(self.resource_costs, Mapping):
+            raw_costs = list(self.resource_costs.items())
+        elif self.resource_costs:
+            raw_costs = list(self.resource_costs)
+        else:
+            raw_costs = [(self.resource_class, self.estimated_cost_units)]
+        normalized_costs: dict[ResourceClass, int] = {}
+        for item in raw_costs:
+            if not isinstance(item, (tuple, list)) or len(item) != 2:
+                raise ValueError("resource costs must be resource/cost pairs")
+            resource, cost = item
+            if not isinstance(resource, ResourceClass) or resource == ResourceClass.SECONDARY:
+                raise ValueError("request resource costs must use concrete resource buckets")
+            if type(cost) is not int or cost < 1 or resource in normalized_costs:
+                raise ValueError("resource costs must be unique positive integer amounts")
+            normalized_costs[resource] = cost
+        if not normalized_costs or normalized_costs.get(self.resource_class) != self.estimated_cost_units:
+            raise ValueError("primary resource and estimated cost must match the resource-cost map")
+        object.__setattr__(self, "resource_costs", tuple(sorted(normalized_costs.items(), key=lambda item: item[0].value)))
 
 
 @dataclass(frozen=True)
@@ -132,6 +154,8 @@ class AdmissionDecision:
     priority_class: PriorityClass
     effective_priority: int
     retry_at_epoch: int | None = None
+    resource_costs: tuple[tuple[ResourceClass, int], ...] = ()
+    blocked_resource_class: ResourceClass | None = None
 
 
 def resource_class_for_request(
