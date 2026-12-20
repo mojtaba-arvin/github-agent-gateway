@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from enum import Enum, IntEnum
 from typing import Mapping, Sequence
 
+from .api_contract import OPERATIONS
+
 
 class ResourceClass(str, Enum):
     REST_CORE = "rest_core"
@@ -160,18 +162,22 @@ _APPLY_RELEASE_OPERATIONS = frozenset({
     "rest.pull_requests.apply_artifact_patch",
     "rest.refs.create",
     "rest.refs.delete",
+    "rest.request",
     "bootstrap.adoption.apply",
     "bootstrap.self_adoption.apply",
     "bootstrap.template_update.apply",
 })
 
 
-def priority_for_operation(operation: str) -> PriorityClass:
-    """Derive priority from a reviewed operation allowlist, never request input."""
+def priority_for_operation(operation: str, *, graphql_mutation: bool = False) -> PriorityClass:
+    """Derive priority from the reviewed API registry, never request-supplied priority."""
     normalized = str(operation or "").strip().casefold()
     if normalized in _RECOVERY_OPERATIONS:
         return PriorityClass.RECOVERY
-    if normalized in _APPLY_RELEASE_OPERATIONS:
+    if normalized in _APPLY_RELEASE_OPERATIONS or graphql_mutation:
+        return PriorityClass.APPLY_RELEASE
+    spec = OPERATIONS.get(normalized)
+    if spec is not None and any(permission == "write" for permission in spec.permissions.values()):
         return PriorityClass.APPLY_RELEASE
     return PriorityClass.BACKGROUND
 
