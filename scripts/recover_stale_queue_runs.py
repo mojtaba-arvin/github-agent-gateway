@@ -277,6 +277,7 @@ def recover_queue_worker(token: str, owner: str, name: str, now: int) -> dict[st
     queued: list[dict[str, Any]] | None = None
     in_progress: list[dict[str, Any]] | None = None
     cancelled: list[int] = []
+    deleted: list[int] = []
     skipped: list[dict[str, Any]] = []
     try:
         workflow, _ = queue.api(token, "GET", f"/repos/{owner}/{name}/actions/workflows/gateway-inbox-queue.yml")
@@ -301,6 +302,8 @@ def recover_queue_worker(token: str, owner: str, name: str, now: int) -> dict[st
             outcome = cancel_stale_queue_worker(token, owner, name, workflow_id, run, now)
             if outcome == "cancelled_verified":
                 cancelled.append(run_id)
+            elif outcome == "deleted_verified":
+                deleted.append(run_id)
             elif outcome not in {"assigned_jobs", "state_changed", "recent_after_recheck", "terminal_race"}:
                 skipped.append({"run_id": run_id, "reason": outcome})
 
@@ -331,6 +334,7 @@ def recover_queue_worker(token: str, owner: str, name: str, now: int) -> dict[st
             "queued_before": len(queued),
             "in_progress_before": len(in_progress),
             "cancelled_run_ids": cancelled,
+            "deleted_run_ids": deleted,
             "skipped": skipped,
             "queued_after": len(queued_after),
             "in_progress_after": len(in_progress_after),
@@ -348,6 +352,7 @@ def recover_queue_worker(token: str, owner: str, name: str, now: int) -> dict[st
             "queued_before": len(queued) if queued is not None else None,
             "in_progress_before": len(in_progress) if in_progress is not None else None,
             "cancelled_run_ids": cancelled,
+            "deleted_run_ids": deleted,
             "skipped": skipped,
             "queued_after": None,
             "in_progress_after": None,
