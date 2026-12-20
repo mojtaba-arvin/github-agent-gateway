@@ -1,14 +1,10 @@
 name: Gateway installation admission observer
 
-run-name: Gateway admission observation / ${{ inputs.gateway_request_id }}
+run-name: Gateway admission observation / ${{ github.run_id }}
 
 on:
   workflow_dispatch:
     inputs:
-      gateway_request_id:
-        description: Correlation ID injected by the protected Gateway dispatcher
-        required: true
-        type: string
       snapshot_max_age_seconds:
         description: Maximum age for installation rate-limit snapshots, selected from the current operating window
         required: true
