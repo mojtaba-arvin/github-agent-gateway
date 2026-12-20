@@ -54,12 +54,12 @@ class OpenStrategistDiscoveryWorkflowTests(unittest.TestCase):
 
     def test_ingestion_workflow_requires_gateway_identity_and_exact_read_only_scope(self):
         workflow = INGESTION_WORKFLOW.read_text(encoding="utf-8")
-        dispatch = workflow.split("  workflow_dispatch:", 1)[1].split("\\npermissions:", 1)[0]
+        dispatch = workflow.split("  workflow_dispatch:", 1)[1].split("\npermissions:", 1)[0]
         for name in ("gateway_request_id", "gateway_source_issue_number", "gateway_requester_id", "gateway_requester_login", "exact_source_repository_ids"):
             self.assertIn(f"      {name}:", dispatch)
-            block = dispatch.split(f"      {name}:", 1)[1].split("\\n      ", 1)[0]
+            block = dispatch.split(f"      {name}:", 1)[1].split("\n      ", 1)[0]
             self.assertIn("required: true", block)
-        self.assertNotIn("\\n  schedule:", workflow)
+        self.assertNotIn("\n  schedule:", workflow)
         self.assertNotIn("batch_size:", workflow)
         self.assertNotIn("Persist accepted bundles", workflow)
         self.assertNotIn("gh pr create", workflow)
