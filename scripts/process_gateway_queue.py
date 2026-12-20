@@ -1909,11 +1909,6 @@ def main()->int:
             summary.append(f"Issue #{issue['number']}: maximum retry count reached; manual review required.")
             note_due_not_selected(issue,record,"maximum automatic retry count reached")
             continue
-        slot_disposition=queue_batch_slot_disposition(len(ready),ready_repositories,request.repository)
-        if slot_disposition=="target_serialization":
-            summary.append(f"Issue #{issue['number']}: another request for this target is already in the batch; deferred to the next drain.")
-            note_due_not_selected(issue,record,"another request for this target is already in the current batch")
-            continue
         try:
             admitted_sha=admitted_gateway_revision(record)
         except ValueError:
@@ -1923,6 +1918,17 @@ def main()->int:
             index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
             summary.append(f"Issue #{issue['number']}: admitted Gateway revision is missing or invalid; manual review required.")
             note_due_not_selected(issue,record,"immutable admitted Gateway SHA is missing or invalid")
+            continue
+        shadow_candidate=admission_candidate_record(request,record,issue,now)
+        if shadow_candidate is not None:
+            if len(shadow_requests)<MAX_ADMISSION_SHADOW_CANDIDATES:
+                shadow_requests.append(shadow_candidate)
+            else:
+                shadow_requests_truncated=True
+        slot_disposition=queue_batch_slot_disposition(len(ready),ready_repositories,request.repository)
+        if slot_disposition=="target_serialization":
+            summary.append(f"Issue #{issue['number']}: another request for this target is already in the batch; deferred to the next drain.")
+            note_due_not_selected(issue,record,"another request for this target is already in the current batch")
             continue
         queue_run_id=os.environ.get("GITHUB_RUN_ID","")
         queue_run_url=(os.environ.get("GITHUB_SERVER_URL","https://github.com")+"/"+repository+"/actions/runs/"+queue_run_id) if queue_run_id.isdigit() else ""
@@ -1937,12 +1943,6 @@ def main()->int:
                 record["batch_authorization"]=batch_authorization
         api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
         ready.append({"issue_number":str(issue["number"]),"request_id":request.request_id,"request_digest":digest,"actor_id":str(actor["id"]),"repository":request.repository,"idempotency_key":str(request.params.get("idempotency_key","")),"operation":request.operation,"queue_attempt":str(record["attempt"]),"queue_run_id":queue_run_id,"preview_run_url":record.get("preview_run",""),"gateway_sha":admitted_sha,"self_dispatches_inbox":is_serialized_inbox_self_dispatch(request,repository)})
-        shadow_candidate=admission_candidate_record(request,record,issue,now)
-        if shadow_candidate is not None:
-            if len(shadow_requests)<MAX_ADMISSION_SHADOW_CANDIDATES:
-                shadow_requests.append(shadow_candidate)
-            else:
-                shadow_requests_truncated=True
         try: selected_wait_seconds.append(max(0,now-epoch(str(issue.get("created_at","")))))
         except (ValueError,OverflowError): pass
         summary.append(f"Issue #{issue['number']}: scheduled Apply attempt {record['attempt']} with {lease_minutes}-minute lease.")
