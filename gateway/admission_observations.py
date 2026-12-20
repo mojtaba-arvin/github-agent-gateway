@@ -18,6 +18,7 @@ from .admission import (
 
 MAX_USAGE_SNAPSHOTS = 100
 MIN_COST_SAMPLES_FOR_PERCENTILES = 5
+MAX_SHADOW_CANDIDATES = 100
 VALID_CREDENTIAL_KINDS = frozenset({"installation"})
 RESOURCE_CLASS_NAMES = frozenset(item.value for item in ResourceClass)
 REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
@@ -242,8 +243,8 @@ def build_shadow_decisions(
     if not isinstance(candidates, Mapping) or candidates.get("schema_version") != 1:
         raise ValueError("candidate snapshot does not match schema version 1")
     raw_requests = candidates.get("requests")
-    if not isinstance(raw_requests, list):
-        raise ValueError("candidate snapshot requests must be an array")
+    if not isinstance(raw_requests, list) or len(raw_requests) > MAX_SHADOW_CANDIDATES:
+        raise ValueError("candidate snapshot requests must be a bounded array")
 
     if aggregate.get("schema_version") != 1:
         raise ValueError("aggregate snapshot does not match schema version 1")
@@ -414,4 +415,10 @@ def build_shadow_decisions(
         for item in decisions
     }
     rendered.update(unevaluated)
-    return [rendered[item["request_id"]] for item in raw_requests if isinstance(item, dict) and item.get("request_id") in rendered]
+    return [
+        rendered[item["request_id"]]
+        for item in raw_requests
+        if isinstance(item, dict)
+        and isinstance(item.get("request_id"), str)
+        and item["request_id"] in rendered
+    ]
