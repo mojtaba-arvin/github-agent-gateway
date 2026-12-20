@@ -17,6 +17,10 @@ on:
         description: Maximum age for operation-cost samples, selected from the baseline window
         required: true
         type: number
+      shadow_policy_json:
+        description: Optional one-run policy JSON for read-only shadow evaluation; does not configure production admission
+        required: false
+        type: string
 
 permissions:
   actions: read
@@ -51,8 +55,8 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          python scripts/download_gateway_api_usage_artifacts.py \
-            --output-dir artifacts/current \
+          python scripts/download_gateway_api_usage_artifacts.py \\
+            --output-dir artifacts/current \\
             --manifest artifacts/manifest.json
 
       - name: Aggregate installation resource and operation-cost evidence
@@ -61,24 +65,26 @@ jobs:
           SNAPSHOT_MAX_AGE_SECONDS: ${{ inputs.snapshot_max_age_seconds }}
           COST_SAMPLE_MAX_AGE_SECONDS: ${{ inputs.cost_sample_max_age_seconds }}
           GATEWAY_ADMISSION_POLICY_JSON: ${{ vars.GATEWAY_ADMISSION_POLICY_JSON }}
+          SHADOW_POLICY_JSON: ${{ inputs.shadow_policy_json }}
         run: |
           set -euo pipefail
-          if [ -n "$GATEWAY_ADMISSION_POLICY_JSON" ] && [ -f artifacts/current/candidates/latest.json ]; then
-            printf '%s' "$GATEWAY_ADMISSION_POLICY_JSON" > admission-policy.json
-            python scripts/aggregate_gateway_api_usage.py \
-              --input-dir artifacts/current \
-              --snapshot-max-age-seconds "$SNAPSHOT_MAX_AGE_SECONDS" \
-              --cost-sample-max-age-seconds "$COST_SAMPLE_MAX_AGE_SECONDS" \
-              --policy-json admission-policy.json \
-              --candidates-json artifacts/current/candidates/latest.json \
-              --output admission-observations.json \
+          POLICY_JSON="${SHADOW_POLICY_JSON:-$GATEWAY_ADMISSION_POLICY_JSON}"
+          if [ -n "$POLICY_JSON" ] && [ -f artifacts/current/candidates/latest.json ]; then
+            printf '%s' "$POLICY_JSON" > admission-policy.json
+            python scripts/aggregate_gateway_api_usage.py \\
+              --input-dir artifacts/current \\
+              --snapshot-max-age-seconds "$SNAPSHOT_MAX_AGE_SECONDS" \\
+              --cost-sample-max-age-seconds "$COST_SAMPLE_MAX_AGE_SECONDS" \\
+              --policy-json admission-policy.json \\
+              --candidates-json artifacts/current/candidates/latest.json \\
+              --output admission-observations.json \\
               --summary admission-observations.md
           else
-            python scripts/aggregate_gateway_api_usage.py \
-              --input-dir artifacts/current \
-              --snapshot-max-age-seconds "$SNAPSHOT_MAX_AGE_SECONDS" \
-              --cost-sample-max-age-seconds "$COST_SAMPLE_MAX_AGE_SECONDS" \
-              --output admission-observations.json \
+            python scripts/aggregate_gateway_api_usage.py \\
+              --input-dir artifacts/current \\
+              --snapshot-max-age-seconds "$SNAPSHOT_MAX_AGE_SECONDS" \\
+              --cost-sample-max-age-seconds "$COST_SAMPLE_MAX_AGE_SECONDS" \\
+              --output admission-observations.json \\
               --summary admission-observations.md
           fi
 
