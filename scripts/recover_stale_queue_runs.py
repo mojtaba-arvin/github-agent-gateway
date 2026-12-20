@@ -193,16 +193,25 @@ def cancel_stale_queue_worker(
                 return "state_changed"
             if not read_zero_jobs():
                 return "assigned_jobs"
-            # GitHub can leave a zero-job queued run in a state where both cancel
-            # endpoints return 409. Delete only this exact stale queue-worker record;
-            # durable requests remain in Issues and are re-read by the next scan.
+
+            # A bounded DELETE is the preferred cleanup when GitHub has left an
+            # exact stale zero-job queue run orphaned. If GitHub also rejects that
+            # request, retain the record and authorize only a serialized replacement.
             try:
                 queue.api(token, "DELETE", f"/repos/{owner}/{name}/actions/runs/{run_id}")
             except queue.QueueAPIError as delete_exc:
-                if delete_exc.status not in {404, 409, 403}:
+                if delete_exc.status not in {404, 403, 409}:
                     raise
-                if delete_exc.status != 404:
-                    return "delete_conflict_manual_review"
+                if delete_exc.status == 404:
+                    return "deleted_verified"
+                latest, _ = queue.api(token, "GET", f"/repos/{owner}/{name}/actions/runs/{run_id}")
+                if latest.get("status") == "completed":
+                    return "terminal_race"
+                if latest.get("status") != "queued" or any(latest.get(key) != run.get(key) for key in identity):
+                    return "state_changed"
+                if not read_zero_jobs():
+                    return "assigned_jobs"
+                return "delete_conflict_replacement_candidate"
 
             try:
                 queue.api(token, "GET", f"/repos/{owner}/{name}/actions/runs/{run_id}")
@@ -220,6 +229,47 @@ def cancel_stale_queue_worker(
             return "state_changed"
         queue.time.sleep(1)
     return "force_cancel_unverified" if force_cancel else "cancel_unverified"
+
+
+def _verified_zero_job_replacement_candidate(
+    token: str,
+    owner: str,
+    name: str,
+    workflow_id: int,
+    run: dict[str, Any],
+    now: int,
+) -> bool:
+    """Revalidate a sole stale queue run before dispatching one serialized replacement."""
+    run_id = run.get("id")
+    if (
+        type(run_id) is not int
+        or run_id <= 0
+        or run.get("workflow_id") != workflow_id
+        or run.get("path") != ".github/workflows/gateway-inbox-queue.yml"
+        or run.get("event") not in {"workflow_dispatch", "schedule"}
+        or run.get("head_branch") != "main"
+        or run.get("status") != "queued"
+    ):
+        return False
+    created_at = run.get("created_at")
+    if not isinstance(created_at, str) or now - queue.epoch(created_at) < queue.STALE_QUEUED_RUN_AGE_SECONDS:
+        return False
+    jobs_payload, _ = queue.api(
+        token, "GET", f"/repos/{owner}/{name}/actions/runs/{run_id}/jobs?per_page=100"
+    )
+    jobs = jobs_payload.get("jobs") if isinstance(jobs_payload, dict) else None
+    total = jobs_payload.get("total_count") if isinstance(jobs_payload, dict) else None
+    if not isinstance(jobs, list) or type(total) is not int or total != len(jobs):
+        raise ValueError("replacement queue worker job inventory is incomplete")
+    if jobs:
+        return False
+    latest, _ = queue.api(token, "GET", f"/repos/{owner}/{name}/actions/runs/{run_id}")
+    identity = ("workflow_id", "path", "event", "head_branch", "created_at")
+    return (
+        latest.get("status") == "queued"
+        and all(latest.get(key) == run.get(key) for key in identity)
+        and now - queue.epoch(str(latest.get("created_at") or "")) >= queue.STALE_QUEUED_RUN_AGE_SECONDS
+    )
 
 
 def recover_queue_worker(token: str, owner: str, name: str, now: int) -> dict[str, Any]:
@@ -259,6 +309,26 @@ def recover_queue_worker(token: str, owner: str, name: str, now: int) -> dict[st
 
         queued_after = _workflow_runs(token, owner, name, workflow_id, "queued")
         in_progress_after = _workflow_runs(token, owner, name, workflow_id, "in_progress")
+        replacement_run_id = None
+        replacement_candidates = {
+            item.get("run_id")
+            for item in skipped
+            if item.get("reason") in {
+                "force_cancel_conflict_replacement_candidate",
+                "delete_conflict_replacement_candidate",
+            }
+        }
+        # The queue workflow's shared concurrency group is the serialization boundary.
+        # If GitHub refuses both cancel endpoints, allow one replacement only when the
+        # exact stale run remains the sole queued worker, has zero jobs, and no worker
+        # is in progress. A late start of the old run and the replacement cannot overlap.
+        if not in_progress_after and len(queued_after) == 1:
+            candidate = queued_after[0]
+            if candidate.get("id") in replacement_candidates and _verified_zero_job_replacement_candidate(
+                token, owner, name, workflow_id, candidate, now
+            ):
+                replacement_run_id = candidate["id"]
+        dispatch_required = not in_progress_after and (not queued_after or replacement_run_id is not None)
         return {
             "workflow_id": workflow_id,
             "queued_before": len(queued),
@@ -268,7 +338,8 @@ def recover_queue_worker(token: str, owner: str, name: str, now: int) -> dict[st
             "skipped": skipped,
             "queued_after": len(queued_after),
             "in_progress_after": len(in_progress_after),
-            "dispatch_required": not queued_after and not in_progress_after,
+            "replacement_dispatch_run_id": replacement_run_id,
+            "dispatch_required": dispatch_required,
         }
     except queue.QueueAPIError as exc:
         from gateway.rate_limit import is_rate_limit_response, safe_rate_limit_headers, retry_at_iso
@@ -332,7 +403,6 @@ def main() -> int:
         with open(output_path, "a", encoding="utf-8") as output:
             deferred = queue_worker.get("rate_limit_deferred") is True
             output.write(f"dispatch_required={'true' if queue_worker['dispatch_required'] else 'false'}\n")
-            output.write("deleted_run_ids=" + ",".join(str(item) for item in queue_worker.get("deleted_run_ids", [])) + "\n")
             output.write(f"repository_inventory_available={'true' if repository_inventory.get('available') is True else 'false'}\n")
             output.write(f"repository_inventory_deferred={'true' if summary['repository_inventory_deferred'] else 'false'}\n")
             output.write("cancelled_run_ids=" + ",".join(
@@ -360,7 +430,6 @@ def main() -> int:
                 summary_file.write(f"- Repository-wide inventory error type: {repository_inventory['error_type']}\n")
             summary_file.write(f"- Repository-wide stale runs cancelled and verified: {len(repository_inventory.get('cancelled_run_ids', []))}\n")
             summary_file.write(f"- Durable queue runs cancelled and verified: {len(queue_worker['cancelled_run_ids'])}\n")
-            summary_file.write(f"- Durable queue worker records deleted and verified: {len(queue_worker.get('deleted_run_ids', []))}\n")
             if queue_worker.get("rate_limit_deferred") is True:
                 summary_file.write("### Queue wake deferred by explicit GitHub rate limit\n\n")
                 summary_file.write(f"- HTTP status: {queue_worker['http_status']}\n")
