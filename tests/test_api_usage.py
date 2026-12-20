@@ -58,38 +58,50 @@ class ApiUsageCollectorTests(unittest.TestCase):
 
     def test_aggregates_attempts_by_safe_dimensions_and_rate_limit_resource(self):
         collector = ApiUsageCollector("rest.releases.create", "GH-012")
-        collector.record(
-            credential_kind="installation",
-            api_family="rest",
-            method="POST",
-            endpoint="/repos/private-owner/private-repo/releases?draft=true",
-            status_code=201,
-            elapsed_ms=12,
-            headers={
-                "X-RateLimit-Limit": "5000",
-                "X-RateLimit-Remaining": "4990",
-                "X-RateLimit-Reset": "1797048000",
-                "X-RateLimit-Resource": "core",
-                "Authorization": "Bearer never-store-this",
-            },
-        )
-        collector.record(
-            credential_kind="installation",
-            api_family="graphql",
-            method="POST",
-            endpoint="/graphql",
-            status_code=403,
-            elapsed_ms=8,
-            headers={"X-RateLimit-Resource": "graphql", "X-RateLimit-Remaining": "0"},
-            rate_limit_cost=3,
-        )
+        with patch("gateway.api_usage.time.time", return_value=1797048000):
+            collector.record(
+                credential_kind="installation",
+                api_family="rest",
+                method="POST",
+                endpoint="/repos/private-owner/private-repo/releases?draft=true",
+                status_code=201,
+                elapsed_ms=12,
+                headers={
+                    "X-RateLimit-Limit": "5000",
+                    "X-RateLimit-Remaining": "4990",
+                    "X-RateLimit-Reset": "1797048000",
+                    "X-RateLimit-Resource": "core",
+                    "Authorization": "Bearer never-store-this",
+                },
+            )
+            collector.record(
+                credential_kind="installation",
+                api_family="graphql",
+                method="POST",
+                endpoint="/graphql",
+                status_code=403,
+                elapsed_ms=8,
+                headers={"X-RateLimit-Resource": "graphql", "X-RateLimit-Remaining": "0"},
+                rate_limit_cost=3,
+            )
         snapshot = collector.snapshot()
+        self.assertEqual(snapshot["schema_version"], 2)
         self.assertEqual(snapshot["request_count"], 2)
         self.assertEqual(snapshot["elapsed_ms"], 20)
         self.assertEqual(len(snapshot["groups"]), 2)
         self.assertEqual({item["status_class"] for item in snapshot["groups"]}, {"2xx", "4xx"})
+        rest_group = next(item for item in snapshot["groups"] if item["api_family"] == "rest")
         graphql_group = next(item for item in snapshot["groups"] if item["api_family"] == "graphql")
+        self.assertEqual(rest_group["resource_class"], "rest_core")
+        self.assertEqual(rest_group["observed_cost_units"], 1)
+        self.assertEqual(graphql_group["resource_class"], "graphql_points")
         self.assertEqual(graphql_group["rate_limit_cost"], 3)
+        self.assertEqual(graphql_group["observed_cost_units"], 3)
+        self.assertEqual(graphql_group["cost_units_known_count"], 1)
+        snapshots = {item["resource_class"]: item for item in snapshot["rate_limits"]}
+        self.assertEqual(snapshots["rest_core"]["observed_at_epoch"], 1797048000)
+        self.assertEqual(snapshots["rest_core"]["remaining_units"], 4990)
+        self.assertEqual(snapshots["rest_core"]["reset_at_epoch"], 1797048000)
         serialized = json.dumps(snapshot)
         for secret in ("private-owner", "private-repo", "never-store-this", "Authorization", "draft=true"):
             self.assertNotIn(secret, serialized)
@@ -97,6 +109,36 @@ class ApiUsageCollectorTests(unittest.TestCase):
             {(item["credential_kind"], item["resource"]) for item in snapshot["rate_limits"]},
             {("installation", "core"), ("installation", "graphql")},
         )
+
+    def test_secondary_rate_limit_telemetry_is_a_separate_cooldown_bucket(self):
+        collector = ApiUsageCollector("rest.issues.list", "GH-000")
+        with patch("gateway.api_usage.time.time", return_value=1000):
+            collector.record(
+                credential_kind="installation",
+                api_family="rest",
+                method="GET",
+                endpoint="/repos/owner/repo/issues",
+                status_code=403,
+                elapsed_ms=5,
+                headers={
+                    "Retry-After": "60",
+                    "X-RateLimit-Remaining": "4999",
+                    "X-RateLimit-Resource": "core",
+                },
+                secondary_rate_limit=True,
+            )
+        snapshot = collector.snapshot()
+        group = snapshot["groups"][0]
+        self.assertEqual(group["resource_class"], "secondary")
+        self.assertTrue(group["secondary_rate_limit"])
+        self.assertEqual(group["observed_cost_units"], 0)
+        rate_limit = snapshot["rate_limits"][0]
+        self.assertEqual(rate_limit["resource_class"], "secondary")
+        self.assertEqual(rate_limit["retry_after_epoch"], 1060)
+        self.assertEqual(rate_limit["observed_at_epoch"], 1000)
+        self.assertTrue(rate_limit["secondary_rate_limit"])
+        self.assertNotIn("remaining_units", rate_limit)
+        self.assertNotIn("reset_at_epoch", rate_limit)
 
     def test_markdown_summary_is_safe_and_includes_budget_state(self):
         collector = ApiUsageCollector("rest.releases.create", "GH-012")
