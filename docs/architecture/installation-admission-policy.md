@@ -97,3 +97,30 @@ The next integration stage must:
 6. verify bounded concurrency, recovery reservation, fairness under aging, and no lost/replayed requests in controlled live runs.
 
 Until these conditions pass, production continues using the existing durable queue and rate-limit deferral behavior. The policy core alone does not close the capacity-controller issue.
+
+
+## Refreshed schema-v4 evidence (2026-12-20)
+
+The protected observer completed at [run #50637266236](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/50637266236) and published artifact [#17370203718](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/50637266236/artifacts/17370203718). The artifact SHA-256 is `d35b91c3db08eb5d3d35988478b78a83b49fe45405cb0cc6f7ea40a161f613ad`.
+
+The bounded inventory considered 99 schema-v4 usage artifacts; all 99 were valid, with no stale or future cost artifacts. The inventory scanned 7 metadata pages and reached the 100-artifact selection bound (99 usage artifacts plus the latest candidate artifact).
+
+| Operation / variant | Resource | Samples | p50 | p95 | Status |
+| --- | --- | ---: | ---: | ---: | --- |
+| `graphql.request/query` | `graphql_points` | 6 | 1 | 1 | ready |
+| `graphql.request/query` | `rest_core` | 11 | 1 | 1 | ready |
+| `workflow.dispatch/default` | `rest_core` | 12 | 8 | 11 | ready |
+| `gateway.instance.qualify/default` | `rest_core` | 9 | 9 | 9 | ready |
+| `rest.rulesets.get/default` | `rest_core` | 6 | 2 | 2 | ready |
+| `rest.refs.delete/default` | `rest_core` | 58 | 25 | 36 | ready |
+| `rest.branch_protection.get/default` | `rest_core` | 1 | — | — | insufficient |
+| `rest.pull_requests.update_branch/default` | `rest_core` | 1 | — | — | insufficient |
+| `rest.rulesets.list/default` | `rest_core` | 1 | — | — | insufficient |
+
+GraphQL point capture is now verified end-to-end: each successful GraphQL query artifact contributes its provider-reported point cost, rather than only an HTTP-call count. The GH-004 logical operation also makes a REST repository lookup, which is accounted for separately under `rest_core`.
+
+The latest installation snapshots were GraphQL Points 5,649 remaining (observed epoch 1,797,776,658; reset 1,797,780,258) and REST Core 5,590 remaining (observed epoch 1,797,776,774; reset 1,797,778,775). 106 older rate-limit snapshots were excluded as stale. No fresh Search, Upload, or secondary-limit budget was present.
+
+The latest candidate artifact [#17370372870](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/50637203432/artifacts/17370372870) contained one active observer `workflow.dispatch` and zero due candidates. A preceding queue snapshot [#17369619065](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/50636996099/artifacts/17369619099) contained two due read-only candidates (`graphql.request` and `gateway.instance.qualify`). A sample of 13 recent candidate snapshots showed 0–6 active requests; this is descriptive evidence only, not a controlled concurrency ceiling.
+
+The observer reported `policy_configured=false` and `shadow_decisions_enabled=false`. Recovery-operation cost distributions and a controlled workload matrix are still missing. Do not select production concurrency, reserve, or retry defaults from this dataset alone.
