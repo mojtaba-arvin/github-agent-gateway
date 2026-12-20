@@ -64,7 +64,7 @@ class ArtifactInventoryTests(unittest.TestCase):
 
         def fake_gh(args):
             calls.append(args)
-            page = int(args[1].split("page=")[1])
+            page = int(args[1].rsplit("page=", 1)[1])
             return json.dumps({"artifacts": first_page if page == 1 else second_page})
 
         with patch.object(downloader, "_gh", side_effect=fake_gh):
