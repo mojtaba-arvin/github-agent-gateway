@@ -73,3 +73,29 @@ A later queue-drain run #50516203981 completed successfully: its `discover` job 
 - Apply: #50515709320.
 - Preview: #50515592293; source read-only probe Issue #9934.
 - Detailed discussion and follow-up are tracked in Issue #9900.
+
+## Five-run queue-worker sample — 2026-12-20
+
+Five consecutive gateway-inbox-queue.yml runs were measured from exact job timestamps. Queued-to-started wait is reported separately from job execution time; these are queue-worker samples, not target-repository CI samples.
+
+| Queue run | Discover wait | Discover execution | Continue wait | Continue execution | Runner IDs |
+|---|---:|---:|---:|---:|---|
+| [50578132609](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/50578132609) | 14 s | 18 s | 7 s | 7 s | 1000320779 / 1000320790 |
+| [50578305930](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/50578305930) | 6 s | 17 s | 7 s | 8 s | 1000320821 / 1000320828 |
+| [50578351772](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/50578351772) | 14 s | 23 s | 6 s | 6 s | 1000320831 / 1000320846 |
+| [50578502420](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/50578502420) | 8 s | 18 s | 6 s | 8 s | 1000320861 / 1000320867 |
+| [50578750215](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/50578750215) | 6 s | 20 s | 22 s | 14 s | 1000320895 / 1000320898 |
+
+Nearest-rank sample statistics (n=5):
+
+- Discover runner wait: p50 **8 s**, p95 **14 s**.
+- Continue runner wait: p50 **7 s**, p95 **22 s**.
+- Combined per-run runner wait: p50 **20 s**, p95 **28 s**.
+- Discover execution: p50 **18 s**, p95 **23 s**.
+- Continue execution: p50 **8 s**, p95 **14 s**.
+
+### Interpretation
+
+These five comparable queue-worker runs do not show a sustained runner-supply bottleneck: the longest combined queued-to-started wait was 28 seconds. This does not invalidate the earlier multi-hour durable-queue age or the separate target-PR runner-wait sample. It narrows the diagnosis: a request waiting hours for an active Apply scan is not explained by the queue worker's current runner allocation latency. Continue to measure scheduled-scan/wake delivery and target-PR CI runner wait as separate populations.
+
+No global concurrency increase, cancel-in-progress change, target-serialization relaxation, or additional runner pool is justified by this sample. Preserve the durable queue, one-request-per-target batch rule, and scheduled recovery scanner while collecting target-CI samples separately.
