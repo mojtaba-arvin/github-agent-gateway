@@ -15,7 +15,7 @@ RECENT = "2026-12-16T06:16:00Z"
 
 
 class FakeGitHub:
-    def __init__(self, *, jobs=None, in_progress=None, cancel_conflicts=False):
+    def __init__(self, *, jobs=None, in_progress=None, cancel_conflicts=False, delete_conflicts=False):
         self.workflow = {"id": 77, "path": ".github/workflows/gateway-inbox-queue.yml"}
         self.run = {
             "id": 9001,
@@ -31,19 +31,23 @@ class FakeGitHub:
         self.in_progress = [] if in_progress is None else in_progress
         self.calls = []
         self.cancel_conflicts = cancel_conflicts
+        self.delete_conflicts = delete_conflicts
+        self.deleted = False
 
     def __call__(self, token, method, path, payload=None):
         self.calls.append((method, path))
         if path.endswith("/actions/workflows/gateway-inbox-queue.yml"):
             return self.workflow, {}
         if "/actions/workflows/77/runs?status=queued" in path:
-            runs = [self.run] if self.run["status"] == "queued" else []
+            runs = [self.run] if self.run["status"] == "queued" and not self.deleted else []
             return {"total_count": len(runs), "workflow_runs": runs}, {}
         if "/actions/workflows/77/runs?status=in_progress" in path:
             return {"total_count": len(self.in_progress), "workflow_runs": self.in_progress}, {}
         if path.endswith("/actions/runs/9001/jobs?per_page=100"):
             return {"total_count": len(self.jobs), "jobs": self.jobs}, {}
-        if path.endswith("/actions/runs/9001"):
+        if path.endswith("/actions/runs/9001") and method == "GET":
+            if self.deleted:
+                raise queue.QueueAPIError(404, {}, "not found")
             return dict(self.run), {}
         if path.endswith("/actions/runs/9001/cancel") and method == "POST":
             if self.cancel_conflicts:
@@ -56,6 +60,11 @@ class FakeGitHub:
                 raise queue.QueueAPIError(409, {}, "force-cancel conflict")
             self.run["status"] = "completed"
             self.run["conclusion"] = "cancelled"
+            return {}, {}
+        if path.endswith("/actions/runs/9001") and method == "DELETE":
+            if self.delete_conflicts:
+                raise queue.QueueAPIError(409, {}, "delete conflict")
+            self.deleted = True
             return {}, {}
         raise AssertionError(f"Unexpected GitHub API call: {method} {path}")
 
@@ -213,18 +222,31 @@ class StaleQueueWorkerRecoveryTests(unittest.TestCase):
         self.assertIn(("POST", "/repos/owner/repo/actions/runs/9001/cancel"), fake.calls)
         self.assertIn(("POST", "/repos/owner/repo/actions/runs/9001/force-cancel"), fake.calls)
 
-    def test_force_cancel_409_dispatches_one_serialized_replacement_after_zero_job_readback(self):
-        fake = FakeGitHub(cancel_conflicts=True)
+    def test_delete_409_dispatches_one_serialized_replacement_after_exact_zero_job_readback(self):
+        fake = FakeGitHub(cancel_conflicts=True, delete_conflicts=True)
         with patch.object(queue, "api", side_effect=fake), patch.object(queue.time, "sleep", return_value=None):
             result = recover_queue_worker("token", "owner", "repo", queue.epoch("2026-12-16T06:16:00Z"))
         self.assertEqual(result["cancelled_run_ids"], [])
+        self.assertEqual(result["deleted_run_ids"], [])
         self.assertEqual(result["queued_after"], 1)
         self.assertEqual(result["in_progress_after"], 0)
         self.assertTrue(result["dispatch_required"])
         self.assertEqual(result["replacement_dispatch_run_id"], 9001)
-        self.assertEqual(result["skipped"], [{"run_id": 9001, "reason": "force_cancel_conflict_replacement_candidate"}])
+        self.assertEqual(result["skipped"], [{"run_id": 9001, "reason": "delete_conflict_replacement_candidate"}])
+        self.assertIn(("POST", "/repos/owner/repo/actions/runs/9001/cancel"), fake.calls)
         self.assertIn(("POST", "/repos/owner/repo/actions/runs/9001/force-cancel"), fake.calls)
-        self.assertGreaterEqual(sum(1 for method, path in fake.calls if method == "GET" and path.endswith("/actions/runs/9001/jobs?per_page=100")), 2)
+        self.assertIn(("DELETE", "/repos/owner/repo/actions/runs/9001"), fake.calls)
+        self.assertGreaterEqual(sum(1 for method, path in fake.calls if method == "GET" and path.endswith("/actions/runs/9001/jobs?per_page=100")), 4)
+
+    def test_delete_success_requires_404_readback_before_replacement(self):
+        fake = FakeGitHub(cancel_conflicts=True)
+        with patch.object(queue, "api", side_effect=fake), patch.object(queue.time, "sleep", return_value=None):
+            result = recover_queue_worker("token", "owner", "repo", queue.epoch("2026-12-16T06:16:00Z"))
+        self.assertEqual(result["deleted_run_ids"], [9001])
+        self.assertEqual(result["queued_after"], 0)
+        self.assertTrue(result["dispatch_required"])
+        self.assertIsNone(result["replacement_dispatch_run_id"])
+        self.assertTrue(fake.deleted)
 
     def test_status_filtered_total_count_is_not_treated_as_filtered_run_count(self):
         fake = FakeGitHub()
