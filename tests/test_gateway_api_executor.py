@@ -3059,6 +3059,13 @@ class P1RestCapabilityTests(unittest.TestCase):
                         "content": base64.b64encode(policy_text.encode()).decode(),
                         "sha": "d" * 40,
                     }
+                if path.endswith("/contents/scripts/check_commit_identity.py?ref=main"):
+                    validator = 'AUTO_LOGINS = {"github-actions[bot]", "dependabot[bot]"}\\n'
+                    return {
+                        "encoding": "base64",
+                        "content": base64.b64encode(validator.encode()).decode(),
+                        "sha": "f" * 40,
+                    }
                 return super().get(path)
         client = OwnerOnlyPolicy()
         with patch("gateway.api_executor.GitHubClient", return_value=client):
@@ -3116,6 +3123,13 @@ class P1RestCapabilityTests(unittest.TestCase):
                         "encoding": "base64",
                         "content": base64.b64encode(policy_text.encode()).decode(),
                         "sha": "e" * 40,
+                    }
+                if path.endswith("/contents/scripts/check_commit_identity.py?ref=main"):
+                    validator = 'AUTO_LOGINS = {"mojtaba-repository-automation[bot]"}\\n'
+                    return {
+                        "encoding": "base64",
+                        "content": base64.b64encode(validator.encode()).decode(),
+                        "sha": "g" * 40,
                     }
                 return super().get(path)
         result = __import__("gateway.api_executor", fromlist=["_update_branch_commit_policy"])._update_branch_commit_policy(
