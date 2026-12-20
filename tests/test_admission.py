@@ -74,6 +74,7 @@ def make_request(
     mutates: bool = True,
     due_at: int = 0,
     graphql_mutation: bool = False,
+    is_apply: bool = False,
 ) -> RequestDemand:
     return RequestDemand(
         request_id=request_id,
@@ -86,6 +87,7 @@ def make_request(
         mutates_target=mutates,
         due_at_epoch=due_at,
         graphql_mutation=graphql_mutation,
+        is_apply=is_apply,
     )
 
 
@@ -120,6 +122,22 @@ class ResourceClassificationTests(unittest.TestCase):
         )
         self.assertEqual(resource_class_for_request("rest", None), ResourceClass.UNKNOWN)
 
+    def test_dual_mode_bootstrap_priority_requires_validated_apply_classification(self):
+        request = make_request(
+            "bootstrap-apply",
+            operation="bootstrap.adoption",
+            priority=PriorityClass.APPLY_RELEASE,
+            is_apply=True,
+        )
+        self.assertEqual(request.priority_class, PriorityClass.APPLY_RELEASE)
+        with self.assertRaisesRegex(ValueError, "reviewed operation allowlist"):
+            make_request(
+                "bootstrap-spoof",
+                operation="bootstrap.adoption",
+                priority=PriorityClass.APPLY_RELEASE,
+                is_apply=False,
+            )
+
     def test_graphql_mutation_priority_requires_trusted_parsed_classification(self):
         request = make_request(
             "graphql-mutation",
@@ -153,6 +171,8 @@ class ResourceClassificationTests(unittest.TestCase):
         self.assertEqual(priority_for_operation("rest.issues.list"), PriorityClass.BACKGROUND)
         self.assertEqual(priority_for_operation("rest.refs.delete"), PriorityClass.APPLY_RELEASE)
         self.assertEqual(priority_for_operation("graphql.request", graphql_mutation=True), PriorityClass.APPLY_RELEASE)
+        self.assertEqual(priority_for_operation("bootstrap.adoption", is_apply=True), PriorityClass.APPLY_RELEASE)
+        self.assertEqual(priority_for_operation("bootstrap.adoption"), PriorityClass.BACKGROUND)
         self.assertEqual(priority_for_operation("unknown.user.supplied.priority"), PriorityClass.BACKGROUND)
 
 
