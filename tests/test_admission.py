@@ -226,6 +226,7 @@ class AdmissionPolicyTests(unittest.TestCase):
     def test_recovery_work_keeps_its_reserved_global_slot_under_saturation(self):
         policy = make_policy(
             max_in_flight=4, reserved_recovery_slots=1, aging_interval_seconds=100,
+            snapshot_max_age_seconds=200,
         )
         requests = [
             make_request(
