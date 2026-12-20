@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Download a bounded set of sanitized Gateway API-usage artifacts with gh."""
+"""Download bounded sanitized usage and queue-candidate artifacts with gh."""
 from __future__ import annotations
 
 import argparse
@@ -93,6 +93,8 @@ def list_usage_artifacts(repository: str) -> list[dict[str, Any]]:
 def download_usage_artifacts(repository: str, output_dir: Path) -> dict[str, Any]:
     artifacts = list_usage_artifacts(repository)
     output_dir.mkdir(parents=True, exist_ok=True)
+    shutil.rmtree(output_dir / "usage", ignore_errors=True)
+    shutil.rmtree(output_dir / "candidates", ignore_errors=True)
     usage_artifacts = [item for item in artifacts if item["kind"] == "usage"]
     candidate_artifacts = [item for item in artifacts if item["kind"] == "candidate"]
     selected = usage_artifacts + candidate_artifacts[:1]
