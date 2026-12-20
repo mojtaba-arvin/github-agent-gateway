@@ -1,0 +1,77 @@
+name: Gateway installation admission observer
+
+run-name: Gateway admission observation / ${{ github.run_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      snapshot_max_age_seconds:
+        description: Maximum age for installation rate-limit snapshots, selected from the current operating window
+        required: true
+        type: number
+      cost_sample_max_age_seconds:
+        description: Maximum age for operation-cost samples, selected from the baseline window
+        required: true
+        type: number
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: gateway-admission-observer
+  cancel-in-progress: false
+
+jobs:
+  observe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Check out protected Gateway source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download bounded sanitized installation usage artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python scripts/download_gateway_api_usage_artifacts.py \
+            --output-dir artifacts/current \
+            --manifest artifacts/manifest.json
+
+      - name: Aggregate installation resource and operation-cost evidence
+        env:
+          SNAPSHOT_MAX_AGE_SECONDS: ${{ inputs.snapshot_max_age_seconds }}
+          COST_SAMPLE_MAX_AGE_SECONDS: ${{ inputs.cost_sample_max_age_seconds }}
+        run: |
+          set -euo pipefail
+          python scripts/aggregate_gateway_api_usage.py \
+            --input-dir artifacts/current \
+            --snapshot-max-age-seconds "$SNAPSHOT_MAX_AGE_SECONDS" \
+            --cost-sample-max-age-seconds "$COST_SAMPLE_MAX_AGE_SECONDS" \
+            --output admission-observations.json \
+            --summary admission-observations.md
+
+      - name: Publish sanitized observation artifact
+        if: always() && hashFiles('admission-observations.json', 'admission-observations.md', 'artifacts/manifest.json') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gateway-admission-observations-${{ github.run_id }}
+          path: |
+            admission-observations.json
+            admission-observations.md
+            artifacts/manifest.json
+          if-no-files-found: ignore
+          retention-days: 7
