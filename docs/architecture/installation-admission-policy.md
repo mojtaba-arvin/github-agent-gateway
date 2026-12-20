@@ -59,7 +59,7 @@ Artifacts remain sanitized aggregates: no token, raw URL, request/response body,
 
 ## Bounded aggregation and shadow evaluation
 
-`gateway.admission_observations` aggregates at most 100 sanitized schema-v2 usage artifacts. It uses only `credential_kind=installation` for capacity and cost evidence, filters rate-limit snapshots by their own observation time, and filters operation-cost samples by the artifact's `generated_at_epoch`. The snapshot age and cost-sample window are explicit inputs, not guessed constants.
+`gateway.admission_observations` aggregates at most 100 sanitized schema-v3 usage artifacts. It uses only `credential_kind=installation` for capacity and cost evidence, filters rate-limit snapshots by their own observation time, and filters operation-cost samples by the artifact's `generated_at_epoch`. The snapshot age and cost-sample window are explicit inputs, not guessed constants.
 
 Per-operation/resource-class cost samples are aggregated per logical operation run. Nearest-rank p50/p95 values are published only after at least five valid samples; otherwise the operation is marked `insufficient_samples` and cannot be used to guess an admission cost. The aggregator selects the latest fresh snapshot for each resource class and the latest secondary-limit event for the global cooldown.
 
