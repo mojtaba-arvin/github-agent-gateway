@@ -7,6 +7,7 @@ import json
 import os
 import re
 import subprocess
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -59,6 +60,7 @@ def list_usage_artifacts(repository: str) -> list[dict[str, Any]]:
             continue
         selected.append({
             "artifact_id": artifact_id,
+            "artifact_name": name,
             "workflow_run_id": run_id,
             "created_at": created_at,
             "size_in_bytes": size,
@@ -85,23 +87,29 @@ def download_usage_artifacts(repository: str, output_dir: Path) -> dict[str, Any
     manifest = []
     for item in artifacts:
         destination = output_dir / str(item["artifact_id"])
+        if destination.exists():
+            shutil.rmtree(destination)
         destination.mkdir(parents=True, exist_ok=True)
         try:
             _gh([
                 "run", "download", str(item["workflow_run_id"]),
                 "--repo", repository,
-                "--name", f"{ARTIFACT_PREFIX}{item['artifact_id']}",
+                "--name", item["artifact_name"],
                 "--dir", str(destination),
             ])
             files = list(destination.rglob("gateway-api-usage.json"))
             if len(files) != 1 or files[0].stat().st_size > MAX_ARTIFACT_BYTES:
                 raise ValueError("downloaded artifact did not contain one bounded usage file")
-            manifest.append({**item, "downloaded": True})
+            manifest.append({
+                **{key: value for key, value in item.items() if key != "artifact_name"},
+                "downloaded": True,
+            })
         except (subprocess.CalledProcessError, OSError, ValueError):
-            for child in destination.iterdir():
-                if child.is_file():
-                    child.unlink()
-            manifest.append({**item, "downloaded": False})
+            shutil.rmtree(destination, ignore_errors=True)
+            manifest.append({
+                **{key: value for key, value in item.items() if key != "artifact_name"},
+                "downloaded": False,
+            })
     return {
         "schema_version": 1,
         "artifacts_considered": len(artifacts),
