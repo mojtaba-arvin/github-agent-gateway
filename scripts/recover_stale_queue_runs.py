@@ -193,7 +193,24 @@ def cancel_stale_queue_worker(
                 return "state_changed"
             if not read_zero_jobs():
                 return "assigned_jobs"
-            return "force_cancel_conflict_manual_review"
+            # GitHub can leave a zero-job queued run in a state where both cancel
+            # endpoints return 409. Delete only this exact stale queue-worker record;
+            # durable requests remain in Issues and are re-read by the next scan.
+            try:
+                queue.api(token, "DELETE", f"/repos/{owner}/{name}/actions/runs/{run_id}")
+            except queue.QueueAPIError as delete_exc:
+                if delete_exc.status not in {404, 409, 403}:
+                    raise
+                if delete_exc.status != 404:
+                    return "delete_conflict_manual_review"
+
+            try:
+                queue.api(token, "GET", f"/repos/{owner}/{name}/actions/runs/{run_id}")
+            except queue.QueueAPIError as read_exc:
+                if read_exc.status == 404:
+                    return "deleted_verified"
+                raise
+            return "delete_unverified"
 
     for _ in range(6):
         latest, _ = queue.api(token, "GET", f"/repos/{owner}/{name}/actions/runs/{run_id}")
@@ -210,6 +227,7 @@ def recover_queue_worker(token: str, owner: str, name: str, now: int) -> dict[st
     queued: list[dict[str, Any]] | None = None
     in_progress: list[dict[str, Any]] | None = None
     cancelled: list[int] = []
+    deleted: list[int] = []
     skipped: list[dict[str, Any]] = []
     try:
         workflow, _ = queue.api(token, "GET", f"/repos/{owner}/{name}/actions/workflows/gateway-inbox-queue.yml")
@@ -234,6 +252,8 @@ def recover_queue_worker(token: str, owner: str, name: str, now: int) -> dict[st
             outcome = cancel_stale_queue_worker(token, owner, name, workflow_id, run, now)
             if outcome == "cancelled_verified":
                 cancelled.append(run_id)
+            elif outcome == "deleted_verified":
+                deleted.append(run_id)
             elif outcome not in {"assigned_jobs", "state_changed", "recent_after_recheck", "terminal_race"}:
                 skipped.append({"run_id": run_id, "reason": outcome})
 
@@ -244,6 +264,7 @@ def recover_queue_worker(token: str, owner: str, name: str, now: int) -> dict[st
             "queued_before": len(queued),
             "in_progress_before": len(in_progress),
             "cancelled_run_ids": cancelled,
+            "deleted_run_ids": deleted,
             "skipped": skipped,
             "queued_after": len(queued_after),
             "in_progress_after": len(in_progress_after),
@@ -260,6 +281,7 @@ def recover_queue_worker(token: str, owner: str, name: str, now: int) -> dict[st
             "queued_before": len(queued) if queued is not None else None,
             "in_progress_before": len(in_progress) if in_progress is not None else None,
             "cancelled_run_ids": cancelled,
+            "deleted_run_ids": deleted,
             "skipped": skipped,
             "queued_after": None,
             "in_progress_after": None,
