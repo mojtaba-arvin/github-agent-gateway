@@ -1540,6 +1540,29 @@ def main()->int:
     else:
         preview_runs,preview_inventory_complete=[],True
     ready=[]; ready_repositories:set[str]=set(); seen_request_ids:dict[str,dict[str,Any]]={}; seen_idempotency:dict[tuple[str,str,str],dict[str,Any]]={}; queued_age_seconds=[]; due_queue_age_seconds=[]; due_not_selected=[]; due_issue_numbers=set(); queued_requests_seen=0; due_requests_seen=0; inventory_counts={"records":0,"queued":0,"dispatching":0,"manual_review":0,"completed":0,"failed":0,"other_status":0,"malformed_markers":0,"unmarked_gateway_issues":0,"open_issues":0,"closed_issues":0,"records_with_queue_run_id":0,"records_with_terminal_result":0,"result_comment_candidates":0,"source_identity_mismatches":0,"request_identity_mismatches":0,"invalid_request_contracts":0}; summary=[]; selected_wait_seconds=[]; manual_reviews=[]
+    shadow_active_requests:list[dict[str,Any]]=[]; shadow_requests:list[dict[str,Any]]=[]
+    def admission_candidate(request:Any,record:dict[str,Any],issue:dict[str,Any],*,active:bool=False)->dict[str,Any]|None:
+        started=record.get("queued_at") or record.get("admitted_at") or issue.get("created_at")
+        try: admitted_at=epoch(str(started))
+        except (ValueError,OverflowError): return None
+        retry_at=record.get("retry_at")
+        try: due_at=0 if active else epoch(str(retry_at)) if isinstance(retry_at,str) else now
+        except (ValueError,OverflowError): return None
+        permissions=request.permissions
+        mutates_target=any(access=="write" for access in permissions.values())
+        if request.operation=="bootstrap.adoption" and request.params.get("operation")=="repository_admin_audit":
+            mutates_target=False
+        is_bootstrap=request.operation in {"bootstrap.adoption","bootstrap.self_adoption"}
+        return {
+            "request_id":hashlib.sha256(request.request_id.encode("utf-8")).hexdigest(),
+            "operation":request.operation,
+            "target_id":"sha256:"+hashlib.sha256(request.repository.casefold().encode("utf-8")).hexdigest(),
+            "admitted_at_epoch":admitted_at,
+            "due_at_epoch":due_at,
+            "mutates_target":mutates_target,
+            "graphql_mutation":request.spec.graphql_mutation is True,
+            "is_apply":request.spec.high_risk is True if is_bootstrap else False,
+        }
     for issue in issues:
         if not isinstance(issue.get("number"),int) or not is_gateway_request_issue(issue): continue
         issue_labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
