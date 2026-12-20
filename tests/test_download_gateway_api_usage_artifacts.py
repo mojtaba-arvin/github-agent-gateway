@@ -50,6 +50,49 @@ class ArtifactInventoryTests(unittest.TestCase):
         self.assertEqual(usage["artifact_name"], "gateway-api-usage-12-1001")
         self.assertEqual(candidate["artifact_name"], "gateway-admission-candidates-456")
 
+
+    def test_inventory_paginates_past_unrelated_recent_artifacts(self):
+        first_page = [
+            artifact(index, name="unrelated-artifact", run_id=2000 + index)
+            for index in range(1, downloader.ARTIFACT_PAGE_SIZE + 1)
+        ]
+        second_page = [
+            artifact(201, name="gateway-api-usage-201-2201", run_id=2201),
+            artifact(202, name="gateway-admission-candidates-202", run_id=2202),
+        ]
+        calls = []
+
+        def fake_gh(args):
+            calls.append(args)
+            page = int(args[1].rsplit("page=", 1)[1])
+            return json.dumps({"artifacts": first_page if page == 1 else second_page})
+
+        with patch.object(downloader, "_gh", side_effect=fake_gh):
+            result = downloader.list_usage_artifacts("owner/repo")
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(calls[0][1].endswith("page=1"))
+        self.assertTrue(calls[1][1].endswith("page=2"))
+        self.assertEqual({item["artifact_id"] for item in result}, {201, 202})
+
+    def test_inventory_page_scan_is_bounded_and_reported(self):
+        page = [
+            artifact(index, name="unrelated-artifact", run_id=3000 + index)
+            for index in range(1, downloader.ARTIFACT_PAGE_SIZE + 1)
+        ]
+        calls = []
+
+        def fake_gh(args):
+            calls.append(args)
+            return json.dumps({"artifacts": page})
+
+        with tempfile.TemporaryDirectory() as temp, patch.object(downloader, "MAX_ARTIFACT_PAGES", 3), patch.object(
+            downloader, "_gh", side_effect=fake_gh,
+        ):
+            result = downloader.download_usage_artifacts("owner/repo", Path(temp))
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(result["inventory_pages_scanned"], 3)
+        self.assertTrue(result["inventory_truncated"])
+
     def test_inventory_rejects_invalid_repository_identity(self):
         with self.assertRaisesRegex(ValueError, "repository identity"):
             downloader.list_usage_artifacts("owner/private/repo")
