@@ -7,6 +7,8 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-20
+
 ### Changed
 - Promote the corrected Bootstrap 0.2.2 functional source snapshot `e6bae7a2be0bb20ce78536e1da6869564685a3db` as the primary GH-021 Template Update source for new requests; retain Bootstrap 0.2.1 source revisions `d353cfce18f9e16836dd86541a3119de4c73392a` and `8d648c91cca290e0b238747093491fce6d87f764` as compatibility-only for already-bound work.
 - Correct the GH-021 source selection after confirming that the immutable Bootstrap v0.2.1 GitHub Release records `8d648c91cca290e0b238747093491fce6d87f764` as its functional source snapshot; the later `d353cfce18f9e16836dd86541a3119de4c73392a` commit is not the published v0.2.1 source snapshot.
