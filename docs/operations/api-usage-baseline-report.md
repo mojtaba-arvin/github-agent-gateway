@@ -1,14 +1,19 @@
 # Sanitized API usage baseline report
 
-scripts/report_api_usage_baseline.py aggregates sanitized gateway-api-usage artifacts. It does not call GitHub or make additional API requests.
+The repository has two offline reporters for different artifact generations:
 
-## Collecting samples
+- `scripts/report_api_usage_baseline.py` is retained for historical schema-v1 artifacts and the latency baseline recorded below.
+- `scripts/aggregate_gateway_api_usage.py` is the current schema-v3 path. It aggregates installation-only resource-class cost and timestamped quota snapshots, and optionally evaluates shadow candidates. Neither reporter calls GitHub or changes queue state.
 
-Download the JSON file from each relevant Actions artifact and pass the extracted files to the reporter:
+## Collecting current schema-v3 samples
 
-    python scripts/report_api_usage_baseline.py artifacts/queue/*.json --min-samples 5 --output api-capacity-baseline.json
+Download the JSON file from each relevant Actions artifact into a directory, then run the bounded aggregator with explicit freshness windows:
 
-The report keeps operation/capability classes separate and calculates nearest-rank p50/p95 for operation elapsed time and per-run average request elapsed time for each normalized credential/route/method/status group. It marks an operation class as insufficient until it has at least five samples.
+    python scripts/aggregate_gateway_api_usage.py --input-dir artifacts/current --snapshot-max-age-seconds "$SNAPSHOT_MAX_AGE_SECONDS" --cost-sample-max-age-seconds "$COST_SAMPLE_MAX_AGE_SECONDS" --output admission-observations.json --summary admission-observations.md
+
+Both freshness values must be selected by the operator; the command does not invent defaults. The aggregator keeps only installation-credential evidence for capacity calculations, filters stale/future cost samples and quota snapshots, and publishes nearest-rank p50/p95 operation/resource costs only after five valid operation samples. Secondary-limit retry-after is reported as a global cooldown, separate from Core headroom.
+
+Optional shadow evaluation requires both `--policy-json` and `--candidates-json`. The policy file must contain every resource reserve and all measured limits. The candidate file must use hashed target identifiers and trusted mutation classification. The evaluator writes decisions only; it does not dispatch, defer, or mutate requests. Cross-run artifact download and live queue-candidate export are not yet wired to a workflow.
 
 ## Interpretation rules
 
