@@ -378,6 +378,36 @@ class ShadowDecisionTests(unittest.TestCase):
         self.assertEqual(blocked[0]["reason"], "resource_capacity")
         self.assertEqual(blocked[0]["blocked_resource_class"], "graphql_points")
 
+    def test_active_shadow_load_is_charged_to_every_resource_bucket(self):
+        aggregate = aggregate_usage_snapshots(
+            [
+                usage_snapshot_multi(core_cost, graphql_cost)
+                for core_cost, graphql_cost in ((1, 2), (2, 3), (3, 4), (4, 5), (10, 12))
+            ],
+            now_epoch=100,
+            snapshot_max_age_seconds=30,
+            cost_sample_max_age_seconds=50,
+        )
+        active = candidate(
+            "active-1",
+            target_id="sha256:" + "b" * 64,
+            mutates_target=False,
+        )
+        current = candidate(
+            "req-1",
+            target_id="sha256:" + "c" * 64,
+            mutates_target=False,
+        )
+        decisions = build_shadow_decisions(
+            aggregate,
+            self.candidate_snapshot([current], active_requests=[active]),
+            policy_from_mapping(policy_config()),
+            now_epoch=100,
+        )
+        self.assertEqual(decisions[0]["status"], "deferred")
+        self.assertEqual(decisions[0]["reason"], "resource_capacity")
+        self.assertEqual(decisions[0]["blocked_resource_class"], "graphql_points")
+
     def test_shadow_requires_cost_samples_for_every_resource_bucket(self):
         snapshots = [
             usage_snapshot_multi(
