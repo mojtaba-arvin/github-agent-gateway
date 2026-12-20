@@ -44,7 +44,19 @@ SOURCE_PERMISSIONS = {
 }
 MAX_INSTALLATIONS = 200
 MAX_REPOSITORIES = 1000
-MAX_PAGES = 20
+def configured_max_pages(raw: str | None) -> int:
+    if raw is None or not raw.strip():
+        return 20
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ValueError("OPENSTRATEGIST_MAX_PAGES must be an integer from 1 to 20") from exc
+    if not 1 <= value <= 20:
+        raise ValueError("OPENSTRATEGIST_MAX_PAGES must be an integer from 1 to 20")
+    return value
+
+
+MAX_PAGES = configured_max_pages(os.environ.get("OPENSTRATEGIST_MAX_PAGES"))
 SOURCE_ACTIVITY_WINDOW = timedelta(days=14)
 REPOSITORY_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
