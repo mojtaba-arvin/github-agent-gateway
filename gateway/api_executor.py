@@ -892,7 +892,7 @@ def _update_branch_commit_policy(
         ).decode("utf-8")
     except (ValueError, UnicodeDecodeError) as exc:
         raise TaskError("target commit-identity validator is not valid base64 UTF-8") from exc
-    match = re.search(r"(?m)^AUTO_LOGINS\\s*=\\s*(\\{[^\\n]*\\})\\s*$", validator_text)
+    match = re.search(r"(?m)^AUTO_LOGINS\s*=\s*(\{[^\n]*\})\s*$", validator_text)
     if match is None:
         raise TaskError("target commit-identity validator has no statically verifiable AUTO_LOGINS set")
     try:
