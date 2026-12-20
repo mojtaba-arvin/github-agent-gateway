@@ -115,68 +115,11 @@ jobs:
           same_group_dispatch = any(item.get("self_dispatches_inbox") is True for item in requests if isinstance(item, dict))
           decision = queue_continuation_decision(requests, os.environ.get("DISCOVER_RESULT", ""), same_group_dispatch)
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write("dispatch=" + str(decision["dispatch"]).lower() + "\\n")
-              output.write("reason=" + decision["reason"] + "\\n")
-          print("Queue continuation decision: " + decision["reason"])
-      - name: Dispatch the next serialized queue scan
-        if: steps.wakeup.outputs.dispatch == 'true' && steps.scan.outputs.rate_limit_deferred != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          QUEUE_RUN_ID: ${{ github.run_id }}
-        run: |
-          set -euo pipefail
-          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/gateway-inbox-queue.yml/dispatches" \\
-            -f ref=main -f "inputs[gateway_request_id]=queue-drain-$QUEUE_RUN_ID" >/dev/null
-          DISPATCHED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
-          echo "Next serialized queue scan dispatch accepted at ${DISPATCHED_AT}; current run ${QUEUE_RUN_ID}."
-          echo "- Next serialized queue scan dispatch accepted at ${DISPATCHED_AT} (source run ${QUEUE_RUN_ID})." >> "$GITHUB_STEP_SUMMARY"
-      - name: Dispatch target lifecycle observer without holding queue serialization
-        if: always() && steps.scan.outcome == 'success' && steps.scan.outputs.rate_limit_deferred != 'true' && (steps.dispatch-apply.outcome == 'success' || steps.dispatch-apply.outcome == 'skipped') && (steps.upload.outcome == 'success' || steps.upload.outcome == 'skipped')
-        env:
-          GH_TOKEN: ${{ github.token }}
-          QUEUE_RUN_ID: ${{ github.run_id }}
-        run: |
-          set -euo pipefail
-          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/gateway-target-workflow-observer.yml/dispatches" \\
-            -f ref=main -f "inputs[gateway_request_id]=queue-completion-$QUEUE_RUN_ID" >/dev/null
-          echo "Target lifecycle observer dispatched asynchronously after queue reconciliation."
-
-    needs: discover
-    if: always() && needs.discover.result == 'success'
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    permissions:
-      contents: read
-      actions: write
-    steps:
-      - name: Check out the protected Gateway source for the continuation decision
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          ref: main
-          persist-credentials: false
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Decide exactly one queue continuation independent of recovery runner state
-        id: wakeup
-        env:
-          QUEUE: ${{ needs.discover.outputs.queue }}
-          DISCOVER_RESULT: ${{ needs.discover.result }}
-        run: |
-          set -euo pipefail
-          python - <<'PY'
-          import json, os
-          from scripts.process_gateway_queue import queue_continuation_decision
-          requests = json.loads(os.environ.get("QUEUE") or "[]")
-          same_group_dispatch = any(item.get("self_dispatches_inbox") is True for item in requests if isinstance(item, dict))
-          decision = queue_continuation_decision(requests, os.environ.get("DISCOVER_RESULT", ""), same_group_dispatch)
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write("dispatch=" + str(decision["dispatch"]).lower() + "\n")
               output.write("reason=" + decision["reason"] + "\n")
           print("Queue continuation decision: " + decision["reason"])
       - name: Dispatch the next serialized queue scan
-        if: steps.wakeup.outputs.dispatch == 'true' && needs.discover.outputs.rate_limit_deferred != 'true'
+        if: steps.wakeup.outputs.dispatch == 'true' && steps.scan.outputs.rate_limit_deferred != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           QUEUE_RUN_ID: ${{ github.run_id }}
@@ -188,7 +131,7 @@ jobs:
           echo "Next serialized queue scan dispatch accepted at ${DISPATCHED_AT}; current run ${QUEUE_RUN_ID}."
           echo "- Next serialized queue scan dispatch accepted at ${DISPATCHED_AT} (source run ${QUEUE_RUN_ID})." >> "$GITHUB_STEP_SUMMARY"
       - name: Dispatch target lifecycle observer without holding queue serialization
-        if: always() && needs.discover.result == 'success' && needs.discover.outputs.rate_limit_deferred != 'true'
+        if: always() && steps.scan.outcome == 'success' && steps.scan.outputs.rate_limit_deferred != 'true' && (steps.dispatch-apply.outcome == 'success' || steps.dispatch-apply.outcome == 'skipped') && (steps.upload.outcome == 'success' || steps.upload.outcome == 'skipped')
         env:
           GH_TOKEN: ${{ github.token }}
           QUEUE_RUN_ID: ${{ github.run_id }}
