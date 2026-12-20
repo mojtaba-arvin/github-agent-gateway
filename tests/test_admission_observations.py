@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import unittest
 
-from gateway.admission import ResourceClass
 from gateway.admission_observations import (
     aggregate_usage_snapshots,
     build_shadow_decisions,
@@ -228,7 +227,7 @@ class ShadowDecisionTests(unittest.TestCase):
             cost_sample_max_age_seconds=50,
         )
 
-    def candidate_snapshot(self, requests: list[dict], *, secondary_cooldown=None) -> dict:
+    def candidate_snapshot(self, requests: list[dict]) -> dict:
         return {
             "schema_version": 1,
             "active_in_flight_total": 0,
