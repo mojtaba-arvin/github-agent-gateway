@@ -214,7 +214,8 @@ class UsageAggregationTests(unittest.TestCase):
             cost_sample_max_age_seconds=50,
         )
         self.assertEqual(result["stale_cost_artifacts"], 1)
-        self.assertEqual(result["operation_costs"], [])
+        self.assertEqual(result["operation_costs"][0]["sample_count"], 0)
+        self.assertIsNone(result["operation_costs"][0]["p95_cost_units"])
         self.assertEqual(len(result["resource_budgets"]), 1)
 
     def test_future_cost_artifact_is_excluded(self):
@@ -225,7 +226,8 @@ class UsageAggregationTests(unittest.TestCase):
             cost_sample_max_age_seconds=50,
         )
         self.assertEqual(result["future_cost_artifacts"], 1)
-        self.assertEqual(result["operation_costs"], [])
+        self.assertEqual(result["operation_costs"][0]["sample_count"], 0)
+        self.assertIsNone(result["operation_costs"][0]["p95_cost_units"])
 
     def test_stale_and_future_rate_limit_snapshots_are_not_used(self):
         result = aggregate_usage_snapshots(
