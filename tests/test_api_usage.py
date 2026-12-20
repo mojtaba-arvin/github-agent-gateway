@@ -12,6 +12,7 @@ from gateway.api_usage import (
     ApiUsageCollector,
     capture_api_usage,
     normalize_route_family,
+    operation_variant_for_request,
 )
 from gateway.api_executor import GitHubAPIError, GitHubClient
 from gateway.bootstrap_github_api_client import GatewayAppGitHubApiClient
