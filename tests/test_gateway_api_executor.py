@@ -64,9 +64,9 @@ class BranchContentPreservationTests(unittest.TestCase):
         self.assertFalse(_is_ordered_line_subset(branch, b"second line\nfirst line\n"))
 
     def test_github_blob_base64_accepts_line_wrapped_content(self):
-        raw = b"first line\\nsecond line\\n"
+        raw = b"first line\nsecond line\n"
         encoded = base64.b64encode(raw).decode("ascii")
-        wrapped = "\\n".join(encoded[index:index + 8] for index in range(0, len(encoded), 8))
+        wrapped = "\n".join(encoded[index:index + 8] for index in range(0, len(encoded), 8))
         self.assertEqual(_decode_github_blob_content(wrapped), raw)
 
     def test_github_blob_base64_still_rejects_non_base64_characters(self):
@@ -74,7 +74,7 @@ class BranchContentPreservationTests(unittest.TestCase):
             _decode_github_blob_content("YWJj!GVm")
 
     def test_binary_or_invalid_utf8_content_fails_closed(self):
-        self.assertFalse(_is_ordered_line_subset(b"\xff", b"\\xff\\x00"))
+        self.assertFalse(_is_ordered_line_subset(b"\xff", b"\xff\x00"))
 
 
 class GitHubResponseTooLargeTests(unittest.TestCase):
