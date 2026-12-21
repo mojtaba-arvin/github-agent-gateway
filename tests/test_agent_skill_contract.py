@@ -287,6 +287,8 @@ class GatewaySkillContractTests(unittest.TestCase):
         self.assertEqual(lock["source"]["repository_config"], ".github/agent-gateway.json")
         self.assertEqual(lock["source"]["ref_field"], "gateway_ref")
         self.assertEqual(lock["source"]["ref"], config["gateway_ref"])
+        self.assertEqual(config["gateway_skill_version"], lock["version"])
+        self.assertEqual(lock["version"], (ROOT / "VERSION").read_text(encoding="utf-8").strip())
         self.assertEqual(bootstrap_manifest["gateway"]["commit"], config["gateway_ref"])
         self.assertEqual(desired_gateway["commit"], config["gateway_ref"])
         self.assertEqual(bootstrap_manifest["gateway"]["skill_version"], lock["version"])
