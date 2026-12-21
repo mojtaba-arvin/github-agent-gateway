@@ -853,6 +853,7 @@ def restore_retry_admission_record(markers:list[tuple[dict[str,Any],dict[str,Any
             "status":"queued",
             "dispatch_authorized":True,
             "attempt":0,
+            "queue_reason":"initial_admission",
             "retry_at":retry_at,
             "gateway_sha":retry_gateway_sha,
             "preview_run":retry_preview_run,
@@ -878,6 +879,7 @@ def restore_retry_admission_record(markers:list[tuple[dict[str,Any],dict[str,Any
     updated=dict(merged)
     updated.update(status="queued",dispatch_authorized=True,retry_at=retry_at,
         retry_preview_run=retry_preview_run,retry_preview_gateway_sha=retry_gateway_sha)
+    updated.setdefault("queue_reason","initial_admission")
     return updated
 
 
