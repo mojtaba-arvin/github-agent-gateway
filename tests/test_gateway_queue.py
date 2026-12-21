@@ -2154,7 +2154,9 @@ class QueueMarkerHistoryTests(unittest.TestCase):
         self.assertEqual(updated["retry_at"],retry_at)
         self.assertEqual(updated["attempt"],0)
         self.assertEqual(updated["status"],"queued")
+        self.assertEqual(updated["queue_reason"],"initial_admission")
         self.assertTrue(updated["dispatch_authorized"])
+        self.assertTrue(dispatch_is_authorized(updated))
         self.assertNotIn("retry_preview_run",updated)
 
     def test_explicit_retry_without_prior_queue_marker_still_rejects_manual_review(self):
