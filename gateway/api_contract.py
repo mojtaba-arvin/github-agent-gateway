@@ -202,7 +202,7 @@ OPERATIONS: dict[str, Operation] = {
     "rest.releases.list": Operation("GH-008", {"contents":"read"}, frozenset()),
     "rest.releases.create": Operation("GH-008", {"contents":"write"}, frozenset({"tag_name","name","body","prerelease","idempotency_key"}), frozenset({"draft","target_commitish"}), high_risk=True),
     "rest.releases.update": Operation("GH-008", {"contents":"write"}, frozenset({"release_id"}), frozenset({"name","body","draft","prerelease"}), high_risk=True),
-    "rest.releases.publish": Operation("GH-008", {"contents":"write"}, frozenset({"release_id"}), frozenset({"version_file","changelog_file","tag_prefix","tag_suffix"}), high_risk=True),
+    "rest.releases.publish": Operation("GH-008", {"contents":"write"}, frozenset({"release_id"}), frozenset({"version_file","version_code_file","changelog_file","tag_prefix","tag_suffix"}), high_risk=True),
     "rest.releases.delete": Operation("GH-008", {"contents":"write"}, frozenset({"release_id"}), high_risk=True),
     "rest.releases.asset_upload": Operation("GH-008", {"contents":"write"}, frozenset({"release_id","name","content_type","content_base64"}), high_risk=True),
     "rest.releases.asset_upload_from_artifact": Operation("GH-008", {"actions":"read","contents":"write"}, frozenset({"release_id","name","content_type","artifact_run_id","artifact_name","artifact_path","sha256"}), high_risk=True),
