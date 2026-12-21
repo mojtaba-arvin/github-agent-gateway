@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, MARKER, parse_request
-from gateway.api_executor import GitHubAPIError, GitHubClient, GitHubResponseTooLarge, _decode_github_blob_base64, _is_ordered_line_subset, _pagination_path_is_allowed, _run_name_contains_request_input, execute
+from gateway.api_executor import GitHubAPIError, GitHubClient, GitHubResponseTooLarge, _decode_github_blob_content, _is_ordered_line_subset, _pagination_path_is_allowed, _run_name_contains_request_input, execute
 from gateway.task import TaskError
 
 REPO = "example-org/example-repo"
@@ -48,19 +48,6 @@ def delete_params(**overrides):
     return values
 
 
-class GitHubBlobBase64TransportTests(unittest.TestCase):
-    def test_git_blob_accepts_ascii_line_wrapping_with_strict_validation(self):
-        raw = b"branch lifecycle content\n" * 12
-        encoded = base64.b64encode(raw).decode("ascii")
-        wrapped = "\r\n".join(encoded[index:index + 16] for index in range(0, len(encoded), 16))
-        self.assertEqual(_decode_github_blob_base64(wrapped), raw)
-
-    def test_git_blob_rejects_non_base64_characters_after_whitespace_normalization(self):
-        encoded = base64.b64encode(b"valid content").decode("ascii")
-        with self.assertRaises((ValueError, base64.binascii.Error)):
-            _decode_github_blob_base64(encoded[:5] + "!" + encoded[5:])
-
-
 class BranchContentPreservationTests(unittest.TestCase):
     def test_identical_content_is_preserved(self):
         content = b"first line\nsecond line\n"
@@ -76,8 +63,22 @@ class BranchContentPreservationTests(unittest.TestCase):
         self.assertFalse(_is_ordered_line_subset(branch, b"first line\nnew line\n"))
         self.assertFalse(_is_ordered_line_subset(branch, b"second line\nfirst line\n"))
 
+    def test_github_blob_base64_accepts_line_wrapped_content(self):
+        raw = b"first line\nsecond line\n"
+        encoded = base64.b64encode(raw).decode("ascii")
+        wrapped = "\n".join(encoded[index:index + 8] for index in range(0, len(encoded), 8))
+        self.assertEqual(_decode_github_blob_content(wrapped), raw)
+
+    def test_github_blob_base64_still_rejects_non_base64_characters(self):
+        with self.assertRaises(base64.binascii.Error):
+            _decode_github_blob_content("YWJj!GVm")
+
+    def test_github_blob_base64_rejects_non_ascii_whitespace(self):
+        with self.assertRaises(base64.binascii.Error):
+            _decode_github_blob_content("YWJj\\u00a0ZGVm")
+
     def test_binary_or_invalid_utf8_content_fails_closed(self):
-        self.assertFalse(_is_ordered_line_subset(b"\xff", b"\\xff\\x00"))
+        self.assertFalse(_is_ordered_line_subset(b"\xff", b"\xff\x00"))
 
 
 class GitHubResponseTooLargeTests(unittest.TestCase):
@@ -1373,21 +1374,24 @@ class P0WorkflowExecutionTests(unittest.TestCase):
 
 
 class P1RestCapabilityTests(unittest.TestCase):
-    def test_nested_release_branch_delete_preserves_ref_path_and_verifies_absence(self):
-        # Git ref path parameters keep slash separators for nested branch names.
+    def test_nested_release_branch_delete_preserves_ref_path_separators_and_verifies_absence(self):
         branch = "release/0.1.1-rc.5"
-        encoded = branch
+        default_branch = "release/default"
 
         class NestedReleaseRef(FakeClient):
             def get(self, path):
                 self.get_calls.append(path)
-                if path.endswith("/git/ref/heads/" + encoded):
+                if path == "/repos/example-org/example-repo":
+                    return {"full_name": REPO, "default_branch": default_branch, "node_id": "MDEwOlJlcG9zaXRvcnkx"}
+                if path.endswith("/git/ref/heads/" + branch):
                     if self.deleted_ref:
                         raise GitHubAPIError(404, "not found")
                     return {"object": {"sha": SHA}}
-                if path.endswith("/branches/" + encoded):
+                if path.endswith("/git/ref/heads/" + default_branch):
+                    return {"object": {"sha": SHA}}
+                if path.endswith("/branches/" + branch):
                     return {"name": branch, "protected": False}
-                if path.endswith("/compare/main..." + encoded):
+                if path.endswith("/compare/" + default_branch + "..." + branch):
                     return {"status": "identical", "ahead_by": 0, "behind_by": 0, "commits": [], "files": []}
                 return super().get(path)
 
@@ -1397,7 +1401,7 @@ class P1RestCapabilityTests(unittest.TestCase):
                 return super().paginate(path)
 
             def request(self, method, path, payload=None, **kwargs):
-                if method == "DELETE" and path.endswith("/git/refs/heads/" + encoded):
+                if method == "DELETE" and path.endswith("/git/refs/heads/" + branch):
                     self.calls.append((method, path, payload, kwargs))
                     self.deleted_ref = True
                     return None, {}
@@ -1411,13 +1415,16 @@ class P1RestCapabilityTests(unittest.TestCase):
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             result = execute(request("rest.refs.delete", params), "app-token")
 
-        expected_ref_path = "/git/ref/heads/" + encoded
+        expected_ref_path = "/git/ref/heads/" + branch
         self.assertEqual(result["status"], "ok")
         self.assertEqual(result["data"]["deleted_ref"], "heads/" + branch)
         self.assertTrue(client.deleted_ref)
         self.assertGreaterEqual(sum(path.endswith(expected_ref_path) for path in client.get_calls), 3)
-        self.assertTrue(any(path.endswith("/compare/main..." + encoded) for path in client.get_calls))
-        self.assertTrue(any(method == "DELETE" and path.endswith("/git/refs/heads/" + encoded)
+        self.assertTrue(any(path.endswith("/compare/" + default_branch + "..." + branch) for path in client.get_calls))
+        self.assertTrue(any(path.endswith("/git/ref/heads/" + default_branch) for path in client.get_calls))
+        # Path separators stay raw; query-parameter branch values remain percent-encoded.
+        self.assertTrue(any("actions/runs?branch=release%2F0.1.1-rc.5" in path for path in client.get_calls))
+        self.assertTrue(any(method == "DELETE" and path.endswith("/git/refs/heads/" + branch)
                             for method, path, _, _ in client.calls))
 
     def test_nested_release_ref_lookup_preserves_slashes_and_reports_observed_sha(self):
