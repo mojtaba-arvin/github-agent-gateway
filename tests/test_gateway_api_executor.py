@@ -50,18 +50,18 @@ def delete_params(**overrides):
 
 class BranchContentPreservationTests(unittest.TestCase):
     def test_identical_content_is_preserved(self):
-        content = b"first line\\nsecond line\\n"
+        content = b"first line\nsecond line\n"
         self.assertTrue(_is_ordered_line_subset(content, content))
 
     def test_default_branch_strict_superset_preserves_branch_lines_in_order(self):
-        branch = b"first line\\nsecond line\\n"
-        default = b"header\\nfirst line\\nnew tracking line\\nsecond line\\nfooter\\n"
+        branch = b"first line\nsecond line\n"
+        default = b"header\nfirst line\nnew tracking line\nsecond line\nfooter\n"
         self.assertTrue(_is_ordered_line_subset(branch, default))
 
     def test_missing_or_reordered_branch_line_is_not_preserved(self):
-        branch = b"first line\\nsecond line\\n"
-        self.assertFalse(_is_ordered_line_subset(branch, b"first line\\nnew line\\n"))
-        self.assertFalse(_is_ordered_line_subset(branch, b"second line\\nfirst line\\n"))
+        branch = b"first line\nsecond line\n"
+        self.assertFalse(_is_ordered_line_subset(branch, b"first line\nnew line\n"))
+        self.assertFalse(_is_ordered_line_subset(branch, b"second line\nfirst line\n"))
 
     def test_binary_or_invalid_utf8_content_fails_closed(self):
         self.assertFalse(_is_ordered_line_subset(b"\\xff", b"\\xff\\x00"))
