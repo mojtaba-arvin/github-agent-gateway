@@ -203,6 +203,13 @@ class FakeClient:
             if self.environment_referenced:
                 content+="jobs:\n  apply:\n    environment:\n      name: old-env\n"
             return {"encoding":"base64","content":base64.b64encode(content.encode()).decode()}
+        if "/git/blobs/" in path:
+            blob_sha = path.rsplit("/", 1)[-1]
+            return {
+                "sha": blob_sha,
+                "encoding": "base64",
+                "content": base64.b64encode(blob_sha.encode("ascii")).decode(),
+            }
         if "/actions/workflows/" in path and "/runs?event=workflow_dispatch&per_page=20" in path:
             self.workflow_runs_calls += 1
             if self.workflow_runs_calls == 1:
