@@ -2835,7 +2835,7 @@ class P1RestCapabilityTests(unittest.TestCase):
                     return {"encoding": "base64", "content": base64.b64encode(b"5\n").decode()}
                 if path.endswith("/contents/app-debug/CHANGELOG.md?ref=" + SHA):
                     return {"encoding": "base64", "content": base64.b64encode(
-                        b"# Standalone Debug Changelog\\n\\n## [0.1.0-beta.3] - 2026-12-21\\n"
+                        b"# Standalone Debug Changelog\n\n## [0.1.0-beta.3] - 2026-12-21\n"
                     ).decode()}
                 return super().get(path)
 
