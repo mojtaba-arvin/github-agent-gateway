@@ -622,3 +622,9 @@ class GatewayTemplateUpdateWorkflowTests(unittest.TestCase):
         self.assertIn("scripts/check_duplicate_request.py", apply)
         self.assertIn("steps.validate-request.outputs.operation != 'bootstrap.adoption' || (steps.child-app-token.outcome == 'success' && steps.gateway-source-read-token.outcome == 'success')", apply)
 
+
+
+class ReleaseAppProfileWorkflowTests(unittest.TestCase):
+    def test_release_publish_uses_dedicated_release_app_profile(self):
+        workflow = (ROOT / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
+        self.assertIn("steps.validate-request.outputs.operation == 'rest.releases.publish'", workflow)
