@@ -314,6 +314,12 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("PARENT_INSTALLATION_ID: ${{ steps.app-token.outputs.installation-id }}", self.apply)
         self.assertIn("CHILD_INSTALLATION_ID: ${{ steps.child-app-token.outputs.installation-id }}", self.apply)
         self.assertIn("GATEWAY_CHILD_INSTALLATION_MISMATCH", self.apply)
+        verification = self.apply.split("Verify Parent and Child tokens share the target installation", 1)[1].split("Check out the exact public Bootstrap source commit", 1)[0]
+        self.assertIn("tr -d '[:space:]'", verification)
+        self.assertIn('[[ "$parent_installation_id" =~ ^[0-9]+$ ]]', verification)
+        self.assertIn('[[ "$child_installation_id" =~ ^[0-9]+$ ]]', verification)
+        self.assertIn('"$parent_installation_id" != "$child_installation_id"', verification)
+        self.assertIn("Verified target installation ID", verification)
         self.assertIn(
             "GATEWAY_INSTALLATION_ID: ${{ steps.release-app-token.outputs.installation-id || steps.child-app-token.outputs.installation-id || steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id }}",
             self.apply,
