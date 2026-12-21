@@ -615,7 +615,17 @@ class GatewayResultTerminalPublicationTests(unittest.TestCase):
     def test_terminal_target_conclusion_is_written_to_exact_gateway_result(self, paginate, request):
         result = {"operation": "workflow.dispatch", "protocol_version": 1, "repository": TARGET,
                   "request_id": REQUEST_ID, "status": "dispatched",
-                  "data": {"run_id": 123, "run_url": f"https://github.com/{TARGET}/actions/runs/123"}}
+                  "data": {
+                      "run_id": 123,
+                      "run_url": f"https://github.com/{TARGET}/actions/runs/123",
+                      "destination_base_sha": "b" * 40,
+                      "plan_digest": "c" * 64,
+                      "idempotency_key": "template-update-v1:" + "d" * 64,
+                      "plan": {"file_decisions": [
+                          {"path": f".agents/generated/{index:03d}.md", "summary": "x" * 100}
+                          for index in range(120)
+                      ]},
+                  }}
         comment = {"id": 555, "user": {"id": observer.RESULT_BOT_ID, "login": observer.RESULT_BOT_LOGIN},
                    "body": "gateway-result:v1\n\nRequest: " + REQUEST_ID + "\nStatus: dispatched\nJSON result:\n" + json.dumps(result)}
         paginate.return_value = [comment]
@@ -640,6 +650,12 @@ class GatewayResultTerminalPublicationTests(unittest.TestCase):
         self.assertEqual(updated["data"]["conclusion"], "success")
         self.assertEqual(updated["data"]["target_workflow"]["status"], "target_succeeded")
         self.assertEqual(updated["data"]["target_workflow"]["conclusion"], "success")
+        self.assertEqual(updated["data"]["destination_base_sha"], "b" * 40)
+        self.assertEqual(updated["data"]["plan_digest"], "c" * 64)
+        self.assertEqual(updated["data"]["idempotency_key"], "template-update-v1:" + "d" * 64)
+        body = patch_call.args[3]["body"]
+        self.assertLess(body.index('"plan_digest"'), body.index('"plan"'))
+        self.assertLess(body.index('"idempotency_key"'), body.index('"plan"'))
 
     @patch("scripts.observe_target_workflows.paginate")
     @patch("scripts.observe_target_workflows.request", return_value=({"id": 123, "full_name": GATEWAY}, {}))

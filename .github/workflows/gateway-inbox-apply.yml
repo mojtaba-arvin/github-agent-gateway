@@ -628,12 +628,14 @@ jobs:
           import json, os, re
           from datetime import datetime, timezone
           from pathlib import Path
+          from gateway.result_rendering import render_result_json
           result=json.loads(Path(os.environ["RESULT_FILE"]).read_text(encoding="utf-8"))
-          rendered=json.dumps(result,ensure_ascii=False,indent=2)
-          if len(rendered)>42000:
+          try:
+              rendered=render_result_json(result)
+          except ValueError as exc:
               if result.get("operation") == "rest.installation.repositories.list":
-                  raise SystemExit("GH-023 sanitized inventory exceeds the bounded Issue result size; refusing to publish a partial inventory")
-              rendered=rendered[:42000]+"\n...[result truncated]"
+                  raise SystemExit("GH-023 sanitized inventory exceeds the bounded Issue result size; refusing to publish a partial inventory") from exc
+              raise SystemExit("Gateway result exceeds the bounded Issue result size; refusing to publish a partial result") from exc
           app_slug=os.environ.get("GATEWAY_APP_SLUG","")
           if not app_slug or not re.fullmatch(r"[A-Za-z0-9-]+",app_slug):
               raise SystemExit("Gateway App slug is missing or malformed")

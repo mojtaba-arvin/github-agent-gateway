@@ -25,6 +25,7 @@ from typing import Any
 
 from gateway.api_usage import ApiUsageCollector, capture_api_usage, record_api_request
 from gateway.api_cli import write_usage_artifact
+from gateway.result_rendering import render_result_json
 
 from gateway.mutation_lifecycle import (
     begin_mutation, finish_mutation, mutation_evidence_scope,
@@ -1008,7 +1009,7 @@ def update_gateway_result_target_outcome(token: str, gateway_repository: str, is
     }
     prefix = re.sub(r"(?m)^Target workflow:.*\n?", "", prefix).rstrip()
     prefix += f"\nTarget workflow: {status} ({conclusion or 'unknown'})\n"
-    updated_body = prefix + "JSON result:\n" + json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2)
+    updated_body = prefix + "JSON result:\n" + render_result_json(result)
     request(token, "PATCH", f"/repos/{owner}/{name}/issues/comments/{comment['id']}", {"body": updated_body})
     observed, _ = request(token, "GET", f"/repos/{owner}/{name}/issues/comments/{comment['id']}")
     if not isinstance(observed, dict) or observed.get("body") != updated_body:
