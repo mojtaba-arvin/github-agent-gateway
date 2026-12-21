@@ -2085,3 +2085,19 @@ class RepositoryAdministrationAuditContractTests(unittest.TestCase):
         ):
             with self.subTest(params=params), self.assertRaises(TaskError):
                 parse_request(body("bootstrap.adoption", params))
+
+
+class ReleaseWorkflowPermissionTests(unittest.TestCase):
+    def test_workflow_backed_release_requires_only_actions_and_contents_write(self):
+        request = parse_request(body("rest.releases.publish_from_workflow", {
+            "tag_name": "app-debug-v0.1.0-beta.3-code.5",
+            "target_sha": SHA,
+            "tag_message": "release standalone debug test build",
+            "body": "## [0.1.0-beta.3] - 2026-12-21",
+            "workflow_path": ".github/workflows/standalone-debug-release.yml",
+            "artifact_name": "standalone-debug-candidate-app-debug-v0.1.0-beta.3-code.5",
+        }))
+        self.assertEqual(
+            required_permissions_for_request(request),
+            {"actions": "write", "contents": "write"},
+        )
