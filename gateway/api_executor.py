@@ -1626,8 +1626,8 @@ def _read_text_file_at_commit(client: GitHubClient, repo: str, path: str, commit
         raise TaskError(f"{path} at the exact release commit is not valid UTF-8 content") from exc
 
 
-def _version_marker_at_commit(client: GitHubClient, repo: str, commit_sha: str) -> str:
-    version = _read_text_file_at_commit(client, repo, "VERSION", commit_sha).strip()
+def _version_marker_at_commit(client: GitHubClient, repo: str, commit_sha: str, version_file: str = "VERSION") -> str:
+    version = _read_text_file_at_commit(client, repo, version_file, commit_sha).strip()
     if not re.fullmatch(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?", version):
         raise TaskError("VERSION at the exact release commit is not a valid semantic version marker")
     return version
@@ -1650,8 +1650,8 @@ def _resolve_tag_commit(client: GitHubClient, repo: str, tag_name: str) -> str:
     return obj["sha"]
 
 
-def _changelog_heading_at_commit(client: GitHubClient, repo: str, commit_sha: str, version: str) -> str:
-    changelog = _read_text_file_at_commit(client, repo, "CHANGELOG.md", commit_sha)
+def _changelog_heading_at_commit(client: GitHubClient, repo: str, commit_sha: str, version: str, changelog_file: str = "CHANGELOG.md") -> str:
+    changelog = _read_text_file_at_commit(client, repo, changelog_file, commit_sha)
     pattern = re.compile(r"(?m)^## \[" + re.escape(version) + r"\](?:\s+.*)?$")
     matches = pattern.findall(changelog)
     if len(matches) != 1:
@@ -1739,11 +1739,13 @@ def _publish_release_bundle(client: GitHubClient, request: GatewayRequest, token
     tag_commit = _resolve_tag_commit(client, repo, p["tag_name"])
     if tag_commit != p["target_sha"]:
         raise TaskError("release tag does not resolve to the exact requested target SHA")
-    version = _version_marker_at_commit(client, repo, tag_commit)
+    version = _version_marker_at_commit(client, repo, tag_commit, p.get("version_file", "VERSION"))
     expected_prerelease = "-" in version
-    if p["tag_name"] != "v" + version:
-        raise TaskError("release tag must exactly match v plus VERSION at the tag target")
-    changelog_heading = _changelog_heading_at_commit(client, repo, tag_commit, version)
+    tag_prefix = p.get("tag_prefix", "v")
+    tag_suffix = p.get("tag_suffix", "")
+    if p["tag_name"] != tag_prefix + version + tag_suffix:
+        raise TaskError("release tag must exactly match the configured version marker and tag template")
+    changelog_heading = _changelog_heading_at_commit(client, repo, tag_commit, version, p.get("changelog_file", "CHANGELOG.md"))
     if changelog_heading not in p["body"]:
         raise TaskError("release notes must include the exact matching CHANGELOG.md section heading")
     files, artifact_source = _release_bundle_artifact_files(client, request, token)
@@ -1964,10 +1966,10 @@ def _publish_release_from_workflow(client: GitHubClient, request: GatewayRequest
                 raise TaskError("release tag ref creation conflicted with a different tag target") from create_error
     if _resolve_tag_commit(client, repo, p["tag_name"]) != p["target_sha"]:
         raise TaskError("existing immutable release tag points to a different source commit")
-    version = _version_marker_at_commit(client, repo, p["target_sha"])
-    if p["tag_name"] != "v" + version:
-        raise TaskError("release tag must exactly match v plus VERSION at the requested source commit")
-    changelog_heading = _changelog_heading_at_commit(client, repo, p["target_sha"], version)
+    version = _version_marker_at_commit(client, repo, p["target_sha"], p.get("version_file", "VERSION"))
+    if p["tag_name"] != p.get("tag_prefix", "v") + version + p.get("tag_suffix", ""):
+        raise TaskError("release tag must exactly match the configured version marker and tag template")
+    changelog_heading = _changelog_heading_at_commit(client, repo, p["target_sha"], version, p.get("changelog_file", "CHANGELOG.md"))
     if changelog_heading not in p["body"]:
         raise TaskError("release notes must include the exact matching CHANGELOG.md section heading")
     workflows = client.paginate(repo + "/actions/workflows")
@@ -1983,6 +1985,8 @@ def _publish_release_from_workflow(client: GitHubClient, request: GatewayRequest
     bundle_params = {
         "tag_name": p["tag_name"], "target_sha": p["target_sha"], "body": p["body"],
         "artifact_run_id": run_id, "artifact_name": p["artifact_name"], "assets": assets,
+        "version_file": p.get("version_file", "VERSION"), "changelog_file": p.get("changelog_file", "CHANGELOG.md"),
+        "tag_prefix": p.get("tag_prefix", "v"), "tag_suffix": p.get("tag_suffix", ""),
     }
     bundle_params["idempotency_key"] = release_bundle_idempotency_key(request.repository, bundle_params)
     bundle_request = SimpleNamespace(repository=request.repository, params=bundle_params)
@@ -3870,11 +3874,14 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
             if release.get("name") != tag_name:
                 raise TaskError("draft Release name must exactly equal its immutable tag name")
             tag_commit = _resolve_tag_commit(client, repo, tag_name)
-            version = _version_marker_at_commit(client, repo, tag_commit)
+            version = _version_marker_at_commit(client, repo, tag_commit, p.get("version_file", "VERSION"))
             expected_prerelease = "-" in version
             if release.get("prerelease") is not expected_prerelease:
-                raise TaskError("draft Release prerelease flag does not match VERSION at the tag target")
-            changelog_heading = _changelog_heading_at_commit(client, repo, tag_commit, version)
+                raise TaskError("draft Release prerelease flag does not match the configured version marker at the tag target")
+            changelog_heading = _changelog_heading_at_commit(client, repo, tag_commit, version, p.get("changelog_file", "CHANGELOG.md"))
+            expected_tag = p.get("tag_prefix", "v") + version + p.get("tag_suffix", "")
+            if tag_name != expected_tag:
+                raise TaskError("draft Release tag does not match the configured version marker and tag template")
             if not isinstance(release.get("body"), str) or changelog_heading not in release["body"]:
                 raise TaskError("draft Release notes must include the exact matching CHANGELOG.md section heading")
             if release.get("draft") is True:
