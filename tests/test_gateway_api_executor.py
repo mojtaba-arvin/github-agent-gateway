@@ -2384,7 +2384,7 @@ class P1RestCapabilityTests(unittest.TestCase):
 
     def test_nested_tag_delete_uses_tag_namespace_and_encodes_slashes(self):
         tag = "release/0.1.1-rc.5"
-        encoded = "release/0.1.1-rc.5"
+        encoded = "release%2F0.1.1-rc.5"
 
         class NestedTagClient(FakeClient):
             def __init__(self):
