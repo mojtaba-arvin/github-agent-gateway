@@ -117,6 +117,17 @@ class ConsumerValidationTests(unittest.TestCase):
         self.assertEqual(found, existing)
         self.assertTrue(execution_records_match(found, expected))
 
+    def test_execution_record_timestamp_is_volatile_for_replay(self):
+        execution_id = "execution:sha256:" + "a" * 64
+        existing = {
+            "execution_id": execution_id,
+            "disposition": "not_executed",
+            "timestamp": "2026-12-19T16:47:17Z",
+            "record_digest": "b" * 64,
+        }
+        retry = dict(existing, timestamp="2026-12-21T07:32:36Z", record_digest="c" * 64)
+        self.assertTrue(execution_records_match(existing, retry))
+
     def test_existing_execution_record_conflict_fails_closed(self):
         execution_id = "execution:sha256:" + "a" * 64
         existing = {"execution_id": execution_id, "disposition": "not_executed"}
