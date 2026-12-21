@@ -182,7 +182,7 @@ def find_execution_record_commit_sha(execution_id: str, cwd: Path) -> str:
         if isinstance(item, dict)
         and isinstance(item.get("sha"), str)
         and (item.get("commit") or {}).get("message", "").splitlines()[0]
-            == "feat(execution): record gateway execution outcome"
+            .startswith("feat(execution): record gateway execution outcome")
     ]
     matches = []
     for item in candidates:
