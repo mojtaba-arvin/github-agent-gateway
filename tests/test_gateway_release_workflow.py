@@ -177,6 +177,8 @@ class ArtifactInventoryTests(unittest.TestCase):
         self.assertEqual(len(assets), 2)
         self.assertEqual(source["artifact_id"], 88)
         self.assertEqual(source["source_sha"], SHA)
+        self.assertEqual(source["event"], "push")
+        self.assertFalse(source["dispatch_requested"])
         self.assertEqual(assets[0]["sha256"], __import__("hashlib").sha256(files[assets[0]["name"]]).hexdigest())
 
     def test_inventory_reuses_existing_correlated_dispatch_without_dispatching_again(self):
