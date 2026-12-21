@@ -1847,20 +1847,19 @@ def _release_workflow_artifact_inventory(
     client: GitHubClient, request: GatewayRequest, token: str, workflow_id: int,
     tag_name: str, target_sha: str, artifact_name: str, timeout_seconds: int,
 ) -> tuple[int, dict[str, bytes], list[dict[str, str]], dict[str, Any]]:
-    """Wait for the exact tag-bound workflow and inventory its single named artifact."""
+    """Dispatch or reconcile the exact tag-bound workflow, then inventory its named artifact."""
     repo = _repo_path(request)
     workflows = client.paginate(repo + "/actions/workflows")
     matches = [item for item in workflows if item.get("path") == request.params["workflow_path"]
                and item.get("state") == "active"]
     if len(matches) != 1 or matches[0].get("id") != workflow_id:
         raise TaskError("release workflow identity is not unique and active")
-    workflow = matches[0]
     endpoint = f"{repo}/actions/workflows/{workflow_id}/runs?branch={urllib.parse.quote(tag_name, safe='')}&per_page=100"
     started_at = time.monotonic()
     deadline = started_at + timeout_seconds
     expected_run_path = request.params["workflow_path"]
-    selected_run: dict[str, Any] | None = None
-    while time.monotonic() < deadline:
+
+    def exact_run() -> dict[str, Any] | None:
         runs = client.paginate(endpoint)
         candidates = [
             item for item in runs
@@ -1869,19 +1868,57 @@ def _release_workflow_artifact_inventory(
         ]
         if len(candidates) > 1:
             raise TaskError("multiple release workflow runs match the exact tag and source SHA")
-        if candidates:
-            candidate = candidates[0]
-            if candidate.get("event") != "push" or candidate.get("path") != expected_run_path:
-                raise TaskError("release workflow run is not the exact tag-push event and workflow path")
-            if candidate.get("status") == "completed":
-                if candidate.get("conclusion") != "success":
-                    raise TaskError("exact tag-triggered release distribution workflow failed")
-                selected_run = candidate
-                break
-            if candidate.get("status") not in {"queued", "in_progress"}:
-                raise TaskError("exact tag-triggered release distribution workflow has an unknown state")
-            selected_run = candidate
+        if not candidates:
+            return None
+        candidate = candidates[0]
+        if candidate.get("path") != expected_run_path:
+            raise TaskError("release workflow run does not match the exact active workflow path")
+        event = candidate.get("event")
+        if event == "workflow_dispatch":
+            correlation = candidate.get("display_title") or candidate.get("name") or ""
+            if (not isinstance(correlation, str) or request.request_id not in correlation
+                    or tag_name not in correlation):
+                raise TaskError("dispatched release workflow run lacks the exact Gateway request and tag correlation")
+        elif event != "push":
+            raise TaskError("release workflow run is neither an exact tag-push nor a correlated Gateway dispatch")
+        return candidate
+
+    # Allow a tag-push event to win when the hosting platform emits one for the ref creation.
+    # GitHub API ref creation does not reliably emit that event, so dispatch the same workflow
+    # on the immutable tag when no exact push run appears during this short grace window.
+    grace_deadline = min(deadline, started_at + 10)
+    selected_run: dict[str, Any] | None = None
+    while time.monotonic() < grace_deadline:
+        selected_run = exact_run()
+        if selected_run:
+            break
         time.sleep(5)
+
+    dispatched = False
+    if selected_run is None:
+        client.request("POST", f"{repo}/actions/workflows/{workflow_id}/dispatches", {
+            "ref": tag_name,
+            "inputs": {
+                "gateway_request_id": request.request_id,
+                "release_tag": tag_name,
+            },
+        })
+        dispatched = True
+
+    while time.monotonic() < deadline:
+        if selected_run is None or selected_run.get("status") != "completed":
+            candidate = exact_run()
+            if candidate is not None:
+                selected_run = candidate
+        if selected_run:
+            if selected_run.get("status") == "completed":
+                if selected_run.get("conclusion") != "success":
+                    raise TaskError("exact tag-bound release distribution workflow failed")
+                break
+            if selected_run.get("status") not in {"queued", "in_progress"}:
+                raise TaskError("exact tag-bound release workflow has an unknown state")
+        time.sleep(5)
+
     if not selected_run or selected_run.get("status") != "completed" or selected_run.get("conclusion") != "success":
         raise TaskError("exact tag-bound release distribution workflow did not complete successfully before timeout")
     run_id = selected_run.get("id")
@@ -1890,9 +1927,15 @@ def _release_workflow_artifact_inventory(
     run = client.get(f"{repo}/actions/runs/{run_id}")
     if (not isinstance(run, dict) or run.get("head_sha") != target_sha
             or run.get("head_branch") != tag_name or run.get("workflow_id") != workflow_id
-            or run.get("event") != "push" or run.get("path") != expected_run_path
+            or run.get("event") not in {"push", "workflow_dispatch"}
+            or run.get("path") != expected_run_path
             or run.get("status") != "completed" or run.get("conclusion") != "success"):
-        raise TaskError("release workflow run failed exact tag-push source, workflow, or completion read-back")
+        raise TaskError("release workflow run failed exact tag, source, workflow, event, or completion read-back")
+    if run.get("event") == "workflow_dispatch":
+        correlation = run.get("display_title") or run.get("name") or ""
+        if (not isinstance(correlation, str) or request.request_id not in correlation
+                or tag_name not in correlation):
+            raise TaskError("completed release workflow run lacks exact Gateway request correlation")
     artifacts = client.paginate(f"{repo}/actions/runs/{run_id}/artifacts")
     matches = [item for item in artifacts if item.get("name") == artifact_name]
     if len(matches) != 1 or matches[0].get("expired") is not False:
@@ -1945,6 +1988,7 @@ def _release_workflow_artifact_inventory(
         "workflow_id": workflow_id, "workflow_path": request.params["workflow_path"],
         "workflow_run_id": run_id, "artifact_id": artifact.get("id"),
         "artifact_name": artifact_name, "source_sha": target_sha,
+        "event": run.get("event"), "dispatch_requested": dispatched,
         "asset_count": len(assets), "total_size": total_size,
     }
 
