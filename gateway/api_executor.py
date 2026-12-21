@@ -39,6 +39,14 @@ MAX_BRANCH_DELETE_TREE_LOOKUPS = 200
 MAX_BRANCH_DELETE_PATH_DEPTH = 32
 
 
+def _decode_github_blob_content(content: str) -> bytes:
+    """Decode GitHub's base64 blob field, allowing its documented line wrapping."""
+    if not isinstance(content, str):
+        raise ValueError("GitHub blob content must be a base64 string")
+    normalized = "".join(char for char in content if char not in " \t\r\n\v\f")
+    return base64.b64decode(normalized, validate=True)
+
+
 def _is_ordered_line_subset(candidate: bytes, containing: bytes) -> bool:
     """Return whether every exact candidate line remains, in order, in containing text."""
     try:
@@ -3108,7 +3116,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                             code="LIFECYCLE_EVIDENCE_INCOMPLETE",
                         )
                     try:
-                        decoded = base64.b64decode(blob["content"], validate=True)
+                        decoded = _decode_github_blob_content(blob["content"])
                     except (ValueError, base64.binascii.Error) as exc:
                         raise TaskError(
                             "branch lifecycle blob content is not valid base64",
@@ -3419,7 +3427,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                 raise TaskError("owner-authorized DISCARD requires lifecycle evidence explaining why unique content is obsolete, superseded, duplicated, unwanted, or already integrated")
         # GitHub does not offer a conditional delete; revalidate both immutable preconditions immediately before mutation.
         latest_default = _call_with_stage(client, "pre_delete_default_branch_revalidation", client.get,
-            repo + "/git/ref/heads/" + urllib.parse.quote(default_branch, safe=""))
+            repo + "/git/ref/heads/" + urllib.parse.quote(default_branch, safe="/"))
         if latest_default.get("object", {}).get("sha") != expected_default_sha:
             raise TaskError("default branch changed during lifecycle preflight; refusing deletion")
         latest = _call_with_stage(client, "pre_delete_ref_revalidation", client.get,
