@@ -487,6 +487,7 @@ def main() -> int:
             write_usage_artifact(usage, usage_path)
     repository_inventory = summary["repository_stale_inventory"]
     queue_worker = summary["queue_worker_recovery"]
+    exact_run_recovery = summary.get("exact_run_recovery", [])
     output_path = os.environ.get("GITHUB_OUTPUT")
     if output_path:
         with open(output_path, "a", encoding="utf-8") as output:
@@ -503,7 +504,7 @@ def main() -> int:
                 + queue_worker.get("deleted_run_ids", [])
             ) + "\n")
             output.write("exact_run_outcomes=" + json.dumps(
-                repository_inventory.get("exact_run_recovery", []), sort_keys=True, separators=(",", ":")
+                exact_run_recovery, sort_keys=True, separators=(",", ":")
             ) + "\n")
             queued_after = queue_worker.get("queued_after")
             in_progress_after = queue_worker.get("in_progress_after")
