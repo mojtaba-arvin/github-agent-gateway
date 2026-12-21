@@ -2159,6 +2159,20 @@ class QueueMarkerHistoryTests(unittest.TestCase):
         self.assertTrue(dispatch_is_authorized(updated))
         self.assertNotIn("retry_preview_run",updated)
 
+    def test_explicit_retry_restores_missing_initial_admission_reason(self):
+        old_preview="https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/100"
+        retry_preview="https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/200"
+        identity={"request_id":"retry-missing-reason-05","request_digest":"a"*64,"actor_id":"6056661",
+            "repository":"mojtaba-arvin/github-agent-gateway","idempotency_key":"key-1",
+            "operation":"bootstrap.adoption"}
+        prior=dict(identity,status="queued",dispatch_authorized=True,attempt=0,
+            gateway_sha="b"*40,preview_run=old_preview)
+        updated=restore_retry_admission_record(
+            [({"id":1},prior)],identity,retry_preview,"c"*40,"2026-12-21T03:00:00Z",[],
+            "mojtaba-arvin/github-agent-gateway")
+        self.assertEqual(updated["queue_reason"],"initial_admission")
+        self.assertTrue(dispatch_is_authorized(updated))
+
     def test_explicit_retry_without_prior_queue_marker_still_rejects_manual_review(self):
         retry_preview="https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/200"
         identity={"request_id":"retry-quarantined-request-04","request_digest":"a"*64,"actor_id":"6056661",
