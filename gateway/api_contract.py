@@ -207,7 +207,7 @@ OPERATIONS: dict[str, Operation] = {
     "rest.releases.asset_upload": Operation("GH-008", {"contents":"write"}, frozenset({"release_id","name","content_type","content_base64"}), high_risk=True),
     "rest.releases.asset_upload_from_artifact": Operation("GH-008", {"actions":"read","contents":"write"}, frozenset({"release_id","name","content_type","artifact_run_id","artifact_name","artifact_path","sha256"}), high_risk=True),
     "rest.releases.publish_bundle": Operation("GH-008", {"actions":"read","contents":"write"}, frozenset({"tag_name","target_sha","body","artifact_run_id","artifact_name","assets","idempotency_key"}), frozenset({"version_file","version_code_file","changelog_file","tag_prefix","tag_suffix"}), high_risk=True),
-    "rest.releases.publish_from_workflow": Operation("GH-008", {"actions":"write","administration":"write","contents":"write"}, frozenset({"tag_name","target_sha","tag_message","body","workflow_path","artifact_name"}), frozenset({"idempotency_key","poll_timeout_seconds","version_file","version_code_file","changelog_file","tag_prefix","tag_suffix"}), high_risk=True),
+    "rest.releases.publish_from_workflow": Operation("GH-008", {"actions":"write","contents":"write"}, frozenset({"tag_name","target_sha","tag_message","body","workflow_path","artifact_name"}), frozenset({"idempotency_key","poll_timeout_seconds","version_file","version_code_file","changelog_file","tag_prefix","tag_suffix"}), high_risk=True),
     "rest.check_runs.list": Operation("GH-009", {"checks":"read"}, frozenset({"sha"})),
     "rest.deployments.list": Operation("GH-010", {"deployments":"read"}, frozenset(), frozenset({"ref","environment","task"})),
     "rest.deployments.create": Operation("GH-010", {"deployments":"write"}, frozenset({"ref","environment","auto_merge","required_contexts"}), frozenset({"task","payload","description","transient_environment","production_environment"}), high_risk=True),
@@ -1339,8 +1339,14 @@ def parse_request(body: str) -> GatewayRequest:
         raise TaskError("asset content must be base64 and no larger than 24 KB")
     if operation == "rest.releases.publish_from_workflow":
         tag_name = params.get("tag_name")
-        if not isinstance(tag_name, str) or not _valid_git_tag_name(tag_name) or not tag_name.startswith("v"):
-            raise TaskError("tag_name must be one safe v-prefixed immutable release tag")
+        tag_prefix = params.get("tag_prefix", "v")
+        tag_suffix = params.get("tag_suffix", "")
+        if (not isinstance(tag_prefix, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", tag_prefix)
+                or not isinstance(tag_suffix, str) or not re.fullmatch(r"[A-Za-z0-9._-]{0,63}", tag_suffix)):
+            raise TaskError("tag_prefix and tag_suffix must be safe literal Git tag components")
+        if (not isinstance(tag_name, str) or not _valid_git_tag_name(tag_name)
+                or not tag_name.startswith(tag_prefix) or (tag_suffix and not tag_name.endswith(tag_suffix))):
+            raise TaskError("tag_name must match the configured safe immutable release tag prefix and suffix")
         if not isinstance(params.get("target_sha"), str) or not re.fullmatch(r"[0-9a-f]{40}", params["target_sha"]):
             raise TaskError("target_sha must be a full lowercase 40-character commit SHA")
         if not isinstance(params.get("tag_message"), str) or not params["tag_message"].strip() or len(params["tag_message"]) > 2000:

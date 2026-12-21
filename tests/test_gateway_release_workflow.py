@@ -42,7 +42,7 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
     def test_exact_release_workflow_request_and_permissions(self):
         request = make_request()
         self.assertEqual(required_permissions_for_request(request), {
-            "actions": "write", "administration": "write", "contents": "write",
+            "actions": "write", "contents": "write",
         })
         self.assertTrue(should_claim_idempotency({"operation": request.operation, "params": request.params}))
 
