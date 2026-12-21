@@ -529,8 +529,7 @@ def main() -> int:
             summary_file.write(f"- Durable queue runs cancelled and verified: {len(queue_worker['cancelled_run_ids'])}\n")
             summary_file.write(f"- Repository-wide orphaned runs deleted and verified: {len(repository_inventory.get('deleted_run_ids', []))}\n")
             summary_file.write(f"- Durable queue runs deleted and verified: {len(queue_worker.get('deleted_run_ids', []))}\n")
-            exact_recovery = repository_inventory.get("exact_run_recovery", [])
-            summary_file.write(f"- Explicit exact-run recoveries: {json.dumps(exact_recovery, sort_keys=True)}\n")
+            summary_file.write(f"- Explicit exact-run recoveries: {json.dumps(exact_run_recovery, sort_keys=True)}\n")
             if queue_worker.get("rate_limit_deferred") is True:
                 summary_file.write("### Queue wake deferred by explicit GitHub rate limit\n\n")
                 summary_file.write(f"- HTTP status: {queue_worker['http_status']}\n")
