@@ -1925,6 +1925,32 @@ class AsynchronousApplyDispatchTests(unittest.TestCase):
             self.assertEqual(command[1:4], ["api", "--method", "POST"])
             self.assertEqual(json.loads(kwargs["input"])["ref"], "main")
 
+    def test_queued_target_run_does_not_block_later_independent_apply_dispatch(self):
+        from scripts.dispatch_gateway_apply import dispatch_requests
+        from types import SimpleNamespace
+        first = self.sample_request("queued-target-request")
+        second = self.sample_request("independent-target-request")
+        second["repository"] = "mojtaba-arvin/health-monitoring-helmet"
+        target_state = {"status": "queued", "jobs_started": False}
+        calls = []
+
+        def runner(command, **kwargs):
+            if calls:
+                self.assertEqual(target_state["status"], "queued")
+                self.assertFalse(target_state["jobs_started"])
+            calls.append((command, kwargs))
+            return SimpleNamespace(returncode=0)
+
+        accepted, failures = dispatch_requests(
+            [first, second],
+            "mojtaba-arvin/github-agent-gateway",
+            runner=runner,
+        )
+        self.assertEqual(accepted, ["queued-target-request", "independent-target-request"])
+        self.assertEqual(failures, [])
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(target_state, {"status": "queued", "jobs_started": False})
+
     def test_dispatch_failure_is_reported_without_suppressing_later_requests(self):
         from scripts.dispatch_gateway_apply import dispatch_requests
         from types import SimpleNamespace
