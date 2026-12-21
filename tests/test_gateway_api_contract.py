@@ -1810,6 +1810,12 @@ class BootstrapTemplateUpdateContractTests(unittest.TestCase):
             "contract_version": 1,
             "operation": "template_update_preview",
             "source_commit": "e38363c597a69a708dc7bc90bfa69c313297e523",
+            "existing_pr": {
+                "pull_request_number": 398,
+                "tracking_issue_number": 397,
+                "head_branch": "chore/issue-397-bootstrap-adoption-46101c07f463",
+                "head_sha": "d" * 40,
+            },
         }
         request = parse_request(body("bootstrap.adoption", params))
         self.assertEqual(request.spec.capability_id, "GH-021")
@@ -1820,6 +1826,12 @@ class BootstrapTemplateUpdateContractTests(unittest.TestCase):
             "contract_version": 1,
             "operation": "template_update_preview",
             "source_commit": "bff8eb83638b51bce4c0461a912366bf074322fc",
+            "existing_pr": {
+                "pull_request_number": 398,
+                "tracking_issue_number": 397,
+                "head_branch": "chore/issue-397-bootstrap-adoption-46101c07f463",
+                "head_sha": "d" * 40,
+            },
         }
         request = parse_request(body("bootstrap.adoption", params))
         self.assertEqual(request.spec.capability_id, "GH-021")
@@ -1830,6 +1842,12 @@ class BootstrapTemplateUpdateContractTests(unittest.TestCase):
             "contract_version": 1,
             "operation": "template_update_preview",
             "source_commit": "47134b8ad0ead59fcb87e240bb7b8686db746754",
+            "existing_pr": {
+                "pull_request_number": 398,
+                "tracking_issue_number": 397,
+                "head_branch": "chore/issue-397-bootstrap-adoption-46101c07f463",
+                "head_sha": "d" * 40,
+            },
         }
         request = parse_request(body("bootstrap.adoption", params))
         self.assertEqual(request.spec.capability_id, "GH-021")
