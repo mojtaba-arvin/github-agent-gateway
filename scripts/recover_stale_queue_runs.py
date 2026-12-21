@@ -364,14 +364,102 @@ def recover_queue_worker(token: str, owner: str, name: str, now: int) -> dict[st
         }
 
 
-def reconcile_recovery(token: str, owner: str, name: str, now: int) -> dict[str, Any]:
+def parse_exact_stale_run_ids(value: str) -> list[int]:
+    """Parse at most five explicitly selected run IDs; reject duplicates and malformed values."""
+    raw = [item.strip() for item in value.split(",") if item.strip()]
+    if len(raw) > 5 or any(not item.isdigit() or int(item) <= 0 for item in raw):
+        raise ValueError("exact stale run IDs must be one to five positive integers")
+    parsed = [int(item) for item in raw]
+    if len(parsed) != len(set(parsed)):
+        raise ValueError("exact stale run IDs must be unique")
+    return parsed
+
+
+def recover_exact_stale_run(
+    token: str, owner: str, name: str, run_id: int, now: int
+) -> dict[str, Any]:
+    """Recover one caller-selected PR workflow run outside the bounded broad inventory.
+
+    Deletion is allowed only after the exact run is stale and queued, every associated
+    PR is closed, the head branch is absent, and the exact job inventory is empty.
+    The shared cancellation helper repeats run/job checks immediately before mutation.
+    """
+    if type(run_id) is not int or run_id <= 0:
+        raise ValueError("exact stale run ID must be a positive integer")
+    base = f"/repos/{owner}/{name}/actions/runs/{run_id}"
+    run, _ = queue.api(token, "GET", base)
+    if not isinstance(run, dict) or run.get("id") != run_id:
+        return {"run_id": run_id, "outcome": "run_identity_mismatch"}
+    if run.get("status") != "queued":
+        return {"run_id": run_id, "outcome": "not_queued"}
+    if run.get("event") != "pull_request":
+        return {"run_id": run_id, "outcome": "unsupported_source_event"}
+    path = run.get("path")
+    if not isinstance(path, str) or not path.startswith(".github/workflows/") or not path.endswith((".yml", ".yaml")):
+        return {"run_id": run_id, "outcome": "workflow_path_unverified"}
+    branch = run.get("head_branch")
+    if not isinstance(branch, str) or not branch.strip():
+        return {"run_id": run_id, "outcome": "head_branch_unverified"}
+    created_at = run.get("created_at")
+    if not isinstance(created_at, str) or now - queue.epoch(created_at) < queue.STALE_QUEUED_RUN_AGE_SECONDS:
+        return {"run_id": run_id, "outcome": "recent_or_unknown_age"}
+
+    head_query = urllib.parse.quote_plus(f"{owner}:{branch}")
+    prs, _ = queue.api(
+        token, "GET",
+        f"/repos/{owner}/{name}/pulls?state=all&head={head_query}&per_page=20",
+    )
+    if not isinstance(prs, list) or not prs:
+        return {"run_id": run_id, "outcome": "source_pr_unverified"}
+    source_prs = [
+        item for item in prs
+        if isinstance(item, dict) and item.get("state") in {"open", "closed"}
+    ]
+    if len(source_prs) != len(prs) or any(item.get("state") != "closed" for item in source_prs):
+        return {"run_id": run_id, "outcome": "source_pr_active_or_ambiguous"}
+
+    try:
+        queue.api(token, "GET", f"/repos/{owner}/{name}/branches/{urllib.parse.quote(branch, safe='')}")
+        return {"run_id": run_id, "outcome": "head_branch_still_exists"}
+    except queue.QueueAPIError as exc:
+        if exc.status != 404:
+            raise
+        queue.mark_handled_http_error(exc, 404)
+
+    jobs_payload, _ = queue.api(token, "GET", base + "/jobs?per_page=100")
+    jobs = jobs_payload.get("jobs") if isinstance(jobs_payload, dict) else None
+    total = jobs_payload.get("total_count") if isinstance(jobs_payload, dict) else None
+    if not isinstance(jobs, list) or type(total) is not int or total != len(jobs):
+        raise ValueError("exact stale run job inventory is incomplete")
+    if jobs:
+        return {"run_id": run_id, "outcome": "assigned_jobs"}
+
+    outcome = queue.cancel_verified_stale_queued_run(
+        token, owner, name, run, now, allow_delete=True
+    )
+    return {
+        "run_id": run_id,
+        "outcome": outcome,
+        "source_pr_numbers": [item.get("number") for item in source_prs],
+        "head_branch_absent": True,
+    }
+
+
+def reconcile_recovery(
+    token: str, owner: str, name: str, now: int, exact_run_ids: list[int] | None = None
+) -> dict[str, Any]:
     """Treat broad repository inventory as best-effort; exact queue-worker state gates wake-up."""
     repository_inventory = queue.repository_queued_run_inventory(
         token, owner, name, now, cancel_stale=True
     )
+    exact_run_recovery = [
+        recover_exact_stale_run(token, owner, name, run_id, now)
+        for run_id in (exact_run_ids or [])
+    ]
     queue_worker = recover_queue_worker(token, owner, name, now)
     return {
         "repository_stale_inventory": repository_inventory,
+        "exact_run_recovery": exact_run_recovery,
         "repository_inventory_deferred": (
             repository_inventory.get("available") is not True
             or repository_inventory.get("sample_limited") is True
@@ -389,9 +477,10 @@ def main() -> int:
     now = int(time.time())
 
     usage = ApiUsageCollector("gateway.queue.wake_recovery", "GATEWAY-QUEUE-RECOVERY")
+    exact_run_ids = parse_exact_stale_run_ids(os.environ.get("GATEWAY_EXACT_STALE_RUN_IDS", ""))
     try:
         with capture_api_usage(usage):
-            summary = reconcile_recovery(token, owner, name, now)
+            summary = reconcile_recovery(token, owner, name, now, exact_run_ids=exact_run_ids)
     finally:
         usage_path = os.environ.get("GATEWAY_API_USAGE_FILE", "")
         if usage_path:
@@ -412,6 +501,9 @@ def main() -> int:
             output.write("deleted_run_ids=" + ",".join(
                 str(item) for item in repository_inventory.get("deleted_run_ids", [])
                 + queue_worker.get("deleted_run_ids", [])
+            ) + "\n")
+            output.write("exact_run_outcomes=" + json.dumps(
+                repository_inventory.get("exact_run_recovery", []), sort_keys=True, separators=(",", ":")
             ) + "\n")
             queued_after = queue_worker.get("queued_after")
             in_progress_after = queue_worker.get("in_progress_after")
@@ -436,6 +528,8 @@ def main() -> int:
             summary_file.write(f"- Durable queue runs cancelled and verified: {len(queue_worker['cancelled_run_ids'])}\n")
             summary_file.write(f"- Repository-wide orphaned runs deleted and verified: {len(repository_inventory.get('deleted_run_ids', []))}\n")
             summary_file.write(f"- Durable queue runs deleted and verified: {len(queue_worker.get('deleted_run_ids', []))}\n")
+            exact_recovery = repository_inventory.get("exact_run_recovery", [])
+            summary_file.write(f"- Explicit exact-run recoveries: {json.dumps(exact_recovery, sort_keys=True)}\n")
             if queue_worker.get("rate_limit_deferred") is True:
                 summary_file.write("### Queue wake deferred by explicit GitHub rate limit\n\n")
                 summary_file.write(f"- HTTP status: {queue_worker['http_status']}\n")
