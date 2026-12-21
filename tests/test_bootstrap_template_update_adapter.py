@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 from gateway.api_contract import BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS
 from gateway.bootstrap_template_update import execute, _call_with_template_update_source_compat
+from gateway.result_rendering import render_result_json
 from gateway.task import TaskError
 
 REPOSITORY = "example-org/example-repo"
@@ -171,8 +172,39 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
     def test_compact_plan_binding_fields_survive_bounded_issue_rendering(self):
         workflow = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "gateway-inbox-apply.yml"
         content = workflow.read_text(encoding="utf-8")
-        self.assertIn("rendered=json.dumps(result,ensure_ascii=False,indent=2)", content)
-        self.assertNotIn("rendered=json.dumps(result,ensure_ascii=False,indent=2,sort_keys=True)", content)
+        self.assertIn("from gateway.result_rendering import render_result_json", content)
+        self.assertIn("rendered=render_result_json(result)", content)
+        self.assertNotIn("...[result truncated]", content)
+
+        plan = {
+            "file_decisions": [
+                {"path": f".agents/generated/{index:03d}.md", "summary": "x" * 100}
+                for index in range(120)
+            ]
+        }
+        result = {
+            "status": "ok",
+            "data": {
+                "adoption_status": "TEMPLATE_UPDATE_READY",
+                "changed_paths": [".agents/generated/example.md"],
+                "default_branch": "main",
+                "destination_base_sha": BASE,
+                "idempotency_key": KEY,
+                "no_writes": True,
+                "plan": plan,
+                "plan_digest": DIGEST,
+            },
+        }
+        rendered = render_result_json(result)
+        self.assertIn(BASE, rendered)
+        self.assertIn(DIGEST, rendered)
+        self.assertIn(KEY, rendered)
+        self.assertLess(rendered.index('"destination_base_sha"'), rendered.index('"plan"'))
+        self.assertLess(rendered.index('"plan_digest"'), rendered.index('"plan"'))
+        self.assertLess(rendered.index('"idempotency_key"'), rendered.index('"plan"'))
+        self.assertEqual(json.loads(rendered)["data"]["plan"], plan)
+        with self.assertRaisesRegex(ValueError, "refusing partial JSON"):
+            render_result_json(result, max_chars=10)
 
     def test_historical_dev34_source_remains_supported(self):
         historical_source = "8d41897a096cb8377b26150914ca40a962114134"
