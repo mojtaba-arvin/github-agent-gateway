@@ -43,7 +43,7 @@ def _decode_github_blob_base64(content: str) -> bytes:
     """Decode GitHub Git Blob Base64 while allowing ASCII transport whitespace."""
     if not isinstance(content, str):
         raise ValueError("GitHub blob content must be text")
-    normalized = re.sub(r"[ \\t\\r\\n\\f\\v]+", "", content)
+    normalized = re.sub(r"[ \t\r\n\f\v]+", "", content)
     return base64.b64decode(normalized, validate=True)
 
 
