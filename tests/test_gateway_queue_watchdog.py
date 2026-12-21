@@ -34,9 +34,56 @@ class QueueWatchdogDecisionTests(unittest.TestCase):
         self.assertTrue(decision["dispatch"])
         self.assertEqual(decision["reason"], "no_queue_run_seen")
 
-    def test_watchdog_inventory_is_bounded_below_queue_api_response_limit(self):
-        # Twenty five-minute scans cover a longer window than the queue job timeout.
-        self.assertEqual(watchdog.MAX_QUEUE_RUNS, 20)
+
+    def test_recent_queue_run_inventory_pages_up_to_one_hundred_runs(self):
+        calls = []
+
+        def fake_api(token, method, path, payload=None):
+            calls.append((method, path))
+            page = int(path.rsplit("page=", 1)[1])
+            runs = [
+                {
+                    "id": page * 100 + index,
+                    "status": "completed",
+                    "created_at": f"2026-12-21T06:{page:02d}:{index:02d}Z",
+                }
+                for index in range(watchdog.QUEUE_RUN_PAGE_SIZE)
+            ]
+            return {"workflow_runs": runs}, {}
+
+        with patch.object(watchdog.queue, "api", side_effect=fake_api):
+            runs = watchdog.recent_queue_runs("token", "owner", "repo")
+
+        self.assertEqual(len(runs), 100)
+        self.assertEqual(len(calls), 5)
+        self.assertTrue(all("per_page=20&page=" in path for _, path in calls))
+        self.assertEqual([int(path.rsplit("page=", 1)[1]) for _, path in calls], [1, 2, 3, 4, 5])
+        self.assertEqual(set(runs[0]), {"id", "status", "created_at"})
+
+    def test_recent_queue_run_inventory_stops_after_short_page(self):
+        calls = []
+
+        def fake_api(token, method, path, payload=None):
+            calls.append(path)
+            page = int(path.rsplit("page=", 1)[1])
+            count = 20 if page == 1 else 3
+            runs = [
+                {
+                    "id": page * 100 + index,
+                    "status": "completed",
+                    "created_at": "2026-12-21T06:00:00Z",
+                }
+                for index in range(count)
+            ]
+            return {"workflow_runs": runs}, {}
+
+        with patch.object(watchdog.queue, "api", side_effect=fake_api):
+            runs = watchdog.recent_queue_runs("token", "owner", "repo")
+
+        self.assertEqual(len(runs), 23)
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(calls[0].endswith("per_page=20&page=1"))
+        self.assertTrue(calls[1].endswith("per_page=20&page=2"))
 
     def test_main_dispatches_only_after_stale_queue_readback(self):
         calls = []
