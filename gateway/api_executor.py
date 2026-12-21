@@ -37,6 +37,24 @@ MAX_GRAPHQL_RESULT_BYTES = 4_000_000
 MAX_BRANCH_DELETE_CHANGED_PATHS = 300
 MAX_BRANCH_DELETE_TREE_LOOKUPS = 200
 MAX_BRANCH_DELETE_PATH_DEPTH = 32
+
+
+def _is_ordered_line_subset(candidate: bytes, containing: bytes) -> bool:
+    """Return whether every exact candidate line remains, in order, in containing text."""
+    try:
+        candidate_lines = candidate.decode("utf-8").splitlines(keepends=True)
+        containing_lines = containing.decode("utf-8").splitlines(keepends=True)
+    except UnicodeDecodeError:
+        return False
+    if not candidate_lines:
+        return True
+    index = 0
+    for line in containing_lines:
+        if line == candidate_lines[index]:
+            index += 1
+            if index == len(candidate_lines):
+                return True
+    return False
 MACHINE_STATE_INDEX_LABELS = frozenset({"bootstrap:state", "gateway:state"})
 
 
@@ -3066,6 +3084,40 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                         code="LIFECYCLE_EVIDENCE_INCOMPLETE",
                     ) from tree_error
 
+            def branch_content_is_preserved(
+                branch_entry: tuple[str, str, str] | None,
+                default_entry: tuple[str, str, str] | None,
+                path: str,
+            ) -> bool:
+                if (
+                    branch_entry is None or default_entry is None
+                    or branch_entry[0] != "blob" or default_entry[0] != "blob"
+                    or branch_entry[1] != default_entry[1]
+                ):
+                    return False
+                contents: list[bytes] = []
+                for entry, stage in ((branch_entry, "branch_blob_content"), (default_entry, "default_blob_content")):
+                    blob = _call_with_stage(client, stage, client.get, repo + "/git/blobs/" + entry[2])
+                    if (
+                        not isinstance(blob, dict) or blob.get("sha") != entry[2]
+                        or blob.get("encoding") != "base64" or not isinstance(blob.get("content"), str)
+                    ):
+                        raise TaskError(
+                            "branch lifecycle blob content is incomplete or does not match its tree identity",
+                            stage="branch_unique_commit_comparison",
+                            code="LIFECYCLE_EVIDENCE_INCOMPLETE",
+                        )
+                    try:
+                        decoded = base64.b64decode(blob["content"], validate=True)
+                    except (ValueError, base64.binascii.Error) as exc:
+                        raise TaskError(
+                            "branch lifecycle blob content is not valid base64",
+                            stage="branch_unique_commit_comparison",
+                            code="LIFECYCLE_EVIDENCE_INCOMPLETE",
+                        ) from exc
+                    contents.append(decoded)
+                return _is_ordered_line_subset(contents[0], contents[1])
+
             default_commit_tree_cache: dict[str, str] = {}
             branch_commit_tree_cache: dict[str, str] = {}
             default_tree_cache: dict[str, dict[str, tuple[str, str, str]]] = {}
@@ -3198,6 +3250,10 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     # Verified absence is preserved absence; there is no content to discard.
                     continue
                 if default_entry != branch_entry:
+                    if branch_content_is_preserved(branch_entry, default_entry, path):
+                        # A file may differ at the blob level because the default branch
+                        # added lines while retaining every branch line in order.
+                        continue
                     if archive_tag_proof is not None:
                         archive_tag_used = True
                     elif p.get("lifecycle_disposition") == "DISCARD" and (p.get("confirm_unique_content_discard") is True or owner_standing_authorization is not None):
