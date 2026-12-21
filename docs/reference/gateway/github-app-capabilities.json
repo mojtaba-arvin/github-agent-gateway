@@ -854,14 +854,13 @@
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
         "actions:write",
-        "administration:write",
         "contents:write"
       ],
       "api_surface": "GET/POST/PATCH/DELETE /repos/{owner}/{repo}/releases; release asset endpoints",
-      "required_behavior": "The single-request publish_from_workflow operation creates or verifies an immutable tag, waits for the exact successful distribution workflow, derives the artifact manifest, and publishes the complete Release. The standalone publish_bundle operation verifies and publishes a complete multi-asset bundle from one successful same-repository workflow artifact and an explicit digest manifest.",
+      "required_behavior": "The single-request publish_from_workflow operation creates or verifies an immutable tag, reconciles an exact tag-push run or dispatches the active workflow on that tag with request correlation, verifies the exact successful workflow run and artifact, derives the artifact manifest, and publishes the complete Release. The standalone publish_bundle operation verifies and publishes a complete multi-asset bundle from one successful same-repository workflow artifact and an explicit digest manifest.",
       "safety_constraints": "Publishing is consequential and requires approval policy; do not claim artifact provenance unless verified; never silently replace published release assets.",
       "acceptance_criteria": "Create draft, upload approved asset, verify checksum/source, publish only after approval, and read back release state.",
-      "implementation_notes": "For one-command end-to-end release, publish_from_workflow requires Actions:write, Administration:write, and Contents:write. The standalone publish_bundle operation requires Actions:read and Contents:write; it validates the exact tag/commit, artifact provenance and digest manifest, creates or resumes only an exact draft, verifies remote assets, and publishes only after complete verification. Both paths use the shared guarded Release transaction; granular operations remain backward-compatible.",
+      "implementation_notes": "For one-command end-to-end release, publish_from_workflow requires Actions:write and Contents:write. It creates or verifies the immutable annotated tag, first reconciles an exact tag-push workflow run, and when no such run appears dispatches the exact active workflow with the tag ref plus Gateway request correlation. A workflow_dispatch run is accepted only when its workflow ID/path, tag ref, source SHA, and run-name correlation match the request. Retries reuse one exact matching run and never dispatch a duplicate. The standalone publish_bundle operation requires Actions:read and Contents:write; it validates the exact tag/commit, artifact provenance and digest manifest, creates or resumes only an exact draft, verifies remote assets, and publishes only after complete verification. Both paths use the shared guarded Release transaction; granular operations remain backward-compatible."
       "live_e2e_evidence": {
         "verified_operations": [
           "rest.releases.list",
