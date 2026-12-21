@@ -2,7 +2,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import unittest
-from gateway.api_contract import BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, parse_request, template_update_idempotency_key
+from gateway.api_contract import BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, parse_request, template_update_idempotency_key
 from gateway.task import TaskError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -219,13 +219,36 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
             self.assertEqual(source["const"], SELF_SOURCE)
             self.assertEqual(source["default"], SELF_SOURCE)
 
-    def test_template_update_accepts_only_approved_immutable_sources(self):
-        for source in BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS:
-            with self.subTest(source=source):
+    def test_template_update_accepts_primary_preview_and_bound_compatibility_sources_only(self):
+        primary = parse_request(make({
+            "contract_version": 1,
+            "operation": "template_update_preview",
+            "source_commit": BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+        }))
+        self.assertEqual(primary.params["source_commit"], BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
+        existing_pr = {
+            "pull_request_number": 281,
+            "tracking_issue_number": 272,
+            "head_branch": "docs/bootstrap-template-update",
+            "head_sha": "a" * 40,
+        }
+        self.assertEqual(
+            BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS,
+            BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS - {BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT},
+        )
+        for source in sorted(BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS):
+            with self.subTest(unbound_source=source), self.assertRaisesRegex(TaskError, "compatibility-only"):
+                parse_request(make({
+                    "contract_version": 1,
+                    "operation": "template_update_preview",
+                    "source_commit": source,
+                }))
+            with self.subTest(bound_source=source):
                 request = parse_request(make({
                     "contract_version": 1,
                     "operation": "template_update_preview",
                     "source_commit": source,
+                    "existing_pr": existing_pr,
                 }))
                 self.assertEqual(request.params["source_commit"], source)
         for source in ("f" * 40, "0" * 40, "f86f6faaf069fbe7cd93a09f551dd294aa63e5cb"):
@@ -235,6 +258,22 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
                     "operation": "template_update_preview",
                     "source_commit": source,
                 }))
+
+    def test_template_update_apply_preserves_compatibility_source_for_exact_plan_binding(self):
+        source = sorted(BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)[0]
+        params = {
+            "contract_version": 1,
+            "operation": "template_update_apply",
+            "source_commit": source,
+            "destination_base_sha": BASE,
+            "plan_digest": DIGEST,
+        }
+        params["idempotency_key"] = template_update_idempotency_key(
+            "example/project", source, BASE, DIGEST
+        )
+        request = parse_request(make(params))
+        self.assertEqual(request.params["source_commit"], source)
+        self.assertEqual(request.params["plan_digest"], DIGEST)
 
     def test_machine_readable_catalog_matches_template_update_allowlist(self):
         catalog = json.loads((ROOT / "docs/reference/gateway/github-app-capabilities.json").read_text(encoding="utf-8"))

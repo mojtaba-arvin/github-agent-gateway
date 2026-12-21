@@ -52,6 +52,11 @@ BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
 })
 
 
+BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS = (
+    BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS - {BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT}
+)
+
+
 def template_update_idempotency_key(
     target_repository: str,
     source_commit: str,
@@ -813,6 +818,15 @@ def parse_request(body: str) -> GatewayRequest:
             existing_pr = params.get("existing_pr")
             if existing_pr is not None:
                 _validate_template_update_existing_pr(existing_pr)
+            if (
+                mode == "template_update_preview"
+                and params["source_commit"] in BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS
+                and existing_pr is None
+            ):
+                raise TaskError(
+                    "compatibility-only Template Update sources require an exact existing_pr binding; "
+                    "new Preview requests without an existing PR must use the stable primary source"
+                )
             if mode == "template_update_preview":
                 allowed = {"contract_version", "operation", "source_commit"}
                 if set(params) not in (allowed, allowed | {"existing_pr"}):

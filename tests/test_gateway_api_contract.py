@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 import unittest
 
-from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, CAPABILITY_TRANSPORTS, MARKER, OPERATIONS, PERMISSION_INPUTS, parse_request, permission_outputs, required_permissions_for_request, template_update_idempotency_key
+from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, CAPABILITY_TRANSPORTS, MARKER, OPERATIONS, PERMISSION_INPUTS, parse_request, permission_outputs, required_permissions_for_request, template_update_idempotency_key
 from gateway.api_executor import GitHubAPIError, GitHubClient, TaskError, _run_name_contains_request_input, _workflow_declares_dispatch_input
 
 REPOSITORY = "example-org/example-repo"
@@ -27,6 +27,18 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "f86f6faaf069fbe7cd93a09f551dd294aa63e5cb")
         self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "e395d8b0fc1d78371b4bf6d27788b05575667fe0")
         self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, frozenset({"8d41897a096cb8377b26150914ca40a962114134", "2398ec4005e3a87c88fa6e07af683da70174623d", "7611a5c81fa3740fc9f0304093738dcd28a6dde4", "39b749e51aeef586c893a0ffdf7b48bf69c0f819", "855b8b796a7ecb782570266475470bb7037714dc", "7cff4fc14c81933641b7f87359b30574382e6f47", "653aa7f005ee95a56cbf709ace7608cde36ac82a", "84514874908d5c7c8ef37d07a4058dd477c853fe", "3a46eef64de7932054916dcfe3acda0c2f6ae392", "f915df7610efad69b31a718ff2a5350e41de9617", "7bd2cdee2d3b89c762b50ed0cc1c8e611951138f", "e38363c597a69a708dc7bc90bfa69c313297e523", "bff8eb83638b51bce4c0461a912366bf074322fc", "47134b8ad0ead59fcb87e240bb7b8686db746754", "72f917ac2071e26f844f4fe1925f4413095052fc", "55535d6d903129dbbea218d9b4f1e005da16bf8f", "ef7512189ca516b2279925cfe361324f11c33aa6", "8d648c91cca290e0b238747093491fce6d87f764", "d353cfce18f9e16836dd86541a3119de4c73392a", "e6bae7a2be0bb20ce78536e1da6869564685a3db", "e395d8b0fc1d78371b4bf6d27788b05575667fe0"}))
+        self.assertEqual(
+            BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS,
+            BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS - {BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT},
+        )
+
+    def test_template_update_schema_requires_existing_pr_for_compatibility_preview(self):
+        schema = json.loads((Path(__file__).resolve().parents[1] / "schemas/gateway-request-v1.schema.json").read_text(encoding="utf-8"))
+        bootstrap = next(item for item in schema["allOf"] if item.get("if", {}).get("properties", {}).get("operation", {}).get("const") == "bootstrap.adoption")
+        preview = next(item for item in bootstrap["then"]["properties"]["params"]["oneOf"] if item.get("properties", {}).get("operation", {}).get("const") == "template_update_preview")
+        policy = preview["allOf"][0]
+        self.assertEqual(policy["if"]["properties"]["source_commit"]["not"]["const"], BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
+        self.assertEqual(policy["then"]["required"], ["existing_pr"])
 
     def test_gh021_0_1_1_release_note_distinguishes_primary_and_compatibility_pins(self):
         root = Path(__file__).resolve().parents[1]
