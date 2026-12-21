@@ -18,7 +18,7 @@ from scripts import process_gateway_queue as queue
 
 QUEUE_WORKFLOW = "gateway-inbox-queue.yml"
 QUEUE_STALE_AFTER_SECONDS = 420
-MAX_QUEUE_RUNS = 100
+MAX_QUEUE_RUNS = 20
 ACTIVE_STATUSES = {"queued", "pending", "in_progress", "waiting", "requested"}
 
 
