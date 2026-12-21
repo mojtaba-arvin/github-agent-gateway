@@ -65,13 +65,6 @@ jobs:
           path: policy
           persist-credentials: false
 
-      - name: Capture canonical Task-v1 policy digest before any runtime overlay
-        id: canonical-policy
-        shell: bash
-        run: |
-          set -euo pipefail
-          python gateway-src/scripts/resolve_task_policy_path.py capture --canonical policy/.github/agent-policy.json
-
       - name: Resolve immutable gateway revision from Gateway component config
         id: gateway
         shell: bash
@@ -95,6 +88,13 @@ jobs:
           ref: ${{ steps.gateway.outputs.ref }}
           path: gateway-src
           persist-credentials: false
+
+      - name: Capture canonical Task-v1 policy digest before any runtime overlay
+        id: canonical-policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          python gateway-src/scripts/resolve_task_policy_path.py capture --canonical policy/.github/agent-policy.json
 
       - name: Verify central Gateway dispatch provenance
         if: github.event_name == 'workflow_dispatch'
