@@ -1120,7 +1120,8 @@ def _detect_untrusted_gateway_bootstrap_contract(
         "exactly two parents",
         "Merge branch '<base-ref>' into <head-ref>",
     )
-    if not all(marker in policy_text for marker in policy_markers):
+    policy_text_folded = policy_text.casefold()
+    if not all(marker.casefold() in policy_text_folded for marker in policy_markers):
         return None
 
     try:
