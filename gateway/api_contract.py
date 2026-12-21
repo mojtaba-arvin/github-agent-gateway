@@ -33,7 +33,7 @@ BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
     "3a46eef64de7932054916dcfe3acda0c2f6ae392",
     "7bd2cdee2d3b89c762b50ed0cc1c8e611951138f",
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
-    # Earlier Bootstrap v0.2.2 pre-release snapshot; compatibility-only for already-bound work.
+    # Earlier Bootstrap v0.2.1 source snapshot; compatibility-only for already-bound work.
     "e6bae7a2be0bb20ce78536e1da6869564685a3db",
     # Previous Bootstrap 0.2.1 source revisions; compatibility-only for already-bound work.
     "d353cfce18f9e16836dd86541a3119de4c73392a",
