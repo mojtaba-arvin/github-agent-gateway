@@ -84,7 +84,9 @@ class TaskPolicyWorkflowContractTests(unittest.TestCase):
     def test_workflow_captures_before_overlay_and_resolves_after_optional_overlay(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/agent-task.yml").read_text(encoding="utf-8")
         capture = workflow.index("id: canonical-policy")
+        gateway_checkout = workflow.index("Checkout the pinned public gateway")
         provenance = workflow.index("Verify central Gateway dispatch provenance")
+        self.assertLess(gateway_checkout, capture)
         resolve = workflow.index("id: policy-path")
         validate = workflow.index("Authenticate actor, validate task, and require a merged source commit")
         self.assertLess(capture, provenance)
