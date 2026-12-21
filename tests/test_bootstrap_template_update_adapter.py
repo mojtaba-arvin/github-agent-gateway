@@ -167,6 +167,13 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
                                 target_repository_id=4242,
                             )
 
+
+    def test_compact_plan_binding_fields_survive_bounded_issue_rendering(self):
+        workflow = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "gateway-inbox-apply.yml"
+        content = workflow.read_text(encoding="utf-8")
+        self.assertIn("rendered=json.dumps(result,ensure_ascii=False,indent=2)", content)
+        self.assertNotIn("rendered=json.dumps(result,ensure_ascii=False,indent=2,sort_keys=True)", content)
+
     def test_historical_dev34_source_remains_supported(self):
         historical_source = "8d41897a096cb8377b26150914ca40a962114134"
         self.assertIn(historical_source, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS)
