@@ -52,7 +52,7 @@ query($owner:String!, $name:String!, $cursor:String) {
 ISSUE_QUERY = """
 query($owner:String!, $name:String!, $cursor:String) {
   repository(owner:$owner, name:$name) {
-    issues(states:[OPEN,CLOSED], first:100, after:$cursor, orderBy:{field:UPDATED_AT,direction:DESC}) {
+    issues(states:OPEN, first:100, after:$cursor, orderBy:{field:UPDATED_AT,direction:DESC}) {
       nodes {
         number title body state updatedAt
         assignees(first:20) { nodes { login } }
@@ -69,6 +69,17 @@ query($owner:String!, $name:String!, $cursor:String) {
     refs(refPrefix:"refs/heads/", first:100, after:$cursor) {
       nodes { name target { ... on Commit { oid committedDate } } }
       pageInfo { hasNextPage endCursor }
+    }
+  }
+}
+"""
+CLOSED_ISSUE_QUERY = """
+query($owner:String!, $name:String!, $number:Int!) {
+  repository(owner:$owner, name:$name) {
+    issue(number:$number) {
+      number title body state updatedAt
+      assignees(first:20) { nodes { login } }
+      labels(first:20) { nodes { name } }
     }
   }
 }
@@ -307,12 +318,56 @@ def build_snapshot(
     }
 
 
+def collect_referenced_closed_issues(
+    token: str, owner: str, name: str, numbers: set[int], open_issues: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Fetch only closed Issues referenced by execution branches or open PRs."""
+    open_numbers = {
+        issue.get("number") for issue in open_issues
+        if isinstance(issue.get("number"), int)
+    }
+    closed_issues: list[dict[str, Any]] = []
+    for number in sorted(numbers - open_numbers):
+        repository = graphql(
+            token, CLOSED_ISSUE_QUERY,
+            {"owner": owner, "name": name, "number": number},
+        )
+        issue = repository.get("issue")
+        if issue is None:
+            continue
+        if not isinstance(issue, dict) or issue.get("number") != number:
+            raise SnapshotError(f"GitHub returned an invalid Issue record for #{number}")
+        if str(issue.get("state", "")).upper() == "CLOSED":
+            closed_issues.append(issue)
+    return closed_issues
+
+
 def collect_current_state(repository: str, token: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     owner, name = repository.split("/", 1)
     repo_data = graphql(token, REPO_QUERY, {"owner": owner, "name": name})
     prs, prs_complete = collect_connection(token, PR_QUERY, owner, name, "pullRequests")
-    issues, issues_complete = collect_connection(token, ISSUE_QUERY, owner, name, "issues")
+    open_issues, issues_complete = collect_connection(token, ISSUE_QUERY, owner, name, "issues")
     refs, refs_complete = collect_connection(token, REF_QUERY, owner, name, "refs")
+    referenced_numbers: set[int] = set()
+    for ref in refs:
+        branch = ref.get("name")
+        match = ISSUE_BRANCH.search(branch) if isinstance(branch, str) else None
+        if match:
+            referenced_numbers.add(int(match.group(1)))
+    for pr in prs:
+        branch = pr.get("headRefName")
+        match = ISSUE_BRANCH.search(branch) if isinstance(branch, str) else None
+        if match:
+            referenced_numbers.add(int(match.group(1)))
+        closing = (pr.get("closingIssuesReferences") or {}).get("nodes") or []
+        referenced_numbers.update(
+            item["number"] for item in closing
+            if isinstance(item, dict) and isinstance(item.get("number"), int)
+        )
+    closed_issues = collect_referenced_closed_issues(
+        token, owner, name, referenced_numbers, open_issues,
+    )
+    issues = open_issues + closed_issues
     snapshot = build_snapshot(
         repository, repo_data, prs, issues, refs,
         {"pull_requests": prs_complete, "issues": issues_complete, "branches": refs_complete},
