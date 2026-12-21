@@ -5,7 +5,7 @@ import hashlib, json, tempfile, unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 from pathlib import Path
-from scripts.process_gateway_queue import QueueAPIError, handle_queue_api_error, parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, queue_batch_slot_disposition, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages, queue_continuation_decision, next_scheduled_queue_scan, queue_lag_warning, queue_lag_summary_lines, write_queue_step_summary, queue_decision_record, runner_state_snapshot, queue_workflow_state, classify_queued_workflow_run, verified_result_comments_for_record, is_exact_apply_run, is_exact_legacy_apply_run, is_exact_preview_run, payload_targets_repository, recovery_dispatch_action, requeue_failed_dispatch, inspect_preview_run, inspect_legacy_apply_run, is_exact_legacy_recovery_apply_run, legacy_gh022_payload_matches, merge_queue_marker_history, restore_retry_admission_record, reconcile_terminal_result_after_marker_conflict, should_load_issue_comments
+from scripts.process_gateway_queue import QueueAPIError, handle_queue_api_error, parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, queue_batch_slot_disposition, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages, queue_continuation_decision, next_scheduled_queue_scan, queue_lag_warning, queue_lag_summary_lines, write_queue_step_summary, queue_decision_record, runner_state_snapshot, queue_workflow_state, classify_queued_workflow_run, verified_result_comments_for_record, is_exact_apply_run, is_exact_legacy_apply_run, is_exact_preview_run, payload_targets_repository, recovery_dispatch_action, requeue_failed_dispatch, inspect_preview_run, inspect_legacy_apply_run, is_exact_legacy_recovery_apply_run, legacy_gh022_payload_matches, merge_queue_marker_history, restore_retry_admission_record, reconcile_terminal_result_after_marker_conflict, should_load_issue_comments, bounded_pages, MAX_RECOVERY_RECONCILE_PAGES, MAX_RECOVERY_RECONCILE_ISSUES, MAX_RECOVERY_DISPATCHING_RECORDS
 
 class QueueWakeupObservabilityTests(unittest.TestCase):
     def test_rate_limit_error_writes_safe_summary_and_empty_dispatch_batch(self):
@@ -258,6 +258,41 @@ class QueueWakeupObservabilityTests(unittest.TestCase):
             issues=pages("token","/repos/mojtaba-arvin/github-agent-gateway/issues?state=open&labels=gateway-request&per_page=100",repository,"1485549376")
         self.assertEqual([item["number"] for item in issues],[10,11,12])
         self.assertEqual(request.call_count,2)
+
+class BoundedRecoveryInventoryTests(unittest.TestCase):
+    def test_bounded_pages_returns_incomplete_when_page_budget_is_exhausted(self):
+        repository="mojtaba-arvin/github-agent-gateway"
+        first=[{"number":10},{"number":11}]
+        link={"link":'<https://api.github.com/repos/mojtaba-arvin/github-agent-gateway/issues?per_page=50&page=2>; rel="next"'}
+        with patch("scripts.process_gateway_queue.api",return_value=(first,link)) as request:
+            items,complete=bounded_pages(
+                "token","/repos/mojtaba-arvin/github-agent-gateway/issues?per_page=50",
+                repository,"1485549376",max_pages=1,max_records=50
+            )
+        self.assertEqual([item["number"] for item in items],[10,11])
+        self.assertFalse(complete)
+        request.assert_called_once()
+
+    def test_bounded_pages_returns_complete_when_inventory_ends(self):
+        repository="mojtaba-arvin/github-agent-gateway"
+        with patch("scripts.process_gateway_queue.api",return_value=([{"number":10}],{})) as request:
+            items,complete=bounded_pages(
+                "token","/repos/mojtaba-arvin/github-agent-gateway/issues?per_page=50",
+                repository,"1485549376",max_pages=2,max_records=50
+            )
+        self.assertEqual(len(items),1)
+        self.assertTrue(complete)
+        request.assert_called_once()
+
+    def test_recovery_only_has_explicit_inventory_and_dispatching_record_caps(self):
+        self.assertEqual(MAX_RECOVERY_RECONCILE_PAGES,2)
+        self.assertEqual(MAX_RECOVERY_RECONCILE_ISSUES,100)
+        self.assertEqual(MAX_RECOVERY_DISPATCHING_RECORDS,20)
+        source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        self.assertIn('if scan_mode=="recovery_only":\\n                if recovery_dispatching_seen>=MAX_RECOVERY_DISPATCHING_RECORDS:',source)
+        self.assertIn("unobserved queue records are explicitly deferred",source)
+        self.assertIn("additional dispatching records",source)
+
 
     def test_due_queue_continuation_is_dispatched_even_when_recovery_runner_is_queued(self):
         admitted = [{"issue_number": 6422, "self_dispatches_inbox": False}]
