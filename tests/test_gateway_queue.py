@@ -289,7 +289,7 @@ class BoundedRecoveryInventoryTests(unittest.TestCase):
         self.assertEqual(MAX_RECOVERY_RECONCILE_ISSUES,100)
         self.assertEqual(MAX_RECOVERY_DISPATCHING_RECORDS,20)
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
-        self.assertIn('if scan_mode=="recovery_only":\\n                if recovery_dispatching_seen>=MAX_RECOVERY_DISPATCHING_RECORDS:',source)
+        self.assertIn('if scan_mode=="recovery_only":\n                if recovery_dispatching_seen>=MAX_RECOVERY_DISPATCHING_RECORDS:',source)
         self.assertIn("unobserved queue records are explicitly deferred",source)
         self.assertIn("additional dispatching records",source)
 
