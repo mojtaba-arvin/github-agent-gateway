@@ -3337,6 +3337,11 @@ class P1RestCapabilityTests(unittest.TestCase):
                 return super().get(path)
 
         client = BootstrapContractClient()
+        from gateway.api_executor import _detect_untrusted_gateway_bootstrap_contract
+        candidate_debug = _detect_untrusted_gateway_bootstrap_contract(
+            client, target_repo, client.pull, head_sha,
+        )
+        print("BOOTSTRAP_CANDIDATE_DEBUG", candidate_debug, client.get_calls)
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             result = execute(request("rest.pull_requests.update_branch", {
                 "pull_number": 12, "expected_head_sha": head_sha,
