@@ -856,7 +856,7 @@
         "actions:write",
         "contents:write"
       ],
-      "api_surface": "GET/POST/PATCH/DELETE /repos/{owner}/{repo}/releases; release asset endpoints",
+      "api_surface": "Git refs/tag endpoints; Actions workflow dispatch, run, and artifact endpoints; Releases and release asset endpoints",
       "required_behavior": "The single-request publish_from_workflow operation creates or verifies an immutable tag, reconciles an exact tag-push run or dispatches the active workflow on that tag with request correlation, verifies the exact successful workflow run and artifact, derives the artifact manifest, and publishes the complete Release. The standalone publish_bundle operation verifies and publishes a complete multi-asset bundle from one successful same-repository workflow artifact and an explicit digest manifest.",
       "safety_constraints": "Publishing is consequential and requires approval policy; do not claim artifact provenance unless verified; never silently replace published release assets.",
       "acceptance_criteria": "Create draft, upload approved asset, verify checksum/source, publish only after approval, and read back release state.",
