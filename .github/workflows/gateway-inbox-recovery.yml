@@ -26,14 +26,13 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: gateway-inbox-lease-recovery
-  cancel-in-progress: false
-
 jobs:
   recover:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency:
+      group: gateway-stale-run-recovery
+      cancel-in-progress: false
     permissions:
       contents: read
       issues: write
@@ -78,7 +77,28 @@ jobs:
             -f ref=main -f "inputs[gateway_request_id]=queue-recovery-$GITHUB_RUN_ID" >/dev/null
           echo "One serialized replacement queue scan was accepted after stale-run reconciliation."
 
-      - name: Reconcile dispatching records without occupying the Apply queue
+  reconcile:
+    needs: recover
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: gateway-inbox-dispatch-reconciliation
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+    steps:
+      - name: Check out protected Gateway source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Reconcile dispatching records without occupying stale-run recovery
         env:
           GH_TOKEN: ${{ github.token }}
           GATEWAY_REPOSITORY_ID: ${{ github.repository_id }}
