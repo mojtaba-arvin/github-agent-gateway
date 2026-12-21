@@ -2811,6 +2811,53 @@ class P1RestCapabilityTests(unittest.TestCase):
         self.assertFalse(result["data"]["draft"])
         self.assertEqual(sum(1 for method, path, _, _ in client.calls if method == "PATCH" and path.endswith("/releases/77")), 1)
 
+    def test_release_publish_supports_product_scoped_debug_metadata(self):
+        class DebugReleaseClient(FakeClient):
+            def __init__(self):
+                super().__init__()
+                self.release = {
+                    "id": 77, "tag_name": "app-debug-v0.1.0-beta.3-code.5",
+                    "name": "app-debug-v0.1.0-beta.3-code.5", "draft": True,
+                    "prerelease": True,
+                    "body": "## [0.1.0-beta.3] - 2026-12-21\\n\\n### Added\\n- Public debug channel.",
+                }
+
+            def get(self, path):
+                if path.endswith("/releases/77"):
+                    return dict(self.release)
+                if path.endswith("/git/ref/tags/app-debug-v0.1.0-beta.3-code.5"):
+                    return {"object": {"type": "commit", "sha": SHA}}
+                if path.endswith("/commits/" + SHA):
+                    return {"sha": SHA}
+                if path.endswith("/contents/app-debug/VERSION?ref=" + SHA):
+                    return {"encoding": "base64", "content": base64.b64encode(b"0.1.0-beta.3\n").decode()}
+                if path.endswith("/contents/app-debug/VERSION_CODE?ref=" + SHA):
+                    return {"encoding": "base64", "content": base64.b64encode(b"5\n").decode()}
+                if path.endswith("/contents/app-debug/CHANGELOG.md?ref=" + SHA):
+                    return {"encoding": "base64", "content": base64.b64encode(
+                        b"# Standalone Debug Changelog\n\n## [0.1.0-beta.3] - 2026-12-21\n"
+                    ).decode()}
+                return super().get(path)
+
+            def request(self, method, path, payload=None, **kwargs):
+                if method == "PATCH" and path.endswith("/releases/77"):
+                    self.calls.append((method, path, payload, kwargs))
+                    self.release.update(payload or {})
+                    return dict(self.release), {}
+                return super().request(method, path, payload, **kwargs)
+
+        client = DebugReleaseClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.releases.publish", {
+                "release_id": 77, "version_file": "app-debug/VERSION",
+                "version_code_file": "app-debug/VERSION_CODE",
+                "changelog_file": "app-debug/CHANGELOG.md",
+                "tag_prefix": "app-debug-v",
+            }), "app-token")
+        self.assertTrue(result["data"]["verified"])
+        self.assertEqual(result["data"]["version"], "0.1.0-beta.3")
+        self.assertFalse(result["data"]["draft"])
+
     def test_release_publish_rejects_tampered_draft_metadata_before_patch(self):
         class TamperedReleaseClient(FakeClient):
             def __init__(self):
