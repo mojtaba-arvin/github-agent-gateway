@@ -146,9 +146,15 @@ class QueueWakeupObservabilityTests(unittest.TestCase):
         self.assertLess(assignment_line("lag_warning"), assignment_line("metrics"))
 
     def test_next_scheduled_queue_scan_reports_the_next_configured_utc_boundary(self):
-        self.assertEqual(next_scheduled_queue_scan(epoch("2026-12-15T15:37:42Z")), "2026-12-15T15:40:00Z")
+        self.assertEqual(next_scheduled_queue_scan(epoch("2026-12-15T15:37:42Z")), "2026-12-15T15:42:00Z")
         self.assertEqual(next_scheduled_queue_scan(epoch("2026-12-15T15:42:00Z")), "2026-12-15T15:43:00Z")
-        self.assertEqual(next_scheduled_queue_scan(epoch("2026-12-15T15:59:59Z")), "2026-12-15T16:00:00Z")
+        self.assertEqual(next_scheduled_queue_scan(epoch("2026-12-15T15:59:59Z")), "2026-12-15T16:02:00Z")
+
+    def test_active_queue_schedule_uses_non_round_minute_offset(self):
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
+        self.assertIn('    - cron: "2-59/5 * * * *"', workflow)
+        self.assertIn('    - cron: "13,43 * * * *"', workflow)
 
     def test_stale_queued_run_classifier_requires_terminal_source_or_missing_branch(self):
         self.assertEqual(classify_queued_workflow_run(
