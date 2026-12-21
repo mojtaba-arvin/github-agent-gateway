@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, MARKER, parse_request
-from gateway.api_executor import GitHubAPIError, GitHubClient, GitHubResponseTooLarge, _is_ordered_line_subset, _pagination_path_is_allowed, _run_name_contains_request_input, execute
+from gateway.api_executor import GitHubAPIError, GitHubClient, GitHubResponseTooLarge, _decode_github_blob_content, _is_ordered_line_subset, _pagination_path_is_allowed, _run_name_contains_request_input, execute
 from gateway.task import TaskError
 
 REPO = "example-org/example-repo"
@@ -62,6 +62,16 @@ class BranchContentPreservationTests(unittest.TestCase):
         branch = b"first line\nsecond line\n"
         self.assertFalse(_is_ordered_line_subset(branch, b"first line\nnew line\n"))
         self.assertFalse(_is_ordered_line_subset(branch, b"second line\nfirst line\n"))
+
+    def test_github_blob_base64_accepts_line_wrapped_content(self):
+        raw = b"first line\\nsecond line\\n"
+        encoded = base64.b64encode(raw).decode("ascii")
+        wrapped = "\\n".join(encoded[index:index + 8] for index in range(0, len(encoded), 8))
+        self.assertEqual(_decode_github_blob_content(wrapped), raw)
+
+    def test_github_blob_base64_still_rejects_non_base64_characters(self):
+        with self.assertRaises(base64.binascii.Error):
+            _decode_github_blob_content("YWJj!GVm")
 
     def test_binary_or_invalid_utf8_content_fails_closed(self):
         self.assertFalse(_is_ordered_line_subset(b"\xff", b"\\xff\\x00"))
