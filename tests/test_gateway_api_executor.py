@@ -50,7 +50,7 @@ def delete_params(**overrides):
 
 class GitHubBlobBase64TransportTests(unittest.TestCase):
     def test_git_blob_accepts_ascii_line_wrapping_with_strict_validation(self):
-        raw = b"branch lifecycle content\\n" * 12
+        raw = b"branch lifecycle content\n" * 12
         encoded = base64.b64encode(raw).decode("ascii")
         wrapped = "\\r\\n".join(encoded[index:index + 16] for index in range(0, len(encoded), 16))
         self.assertEqual(_decode_github_blob_base64(wrapped), raw)
