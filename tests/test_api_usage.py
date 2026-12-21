@@ -398,7 +398,7 @@ class ApiClientInstrumentationTests(unittest.TestCase):
             output = Path(directory) / "github-output.txt"
             summary_file = Path(directory) / "step-summary.md"
 
-            def fake_reconcile(token, owner, name, now):
+            def fake_reconcile(token, owner, name, now, exact_run_ids=None):
                 response = FakeResponse(
                     b'{"workflow_runs":[]}',
                     headers={"X-RateLimit-Resource": "core", "X-RateLimit-Remaining": "4800"},
@@ -410,6 +410,7 @@ class ApiClientInstrumentationTests(unittest.TestCase):
                     )
                 return {
                     "repository_stale_inventory": {"available": True, "sample_limited": False, "cancelled_run_ids": []},
+                    "exact_run_recovery": [],
                     "repository_inventory_deferred": False,
                     "queue_worker_recovery": {
                         "cancelled_run_ids": [], "dispatch_required": True,
