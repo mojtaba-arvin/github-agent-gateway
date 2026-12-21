@@ -206,6 +206,13 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "refusing partial JSON"):
             render_result_json(result, max_chars=10)
 
+    def test_result_renderer_preserves_non_preview_result_shapes(self):
+        result = {
+            "status": "ok",
+            "data": {"run_id": 123, "run_url": "https://github.com/example/repo/actions/runs/123"},
+        }
+        self.assertEqual(json.loads(render_result_json(result)), result)
+
     def test_historical_dev34_source_remains_supported(self):
         historical_source = "8d41897a096cb8377b26150914ca40a962114134"
         self.assertIn(historical_source, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS)
