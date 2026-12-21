@@ -46,6 +46,17 @@
       "notes": "Cancellation is asynchronous; verify terminal state."
     },
     {
+      "capability_id": "GH-002",
+      "api_kind": "rest",
+      "method": "DELETE",
+      "path": "/repos/{owner}/{repo}/actions/runs/{run_id}",
+      "permission": "actions:write",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/actions/workflow-runs#delete-a-workflow-run",
+      "notes": "Last-resort cleanup only after exact stale queued run identity, terminal source PR state, absent head branch, and zero assigned jobs are revalidated; successful deletion must be verified by exact-run GET returning 404."
+    },
+    {
       "capability_id": "GH-003",
       "api_kind": "rest",
       "method": "GET",

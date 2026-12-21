@@ -322,7 +322,7 @@ def _queued_run_issue_summary(item:dict[str,Any])->dict[str,Any]:
         "state":item.get("state") if item.get("state") in {"open","closed"} else "unknown",
         "is_pull_request":isinstance(item.get("pull_request"),dict)}
 
-def cancel_verified_stale_queued_run(token:str,owner:str,name:str,run:dict[str,Any],now:int)->str:
+def cancel_verified_stale_queued_run(token:str,owner:str,name:str,run:dict[str,Any],now:int,allow_delete:bool=False)->str:
     run_id=run.get("id")
     if type(run_id) is not int or run_id<=0 or run.get("status")!="queued":
         return "invalid_or_nonqueued"
@@ -357,7 +357,44 @@ def cancel_verified_stale_queued_run(token:str,owner:str,name:str,run:dict[str,A
         retry_total=retry_jobs_payload.get("total_count") if isinstance(retry_jobs_payload,dict) else None
         if not isinstance(retry_jobs,list) or type(retry_total) is not int or retry_total!=len(retry_jobs):
             raise ValueError("stale queued run job inventory is incomplete after 409")
-        return "assigned_jobs" if retry_jobs else "conflict_revalidated_manual_review"
+        if retry_jobs:
+            return "assigned_jobs"
+        if not allow_delete:
+            return "conflict_revalidated_manual_review"
+        # The source PR must already be closed and its head branch absent before
+        # the caller enables this last-resort deletion path. Revalidate exact run
+        # identity and zero jobs immediately before DELETE; verify absence after.
+        latest,_=api(token,"GET",f"/repos/{owner}/{name}/actions/runs/{run_id}")
+        if latest.get("status")!="queued" or any(latest.get(key)!=run.get(key) for key in identity):
+            return "state_changed"
+        final_jobs_payload,_=api(token,"GET",f"/repos/{owner}/{name}/actions/runs/{run_id}/jobs?per_page=100")
+        final_jobs=final_jobs_payload.get("jobs") if isinstance(final_jobs_payload,dict) else None
+        final_total=final_jobs_payload.get("total_count") if isinstance(final_jobs_payload,dict) else None
+        if not isinstance(final_jobs,list) or type(final_total) is not int or final_total!=len(final_jobs):
+            raise ValueError("stale queued run job inventory is incomplete before delete")
+        if final_jobs:
+            return "assigned_jobs"
+        try:
+            api(token,"DELETE",f"/repos/{owner}/{name}/actions/runs/{run_id}")
+        except QueueAPIError as delete_exc:
+            if delete_exc.status==404:
+                try:
+                    api(token,"GET",f"/repos/{owner}/{name}/actions/runs/{run_id}")
+                except QueueAPIError as read_exc:
+                    if read_exc.status==404:
+                        return "deleted_verified"
+                    raise
+                return "delete_unverified"
+            if delete_exc.status in {403,409}:
+                return "delete_conflict_manual_review"
+            raise
+        try:
+            api(token,"GET",f"/repos/{owner}/{name}/actions/runs/{run_id}")
+        except QueueAPIError as read_exc:
+            if read_exc.status==404:
+                return "deleted_verified"
+            raise
+        return "delete_unverified"
     for _ in range(6):
         latest,_=api(token,"GET",f"/repos/{owner}/{name}/actions/runs/{run_id}")
         if latest.get("status")=="completed":
@@ -453,7 +490,7 @@ def repository_queued_run_inventory(token:str,owner:str,name:str,now:int,cancel_
                     source_prs=[{"number":item.get("number"),"title":" ".join(str(item.get("title") or "").split()).replace("|","/")[:120],
                         "state":item.get("state") if item.get("state") in {"open","closed"} else "unknown",
                         "merged":bool(item.get("merged_at"))} for item in prs if isinstance(item,dict)]
-                    if not source_prs:
+                    if not source_prs or all(item.get("state")=="closed" for item in source_prs):
                         try:
                             api(token,"GET",f"/repos/{owner}/{name}/branches/{urllib.parse.quote(branch,safe='')}")
                             branch_exists=True
@@ -469,10 +506,15 @@ def repository_queued_run_inventory(token:str,owner:str,name:str,now:int,cancel_
                 entry["classification"]=classify_queued_workflow_run(
                     age or 0,event,source_issues,source_prs,branch_exists,cancel_requests)
                 if cancel_stale and entry["classification"]=="stale_candidate" and run_id is not None:
-                    entry["cancellation"]=cancel_verified_stale_queued_run(token,owner,name,run,now)
+                    closed_source_prs=bool(source_prs) and all(item.get("state")=="closed" for item in source_prs)
+                    allow_delete=event=="pull_request" and closed_source_prs and branch_exists is False
+                    entry["cancellation"]=cancel_verified_stale_queued_run(
+                        token,owner,name,run,now,allow_delete=allow_delete)
                     if entry["cancellation"]=="cancelled_verified":
                         entry["classification"]="stale_cancelled"
-                    elif entry["cancellation"]=="conflict_revalidated_manual_review":
+                    elif entry["cancellation"]=="deleted_verified":
+                        entry["classification"]="stale_deleted"
+                    elif entry["cancellation"] in {"conflict_revalidated_manual_review","delete_conflict_manual_review"}:
                         entry["classification"]="manual_review_required"
             inventory.append(entry)
         ages=[age for age,_ in observed if age is not None]
@@ -486,6 +528,7 @@ def repository_queued_run_inventory(token:str,owner:str,name:str,now:int,cancel_
             "duplicate_run_ids":duplicate_run_ids,"cleanup_deferred":bool(cancel_stale and sample_limited),
             "oldest_queued_age_seconds":oldest,"oldest_queued_run_id":oldest_run,"inventory":inventory,
             "cancelled_run_ids":[item["run_id"] for item in inventory if item.get("cancellation")=="cancelled_verified"],
+            "deleted_run_ids":[item["run_id"] for item in inventory if item.get("cancellation")=="deleted_verified"],
             "inventory_limit":MAX_REPOSITORY_RUN_INVENTORY,"source_lookup_limit":MAX_STALE_RUN_SOURCE_LOOKUPS}
     except QueueAPIError as exc:
         return {"available":False,"http_status":exc.status,"error":"repository queued-run inventory unavailable"}

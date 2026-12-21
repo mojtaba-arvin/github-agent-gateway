@@ -452,6 +452,8 @@ class RepositoryStaleRunCancellationTests(unittest.TestCase):
                 return dict(run), {}
             if path.endswith("/actions/runs/47/cancel") and method == "POST":
                 raise queue.QueueAPIError(409, {}, "conflict")
+            if path.endswith("/actions/runs/47") and method == "DELETE":
+                raise queue.QueueAPIError(409, {}, "delete conflict")
             raise AssertionError(f"Unexpected GitHub API call: {method} {path}")
 
         with patch.object(queue, "api", side_effect=fake_api):
@@ -462,6 +464,55 @@ class RepositoryStaleRunCancellationTests(unittest.TestCase):
         self.assertEqual(result["cancelled_run_ids"], [])
         self.assertEqual(result["inventory"][0]["classification"], "manual_review_required")
         self.assertEqual(result["inventory"][0]["cancellation"], "conflict_revalidated_manual_review")
+
+    def test_closed_pr_missing_branch_and_zero_job_run_is_deleted_after_cancel_409(self):
+        run = {
+            "id": 49,
+            "workflow_id": 88,
+            "path": ".github/workflows/repository-policy.yml",
+            "event": "pull_request",
+            "head_branch": "retired-branch",
+            "created_at": OLD,
+            "status": "queued",
+            "name": "Repository policy",
+            "display_title": "Repository policy / pull/130",
+        }
+        state = {"run": dict(run), "deleted": False}
+        calls = []
+
+        def fake_api(token, method, path, payload=None):
+            calls.append((method, path))
+            if path == "/repos/owner/repo/actions/runs?status=queued&per_page=100":
+                return {"total_count": 1, "workflow_runs": [run]}, {}
+            if path.startswith("/search/issues?"):
+                return {"items": []}, {}
+            if path.startswith("/repos/owner/repo/pulls?"):
+                return [{"number": 130, "title": "Retired PR", "state": "closed", "merged_at": None}], {}
+            if path.endswith("/branches/retired-branch"):
+                raise queue.QueueAPIError(404, {}, "not found")
+            if path.endswith("/actions/runs/49/jobs?per_page=100"):
+                return {"total_count": 0, "jobs": []}, {}
+            if path.endswith("/actions/runs/49") and method == "GET":
+                if state["deleted"]:
+                    raise queue.QueueAPIError(404, {}, "not found")
+                return dict(state["run"]), {}
+            if path.endswith("/actions/runs/49/cancel") and method == "POST":
+                raise queue.QueueAPIError(409, {}, "conflict")
+            if path.endswith("/actions/runs/49") and method == "DELETE":
+                state["deleted"] = True
+                return {}, {}
+            raise AssertionError(f"Unexpected GitHub API call: {method} {path}")
+
+        with patch.object(queue, "api", side_effect=fake_api):
+            result = queue.repository_queued_run_inventory(
+                "token", "owner", "repo", queue.epoch("2026-12-16T06:16:00Z"), cancel_stale=True
+            )
+        self.assertTrue(result["available"])
+        self.assertEqual(result["deleted_run_ids"], [49])
+        self.assertEqual(result["cancelled_run_ids"], [])
+        self.assertEqual(result["inventory"][0]["classification"], "stale_deleted")
+        self.assertIn(("DELETE", "/repos/owner/repo/actions/runs/49"), calls)
+        self.assertTrue(calls[-1][0] == "GET" and calls[-1][1].endswith("/actions/runs/49"))
 
     def test_open_prior_cancel_request_remains_manual_review(self):
         import urllib.parse
