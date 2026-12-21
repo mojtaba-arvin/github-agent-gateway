@@ -3251,45 +3251,45 @@ class P1RestCapabilityTests(unittest.TestCase):
         target_repo = "mojtaba-arvin/video-service"
         head_sha = "b" * 40
         base_policy = (
-            "# Commit identity policy\\n"
-            "Only maintainer-authored commits are permitted.\\n"
-            "Do not use bot identities as the author.\\n"
+            "# Commit identity policy\n"
+            "Only maintainer-authored commits are permitted.\n"
+            "Do not use bot identities as the author.\n"
         )
         head_policy = (
-            "# Commit identity policy\\n"
-            "The only additional exception is the Gateway App's exact GH-020 PR branch-update merge commit.\\n"
-            "Gateway login: mojtaba-repository-automation[bot].\\n"
-            "Gateway account ID: 365439602.\\n"
-            "Gateway canonical email: 365439602+mojtaba-repository-automation[bot]@users.noreply.github.com.\\n"
-            "The update-branch merge must have exactly two parents.\\n"
-            "Its subject is Merge branch '<base-ref>' into <head-ref>.\\n"
-            "The PR must carry the allow-automation-commits label.\\n"
-            "The trusted validator is scripts/check_commit_identity.py.\\n"
+            "# Commit identity policy\n"
+            "The only additional exception is the Gateway App's exact GH-020 PR branch-update merge commit.\n"
+            "Gateway login: mojtaba-repository-automation[bot].\n"
+            "Gateway account ID: 365439602.\n"
+            "Gateway canonical email: 365439602+mojtaba-repository-automation[bot]@users.noreply.github.com.\n"
+            "The update-branch merge must have exactly two parents.\n"
+            "Its subject is Merge branch '<base-ref>' into <head-ref>.\n"
+            "The PR must carry the allow-automation-commits label.\n"
+            "The trusted validator is scripts/check_commit_identity.py.\n"
         )
         validator = (
-            'AUTO_LOGINS = {"mojtaba-repository-automation[bot]"}\\n'
-            'GATEWAY_AUTOMATION_LOGIN = "mojtaba-repository-automation[bot]"\\n'
-            'GATEWAY_AUTOMATION_EMAIL = "365439602+mojtaba-repository-automation[bot]@users.noreply.github.com"\\n'
-            'GATEWAY_AUTOMATION_ACCOUNT_ID = 365439602\\n'
-            'def is_gateway_update_merge(pr, item, name, email, login, account_type):\\n'
-            '    user = pr.get("user", {})\\n'
-            '    label_names = {label.get("name") for label in pr.get("labels", [])}\\n'
-            '    author = item.get("author", {})\\n'
-            '    parents = item.get("parents", [])\\n'
-            '    commit = item\\n'
-            '    expected_message = "Merge branch \'feature\' into main"\\n'
-            '    return (\\n'
-            '        user.get("login") == "mojtaba-arvin"\\n'
-            '        and "allow-automation-commits" in label_names\\n'
-            '        and author.get("id") == GATEWAY_AUTOMATION_ACCOUNT_ID\\n'
-            '        and account_type == "Bot"\\n'
-            '        and name == GATEWAY_AUTOMATION_LOGIN\\n'
-            '        and email.casefold() == GATEWAY_AUTOMATION_EMAIL.casefold()\\n'
-            '        and len(parents) == 2\\n'
-            '        and commit.get("message", "").splitlines()[:1] == [expected_message]\\n'
-            '    )\\n'
-            'def validate(pr, item, name, email, login, account_type):\\n'
-            '    return is_gateway_update_merge(pr, item, name, email, login, account_type)\\n'
+            'AUTO_LOGINS = {"mojtaba-repository-automation[bot]"}\n'
+            'GATEWAY_AUTOMATION_LOGIN = "mojtaba-repository-automation[bot]"\n'
+            'GATEWAY_AUTOMATION_EMAIL = "365439602+mojtaba-repository-automation[bot]@users.noreply.github.com"\n'
+            'GATEWAY_AUTOMATION_ACCOUNT_ID = 365439602\n'
+            'def is_gateway_update_merge(pr, item, name, email, login, account_type):\n'
+            '    user = pr.get("user", {})\n'
+            '    label_names = {label.get("name") for label in pr.get("labels", [])}\n'
+            '    author = item.get("author", {})\n'
+            '    parents = item.get("parents", [])\n'
+            '    commit = item\n'
+            '    expected_message = "Merge branch \'feature\' into main"\n'
+            '    return (\n'
+            '        user.get("login") == "mojtaba-arvin"\n'
+            '        and "allow-automation-commits" in label_names\n'
+            '        and author.get("id") == GATEWAY_AUTOMATION_ACCOUNT_ID\n'
+            '        and account_type == "Bot"\n'
+            '        and name == GATEWAY_AUTOMATION_LOGIN\n'
+            '        and email.casefold() == GATEWAY_AUTOMATION_EMAIL.casefold()\n'
+            '        and len(parents) == 2\n'
+            '        and commit.get("message", "").splitlines()[:1] == [expected_message]\n'
+            '    )\n'
+            'def validate(pr, item, name, email, login, account_type):\n'
+            '    return is_gateway_update_merge(pr, item, name, email, login, account_type)\n'
         )
         class BootstrapContractClient(FakeClient):
             def __init__(self, author_login="mojtaba-arvin"):
@@ -3358,9 +3358,9 @@ class P1RestCapabilityTests(unittest.TestCase):
         target_repo = "mojtaba-arvin/video-service"
         head_sha = "b" * 40
         base_policy = (
-            "# Commit identity policy\\n"
-            "Only maintainer-authored commits are permitted.\\n"
-            "Do not use bot identities as the author.\\n"
+            "# Commit identity policy\n"
+            "Only maintainer-authored commits are permitted.\n"
+            "Do not use bot identities as the author.\n"
         )
         class NonMaintainerBootstrapClient(FakeClient):
             def get(self, path):
@@ -3381,7 +3381,7 @@ class P1RestCapabilityTests(unittest.TestCase):
                     return {"object": {"sha": "c" * 40}}
                 if path.endswith("/git/ref/heads/feature"):
                     return {"object": {"sha": head_sha}}
-                if path.endswith("/compare/main...feature"):
+                if "/compare/" in path:
                     return {"status": "behind", "ahead_by": 1, "behind_by": 1}
                 if path.endswith("/contents/COMMIT_IDENTITY.md?ref=main"):
                     return {
