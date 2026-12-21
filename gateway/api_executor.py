@@ -1650,6 +1650,19 @@ def _resolve_tag_commit(client: GitHubClient, repo: str, tag_name: str) -> str:
     return obj["sha"]
 
 
+def _release_tag_suffix_at_commit(client: GitHubClient, repo: str, commit_sha: str, params: dict[str, Any]) -> str:
+    version_code_file = params.get("version_code_file")
+    if not version_code_file:
+        return params.get("tag_suffix", "")
+    value = _read_text_file_at_commit(client, repo, version_code_file, commit_sha).strip()
+    if not re.fullmatch(r"[1-9][0-9]{0,9}", value) or int(value) > 2_100_000_000:
+        raise TaskError("release versionCode marker must be a positive Android versionCode")
+    expected_suffix = "-code." + value
+    if params.get("tag_suffix", expected_suffix) != expected_suffix:
+        raise TaskError("release tag suffix does not match the exact versionCode marker")
+    return expected_suffix
+
+
 def _changelog_heading_at_commit(client: GitHubClient, repo: str, commit_sha: str, version: str, changelog_file: str = "CHANGELOG.md") -> str:
     changelog = _read_text_file_at_commit(client, repo, changelog_file, commit_sha)
     pattern = re.compile(r"(?m)^## \[" + re.escape(version) + r"\](?:\s+.*)?$")
@@ -1742,7 +1755,7 @@ def _publish_release_bundle(client: GitHubClient, request: GatewayRequest, token
     version = _version_marker_at_commit(client, repo, tag_commit, p.get("version_file", "VERSION"))
     expected_prerelease = "-" in version
     tag_prefix = p.get("tag_prefix", "v")
-    tag_suffix = p.get("tag_suffix", "")
+    tag_suffix = _release_tag_suffix_at_commit(client, repo, tag_commit, p)
     if p["tag_name"] != tag_prefix + version + tag_suffix:
         raise TaskError("release tag must exactly match the configured version marker and tag template")
     changelog_heading = _changelog_heading_at_commit(client, repo, tag_commit, version, p.get("changelog_file", "CHANGELOG.md"))
@@ -1967,7 +1980,7 @@ def _publish_release_from_workflow(client: GitHubClient, request: GatewayRequest
     if _resolve_tag_commit(client, repo, p["tag_name"]) != p["target_sha"]:
         raise TaskError("existing immutable release tag points to a different source commit")
     version = _version_marker_at_commit(client, repo, p["target_sha"], p.get("version_file", "VERSION"))
-    if p["tag_name"] != p.get("tag_prefix", "v") + version + p.get("tag_suffix", ""):
+    if p["tag_name"] != p.get("tag_prefix", "v") + version + _release_tag_suffix_at_commit(client, repo, p["target_sha"], p):
         raise TaskError("release tag must exactly match the configured version marker and tag template")
     changelog_heading = _changelog_heading_at_commit(client, repo, p["target_sha"], version, p.get("changelog_file", "CHANGELOG.md"))
     if changelog_heading not in p["body"]:
@@ -1986,7 +1999,8 @@ def _publish_release_from_workflow(client: GitHubClient, request: GatewayRequest
         "tag_name": p["tag_name"], "target_sha": p["target_sha"], "body": p["body"],
         "artifact_run_id": run_id, "artifact_name": p["artifact_name"], "assets": assets,
         "version_file": p.get("version_file", "VERSION"), "changelog_file": p.get("changelog_file", "CHANGELOG.md"),
-        "tag_prefix": p.get("tag_prefix", "v"), "tag_suffix": p.get("tag_suffix", ""),
+        "tag_prefix": p.get("tag_prefix", "v"), "tag_suffix": _release_tag_suffix_at_commit(client, repo, p["target_sha"], p),
+        "version_code_file": p.get("version_code_file"),
     }
     bundle_params["idempotency_key"] = release_bundle_idempotency_key(request.repository, bundle_params)
     bundle_request = SimpleNamespace(repository=request.repository, params=bundle_params)
@@ -3879,7 +3893,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
             if release.get("prerelease") is not expected_prerelease:
                 raise TaskError("draft Release prerelease flag does not match the configured version marker at the tag target")
             changelog_heading = _changelog_heading_at_commit(client, repo, tag_commit, version, p.get("changelog_file", "CHANGELOG.md"))
-            expected_tag = p.get("tag_prefix", "v") + version + p.get("tag_suffix", "")
+            expected_tag = p.get("tag_prefix", "v") + version + _release_tag_suffix_at_commit(client, repo, tag_commit, p)
             if tag_name != expected_tag:
                 raise TaskError("draft Release tag does not match the configured version marker and tag template")
             if not isinstance(release.get("body"), str) or changelog_heading not in release["body"]:
