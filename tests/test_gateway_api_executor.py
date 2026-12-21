@@ -1418,6 +1418,7 @@ class P1RestCapabilityTests(unittest.TestCase):
         self.assertGreaterEqual(sum(path.endswith(expected_ref_path) for path in client.get_calls), 3)
         self.assertTrue(any(path.endswith("/compare/" + default_branch + "..." + branch) for path in client.get_calls))
         self.assertTrue(any(path.endswith("/git/ref/heads/" + default_branch) for path in client.get_calls))
+        # Path separators stay raw; query-parameter branch values remain percent-encoded.
         self.assertTrue(any("actions/runs?branch=release%2F0.1.1-rc.5" in path for path in client.get_calls))
         self.assertTrue(any(method == "DELETE" and path.endswith("/git/refs/heads/" + branch)
                             for method, path, _, _ in client.calls))
