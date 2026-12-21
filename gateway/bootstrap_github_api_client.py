@@ -33,6 +33,12 @@ class GatewayAppGitHubApiClient:
     _GET_ROUTE = re.compile(
         r"^repos/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/(?:releases|tags)(?:\?per_page=100)?$"
     )
+    _RULESETS_ROUTE = re.compile(
+        r"^repos/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/rulesets\?per_page=100$"
+    )
+    _RULESET_ROUTE = re.compile(
+        r"^repos/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/rulesets/([1-9][0-9]*)$"
+    )
     _COMPARE_ROUTE = re.compile(
         r"^repos/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/compare/([0-9a-f]{40})[.][.][.]([0-9a-f]{40})$"
     )
@@ -333,10 +339,18 @@ class GatewayAppGitHubApiClient:
         elif method == "GET":
             match = self._GET_ROUTE.fullmatch(endpoint) or self._COMMIT_HISTORY_ROUTE.fullmatch(endpoint)
             compare_match = self._COMPARE_ROUTE.fullmatch(endpoint)
-            if payload is not None or (match is None and compare_match is None):
+            rulesets_match = self._RULESETS_ROUTE.fullmatch(endpoint)
+            ruleset_match = self._RULESET_ROUTE.fullmatch(endpoint)
+            if payload is not None or (
+                match is None and compare_match is None
+                and rulesets_match is None and ruleset_match is None
+            ):
                 raise ValueError("REST GET route is not allowlisted")
             if compare_match is not None:
                 self._assert_target(*compare_match.groups()[:2])
+            elif rulesets_match is not None or ruleset_match is not None:
+                ruleset_route = rulesets_match or ruleset_match
+                self._assert_target(*ruleset_route.groups()[:2])
             else:
                 self._assert_target(*match.groups())
         elif method == "PATCH":
