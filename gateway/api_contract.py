@@ -18,8 +18,8 @@ BOOTSTRAP_SOURCE_REPOSITORY = "mojtaba-arvin/github-repository-bootstrap"
 BOOTSTRAP_SOURCE_COMMIT = "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
 BOOTSTRAP_REPOSITORY_ADMIN_SOURCE_COMMIT = "087fc8e3bea86e2cd3605fe4f1205b13b335b54d"
 BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = "f86f6faaf069fbe7cd93a09f551dd294aa63e5cb"
-# Reviewed Bootstrap 0.2.2 functional source snapshot; current primary GH-021 Template Update source.
-BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "e6bae7a2be0bb20ce78536e1da6869564685a3db"
+# Reviewed Bootstrap v0.2.2 stable-release functional source snapshot; current primary GH-021 Template Update source.
+BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "e395d8b0fc1d78371b4bf6d27788b05575667fe0"
 BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
     "f915df7610efad69b31a718ff2a5350e41de9617",
     "653aa7f005ee95a56cbf709ace7608cde36ac82a",
@@ -33,6 +33,8 @@ BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
     "3a46eef64de7932054916dcfe3acda0c2f6ae392",
     "7bd2cdee2d3b89c762b50ed0cc1c8e611951138f",
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+    # Earlier Bootstrap v0.2.1 source snapshot; compatibility-only for already-bound work.
+    "e6bae7a2be0bb20ce78536e1da6869564685a3db",
     # Previous Bootstrap 0.2.1 source revisions; compatibility-only for already-bound work.
     "d353cfce18f9e16836dd86541a3119de4c73392a",
     "8d648c91cca290e0b238747093491fce6d87f764",
@@ -48,6 +50,11 @@ BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
     "ef7512189ca516b2279925cfe361324f11c33aa6",
     "55535d6d903129dbbea218d9b4f1e005da16bf8f",
 })
+
+
+BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS = (
+    BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS - {BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT}
+)
 
 
 def template_update_idempotency_key(
@@ -811,6 +818,15 @@ def parse_request(body: str) -> GatewayRequest:
             existing_pr = params.get("existing_pr")
             if existing_pr is not None:
                 _validate_template_update_existing_pr(existing_pr)
+            if (
+                mode == "template_update_preview"
+                and params["source_commit"] in BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS
+                and existing_pr is None
+            ):
+                raise TaskError(
+                    "compatibility-only Template Update sources require an exact existing_pr binding; "
+                    "new Preview requests without an existing PR must use the stable primary source"
+                )
             if mode == "template_update_preview":
                 allowed = {"contract_version", "operation", "source_commit"}
                 if set(params) not in (allowed, allowed | {"existing_pr"}):
