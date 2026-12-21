@@ -3247,6 +3247,159 @@ class P1RestCapabilityTests(unittest.TestCase):
         self.assertEqual(result["data"]["target_commit_identity_policy"]["policy_blob_sha"], "d" * 40)
         self.assertFalse(any(method == "PUT" for method, _, _, _ in client.calls))
 
+    def test_update_branch_bootstrap_candidate_returns_trusted_base_terminal_reason_without_mutation(self):
+        target_repo = "mojtaba-arvin/video-service"
+        head_sha = "b" * 40
+        base_policy = (
+            "# Commit identity policy\\n"
+            "Only maintainer-authored commits are permitted.\\n"
+            "Do not use bot identities as the author.\\n"
+        )
+        head_policy = (
+            "# Commit identity policy\\n"
+            "The only additional exception is the Gateway App's exact GH-020 PR branch-update merge commit.\\n"
+            "Gateway login: mojtaba-repository-automation[bot].\\n"
+            "Gateway account ID: 365439602.\\n"
+            "Gateway canonical email: 365439602+mojtaba-repository-automation[bot]@users.noreply.github.com.\\n"
+            "The update-branch merge must have exactly two parents.\\n"
+            "Its subject is Merge branch '<base-ref>' into <head-ref>.\\n"
+            "The PR must carry the allow-automation-commits label.\\n"
+            "The trusted validator is scripts/check_commit_identity.py.\\n"
+        )
+        validator = (
+            'AUTO_LOGINS = {"mojtaba-repository-automation[bot]"}\\n'
+            'GATEWAY_AUTOMATION_LOGIN = "mojtaba-repository-automation[bot]"\\n'
+            'GATEWAY_AUTOMATION_EMAIL = "365439602+mojtaba-repository-automation[bot]@users.noreply.github.com"\\n'
+            'GATEWAY_AUTOMATION_ACCOUNT_ID = 365439602\\n'
+            'def is_gateway_update_merge(pr, item, name, email, login, account_type):\\n'
+            '    user = pr.get("user", {})\\n'
+            '    label_names = {label.get("name") for label in pr.get("labels", [])}\\n'
+            '    author = item.get("author", {})\\n'
+            '    parents = item.get("parents", [])\\n'
+            '    commit = item\\n'
+            '    expected_message = "Merge branch \'feature\' into main"\\n'
+            '    return (\\n'
+            '        user.get("login") == "mojtaba-arvin"\\n'
+            '        and "allow-automation-commits" in label_names\\n'
+            '        and author.get("id") == GATEWAY_AUTOMATION_ACCOUNT_ID\\n'
+            '        and account_type == "Bot"\\n'
+            '        and name == GATEWAY_AUTOMATION_LOGIN\\n'
+            '        and email.casefold() == GATEWAY_AUTOMATION_EMAIL.casefold()\\n'
+            '        and len(parents) == 2\\n'
+            '        and commit.get("message", "").splitlines()[:1] == [expected_message]\\n'
+            '    )\\n'
+            'def validate(pr, item, name, email, login, account_type):\\n'
+            '    return is_gateway_update_merge(pr, item, name, email, login, account_type)\\n'
+        )
+        class BootstrapContractClient(FakeClient):
+            def __init__(self, author_login="mojtaba-arvin"):
+                super().__init__()
+                self.pull = {
+                    "number": 12, "state": "open", "merged": False,
+                    "author_association": "OWNER",
+                    "user": {"login": author_login},
+                    "labels": [{"name": "allow-automation-commits"}],
+                    "head": {
+                        "repo": {"full_name": target_repo},
+                        "ref": "feature", "sha": head_sha,
+                    },
+                    "base": {"ref": "main"},
+                }
+            def get(self, path):
+                if path in {f"/repos/{target_repo}", target_repo}:
+                    return {"id": 123, "full_name": target_repo, "default_branch": "main"}
+                if path.endswith("/pulls/12"):
+                    return self.pull
+                if path.endswith("/git/ref/heads/main"):
+                    return {"object": {"sha": "c" * 40}}
+                if path.endswith("/git/ref/heads/feature"):
+                    return {"object": {"sha": head_sha}}
+                if path.endswith("/compare/main...feature"):
+                    return {"status": "behind", "ahead_by": 1, "behind_by": 1}
+                if path.endswith("/contents/COMMIT_IDENTITY.md?ref=main"):
+                    return {
+                        "encoding": "base64",
+                        "content": base64.b64encode(base_policy.encode()).decode(),
+                        "sha": "d" * 40,
+                    }
+                if path.endswith(f"/contents/COMMIT_IDENTITY.md?ref={head_sha}"):
+                    return {
+                        "encoding": "base64",
+                        "content": base64.b64encode(head_policy.encode()).decode(),
+                        "sha": "e" * 40,
+                    }
+                if path.endswith(f"/contents/scripts/check_commit_identity.py?ref={head_sha}"):
+                    return {
+                        "encoding": "base64",
+                        "content": base64.b64encode(validator.encode()).decode(),
+                        "sha": "f" * 40,
+                    }
+                return super().get(path)
+
+        client = BootstrapContractClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.pull_requests.update_branch", {
+                "pull_number": 12, "expected_head_sha": head_sha,
+            }, repository=target_repo), "app-token")
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(
+            result["data"]["errors"][0]["code"],
+            "BOOTSTRAP_REQUIRES_TRUSTED_BASE_SUPPORT",
+        )
+        candidate = result["data"]["target_commit_identity_policy"]["bootstrap_contract_candidate"]
+        self.assertTrue(candidate["candidate_detected"])
+        self.assertFalse(candidate["authorization_granted"])
+        self.assertEqual(candidate["head_policy_blob_sha"], "e" * 40)
+        self.assertEqual(candidate["head_validator_blob_sha"], "f" * 40)
+        self.assertIn("No mutation was performed", result["data"]["errors"][0]["message"])
+        self.assertFalse(any(method == "PUT" for method, _, _, _ in client.calls))
+
+    def test_update_branch_bootstrap_candidate_does_not_trust_non_maintainer_pr_author(self):
+        target_repo = "mojtaba-arvin/video-service"
+        head_sha = "b" * 40
+        base_policy = (
+            "# Commit identity policy\\n"
+            "Only maintainer-authored commits are permitted.\\n"
+            "Do not use bot identities as the author.\\n"
+        )
+        class NonMaintainerBootstrapClient(FakeClient):
+            def get(self, path):
+                if path.endswith("/pulls/12"):
+                    return {
+                        "number": 12, "state": "open", "merged": False,
+                        "author_association": "CONTRIBUTOR",
+                        "user": {"login": "untrusted-contributor"},
+                        "head": {
+                            "repo": {"full_name": target_repo},
+                            "ref": "feature", "sha": head_sha,
+                        },
+                        "base": {"ref": "main"},
+                    }
+                if path.endswith("/git/ref/heads/main"):
+                    return {"object": {"sha": "c" * 40}}
+                if path.endswith("/git/ref/heads/feature"):
+                    return {"object": {"sha": head_sha}}
+                if path.endswith("/compare/main...feature"):
+                    return {"status": "behind", "ahead_by": 1, "behind_by": 1}
+                if path.endswith("/contents/COMMIT_IDENTITY.md?ref=main"):
+                    return {
+                        "encoding": "base64",
+                        "content": base64.b64encode(base_policy.encode()).decode(),
+                        "sha": "d" * 40,
+                    }
+                return super().get(path)
+        client = NonMaintainerBootstrapClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.pull_requests.update_branch", {
+                "pull_number": 12, "expected_head_sha": head_sha,
+            }, repository=target_repo), "app-token")
+        self.assertEqual(result["status"], "error")
+        self.assertNotEqual(
+            result["data"]["errors"][0].get("code"),
+            "BOOTSTRAP_REQUIRES_TRUSTED_BASE_SUPPORT",
+        )
+        self.assertFalse(any(method == "PUT" for method, _, _, _ in client.calls))
+
     def test_update_branch_does_not_read_commit_policy_when_branch_is_already_up_to_date(self):
         class UpToDate(FakeClient):
             policy_reads = 0
