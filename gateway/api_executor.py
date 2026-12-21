@@ -39,6 +39,13 @@ MAX_BRANCH_DELETE_TREE_LOOKUPS = 200
 MAX_BRANCH_DELETE_PATH_DEPTH = 32
 
 
+def _decode_github_blob_content(content: str) -> bytes:
+    """Decode GitHub's base64 blob field, allowing its documented line wrapping."""
+    if not isinstance(content, str):
+        raise ValueError("GitHub blob content must be a base64 string")
+    return base64.b64decode("".join(content.split()), validate=True)
+
+
 def _is_ordered_line_subset(candidate: bytes, containing: bytes) -> bool:
     """Return whether every exact candidate line remains, in order, in containing text."""
     try:
@@ -3108,7 +3115,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                             code="LIFECYCLE_EVIDENCE_INCOMPLETE",
                         )
                     try:
-                        decoded = base64.b64decode(blob["content"], validate=True)
+                        decoded = _decode_github_blob_content(blob["content"])
                     except (ValueError, base64.binascii.Error) as exc:
                         raise TaskError(
                             "branch lifecycle blob content is not valid base64",
