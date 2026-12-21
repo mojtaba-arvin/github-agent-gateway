@@ -468,10 +468,14 @@ jobs:
           CHILD_INSTALLATION_ID: ${{ steps.child-app-token.outputs.installation-id }}
         run: |
           set -euo pipefail
-          if [ -z "$PARENT_INSTALLATION_ID" ] || [ -z "$CHILD_INSTALLATION_ID" ] || [ "$PARENT_INSTALLATION_ID" != "$CHILD_INSTALLATION_ID" ]; then
+          parent_installation_id="$(printf '%s' "$PARENT_INSTALLATION_ID" | tr -d '[:space:]')"
+          child_installation_id="$(printf '%s' "$CHILD_INSTALLATION_ID" | tr -d '[:space:]')"
+          if ! [[ "$parent_installation_id" =~ ^[0-9]+$ ]] || ! [[ "$child_installation_id" =~ ^[0-9]+$ ]] || [ "$parent_installation_id" != "$child_installation_id" ]; then
             echo "::error::GATEWAY_CHILD_INSTALLATION_MISMATCH"
+            printf 'Parent installation ID: %s; child installation ID: %s\n' "$parent_installation_id" "$child_installation_id"
             exit 1
           fi
+          printf 'Verified target installation ID: %s\n' "$parent_installation_id"
 
       - name: Check out the exact public Bootstrap source commit
         if: steps.app-token.outcome == 'success' && steps.validate-request.outputs.source_commit != ''
