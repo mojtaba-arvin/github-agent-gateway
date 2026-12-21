@@ -700,7 +700,7 @@ def _active_branch_workflow_run(
     client: "GitHubClient", repo: str, branch: str, expected_sha: str, status: str
 ) -> dict[str, Any] | None:
     """Read one server-filtered active-run page for the exact branch and SHA."""
-    path = (repo + "/actions/runs?branch=" + urllib.parse.quote(branch, safe="/")
+    path = (repo + "/actions/runs?branch=" + urllib.parse.quote(branch, safe="")
             + "&status=" + status + "&per_page=20")
     response = client.get(path)
     if not isinstance(response, dict) or not isinstance(response.get("workflow_runs"), list):
@@ -3423,7 +3423,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         if latest_default.get("object", {}).get("sha") != expected_default_sha:
             raise TaskError("default branch changed during lifecycle preflight; refusing deletion")
         latest = _call_with_stage(client, "pre_delete_ref_revalidation", client.get,
-            repo + "/git/ref/heads/" + urllib.parse.quote(branch, safe=""))
+            repo + "/git/ref/heads/" + urllib.parse.quote(branch, safe="/"))
         if latest.get("object", {}).get("sha") != expected_sha:
             raise TaskError("branch SHA changed during preflight; refusing deletion")
         if replacement_pr_transfer_proof is not None:
@@ -3438,7 +3438,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     code="STALE_REPLACEMENT_PR_HEAD",
                 )
         _call_with_stage(client, "delete_ref", client.request, "DELETE", repo + "/git/refs/heads/" + urllib.parse.quote(branch, safe="/"))
-        ref_path = repo + "/git/ref/heads/" + urllib.parse.quote(branch, safe="")
+        ref_path = repo + "/git/ref/heads/" + urllib.parse.quote(branch, safe="/")
         _verify_ref_absent(client, ref_path, "branch ref", "read_after_delete")
         return _result(op, "ok", {
             "deleted_ref": ref, "previous_sha": latest.get("object", {}).get("sha"),
