@@ -18,7 +18,9 @@ from scripts import process_gateway_queue as queue
 
 QUEUE_WORKFLOW = "gateway-inbox-queue.yml"
 QUEUE_STALE_AFTER_SECONDS = 420
-MAX_QUEUE_RUNS = 20
+MAX_QUEUE_RUNS = 100
+QUEUE_RUN_PAGE_SIZE = 20
+MAX_QUEUE_RUN_PAGES = MAX_QUEUE_RUNS // QUEUE_RUN_PAGE_SIZE
 ACTIVE_STATUSES = {"queued", "pending", "in_progress", "waiting", "requested"}
 
 
@@ -75,6 +77,37 @@ def write_outputs(decision: dict[str, Any]) -> None:
             summary.write(f"- Dispatch accepted: {bool(decision.get('dispatched'))}\n")
 
 
+
+def recent_queue_runs(token: str, owner: str, name: str) -> list[dict[str, Any]]:
+    """Read at most 100 recent queue runs in bounded pages below the API response limit."""
+    result: list[dict[str, Any]] = []
+    for page in range(1, MAX_QUEUE_RUN_PAGES + 1):
+        payload, _ = queue.api(
+            token, "GET",
+            f"/repos/{owner}/{name}/actions/workflows/{QUEUE_WORKFLOW}/runs"
+            f"?per_page={QUEUE_RUN_PAGE_SIZE}&page={page}",
+        )
+        runs = payload.get("workflow_runs") if isinstance(payload, dict) else None
+        if not isinstance(runs, list) or len(runs) > QUEUE_RUN_PAGE_SIZE:
+            raise ValueError("queue workflow run inventory is incomplete")
+        for item in runs:
+            if (
+                not isinstance(item, dict)
+                or type(item.get("id")) is not int
+                or not isinstance(item.get("status"), str)
+                or not isinstance(item.get("created_at"), str)
+            ):
+                raise ValueError("queue workflow run inventory contains an invalid run")
+            result.append({
+                "id": item["id"],
+                "status": item["status"],
+                "created_at": item["created_at"],
+            })
+        if len(runs) < QUEUE_RUN_PAGE_SIZE:
+            break
+    return result[:MAX_QUEUE_RUNS]
+
+
 def main() -> int:
     token = os.environ.get("GH_TOKEN", "")
     repository = os.environ.get("GITHUB_REPOSITORY", "")
@@ -86,13 +119,7 @@ def main() -> int:
     decision: dict[str, Any]
     try:
         with capture_api_usage(usage):
-            payload, _ = queue.api(
-                token, "GET",
-                f"/repos/{owner}/{name}/actions/workflows/{QUEUE_WORKFLOW}/runs?per_page={MAX_QUEUE_RUNS}",
-            )
-            runs = payload.get("workflow_runs") if isinstance(payload, dict) else None
-            if not isinstance(runs, list):
-                raise ValueError("queue workflow run inventory is incomplete")
+            runs = recent_queue_runs(token, owner, name)
             decision = queue_wake_decision(runs, int(time.time()), force=force)
             if decision["dispatch"]:
                 request_id = "queue-watchdog-" + str(os.environ.get("GITHUB_RUN_ID", "manual"))
