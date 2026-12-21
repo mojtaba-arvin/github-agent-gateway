@@ -14,6 +14,12 @@ A catalog entry is a selection aid, not a request to execute every Skill. Load o
 
 Repository guidance contains the minimum always-on GitHub routing invariants. The full routing Skill and detailed Gateway procedure load only when their triggers match.
 
+## Product definition and execution
+
+| Skill | Trigger | Non-trigger |
+|---|---|---|
+| [Project Execution Specification](project-execution-specification/SKILL.md) | Start a new project, prepare its execution plan, or create/review a missing or stale product execution specification. | Routine implementation when the current specification is adequate. |
+
 ## Backlog and issue lifecycle
 
 | Skill | Trigger | Non-trigger |
@@ -56,7 +62,7 @@ Repository guidance contains the minimum always-on GitHub routing invariants. Th
 
 | Skill | Trigger | Non-trigger |
 |---|---|---|
-| [ci Optimization](ci-optimization/SKILL.md) | Diagnose, redesign, measure, or continuously improve ci triggers, path/job selection, duplicated runs, validation cost, or feedback latency. | Fixing an isolated test failure without a ci design/efficiency question, or bypassing required checks. |
+| [CI Optimization](ci-optimization/SKILL.md) | Diagnose and improve GitHub Actions routing, workflow scheduling, runner use, test sharding, cache correctness, or language-specific build performance. | Fixing an isolated test failure without a CI design/efficiency question, or bypassing required checks. |
 
 ## Code review
 
@@ -83,6 +89,10 @@ The canonical policies and end-to-end release procedure are in [versioning polic
 | Skill | Trigger | Non-trigger |
 |---|---|---|
 | [Bootstrap Adoption](bootstrap-adoption/SKILL.md) | Add Bootstrap-managed capabilities to an existing repository through read-only Preview and a reviewed PR. | New template creation, schema-v2 routine updates, or standalone Skill installation. |
+
+## Repository-owned domain Skills
+
+Consumers may maintain repository-specific domain Skills alongside the canonical Bootstrap library. Keep their package paths marked `repository-owned` in the destination manifest and list them in this section. Bootstrap updates must preserve their content and metadata; they must not be copied, renamed, deleted, or reclassified as Bootstrap-managed.
 
 ## Mandatory task-start recovery
 
