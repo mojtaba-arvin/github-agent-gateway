@@ -989,6 +989,150 @@ def _update_branch_commit_policy(
     }
 
 
+def _detect_untrusted_gateway_bootstrap_contract(
+    client: GitHubClient, repo: str, pull: dict[str, Any], expected_head_sha: str,
+) -> dict[str, Any] | None:
+    """Classify a PR that introduces the Gateway GH-020 contract; never authorize it.
+
+    This inspection is deliberately read-only. PR-controlled policy code is not
+    executed and cannot authorize an update-branch mutation. A complete candidate
+    only selects the precise terminal reason requiring trusted-base support.
+    """
+    user = pull.get("user") if isinstance(pull.get("user"), dict) else {}
+    head = pull.get("head") if isinstance(pull.get("head"), dict) else {}
+    head_repo = head.get("repo") if isinstance(head.get("repo"), dict) else {}
+    head_sha = head.get("sha")
+    if (
+        pull.get("state") != "open"
+        or pull.get("merged") is True
+        or user.get("login") != "mojtaba-arvin"
+        or pull.get("author_association") not in {"OWNER", "MEMBER"}
+        or str(head_repo.get("full_name", "")).casefold() != repo.casefold()
+        or not isinstance(head_sha, str)
+        or not re.fullmatch(r"[0-9a-f]{40}", head_sha)
+        or head_sha != expected_head_sha
+        or not isinstance(head.get("ref"), str)
+        or not head.get("ref")
+    ):
+        return None
+
+    def read_text(path: str) -> tuple[str, str] | None:
+        encoded_path = urllib.parse.quote(path, safe="/")
+        try:
+            payload = client.get(
+                f"{repo}/contents/{encoded_path}?ref={urllib.parse.quote(head_sha, safe='')}"
+            )
+        except GitHubAPIError as exc:
+            if exc.status == 404:
+                return None
+            raise
+        if (
+            not isinstance(payload, dict)
+            or payload.get("encoding") != "base64"
+            or not isinstance(payload.get("content"), str)
+            or not isinstance(payload.get("sha"), str)
+            or not re.fullmatch(r"[0-9a-f]{40}", payload["sha"])
+        ):
+            raise TaskError("PR-head commit-identity bootstrap inspection returned an incomplete file")
+        try:
+            text = base64.b64decode(
+                "".join(payload["content"].split()), validate=True
+            ).decode("utf-8")
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise TaskError("PR-head commit-identity bootstrap files are not valid base64 UTF-8") from exc
+        return text, payload["sha"]
+
+    policy_file = read_text("COMMIT_IDENTITY.md")
+    validator_file = read_text("scripts/check_commit_identity.py")
+    if policy_file is None or validator_file is None:
+        return None
+    policy_text, policy_sha = policy_file
+    validator_text, validator_sha = validator_file
+
+    policy_markers = (
+        "Gateway App's exact GH-020 PR branch-update merge commit",
+        "allow-automation-commits",
+        "mojtaba-repository-automation[bot]",
+        "365439602",
+        "365439602+mojtaba-repository-automation[bot]@users.noreply.github.com",
+        "exactly two parents",
+        "Merge branch '<base-ref>' into <head-ref>",
+    )
+    if not all(marker in policy_text for marker in policy_markers):
+        return None
+
+    try:
+        tree = ast.parse(validator_text)
+    except SyntaxError:
+        return None
+
+    def literal_assignment(name: str) -> Any:
+        values = []
+        for node in tree.body:
+            value = None
+            targets = []
+            if isinstance(node, ast.Assign):
+                targets = node.targets
+                value = node.value
+            elif isinstance(node, ast.AnnAssign):
+                targets = [node.target]
+                value = node.value
+            if any(isinstance(target, ast.Name) and target.id == name for target in targets):
+                try:
+                    values.append(ast.literal_eval(value))
+                except (SyntaxError, ValueError, TypeError):
+                    return None
+        return values[0] if len(values) == 1 else None
+
+    if (
+        literal_assignment("AUTO_LOGINS") != {"mojtaba-repository-automation[bot]"}
+        or literal_assignment("GATEWAY_AUTOMATION_LOGIN") != "mojtaba-repository-automation[bot]"
+        or literal_assignment("GATEWAY_AUTOMATION_EMAIL")
+        != "365439602+mojtaba-repository-automation[bot]@users.noreply.github.com"
+        or literal_assignment("GATEWAY_AUTOMATION_ACCOUNT_ID") != 365439602
+    ):
+        return None
+
+    functions = {
+        node.name: ast.get_source_segment(validator_text, node) or ""
+        for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+    merge_predicate = functions.get("is_gateway_update_merge", "")
+    validator_entrypoint = functions.get("validate", "")
+    required_predicate_checks = (
+        'user.get("login") == "mojtaba-arvin"',
+        '"allow-automation-commits" in label_names',
+        "author.get(\"id\") == GATEWAY_AUTOMATION_ACCOUNT_ID",
+        'account_type == "Bot"',
+        "name == GATEWAY_AUTOMATION_LOGIN",
+        "email.casefold() == GATEWAY_AUTOMATION_EMAIL.casefold()",
+        "len(parents) == 2",
+        'commit.get("message", "").splitlines()[:1] == [expected_message]',
+    )
+    if (
+        not merge_predicate
+        or not all(check in merge_predicate for check in required_predicate_checks)
+        or "is_gateway_update_merge(pr, item, name, email, login, account_type)" not in validator_entrypoint
+    ):
+        return None
+
+    return {
+        "candidate_detected": True,
+        "authorization_granted": False,
+        "trusted_base_support": False,
+        "head_sha": head_sha,
+        "head_ref": head.get("ref"),
+        "head_policy_path": "COMMIT_IDENTITY.md",
+        "head_policy_blob_sha": policy_sha,
+        "head_validator_path": "scripts/check_commit_identity.py",
+        "head_validator_blob_sha": validator_sha,
+        "gateway_bot_login": "mojtaba-repository-automation[bot]",
+        "gateway_bot_account_id": 365439602,
+        "maintainer_pr_author_verified": True,
+        "contract_check": "literal_policy_and_ast_predicate",
+    }
+
+
 def _maintainer_commit_identity(
     client: GitHubClient, request: GatewayRequest, pull: dict[str, Any],
     default_branch: str, actor_id: int | None, actor_login: str | None,
@@ -2027,11 +2171,42 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                 "pull_number": pull_number, "updated": False, "already_up_to_date": True,
                 "head_sha": current_head_sha, "base_sha": base_sha, "verified": True,
             })
-        commit_policy = _update_branch_commit_policy(
-            client, repo, base_ref, pull,
-            actor_id=365439602, actor_login="mojtaba-repository-automation[bot]",
-        )
+        policy_error = None
+        try:
+            commit_policy = _update_branch_commit_policy(
+                client, repo, base_ref, pull,
+                actor_id=365439602, actor_login="mojtaba-repository-automation[bot]",
+            )
+        except TaskError as exc:
+            policy_error = str(exc)
+            bootstrap_candidate = _detect_untrusted_gateway_bootstrap_contract(
+                client, repo, pull, expected_head_sha,
+            )
+            if bootstrap_candidate is None:
+                raise
+            commit_policy = {
+                "policy_present": True,
+                "policy_path": "COMMIT_IDENTITY.md",
+                "policy_ref": base_ref,
+                "actor_id": 365439602,
+                "actor_login": "mojtaba-repository-automation[bot]",
+                "allowed": False,
+                "reason": "bootstrap_requires_trusted_base_support",
+            }
+        else:
+            bootstrap_candidate = None
+            if not commit_policy.get("allowed") or not commit_policy.get("policy_present"):
+                bootstrap_candidate = _detect_untrusted_gateway_bootstrap_contract(
+                    client, repo, pull, expected_head_sha,
+                )
+        if bootstrap_candidate is not None:
+            commit_policy["bootstrap_contract_candidate"] = bootstrap_candidate
+            commit_policy["allowed"] = False
+            commit_policy["reason"] = "bootstrap_requires_trusted_base_support"
+            if policy_error:
+                commit_policy["base_policy_error"] = policy_error
         if not commit_policy["allowed"]:
+            bootstrap_required = commit_policy.get("reason") == "bootstrap_requires_trusted_base_support"
             return _result(op, "error", {
                 "pull_number": pull_number, "expected_head_sha": expected_head_sha,
                 "observed_commit_actor": {
@@ -2042,8 +2217,17 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     if key not in {"actor_id", "actor_login", "allowed", "reason"}
                 },
                 "errors": [{
-                    "code": "COMMIT_IDENTITY_POLICY_REJECTED",
-                    "message": "GitHub's update-branch commit author is not explicitly allowed by the target COMMIT_IDENTITY.md policy and PR authorization label. Reconcile the branch through a maintainer-authored PR; Gateway will not weaken the target policy or impersonate the maintainer.",
+                    "code": "BOOTSTRAP_REQUIRES_TRUSTED_BASE_SUPPORT" if bootstrap_required
+                            else "COMMIT_IDENTITY_POLICY_REJECTED",
+                    "message": (
+                        "The PR head introduces the Gateway GH-020 commit-identity contract, "
+                        "but the live base validator does not yet enforce it. Updating this "
+                        "branch would create a Gateway-authored commit that the trusted base "
+                        "validator may reject. No mutation was performed; merge the reviewed "
+                        "trusted-base validator first, then retry GH-020 against the new base."
+                        if bootstrap_required else
+                        "GitHub's update-branch commit author is not explicitly allowed by the target COMMIT_IDENTITY.md policy and PR authorization label. Reconcile the branch through a maintainer-authored PR; Gateway will not weaken the target policy or impersonate the maintainer."
+                    ),
                 }],
             })
         commit_policy_evidence = {
