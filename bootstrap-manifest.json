@@ -181,8 +181,8 @@
       },
       ".agents/skills/bootstrap-adoption/SKILL.md": {
         "owner": "bootstrap-managed",
-        "sha256": "353b174bd69a98a1f77042e165e6e0b53f1b7a9f24da08504e03625e9352f980",
-        "source_path": ".agents/skills/bootstrap-adoption/SKILL.md"
+        "source_path": ".agents/skills/bootstrap-adoption/SKILL.md",
+        "sha256": "8063943adb3acc3676f75bbfe7f6c88decdb5b312e9f43263beaf443a43a192f"
       },
       ".agents/skills/branch-lifecycle/SKILL.md": {
         "owner": "owner-managed"
@@ -248,9 +248,7 @@
         "source_path": ".agents/skills/engineering-standards/SKILL.md"
       },
       ".agents/skills/github-operation-routing/SKILL.md": {
-        "owner": "bootstrap-managed",
-        "sha256": "82432ac48918f7fea1601153ede3c43a38e64c5d6ad14c29cb87cd2a7ff9ce81",
-        "source_path": ".agents/skills/github-operation-routing/SKILL.md"
+        "owner": "owner-managed"
       },
       ".agents/skills/issue-creation-decision/SKILL.md": {
         "owner": "bootstrap-managed",
@@ -367,9 +365,7 @@
         "source_path": ".github/agent-tasks/test.sh"
       },
       ".github/workflows/agent-task.yml": {
-        "owner": "bootstrap-managed",
-        "sha256": "616ca23746c9c534d5d2e72ce4bbad042c55a0573b10ddb88d446fe2e6e06b1e",
-        "source_path": ".github/workflows/agent-task.yml"
+        "owner": "owner-managed"
       },
       ".github/workflows/initialize-template.yml": {
         "owner": "repository-owned"
@@ -398,9 +394,7 @@
         "owner": "repository-owned"
       },
       "docs/architecture/adoption-execution-contract.md": {
-        "owner": "bootstrap-managed",
-        "sha256": "195a1583a322a593fbddffacec5855ae95e1bcc5b0a26372bbc0cee09f019ca2",
-        "source_path": "docs/architecture/adoption-execution-contract.md"
+        "owner": "owner-managed"
       },
       "docs/architecture/agent-skill-host-compatibility.md": {
         "owner": "bootstrap-managed",
@@ -535,9 +529,7 @@
         "source_path": ".github/workflows/pending-actions-manual.yml"
       },
       ".github/workflows/pending-actions.yml": {
-        "owner": "bootstrap-managed",
-        "sha256": "0c098d4898bb43766bf25bc2a802820e479eb998b94459a05e6d4a7b7fe67a5e",
-        "source_path": ".github/workflows/pending-actions.yml"
+        "owner": "owner-managed"
       },
       "docs/architecture/canonical-contracts.md": {
         "owner": "bootstrap-managed",
@@ -565,9 +557,7 @@
         "source_path": "scripts/github-repository-bootstrap/configure_auto_merge.py"
       },
       "scripts/github-repository-bootstrap/pending_actions.py": {
-        "owner": "bootstrap-managed",
-        "sha256": "61b5f5c9e3256d107fd65aeda47b76e11e584588946989539f25521a1f322f54",
-        "source_path": "scripts/github-repository-bootstrap/pending_actions.py"
+        "owner": "owner-managed"
       }
     }
   },
