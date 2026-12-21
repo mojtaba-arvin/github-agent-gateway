@@ -700,7 +700,7 @@ def _active_branch_workflow_run(
     client: "GitHubClient", repo: str, branch: str, expected_sha: str, status: str
 ) -> dict[str, Any] | None:
     """Read one server-filtered active-run page for the exact branch and SHA."""
-    path = (repo + "/actions/runs?branch=" + urllib.parse.quote(branch, safe="")
+    path = (repo + "/actions/runs?branch=" + urllib.parse.quote(branch, safe="/")
             + "&status=" + status + "&per_page=20")
     response = client.get(path)
     if not isinstance(response, dict) or not isinstance(response.get("workflow_runs"), list):
@@ -2779,7 +2779,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                 stage="branch_ref_precondition", field="params.expected_sha", code="STALE_BRANCH_SHA",
             )
         default_current = _call_with_stage(client, "default_branch_ref_lookup", client.get,
-            repo + "/git/ref/heads/" + urllib.parse.quote(default_branch, safe=""))
+            repo + "/git/ref/heads/" + urllib.parse.quote(default_branch, safe="/"))
         expected_default_sha = p["expected_default_branch_sha"]
         if default_current.get("object", {}).get("sha") != expected_default_sha:
             raise TaskError("default branch SHA changed after lifecycle review; refresh the default-branch inventory and submit a fresh request with the current SHA.", stage="branch_ref_precondition", field="params.expected_default_branch_sha", code="STALE_DEFAULT_BRANCH_SHA")
