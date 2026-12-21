@@ -337,7 +337,7 @@ class ArtifactInventoryTests(unittest.TestCase):
                     }]
                 raise AssertionError("unexpected PAGINATE " + path)
 
-        with patch("gateway.api_executor.time.monotonic", side_effect=[0, 1]):
+        with patch("gateway.api_executor.time.monotonic", side_effect=[0, 1, 2]):
             with self.assertRaisesRegex(TaskError, "workflow failed"):
                 _release_workflow_artifact_inventory(
                     FailedTagRunClient(), make_request(), "token", 55,
