@@ -1360,9 +1360,9 @@ class P0WorkflowExecutionTests(unittest.TestCase):
 
 
 class P1RestCapabilityTests(unittest.TestCase):
-    def test_nested_release_branch_delete_encodes_ref_and_verifies_absence(self):
+    def test_nested_release_branch_delete_preserves_ref_path_separators_and_verifies_absence(self):
         branch = "release/0.1.1-rc.5"
-        encoded = "release%2F0.1.1-rc.5"
+        encoded = "release/0.1.1-rc.5"
 
         class NestedReleaseRef(FakeClient):
             def get(self, path):
@@ -1406,7 +1406,7 @@ class P1RestCapabilityTests(unittest.TestCase):
         self.assertTrue(any(method == "DELETE" and path.endswith("/git/refs/heads/" + encoded)
                             for method, path, _, _ in client.calls))
 
-    def test_nested_release_ref_lookup_encodes_slashes_and_reports_observed_sha(self):
+    def test_nested_release_ref_lookup_preserves_slashes_and_reports_observed_sha(self):
         observed_sha = "f" * 40
 
         class NestedReleaseRef(FakeClient):
@@ -1613,18 +1613,18 @@ class P1RestCapabilityTests(unittest.TestCase):
 
             def get(self, path):
                 self.get_calls.append(path)
-                if path.endswith("/git/ref/heads/" + target_branch.replace("/", "%2F")):
+                if path.endswith("/git/ref/heads/" + target_branch):
                     if self.deleted_ref:
                         raise GitHubAPIError(404, "not found")
                     return {"object": {"sha": SHA}}
-                if path.endswith("/branches/" + target_branch.replace("/", "%2F")):
+                if path.endswith("/branches/" + target_branch):
                     return {"name": target_branch, "protected": False}
-                if path.endswith("/compare/main..." + target_branch.replace("/", "%2F")):
+                if path.endswith("/compare/main..." + target_branch):
                     return {"status": "identical", "ahead_by": 0, "behind_by": 0, "commits": [], "files": []}
                 return super().get(path)
 
             def request(self, method, path, payload=None, **kwargs):
-                if method == "DELETE" and path.endswith("/git/refs/heads/" + target_branch.replace("/", "%2F")):
+                if method == "DELETE" and path.endswith("/git/refs/heads/" + target_branch):
                     self.deleted_ref = True
                     return None, {}
                 return super().request(method, path, payload, **kwargs)
@@ -2363,7 +2363,7 @@ class P1RestCapabilityTests(unittest.TestCase):
 
     def test_nested_tag_delete_uses_tag_namespace_and_encodes_slashes(self):
         tag = "release/0.1.1-rc.5"
-        encoded = "release%2F0.1.1-rc.5"
+        encoded = "release/0.1.1-rc.5"
 
         class NestedTagClient(FakeClient):
             def __init__(self):
