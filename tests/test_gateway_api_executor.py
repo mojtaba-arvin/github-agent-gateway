@@ -1361,6 +1361,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
 
 class P1RestCapabilityTests(unittest.TestCase):
     def test_nested_release_branch_delete_preserves_ref_path_and_verifies_absence(self):
+        # Git ref path parameters keep slash separators for nested branch names.
         branch = "release/0.1.1-rc.5"
         encoded = branch
 
