@@ -1063,13 +1063,14 @@ def _detect_untrusted_gateway_bootstrap_contract(
     user = pull.get("user") if isinstance(pull.get("user"), dict) else {}
     head = pull.get("head") if isinstance(pull.get("head"), dict) else {}
     head_repo = head.get("repo") if isinstance(head.get("repo"), dict) else {}
+    repo_full_name = repo.removeprefix("/repos/") if repo.startswith("/repos/") else repo
     head_sha = head.get("sha")
     if (
         pull.get("state") != "open"
         or pull.get("merged") is True
         or user.get("login") != "mojtaba-arvin"
         or pull.get("author_association") not in {"OWNER", "MEMBER"}
-        or str(head_repo.get("full_name", "")).casefold() != repo.casefold()
+        or str(head_repo.get("full_name", "")).casefold() != repo_full_name.casefold()
         or not isinstance(head_sha, str)
         or not re.fullmatch(r"[0-9a-f]{40}", head_sha)
         or head_sha != expected_head_sha
