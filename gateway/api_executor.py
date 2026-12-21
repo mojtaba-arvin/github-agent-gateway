@@ -43,7 +43,8 @@ def _decode_github_blob_content(content: str) -> bytes:
     """Decode GitHub's base64 blob field, allowing its documented line wrapping."""
     if not isinstance(content, str):
         raise ValueError("GitHub blob content must be a base64 string")
-    return base64.b64decode("".join(content.split()), validate=True)
+    normalized = "".join(char for char in content if char not in " \\t\\r\\n\\v\\f")
+    return base64.b64decode(normalized, validate=True)
 
 
 def _is_ordered_line_subset(candidate: bytes, containing: bytes) -> bool:
