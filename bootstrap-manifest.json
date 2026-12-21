@@ -330,13 +330,7 @@
         "owner": "repository-owned"
       },
       ".github/agent-capabilities.md": {
-        "owner": "externally-managed",
-        "reconciliation": {
-          "version": 1,
-          "migration_id": "gateway-capabilities-v2",
-          "base_source_path": "migration-bases/gateway-capabilities-v2.md",
-          "base_sha256": "fb2a3c7a1d4df5c9f1e94af6e1fc252a99ab4f0087cdae529ed2ac1ae291821e"
-        }
+        "owner": "owner-managed"
       },
       ".github/agent-gateway-skill.json": {
         "owner": "externally-managed"
