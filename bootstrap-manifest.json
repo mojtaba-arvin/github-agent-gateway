@@ -248,9 +248,7 @@
         "source_path": ".agents/skills/engineering-standards/SKILL.md"
       },
       ".agents/skills/github-operation-routing/SKILL.md": {
-        "owner": "bootstrap-managed",
-        "source_path": ".agents/skills/github-operation-routing/SKILL.md",
-        "sha256": "b9020bcc65ef73e1aef3a6835d8318337197d26cae59b3c558171be9a93b3ffc"
+        "owner": "owner-managed"
       },
       ".agents/skills/issue-creation-decision/SKILL.md": {
         "owner": "bootstrap-managed",
