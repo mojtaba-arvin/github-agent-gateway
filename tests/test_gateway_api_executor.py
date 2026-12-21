@@ -3314,7 +3314,7 @@ class P1RestCapabilityTests(unittest.TestCase):
                     return {"object": {"sha": "c" * 40}}
                 if path.endswith("/git/ref/heads/feature"):
                     return {"object": {"sha": head_sha}}
-                if path.endswith("/compare/main...feature"):
+                if "/compare/" in path:
                     return {"status": "behind", "ahead_by": 1, "behind_by": 1}
                 if path.endswith("/contents/COMMIT_IDENTITY.md?ref=main"):
                     return {
@@ -3364,6 +3364,8 @@ class P1RestCapabilityTests(unittest.TestCase):
         )
         class NonMaintainerBootstrapClient(FakeClient):
             def get(self, path):
+                if path in {f"/repos/{target_repo}", target_repo}:
+                    return {"id": 123, "full_name": target_repo, "default_branch": "main"}
                 if path.endswith("/pulls/12"):
                     return {
                         "number": 12, "state": "open", "merged": False,
