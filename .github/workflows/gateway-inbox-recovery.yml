@@ -17,6 +17,11 @@ on:
         required: false
         default: ""
         type: string
+      exact_stale_run_ids:
+        description: Optional comma-separated list of up to five exact stale PR workflow run IDs for targeted recovery
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -51,6 +56,7 @@ jobs:
           GATEWAY_REPOSITORY_ID: ${{ github.repository_id }}
           GATEWAY_API_USAGE_FILE: gateway-stale-run-recovery-api-usage.json
           GATEWAY_GH_TOKEN_CREDENTIAL_KIND: job_token
+          GATEWAY_EXACT_STALE_RUN_IDS: ${{ inputs.exact_stale_run_ids }}
         run: python scripts/recover_stale_queue_runs.py
 
       - name: Upload sanitized stale-run recovery API usage
