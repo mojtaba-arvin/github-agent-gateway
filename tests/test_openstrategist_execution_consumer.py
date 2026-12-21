@@ -1,4 +1,6 @@
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from scripts.consume_openstrategist_execution import (
     ConsumerError,
@@ -7,6 +9,7 @@ from scripts.consume_openstrategist_execution import (
     OBSERVER_RUN_TIMEOUT_SECONDS,
     execution_records_match,
     find_existing_execution_record,
+    find_execution_record_commit_sha,
     select_existing_downstream_run,
     select_existing_workflow_run,
     validate_plan,
@@ -133,6 +136,17 @@ class ConsumerValidationTests(unittest.TestCase):
         existing = {"execution_id": execution_id, "disposition": "not_executed"}
         expected = {"execution_id": execution_id, "disposition": "executed"}
         self.assertFalse(execution_records_match(existing, expected))
+
+    def test_execution_record_commit_lookup_accepts_pr_number_suffix(self):
+        execution_id = "execution:sha256:" + "a" * 64
+        commits = [
+            {"sha": "c" * 40, "commit": {"message": "feat(execution): record gateway execution outcome (#305)"}},
+            {"sha": "d" * 40, "commit": {"message": "feat(execution): record gateway execution outcome (#293)"}},
+        ]
+        first = {"files": [{"filename": "data/executions/ledger.json", "patch": "+ " + execution_id}]}
+        second = {"files": [{"filename": "data/executions/ledger.json", "patch": "+ execution:sha256:" + "b" * 64}]}
+        with patch("scripts.consume_openstrategist_execution.gh", side_effect=[commits, first, second]):
+            self.assertEqual(find_execution_record_commit_sha(execution_id, Path(".")), "c" * 40)
 
     def test_duplicate_execution_ids_fail_closed(self):
         execution_id = "execution:sha256:" + "a" * 64
