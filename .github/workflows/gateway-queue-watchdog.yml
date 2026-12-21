@@ -1,0 +1,63 @@
+name: Gateway Apply queue schedule watchdog
+
+run-name: Gateway queue watchdog / ${{ inputs.gateway_request_id || github.run_id }}
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Authenticated Gateway request ID
+        required: false
+        default: manual
+        type: string
+      force:
+        description: Force one queue wake when no queue run is active
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: gateway-queue-watchdog
+  cancel-in-progress: false
+
+jobs:
+  wake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Check out protected Gateway source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check queue freshness and wake only when needed
+        id: watchdog
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GATEWAY_QUEUE_WATCHDOG_FORCE: ${{ inputs.force }}
+          GATEWAY_API_USAGE_FILE: gateway-queue-watchdog-api-usage.json
+          GATEWAY_GH_TOKEN_CREDENTIAL_KIND: job_token
+        run: python scripts/gateway_queue_watchdog.py
+      - name: Upload sanitized watchdog API usage
+        if: always() && hashFiles('gateway-queue-watchdog-api-usage.json') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gateway-queue-watchdog-api-usage
+          path: gateway-queue-watchdog-api-usage.json
+          if-no-files-found: ignore
+          retention-days: 30
