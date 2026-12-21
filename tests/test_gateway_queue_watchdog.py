@@ -34,6 +34,9 @@ class QueueWatchdogDecisionTests(unittest.TestCase):
         self.assertTrue(decision["dispatch"])
         self.assertEqual(decision["reason"], "no_queue_run_seen")
 
+    def test_watchdog_inventory_is_bounded_below_queue_api_response_limit(self):
+        self.assertEqual(watchdog.MAX_QUEUE_RUNS, 20)
+
     def test_main_dispatches_only_after_stale_queue_readback(self):
         calls = []
 
