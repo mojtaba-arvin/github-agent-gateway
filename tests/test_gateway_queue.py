@@ -1499,7 +1499,15 @@ class SerializedInboxSelfDispatchTests(unittest.TestCase):
         self.assertIn("&& 'targeted_reconcile' || 'recovery_only' }}", recovery)
         self.assertIn("GATEWAY_RECONCILE_ISSUE_NUMBER: ${{ inputs.gateway_reconcile_issue_number }}", recovery)
         self.assertIn("GATEWAY_RECOVERY_REQUEST_ID: ${{ inputs.gateway_recovery_request_id }}", recovery)
-        self.assertIn("group: gateway-inbox-lease-recovery", recovery)
+        self.assertNotIn("\\nconcurrency:\\n  group: gateway-inbox-lease-recovery", recovery)
+        recover_job = recovery.split("  recover:\\n", 1)[1].split("  reconcile:\\n", 1)[0]
+        reconcile_job = recovery.split("  reconcile:\\n", 1)[1]
+        self.assertIn("group: gateway-stale-run-recovery", recover_job)
+        self.assertIn("timeout-minutes: 10", recover_job)
+        self.assertIn("needs: recover", reconcile_job)
+        self.assertIn("group: gateway-inbox-dispatch-reconciliation", reconcile_job)
+        self.assertIn("timeout-minutes: 5", reconcile_job)
+        self.assertIn("Reconcile dispatching records without occupying stale-run recovery", reconcile_job)
     def test_active_queue_leaves_dispatching_lease_recovery_to_recovery_scan(self):
         root = Path(__file__).resolve().parents[1]
         source = (root / "scripts/process_gateway_queue.py").read_text(encoding="utf-8")
