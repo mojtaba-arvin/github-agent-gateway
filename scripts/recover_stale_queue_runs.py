@@ -480,7 +480,10 @@ def main() -> int:
     exact_run_ids = parse_exact_stale_run_ids(os.environ.get("GATEWAY_EXACT_STALE_RUN_IDS", ""))
     try:
         with capture_api_usage(usage):
-            summary = reconcile_recovery(token, owner, name, now, exact_run_ids=exact_run_ids)
+            if exact_run_ids:
+                summary = reconcile_recovery(token, owner, name, now, exact_run_ids=exact_run_ids)
+            else:
+                summary = reconcile_recovery(token, owner, name, now)
     finally:
         usage_path = os.environ.get("GATEWAY_API_USAGE_FILE", "")
         if usage_path:
