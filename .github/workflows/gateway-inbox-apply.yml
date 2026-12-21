@@ -390,7 +390,9 @@ jobs:
             steps.validate-request.outputs.operation == 'rest.environments.create' ||
             steps.validate-request.outputs.operation == 'rest.environments.update' ||
             steps.validate-request.outputs.operation == 'rest.rulesets.create' ||
-            steps.validate-request.outputs.operation == 'rest.rulesets.update'
+            steps.validate-request.outputs.operation == 'rest.rulesets.update' ||
+            steps.validate-request.outputs.operation == 'rest.releases.publish' ||
+            steps.validate-request.outputs.operation == 'rest.releases.publish_from_workflow'
           )
         env:
           RELEASE_APP_ID: ${{ vars.GATEWAY_RELEASE_APP_ID }}
