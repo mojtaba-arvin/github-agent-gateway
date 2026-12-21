@@ -211,6 +211,7 @@
                   "source_commit": {
                     "type": "string",
                     "enum": [
+                      "e395d8b0fc1d78371b4bf6d27788b05575667fe0",
                       "2398ec4005e3a87c88fa6e07af683da70174623d",
                       "39b749e51aeef586c893a0ffdf7b48bf69c0f819",
                       "855b8b796a7ecb782570266475470bb7037714dc",
@@ -233,8 +234,8 @@
                       "e6bae7a2be0bb20ce78536e1da6869564685a3db"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "Exact approved immutable Bootstrap source SHA. New GH-021 requests use the reviewed Bootstrap v0.2.2 functional source snapshot e6bae7a2be0bb20ce78536e1da6869564685a3db pinned by the Gateway capability catalog; previous Bootstrap v0.2.1 source revisions d353cfce18f9e16836dd86541a3119de4c73392a and 8d648c91cca290e0b238747093491fce6d87f764 remain compatibility-only for already-bound work.",
-                    "default": "e6bae7a2be0bb20ce78536e1da6869564685a3db"
+                    "description": "Exact approved immutable Bootstrap source SHA. New GH-021 requests use the stable Bootstrap v0.2.2 release functional source snapshot e395d8b0fc1d78371b4bf6d27788b05575667fe0 pinned by the Gateway capability catalog; the earlier Bootstrap v0.2.2 pre-release source snapshot e6bae7a2be0bb20ce78536e1da6869564685a3db remains compatibility-only for already-bound work. Previous Bootstrap v0.2.1 source revisions d353cfce18f9e16836dd86541a3119de4c73392a and 8d648c91cca290e0b238747093491fce6d87f764 remain compatibility-only for already-bound work.",
+                    "default": "e395d8b0fc1d78371b4bf6d27788b05575667fe0"
                   },
                   "existing_pr": {
                     "type": "object",
@@ -289,6 +290,7 @@
                   "source_commit": {
                     "type": "string",
                     "enum": [
+                      "e395d8b0fc1d78371b4bf6d27788b05575667fe0",
                       "2398ec4005e3a87c88fa6e07af683da70174623d",
                       "39b749e51aeef586c893a0ffdf7b48bf69c0f819",
                       "855b8b796a7ecb782570266475470bb7037714dc",
@@ -311,8 +313,8 @@
                       "e6bae7a2be0bb20ce78536e1da6869564685a3db"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "Exact approved immutable Bootstrap source SHA. New GH-021 requests use the reviewed Bootstrap v0.2.2 functional source snapshot e6bae7a2be0bb20ce78536e1da6869564685a3db pinned by the Gateway capability catalog; previous Bootstrap v0.2.1 source revisions d353cfce18f9e16836dd86541a3119de4c73392a and 8d648c91cca290e0b238747093491fce6d87f764 remain compatibility-only for already-bound work.",
-                    "default": "e6bae7a2be0bb20ce78536e1da6869564685a3db"
+                    "description": "Exact approved immutable Bootstrap source SHA. New GH-021 requests use the stable Bootstrap v0.2.2 release functional source snapshot e395d8b0fc1d78371b4bf6d27788b05575667fe0 pinned by the Gateway capability catalog; the earlier Bootstrap v0.2.2 pre-release source snapshot e6bae7a2be0bb20ce78536e1da6869564685a3db remains compatibility-only for already-bound work. Previous Bootstrap v0.2.1 source revisions d353cfce18f9e16836dd86541a3119de4c73392a and 8d648c91cca290e0b238747093491fce6d87f764 remain compatibility-only for already-bound work.",
+                    "default": "e395d8b0fc1d78371b4bf6d27788b05575667fe0"
                   },
                   "destination_base_sha": {
                     "type": "string",
