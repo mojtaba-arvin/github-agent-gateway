@@ -179,6 +179,50 @@ class ArtifactInventoryTests(unittest.TestCase):
         self.assertEqual(source["source_sha"], SHA)
         self.assertEqual(assets[0]["sha256"], __import__("hashlib").sha256(files[assets[0]["name"]]).hexdigest())
 
+    def test_inventory_reuses_existing_correlated_dispatch_without_dispatching_again(self):
+        from gateway.api_executor import _release_workflow_artifact_inventory
+
+        class ExistingDispatchClient(ArtifactInventoryClient):
+            def paginate(self, path):
+                if path.endswith("/actions/workflows"):
+                    return super().paginate(path)
+                if "/actions/workflows/55/runs?" in path:
+                    return [{
+                        "id": 123, "workflow_id": 55, "event": "workflow_dispatch",
+                        "status": "completed", "conclusion": "success",
+                        "head_branch": "v1.2.3", "head_sha": SHA,
+                        "path": ".github/workflows/release-distribution.yml",
+                        "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
+                    }]
+                return super().paginate(path)
+
+            def get(self, path):
+                if path.endswith("/actions/runs/123"):
+                    return {
+                        "id": 123, "workflow_id": 55, "event": "workflow_dispatch",
+                        "status": "completed", "conclusion": "success",
+                        "head_branch": "v1.2.3", "head_sha": SHA,
+                        "path": ".github/workflows/release-distribution.yml",
+                        "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
+                    }
+                return super().get(path)
+
+            def request(self, method, path, payload=None, **kwargs):
+                raise AssertionError("an existing exact correlated run must be reconciled, not redispatched")
+
+        def download(command, **kwargs):
+            root = __import__("pathlib").Path(command[command.index("--dir") + 1])
+            (root / "distribution.zip").write_bytes(b"archive")
+        with patch("gateway.api_executor.time.monotonic", side_effect=[0, 1, 2]), \
+             patch("gateway.api_executor.subprocess.run", side_effect=download):
+            run_id, _, _, source = _release_workflow_artifact_inventory(
+                ExistingDispatchClient(), make_request(), "token", 55,
+                "v1.2.3", SHA, "release-distribution", 60,
+            )
+        self.assertEqual(run_id, 123)
+        self.assertFalse(source["dispatch_requested"])
+        self.assertEqual(source["event"], "workflow_dispatch")
+
     def test_inventory_dispatches_and_accepts_exact_correlated_workflow_dispatch(self):
         from gateway.api_executor import _release_workflow_artifact_inventory
 
