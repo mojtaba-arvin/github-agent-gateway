@@ -18,19 +18,19 @@ class QueueWatchdogDecisionTests(unittest.TestCase):
 
     def test_recent_completed_queue_run_suppresses_watchdog_dispatch(self):
         runs = [{"id": 11, "status": "completed", "created_at": "2026-12-21T06:00:00Z"}]
-        decision = watchdog.queue_wake_decision(runs, 1797831500)
+        decision = watchdog.queue_wake_decision(runs, watchdog.queue.epoch("2026-12-21T06:02:00Z"))
         self.assertFalse(decision["dispatch"])
         self.assertEqual(decision["reason"], "recent_queue_run")
 
     def test_oldest_gap_triggers_one_queue_wake(self):
         runs = [{"id": 12, "status": "completed", "created_at": "2026-12-21T05:00:00Z"}]
-        decision = watchdog.queue_wake_decision(runs, 1797834000)
+        decision = watchdog.queue_wake_decision(runs, watchdog.queue.epoch("2026-12-21T06:10:00Z"))
         self.assertTrue(decision["dispatch"])
         self.assertEqual(decision["reason"], "queue_schedule_gap")
         self.assertEqual(decision["latest_run_id"], 12)
 
     def test_missing_queue_run_triggers_one_queue_wake(self):
-        decision = watchdog.queue_wake_decision([], 1797834000)
+        decision = watchdog.queue_wake_decision([], watchdog.queue.epoch("2026-12-21T06:10:00Z"))
         self.assertTrue(decision["dispatch"])
         self.assertEqual(decision["reason"], "no_queue_run_seen")
 
