@@ -77,10 +77,6 @@ class BranchContentPreservationTests(unittest.TestCase):
         with self.assertRaises(base64.binascii.Error):
             _decode_github_blob_content("YWJj\\u00a0ZGVm")
 
-    def test_github_blob_base64_rejects_non_ascii_whitespace(self):
-        with self.assertRaises(base64.binascii.Error):
-            _decode_github_blob_content("YWJj\\u00a0ZGVm")
-
     def test_binary_or_invalid_utf8_content_fails_closed(self):
         self.assertFalse(_is_ordered_line_subset(b"\xff", b"\xff\x00"))
 
