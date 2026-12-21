@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, MARKER, parse_request
-from gateway.api_executor import GitHubAPIError, GitHubClient, GitHubResponseTooLarge, _is_ordered_line_subset, _pagination_path_is_allowed, _run_name_contains_request_input, execute
+from gateway.api_executor import GitHubAPIError, GitHubClient, GitHubResponseTooLarge, _decode_github_blob_base64, _is_ordered_line_subset, _pagination_path_is_allowed, _run_name_contains_request_input, execute
 from gateway.task import TaskError
 
 REPO = "example-org/example-repo"
@@ -46,6 +46,19 @@ def delete_params(**overrides):
     if "expected_sha" in overrides and "lifecycle_evidence" not in overrides:
         values["lifecycle_evidence"] = f"Reviewed old-branch at {values['expected_sha']}; no unique changes, linked issue work, or active workflows remain."
     return values
+
+
+class GitHubBlobBase64TransportTests(unittest.TestCase):
+    def test_git_blob_accepts_ascii_line_wrapping_with_strict_validation(self):
+        raw = b"branch lifecycle content\n" * 12
+        encoded = base64.b64encode(raw).decode("ascii")
+        wrapped = "\r\n".join(encoded[index:index + 16] for index in range(0, len(encoded), 16))
+        self.assertEqual(_decode_github_blob_base64(wrapped), raw)
+
+    def test_git_blob_rejects_non_base64_characters_after_whitespace_normalization(self):
+        encoded = base64.b64encode(b"valid content").decode("ascii")
+        with self.assertRaises((ValueError, base64.binascii.Error)):
+            _decode_github_blob_base64(encoded[:5] + "!" + encoded[5:])
 
 
 class BranchContentPreservationTests(unittest.TestCase):
