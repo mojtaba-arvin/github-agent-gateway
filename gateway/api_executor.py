@@ -1235,7 +1235,7 @@ def _apply_ci_patch_artifact(client: GitHubClient, request: GatewayRequest, toke
             raise TaskError("PR head changed immediately before push; refusing to write")
         git(["push", "origin", "HEAD:refs/heads/" + branch], cwd=worktree, timeout=240)
 
-    ref_path = repo + "/git/ref/heads/" + urllib.parse.quote(branch, safe="")
+    ref_path = repo + "/git/ref/heads/" + urllib.parse.quote(branch, safe="/")
     _verify_ci_patch_readback(client, pull_path, ref_path, branch, p["expected_head_sha"], new_sha)
 
     checks: list[dict[str, Any]] = []
@@ -2754,7 +2754,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     field="params.replacement_pr_head_sha",
                     code="REPLACEMENT_PR_EVIDENCE_MISMATCH",
                 )
-        branch_q = urllib.parse.quote(branch, safe="")
+        branch_q = urllib.parse.quote(branch, safe="/")
         repository = _call_with_stage(client, "repository_metadata", client.get, repo)
         default_branch = repository.get("default_branch")
         if not isinstance(default_branch, str) or not default_branch or branch == default_branch:
@@ -2763,7 +2763,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         if authorized_default_branch is not None and default_branch != authorized_default_branch:
             raise TaskError("live default-branch name differs from the batch authorization; refresh the authorization before deletion")
         current = _call_with_stage(client, "branch_ref_lookup", client.get,
-            repo + "/git/ref/heads/" + urllib.parse.quote(branch, safe=""))
+            repo + "/git/ref/heads/" + urllib.parse.quote(branch, safe="/"))
         expected_sha = p["expected_sha"].lower()
         current_object = current.get("object") if isinstance(current, dict) else None
         observed_sha = current_object.get("sha") if isinstance(current_object, dict) else None
@@ -2779,7 +2779,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                 stage="branch_ref_precondition", field="params.expected_sha", code="STALE_BRANCH_SHA",
             )
         default_current = _call_with_stage(client, "default_branch_ref_lookup", client.get,
-            repo + "/git/ref/heads/" + urllib.parse.quote(default_branch, safe=""))
+            repo + "/git/ref/heads/" + urllib.parse.quote(default_branch, safe="/"))
         expected_default_sha = p["expected_default_branch_sha"]
         if default_current.get("object", {}).get("sha") != expected_default_sha:
             raise TaskError("default branch SHA changed after lifecycle review; refresh the default-branch inventory and submit a fresh request with the current SHA.", stage="branch_ref_precondition", field="params.expected_default_branch_sha", code="STALE_DEFAULT_BRANCH_SHA")
@@ -2798,8 +2798,8 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         tree_lookup_count = 0
         changed_paths = []
         compare_path = (
-            repo + "/compare/" + urllib.parse.quote(default_branch, safe="")
-            + "..." + urllib.parse.quote(branch, safe="")
+            repo + "/compare/" + urllib.parse.quote(default_branch, safe="/")
+            + "..." + urllib.parse.quote(branch, safe="/")
         )
         try:
             compare = _call_with_stage(
@@ -3423,7 +3423,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         if latest_default.get("object", {}).get("sha") != expected_default_sha:
             raise TaskError("default branch changed during lifecycle preflight; refusing deletion")
         latest = _call_with_stage(client, "pre_delete_ref_revalidation", client.get,
-            repo + "/git/ref/heads/" + urllib.parse.quote(branch, safe=""))
+            repo + "/git/ref/heads/" + urllib.parse.quote(branch, safe="/"))
         if latest.get("object", {}).get("sha") != expected_sha:
             raise TaskError("branch SHA changed during preflight; refusing deletion")
         if replacement_pr_transfer_proof is not None:
@@ -3437,8 +3437,8 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     field="params.replacement_pr_head_sha",
                     code="STALE_REPLACEMENT_PR_HEAD",
                 )
-        _call_with_stage(client, "delete_ref", client.request, "DELETE", repo + "/git/refs/heads/" + urllib.parse.quote(branch, safe=""))
-        ref_path = repo + "/git/ref/heads/" + urllib.parse.quote(branch, safe="")
+        _call_with_stage(client, "delete_ref", client.request, "DELETE", repo + "/git/refs/heads/" + urllib.parse.quote(branch, safe="/"))
+        ref_path = repo + "/git/ref/heads/" + urllib.parse.quote(branch, safe="/")
         _verify_ref_absent(client, ref_path, "branch ref", "read_after_delete")
         return _result(op, "ok", {
             "deleted_ref": ref, "previous_sha": latest.get("object", {}).get("sha"),
