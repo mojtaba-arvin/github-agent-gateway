@@ -7,6 +7,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Changed
+- Promote immutable Bootstrap v0.2.4 Release commit `76f2b3281fd198b71b26c7bc55b3d3bd3490c86a` as the primary GH-021 Template Update source for new requests; retain the former v0.2.2 and earlier approved source revisions as compatibility-only for already-bound work.
+
 ## [0.2.0] - 2026-12-21
 
 ### Added
