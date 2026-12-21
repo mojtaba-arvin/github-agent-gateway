@@ -32,7 +32,7 @@ jobs:
     permissions:
       contents: read
       issues: write
-      actions: read
+      actions: write
     steps:
       - name: Check out protected Gateway source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -43,6 +43,35 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Recover stale queued Actions runs with exact source and job verification
+        id: stale
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GATEWAY_REPOSITORY_ID: ${{ github.repository_id }}
+          GATEWAY_API_USAGE_FILE: gateway-stale-run-recovery-api-usage.json
+          GATEWAY_GH_TOKEN_CREDENTIAL_KIND: job_token
+        run: python scripts/recover_stale_queue_runs.py
+
+      - name: Upload sanitized stale-run recovery API usage
+        if: always() && hashFiles('gateway-stale-run-recovery-api-usage.json') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gateway-stale-run-recovery-api-usage
+          path: gateway-stale-run-recovery-api-usage.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Dispatch one replacement queue scan when recovery proves it is safe
+        if: steps.stale.outputs.dispatch_required == 'true' && steps.stale.outputs.rate_limit_deferred != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/gateway-inbox-queue.yml/dispatches" \
+            -f ref=main -f "inputs[gateway_request_id]=queue-recovery-$GITHUB_RUN_ID" >/dev/null
+          echo "One serialized replacement queue scan was accepted after stale-run reconciliation."
+
       - name: Reconcile dispatching records without occupying the Apply queue
         env:
           GH_TOKEN: ${{ github.token }}
