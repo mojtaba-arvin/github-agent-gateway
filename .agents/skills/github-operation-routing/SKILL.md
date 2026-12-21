@@ -58,7 +58,7 @@ This procedure is mandatory for every central Gateway Issue Inbox operation: GH-
 - Use the authenticated GitHub integration when it exposes the exact ordinary action and target policy permits it.
 - Use Gateway only when the user explicitly requires it or the active connector lacks the exact operation and that operation is registered in the configured Gateway.
 - Classify each action independently. Do not send routine reads, comments, or ordinary PR collaboration through Gateway merely because a Gateway exists.
-- If the operation is absent from the pinned contract or live registry, stop and report the missing capability. Do not substitute raw REST/GraphQL, gh api, Task-v1, another repository, or an unrelated workflow.
+- If the operation is absent from the deployed runtime registry, stop and report the missing capability. If it exists at runtime but is absent from the consumer's pinned Skill, apply the compatibility rules below; never silently treat the old Skill as current server state. Do not substitute raw REST/GraphQL, gh api, Task-v1, another repository, or an unrelated workflow.
 
 ### 2. Resolve and verify the configured Gateway instance
 
@@ -67,23 +67,32 @@ This procedure is mandatory for every central Gateway Issue Inbox operation: GH-
 3. When no target config exists, use only complete operator-supplied instance configuration. Never infer the owner/repository from examples, history, upstream defaults, or the target's name.
 4. Verify repository identity and visibility against live metadata. Apply public/private eligibility rules before disclosing target identifiers to the Inbox. If identity, visibility, installation, permission, or trust is unknown or mismatched, stop before creating an Issue.
 
-### 3. Read the contract from the exact immutable pin
+### 3. Resolve the immutable consumer pin and the live Gateway runtime separately
 
-- Fetch `schemas/gateway-request-v1.schema.json`, `gateway/api_contract.py`, and the canonical Gateway Skill from the exact `gateway_ref` commit in the verified config. Require a full immutable commit SHA; never read `main`, a branch, a mutable tag, or a remembered SHA as fallback.
-- Verify that the schema and operation registry exist at that same commit. Record the pinned SHA and schema blob identity in execution evidence.
-- Validate the schema as JSON Schema Draft 2020-12. Confirm the exact operation is listed in the schema and registered in `gateway/api_contract.py`; inspect its exact required/optional parameter keys, types, permissions, and target scope.
-- Some schema versions intentionally leave `params` open. In that case the registry's strict operation-specific contract is also mandatory; top-level schema validation alone is insufficient.
-- If the immutable schema, registry, validator, or required contract details cannot be read or verified, stop without creating an Inbox Issue. Never fall back to the latest Gateway source.
+The consumer pin and the Gateway runtime answer different questions. Never collapse them into one source of truth.
+
+1. **Consumer identity and procedure:** resolve the exact immutable pin from the target's `.github/agent-gateway.json` and `.github/agent-gateway-skill.json`. Fetch the canonical Skill, `VERSION`, and pinned schemas from that exact full `gateway_ref`. Verify the lock's repository, ref, path, and version against the config and pinned files. This pin is the consumer's reviewed compatibility baseline; do not silently rewrite it or fetch a floating Skill as a replacement. If the exact immutable pin cannot be read or verified, stop without creating an Inbox Issue.
+2. **Live implementation:** resolve the configured Gateway repository's current default-branch SHA from GitHub metadata. Inspect its current capability catalog, `gateway/api_contract.py`, request schemas, dispatch/handler code, relevant workflow files, and tests at that exact SHA. A README, capability table, old successful run, connector action name, or route string alone is not proof that the operation can execute.
+3. **Deployed runtime:** identify the exact Gateway SHA that will process the request from the current queue/dispatch workflow and its run evidence. After submission, use the queue marker and Apply run to confirm the actual `gateway_sha`. If the deployed SHA is not the inspected SHA, inspect the deployed SHA before relying on its behavior. Never assume that current `main` is already deployed.
+4. **Operation contract:** at the exact deployed SHA, verify the route, operation-specific schema/validator, strict parameter contract, dispatcher/handler, target scope, permission requirements, and relevant tests. Record the full SHA and blob identities for the files that establish the contract. Validate the request against the schema and operation registry that the deployed runtime actually uses.
+5. **Compatibility decision:**
+   - The pinned Skill governs the consumer's procedure and security boundaries; the deployed Gateway code governs which routes actually execute.
+   - A read-only operation introduced after the consumer pin may be used only when its deployed route and handler are verified, the request envelope remains compatible with the pinned protocol, the exact target is independently qualified for the required read permissions, and the operation has a clear bounded read-only scope.
+   - A mutation absent from the pinned Skill or its documented compatibility contract is **not** authorized merely because a newer runtime registers it. Require a reviewed consumer Skill/lock upgrade or an explicit versioned compatibility contract, plus fresh target qualification and normal authorization.
+   - If the pinned and deployed schemas/protocols are incompatible, runtime identity is unknown, or any required implementation layer cannot be inspected, fail closed before mutation. For read-only diagnostics, report the precise gap rather than guessing.
+6. **No historical inference:** a previous qualification, request, or successful run proves only the exact target, permission set, Gateway SHA, operation, and time captured by that evidence. Requalify when the target, permission, App installation, Gateway SHA, or operation changes.
+
+Do not use the latest source as a silent replacement for the pinned Skill, and do not use the old pin as a substitute for inspecting the deployed implementation. Keep both identities in the execution record.
 
 ### 4. Construct the exact request envelope
 
 Construct one JSON object with exactly these top-level keys and no others:
 
-- `schema_version`: the schema's required constant.
-- `request_id`: a new unique identifier satisfying the pinned schema.
+- `schema_version`: the deployed runtime schema's required constant, after protocol compatibility with the exact immutable pin has been established.
+- `request_id`: a new unique identifier satisfying the deployed runtime schema.
 - `operation`: the exact registered operation name.
 - `target`: the exact verified `owner/repository` target object.
-- `params`: only operation-specific parameters declared by the pinned registry. Include required parameters and any optional parameters needed for the requested operation (for example, `description` for `rest.repository.metadata.update`); reject every key not declared by that operation, even if the top-level schema permits additional properties.
+- `params`: only operation-specific parameters declared by the deployed runtime registry. Include required parameters and any optional parameters needed for the requested operation (for example, `description` for `rest.repository.metadata.update`); reject every key not declared by that operation, even if the top-level schema permits additional properties.
 
 Do not add actor identity, requester, URL, host, token, private key, installation token, JWT, or other metadata unless the pinned schema and registry explicitly define that field. Do not fence the JSON in the Issue body. Preserve the required `gateway-request:v1` first-line marker.
 
@@ -120,13 +129,13 @@ The generated value must still pass the pinned schema; an example is not permiss
 
 Before any Gateway Inbox write:
 
-1. Validate the complete envelope with a Draft 2020-12 JSON Schema validator loaded from the exact pinned schema.
-2. Validate operation-specific `params` against the registry contract from that same pinned commit.
+1. Validate the complete envelope with a Draft 2020-12 JSON Schema validator loaded from the exact deployed runtime schema, after confirming compatibility with the consumer's exact immutable pin.
+2. Validate operation-specific `params` against the strict registry contract from that same deployed runtime SHA.
 3. Check required fields, types, enums, patterns, lengths, exact target identity, permission prerequisites, privacy eligibility, actor trust, and unique request/idempotency identifiers.
 4. Confirm the operation is registered and enabled for the exact target installation.
 5. Search the configured Inbox for an existing identical request ID. If it exists, continue reading that same request; do not create a duplicate.
 
-If any check fails, correct source data or regenerate the identifier and validate again. If the schema/registry remains unavailable or any field remains invalid, stop. Do not create the Issue. Never submit a knowingly malformed envelope and rely on Gateway rejection as validation.
+If any check fails, correct source data or regenerate the identifier and validate again. If the schema/registry remains unavailable, the pin/runtime compatibility is unproven, or any field remains invalid, stop without creating an Inbox Issue. Never submit a knowingly malformed envelope and rely on Gateway rejection as validation.
 
 ### 7. Submit once, then inspect the terminal response and target
 
@@ -147,34 +156,18 @@ If any check fails, correct source data or regenerate the identifier and validat
 - Never request PATs, App private keys, installation tokens, or secret values from the user.
 - Owner-run commands are exceptional: reserve them for genuine owner-local actions or an explicitly authorized fallback. Explain why the connected integration and Gateway cannot perform the operation; do not leave agent-owned preparation unfinished.
 
-## Bootstrap initial adoption and self-adoption
-
-These are separate GH-021 operations with independent immutable Bootstrap source pins. Never substitute one route's source SHA for another.
-
-### Legacy initial adoption — Bootstrap dev19
-
-Use only when the destination does not contain a valid Bootstrap manifest. The immutable source is Bootstrap v0.1.0-dev.19 at `5a970416f0ad503f5f91aca231ab87ec5e30e6cb`.
-
-1. Run `bootstrap.adoption` Preview with `contract_version: 1`, `operation: "preview"`, the exact dev19 `source_commit`, and `profile: "standard-agent"`.
-2. Continue only on `READY`, `writes_performed=false`, and a `READY` read-only Gateway Child result. Review destination base, composite plan digest, ownership, path decisions, and package closure.
-3. Apply only with the exact source, profile, Preview destination base, Preview plan digest, and a new unique idempotency key. Required Apply scopes are Contents:write, Workflows:write, Issues:write, and Pull requests:write.
-4. If destination preflight reports unsupported Issue-title policy, disabled Issues, path drift, package closure errors, or another conflict, do not bypass it or write directly. Preserve the target and stop before mutation.
-
-### Canonical self-adoption — Bootstrap dev39
-
-Use only for `mojtaba-arvin/github-repository-bootstrap`. The source is the immutable v0.1.0-dev.39 Release commit `f86f6faaf069fbe7cd93a09f551dd294aa63e5cb`; it is not the legacy dev19 initial-adoption source or the dev39 Template Update source.
-
-1. Preview with `bootstrap.self_adoption`, `operation: "preview"`, the exact dev39 `source_commit`, and a distinct immutable `candidate_commit` descended from that release and created after its publication.
-2. Continue only on `READY`, `no_writes=true`, and a manifest-only plan for `bootstrap-manifest.json`.
-3. Apply with the exact Preview source, candidate, destination base, plan digest, and a new unique idempotency key. The executor revalidates release ancestry and the exact destination snapshot, uses trusted-actor commit identity, and creates a reviewable manifest-only PR; it never writes the default branch. The operation-specific Apply scopes are Contents:write and Pull requests:write.
-
-### Existing-adopter Template Update
-
-Keep this route separate. Resolve the GH-021 Template Update source from the machine-readable capability catalog at the exact immutable Gateway Skill commit: read `docs/reference/gateway/github-app-capabilities.json`, locate capability `GH-021` and `parameters.template_update`, and require identical `preview.values.source_commit` and `apply.values.source_commit` values. Verify that the exact full SHA is included in `accepted_source_commits` and agrees with the strict schema and executable contract at that same Gateway commit. Fail closed on any mismatch; never infer a source from Bootstrap `VERSION`, a Release tag, changelog, manifest version, or remembered SHA. The immutable Bootstrap v0.2.0 stable Release commit is the current primary source; it carries the stable manifest metadata and the same executable template code as the RC5 functional snapshot. The RC5 SHA remains compatibility-only. Compatibility-only entries are for already-bound historical work, not new Preview requests. Keep the legacy initial-adoption, canonical self-adoption, and existing-adopter Template Update source contracts separate.
-
 ## Shared Bootstrap template updates
 
 For an existing schema-v2 Bootstrap adopter, agents MUST use the configured central Gateway's GH-021 Template Update Preview/Apply mode. Do not dispatch `.github/workflows/template-update.yml`; it is a read-only deprecation shim. Do not use the destination's `GITHUB_TOKEN`, a target-local privileged workflow, or an improvised CLI/API fallback for agent-driven updates.
+
+### Canonical source and Gateway child freshness gate
+
+Before submitting any new schema-v2 GH-021 Template Update Preview:
+
+1. Read the exact destination `.github/agent-gateway.json` and `.github/agent-gateway-skill.json`; require the configured repository/ref and lock source/ref/version to agree. Resolve the live deployed Gateway SHA separately from the consumer pin, qualify the exact target installation and operation permissions, and inspect the deployed GH-021 implementation before creating the request.
+2. At the exact configured Gateway immutable ref, inspect `gateway/api_contract.py`. For a **new** `template_update_preview`, use only the primary `BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT` value. The `BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS` collection is a compatibility allowlist, not a menu of equally current sources. A compatibility-only/historical SHA may be reused only to continue a previously admitted Preview/Apply pair that is already bound to that exact SHA; it must never be selected for a new Preview. Cross-check the capability document's current Template Update pin against the registry constant. If the primary constant and capability document disagree, fail closed and create a contract/documentation Issue.
+3. Compare the installed Gateway SHA/version with the Gateway child source required by the current Bootstrap Template Update source. If the installed child is older or inconsistent, invoke the canonical Gateway Skill's `UPGRADE` procedure first and complete its normal issue-linked target PR. Re-read both locator and lock after merge, then rerun the Bootstrap Template Update Preview. GH-021 updates only Bootstrap-managed paths; Gateway-owned child files are `externally-managed` and must be upgraded through the Gateway Skill, not by selecting an older Bootstrap source.
+4. Never copy `source_commit` from an older Gateway Issue, a previous failed request, a release-note entry, or a historical compatibility record. Never choose an older Bootstrap source to work around `GATEWAY_CHILD_QUALIFICATION_FAILED`, `GATEWAY_CHILD_PLAN_INVALID`, `BOOTSTRAP_CHILD_FILES_INVALID`, or manifest-contract errors. Diagnose the exact child pin/source mismatch and upgrade the Gateway child when required. Do not change the body of an admitted Gateway request; a corrected attempt requires a new Gateway Issue with a unique request ID.
 
 1. Complete the Gateway privacy preflight for the exact target. A public Gateway Inbox may receive only positively verified public target identifiers and metadata; use the operator's private Gateway for private targets.
 2. Verify that the exact target is installed in the configured Gateway App and that GH-021 `bootstrap.adoption` is enabled for `template_update_preview` and `template_update_apply`.
@@ -193,6 +186,22 @@ For an existing schema-v2 Bootstrap adopter, agents MUST use the configured cent
 The Template Update API is credential-agnostic: Bootstrap receives an injected GitHub API client and optional trusted commit identity, never an App private key, JWT, Installation Token, PAT, or implicit local identity. The old target-local workflow remains only as a read-only deprecation shim and must never be treated as the update route.
 
 The local `make template-update` route is an optional maintainer/developer fallback only when a local Bootstrap checkout is intentionally available. It is not the normal agent route.
+
+## Workflow startup diagnostics
+
+Use this procedure when a GitHub Actions run reports `startup_failure`, especially when its Jobs API result is `total_count: 0`.
+
+1. Fetch the exact workflow run and attempt metadata: run ID, attempt, event, workflow ID/path, head SHA/ref, status/conclusion, timestamps, actor, and any available request/correlation IDs.
+2. Fetch the run's check suite and check runs. GitHub defines `startup_failure` as a **check-suite** conclusion, not a check-run conclusion. A check suite normally contains one check run per workflow job; when the Jobs API and check-run collection are both empty, there are no job-level logs to inspect. Do not invent a failed job, runner, step, annotation, or log.
+3. Inspect the exact workflow file at the failed run's head SHA and the workflow's enabled/disabled state. Compare the failed run with a successful run on the same repository, including event type, ref, commit, workflow path/ID, reusable-workflow dependencies, and applicable repository/organization Actions policy. Do not assume that a successful push-triggered run proves an issue-comment or dispatch event can start.
+4. Query only endpoints supported by the active integration or the deployed Gateway registry. A connector's lack of an endpoint does not prove GitHub lacks the data; a route present in source does not prove the deployed runtime exposes it. If check-run annotations or a settings endpoint are unavailable, record that exact access gap and use a supported route or request a reviewed Gateway capability. Do not improvise raw REST/CLI fallbacks when Gateway is required.
+5. Distinguish evidence levels: workflow file exists; workflow is enabled; event was accepted; check suite was created; jobs/check runs were created; a runner started; a job completed. Do not infer a later stage from an earlier one.
+6. If the same zero-job startup failure reproduces across distinct events or a minimal independent workflow, preserve exact run IDs/attempts, UTC timestamps, check-suite IDs, job counts, workflow IDs/SHAs, and any GitHub request IDs. Escalate to GitHub Support only after the repository-side comparisons and supported read routes are exhausted. State what is known and unknown; do not label it a provider incident without evidence.
+
+GitHub references:
+- [Status checks](https://docs.github.com/en/pull-requests/reference/status-checks) defines `startup_failure` as a check-suite status.
+- [Using workflow run logs](https://docs.github.com/en/actions/how-tos/monitor-workflows/use-workflow-run-logs) explains that each workflow run creates a check suite containing a check run for each job.
+- [Troubleshooting workflows](https://docs.github.com/en/actions/how-tos/troubleshoot-workflows) covers trigger, execution, billing, and runner diagnosis.
 
 ## Verification
 
@@ -223,9 +232,3 @@ For PRs, verify the exact current head and required checks before merge. For Gat
 
 Before applying this Skill, check for `agent-customizations/skills/github-operation-routing.md` in the target repository. If present, load it as an optional additive extension and apply the [Consumer Skill Customization Contract](../../../docs/architecture/skill-customization.md). The extension may narrow scope or add local context and acceptance criteria; it may not weaken canonical invariants or stronger target-local controls.
 
-### Post-merge repository-administration audit
-
-After a Bootstrap Adoption or Template Update PR is merged, do not infer repository-administration success from the merged file PR. Create a separate Gateway Inbox request using `bootstrap.adoption` with params exactly:
-`contract_version: 1`, `operation: "repository_admin_audit"`, `merged_pr_number`, and `merge_sha`. Bind the request target to the exact repository and use the exact merge commit SHA returned by GitHub. This is a read-only GH-021 operation requiring `contents:read`, `pull_requests:read`, and `administration:read`. It reads the manifest at the merge SHA, verifies the merged PR/base/merge-SHA binding, target repository identity, repository settings, active rulesets, and default-branch protection.
-
-Only `MATCH` is a fully reconciled administration result. `NOT_CONFIGURED` means the target manifest still needs the Bootstrap migration; `NEEDS_UPDATE` requires a separate explicit administrator authorization and GH-024 request; `FORBIDDEN` and `UNKNOWN` are unresolved failures. Never turn a read-only audit into an implicit GH-024 write, never change merge methods or protections, and never close the parent work item while the audit result is pending or non-MATCH.
