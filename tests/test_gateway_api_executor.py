@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, MARKER, parse_request
-from gateway.api_executor import GitHubAPIError, GitHubClient, GitHubResponseTooLarge, _pagination_path_is_allowed, _run_name_contains_request_input, execute
+from gateway.api_executor import GitHubAPIError, GitHubClient, GitHubResponseTooLarge, _is_ordered_line_subset, _pagination_path_is_allowed, _run_name_contains_request_input, execute
 from gateway.task import TaskError
 
 REPO = "example-org/example-repo"
@@ -46,6 +46,25 @@ def delete_params(**overrides):
     if "expected_sha" in overrides and "lifecycle_evidence" not in overrides:
         values["lifecycle_evidence"] = f"Reviewed old-branch at {values['expected_sha']}; no unique changes, linked issue work, or active workflows remain."
     return values
+
+
+class BranchContentPreservationTests(unittest.TestCase):
+    def test_identical_content_is_preserved(self):
+        content = b"first line\nsecond line\n"
+        self.assertTrue(_is_ordered_line_subset(content, content))
+
+    def test_default_branch_strict_superset_preserves_branch_lines_in_order(self):
+        branch = b"first line\nsecond line\n"
+        default = b"header\nfirst line\nnew tracking line\nsecond line\nfooter\n"
+        self.assertTrue(_is_ordered_line_subset(branch, default))
+
+    def test_missing_or_reordered_branch_line_is_not_preserved(self):
+        branch = b"first line\nsecond line\n"
+        self.assertFalse(_is_ordered_line_subset(branch, b"first line\nnew line\n"))
+        self.assertFalse(_is_ordered_line_subset(branch, b"second line\nfirst line\n"))
+
+    def test_binary_or_invalid_utf8_content_fails_closed(self):
+        self.assertFalse(_is_ordered_line_subset(b"\xff", b"\\xff\\x00"))
 
 
 class GitHubResponseTooLargeTests(unittest.TestCase):
@@ -184,6 +203,13 @@ class FakeClient:
             if self.environment_referenced:
                 content+="jobs:\n  apply:\n    environment:\n      name: old-env\n"
             return {"encoding":"base64","content":base64.b64encode(content.encode()).decode()}
+        if "/git/blobs/" in path:
+            blob_sha = path.rsplit("/", 1)[-1]
+            return {
+                "sha": blob_sha,
+                "encoding": "base64",
+                "content": base64.b64encode(blob_sha.encode("ascii")).decode(),
+            }
         if "/actions/workflows/" in path and "/runs?event=workflow_dispatch&per_page=20" in path:
             self.workflow_runs_calls += 1
             if self.workflow_runs_calls == 1:
