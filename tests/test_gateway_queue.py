@@ -2061,6 +2061,37 @@ class QueueMarkerHistoryTests(unittest.TestCase):
         self.assertEqual(updated["queue_reason"],"recovery_dispatch_not_accepted")
         self.assertTrue(updated["dispatch_authorized"])
 
+    def test_explicit_retry_without_prior_queue_marker_starts_fresh_admission(self):
+        retry_preview="https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/200"
+        retry_sha="c"*40
+        retry_at="2026-12-21T03:00:00Z"
+        identity={"request_id":"retry-new-request-03","request_digest":"a"*64,"actor_id":"6056661",
+            "repository":"mojtaba-arvin/github-agent-gateway","idempotency_key":"",
+            "operation":"rest.refs.delete"}
+        prior_diagnosis={"request_id":"retry-old-request-02","status":"REQUEST_REJECTED",
+            "retry_authorized":False}
+        updated=restore_retry_admission_record([],identity,retry_preview,retry_sha,retry_at,
+            [prior_diagnosis],"mojtaba-arvin/github-agent-gateway")
+        self.assertEqual(updated["request_id"],identity["request_id"])
+        self.assertEqual(updated["request_digest"],identity["request_digest"])
+        self.assertEqual(updated["gateway_sha"],retry_sha)
+        self.assertEqual(updated["preview_run"],retry_preview)
+        self.assertEqual(updated["retry_at"],retry_at)
+        self.assertEqual(updated["attempt"],0)
+        self.assertEqual(updated["status"],"queued")
+        self.assertTrue(updated["dispatch_authorized"])
+        self.assertNotIn("retry_preview_run",updated)
+
+    def test_explicit_retry_without_prior_queue_marker_still_rejects_manual_review(self):
+        retry_preview="https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/200"
+        identity={"request_id":"retry-quarantined-request-04","request_digest":"a"*64,"actor_id":"6056661",
+            "repository":"mojtaba-arvin/github-agent-gateway","idempotency_key":"",
+            "operation":"rest.refs.delete"}
+        with self.assertRaisesRegex(ValueError,"quarantined or terminal"):
+            restore_retry_admission_record([],identity,retry_preview,"c"*40,"2026-12-21T03:00:00Z",
+                [{"request_id":identity["request_id"],"status":"MANUAL_REVIEW_REQUIRED",
+                  "retry_authorized":False}],"mojtaba-arvin/github-agent-gateway")
+
     def test_explicit_retry_rejects_manual_review_and_preserves_fail_closed_identity(self):
         preview="https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/100"
         identity={"request_id":"retry-identity-02","request_digest":"a"*64,"actor_id":"6056661",
