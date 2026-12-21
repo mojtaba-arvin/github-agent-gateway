@@ -120,6 +120,61 @@ class GatewayAppGitHubApiClientTests(unittest.TestCase):
                     target.rest("PATCH", endpoint, payload)
         mocked.assert_not_called()
 
+    def test_ruleset_inventory_get_is_bounded_and_target_scoped(self):
+        calls = []
+        endpoint = f"repos/{TARGET}/rulesets?per_page=100"
+
+        def urlopen(request, timeout):
+            calls.append((request, timeout))
+            return FakeResponse([{"id": 123}])
+
+        with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen", side_effect=urlopen):
+            result = self.client.rest("GET", endpoint)
+
+        self.assertEqual(result, [{"id": 123}])
+        self.assertEqual(len(calls), 1)
+        request, timeout = calls[0]
+        self.assertEqual(request.get_method(), "GET")
+        self.assertEqual(request.full_url, "https://api.github.com/" + endpoint)
+        self.assertEqual(request.get_header("Authorization"), f"Bearer {TOKEN}")
+        self.assertEqual(timeout, 30)
+
+    def test_ruleset_detail_get_is_positive_id_and_target_scoped(self):
+        calls = []
+        endpoint = f"repos/{TARGET}/rulesets/123"
+
+        def urlopen(request, timeout):
+            calls.append((request, timeout))
+            return FakeResponse({"id": 123, "enforcement": "active"})
+
+        with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen", side_effect=urlopen):
+            result = self.client.rest("GET", endpoint)
+
+        self.assertEqual(result["id"], 123)
+        self.assertEqual(len(calls), 1)
+        request, timeout = calls[0]
+        self.assertEqual(request.get_method(), "GET")
+        self.assertEqual(request.full_url, "https://api.github.com/" + endpoint)
+        self.assertEqual(request.get_header("Authorization"), f"Bearer {TOKEN}")
+        self.assertEqual(timeout, 30)
+
+    def test_ruleset_get_rejects_unscoped_or_unbounded_routes_before_network(self):
+        invalid_endpoints = [
+            ("repos/mojtaba-arvin/other-repo/rulesets?per_page=100", "outside the target-scoped installation"),
+            (f"repos/{TARGET}/rulesets", "REST GET route is not allowlisted"),
+            (f"repos/{TARGET}/rulesets?per_page=50", "REST GET route is not allowlisted"),
+            (f"repos/{TARGET}/rulesets?per_page=100&extra=true", "REST GET route is not allowlisted"),
+            (f"repos/{TARGET}/rulesets/0", "REST GET route is not allowlisted"),
+            (f"repos/{TARGET}/rulesets/abc", "REST GET route is not allowlisted"),
+            (f"repos/{TARGET}/rulesets/123/extra", "REST GET route is not allowlisted"),
+        ]
+        with patch("gateway.bootstrap_github_api_client.urllib.request.urlopen") as mocked:
+            for endpoint, expected_error in invalid_endpoints:
+                with self.subTest(endpoint=endpoint):
+                    with self.assertRaisesRegex(ValueError, expected_error):
+                        self.client.rest("GET", endpoint)
+        mocked.assert_not_called()
+
     def test_graphql_uses_target_app_token_and_exact_repository_variables(self):
         calls = []
 
