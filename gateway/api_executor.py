@@ -1886,7 +1886,7 @@ def _release_workflow_artifact_inventory(
     # Allow a tag-push event to win when the hosting platform emits one for the ref creation.
     # GitHub API ref creation does not reliably emit that event, so dispatch the same workflow
     # on the immutable tag when no exact push run appears during this short grace window.
-    grace_deadline = min(deadline, started_at + 10)
+    grace_deadline = min(deadline, started_at + min(30, max(10, timeout_seconds // 20)))
     selected_run: dict[str, Any] | None = None
     while time.monotonic() < grace_deadline:
         selected_run = exact_run()
