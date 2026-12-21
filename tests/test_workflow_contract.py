@@ -92,7 +92,11 @@ class CanonicalContractTests(unittest.TestCase):
         recovery = (ROOT / ".github/workflows/gateway-inbox-recovery.yml").read_text(encoding="utf-8")
         self.assertIn('    - cron: "*/5 * * * *"', recovery)
         self.assertIn("&& 'targeted_reconcile' || 'recovery_only' }}", recovery)
-        self.assertIn("group: gateway-inbox-lease-recovery", recovery)
+        self.assertNotIn("\\nconcurrency:\\n", recovery.split("jobs:", 1)[0])
+        self.assertIn("group: gateway-stale-run-recovery", recovery)
+        self.assertIn("group: gateway-inbox-dispatch-reconciliation", recovery)
+        self.assertIn("needs: recover", recovery)
+        self.assertIn("timeout-minutes: 5", recovery)
 
     def test_queue_recovery_supports_single_issue_targeted_reconciliation(self):
         recovery = (ROOT / ".github/workflows/gateway-inbox-recovery.yml").read_text(encoding="utf-8")
