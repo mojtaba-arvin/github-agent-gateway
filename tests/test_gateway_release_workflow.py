@@ -154,7 +154,7 @@ class ArtifactInventoryTests(unittest.TestCase):
     def test_inventory_rejects_mismatched_workflow_path(self):
         from gateway.api_executor import _release_workflow_artifact_inventory
         with patch("gateway.api_executor.time.monotonic", side_effect=[0, 1]):
-            with self.assertRaisesRegex(TaskError, "exact tag-push event"):
+            with self.assertRaisesRegex(TaskError, "exact active workflow path"):
                 _release_workflow_artifact_inventory(
                     MismatchedWorkflowPathClient(), make_request(), "token", 55,
                     "v1.2.3", SHA, "release-distribution", 60,
@@ -179,10 +179,82 @@ class ArtifactInventoryTests(unittest.TestCase):
         self.assertEqual(source["source_sha"], SHA)
         self.assertEqual(assets[0]["sha256"], __import__("hashlib").sha256(files[assets[0]["name"]]).hexdigest())
 
-    def test_inventory_rejects_manual_dispatch_instead_of_accepting_it_as_tag_triggered(self):
+    def test_inventory_dispatches_and_accepts_exact_correlated_workflow_dispatch(self):
         from gateway.api_executor import _release_workflow_artifact_inventory
 
         class ManualDispatchClient(ArtifactInventoryClient):
+            def __init__(self):
+                self.dispatched = False
+                self.dispatch_calls = []
+
+            def paginate(self, path):
+                if path.endswith("/actions/workflows"):
+                    return super().paginate(path)
+                if "/actions/workflows/55/runs?" in path:
+                    if not self.dispatched:
+                        return []
+                    return [{
+                        "id": 123, "workflow_id": 55, "event": "workflow_dispatch",
+                        "status": "completed", "conclusion": "success",
+                        "head_branch": "v1.2.3", "head_sha": SHA,
+                        "path": ".github/workflows/release-distribution.yml",
+                        "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
+                    }]
+                return super().paginate(path)
+
+            def get(self, path):
+                if path.endswith("/actions/runs/123"):
+                    return {
+                        "id": 123, "workflow_id": 55, "event": "workflow_dispatch",
+                        "status": "completed", "conclusion": "success",
+                        "head_branch": "v1.2.3", "head_sha": SHA,
+                        "path": ".github/workflows/release-distribution.yml",
+                        "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
+                    }
+                return super().get(path)
+
+            def request(self, method, path, payload=None, **kwargs):
+                self.dispatch_calls.append((method, path, payload))
+                self.asserted = (
+                    method == "POST"
+                    and path.endswith("/actions/workflows/55/dispatches")
+                    and payload == {
+                        "ref": "v1.2.3",
+                        "inputs": {
+                            "gateway_request_id": "release-workflow-test-0001",
+                            "release_tag": "v1.2.3",
+                        },
+                    }
+                )
+                self.dispatched = True
+                return {}, {}
+
+        request = make_request()
+        client = ManualDispatchClient()
+
+        def download(command, **kwargs):
+            root = __import__("pathlib").Path(command[command.index("--dir") + 1])
+            (root / "distribution.zip").write_bytes(b"archive")
+            (root / "release-manifest.json").write_text('{"version":"1.2.3"}', encoding="utf-8")
+
+        with patch("gateway.api_executor.time.monotonic", side_effect=[0, 5, 11, 12]), \
+             patch("gateway.api_executor.time.sleep"), \
+             patch("gateway.api_executor.subprocess.run", side_effect=download):
+            run_id, files, assets, source = _release_workflow_artifact_inventory(
+                client, request, "token", 55, "v1.2.3", SHA, "release-distribution", 60,
+            )
+        self.assertEqual(run_id, 123)
+        self.assertTrue(client.asserted)
+        self.assertEqual(len(client.dispatch_calls), 1)
+        self.assertEqual(source["event"], "workflow_dispatch")
+        self.assertTrue(source["dispatch_requested"])
+        self.assertEqual(set(files), {"distribution.zip", "release-manifest.json"})
+        self.assertEqual(len(assets), 2)
+
+    def test_inventory_rejects_uncorrelated_manual_dispatch(self):
+        from gateway.api_executor import _release_workflow_artifact_inventory
+
+        class UncorrelatedManualDispatchClient(ArtifactInventoryClient):
             def paginate(self, path):
                 if path.endswith("/actions/workflows"):
                     return super().paginate(path)
@@ -192,13 +264,14 @@ class ArtifactInventoryTests(unittest.TestCase):
                         "status": "completed", "conclusion": "success",
                         "head_branch": "v1.2.3", "head_sha": SHA,
                         "path": ".github/workflows/release-distribution.yml",
+                        "display_title": "Manual release / v1.2.3",
                     }]
                 raise AssertionError("unexpected PAGINATE " + path)
 
         with patch("gateway.api_executor.time.monotonic", side_effect=[0, 1]):
-            with self.assertRaisesRegex(TaskError, "exact tag-push event"):
+            with self.assertRaisesRegex(TaskError, "exact Gateway request and tag correlation"):
                 _release_workflow_artifact_inventory(
-                    ManualDispatchClient(), make_request(), "token", 55,
+                    UncorrelatedManualDispatchClient(), make_request(), "token", 55,
                     "v1.2.3", SHA, "release-distribution", 60,
                 )
 
