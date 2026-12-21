@@ -168,7 +168,7 @@ def find_existing_execution_record(ledger: dict[str, Any], execution_id: str) ->
 
 
 def execution_records_match(existing: dict[str, Any], expected: dict[str, Any]) -> bool:
-    volatile = {"recorded_at", "record_digest"}
+    volatile = {"recorded_at", "record_digest", "timestamp"}
     stable_existing = {key: value for key, value in existing.items() if key not in volatile}
     stable_expected = {key: value for key, value in expected.items() if key not in volatile}
     return stable_existing == stable_expected
