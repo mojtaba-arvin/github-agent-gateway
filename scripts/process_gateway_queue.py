@@ -27,6 +27,9 @@ QUEUE_LAG_WARNING_SECONDS=900
 # Keep each Actions run-list response below the Gateway API's 1 MiB response limit.
 ORPHAN_PREVIEW_RUN_PAGE_SIZE=20
 MAX_WORKFLOW_RUN_PAGES=10
+MAX_RECOVERY_RECONCILE_PAGES=2
+MAX_RECOVERY_RECONCILE_ISSUES=100
+MAX_RECOVERY_DISPATCHING_RECORDS=20
 MANUAL_REVIEW_LABEL="gateway-manual-review"
 MANUAL_REVIEW_LABEL_READY=False
 APPLY_TIMEOUT_MINUTES=20
@@ -191,6 +194,28 @@ def pages(token:str,path:str,repository:str,repository_id:str)->list[dict[str,An
         next_path=next_page_path(headers.get("link",""),repository,repository_id)
         if not next_path: return result
     raise ValueError("queue pagination exceeded ten pages")
+
+def bounded_pages(token:str,path:str,repository:str,repository_id:str,*,max_pages:int,max_records:int)->tuple[list[dict[str,Any]],bool]:
+    """Read a bounded collection and report whether the complete inventory was observed."""
+    if type(max_pages) is not int or max_pages<1 or type(max_records) is not int or max_records<1:
+        raise ValueError("bounded queue pagination limits must be positive integers")
+    result=[]; next_path=path
+    for _ in range(max_pages):
+        if "/comments?" in path: METRICS["comments_pages"]+=1
+        elif "/issues?" in path: METRICS["issues_pages"]+=1
+        page,headers=api(token,"GET",next_path)
+        if not isinstance(page,list): raise ValueError("queue API returned an unexpected collection")
+        items=[item for item in page if isinstance(item,dict)]
+        remaining=max_records-len(result)
+        result.extend(items[:remaining])
+        next_path=next_page_path(headers.get("link",""),repository,repository_id)
+        if len(items)>remaining:
+            return result,False
+        if not next_path:
+            return result,True
+        if len(result)>=max_records:
+            return result,False
+    return result,not bool(next_path)
 def next_scheduled_queue_scan(now:int)->str:
     current=datetime.fromtimestamp(now,timezone.utc)
     schedule_minutes=sorted(set(range(2,60,5))|{13,43})
@@ -1751,7 +1776,15 @@ def main()->int:
     if scan_mode not in {"all","active_queue","manual_review","targeted_reconcile","terminal_recovery","inventory_only","recovery_only","orphan_reconcile"}:
         raise ValueError("QUEUE_SCAN_MODE must be all, active_queue, manual_review, targeted_reconcile, terminal_recovery, inventory_only, recovery_only, or orphan_reconcile")
     queue_state="open" if scan_mode in {"active_queue","orphan_reconcile"} else "closed" if scan_mode=="terminal_recovery" else "all"
-    queue_issues=pages(token,f"/repos/{owner}/{name}/issues?state={queue_state}&labels=gateway-request&per_page=100",repository,repository_id) if scan_mode in {"all","active_queue","terminal_recovery","inventory_only","recovery_only","orphan_reconcile"} else []
+    recovery_inventory_complete=True
+    if scan_mode=="recovery_only":
+        queue_issues,recovery_inventory_complete=bounded_pages(
+            token,f"/repos/{owner}/{name}/issues?state={queue_state}&labels=gateway-request&per_page=50",
+            repository,repository_id,max_pages=MAX_RECOVERY_RECONCILE_PAGES,
+            max_records=MAX_RECOVERY_RECONCILE_ISSUES
+        )
+    else:
+        queue_issues=pages(token,f"/repos/{owner}/{name}/issues?state={queue_state}&labels=gateway-request&per_page=100",repository,repository_id) if scan_mode in {"all","active_queue","terminal_recovery","inventory_only","orphan_reconcile"} else []
     review_issues=[]
     if scan_mode in {"all","manual_review","inventory_only"}:
         issue_number=os.environ.get("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER","")
@@ -1813,6 +1846,7 @@ def main()->int:
     ready=[]; ready_repositories:set[str]=set(); seen_request_ids:dict[str,dict[str,Any]]={}; seen_idempotency:dict[tuple[str,str,str],dict[str,Any]]={}; queued_age_seconds=[]; due_queue_age_seconds=[]; due_not_selected=[]; due_issue_numbers=set(); queued_requests_seen=0; due_requests_seen=0; inventory_counts={"records":0,"queued":0,"dispatching":0,"manual_review":0,"completed":0,"failed":0,"other_status":0,"malformed_markers":0,"unmarked_gateway_issues":0,"open_issues":0,"closed_issues":0,"records_with_queue_run_id":0,"records_with_terminal_result":0,"result_comment_candidates":0,"source_identity_mismatches":0,"request_identity_mismatches":0,"invalid_request_contracts":0}; summary=[]; selected_wait_seconds=[]; manual_reviews=[]
     shadow_active_requests:list[dict[str,Any]]=[]; shadow_requests:list[dict[str,Any]]=[]
     shadow_active_requests_truncated=False; shadow_requests_truncated=False
+    recovery_dispatching_seen=0; recovery_dispatching_deferred=0
     for issue in issues:
         if not isinstance(issue.get("number"),int) or not is_gateway_request_issue(issue): continue
         issue_labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
@@ -2066,6 +2100,11 @@ def main()->int:
             note_due_not_selected(issue,record,"targeted reconciliation mode is read-only")
             continue
         if status=="dispatching":
+            if scan_mode=="recovery_only":
+                if recovery_dispatching_seen>=MAX_RECOVERY_DISPATCHING_RECORDS:
+                    recovery_dispatching_deferred+=1
+                    continue
+                recovery_dispatching_seen+=1
             if scan_mode!="inventory_only":
                 active_candidate=admission_candidate_record(request,record,issue,now,active=True)
                 if active_candidate is not None:
@@ -2228,6 +2267,10 @@ def main()->int:
         try: selected_wait_seconds.append(max(0,now-epoch(str(issue.get("created_at","")))))
         except (ValueError,OverflowError): pass
         summary.append(f"Issue #{issue['number']}: scheduled Apply attempt {record['attempt']} with {lease_minutes}-minute lease.")
+    if scan_mode=="recovery_only" and not recovery_inventory_complete:
+        summary.append("Recovery-only reconciliation inventory reached its per-run page/record bound; unobserved queue records are explicitly deferred to the next scheduled run. No Apply admission occurred.")
+    if recovery_dispatching_deferred:
+        summary.append(f"Recovery-only reconciliation deferred {recovery_dispatching_deferred} additional dispatching records after the {MAX_RECOVERY_DISPATCHING_RECORDS}-record per-run limit; no replay occurred.")
     if scan_mode=="inventory_only":
         summary.append("Read-only inventory complete; no queue records were leased, dispatched, or modified.")
         if ready or METRICS["api_writes"]!=0:
@@ -2279,7 +2322,10 @@ def main()->int:
         "due_requests_not_selected_omitted":max(0,due_requests_seen-len(ready)-len(due_not_selected)),
         "next_scan":next_scan,"runner_state":runner_state,"concurrency_state":concurrency_state,
         "manual_review_count":inventory_counts["manual_review"] if scan_mode=="inventory_only" else len(manual_reviews),
-        "inventory_counts":inventory_counts if scan_mode=="inventory_only" else {}}
+        "inventory_counts":inventory_counts if scan_mode=="inventory_only" else {},
+        "recovery_inventory_complete":recovery_inventory_complete if scan_mode=="recovery_only" else None,
+        "recovery_dispatching_records_seen":recovery_dispatching_seen if scan_mode=="recovery_only" else 0,
+        "recovery_dispatching_records_deferred":recovery_dispatching_deferred if scan_mode=="recovery_only" else 0}
     target=os.environ.get("GITHUB_STEP_SUMMARY")
     if target and scan_mode=="inventory_only":
         report=["# Gateway queue read-only inventory","",
