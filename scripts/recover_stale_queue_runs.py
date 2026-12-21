@@ -409,6 +409,10 @@ def main() -> int:
                 str(item) for item in repository_inventory.get("cancelled_run_ids", [])
                 + queue_worker["cancelled_run_ids"]
             ) + "\n")
+            output.write("deleted_run_ids=" + ",".join(
+                str(item) for item in repository_inventory.get("deleted_run_ids", [])
+                + queue_worker.get("deleted_run_ids", [])
+            ) + "\n")
             queued_after = queue_worker.get("queued_after")
             in_progress_after = queue_worker.get("in_progress_after")
             output.write(f"queued_remaining={queued_after if type(queued_after) is int else 'unknown'}\n")
@@ -430,6 +434,8 @@ def main() -> int:
                 summary_file.write(f"- Repository-wide inventory error type: {repository_inventory['error_type']}\n")
             summary_file.write(f"- Repository-wide stale runs cancelled and verified: {len(repository_inventory.get('cancelled_run_ids', []))}\n")
             summary_file.write(f"- Durable queue runs cancelled and verified: {len(queue_worker['cancelled_run_ids'])}\n")
+            summary_file.write(f"- Repository-wide orphaned runs deleted and verified: {len(repository_inventory.get('deleted_run_ids', []))}\n")
+            summary_file.write(f"- Durable queue runs deleted and verified: {len(queue_worker.get('deleted_run_ids', []))}\n")
             if queue_worker.get("rate_limit_deferred") is True:
                 summary_file.write("### Queue wake deferred by explicit GitHub rate limit\n\n")
                 summary_file.write(f"- HTTP status: {queue_worker['http_status']}\n")
