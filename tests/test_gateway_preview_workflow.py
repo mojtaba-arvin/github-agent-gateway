@@ -43,7 +43,7 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
         self.assertIn("python scripts/recover_stale_queue_runs.py", wake)
         self.assertIn("if: steps.queue-state.outputs.dispatch_required == 'true'", wake)
         self.assertNotIn("count_runs queued", wake)
-        self.assertIn('cron: "*/5 * * * *"', queue)
+        self.assertIn('cron: "2-59/5 * * * *"', queue)
         self.assertIn("cancel-in-progress: false", queue)
 
     def test_queue_actions_inventory_uses_single_repository_read_only_app_token(self):
@@ -95,6 +95,6 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
         self.assertLess(enqueue.index('gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments"'),
                         enqueue.index('echo "queued=true" >> "$GITHUB_OUTPUT"'))
         self.assertIn("group: gateway-inbox-queue-wakeup", preview)
-        self.assertIn('cron: "*/5 * * * *"', queue)
+        self.assertIn('cron: "2-59/5 * * * *"', queue)
         self.assertIn("QUEUE_SCAN_MODE: ${{ github.event.schedule == '13,43 * * * *' && 'orphan_reconcile' || inputs.scan_mode || 'active_queue' }}", queue)
 
