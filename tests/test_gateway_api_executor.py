@@ -2848,8 +2848,9 @@ class P1RestCapabilityTests(unittest.TestCase):
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             result = execute(request("rest.releases.publish", {
                 "release_id": 77, "version_file": "app-debug/VERSION",
+                "version_code_file": "app-debug/VERSION_CODE",
                 "changelog_file": "app-debug/CHANGELOG.md",
-                "tag_prefix": "app-debug-v", "tag_suffix": "-code.5",
+                "tag_prefix": "app-debug-v",
             }), "app-token")
         self.assertTrue(result["data"]["verified"])
         self.assertEqual(result["data"]["version"], "0.1.0-beta.3")
