@@ -2092,6 +2092,11 @@ class ReleaseWorkflowPermissionTests(unittest.TestCase):
         request = parse_request(body("rest.releases.publish_from_workflow", {
             "tag_name": "app-debug-v0.1.0-beta.3-code.5",
             "target_sha": SHA,
+            "version_file": "app-debug/VERSION",
+            "version_code_file": "app-debug/VERSION_CODE",
+            "changelog_file": "app-debug/CHANGELOG.md",
+            "tag_prefix": "app-debug-v",
+            "tag_suffix": "-code.5",
             "tag_message": "release standalone debug test build",
             "body": "## [0.1.0-beta.3] - 2026-12-21",
             "workflow_path": ".github/workflows/standalone-debug-release.yml",
