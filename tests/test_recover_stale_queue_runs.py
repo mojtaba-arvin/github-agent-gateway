@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts import process_gateway_queue as queue
-from scripts.recover_stale_queue_runs import WORKFLOW_RUN_PAGE_SIZE, _workflow_runs, main, recover_queue_worker, reconcile_recovery
+from scripts.recover_stale_queue_runs import WORKFLOW_RUN_PAGE_SIZE, _workflow_runs, main, parse_exact_stale_run_ids, recover_exact_stale_run, recover_queue_worker, reconcile_recovery
 
 
 OLD = "2026-12-16T05:00:00Z"
@@ -317,6 +317,115 @@ class StaleQueueWorkerRecoveryTests(unittest.TestCase):
         self.assertEqual(result["queued_after"], 1)
         self.assertFalse(result["dispatch_required"])
         self.assertFalse(any(method == "POST" for method, _ in fake.calls))
+
+
+class ExactStaleRunRecoveryTests(unittest.TestCase):
+    def test_exact_closed_pr_run_is_deleted_after_cancel_conflict_and_404_readback(self):
+        run = {
+            "id": 47899537455,
+            "workflow_id": 88,
+            "path": ".github/workflows/policy.yml",
+            "event": "pull_request",
+            "head_branch": "fix/issue-136-pin-gateway-contracts",
+            "created_at": OLD,
+            "status": "queued",
+            "name": "Repository policy",
+        }
+        state = {"deleted": False}
+        calls = []
+
+        def fake_api(token, method, path, payload=None):
+            calls.append((method, path))
+            if path.endswith(f"/actions/runs/{run['id']}") and method == "GET":
+                if state["deleted"]:
+                    raise queue.QueueAPIError(404, {}, "not found")
+                return dict(run), {}
+            if "/pulls?state=all&head=" in path:
+                return [{"number": 174, "state": "closed", "merged_at": None}], {}
+            if path.endswith("/branches/fix%2Fissue-136-pin-gateway-contracts"):
+                raise queue.QueueAPIError(404, {}, "not found")
+            if path.endswith(f"/actions/runs/{run['id']}/jobs?per_page=100"):
+                return {"total_count": 0, "jobs": []}, {}
+            if path.endswith(f"/actions/runs/{run['id']}/cancel") and method == "POST":
+                raise queue.QueueAPIError(409, {}, "provider conflict")
+            if path.endswith(f"/actions/runs/{run['id']}") and method == "DELETE":
+                state["deleted"] = True
+                return {}, {}
+            raise AssertionError(f"Unexpected GitHub API call: {method} {path}")
+
+        with patch.object(queue, "api", side_effect=fake_api):
+            result = recover_exact_stale_run(
+                "token", "owner", "repo", run["id"], queue.epoch("2026-12-16T06:16:00Z")
+            )
+        self.assertEqual(result["outcome"], "deleted_verified")
+        self.assertEqual(result["source_pr_numbers"], [174])
+        self.assertIn(("DELETE", f"/repos/owner/repo/actions/runs/{run['id']}"), calls)
+        self.assertTrue(calls[-1][0] == "GET" and calls[-1][1].endswith(f"/actions/runs/{run['id']}"))
+
+    def test_exact_run_with_open_pr_is_never_cancelled_or_deleted(self):
+        run = {
+            "id": 47899537455,
+            "workflow_id": 88,
+            "path": ".github/workflows/policy.yml",
+            "event": "pull_request",
+            "head_branch": "active-branch",
+            "created_at": OLD,
+            "status": "queued",
+        }
+        calls = []
+
+        def fake_api(token, method, path, payload=None):
+            calls.append((method, path))
+            if path.endswith(f"/actions/runs/{run['id']}") and method == "GET":
+                return dict(run), {}
+            if "/pulls?state=all&head=" in path:
+                return [{"number": 174, "state": "open", "merged_at": None}], {}
+            raise AssertionError(f"Unexpected GitHub API call: {method} {path}")
+
+        with patch.object(queue, "api", side_effect=fake_api):
+            result = recover_exact_stale_run(
+                "token", "owner", "repo", run["id"], queue.epoch("2026-12-16T06:16:00Z")
+            )
+        self.assertEqual(result["outcome"], "source_pr_active_or_ambiguous")
+        self.assertFalse(any(method in {"POST", "DELETE"} for method, _ in calls))
+
+    def test_exact_run_with_assigned_jobs_is_never_cancelled_or_deleted(self):
+        run = {
+            "id": 47899537455,
+            "workflow_id": 88,
+            "path": ".github/workflows/policy.yml",
+            "event": "pull_request",
+            "head_branch": "retired-branch",
+            "created_at": OLD,
+            "status": "queued",
+        }
+        calls = []
+
+        def fake_api(token, method, path, payload=None):
+            calls.append((method, path))
+            if path.endswith(f"/actions/runs/{run['id']}") and method == "GET":
+                return dict(run), {}
+            if "/pulls?state=all&head=" in path:
+                return [{"number": 174, "state": "closed", "merged_at": None}], {}
+            if path.endswith("/branches/retired-branch"):
+                raise queue.QueueAPIError(404, {}, "not found")
+            if path.endswith(f"/actions/runs/{run['id']}/jobs?per_page=100"):
+                return {"total_count": 1, "jobs": [{"id": 9}]}, {}
+            raise AssertionError(f"Unexpected GitHub API call: {method} {path}")
+
+        with patch.object(queue, "api", side_effect=fake_api):
+            result = recover_exact_stale_run(
+                "token", "owner", "repo", run["id"], queue.epoch("2026-12-16T06:16:00Z")
+            )
+        self.assertEqual(result["outcome"], "assigned_jobs")
+        self.assertFalse(any(method in {"POST", "DELETE"} for method, _ in calls))
+
+    def test_exact_run_id_parser_is_bounded_and_rejects_duplicates(self):
+        self.assertEqual(parse_exact_stale_run_ids("12, 34"), [12, 34])
+        with self.assertRaisesRegex(ValueError, "unique"):
+            parse_exact_stale_run_ids("12,12")
+        with self.assertRaisesRegex(ValueError, "one to five"):
+            parse_exact_stale_run_ids("1,2,3,4,5,6")
 
 
 class RepositoryStaleRunCancellationTests(unittest.TestCase):
