@@ -931,43 +931,105 @@ def _update_branch_commit_policy(
     if (not isinstance(policy_file, dict) or policy_file.get("encoding") != "base64"
             or not isinstance(policy_file.get("content"), str)
             or not isinstance(policy_file.get("sha"), str)):
-        raise TaskError("target COMMIT_IDENTITY.md policy response is incomplete")
+        return {
+            "policy_present": True, "policy_path": "COMMIT_IDENTITY.md",
+            "policy_ref": base_branch, "actor_id": actor_id, "actor_login": actor_login,
+            "allowed": False, "reason": "policy_contract_incomplete",
+            "policy_contract_error": "target COMMIT_IDENTITY.md policy response is incomplete",
+        }
     try:
         policy_text = base64.b64decode(
             "".join(policy_file["content"].split()), validate=True
         ).decode("utf-8")
-    except (ValueError, UnicodeDecodeError) as exc:
-        raise TaskError("target COMMIT_IDENTITY.md policy is not valid base64 UTF-8") from exc
+    except (ValueError, UnicodeDecodeError):
+        return {
+            "policy_present": True, "policy_path": "COMMIT_IDENTITY.md",
+            "policy_ref": base_branch, "actor_id": actor_id, "actor_login": actor_login,
+            "allowed": False, "reason": "policy_contract_invalid",
+            "policy_contract_error": "target COMMIT_IDENTITY.md policy is not valid base64 UTF-8",
+        }
     if "allow-automation-commits" not in policy_text or "scripts/check_commit_identity.py" not in policy_text:
-        raise TaskError("target commit-identity policy does not expose its enforceable automation contract")
+        return {
+            "policy_present": True, "policy_path": "COMMIT_IDENTITY.md",
+            "policy_ref": base_branch, "policy_blob_sha": policy_file.get("sha"),
+            "actor_id": actor_id, "actor_login": actor_login,
+            "allowed": False, "reason": "policy_contract_incomplete",
+            "policy_contract_error": "target commit-identity policy does not expose its enforceable automation contract",
+        }
 
     validator_path = f"{repo}/contents/scripts/check_commit_identity.py?ref={urllib.parse.quote(base_branch, safe='')}"
     try:
         validator_file = client.get(validator_path)
     except GitHubAPIError as exc:
         if exc.status == 404:
-            raise TaskError("target commit-identity validator is missing; refusing an unverified bot exception") from exc
+            return {
+                "policy_present": True, "policy_path": "COMMIT_IDENTITY.md",
+                "policy_ref": base_branch, "policy_blob_sha": policy_file["sha"],
+                "validator_path": "scripts/check_commit_identity.py",
+                "actor_id": actor_id, "actor_login": actor_login,
+                "allowed": False, "reason": "policy_validator_missing",
+                "policy_contract_error": "target commit-identity validator is missing",
+            }
         raise
     if (not isinstance(validator_file, dict) or validator_file.get("encoding") != "base64"
             or not isinstance(validator_file.get("content"), str)
             or not isinstance(validator_file.get("sha"), str)):
-        raise TaskError("target commit-identity validator response is incomplete")
+        return {
+            "policy_present": True, "policy_path": "COMMIT_IDENTITY.md",
+            "policy_ref": base_branch, "policy_blob_sha": policy_file["sha"],
+            "validator_path": "scripts/check_commit_identity.py",
+            "actor_id": actor_id, "actor_login": actor_login,
+            "allowed": False, "reason": "policy_validator_incomplete",
+            "policy_contract_error": "target commit-identity validator response is incomplete",
+        }
     try:
         validator_text = base64.b64decode(
             "".join(validator_file["content"].split()), validate=True
         ).decode("utf-8")
-    except (ValueError, UnicodeDecodeError) as exc:
-        raise TaskError("target commit-identity validator is not valid base64 UTF-8") from exc
+    except (ValueError, UnicodeDecodeError):
+        return {
+            "policy_present": True, "policy_path": "COMMIT_IDENTITY.md",
+            "policy_ref": base_branch, "policy_blob_sha": policy_file["sha"],
+            "validator_path": "scripts/check_commit_identity.py",
+            "validator_blob_sha": validator_file["sha"],
+            "actor_id": actor_id, "actor_login": actor_login,
+            "allowed": False, "reason": "policy_validator_invalid",
+            "policy_contract_error": "target commit-identity validator is not valid base64 UTF-8",
+        }
     match = re.search(r"(?m)^AUTO_LOGINS\s*=\s*(\{[^\n]*\})\s*$", validator_text)
     if match is None:
-        raise TaskError("target commit-identity validator has no statically verifiable AUTO_LOGINS set")
+        return {
+            "policy_present": True, "policy_path": "COMMIT_IDENTITY.md",
+            "policy_ref": base_branch, "policy_blob_sha": policy_file["sha"],
+            "validator_path": "scripts/check_commit_identity.py",
+            "validator_blob_sha": validator_file["sha"],
+            "actor_id": actor_id, "actor_login": actor_login,
+            "allowed": False, "reason": "policy_validator_unverifiable",
+            "policy_contract_error": "target commit-identity validator has no statically verifiable AUTO_LOGINS set",
+        }
     try:
         allowed_logins = ast.literal_eval(match.group(1))
-    except (SyntaxError, ValueError) as exc:
-        raise TaskError("target commit-identity validator AUTO_LOGINS set is not a literal") from exc
+    except (SyntaxError, ValueError):
+        return {
+            "policy_present": True, "policy_path": "COMMIT_IDENTITY.md",
+            "policy_ref": base_branch, "policy_blob_sha": policy_file["sha"],
+            "validator_path": "scripts/check_commit_identity.py",
+            "validator_blob_sha": validator_file["sha"],
+            "actor_id": actor_id, "actor_login": actor_login,
+            "allowed": False, "reason": "policy_validator_unverifiable",
+            "policy_contract_error": "target commit-identity validator AUTO_LOGINS set is not a literal",
+        }
     if (not isinstance(allowed_logins, set)
             or any(not isinstance(login, str) for login in allowed_logins)):
-        raise TaskError("target commit-identity validator AUTO_LOGINS set is malformed")
+        return {
+            "policy_present": True, "policy_path": "COMMIT_IDENTITY.md",
+            "policy_ref": base_branch, "policy_blob_sha": policy_file["sha"],
+            "validator_path": "scripts/check_commit_identity.py",
+            "validator_blob_sha": validator_file["sha"],
+            "actor_id": actor_id, "actor_login": actor_login,
+            "allowed": False, "reason": "policy_validator_malformed",
+            "policy_contract_error": "target commit-identity validator AUTO_LOGINS set is malformed",
+        }
     labels = {
         str(item.get("name", "")).casefold()
         for item in pull.get("labels", [])
