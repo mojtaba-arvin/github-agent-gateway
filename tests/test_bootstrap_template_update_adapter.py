@@ -262,6 +262,63 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
         self.assertNotIn("operations", compact)
         self.assertNotIn("c2VjcmV0LXBheWxvYWQ=", repr(compact))
         self.assertLess(len(json.dumps(result["data"], sort_keys=True)), 35000)
+
+    def test_apply_bindings_survive_comment_truncation_before_large_preview_arrays(self):
+        plan = self.preview["plan"]
+        changed_paths = [f".agents/skills/generated-{index:04d}/SKILL.md" for index in range(800)]
+        decisions = [
+            {
+                "path": path, "decision": "UPDATE", "status": "MATCH",
+                "source_sha256": "a" * 64, "destination_sha256": "b" * 64,
+                "before_sha256": "b" * 64, "after_sha256": "a" * 64,
+                "source_mode": "100644", "before_mode": "100644", "after_mode": "100644",
+            }
+            for path in changed_paths
+        ]
+        plan.update({
+            "source_verification": [
+                {"path": path, "expected_sha256": "a" * 64, "actual_sha256": "a" * 64,
+                 "mode": "100644", "owner": "bootstrap-managed"}
+                for path in changed_paths
+            ],
+            "destination_verification": [
+                {"path": path, "expected_sha256": "b" * 64, "actual_sha256": "b" * 64,
+                 "mode": "100644", "owner": "repository-owned"}
+                for path in changed_paths
+            ],
+            "ownership": {"preserved_destination_owners": {}},
+            "preview_report": {
+                "schema_version": 1,
+                "hash_verification": {"status": "passed", "independent_implementations": 2},
+                "counts": {"source": len(changed_paths), "destination": len(changed_paths)},
+                "file_changes": decisions,
+            },
+        })
+        self.preview["changed_paths"] = changed_paths
+
+        result = self.execute_with_mocks(self.request("template_update_preview"))
+        data = result["data"]
+        compact = data["plan"]
+        serialized = json.dumps(data, separators=(",", ":"), ensure_ascii=False)
+        self.assertGreater(len(serialized.encode("utf-8")), 42_716)
+        retained_prefix = serialized.encode("utf-8")[:42_716].decode("utf-8", errors="ignore")
+        for key, value in (
+            ("destination_base_sha", BASE),
+            ("plan_digest", DIGEST),
+            ("idempotency_key", KEY),
+        ):
+            with self.subTest(key=key):
+                self.assertIn(f'"{key}":"{value}"', retained_prefix)
+
+        compact_json = json.dumps(compact, separators=(",", ":"), ensure_ascii=False)
+        array_position = compact_json.index('"file_decisions"')
+        for key in ("plan_digest", "destination_base_sha", "idempotency_key"):
+            with self.subTest(compact_key=key):
+                self.assertLess(compact_json.index(f'"{key}"'), array_position)
+        self.assertEqual(compact["plan_digest"], DIGEST)
+        self.assertEqual(compact["destination_base_sha"], BASE)
+        self.assertEqual(compact["idempotency_key"], KEY)
+
     def test_apply_requires_exact_preview_and_forwards_trusted_identity(self):
         result = self.execute_with_mocks(self.request(
             "template_update_apply",

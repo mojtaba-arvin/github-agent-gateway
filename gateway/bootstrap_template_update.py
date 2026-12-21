@@ -249,18 +249,26 @@ def _reconcile_existing_pr_apply(
 
 def _compact_plan(preview: dict[str, Any]) -> dict[str, Any]:
     plan = preview.get("plan") if isinstance(preview.get("plan"), dict) else {}
+    # Keep the caller's apply bindings at the front of the serialized plan.
+    # The Issue Inbox comment can be truncated, so these values must precede
+    # optional file arrays and detailed preview evidence.
+    plan_digest = preview.get("plan_digest") or plan.get("plan_id") or plan.get("composite_plan_digest")
+    destination_base_sha = preview.get("destination_base_sha") or plan.get("destination_base_sha")
+    idempotency_key = preview.get("idempotency_key") or plan.get("idempotency_key")
+    compact: dict[str, Any] = {}
+    if isinstance(plan_digest, str) and DIGEST_RE.fullmatch(plan_digest):
+        compact["plan_digest"] = plan_digest
+    if isinstance(destination_base_sha, str) and SHA_RE.fullmatch(destination_base_sha):
+        compact["destination_base_sha"] = destination_base_sha
+    if isinstance(idempotency_key, str) and re.fullmatch(r"template-update-v1:[0-9a-f]{64}", idempotency_key):
+        compact["idempotency_key"] = idempotency_key
+
     keys = (
         "default_branch", "destination_base_sha", "summary", "conflicts",
         "manifest_update", "gateway_child_validation", "existing_pr",
     )
-    compact = {key: plan[key] for key in keys if key in plan}
+    compact.update({key: plan[key] for key in keys if key in plan})
     compact.update(_compact_preview(plan))
-    # The digest must survive the outer Issue-comment size limit. Put it inside
-    # the compact plan (whose keys serialize before the large optional details)
-    # as well as retaining the top-level binding in the result.
-    plan_digest = preview.get("plan_digest") or plan.get("plan_id") or plan.get("composite_plan_digest")
-    if isinstance(plan_digest, str) and DIGEST_RE.fullmatch(plan_digest):
-        compact["plan_digest"] = plan_digest
 
     raw_decisions = compact.get("file_decisions", [])
     if isinstance(raw_decisions, list):
