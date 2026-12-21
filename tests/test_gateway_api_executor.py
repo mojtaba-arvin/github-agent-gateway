@@ -64,7 +64,7 @@ class BranchContentPreservationTests(unittest.TestCase):
         self.assertFalse(_is_ordered_line_subset(branch, b"second line\nfirst line\n"))
 
     def test_binary_or_invalid_utf8_content_fails_closed(self):
-        self.assertFalse(_is_ordered_line_subset(b"\\xff", b"\\xff\\x00"))
+        self.assertFalse(_is_ordered_line_subset(b"\xff", b"\\xff\\x00"))
 
 
 class GitHubResponseTooLargeTests(unittest.TestCase):
