@@ -211,6 +211,7 @@
                   "source_commit": {
                     "type": "string",
                     "enum": [
+                      "7004bd60698fdb575a26720dfd09a1871d97d3a5",
                       "dd88da09f93df369efea093e99c3cc1a148c1951",
                       "31d246ebba12330a221ae92edbd27c2a1fa2e53d",
                       "76f2b3281fd198b71b26c7bc55b3d3bd3490c86a",
@@ -237,8 +238,8 @@
                       "e6bae7a2be0bb20ce78536e1da6869564685a3db"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "Exact approved immutable Bootstrap source SHA. New GH-021 requests use the stable Bootstrap v0.2.6 release commit dd88da09f93df369efea093e99c3cc1a148c1951; the former Bootstrap v0.2.5 release commit 31d246ebba12330a221ae92edbd27c2a1fa2e53d and Bootstrap v0.2.4 release commit 76f2b3281fd198b71b26c7bc55b3d3bd3490c86a remain compatibility-only for already-bound work pinned by the Gateway capability catalog; the former Bootstrap v0.2.2 source snapshot e395d8b0fc1d78371b4bf6d27788b05575667fe0 and earlier Bootstrap v0.2.1 source snapshots remain compatibility-only for already-bound work. Compatibility-only revisions are accepted for Preview only with an exact existing_pr binding; Apply may retain them only with the exact prior Preview destination_base_sha, plan_digest, and idempotency_key. New Preview requests without existing_pr must use the primary source.",
-                    "default": "dd88da09f93df369efea093e99c3cc1a148c1951"
+                    "description": "Exact approved immutable Bootstrap source SHA. New GH-021 requests use the stable Bootstrap v0.2.7 release commit 7004bd60698fdb575a26720dfd09a1871d97d3a5; the former Bootstrap v0.2.5 release commit 31d246ebba12330a221ae92edbd27c2a1fa2e53d and Bootstrap v0.2.4 release commit 76f2b3281fd198b71b26c7bc55b3d3bd3490c86a remain compatibility-only for already-bound work pinned by the Gateway capability catalog; the former Bootstrap v0.2.2 source snapshot e395d8b0fc1d78371b4bf6d27788b05575667fe0 and earlier Bootstrap v0.2.1 source snapshots remain compatibility-only for already-bound work. Compatibility-only revisions are accepted for Preview only with an exact existing_pr binding; Apply may retain them only with the exact prior Preview destination_base_sha, plan_digest, and idempotency_key. New Preview requests without existing_pr must use the primary source.",
+                    "default": "7004bd60698fdb575a26720dfd09a1871d97d3a5"
                   },
                   "existing_pr": {
                     "type": "object",
@@ -277,7 +278,7 @@
                       "properties": {
                         "source_commit": {
                           "not": {
-                            "const": "dd88da09f93df369efea093e99c3cc1a148c1951"
+                            "const": "7004bd60698fdb575a26720dfd09a1871d97d3a5"
                           }
                         }
                       },
@@ -314,6 +315,7 @@
                   "source_commit": {
                     "type": "string",
                     "enum": [
+                      "7004bd60698fdb575a26720dfd09a1871d97d3a5",
                       "dd88da09f93df369efea093e99c3cc1a148c1951",
                       "31d246ebba12330a221ae92edbd27c2a1fa2e53d",
                       "76f2b3281fd198b71b26c7bc55b3d3bd3490c86a",
@@ -340,8 +342,8 @@
                       "e6bae7a2be0bb20ce78536e1da6869564685a3db"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "Exact approved immutable Bootstrap source SHA. New GH-021 requests use the stable Bootstrap v0.2.6 release commit dd88da09f93df369efea093e99c3cc1a148c1951; the former Bootstrap v0.2.5 release commit 31d246ebba12330a221ae92edbd27c2a1fa2e53d and Bootstrap v0.2.4 release commit 76f2b3281fd198b71b26c7bc55b3d3bd3490c86a remain compatibility-only for already-bound work pinned by the Gateway capability catalog; the former Bootstrap v0.2.2 source snapshot e395d8b0fc1d78371b4bf6d27788b05575667fe0 and earlier Bootstrap v0.2.1 source snapshots remain compatibility-only for already-bound work. Compatibility-only revisions are accepted for Preview only with an exact existing_pr binding; Apply may retain them only with the exact prior Preview destination_base_sha, plan_digest, and idempotency_key. New Preview requests without existing_pr must use the primary source.",
-                    "default": "dd88da09f93df369efea093e99c3cc1a148c1951"
+                    "description": "Exact approved immutable Bootstrap source SHA. New GH-021 requests use the stable Bootstrap v0.2.7 release commit 7004bd60698fdb575a26720dfd09a1871d97d3a5; the former Bootstrap v0.2.5 release commit 31d246ebba12330a221ae92edbd27c2a1fa2e53d and Bootstrap v0.2.4 release commit 76f2b3281fd198b71b26c7bc55b3d3bd3490c86a remain compatibility-only for already-bound work pinned by the Gateway capability catalog; the former Bootstrap v0.2.2 source snapshot e395d8b0fc1d78371b4bf6d27788b05575667fe0 and earlier Bootstrap v0.2.1 source snapshots remain compatibility-only for already-bound work. Compatibility-only revisions are accepted for Preview only with an exact existing_pr binding; Apply may retain them only with the exact prior Preview destination_base_sha, plan_digest, and idempotency_key. New Preview requests without existing_pr must use the primary source.",
+                    "default": "7004bd60698fdb575a26720dfd09a1871d97d3a5"
                   },
                   "destination_base_sha": {
                     "type": "string",
