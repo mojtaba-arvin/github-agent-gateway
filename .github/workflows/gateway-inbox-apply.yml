@@ -629,7 +629,7 @@ jobs:
           from datetime import datetime, timezone
           from pathlib import Path
           result=json.loads(Path(os.environ["RESULT_FILE"]).read_text(encoding="utf-8"))
-          rendered=json.dumps(result,ensure_ascii=False,indent=2,sort_keys=True)
+          rendered=json.dumps(result,ensure_ascii=False,indent=2)
           if len(rendered)>42000:
               if result.get("operation") == "rest.installation.repositories.list":
                   raise SystemExit("GH-023 sanitized inventory exceeds the bounded Issue result size; refusing to publish a partial inventory")
