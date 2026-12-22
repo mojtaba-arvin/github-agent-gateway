@@ -413,3 +413,21 @@ class ReleaseWorkflowExecutionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class ReleaseWorkflowProductNamespaceTests(unittest.TestCase):
+    def test_sdk_style_version_and_changelog_paths_with_custom_tag_prefix(self):
+        request = make_request(
+            tag_name="sdk-v1.2.3-beta.1",
+            tag_message="Release SDK 1.2.3 beta 1",
+            body="## [1.2.3-beta.1] - 2026-12-22\\n\\n### Fixed\\n- Correct SDK release metadata.\\n",
+            version_file="callrecorder-sdk/VERSION",
+            changelog_file="callrecorder-sdk/CHANGELOG.md",
+            tag_prefix="sdk-v",
+        )
+        self.assertEqual(request.params["version_file"], "callrecorder-sdk/VERSION")
+        self.assertEqual(request.params["changelog_file"], "callrecorder-sdk/CHANGELOG.md")
+        self.assertEqual(request.params["tag_prefix"], "sdk-v")
+        self.assertEqual(request.params.get("tag_suffix", ""), "")
+        self.assertEqual(required_permissions_for_request(request), {
+            "actions": "write", "contents": "write",
+        })
