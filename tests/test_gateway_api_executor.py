@@ -3767,6 +3767,8 @@ class RepositoryAutoMergeExecutionTests(unittest.TestCase):
     def test_auto_merge_update_tolerates_stale_first_read_then_matching_read(self):
         client = self.Client(readbacks=[
             {"full_name": REPO, "allow_auto_merge": False},
+            {"full_name": REPO, "allow_auto_merge": False},
+            {"full_name": REPO, "allow_auto_merge": False},
             {"full_name": REPO, "allow_auto_merge": True},
         ])
         with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep") as sleep:
@@ -3780,13 +3782,15 @@ class RepositoryAutoMergeExecutionTests(unittest.TestCase):
 
     def test_auto_merge_update_fails_fast_on_readback_identity_mismatch(self):
         client = self.Client(readbacks=[
+            {"full_name": REPO, "allow_auto_merge": False},
+            {"full_name": REPO, "allow_auto_merge": False},
             {"full_name": "another-owner/repo", "allow_auto_merge": True},
         ])
         with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep") as sleep:
             with self.assertRaisesRegex(TaskError, "exact target repository"):
                 execute(request("rest.repository.auto_merge.update", {"allow_auto_merge": True}), "app-token")
         self.assertEqual(len(client.writes), 1)
-        self.assertEqual(len(client.get_calls), 2)
+        self.assertEqual(len(client.get_calls), 3)
         sleep.assert_not_called()
 
     def test_auto_merge_update_persistent_mismatch_never_replays_patch(self):
@@ -3796,7 +3800,7 @@ class RepositoryAutoMergeExecutionTests(unittest.TestCase):
                 execute(request("rest.repository.auto_merge.update", {"allow_auto_merge": True}), "app-token")
         self.assertEqual(len(client.writes), 1)
         self.assertEqual(client.writes[0][0], "PATCH")
-        self.assertEqual(len(client.get_calls), 5)
+        self.assertEqual(len(client.get_calls), 6)
         self.assertEqual(sleep.call_count, 3)
 
 
