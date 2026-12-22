@@ -7,6 +7,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Fixed
+- Retry transient GitHub 502/503/504 responses while re-reading the exact Gateway source Issue before Apply execution. After bounded local retries, publish a structured `UPSTREAM_ERROR` and schedule the same immutable request in `gateway-queue:v1`; no new request identity or executor dispatch is created.
+
 ### Changed
 - Promote new GH-021 initial-adoption and existing-adopter Template Update Preview/Apply requests to immutable Bootstrap v0.2.19 release commit `f15d9003f51495a3998a972b7306a77f71852492` (functional source `44d4d61b74093c154b88230bde60840739bf0626`); retain Bootstrap v0.2.18 release `1b409e11345615b2a363d42bc8df2fd6697b01ea`, v0.2.17 release `55603992cf3fcc220fe5971596797dc6523fb47f`, v0.2.16 release `9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e`, and legacy dev19 only for exact already-bound Apply work.
 
