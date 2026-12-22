@@ -14,7 +14,7 @@ REQUEST_LABEL = "gateway-request"
 
 def has_gateway_request_envelope(body: object) -> bool:
     """Return true only for an Issue body beginning with the exact v1 marker line."""
-    return isinstance(body, str) and body.startswith(REQUEST_MARKER + "\\n")
+    return isinstance(body, str) and body.startswith(REQUEST_MARKER + "\n")
 
 
 def should_retain_request_label(body: object, *, is_pull_request: bool = False) -> bool:
