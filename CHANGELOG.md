@@ -7,6 +7,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Changed
+- Promote new GH-021 initial-adoption and Template Update Preview/Apply requests to immutable Bootstrap v0.2.17 release commit `55603992cf3fcc220fe5971596797dc6523fb47f` (functional source `187b84130f9c82a4d243dac7f6024ad818775903`); retain Bootstrap v0.2.16 release commit `9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e` and legacy dev19 only for exact already-bound Apply work.
+
 ### Fixed
 - Validate the exact version marker, changelog heading, release-notes body, active workflow identity, and timeout before creating an immutable release tag; deterministic precondition failures now produce zero tag or workflow mutations.
 
