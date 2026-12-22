@@ -32,6 +32,8 @@ class ManualReviewReconciliationTests(unittest.TestCase):
         self.assertIn("Recover closed terminal queue records", content)
         self.assertIn("QUEUE_SCAN_MODE: terminal_recovery", content)
         self.assertIn("default: manual_review", content)
+        self.assertIn("reconciliation_generation", content)
+        self.assertIn("inputs.reconciliation_generation || 'default'", content)
         self.assertIn("if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.scan_mode == 'terminal_recovery')", content)
         self.assertIn("if: github.event_name == 'schedule' || github.event_name == 'issue_comment' || (github.event_name == 'workflow_dispatch' && inputs.scan_mode == 'manual_review')", content)
 
