@@ -319,6 +319,11 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn('[[ "$parent_installation_id" =~ ^[0-9]+$ ]]', verification)
         self.assertIn('[[ "$child_installation_id" =~ ^[0-9]+$ ]]', verification)
         self.assertIn('"$parent_installation_id" != "$child_installation_id"', verification)
+        self.assertIn("printf 'Parent installation ID: %s\\n'", verification)
+        self.assertIn("printf 'Child installation ID: %s\\n'", verification)
+        self.assertLess(verification.index("Parent installation ID:"), verification.index("if ! [["))
+        self.assertLess(verification.index("Child installation ID:"), verification.index("if ! [["))
+        self.assertNotIn("GATEWAY_APP_TOKEN", verification)
         self.assertIn("Verified target installation ID", verification)
         self.assertIn(
             "GATEWAY_INSTALLATION_ID: ${{ steps.release-app-token.outputs.installation-id || steps.child-app-token.outputs.installation-id || steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id }}",

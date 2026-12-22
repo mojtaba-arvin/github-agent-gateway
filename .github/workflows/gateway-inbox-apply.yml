@@ -472,6 +472,10 @@ jobs:
           set -euo pipefail
           parent_installation_id="$(printf '%s' "$PARENT_INSTALLATION_ID" | tr -d '[:space:]')"
           child_installation_id="$(printf '%s' "$CHILD_INSTALLATION_ID" | tr -d '[:space:]')"
+          # Installation IDs are non-secret numeric metadata. Emit them before
+          # the guard so an identity mismatch is diagnosable without exposing tokens.
+          printf 'Parent installation ID: %s\n' "$parent_installation_id"
+          printf 'Child installation ID: %s\n' "$child_installation_id"
           if ! [[ "$parent_installation_id" =~ ^[0-9]+$ ]] || ! [[ "$child_installation_id" =~ ^[0-9]+$ ]] || [ "$parent_installation_id" != "$child_installation_id" ]; then
             echo "::error::GATEWAY_CHILD_INSTALLATION_MISMATCH"
             printf 'Parent installation ID: %s; child installation ID: %s\n' "$parent_installation_id" "$child_installation_id"
