@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   enforce:
-    if: github.event.issue.pull_request == null || contains(github.event.issue.labels.*.name, 'gateway-request')
+    if: contains(github.event.issue.labels.*.name, 'gateway-request')
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
