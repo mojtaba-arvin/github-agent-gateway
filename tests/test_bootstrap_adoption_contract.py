@@ -2,7 +2,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import unittest
-from gateway.api_contract import BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, parse_request, template_update_idempotency_key
+from gateway.api_contract import BOOTSTRAP_LEGACY_SOURCE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, parse_request, template_update_idempotency_key
 from gateway.task import TaskError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,6 +40,18 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         self.assertEqual(req.permissions,{"contents":"write","workflows":"write","issues":"write","pull_requests":"write"})
         self.assertTrue(req.spec.high_risk)
 
+    def test_legacy_initial_adoption_source_is_apply_only_and_bound(self):
+        with self.assertRaises(TaskError):
+            parse_request(make({"contract_version":1,"operation":"preview",
+                "source_commit":BOOTSTRAP_LEGACY_SOURCE_COMMIT,"profile":"standard-agent"}))
+        request = parse_request(make({"contract_version":1,"operation":"apply",
+            "source_commit":BOOTSTRAP_LEGACY_SOURCE_COMMIT,"profile":"standard-agent",
+            "destination_base_sha":BASE,"plan_digest":DIGEST,
+            "idempotency_key":"legacy-adoption-apply-01"}))
+        self.assertEqual(request.params["source_commit"], BOOTSTRAP_LEGACY_SOURCE_COMMIT)
+        self.assertEqual(request.params["destination_base_sha"], BASE)
+        self.assertEqual(request.params["plan_digest"], DIGEST)
+
     def test_preview_rejects_apply_fields(self):
         with self.assertRaises(TaskError):
             parse_request(make({"contract_version":1,"operation":"preview",
@@ -61,7 +73,8 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
                 "source_commit":"a"*40,"profile":"standard-agent"}))
 
     def test_exact_consumer_bootstrap_pin_is_accepted_and_main_pin_rejected(self):
-        self.assertEqual(SOURCE, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
+        self.assertEqual(SOURCE, "9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e")
+        self.assertEqual(BOOTSTRAP_LEGACY_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
         with self.assertRaises(TaskError):
             parse_request(make({"contract_version":1,"operation":"preview",
                 "source_commit":"cf77438ce8bf0e04de75a2867ab0aa1fe6f07a0b","profile":"standard-agent"}))
@@ -116,7 +129,8 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         schema = json.loads(schema_path.read_text())
         variants = schema["allOf"][0]["then"]["properties"]["params"]["oneOf"]
         self.assertEqual(variants[0]["properties"]["source_commit"]["const"], SOURCE)
-        self.assertEqual(variants[1]["properties"]["source_commit"]["const"], SOURCE)
+        self.assertEqual(variants[1]["properties"]["source_commit"]["default"], SOURCE)
+        self.assertEqual(set(variants[1]["properties"]["source_commit"]["enum"]), {SOURCE, BOOTSTRAP_LEGACY_SOURCE_COMMIT})
 
 
     def test_self_adoption_preview_is_read_only_and_target_bound(self):
@@ -182,10 +196,11 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         self.assertIn(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS)
         self.assertIn("069145619687583c7f3bf0143cf6dc9c0007e9d5", BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS - {BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT})
         self.assertIn("ce6a95f57bb04c658e725558e0dcfad3318d522d", BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS - {BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT})
-        self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
+        self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e")
+        self.assertEqual(BOOTSTRAP_LEGACY_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
         self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "f86f6faaf069fbe7cd93a09f551dd294aa63e5cb")
         schema_text = (Path(__file__).resolve().parents[1] / "schemas/gateway-request-v1.schema.json").read_text(encoding="utf-8")
-        self.assertEqual(schema_text.count(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT), 7)
+        self.assertEqual(schema_text.count(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT), 11)
         self.assertEqual(schema_text.count("8d41897a096cb8377b26150914ca40a962114134"), 2)
 
 
@@ -205,10 +220,12 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
             return contract["then"]["properties"]["params"]["oneOf"]
 
         adoption = variants_for("bootstrap.adoption")
-        for index in (0, 1):
-            source = adoption[index]["properties"]["source_commit"]
-            self.assertEqual(source["const"], BOOTSTRAP_SOURCE_COMMIT)
-            self.assertEqual(source["default"], BOOTSTRAP_SOURCE_COMMIT)
+        preview_source = adoption[0]["properties"]["source_commit"]
+        self.assertEqual(preview_source["const"], BOOTSTRAP_SOURCE_COMMIT)
+        self.assertEqual(preview_source["default"], BOOTSTRAP_SOURCE_COMMIT)
+        apply_source = adoption[1]["properties"]["source_commit"]
+        self.assertEqual(apply_source["default"], BOOTSTRAP_SOURCE_COMMIT)
+        self.assertEqual(set(apply_source["enum"]), {BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_LEGACY_SOURCE_COMMIT})
         for index in (2, 3):
             source = adoption[index]["properties"]["source_commit"]
             self.assertEqual(source["default"], primary)
