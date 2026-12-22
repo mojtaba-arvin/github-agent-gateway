@@ -243,7 +243,7 @@ OPERATIONS: dict[str, Operation] = {
     "rest.rulesets.update": Operation("GH-014", {"administration":"write"}, frozenset({"ruleset_id","ruleset"}), high_risk=True),
     "rest.rulesets.delete": Operation("GH-014", {"administration":"write"}, frozenset({"ruleset_id"}), high_risk=True),
     "rest.pull_request.review_comment.create": Operation("GH-016", {"pull_requests":"write"}, frozenset({"pull_number","commit_id","path","line","side","body"}), frozenset({"start_line","start_side"})),
-    "rest.pull_requests.update_branch": Operation("GH-020", {"pull_requests":"write","contents":"write"}, frozenset({"pull_number","expected_head_sha"}), high_risk=True),
+    "rest.pull_requests.update_branch": Operation("GH-020", {"pull_requests":"write","contents":"write","workflows":"write"}, frozenset({"pull_number","expected_head_sha"}), high_risk=True),
     "rest.pull_requests.apply_artifact_patch": Operation("GH-020", {"actions":"read","checks":"read","contents":"write","pull_requests":"read"}, frozenset({"pull_number","expected_head_sha","expected_branch","artifact_id","artifact_run_id","artifact_name","expected_source_run_id","patch_sha256","metadata_sha256","allowed_path_prefix"}), high_risk=True),
     "rest.milestones.list": Operation("GH-017", {"issues":"read"}, frozenset()),
     "rest.milestones.create": Operation("GH-017", {"issues":"write"}, frozenset({"title"}), frozenset({"description","due_on","state"})),
