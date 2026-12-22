@@ -2391,7 +2391,7 @@
             "values": {
               "contract_version": 1,
               "operation": "template_update_preview",
-              "source_commit": "069145619687583c7f3bf0143cf6dc9c0007e9d5"
+              "source_commit": "ce6a95f57bb04c658e725558e0dcfad3318d522d"
             },
             "permissions": {
               "contents": "read"
@@ -2424,7 +2424,7 @@
             "values": {
               "contract_version": 1,
               "operation": "template_update_apply",
-              "source_commit": "069145619687583c7f3bf0143cf6dc9c0007e9d5"
+              "source_commit": "ce6a95f57bb04c658e725558e0dcfad3318d522d"
             },
             "constraints": {
               "destination_base_sha": "exact 40-character SHA returned by READY Preview",
@@ -2456,6 +2456,7 @@
             "existing_pr_apply_behavior": "Update the exact existing PR branch in place using a non-force ref update. If the destination base is already an ancestor of the PR head, create a single-parent commit with the original PR head as its only parent. Use a two-parent commit only when active target rules permit it; fail Preview before writes when rebase-only/linear-history constraints make a two-parent update incompatible. Reconcile branch ref, PR, linked Issue, commit marker, parent list, destination base, and planned tree with bounded read-only retries; never replay Apply. Do not create a new Issue, branch, or PR."
           },
           "accepted_source_commits": [
+            "ce6a95f57bb04c658e725558e0dcfad3318d522d",
             "069145619687583c7f3bf0143cf6dc9c0007e9d5",
             "b1056ee6f0f9f7af55bd55ea49e5792b4967845e",
             "d6a3224b288fbc5ee1afef74d691b22894589c59",
