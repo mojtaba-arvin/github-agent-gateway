@@ -2106,3 +2106,25 @@ class ReleaseWorkflowPermissionTests(unittest.TestCase):
             required_permissions_for_request(request),
             {"actions": "write", "contents": "write"},
         )
+
+class ReleaseWorkflowDocumentationConsistencyTests(unittest.TestCase):
+    def test_gh008_skill_and_capability_catalog_match_the_executable_permission_contract(self):
+        root = Path(__file__).resolve().parents[1]
+        skill = (root / "skills/github-agent-gateway/SKILL.md").read_text(encoding="utf-8")
+        section = skill.split("### GH-008 — one-command tag-to-Release publication", 1)[1].split("\\n### GH-", 1)[0]
+        self.assertIn("Actions:write and Contents:write", section)
+        self.assertIn("Administration:write is not required", section)
+        self.assertIn("version_file", section)
+        self.assertIn("changelog_file", section)
+        self.assertIn("tag_prefix=sdk-v", section)
+
+        catalog = json.loads((root / "docs/reference/gateway/github-app-capabilities.json").read_text(encoding="utf-8"))
+        capability = next(item for item in catalog["capabilities"] if item["id"] == "GH-008")
+        self.assertEqual(set(capability["required_permissions"]), {"actions:write", "contents:write"})
+        self.assertIn("Administration:write is not required", capability["implementation_notes"])
+
+        product_catalog = (root / "docs/product/capabilities.md").read_text(encoding="utf-8")
+        gh008_row = next(line for line in product_catalog.splitlines() if line.startswith("| GH-008 |"))
+        self.assertIn("Actions:write + Contents:write", gh008_row)
+        self.assertIn("Administration:write", gh008_row)
+
