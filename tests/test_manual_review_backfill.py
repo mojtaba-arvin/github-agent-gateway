@@ -8,6 +8,17 @@ class ManualReviewBackfillPlanTests(unittest.TestCase):
         result = classify_record(None, [])
         self.assertEqual(result['classification'], 'unparseable_or_missing_marker')
 
+    def test_dry_run_uses_the_same_verified_result_gate_as_reconciler(self):
+        from scripts import plan_gateway_manual_review_backfill as planner
+        issue = {'number': 55}
+        record = {'request_id': 'request-55'}
+        with patch.object(planner, 'api', return_value=([issue], {})),
+             patch.object(planner, '_all_pages', return_value=[]),
+             patch.object(planner, '_latest_queue_record', return_value=record),
+             patch.object(planner, 'verified_result_comments_for_record', return_value=[]) as verify:
+            result = planner.build_plan('token', 'owner/repo')
+        verify.assert_called_once()
+        self.assertEqual(result['items'][0]['classification'], 'manual_review_unresolved')
     def test_missing_terminal_result_remains_unresolved(self):
         with patch('scripts.plan_gateway_manual_review_backfill.terminal_record', return_value=None):
             result = classify_record({'request_id': 'request-no-result'}, [])
