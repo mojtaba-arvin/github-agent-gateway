@@ -146,7 +146,39 @@ jobs:
           EXPECTED_ACTOR_ID: ${{ inputs.actor_id }}
         run: |
           set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" > source-issue.json
+          attempt=1
+          while true; do
+            if gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" > source-issue.json 2>source-issue.err; then
+              break
+            fi
+            status="$(grep -Eo '500|502|503|504' source-issue.err | tail -n 1 || true)"
+            if [[ -z "$status" ]]; then
+              cat source-issue.err >&2
+              exit 1
+            fi
+            if [[ "$attempt" -lt 3 ]]; then
+              echo "GitHub source Issue read returned HTTP $status; retrying bounded preflight attempt $((attempt + 1))/3."
+              sleep "$((attempt * 2))"
+              attempt=$((attempt + 1))
+              continue
+            fi
+            retry_at="$(python - <<'PY'
+          from datetime import datetime, timedelta, timezone
+          print((datetime.now(timezone.utc) + timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+          PY
+          )"
+            {
+              echo "error_category=UPSTREAM_ERROR"
+              echo "error_code=GITHUB_UPSTREAM_ERROR"
+              echo "error_http_status=$status"
+              echo "error_stage=source_issue_read"
+              echo "error_retryable=true"
+              echo "error_retry_at=$retry_at"
+              echo "error_summary=GitHub source Issue read failed with HTTP $status after three bounded attempts."
+            } >> "$GITHUB_OUTPUT"
+            echo "GitHub source Issue read failed with HTTP $status after bounded retries; safe retry queued for $retry_at."
+            exit 1
+          done
           python - <<'PY'
           import json, os
           from pathlib import Path
@@ -794,6 +826,7 @@ jobs:
           PY
 
       - name: Queue an explicitly rate-limited request for scheduled retry
+        id: queue-rate-limit-retry
         if: failure() && steps.execute.outputs.error_category == 'RATE_LIMITED' && steps.execute.outputs.error_retry_safe == 'true' && steps.target-visibility.outputs.private_target != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -814,7 +847,7 @@ jobs:
           RATE_LIMIT_RESET: ${{ steps.execute.outputs.error_rate_limit_reset }}
           RATE_LIMIT_RESOURCE: ${{ steps.execute.outputs.error_rate_limit_resource }}
           RETRY_AFTER: ${{ steps.execute.outputs.error_retry_after }}
-          ERROR_HTTP_STATUS: ${{ steps.execute.outputs.error_http_status }}
+          ERROR_HTTP_STATUS: ${{ steps.request.outputs.error_http_status || steps.execute.outputs.error_http_status }}
         run: |
           set -euo pipefail
           python - <<'PY'
@@ -849,9 +882,62 @@ jobs:
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" -f "labels[]=gateway-request" >/dev/null
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-queue-comment.txt)"
           echo "Rate-limited request queued until $RETRY_AT (HTTP $ERROR_HTTP_STATUS)."
+      - name: Queue an explicitly retryable upstream preflight failure
+        id: queue-upstream-retry
+        if: failure() && steps.request.outputs.error_category == 'UPSTREAM_ERROR' && steps.request.outputs.error_retryable == 'true' && steps.target-visibility.outputs.private_target != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          REQUEST_DIGEST: ${{ inputs.request_digest }}
+          ACTOR_ID: ${{ inputs.actor_id }}
+          REPOSITORY: ${{ inputs.repository }}
+          IDEMPOTENCY_KEY: ${{ inputs.idempotency_key }}
+          OPERATION: ${{ inputs.operation }}
+          QUEUE_ATTEMPT: ${{ inputs.queue_attempt }}
+          GATEWAY_SHA: ${{ inputs.gateway_sha }}
+          PREVIEW_RUN_URL: ${{ inputs.preview_run_url }}
+          RETRY_AT: ${{ steps.request.outputs.error_retry_at }}
+          ERROR_HTTP_STATUS: ${{ steps.request.outputs.error_http_status }}
+          ERROR_CODE: ${{ steps.request.outputs.error_code }}
+          ERROR_STAGE: ${{ steps.request.outputs.error_stage }}
+          ERROR_SUMMARY: ${{ steps.request.outputs.error_summary }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          retry_at=os.environ.get("RETRY_AT","")
+          if not retry_at:
+              raise SystemExit("UPSTREAM_ERROR result omitted retry_at")
+          try:
+              attempt=max(1,int(os.environ.get("QUEUE_ATTEMPT","1")))
+          except ValueError:
+              attempt=1
+          record={"status":"queued" if attempt < 6 else "manual_review","retry_safe":True,
+              "request_id":os.environ["REQUEST_ID"],"request_digest":os.environ["REQUEST_DIGEST"],
+              "actor_id":os.environ["ACTOR_ID"],"repository":os.environ["REPOSITORY"],
+              "idempotency_key":os.environ.get("IDEMPOTENCY_KEY",""),"operation":os.environ["OPERATION"],
+              "attempt":attempt,"retry_at":retry_at,"gateway_sha":os.environ["GATEWAY_SHA"],
+              "preview_run":os.environ["PREVIEW_RUN_URL"],
+              "upstream_error":{"http_status":os.environ.get("ERROR_HTTP_STATUS",""),
+                  "code":os.environ.get("ERROR_CODE","GITHUB_UPSTREAM_ERROR"),
+                  "stage":os.environ.get("ERROR_STAGE","source_issue_read")}}
+          if record["status"] == "manual_review":
+              record["reason"]="maximum automatic upstream retry count reached"
+          Path("gateway-queue-comment.txt").write_text("gateway-queue:v1\n"+json.dumps(record,ensure_ascii=False,sort_keys=True,indent=2),encoding="utf-8")
+          summary=["### GitHub API upstream error",f"- HTTP status: {record['upstream_error']['http_status']}",
+              f"- Stage: {record['upstream_error']['stage']}",f"- Retry scheduled at: {retry_at}",
+              f"- Attempt: {attempt} of 6"]
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as handle: handle.write("\n".join(summary)+"\n")
+          PY
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" -f "labels[]=gateway-request" >/dev/null
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-queue-comment.txt)"
+          echo "Upstream preflight request queued until $RETRY_AT (HTTP $ERROR_HTTP_STATUS)."
+
       - name: Publish a sanitized failure result
         id: publish-failure
-        if: failure() && steps.execute.outputs.error_category != 'RATE_LIMITED' && steps.target-visibility.outputs.private_target != 'true'
+        if: failure() && steps.execute.outputs.error_category != 'RATE_LIMITED' && steps.queue-upstream-retry.outcome != 'success' && steps.target-visibility.outputs.private_target != 'true'
         env:
           GH_TOKEN: ${{ steps.gateway-app-token.outputs.token || github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
@@ -862,13 +948,13 @@ jobs:
           QUEUE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ inputs.queue_run_id }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           EXECUTOR_OUTCOME: ${{ steps.execute.outcome || 'unknown' }}
-          ERROR_CATEGORY: ${{ steps.atomic-claim.outputs.error_category || steps.execute.outputs.error_category || (steps.execute.outcome == 'failure' && 'EXECUTOR_FAILURE_UNCLASSIFIED' || steps.execute.outcome == 'success' && 'POST_EXECUTION_FAILURE' || steps.execute.outcome == 'skipped' && 'PRE_EXECUTION_FAILURE' || 'EXECUTOR_OUTCOME_AMBIGUOUS') }}
-          ERROR_CODE: ${{ steps.atomic-claim.outputs.error_code || steps.execute.outputs.error_code }}
+          ERROR_CATEGORY: ${{ steps.request.outputs.error_category || steps.atomic-claim.outputs.error_category || steps.execute.outputs.error_category || (steps.execute.outcome == 'failure' && 'EXECUTOR_FAILURE_UNCLASSIFIED' || steps.execute.outcome == 'success' && 'POST_EXECUTION_FAILURE' || steps.execute.outcome == 'skipped' && 'PRE_EXECUTION_FAILURE' || 'EXECUTOR_OUTCOME_AMBIGUOUS') }}
+          ERROR_CODE: ${{ steps.request.outputs.error_code || steps.atomic-claim.outputs.error_code || steps.execute.outputs.error_code }}
           ERROR_HTTP_STATUS: ${{ steps.execute.outputs.error_http_status }}
-          ERROR_STAGE: ${{ steps.atomic-claim.outputs.error_stage || steps.execute.outputs.error_stage }}
-          ERROR_RETRYABLE: ${{ steps.atomic-claim.outputs.error_retryable || steps.execute.outputs.error_retryable || 'false' }}
+          ERROR_STAGE: ${{ steps.request.outputs.error_stage || steps.atomic-claim.outputs.error_stage || steps.execute.outputs.error_stage }}
+          ERROR_RETRYABLE: ${{ steps.request.outputs.error_retryable || steps.atomic-claim.outputs.error_retryable || steps.execute.outputs.error_retryable || 'false' }}
           ERROR_ACCEPTED_PERMISSIONS: ${{ steps.execute.outputs.error_accepted_permissions }}
-          ERROR_SUMMARY: ${{ steps.atomic-claim.outputs.error_summary || steps.execute.outputs.error_summary || (steps.execute.outcome == 'failure' && 'The executor failed without publishing structured diagnostics. Inspect the exact workflow step; do not retry an ambiguous Apply.' || steps.execute.outcome == 'success' && 'The executor completed but a later result-publication step failed; treat the outcome as ambiguous and do not retry.' || steps.execute.outcome == 'skipped' && 'Execution stopped before the registered executor ran. Inspect the first failed preflight or validation step.' || 'The executor outcome could not be established; do not retry.') }}
+          ERROR_SUMMARY: ${{ steps.request.outputs.error_summary || steps.atomic-claim.outputs.error_summary || steps.execute.outputs.error_summary || (steps.execute.outcome == 'failure' && 'The executor failed without publishing structured diagnostics. Inspect the exact workflow step; do not retry an ambiguous Apply.' || steps.execute.outcome == 'success' && 'The executor completed but a later result-publication step failed; treat the outcome as ambiguous and do not retry.' || steps.execute.outcome == 'skipped' && 'Execution stopped before the registered executor ran. Inspect the first failed preflight or validation step.' || 'The executor outcome could not be established; do not retry.') }}
           ERROR_MUTATION_EVIDENCE: ${{ steps.atomic-claim.outputs.error_mutation_evidence || steps.execute.outputs.error_mutation_evidence || '[]' }}
           CLAIM_MUTATION_COUNT: ${{ steps.atomic-claim.outputs.mutation_count || '0' }}
           CLAIM_MUTATION_EVIDENCE_SHA256: ${{ steps.atomic-claim.outputs.mutation_evidence_sha256 || '' }}
@@ -935,8 +1021,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
-          ERROR_CATEGORY: ${{ steps.atomic-claim.outputs.error_category || steps.execute.outputs.error_category }}
-          ERROR_RETRYABLE: ${{ steps.atomic-claim.outputs.error_retryable || steps.execute.outputs.error_retryable || 'false' }}
+          ERROR_CATEGORY: ${{ steps.request.outputs.error_category || steps.atomic-claim.outputs.error_category || steps.execute.outputs.error_category }}
+          ERROR_RETRYABLE: ${{ steps.request.outputs.error_retryable || steps.atomic-claim.outputs.error_retryable || steps.execute.outputs.error_retryable || 'false' }}
           ERROR_MUTATION_EVIDENCE: ${{ steps.atomic-claim.outputs.error_mutation_evidence || steps.execute.outputs.error_mutation_evidence || '[]' }}
         run: |
           set -euo pipefail
