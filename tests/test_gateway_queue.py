@@ -312,6 +312,20 @@ class BoundedRecoveryInventoryTests(unittest.TestCase):
         self.assertGreaterEqual(MAX_TERMINAL_RECOVERY_PAGES,12)
         self.assertGreaterEqual(MAX_TERMINAL_RECOVERY_ISSUES,1160)
 
+    def test_pages_fail_closed_when_terminal_recovery_record_budget_is_exceeded(self):
+        from scripts.process_gateway_queue import pages
+
+        repository="mojtaba-arvin/github-agent-gateway"
+        with patch("scripts.process_gateway_queue.api",return_value=([{"number":1},{"number":2}],{})):
+            with self.assertRaisesRegex(ValueError,"2-record safety limit"):
+                pages(
+                    "token",
+                    f"/repos/{repository}/issues?state=closed&labels=gateway-request&per_page=100",
+                    repository,"1485549376",
+                    max_pages=MAX_TERMINAL_RECOVERY_PAGES,
+                    max_records=1
+                )
+
     def test_main_uses_expanded_bound_only_for_terminal_recovery(self):
         source=Path(__file__).resolve().parents[1] / "scripts/process_gateway_queue.py"
         content=source.read_text(encoding="utf-8")
