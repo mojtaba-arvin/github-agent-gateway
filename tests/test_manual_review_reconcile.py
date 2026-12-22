@@ -31,7 +31,9 @@ class ManualReviewReconciliationTests(unittest.TestCase):
         self.assertIn("github-actions[bot]", content)
         self.assertIn("Recover closed terminal queue records", content)
         self.assertIn("QUEUE_SCAN_MODE: terminal_recovery", content)
-        self.assertIn("if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'", content)
+        self.assertIn("default: manual_review", content)
+        self.assertIn("if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.scan_mode == 'terminal_recovery')", content)
+        self.assertIn("if: github.event_name == 'schedule' || github.event_name == 'issue_comment' || (github.event_name == 'workflow_dispatch' && inputs.scan_mode == 'manual_review')", content)
 
     def test_manual_review_lifecycle_reconciliation_is_scheduled_and_scoped_to_exact_targets(self):
         workflow = Path(__file__).resolve().parents[1] / ".github/workflows/gateway-bootstrap-post-merge-audit.yml"
