@@ -543,6 +543,130 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
         self.assertEqual(data["reconciliation_attempts"], 2)
         self.apply_function.assert_called_once()
 
+    def test_existing_adoption_pr_apply_prefers_current_manifest_digest_over_old_pr_delta(self):
+        context = self.existing_pr_context()
+        self.bind_existing_pr_preview(context)
+        branch_sha = "f" * 40
+        old_digest = "b" * 64
+        planned_digest = "c" * 64
+        self.preview["plan"]["existing_pr"]["pr_delta"] = [{
+            "path": "bootstrap-manifest.json",
+            "action": "replace",
+            "sha256": old_digest,
+            "mode": "100644",
+        }]
+        self.preview["plan"]["manifest_update"] = {
+            "path": "bootstrap-manifest.json",
+            "sha256": planned_digest,
+            "changed": True,
+        }
+        marker = (
+            f"Bootstrap-Existing-PR-Update: 398:397:{context['head_sha']}:"
+            f"{BASE}:{DIGEST}:{KEY}"
+        )
+        self.apply_function.side_effect = RuntimeError("post-write read-back unavailable")
+        self.template_module.graphql_ref.side_effect = lambda _repository, ref_name: {
+            "target": {"oid": BASE if ref_name == "refs/heads/main" else branch_sha}
+        }
+        self.template_module.graphql_commit.return_value = {
+            "message": marker,
+            "parents": {"nodes": [{"oid": context["head_sha"]}]},
+        }
+        pull = {
+            "state": "OPEN", "headRefName": context["head_branch"],
+            "headRefOid": branch_sha, "baseRefName": "main",
+            "headRepository": {"nameWithOwner": REPOSITORY},
+            "baseRepository": {"nameWithOwner": REPOSITORY},
+            "body": "Closes #397", "url": "https://github.com/example-org/example-repo/pull/398",
+        }
+        self.template_module.graphql_pull.return_value = pull
+        self.template_module.graphql_issue.return_value = {
+            "state": "OPEN", "body": "Machine correlation marker: adoption",
+        }
+        self.template_module.tree_map.return_value = (
+            "tree-sha",
+            {"bootstrap-manifest.json": {"type": "blob", "mode": "100644", "oid": "blob-sha"}},
+        )
+        self.template_module.decode_blob.return_value = b"current manifest"
+        self.template_module.sha256.return_value = planned_digest
+
+        result = self.execute_with_mocks(self.request(
+            "template_update_apply",
+            existing_pr=context,
+            destination_base_sha=BASE,
+            plan_digest=DIGEST,
+            idempotency_key=KEY,
+        ))
+
+        self.assertEqual(result["status"], "ok")
+        reconciliation = result["data"]["reconciliation"]
+        self.assertTrue(reconciliation["verified"])
+        self.assertEqual(reconciliation["expected"]["tree_paths"], ["bootstrap-manifest.json"])
+        self.assertEqual(reconciliation["observed"]["attempt"], 1)
+        self.apply_function.assert_called_once()
+
+    def test_existing_adoption_pr_apply_rejects_old_manifest_digest_after_plan_override(self):
+        context = self.existing_pr_context()
+        self.bind_existing_pr_preview(context)
+        branch_sha = "f" * 40
+        old_digest = "b" * 64
+        planned_digest = "c" * 64
+        self.preview["plan"]["existing_pr"]["pr_delta"] = [{
+            "path": "bootstrap-manifest.json",
+            "action": "replace",
+            "sha256": old_digest,
+            "mode": "100644",
+        }]
+        self.preview["plan"]["manifest_update"] = {
+            "path": "bootstrap-manifest.json",
+            "sha256": planned_digest,
+            "changed": True,
+        }
+        marker = (
+            f"Bootstrap-Existing-PR-Update: 398:397:{context['head_sha']}:"
+            f"{BASE}:{DIGEST}:{KEY}"
+        )
+        self.apply_function.side_effect = RuntimeError("post-write read-back unavailable")
+        self.template_module.graphql_ref.side_effect = lambda _repository, ref_name: {
+            "target": {"oid": BASE if ref_name == "refs/heads/main" else branch_sha}
+        }
+        self.template_module.graphql_commit.return_value = {
+            "message": marker,
+            "parents": {"nodes": [{"oid": context["head_sha"]}]},
+        }
+        pull = {
+            "state": "OPEN", "headRefName": context["head_branch"],
+            "headRefOid": branch_sha, "baseRefName": "main",
+            "headRepository": {"nameWithOwner": REPOSITORY},
+            "baseRepository": {"nameWithOwner": REPOSITORY},
+            "body": "Closes #397", "url": "https://github.com/example-org/example-repo/pull/398",
+        }
+        self.template_module.graphql_pull.return_value = pull
+        self.template_module.graphql_issue.return_value = {
+            "state": "OPEN", "body": "Machine correlation marker: adoption",
+        }
+        self.template_module.tree_map.return_value = (
+            "tree-sha",
+            {"bootstrap-manifest.json": {"type": "blob", "mode": "100644", "oid": "blob-sha"}},
+        )
+        self.template_module.decode_blob.return_value = b"old manifest"
+        self.template_module.sha256.return_value = old_digest
+
+        result = self.execute_with_mocks(self.request(
+            "template_update_apply",
+            existing_pr=context,
+            destination_base_sha=BASE,
+            plan_digest=DIGEST,
+            idempotency_key=KEY,
+        ))
+
+        self.assertEqual(result["status"], "partial")
+        reconciliation = result["data"]["reconciliation"]
+        self.assertEqual(reconciliation["reason"], "TREE_DIGEST_MISMATCH")
+        self.assertEqual(reconciliation["observed"]["expected_sha256"], planned_digest)
+        self.assertEqual(reconciliation["observed"]["actual_sha256"], old_digest)
+        self.apply_function.assert_called_once()
+
     def test_existing_adoption_pr_apply_reconciliation_returns_expected_and_observed_mismatch(self):
         context = self.existing_pr_context()
         self.bind_existing_pr_preview(context)

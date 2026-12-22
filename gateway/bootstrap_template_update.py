@@ -104,6 +104,39 @@ def _reconcile_existing_pr_apply(
             expected_tree[path] = {"sha256": digest, "mode": mode}
         else:
             return {"verified": False, "reason": "EXPECTED_PR_DELTA_INVALID", "path": path}
+
+    # The existing PR delta describes the old branch tree. For paths that
+    # the current Preview plans to write, its exact planned digest is newer
+    # and authoritative; otherwise a stale delta can mask the current
+    # manifest bytes and cause a false TREE_DIGEST_MISMATCH.
+    manifest_update = plan.get("manifest_update")
+    if isinstance(manifest_update, dict):
+        manifest_path = manifest_update.get("path")
+        manifest_digest = manifest_update.get("sha256")
+        if (
+            manifest_path != "bootstrap-manifest.json"
+            or not isinstance(manifest_digest, str)
+            or not DIGEST_RE.fullmatch(manifest_digest)
+        ):
+            return {"verified": False, "reason": "EXPECTED_MANIFEST_UPDATE_INVALID"}
+        prior_manifest = expected_tree.get(manifest_path)
+        if prior_manifest is None:
+            if manifest_update.get("changed") is True:
+                return {
+                    "verified": False,
+                    "reason": "EXPECTED_MANIFEST_TREE_ENTRY_UNAVAILABLE",
+                    "path": manifest_path,
+                }
+        else:
+            mode = prior_manifest.get("mode") if isinstance(prior_manifest, dict) else None
+            if mode not in {"100644", "100755"}:
+                return {
+                    "verified": False,
+                    "reason": "EXPECTED_MANIFEST_MODE_UNAVAILABLE",
+                    "path": manifest_path,
+                }
+            expected_tree[manifest_path] = {"sha256": manifest_digest, "mode": mode}
+
     if not expected_tree or len(expected_tree) > 300:
         return {
             "verified": False,
