@@ -7,6 +7,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Fixed
+- Validate the exact version marker, changelog heading, release-notes body, active workflow identity, and timeout before creating an immutable release tag; deterministic precondition failures now produce zero tag or workflow mutations.
+
 ## [0.2.1] - 2026-12-22
 
 ### Fixed
