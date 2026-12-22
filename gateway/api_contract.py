@@ -18,10 +18,12 @@ BOOTSTRAP_SOURCE_REPOSITORY = "mojtaba-arvin/github-repository-bootstrap"
 BOOTSTRAP_SOURCE_COMMIT = "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
 BOOTSTRAP_REPOSITORY_ADMIN_SOURCE_COMMIT = "087fc8e3bea86e2cd3605fe4f1205b13b335b54d"
 BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = "f86f6faaf069fbe7cd93a09f551dd294aa63e5cb"
-# Immutable Bootstrap v0.2.15 release commit; primary GH-021 Template Update source.
-BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "ce6a95f57bb04c658e725558e0dcfad3318d522d"
+# Immutable Bootstrap v0.2.16 release commit; its manifest pins the v0.2.16 functional source.
+BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e"
 BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+    # Previous Bootstrap v0.2.15 release commit; compatibility-only for already-bound work.
+    "ce6a95f57bb04c658e725558e0dcfad3318d522d",
     # Previous Bootstrap v0.2.15 functional source snapshot; compatibility-only for already-bound work.
     "069145619687583c7f3bf0143cf6dc9c0007e9d5",
     # Previous Bootstrap v0.2.14 functional source; compatibility-only for already-bound work.
