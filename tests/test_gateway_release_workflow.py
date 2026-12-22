@@ -377,6 +377,28 @@ class ArtifactInventoryTests(unittest.TestCase):
 
 
 class ReleaseWorkflowExecutionTests(unittest.TestCase):
+    def test_missing_changelog_heading_fails_before_any_tag_mutation(self):
+        request = make_request(body='Release v1.2.3 without the required changelog heading')
+        client = ReleaseWorkflowClient()
+        with self.assertRaisesRegex(TaskError, 'exact matching CHANGELOG.md section heading'):
+            execute(request, 'token', client=client)
+        self.assertEqual(client.calls, [])
+
+    def test_missing_release_workflow_fails_before_any_tag_mutation(self):
+        class MissingWorkflowClient(ReleaseWorkflowClient):
+            def paginate(self, path):
+                if path.endswith('/actions/workflows'): return []
+                return super().paginate(path)
+        client = MissingWorkflowClient()
+        with self.assertRaisesRegex(TaskError, 'exact release workflow must exist once and be active'):
+            execute(make_request(), 'token', client=client)
+        self.assertEqual(client.calls, [])
+
+    def test_mismatched_version_tag_fails_before_any_tag_mutation(self):
+        client = ReleaseWorkflowClient()
+        with self.assertRaisesRegex(TaskError, 'configured version marker and tag template'):
+            execute(make_request(tag_name='v1.2.4'), 'token', client=client)
+        self.assertEqual(client.calls, [])
     def test_one_execution_creates_tag_waits_for_artifact_and_publishes_bundle(self):
         request = make_request()
         client = ReleaseWorkflowClient()
