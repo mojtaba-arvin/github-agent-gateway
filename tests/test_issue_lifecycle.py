@@ -98,6 +98,23 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
         result = {"data": {"errors": [{"code": "UPSTREAM_ERROR"}]}}
         self.assertIsNone(close_reason_for_result("error", result))
 
+    def test_commit_identity_policy_rejections_are_terminal_no_write_outcomes(self):
+        for code in ("COMMIT_IDENTITY_POLICY_REJECTED", "BOOTSTRAP_REQUIRES_TRUSTED_BASE_SUPPORT"):
+            with self.subTest(code=code):
+                result = {
+                    "status": "error",
+                    "operation": "rest.pull_requests.update_branch",
+                    "data": {"errors": [{"code": code, "message": "policy rejected before mutation"}]},
+                }
+                self.assertEqual(close_reason_for_result("error", result), "not_planned")
+
+    def test_mixed_policy_and_unknown_errors_remain_terminal_only_for_known_no_write_code(self):
+        result = {"data": {"errors": [
+            {"code": "COMMIT_IDENTITY_POLICY_REJECTED"},
+            {"code": "UPSTREAM_ERROR"},
+        ]}}
+        self.assertEqual(close_reason_for_result("error", result), "not_planned")
+
     def test_explicit_cancellation_is_not_planned(self):
         self.assertEqual(close_reason_for_result("cancelled"), "not_planned")
 

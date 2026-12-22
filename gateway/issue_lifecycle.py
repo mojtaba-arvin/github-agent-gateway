@@ -49,15 +49,20 @@ def close_reason_for_result(status: object, result: object = None) -> str | None
     data = result.get("data")
     if isinstance(data, dict):
         errors = data.get("errors")
-        if isinstance(errors, list) and any(
-            isinstance(item, dict) and item.get("code") in {
-                "STALE_HEAD", "STALE_BRANCH_SHA", "STALE_DEFAULT_BRANCH_SHA"
+        if isinstance(errors, list):
+            codes = {
+                item.get("code") for item in errors
+                if isinstance(item, dict) and isinstance(item.get("code"), str)
             }
-            for item in errors
-        ):
-            # Stale preconditions are verified before the requested mutation.
-            # The attempt is terminal; the actor must refresh and resubmit.
-            return "not_planned"
+            if codes & {
+                "STALE_HEAD", "STALE_BRANCH_SHA", "STALE_DEFAULT_BRANCH_SHA",
+                # These policy checks run before the requested Git ref mutation.
+                # A corrected request requires explicit target-owner action; do
+                # not retry or silently weaken the target repository policy.
+                "COMMIT_IDENTITY_POLICY_REJECTED",
+                "BOOTSTRAP_REQUIRES_TRUSTED_BASE_SUPPORT",
+            }:
+                return "not_planned"
     if (
         result.get("capability_id") != "GH-021"
         or result.get("operation") != "bootstrap.adoption"
