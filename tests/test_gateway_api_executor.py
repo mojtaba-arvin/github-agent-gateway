@@ -3777,7 +3777,7 @@ class RepositoryAutoMergeExecutionTests(unittest.TestCase):
         self.assertTrue(result["data"]["verified"])
         self.assertEqual(len(client.writes), 1)
         self.assertEqual(client.writes[0][0], "PATCH")
-        self.assertEqual(len(client.get_calls), 3)
+        self.assertEqual(len(client.get_calls), 4)
         sleep.assert_called_once_with(0.25)
 
     def test_auto_merge_update_fails_fast_on_readback_identity_mismatch(self):
