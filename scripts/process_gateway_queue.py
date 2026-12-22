@@ -788,7 +788,7 @@ def should_load_issue_comments(issue:dict[str,Any],scan_mode:str)->bool:
     if scan_mode=="active_queue":
         return "gateway-request" in labels
     if scan_mode=="orphan_reconcile":
-        return bool({"gateway-request",MANUAL_REVIEW_LABEL}&labels)
+        return bool({"gateway-request",MANUAL_REVIEW_LABEL,LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL}&labels)
     if scan_mode=="manual_review":
         return (
             issue.get("state")=="open"
@@ -1862,7 +1862,7 @@ def main()->int:
                 raise ValueError("manual-review issue number is invalid")
             candidate=api(token,"GET",f"/repos/{owner}/{name}/issues/{int(issue_number)}")
             labels={item.get("name") for item in (candidate.get("labels") or []) if isinstance(item,dict)}
-            if MANUAL_REVIEW_LABEL in labels and "gateway-request" not in labels:
+            if has_reconciliation_label(labels) and "gateway-request" not in labels:
                 review_issues=[candidate]
         else:
             review_state="open" if scan_mode=="manual_review" else "all"
@@ -2141,8 +2141,6 @@ def main()->int:
                     else: summary.append(f"Issue #{issue['number']}: terminal result recorded; queue label cleanup deferred.")
             if reconciled.get("status")=="manual_review":
                 index_manual_review(token,owner,name,repository,repository_id,issue,reconciled,manual_reviews)
-            elif reconciled.get("status")=="awaiting_merge":
-                index_awaiting_merge(token,owner,name,issue)
             elif reconciled.get("status") in {"completed","failed"}:
                 for stale_label in (MANUAL_REVIEW_LABEL,LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL):
                     try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/{stale_label}")
@@ -2157,9 +2155,9 @@ def main()->int:
                 note_due_not_selected(issue,record,"manual-review scan is read-only; active queue scan owns admission")
             if status=="manual_review":
                 index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
-                summary.append(f"Issue #{issue['number']}: manual-review record remains unresolved; Apply withheld.")
+                summary.append(f"Issue #{issue['number']}: bounded reconciliation remains unresolved; Apply withheld.")
             else:
-                summary.append(f"Issue #{issue['number']}: manual-review label has a non-manual queue state; Apply withheld.")
+                summary.append(f"Issue #{issue['number']}: reconciliation label has a non-reconciliation queue state; Apply withheld.")
             continue
         if status=="queued" and issue.get("state")!="open":
             record["status"]="manual_review"
@@ -2240,14 +2238,15 @@ def main()->int:
             if status=="manual_review":
                 if should_archive_closed_manual_review(issue,status,issue_labels,scan_mode):
                     try:
-                        api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/{MANUAL_REVIEW_LABEL}")
-                        summary.append(f"Issue #{issue['number']}: closed manual-review record archived from the active index; historical marker retained.")
+                        for stale_label in (MANUAL_REVIEW_LABEL,LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL):
+                            api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/{stale_label}")
+                        summary.append(f"Issue #{issue['number']}: closed reconciliation record archived from the active index; historical marker retained.")
                     except QueueAPIError as exc:
                         if exc.status==404: mark_handled_http_error(exc,404)
                         else: summary.append(f"Issue #{issue['number']}: closed manual-review index cleanup deferred.")
                     continue
                 index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
-                summary.append(f"Issue #{issue['number']}: queue status manual_review; awaiting a verifiable terminal result.")
+                summary.append(f"Issue #{issue['number']}: queue status manual_review; owner and 60-minute deadline are recorded; read-only reconciliation only.")
             continue
         if not dispatch_is_authorized(record):
             summary.append(f"Issue #{issue['number']}: queue record is in manual review or is not authorized for dispatch; skipped.")
