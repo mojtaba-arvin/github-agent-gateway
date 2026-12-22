@@ -183,7 +183,7 @@ class BundleProductNamespaceContractTests(unittest.TestCase):
     def test_sdk_bundle_uses_independent_version_paths_and_tag_prefix(self):
         request = make_request(
             tag_name="sdk-v0.1.0-beta.1",
-            body="# SDK release sdk-v0.1.0-beta.1\\n\\n## [0.1.0-beta.1] - 2026-12-22\\n\\n### Fixed\\n- Publish SDK AARs.\\n",
+            body="# SDK release sdk-v0.1.0-beta.1\n\n## [0.1.0-beta.1] - 2026-12-22\n\n### Fixed\n- Publish SDK AARs.\n",
             version_file="callrecorder-sdk/VERSION",
             changelog_file="callrecorder-sdk/CHANGELOG.md",
             tag_prefix="sdk-v",
