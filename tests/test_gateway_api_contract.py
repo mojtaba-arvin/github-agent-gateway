@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 import unittest
 
-from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, CAPABILITY_TRANSPORTS, MARKER, OPERATIONS, PERMISSION_INPUTS, parse_request, permission_outputs, required_permissions_for_request, template_update_idempotency_key
+from gateway.api_contract import BOOTSTRAP_LEGACY_SOURCE_COMMIT, BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, CAPABILITY_TRANSPORTS, MARKER, OPERATIONS, PERMISSION_INPUTS, parse_request, permission_outputs, required_permissions_for_request, template_update_idempotency_key
 from gateway.api_executor import GitHubAPIError, GitHubClient, TaskError, _run_name_contains_request_input, _workflow_declares_dispatch_input
 
 REPOSITORY = "example-org/example-repo"
@@ -23,7 +23,8 @@ def body(operation: str, params: dict, *, repository: str = REPOSITORY, request_
 
 class GatewayRequestContractTests(unittest.TestCase):
     def test_gh021_uses_bootstrap_revision_with_optional_process_label(self):
-        self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
+        self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e")
+        self.assertEqual(BOOTSTRAP_LEGACY_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
         self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "f86f6faaf069fbe7cd93a09f551dd294aa63e5cb")
         self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e")
         self.assertIn("069145619687583c7f3bf0143cf6dc9c0007e9d5", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
