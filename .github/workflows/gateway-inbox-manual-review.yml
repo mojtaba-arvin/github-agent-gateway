@@ -1,6 +1,6 @@
 name: Gateway manual-review reconciliation
 
-run-name: Gateway manual review / ${{ inputs.gateway_request_id }}
+run-name: Gateway manual review / ${{ inputs.gateway_request_id }} / ${{ inputs.reconciliation_generation || 'default' }}
 
 on:
   workflow_dispatch:
@@ -17,6 +17,11 @@ on:
         options:
           - manual_review
           - terminal_recovery
+      reconciliation_generation:
+        description: Unique operator-selected generation for an explicitly authorized repeat of this idempotent sweep
+        type: string
+        required: false
+        default: default
   issue_comment:
     types: [created]
   schedule:
