@@ -2021,13 +2021,16 @@ def _publish_release_from_workflow(client: GitHubClient, request: GatewayRequest
     tag_created = False
     try:
         existing_ref = client.get(tag_ref)
+    except GitHubAPIError as error:
+        if error.status != 404:
+            raise
+        existing_ref = None
+    if existing_ref is not None:
         if not isinstance(existing_ref, dict):
             raise TaskError('existing release tag ref metadata is malformed')
         if _resolve_tag_commit(client, repo, p['tag_name']) != p['target_sha']:
             raise TaskError('existing immutable release tag points to a different source commit')
-    except GitHubAPIError as error:
-        if error.status != 404:
-            raise
+    else:
         tag_object, _ = client.request('POST', repo + '/git/tags', {
             'tag': p['tag_name'], 'message': p['tag_message'],
             'object': p['target_sha'], 'type': 'commit',
