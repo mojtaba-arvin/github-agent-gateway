@@ -143,7 +143,8 @@
                   "source_commit": {
                     "const": "9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e",
                     "description": "Exact approved immutable Bootstrap v0.2.16 release commit for all new standard-agent initial-adoption Preview requests.",
-                    "default": "9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e",
+                    "default": "9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e"
+                  },
                   "profile": {
                     "const": "standard-agent"
                   }
@@ -172,7 +173,8 @@
                     "type": "string",
                     "enum": ["9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e", "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"],
                     "description": "Use the immutable Bootstrap v0.2.16 release for new Apply. The legacy v0.1.0-dev.19 commit is accepted only for an already-bound Apply carrying the exact READY Preview destination_base_sha, plan_digest, and idempotency_key.",
-                    "default": "9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e",
+                    "default": "9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e"
+                  },
                   "profile": {
                     "const": "standard-agent"
                   },
