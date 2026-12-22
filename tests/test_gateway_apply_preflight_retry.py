@@ -16,7 +16,7 @@ class GatewayApplyPreflightRetryTests(unittest.TestCase):
         request_step = self.workflow.split("id: request", 1)[1].split("      - name: Validate envelope", 1)[0]
         self.assertIn("attempt=1", request_step)
         self.assertIn("500|502|503|504", request_step)
-        self.assertIn("attempt < 3", request_step)
+        self.assertIn('-lt 3', request_step)
         self.assertIn("error_category=UPSTREAM_ERROR", request_step)
         self.assertIn("error_code=GITHUB_UPSTREAM_ERROR", request_step)
         self.assertIn("error_stage=source_issue_read", request_step)
