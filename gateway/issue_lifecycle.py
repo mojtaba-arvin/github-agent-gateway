@@ -63,6 +63,17 @@ def close_reason_for_result(status: object, result: object = None) -> str | None
                 "BOOTSTRAP_REQUIRES_TRUSTED_BASE_SUPPORT",
             }:
                 return "not_planned"
+            if (
+                "DUPLICATE_IDEMPOTENCY_KEY" in codes
+                and result.get("operation") == "workflow.dispatch"
+                and data.get("dispatch_accepted") is not True
+                and not result.get("workflow_run")
+                and not result.get("workflow_run_id")
+            ):
+                # The exact workflow/ref/input tuple was already admitted by
+                # another request. The duplicate is rejected before a target
+                # dispatch; preserve the atomic claim as an audit record.
+                return "not_planned"
     if (
         result.get("capability_id") != "GH-021"
         or result.get("operation") != "bootstrap.adoption"
