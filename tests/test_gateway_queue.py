@@ -1256,6 +1256,8 @@ class GatewayQueueRecordTests(unittest.TestCase):
             self.assertEqual(verified_result_comments_for_record("token", "mojtaba-arvin/github-agent-gateway", record, [comment(digest="b" * 64)]), [])
             self.assertEqual(verified_result_comments_for_record("token", "mojtaba-arvin/github-agent-gateway", record, [comment(target="mojtaba-arvin/other")]), [])
             self.assertEqual(verified_result_comments_for_record("token", "mojtaba-arvin/github-agent-gateway", record, [comment(preview="43")]), [])
+        legacy_title_run = {**apply_run, "display_title": "Gateway Issue Inbox / gateway-test / " + "a" * 64}
+        self.assertTrue(is_exact_apply_run(legacy_title_run, "mojtaba-arvin/github-agent-gateway", "42", "gateway-test", "a" * 64))
         wrong_run = {**apply_run, "display_title": "Gateway Issue Inbox / another-request / " + "a" * 64}
         self.assertFalse(is_exact_apply_run(wrong_run, "mojtaba-arvin/github-agent-gateway", "42", "gateway-test", "a" * 64))
         queue_suffix_run = {**apply_run, "display_title": "Gateway Issue Inbox / gateway-test / " + "a" * 64 + " / queue"}
