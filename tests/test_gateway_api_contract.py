@@ -267,7 +267,8 @@ class GatewayRequestContractTests(unittest.TestCase):
         destination_sha = apply["properties"]["destination_base_sha"]
         self.assertEqual(destination_sha.get("pattern"), "^[0-9a-f]{40}$")
         self.assertNotIn("const", destination_sha)
-        self.assertEqual(apply["properties"]["source_commit"]["const"], BOOTSTRAP_SOURCE_COMMIT)
+        self.assertEqual(apply["properties"]["source_commit"]["default"], BOOTSTRAP_SOURCE_COMMIT)
+        self.assertEqual(set(apply["properties"]["source_commit"]["enum"]), {BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_LEGACY_SOURCE_COMMIT})
 
     def test_gateway_instance_qualification_requires_explicit_complete_identity_and_permissions(self):
         config = {
