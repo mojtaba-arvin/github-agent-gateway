@@ -98,6 +98,13 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
         self.assertIn('cron: "2-59/5 * * * *"', queue)
         self.assertIn("QUEUE_SCAN_MODE: ${{ github.event.schedule == '13,43 * * * *' && 'orphan_reconcile' || inputs.scan_mode || 'active_queue' }}", queue)
 
+    def test_preview_requires_protocol_marker_at_the_start_of_the_issue_body(self):
+        root = Path(__file__).resolve().parents[1]
+        preview = (root / ".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
+        self.assertIn("startsWith(github.event.issue.body || '', 'gateway-request:v1')", preview)
+        self.assertNotIn("contains(github.event.issue.body || '', 'gateway-request:v1')", preview)
+        self.assertIn(r'if not body.startswith("gateway-request:v1\n"):', preview)
+
     def test_pending_work_index_skips_gateway_request_transport_issues(self):
         root = Path(__file__).resolve().parents[1]
         pending = (root / ".github/workflows/pending-actions.yml").read_text(encoding="utf-8")
