@@ -1160,7 +1160,7 @@ class ArtifactBackedReleaseUploadTests(unittest.TestCase):
     def test_pull_request_branch_update_requires_positive_number_and_full_lowercase_head_sha(self):
         params = {"pull_number": 12, "expected_head_sha": SHA}
         parsed = parse_request(body("rest.pull_requests.update_branch", params))
-        self.assertEqual(parsed.permissions, {"pull_requests": "write", "contents": "write"})
+        self.assertEqual(parsed.permissions, {"pull_requests": "write", "contents": "write", "workflows": "write"})
         self.assertTrue(parsed.spec.high_risk)
         invalid = [
             {"pull_number": 0, "expected_head_sha": SHA},
