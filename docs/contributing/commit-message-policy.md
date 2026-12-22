@@ -47,4 +47,4 @@ The main-branch ruleset is active and has no bypass actors. It:
 
 The `PR gate` is therefore required for merges to `main`. Its workflow runs the repository unit-test suite and policy checks, including branch-name, commit-message, workflow-template, and catalog validation.
 
-Repository metadata currently reports `main.protected=false`. That field describes classic branch protection; it is not evidence that `main` is unprotected by rulesets. The detailed classic branch-protection endpoint is unavailable to the connected GitHub integration (403), while the Rulesets API read successfully confirms the active ruleset configuration above.
+Repository metadata currently reports `main.protected=false`. That field describes classic branch protection; it is not evidence that `main` is unprotected by rulesets. The classic branch-protection endpoint returns 404 (no classic branch-protection resource is configured), while the Rulesets API successfully confirms the active branch and tag rulesets above.
