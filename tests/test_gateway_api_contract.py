@@ -2118,7 +2118,7 @@ class ReleaseWorkflowDocumentationConsistencyTests(unittest.TestCase):
         self.assertIn("changelog_file", section)
         self.assertIn("tag_prefix=sdk-v", section)
 
-        bundle_section = skill.split("### GH-008 — one-request target Release bundle publication", 1)[1].split("\\n### Python/PyPI", 1)[0]
+        bundle_section = skill.split("### GH-008 — one-request target Release bundle publication", 1)[1].split("\n### Python/PyPI", 1)[0]
         self.assertIn("Actions:read and Contents:write", bundle_section)
         self.assertIn("Administration:write is not required", bundle_section)
         self.assertIn("version_file", bundle_section)
