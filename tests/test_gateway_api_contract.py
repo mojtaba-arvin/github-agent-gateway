@@ -2118,6 +2118,13 @@ class ReleaseWorkflowDocumentationConsistencyTests(unittest.TestCase):
         self.assertIn("changelog_file", section)
         self.assertIn("tag_prefix=sdk-v", section)
 
+        bundle_section = skill.split("### GH-008 — one-request target Release bundle publication", 1)[1].split("\\n### Python/PyPI", 1)[0]
+        self.assertIn("Actions:read and Contents:write", bundle_section)
+        self.assertIn("Administration:write is not required", bundle_section)
+        self.assertIn("version_file", bundle_section)
+        self.assertIn("changelog_file", bundle_section)
+        self.assertIn("tag_prefix=sdk-v", bundle_section)
+
         catalog = json.loads((root / "docs/reference/gateway/github-app-capabilities.json").read_text(encoding="utf-8"))
         capability = next(item for item in catalog["capabilities"] if item["id"] == "GH-008")
         self.assertEqual(set(capability["required_permissions"]), {"actions:write", "contents:write"})
