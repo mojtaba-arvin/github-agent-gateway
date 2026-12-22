@@ -2111,7 +2111,7 @@ class ReleaseWorkflowDocumentationConsistencyTests(unittest.TestCase):
     def test_gh008_skill_and_capability_catalog_match_the_executable_permission_contract(self):
         root = Path(__file__).resolve().parents[1]
         skill = (root / "skills/github-agent-gateway/SKILL.md").read_text(encoding="utf-8")
-        section = skill.split("### GH-008 — one-command tag-to-Release publication", 1)[1].split("\\n### GH-", 1)[0]
+        section = skill.split("### GH-008 — one-command tag-to-Release publication", 1)[1].split("\n### GH-", 1)[0]
         self.assertIn("Actions:write and Contents:write", section)
         self.assertIn("Administration:write is not required", section)
         self.assertIn("version_file", section)
