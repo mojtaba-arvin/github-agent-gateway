@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 from typing import Any
-from .api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY, GatewayRequest, TaskError
+from .api_contract import BOOTSTRAP_INITIAL_ADOPTION_APPLY_SOURCE_COMMITS, BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY, GatewayRequest, TaskError
 from .api_executor import _result
 from .bootstrap_github_api_client import GatewayAppGitHubApiClient
 
@@ -880,6 +880,18 @@ def _preview_target_context(
     return default_branch, destination_base_sha
 
 
+def _validate_bootstrap_source_for_operation(operation: str, source_commit: str) -> None:
+    if operation == "preview":
+        if source_commit != BOOTSTRAP_SOURCE_COMMIT:
+            raise TaskError("new initial-adoption Preview must use the immutable Bootstrap v0.2.19 release commit")
+        return
+    if operation == "apply":
+        if source_commit not in BOOTSTRAP_INITIAL_ADOPTION_APPLY_SOURCE_COMMITS:
+            raise TaskError("Apply source is not an approved immutable Bootstrap revision")
+        return
+    raise TaskError("unsupported initial-adoption operation")
+
+
 def execute(
     request: GatewayRequest,
     *,
@@ -892,8 +904,7 @@ def execute(
 ) -> dict[str, Any]:
     params = request.params
     source_commit = params["source_commit"]
-    if source_commit != BOOTSTRAP_SOURCE_COMMIT:
-        raise TaskError("request does not match the Gateway-approved immutable Bootstrap revision")
+    _validate_bootstrap_source_for_operation(params.get("operation", ""), source_commit)
     if not isinstance(target_app_token, str) or not target_app_token:
         raise TaskError("the target-scoped Gateway App installation token is unavailable")
     if (not isinstance(child_app_token, str) or not child_app_token
