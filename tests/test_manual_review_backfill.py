@@ -21,9 +21,9 @@ class ManualReviewBackfillPlanTests(unittest.TestCase):
     def test_deterministic_terminal_result_is_only_a_close_candidate(self):
         reconciled = {'status': 'failed', 'terminal_status': 'error',
                       'terminal_result_payload': {'data': {'errors': [{'code': 'COMMIT_IDENTITY_POLICY_REJECTED'}]}}}
-        with patch('scripts.plan_gateway_manual_review_backfill.terminal_record', return_value=reconciled),
-             patch('scripts.plan_gateway_manual_review_backfill.close_reason_for_result', return_value='not_planned'):
-            result = classify_record({'request_id': 'request-2'}, [])
+        with patch('scripts.plan_gateway_manual_review_backfill.terminal_record', return_value=reconciled):
+            with patch('scripts.plan_gateway_manual_review_backfill.close_reason_for_result', return_value='not_planned'):
+                result = classify_record({'request_id': 'request-2'}, [])
         self.assertEqual(result['classification'], 'terminal_close_candidate')
         self.assertEqual(result['close_reason'], 'not_planned')
 
