@@ -32,6 +32,7 @@ MAX_RECOVERY_RECONCILE_ISSUES=100
 MAX_RECOVERY_DISPATCHING_RECORDS=20
 MANUAL_REVIEW_LABEL="gateway-manual-review"
 MANUAL_REVIEW_LABEL_READY=False
+AWAITING_MERGE_LABEL_READY=False
 APPLY_TIMEOUT_MINUTES=20
 LEASE_SLOT_MINUTES=APPLY_TIMEOUT_MINUTES+5
 LEASE_SAFETY_MINUTES=15
@@ -76,6 +77,27 @@ def index_manual_review(token:str,owner:str,name:str,repository:str,repository_i
             if exc.status!=404: raise
             mark_handled_http_error(exc,404)
     add_manual_review(items,issue,record)
+
+def index_awaiting_merge(token:str,owner:str,name:str,issue:dict[str,Any])->None:
+    global AWAITING_MERGE_LABEL_READY
+    if not AWAITING_MERGE_LABEL_READY:
+        try:
+            api(token,'POST',f'/repos/{owner}/{name}/labels',{'name':'gateway-awaiting-merge','color':'1d76db','description':'Consumer PR awaits merge and post-merge audit; automatic replay is disabled'})
+        except QueueAPIError as exc:
+            if exc.status!=422: raise
+            mark_handled_http_error(exc,422)
+        AWAITING_MERGE_LABEL_READY=True
+    number=issue.get('number')
+    if type(number) is not int: raise ValueError('awaiting-merge Issue number is invalid')
+    labels={item.get('name') for item in (issue.get('labels') or []) if isinstance(item,dict)}
+    if 'gateway-awaiting-merge' not in labels:
+        api(token,'POST',f'/repos/{owner}/{name}/issues/{number}/labels',{'labels':['gateway-awaiting-merge']})
+    for stale in ('gateway-manual-review','gateway-request'):
+        if stale in labels:
+            try: api(token,'DELETE',f'/repos/{owner}/{name}/issues/{number}/labels/{stale}')
+            except QueueAPIError as exc:
+                if exc.status!=404: raise
+                mark_handled_http_error(exc,404)
 class QueueAPIError(RuntimeError):
     def __init__(self,status:int,headers:Any,message:str=""):
         self.status=status
@@ -1141,7 +1163,7 @@ def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str
         "dispatched":"completed","dispatched_unmatched":"manual_review","already_dispatched":"manual_review","partial":"manual_review",
         "rejected":"failed","duplicate":"failed"}[result_status]
     if waiting_for_bootstrap_merge:
-        queue_status = "manual_review"
+        queue_status = "awaiting_merge"
     updated.update(status=queue_status,terminal_status=result_status,
         terminal_result_comment_id=str(comment.get("id","")),
         terminal_result_url=comment.get("html_url") or comment.get("url") or "",
@@ -2072,6 +2094,8 @@ def main()->int:
                     else: summary.append(f"Issue #{issue['number']}: terminal result recorded; queue label cleanup deferred.")
             if reconciled.get("status")=="manual_review":
                 index_manual_review(token,owner,name,repository,repository_id,issue,reconciled,manual_reviews)
+            elif reconciled.get("status")=="awaiting_merge":
+                index_awaiting_merge(token,owner,name,issue)
             elif reconciled.get("status") in {"completed","failed"}:
                 try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/{MANUAL_REVIEW_LABEL}")
                 except QueueAPIError as exc:

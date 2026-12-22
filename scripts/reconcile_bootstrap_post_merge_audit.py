@@ -179,7 +179,7 @@ def _gateway_repository() -> tuple[str, str, str]:
 def discover() -> dict[str, Any]:
     token = os.environ["GH_TOKEN"]
     owner, name, _ = _gateway_repository()
-    issues = _all_pages(token, f"/repos/{owner}/{name}/issues?state=open&labels=gateway-manual-review")
+    issues = _all_pages(token, f"/repos/{owner}/{name}/issues?state=open&labels=gateway-awaiting-merge")
     include = []
     for issue in issues:
         if "pull_request" in issue or type(issue.get("number")) is not int:
@@ -283,7 +283,22 @@ def _post_merge_audit_result(token: str, owner: str, name: str, issue_number: in
         api(token, "PATCH", f"/repos/{owner}/{name}/issues/{issue_number}",
             {"state": "closed", "state_reason": "completed"})
         try:
-            api(token, "DELETE", f"/repos/{owner}/{name}/issues/{issue_number}/labels/gateway-manual-review")
+            api(token, "DELETE", f"/repos/{owner}/{name}/issues/{issue_number}/labels/gateway-awaiting-merge")
+        except QueueAPIError as exc:
+            if exc.status != 404:
+                raise
+    else:
+        try:
+            api(token, "POST", f"/repos/{owner}/{name}/labels", {
+                "name": "gateway-manual-review", "color": "d93f0b",
+                "description": "Gateway request requires operator review; automatic replay is disabled"})
+        except QueueAPIError as exc:
+            if exc.status != 422:
+                raise
+        api(token, "POST", f"/repos/{owner}/{name}/issues/{issue_number}/labels",
+            {"labels": ["gateway-manual-review"]})
+        try:
+            api(token, "DELETE", f"/repos/{owner}/{name}/issues/{issue_number}/labels/gateway-awaiting-merge")
         except QueueAPIError as exc:
             if exc.status != 404:
                 raise
@@ -374,7 +389,7 @@ def reconcile() -> None:
         or not isinstance(pull.get("merge_commit_sha"), str)
         or not re.fullmatch(r"[0-9a-f]{40}", pull["merge_commit_sha"])
     ):
-        print("Bootstrap Template Update PR is not merged yet; source request remains in manual review.")
+        print("Bootstrap Template Update PR is not merged yet; source request remains in awaiting-merge.")
         return
     base_repo = pull.get("base", {}).get("repo", {}) if isinstance(pull.get("base"), dict) else {}
     head_repo = pull.get("head", {}).get("repo", {}) if isinstance(pull.get("head"), dict) else {}

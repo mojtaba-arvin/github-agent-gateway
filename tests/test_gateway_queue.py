@@ -1109,7 +1109,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
             {"status": "dispatching", "request_id": "gateway-bootstrap-apply", "lease_until": "2026-01-01T00:00:00Z"},
             [{"id": 44, "user": {"login": "github-actions[bot]"}, "body": body}],
         )
-        self.assertEqual(updated["status"], "manual_review")
+        self.assertEqual(updated["status"], "awaiting_merge")
         self.assertIn("PR #42", updated["reason"])
         self.assertEqual(updated["terminal_result_payload"], payload)
         self.assertNotIn("lease_until", updated)
