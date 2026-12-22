@@ -927,7 +927,7 @@ def parse_request(body: str) -> GatewayRequest:
             source_commit = params.get("source_commit")
             if mode == "preview":
                 if source_commit != BOOTSTRAP_SOURCE_COMMIT:
-                    raise TaskError("new initial-adoption Preview must use the immutable Bootstrap v0.2.17 release commit")
+                    raise TaskError("new initial-adoption Preview must use the immutable Bootstrap v0.2.18 release commit")
             elif source_commit not in {BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT, BOOTSTRAP_OLDER_RELEASE_SOURCE_COMMIT, BOOTSTRAP_LEGACY_SOURCE_COMMIT}:
                 raise TaskError("initial-adoption Apply source must be the current release or an exact prior release retained for an already-bound plan")
             if mode == "preview":
