@@ -1994,65 +1994,76 @@ def _release_workflow_artifact_inventory(
 
 
 def _publish_release_from_workflow(client: GitHubClient, request: GatewayRequest, token: str) -> dict[str, Any]:
-    """One-request end-to-end release: immutable tag, exact build, verified bundle, publication."""
+    """One-request end-to-end release: validate all read-only prerequisites before tag mutation."""
     p = request.params
     repo = _repo_path(request)
-    tag_ref = repo + "/git/ref/tags/" + urllib.parse.quote(p["tag_name"], safe="")
+
+    # Complete every deterministic, read-only preflight before creating an immutable tag.
+    version = _version_marker_at_commit(client, repo, p['target_sha'], p.get('version_file', 'VERSION'))
+    tag_suffix = _release_tag_suffix_at_commit(client, repo, p['target_sha'], p)
+    if p['tag_name'] != p.get('tag_prefix', 'v') + version + tag_suffix:
+        raise TaskError('release tag must exactly match the configured version marker and tag template')
+    changelog_heading = _changelog_heading_at_commit(client, repo, p['target_sha'], version, p.get('changelog_file', 'CHANGELOG.md'))
+    if changelog_heading not in p['body']:
+        raise TaskError('release notes must include the exact matching CHANGELOG.md section heading')
+    workflows = client.paginate(repo + '/actions/workflows')
+    matching_workflows = [item for item in workflows if item.get('path') == p['workflow_path']
+                          and item.get('state') == 'active']
+    if len(matching_workflows) != 1 or type(matching_workflows[0].get('id')) is not int:
+        raise TaskError('exact release workflow must exist once and be active')
+    workflow_id = matching_workflows[0]['id']
+    timeout_seconds = p.get('poll_timeout_seconds', 600)
+    if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= 3600:
+        raise TaskError('release workflow poll timeout must be between 1 and 3600 seconds')
+
+    # Read and validate an existing tag before deciding whether a create-only ref is needed.
+    tag_ref = repo + '/git/ref/tags/' + urllib.parse.quote(p['tag_name'], safe='')
     tag_created = False
     try:
         existing_ref = client.get(tag_ref)
         if not isinstance(existing_ref, dict):
-            raise TaskError("existing release tag ref metadata is malformed")
+            raise TaskError('existing release tag ref metadata is malformed')
+        if _resolve_tag_commit(client, repo, p['tag_name']) != p['target_sha']:
+            raise TaskError('existing immutable release tag points to a different source commit')
     except GitHubAPIError as error:
         if error.status != 404:
             raise
-        tag_object, _ = client.request("POST", repo + "/git/tags", {
-            "tag": p["tag_name"], "message": p["tag_message"],
-            "object": p["target_sha"], "type": "commit",
+        tag_object, _ = client.request('POST', repo + '/git/tags', {
+            'tag': p['tag_name'], 'message': p['tag_message'],
+            'object': p['target_sha'], 'type': 'commit',
         })
-        object_sha = tag_object.get("sha") if isinstance(tag_object, dict) else None
-        if not isinstance(object_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", object_sha):
-            raise TaskError("annotated release tag creation returned no valid tag object SHA")
+        object_sha = tag_object.get('sha') if isinstance(tag_object, dict) else None
+        if not isinstance(object_sha, str) or not re.fullmatch(r'[0-9a-f]{40}', object_sha):
+            raise TaskError('annotated release tag creation returned no valid tag object SHA')
         try:
-            client.request("POST", repo + "/git/refs", {"ref": "refs/tags/" + p["tag_name"], "sha": object_sha})
+            client.request('POST', repo + '/git/refs', {'ref': 'refs/tags/' + p['tag_name'], 'sha': object_sha})
             tag_created = True
         except GitHubAPIError as create_error:
             if create_error.status not in {409, 422}:
                 raise
-            if _resolve_tag_commit(client, repo, p["tag_name"]) != p["target_sha"]:
-                raise TaskError("release tag ref creation conflicted with a different tag target") from create_error
-    if _resolve_tag_commit(client, repo, p["tag_name"]) != p["target_sha"]:
-        raise TaskError("existing immutable release tag points to a different source commit")
-    version = _version_marker_at_commit(client, repo, p["target_sha"], p.get("version_file", "VERSION"))
-    if p["tag_name"] != p.get("tag_prefix", "v") + version + _release_tag_suffix_at_commit(client, repo, p["target_sha"], p):
-        raise TaskError("release tag must exactly match the configured version marker and tag template")
-    changelog_heading = _changelog_heading_at_commit(client, repo, p["target_sha"], version, p.get("changelog_file", "CHANGELOG.md"))
-    if changelog_heading not in p["body"]:
-        raise TaskError("release notes must include the exact matching CHANGELOG.md section heading")
-    workflows = client.paginate(repo + "/actions/workflows")
-    matching_workflows = [item for item in workflows if item.get("path") == p["workflow_path"]
-                          and item.get("state") == "active"]
-    if len(matching_workflows) != 1 or type(matching_workflows[0].get("id")) is not int:
-        raise TaskError("exact release workflow must exist once and be active")
-    workflow_id = matching_workflows[0]["id"]
+            if _resolve_tag_commit(client, repo, p['tag_name']) != p['target_sha']:
+                raise TaskError('release tag ref creation conflicted with a different tag target') from create_error
+    if _resolve_tag_commit(client, repo, p['tag_name']) != p['target_sha']:
+        raise TaskError('existing immutable release tag points to a different source commit')
+
     run_id, files, assets, workflow_source = _release_workflow_artifact_inventory(
-        client, request, token, workflow_id, p["tag_name"], p["target_sha"],
-        p["artifact_name"], p.get("poll_timeout_seconds", 600),
+        client, request, token, workflow_id, p['tag_name'], p['target_sha'],
+        p['artifact_name'], timeout_seconds,
     )
     bundle_params = {
-        "tag_name": p["tag_name"], "target_sha": p["target_sha"], "body": p["body"],
-        "artifact_run_id": run_id, "artifact_name": p["artifact_name"], "assets": assets,
-        "version_file": p.get("version_file", "VERSION"), "changelog_file": p.get("changelog_file", "CHANGELOG.md"),
-        "tag_prefix": p.get("tag_prefix", "v"), "tag_suffix": _release_tag_suffix_at_commit(client, repo, p["target_sha"], p),
-        "version_code_file": p.get("version_code_file"),
+        'tag_name': p['tag_name'], 'target_sha': p['target_sha'], 'body': p['body'],
+        'artifact_run_id': run_id, 'artifact_name': p['artifact_name'], 'assets': assets,
+        'version_file': p.get('version_file', 'VERSION'), 'changelog_file': p.get('changelog_file', 'CHANGELOG.md'),
+        'tag_prefix': p.get('tag_prefix', 'v'), 'tag_suffix': tag_suffix,
+        'version_code_file': p.get('version_code_file'),
     }
-    bundle_params["idempotency_key"] = release_bundle_idempotency_key(request.repository, bundle_params)
+    bundle_params['idempotency_key'] = release_bundle_idempotency_key(request.repository, bundle_params)
     bundle_request = SimpleNamespace(repository=request.repository, params=bundle_params)
     bundle_result = _publish_release_bundle(client, bundle_request, token)
-    return _result("rest.releases.publish_from_workflow", "ok", {
-        "tag_created": tag_created, "tag_name": p["tag_name"], "target_sha": p["target_sha"],
-        "workflow": workflow_source, "release": bundle_result.get("data", {}),
-        "idempotency_key": p["idempotency_key"],
+    return _result('rest.releases.publish_from_workflow', 'ok', {
+        'tag_created': tag_created, 'tag_name': p['tag_name'], 'target_sha': p['target_sha'],
+        'workflow': workflow_source, 'release': bundle_result.get('data', {}),
+        'idempotency_key': p['idempotency_key'],
     })
 
 
