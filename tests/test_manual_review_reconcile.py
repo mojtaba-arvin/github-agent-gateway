@@ -26,7 +26,7 @@ class ManualReviewReconciliationTests(unittest.TestCase):
         content = workflow.read_text(encoding="utf-8")
         self.assertIn("workflow_dispatch:", content)
         self.assertIn("gateway_request_id:", content)
-        self.assertIn("run-name: Gateway manual review / ${{ inputs.gateway_request_id }}", content)
+        self.assertIn("run-name: Gateway reconciliation / ${{ inputs.gateway_request_id }}", content)
         self.assertIn("mojtaba-repository-automation[bot]", content)
         self.assertIn("github-actions[bot]", content)
         self.assertIn("Recover closed terminal queue records", content)

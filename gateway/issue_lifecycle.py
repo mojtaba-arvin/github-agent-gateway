@@ -13,17 +13,8 @@ _CLOSE_REASONS: Final[dict[str, str]] = {
 
 
 def bootstrap_template_apply_waits_for_merge(result: object) -> bool:
-    """Identify a successful Template Update Apply whose exact PR still needs merge/audit."""
-    if not isinstance(result, dict) or result.get("operation") != "bootstrap.adoption":
-        return False
-    data = result.get("data")
-    if not isinstance(data, dict) or data.get("template_update_mode") != "apply":
-        return False
-    if data.get("adoption_status") not in {
-        "PULL_REQUEST_CREATED", "EXISTING_PR", "EXISTING_PR_UPDATED", "EXISTING_PR_ALREADY_UPDATED"
-    }:
-        return False
-    return type(data.get("pull_request_number")) is int and data["pull_request_number"] > 0
+    """Deprecated compatibility shim: consumer PR review is not the Gateway request lifecycle."""
+    return False
 
 
 def close_reason_for_result(status: object, result: object = None) -> str | None:
@@ -36,10 +27,6 @@ def close_reason_for_result(status: object, result: object = None) -> str | None
     request tracker does not mean the target adoption succeeded.
     """
     if not isinstance(status, str):
-        return None
-    if status in {"ok", "success"} and bootstrap_template_apply_waits_for_merge(result):
-        # PR creation/update is not completed adoption: the exact merge and
-        # read-only repository-administration audit must be observed first.
         return None
     ordinary_reason = _CLOSE_REASONS.get(status)
     if ordinary_reason:
