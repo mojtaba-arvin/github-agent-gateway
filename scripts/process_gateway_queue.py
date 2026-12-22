@@ -11,7 +11,7 @@ from typing import Any
 from gateway.rate_limit import is_rate_limit_response
 from gateway.api_usage import ApiUsageCollector, capture_api_usage, operation_variant_for_request, record_api_request
 from gateway.api_cli import write_usage_artifact
-from gateway.issue_lifecycle import close_reason_for_result, bootstrap_template_apply_waits_for_merge
+from gateway.issue_lifecycle import close_reason_for_result
 from gateway.mutation_lifecycle import (
     begin_mutation, finish_mutation, mutation_evidence_scope,
     mutation_evidence_summary, record_readback,
@@ -30,9 +30,10 @@ MAX_WORKFLOW_RUN_PAGES=10
 MAX_RECOVERY_RECONCILE_PAGES=2
 MAX_RECOVERY_RECONCILE_ISSUES=100
 MAX_RECOVERY_DISPATCHING_RECORDS=20
-MANUAL_REVIEW_LABEL="gateway-manual-review"
+MANUAL_REVIEW_LABEL="gateway-reconciliation-required"
+LEGACY_MANUAL_REVIEW_LABEL="gateway-manual-review"
+LEGACY_AWAITING_MERGE_LABEL="gateway-awaiting-merge"
 MANUAL_REVIEW_LABEL_READY=False
-AWAITING_MERGE_LABEL_READY=False
 APPLY_TIMEOUT_MINUTES=20
 LEASE_SLOT_MINUTES=APPLY_TIMEOUT_MINUTES+5
 LEASE_SAFETY_MINUTES=15
@@ -43,61 +44,66 @@ METRICS={"api_calls":0,"api_reads":0,"api_writes":0,"api_errors":0,"http_error_r
     "active_queue_comments_pages":0,"manual_review_comments_pages":0,"other_comments_pages":0,
     "active_queue_comments_elapsed_ms":0,"manual_review_comments_elapsed_ms":0,"other_comments_elapsed_ms":0,
     "graphql_comment_batches":0,"graphql_comment_cost":0,"graphql_comment_remaining":-1,"graphql_comment_fallback_issues":0,"graphql_comment_marker_fallback_issues":0,"graphql_comment_errors":0}
+def has_reconciliation_label(labels:set[str])->bool:
+    return bool({MANUAL_REVIEW_LABEL,LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL}&labels)
+
 def add_manual_review(items:list[dict[str,Any]],issue:dict[str,Any],record:dict[str,Any])->None:
     number=issue.get("number")
     if type(number) is not int or any(item.get("issue_number")==number for item in items): return
-    reason=" ".join(str(record.get("reason") or "manual review required").split()).replace("|","/")[:180]
+    reason=" ".join(str(record.get("reason") or "reconciliation required").split()).replace("|","/")[:180]
+    due=str(record.get("reconciliation_due_at") or "")
+    owner=str(record.get("reconciliation_owner") or "")
     items.append({"issue_number":number,"request_id":str(record.get("request_id") or "")[:128],
-        "reason":reason,"issue_url":f"https://github.com/{os.environ.get('GITHUB_REPOSITORY','')}/issues/{number}"})
+        "owner":owner,"due_at":due,"reason":reason,
+        "issue_url":f"https://github.com/{os.environ.get('GITHUB_REPOSITORY','')}/issues/{number}"})
+
 def manual_review_report(items:list[dict[str,Any]])->list[str]:
-    if not items: return ["No requests currently require manual review."]
-    lines=["| Issue | Request ID | Reason |","|---|---|---|"]
+    if not items: return ["No requests currently require bounded reconciliation."]
+    lines=["| Issue | Owner | Due (UTC) | Request ID | Reason |","|---|---|---|---|---|"]
     for item in sorted(items,key=lambda x:x["issue_number"]):
         reason=" ".join(str(item.get("reason") or "").split()).replace("|","/")[:180]
-        lines.append(f"| [#{item['issue_number']}]({item['issue_url']}) | {item['request_id']} | {reason} |")
+        lines.append(f"| [#{item['issue_number']}]({item['issue_url']}) | @{item.get('owner') or 'unassigned'} | {item.get('due_at') or 'not recorded'} | {item['request_id']} | {reason} |")
     return lines
+
 def index_manual_review(token:str,owner:str,name:str,repository:str,repository_id:str,
         issue:dict[str,Any],record:dict[str,Any],items:list[dict[str,Any]])->None:
+    """Quarantine ambiguous writes without replay, with an explicit owner and deadline."""
     global MANUAL_REVIEW_LABEL_READY
     if not MANUAL_REVIEW_LABEL_READY:
         try:
             api(token,"POST",f"/repos/{owner}/{name}/labels",{
-                "name":MANUAL_REVIEW_LABEL,"color":"d93f0b",
-                "description":"Gateway request requires operator review; automatic replay is disabled"})
+                "name":MANUAL_REVIEW_LABEL,"color":"b60205",
+                "description":"Gateway request needs bounded, owner-assigned read-only reconciliation; never replay automatically"})
         except QueueAPIError as exc:
             if exc.status!=422: raise
             mark_handled_http_error(exc,422)
         MANUAL_REVIEW_LABEL_READY=True
+    number=issue.get("number")
+    if type(number) is not int: raise ValueError("reconciliation Issue number is invalid")
     labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
-    if MANUAL_REVIEW_LABEL not in labels:
-        api(token,"POST",f"/repos/{owner}/{name}/issues/{issue['number']}/labels",{"labels":[MANUAL_REVIEW_LABEL]})
-    if "gateway-request" in labels:
-        try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/gateway-request")
-        except QueueAPIError as exc:
-            if exc.status!=404: raise
-            mark_handled_http_error(exc,404)
-    add_manual_review(items,issue,record)
-
-def index_awaiting_merge(token:str,owner:str,name:str,issue:dict[str,Any])->None:
-    global AWAITING_MERGE_LABEL_READY
-    if not AWAITING_MERGE_LABEL_READY:
-        try:
-            api(token,'POST',f'/repos/{owner}/{name}/labels',{'name':'gateway-awaiting-merge','color':'1d76db','description':'Consumer PR awaits merge and post-merge audit; automatic replay is disabled'})
-        except QueueAPIError as exc:
-            if exc.status!=422: raise
-            mark_handled_http_error(exc,422)
-        AWAITING_MERGE_LABEL_READY=True
-    number=issue.get('number')
-    if type(number) is not int: raise ValueError('awaiting-merge Issue number is invalid')
-    labels={item.get('name') for item in (issue.get('labels') or []) if isinstance(item,dict)}
-    if 'gateway-awaiting-merge' not in labels:
-        api(token,'POST',f'/repos/{owner}/{name}/issues/{number}/labels',{'labels':['gateway-awaiting-merge']})
-    for stale in ('gateway-manual-review','gateway-request'):
+    first_notice=MANUAL_REVIEW_LABEL not in labels
+    if first_notice:
+        api(token,"POST",f"/repos/{owner}/{name}/issues/{number}/labels",{"labels":[MANUAL_REVIEW_LABEL]})
+    for stale in (LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL,"gateway-request"):
         if stale in labels:
-            try: api(token,'DELETE',f'/repos/{owner}/{name}/issues/{number}/labels/{stale}')
+            try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{number}/labels/{stale}")
             except QueueAPIError as exc:
                 if exc.status!=404: raise
                 mark_handled_http_error(exc,404)
+    assignees={str(item.get("login")) for item in (issue.get("assignees") or []) if isinstance(item,dict)}
+    if owner not in assignees:
+        api(token,"PATCH",f"/repos/{owner}/{name}/issues/{number}",{"assignees":sorted(assignees|{owner})})
+    record["reconciliation_owner"]=owner
+    if first_notice:
+        due=(datetime.now(timezone.utc)+timedelta(minutes=60)).replace(microsecond=0).isoformat().replace("+00:00","Z")
+        record["reconciliation_due_at"]=due
+        notice={"schema_version":1,"issue_number":number,
+            "request_id":str(record.get("request_id") or f"issue-{number}"),
+            "owner":owner,"due_at":due,"policy":"read-only reconciliation only; no automatic replay"}
+        api(token,"POST",f"/repos/{owner}/{name}/issues/{number}/comments",
+            {"body":"gateway-reconciliation:v1\n"+json.dumps(notice,ensure_ascii=False,sort_keys=True,indent=2)})
+    add_manual_review(items,issue,record)
+
 class QueueAPIError(RuntimeError):
     def __init__(self,status:int,headers:Any,message:str=""):
         self.status=status
@@ -773,7 +779,7 @@ def is_gateway_request_issue(issue:dict[str,Any])->bool:
 def comment_scan_group(issue:dict[str,Any])->str:
     labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
     if "gateway-request" in labels: return "active_queue"
-    if MANUAL_REVIEW_LABEL in labels: return "manual_review"
+    if has_reconciliation_label(labels): return "manual_review"
     return "other"
 
 def should_load_issue_comments(issue:dict[str,Any],scan_mode:str)->bool:
@@ -786,7 +792,7 @@ def should_load_issue_comments(issue:dict[str,Any],scan_mode:str)->bool:
     if scan_mode=="manual_review":
         return (
             issue.get("state")=="open"
-            and MANUAL_REVIEW_LABEL in labels
+            and has_reconciliation_label(labels)
             and "gateway-request" not in labels
         )
     return True
@@ -798,7 +804,7 @@ def targeted_reconciliation_issue(token:str,owner:str,name:str,issue_number:str)
     if not isinstance(candidate,dict) or not is_gateway_request_issue(candidate):
         return None
     labels={item.get("name") for item in (candidate.get("labels") or []) if isinstance(item,dict)}
-    if not ({"gateway-request",MANUAL_REVIEW_LABEL} & labels):
+    if not ({"gateway-request"} & labels or has_reconciliation_label(labels)):
         return None
     return candidate
 
@@ -817,7 +823,7 @@ def should_archive_closed_manual_review(issue:dict[str,Any],status:str,labels:se
         scan_mode=="all"
         and issue.get("state")=="closed"
         and status=="manual_review"
-        and MANUAL_REVIEW_LABEL in labels
+        and has_reconciliation_label(labels)
         and "gateway-request" not in labels
     )
 
@@ -1165,10 +1171,6 @@ def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str
         return updated
     comment,result=matches[-1]
     result_status=result["status"]
-    waiting_for_bootstrap_merge = (
-        result_status == "ok"
-        and bootstrap_template_apply_waits_for_merge(result.get("payload"))
-    )
     unconfirmed_duplicate_dispatch = (
         result_status == "RESULT_UNCONFIRMED"
         and record.get("operation") == "workflow.dispatch"
@@ -1202,8 +1204,6 @@ def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str
             "dispatched":"completed","dispatched_unmatched":"manual_review","already_dispatched":"manual_review","partial":"manual_review",
             "rejected":"failed","duplicate":"failed"}[result_status]
         terminal_payload = result.get("payload")
-    if waiting_for_bootstrap_merge:
-        queue_status = "awaiting_merge"
     updated.update(status=queue_status,terminal_status=result_status,
         terminal_result_comment_id=str(comment.get("id","")),
         terminal_result_url=comment.get("html_url") or comment.get("url") or "",
@@ -1214,12 +1214,6 @@ def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str
     updated.pop("lease_until",None)
     updated.pop("lease_minutes",None)
     updated.pop("dispatch_authorized",None)
-    if waiting_for_bootstrap_merge:
-        updated["reason"] = (
-            "Bootstrap Template Update PR #"
-            + str(result.get("payload", {}).get("data", {}).get("pull_request_number"))
-            + " is not complete until its exact merge and repository-administration audit are verified; automatic replay is disabled"
-        )
     if unconfirmed_duplicate_dispatch:
         updated["reason"] = "duplicate workflow dispatch idempotency key was rejected before target execution; original request remains authoritative"
     if result_status in {"partial","dispatched_unmatched","already_dispatched","rejected","duplicate"}:
@@ -1872,7 +1866,9 @@ def main()->int:
                 review_issues=[candidate]
         else:
             review_state="open" if scan_mode=="manual_review" else "all"
-            review_issues=pages(token,f"/repos/{owner}/{name}/issues?state={review_state}&labels={MANUAL_REVIEW_LABEL}&per_page=100",repository,repository_id)
+            review_issues=[]
+            for reconciliation_label in (MANUAL_REVIEW_LABEL,LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL):
+                review_issues.extend(pages(token,f"/repos/{owner}/{name}/issues?state={review_state}&labels={reconciliation_label}&per_page=100",repository,repository_id))
     if scan_mode=="targeted_reconcile":
         candidate=targeted_reconciliation_issue(
             token,owner,name,os.environ.get("GATEWAY_RECONCILE_ISSUE_NUMBER","")
@@ -1926,7 +1922,7 @@ def main()->int:
         if not isinstance(issue.get("number"),int) or not is_gateway_request_issue(issue): continue
         issue_labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
         if scan_mode=="active_queue" and "gateway-request" not in issue_labels: continue
-        if scan_mode=="manual_review" and (issue.get("state")!="open" or MANUAL_REVIEW_LABEL not in issue_labels or "gateway-request" in issue_labels): continue
+        if scan_mode=="manual_review" and (issue.get("state")!="open" or not has_reconciliation_label(issue_labels) or "gateway-request" in issue_labels): continue
         comment_group=comment_scan_group(issue)
         METRICS[f"{comment_group}_issues_scanned"]+=1
         comments=comments_by_issue.get(issue["number"],[])
@@ -2148,10 +2144,11 @@ def main()->int:
             elif reconciled.get("status")=="awaiting_merge":
                 index_awaiting_merge(token,owner,name,issue)
             elif reconciled.get("status") in {"completed","failed"}:
-                try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/{MANUAL_REVIEW_LABEL}")
-                except QueueAPIError as exc:
-                    if exc.status==404: mark_handled_http_error(exc,404)
-                    else: summary.append(f"Issue #{issue['number']}: manual-review label cleanup deferred.")
+                for stale_label in (MANUAL_REVIEW_LABEL,LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL):
+                    try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/{stale_label}")
+                    except QueueAPIError as exc:
+                        if exc.status==404: mark_handled_http_error(exc,404)
+                        else: summary.append(f"Issue #{issue['number']}: reconciliation label cleanup deferred ({stale_label}).")
             summary.append(f"Issue #{issue['number']}: reconciled terminal Apply result ({reconciled.get('terminal_status','conflict')}).")
             note_due_not_selected(issue,record,"matching terminal result reconciled; no replay required")
             continue
