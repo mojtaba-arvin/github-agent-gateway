@@ -231,6 +231,14 @@ jobs:
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-queue-comment.txt)"
           echo "queued=true" >> "$GITHUB_OUTPUT"
           echo "Validated request durably queued; the serialized wake-up job will inspect the queue before dispatch."
+      - name: Reconcile request labels to the canonical taxonomy
+        if: steps.enqueue.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          python scripts/reconcile_gateway_request_label.py
       - name: Redact a private or unverified request and queue this run for log removal
         if: always() && steps.target-visibility.outputs.private_target == 'true'
         env:
