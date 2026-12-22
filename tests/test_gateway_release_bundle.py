@@ -179,5 +179,31 @@ class BundleExecutionTests(unittest.TestCase):
         self.assertFalse(any(call[0] == "PATCH" for call in client.calls))
 
 
+class BundleTagTemplateValidationTests(unittest.TestCase):
+    def test_rejects_tag_name_that_does_not_match_configured_prefix(self):
+        with self.assertRaisesRegex(TaskError, "configured safe immutable release tag prefix and suffix"):
+            make_request(tag_name="sdk-v1.2.3", tag_prefix="other-")
+
+    def test_rejects_unsafe_tag_prefix(self):
+        with self.assertRaisesRegex(TaskError, "tag_prefix and tag_suffix"):
+            make_request(tag_prefix="../")
+
+
+class BundleProductNamespaceContractTests(unittest.TestCase):
+    def test_sdk_bundle_uses_independent_version_paths_and_tag_prefix(self):
+        request = make_request(
+            tag_name="sdk-v0.1.0-beta.1",
+            body="# SDK release sdk-v0.1.0-beta.1\n\n## [0.1.0-beta.1] - 2026-12-22\n\n### Fixed\n- Publish SDK AARs.\n",
+            version_file="callrecorder-sdk/VERSION",
+            changelog_file="callrecorder-sdk/CHANGELOG.md",
+            tag_prefix="sdk-v",
+        )
+        self.assertEqual(request.params["version_file"], "callrecorder-sdk/VERSION")
+        self.assertEqual(request.params["changelog_file"], "callrecorder-sdk/CHANGELOG.md")
+        self.assertEqual(request.params["tag_prefix"], "sdk-v")
+        self.assertEqual(request.params.get("tag_suffix", ""), "")
+        self.assertEqual(required_permissions_for_request(request), {"actions": "read", "contents": "write"})
+
+
 if __name__ == "__main__":
     unittest.main()
