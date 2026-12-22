@@ -1102,6 +1102,10 @@ jobs:
             gh api --method POST "repos/$GITHUB_REPOSITORY/labels" -f name=gateway-reconciliation-required -f color=d93f0b -f description="Gateway mutation outcome requires owner-assigned read-only reconciliation within 60 minutes; automatic replay is disabled." >/dev/null
           fi
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" -f "labels[]=gateway-reconciliation-required" >/dev/null
+          RECONCILIATION_OWNER="${GITHUB_REPOSITORY%%/*}"
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" -f "assignees[]=$RECONCILIATION_OWNER" >/dev/null
+          RECONCILIATION_DUE="$(python -c 'from datetime import datetime,timezone,timedelta; print((datetime.now(timezone.utc)+timedelta(minutes=60)).replace(microsecond=0).isoformat().replace("+00:00","Z"))')"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f "body=Read-only reconciliation owner: @$RECONCILIATION_OWNER. Due: $RECONCILIATION_DUE (UTC). Automatic replay is disabled; only exact target-side read-back is permitted." >/dev/null
           if gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" --jq '.[].name' | grep -Fxq gateway-request; then
             gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/gateway-request" >/dev/null
           fi
