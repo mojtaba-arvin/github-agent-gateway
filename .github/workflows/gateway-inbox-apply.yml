@@ -609,6 +609,40 @@ jobs:
             gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-target-run-comment.txt)"
           fi
 
+      - name: Detect oversized sanitized result
+        id: result-size
+        if: success() && steps.execute.outcome == 'success' && steps.target-visibility.outputs.private_target != 'true'
+        env:
+          RESULT_FILE: gateway-result.json
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          from gateway.result_rendering import render_result_json
+          path=Path(os.environ['RESULT_FILE'])
+          raw=path.read_bytes()
+          result=json.loads(raw.decode('utf-8'))
+          try:
+              render_result_json(result)
+              oversized='false'
+          except ValueError:
+              oversized='true'
+          with open(os.environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as output:
+              output.write('oversized='+oversized+'\n')
+              output.write('sha256=sha256:'+hashlib.sha256(raw).hexdigest()+'\n')
+              output.write('size_bytes='+str(len(raw))+'\n')
+          PY
+
+      - name: Upload complete oversized sanitized result
+        id: upload-result-artifact
+        if: steps.result-size.outputs.oversized == 'true' && steps.target-visibility.outputs.private_target != 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gateway-result-${{ inputs.issue_number }}-${{ github.run_id }}
+          path: gateway-result.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Publish the sanitized result to the source Issue
         id: publish-result
         if: success() && steps.execute.outcome == 'success'
@@ -623,6 +657,9 @@ jobs:
           QUEUE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ inputs.queue_run_id }}
           GATEWAY_APP_SLUG: ${{ steps.gateway-app-token.outputs.app-slug || steps.release-app-token.outputs.app-slug || steps.installation-token.outputs.app-slug || steps.app-token.outputs.app-slug }}
           RESULT_FILE: gateway-result.json
+          RESULT_ARTIFACT_URL: ${{ steps.upload-result-artifact.outputs.artifact-url || '' }}
+          RESULT_ARTIFACT_SHA256: ${{ steps.result-size.outputs.sha256 || '' }}
+          RESULT_ARTIFACT_SIZE_BYTES: ${{ steps.result-size.outputs.size_bytes || '0' }}
           CLAIM_MUTATION_COUNT: ${{ steps.atomic-claim.outputs.mutation_count || '0' }}
           CLAIM_MUTATION_EVIDENCE_SHA256: ${{ steps.atomic-claim.outputs.mutation_evidence_sha256 || '' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -632,14 +669,22 @@ jobs:
           import json, os, re
           from datetime import datetime, timezone
           from pathlib import Path
-          from gateway.result_rendering import render_result_json
+          from gateway.result_rendering import render_result_json, render_result_summary
           result=json.loads(Path(os.environ["RESULT_FILE"]).read_text(encoding="utf-8"))
           try:
               rendered=render_result_json(result)
           except ValueError as exc:
               if result.get("operation") == "rest.installation.repositories.list":
                   raise SystemExit("GH-023 sanitized inventory exceeds the bounded Issue result size; refusing to publish a partial inventory") from exc
-              raise SystemExit("Gateway result exceeds the bounded Issue result size; refusing to publish a partial result") from exc
+              artifact_url=os.environ.get("RESULT_ARTIFACT_URL","")
+              if not artifact_url:
+                  raise SystemExit("Oversized Gateway result artifact was not uploaded; refusing partial publication") from exc
+              rendered=render_result_summary(
+                  result,
+                  artifact_url=artifact_url,
+                  artifact_sha256=os.environ.get("RESULT_ARTIFACT_SHA256",""),
+                  artifact_size_bytes=int(os.environ.get("RESULT_ARTIFACT_SIZE_BYTES","0")),
+              )
           app_slug=os.environ.get("GATEWAY_APP_SLUG","")
           if not app_slug or not re.fullmatch(r"[A-Za-z0-9-]+",app_slug):
               raise SystemExit("Gateway App slug is missing or malformed")
