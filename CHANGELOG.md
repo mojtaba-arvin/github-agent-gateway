@@ -10,6 +10,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ### Fixed
 - Validate the exact version marker, changelog heading, release-notes body, active workflow identity, and timeout before creating an immutable release tag; deterministic precondition failures now produce zero tag or workflow mutations.
 
+### Changed
+- Pin new GH-021 Template Update requests to the immutable Bootstrap v0.2.15 release commit ce6a95f57bb04c658e725558e0dcfad3318d522d; keep its prior functional source snapshot 069145619687583c7f3bf0143cf6dc9c0007e9d5 compatibility-only for already-bound work so new consumer updates preserve the published 0.2.15 manifest version.
+
 ## [0.2.1] - 2026-12-22
 
 ### Fixed
