@@ -616,6 +616,38 @@ if __name__ == "__main__":
         self.assertIn("release_workflow_idempotency_key", duplicate)
         self.assertIn("gateway-target-apply-${{ inputs.repository }}-${{ inputs.idempotency_key || inputs.request_id }}", apply)
 
+    def test_apply_retries_transient_source_issue_reads_and_queues_the_same_request(self):
+        source_read = self.apply.split("Re-fetch and authenticate the exact source Issue", 1)[1].split(
+            "Validate envelope, schema, and operation parameters", 1
+        )[0]
+        self.assertIn("continue-on-error: true", source_read)
+        self.assertIn("scripts/fetch_gateway_source_issue.py", source_read)
+        self.assertIn("Queue transient source Issue read failure for scheduled retry", source_read)
+        self.assertIn("steps.request.outputs.error_retryable == 'true'", source_read)
+        self.assertIn("Fail non-retryable source Issue read failures", source_read)
+        self.assertIn("gateway-queue:v1", source_read)
+        self.assertIn('"retry_safe":True', source_read)
+        self.assertIn('"queue_reason":"source_issue_read"', source_read)
+        for field in ('REQUEST_ID', 'REQUEST_DIGEST', 'ACTOR_ID', 'IDEMPOTENCY_KEY',
+                      'GATEWAY_SHA', 'PREVIEW_RUN_URL'):
+            self.assertIn(field, source_read)
+        self.assertIn("Status: UPSTREAM_ERROR", source_read)
+        self.assertIn("Stage: source_issue_read", source_read)
+        self.assertIn("Retryable: true", source_read)
+        failure = self.apply.split("Publish a sanitized failure result", 1)[1]
+        for field in ("steps.request.outputs.error_category", "steps.request.outputs.error_code",
+                      "steps.request.outputs.error_http_status", "steps.request.outputs.error_stage",
+                      "steps.request.outputs.error_retryable", "steps.request.outputs.error_summary"):
+            self.assertIn(field, failure)
+
+    def test_source_issue_retry_helper_retries_only_502_503_504(self):
+        helper = (ROOT / "scripts/fetch_gateway_source_issue.py").read_text(encoding="utf-8")
+        self.assertIn("TRANSIENT_STATUSES = frozenset({502, 503, 504})", helper)
+        self.assertIn("LOCAL_RETRY_DELAYS = (1, 2)", helper)
+        self.assertIn("MAX_RETRY_AFTER_SECONDS = 900", helper)
+        self.assertIn('error_stage": "source_issue_read"', helper)
+        self.assertIn('"error_retryable": str(error.retryable).lower()', helper)
+
 class GatewayTemplateUpdateWorkflowTests(unittest.TestCase):
     def test_template_update_reuses_separate_child_token_and_blocks_idempotency_replay(self):
         apply = (ROOT / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
