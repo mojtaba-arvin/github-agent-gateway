@@ -10,6 +10,11 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ### Fixed
 - Validate the exact version marker, changelog heading, release-notes body, active workflow identity, and timeout before creating an immutable release tag; deterministic precondition failures now produce zero tag or workflow mutations.
 
+### Changed
+- Correct the GH-021 capability catalog's canonical self-adoption source pin to the immutable Bootstrap dev39 release commit.
+- Promote new GH-021 initial-adoption Preview/Apply requests to the immutable Bootstrap v0.2.16 release commit 9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e; retain Bootstrap v0.1.0-dev.19 commit 5a970416f0ad503f5f91aca231ab87ec5e30e6cb only for already-bound Apply requests with exact Preview base, digest, and idempotency bindings.
+- Pin new GH-021 Template Update requests to the immutable Bootstrap v0.2.16 release commit 9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e; its release manifest pins component version 0.2.16 to functional source a1fea4797db51a197f85d81ac6398cbc85ebc876. Keep the prior Bootstrap v0.2.15 release commit ce6a95f57bb04c658e725558e0dcfad3318d522d and functional source 069145619687583c7f3bf0143cf6dc9c0007e9d5 compatibility-only for already-bound work.
+
 ## [0.2.1] - 2026-12-22
 
 ### Fixed
