@@ -12,13 +12,29 @@ from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
 from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, required_permissions_for_request
-from gateway.bootstrap_adoption import BootstrapAdapterError, execute, _target_snapshot_matches, _bootstrap_client_context, _build_child_result, _run_pinned_gateway_child_cli, _adapter_error, _gateway_source_from_contract_result, _gateway_child_source_matches
+from gateway.bootstrap_adoption import BootstrapAdapterError, execute, _target_snapshot_matches, _bootstrap_client_context, _build_child_result, _run_pinned_gateway_child_cli, _adapter_error, _gateway_source_from_contract_result, _gateway_child_source_matches, _validate_bootstrap_source_for_operation
 
 BASE="b"*40
 DIGEST="c"*64
 GATEWAY_SHA="d"*40
 
 class BootstrapAdoptionAdapterTests(unittest.TestCase):
+    def test_initial_adoption_source_is_preview_primary_and_prior_apply_only(self):
+        primary = "f15d9003f51495a3998a972b7306a77f71852492"
+        self.assertIsNone(_validate_bootstrap_source_for_operation("preview", primary))
+        previous = (
+            "1b409e11345615b2a363d42bc8df2fd6697b01ea",
+            "55603992cf3fcc220fe5971596797dc6523fb47f",
+            "9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e",
+            "5a970416f0ad503f5f91aca231ab87ec5e30e6cb",
+        )
+        for source in previous:
+            with self.subTest(source=source), self.assertRaises(Exception):
+                _validate_bootstrap_source_for_operation("preview", source)
+            self.assertIsNone(_validate_bootstrap_source_for_operation("apply", source))
+        with self.assertRaises(Exception):
+            _validate_bootstrap_source_for_operation("apply", "a" * 40)
+
     def test_legacy_template_source_path_is_accepted_only_for_canonical_capabilities_destination(self):
         self.assertTrue(_gateway_child_source_matches(
             ".github/agent-capabilities.md", "templates/agent-capabilities.md",
