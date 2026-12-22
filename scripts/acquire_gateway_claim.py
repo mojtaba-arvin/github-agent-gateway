@@ -128,22 +128,27 @@ def api_request(token: str, repository: str, method: str, path: str, payload: di
 
 def resolve_existing_claim(api, tag_name: str, expected_metadata: dict[str, str]) -> dict:
     try:
-        _, ref_data = api("GET", f"/git/ref/tags/{tag_name}")
-        object_data = ref_data.get("object") or {}
-        if object_data.get("type") != "commit" or not isinstance(object_data.get("sha"), str):
-            raise ClaimError("CLAIM_READBACK_INVALID")
-        _, commit_data = api("GET", f"/git/commits/{object_data['sha']}")
+        _, ref_data = api('GET', f'/git/ref/tags/{tag_name}')
     except GitHubAPIError as error:
-        raise ClaimError("CLAIM_READBACK_AMBIGUOUS") from error
-
-    existing = parse_claim_message(str(commit_data.get("message", "")))
+        if error.status == 404:
+            raise ClaimError('CLAIM_REF_NOT_FOUND') from error
+        raise ClaimError('CLAIM_READBACK_AMBIGUOUS') from error
+    object_data = ref_data.get('object') or {}
+    commit_sha = object_data.get('sha')
+    if object_data.get('type') != 'commit' or not isinstance(commit_sha, str):
+        raise ClaimError('CLAIM_READBACK_INVALID')
+    try:
+        _, commit_data = api('GET', '/git/commits/' + commit_sha)
+    except GitHubAPIError as error:
+        raise ClaimError('CLAIM_READBACK_AMBIGUOUS') from error
+    existing = parse_claim_message(str(commit_data.get('message', '')))
     if same_claim_owner(existing, expected_metadata):
         return {
-            "ref": f"refs/tags/{tag_name}",
-            "commit_sha": object_data["sha"],
-            "recovered_after_ambiguous_create": True,
+            'ref': f'refs/tags/{tag_name}',
+            'commit_sha': commit_sha,
+            'recovered_after_ambiguous_create': True,
         }
-    raise ClaimError("CLAIM_ALREADY_HELD")
+    raise ClaimError('CLAIM_ALREADY_HELD')
 
 
 def acquire_claim(api, *, kind: str, key: str, metadata: dict[str, str], main_sha: str, tree_sha: str) -> dict:
@@ -183,13 +188,39 @@ def acquire_claim(api, *, kind: str, key: str, metadata: dict[str, str], main_sh
         }
     except GitHubAPIError as error:
         if error.status in {409, 422} or error.status is None or error.status >= 500:
-            expected = {
-                **metadata,
-                "kind": kind,
-                "key_sha256": sha256_text(key),
-            }
-            return resolve_existing_claim(api, tag_name, expected)
-        raise ClaimError("CLAIM_REF_CREATE_DENIED") from error
+            expected = {**metadata, 'kind': kind, 'key_sha256': sha256_text(key)}
+            last_observation = 'CLAIM_READBACK_AMBIGUOUS'
+            for attempt in range(3):
+                try:
+                    return resolve_existing_claim(api, tag_name, expected)
+                except ClaimError as read_error:
+                    last_observation = str(read_error)
+                    if last_observation not in {'CLAIM_REF_NOT_FOUND', 'CLAIM_READBACK_AMBIGUOUS'}:
+                        raise
+                    if attempt < 2:
+                        time.sleep(0.1 * (attempt + 1))
+            # Retrying the identical create-only ref is safe only after repeated exact-ref 404s.
+            if last_observation == 'CLAIM_REF_NOT_FOUND':
+                try:
+                    retry_status, _ = api('POST', '/git/refs', ref_payload)
+                    if retry_status not in {200, 201}:
+                        raise GitHubAPIError(retry_status)
+                except GitHubAPIError as retry_error:
+                    if retry_error.status not in {409, 422} and retry_error.status is not None and retry_error.status < 500:
+                        raise ClaimError('CLAIM_REF_CREATE_DENIED') from retry_error
+                for attempt in range(3):
+                    try:
+                        recovered = resolve_existing_claim(api, tag_name, expected)
+                        recovered['recovered_after_ambiguous_create'] = True
+                        return recovered
+                    except ClaimError as read_error:
+                        if str(read_error) not in {'CLAIM_REF_NOT_FOUND', 'CLAIM_READBACK_AMBIGUOUS'}:
+                            raise
+                        if attempt < 2:
+                            time.sleep(0.1 * (attempt + 1))
+            raise ClaimError('CLAIM_READBACK_AMBIGUOUS') from error
+        raise ClaimError('CLAIM_REF_CREATE_DENIED') from error
+
 
 
 def workflow_dispatch_idempotency_key(request: dict) -> str:

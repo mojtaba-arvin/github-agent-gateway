@@ -45,6 +45,7 @@ class FakeGitHub:
         self.fail_after_store = False
         self.fail_before_store = False
         self.fail_readback = False
+        self.not_found_reads = 0
 
     def __call__(self, method, path, payload=None):
         if method == "POST" and path == "/git/commits":
@@ -73,6 +74,9 @@ class FakeGitHub:
             if self.fail_readback:
                 raise GitHubAPIError(503)
             ref = "refs/" + path[len("/git/ref/"):]
+            if self.not_found_reads:
+                self.not_found_reads -= 1
+                raise GitHubAPIError(404)
             if ref not in self.refs:
                 raise GitHubAPIError(404)
             return 200, {"object": {"type": "commit", "sha": self.refs[ref]}}
@@ -174,6 +178,7 @@ class AtomicGatewayClaimTests(unittest.TestCase):
     def test_ambiguous_create_with_same_run_readback_is_recovered(self):
         fake = FakeGitHub()
         fake.fail_after_store = True
+        fake.not_found_reads = 2
         result = acquire_claim(
             fake,
             kind="request",
@@ -186,18 +191,22 @@ class AtomicGatewayClaimTests(unittest.TestCase):
         self.assertEqual(len(fake.refs), 1)
         self.assertEqual(fake.create_ref_calls, 1)
 
-    def test_ambiguous_create_without_readback_fails_closed_without_retry(self):
+    def test_confirmed_absent_ref_is_retried_once_with_the_same_sha(self):
         fake = FakeGitHub()
         fake.fail_before_store = True
+        result = acquire_claim(fake, kind="request", key=REQUEST_ID, metadata=metadata(),
+                              main_sha=MAIN_SHA, tree_sha=TREE_SHA)
+        self.assertTrue(result["recovered_after_ambiguous_create"])
+        self.assertEqual(fake.create_ref_calls, 2)
+        self.assertEqual(len(fake.refs), 1)
+
+    def test_unavailable_readback_fails_closed_without_ref_retry(self):
+        fake = FakeGitHub()
+        fake.fail_before_store = True
+        fake.fail_readback = True
         with self.assertRaisesRegex(ClaimError, "CLAIM_READBACK_AMBIGUOUS"):
-            acquire_claim(
-                fake,
-                kind="request",
-                key=REQUEST_ID,
-                metadata=metadata(),
-                main_sha=MAIN_SHA,
-                tree_sha=TREE_SHA,
-            )
+            acquire_claim(fake, kind="request", key=REQUEST_ID, metadata=metadata(),
+                          main_sha=MAIN_SHA, tree_sha=TREE_SHA)
         self.assertEqual(fake.create_ref_calls, 1)
         self.assertEqual(fake.refs, {})
 
