@@ -184,7 +184,7 @@ MAX_PARAM_DEPTH = 8
 MAX_GRAPHQL_PAGES = 10
 REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$")
-LABEL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,49}$")
+LABEL_NAME_RE = re.compile(r"^(?=.{1,50}$)[A-Za-z0-9](?:[A-Za-z0-9_.:-]| [A-Za-z0-9_.:-])*$")
 BRANCH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$")
 COLOR_RE = re.compile(r"^[0-9a-fA-F]{6}$")
 HEX40_RE = SHA_RE

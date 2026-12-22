@@ -980,15 +980,20 @@ class GatewayRequestContractTests(unittest.TestCase):
         parsed = parse_request(body("graphql.projects.list", {"organization": "example-org", "first": 20}))
         self.assertEqual(parsed.permissions, {"organization_projects": "read"})
 
-    def test_namespaced_label_names_accept_colons_only_for_label_operations(self):
-        created = parse_request(body("rest.labels.create", {"name": "kind:process", "color": "ededed"}))
-        self.assertEqual(created.params["name"], "kind:process")
+    def test_label_names_accept_internal_spaces_and_keep_other_resource_rules_strict(self):
+        created = parse_request(body("rest.labels.create", {"name": "Gateway Request", "color": "ededed"}))
+        self.assertEqual(created.params["name"], "Gateway Request")
         updated = parse_request(body("rest.labels.update", {
-            "name": "kind:process", "new_name": "kind:workflow",
+            "name": "Gateway Request", "new_name": "Gateway Request v2",
         }))
-        self.assertEqual(updated.params["new_name"], "kind:workflow")
-        deleted = parse_request(body("rest.labels.delete", {"name": "kind:process"}))
+        self.assertEqual(updated.params["new_name"], "Gateway Request v2")
+        deleted = parse_request(body("rest.labels.delete", {"name": "Gateway Request"}))
         self.assertTrue(deleted.spec.high_risk)
+        namespaced = parse_request(body("rest.labels.create", {"name": "kind:process", "color": "ededed"}))
+        self.assertEqual(namespaced.params["name"], "kind:process")
+        for invalid_name in (" Gateway Request", "Gateway Request ", "x" * 51):
+            with self.subTest(name=invalid_name), self.assertRaises(TaskError):
+                parse_request(body("rest.labels.delete", {"name": invalid_name}))
         with self.assertRaises(TaskError):
             parse_request(body("rest.tags.create", {
                 "tag": "kind:process", "target_sha": SHA, "message": "test tag",
