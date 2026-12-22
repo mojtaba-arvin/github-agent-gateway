@@ -179,6 +179,16 @@ class BundleExecutionTests(unittest.TestCase):
         self.assertFalse(any(call[0] == "PATCH" for call in client.calls))
 
 
+class BundleTagTemplateValidationTests(unittest.TestCase):
+    def test_rejects_tag_name_that_does_not_match_configured_prefix(self):
+        with self.assertRaisesRegex(TaskError, "configured safe immutable release tag prefix and suffix"):
+            make_request(tag_name="sdk-v1.2.3", tag_prefix="other-")
+
+    def test_rejects_unsafe_tag_prefix(self):
+        with self.assertRaisesRegex(TaskError, "tag_prefix and tag_suffix"):
+            make_request(tag_prefix="../")
+
+
 class BundleProductNamespaceContractTests(unittest.TestCase):
     def test_sdk_bundle_uses_independent_version_paths_and_tag_prefix(self):
         request = make_request(
