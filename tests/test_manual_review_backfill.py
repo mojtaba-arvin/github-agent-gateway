@@ -8,6 +8,10 @@ class ManualReviewBackfillPlanTests(unittest.TestCase):
         result = classify_record(None, [])
         self.assertEqual(result['classification'], 'unparseable_or_missing_marker')
 
+    def test_missing_terminal_result_remains_unresolved(self):
+        with patch('scripts.plan_gateway_manual_review_backfill.terminal_record', return_value=None):
+            result = classify_record({'request_id': 'request-no-result'}, [])
+        self.assertEqual(result['classification'], 'manual_review_unresolved')
     def test_awaiting_merge_is_migrated_not_closed(self):
         reconciled = {'status': 'awaiting_merge', 'terminal_status': 'ok',
                       'terminal_result_payload': {'data': {'pull_request_number': 77}},
