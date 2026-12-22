@@ -3711,9 +3711,10 @@ class ActionsWorkflowPermissionExecutionTests(unittest.TestCase):
 
 class RepositoryAutoMergeExecutionTests(unittest.TestCase):
     class Client:
-        def __init__(self, *, apply=True):
+        def __init__(self, *, apply=True, readbacks=None):
             self.metadata = {"full_name": REPO, "allow_auto_merge": False}
             self.apply = apply
+            self.readbacks = list(readbacks or [])
             self.get_calls = []
             self.writes = []
 
@@ -3721,6 +3722,8 @@ class RepositoryAutoMergeExecutionTests(unittest.TestCase):
             self.get_calls.append(path)
             if path != "/repos/" + REPO:
                 raise AssertionError("unexpected GET " + path)
+            if self.readbacks:
+                return dict(self.readbacks.pop(0))
             return dict(self.metadata)
 
         def request(self, method, path, payload=None, **kwargs):
@@ -3760,6 +3763,41 @@ class RepositoryAutoMergeExecutionTests(unittest.TestCase):
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             with self.assertRaisesRegex(TaskError, "did not match"):
                 execute(request("rest.repository.auto_merge.update", {"allow_auto_merge": True}), "app-token")
+
+    def test_auto_merge_update_tolerates_stale_first_read_then_matching_read(self):
+        client = self.Client(readbacks=[
+            {"full_name": REPO, "allow_auto_merge": False},
+            {"full_name": REPO, "allow_auto_merge": True},
+        ])
+        with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep") as sleep:
+            result = execute(request("rest.repository.auto_merge.update", {"allow_auto_merge": True}), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["data"]["verified"])
+        self.assertEqual(len(client.writes), 1)
+        self.assertEqual(client.writes[0][0], "PATCH")
+        self.assertEqual(len(client.get_calls), 3)
+        sleep.assert_called_once_with(0.25)
+
+    def test_auto_merge_update_fails_fast_on_readback_identity_mismatch(self):
+        client = self.Client(readbacks=[
+            {"full_name": "another-owner/repo", "allow_auto_merge": True},
+        ])
+        with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep") as sleep:
+            with self.assertRaisesRegex(TaskError, "exact target repository"):
+                execute(request("rest.repository.auto_merge.update", {"allow_auto_merge": True}), "app-token")
+        self.assertEqual(len(client.writes), 1)
+        self.assertEqual(len(client.get_calls), 2)
+        sleep.assert_not_called()
+
+    def test_auto_merge_update_persistent_mismatch_never_replays_patch(self):
+        client = self.Client(apply=False)
+        with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep") as sleep:
+            with self.assertRaisesRegex(TaskError, "bounded read-back"):
+                execute(request("rest.repository.auto_merge.update", {"allow_auto_merge": True}), "app-token")
+        self.assertEqual(len(client.writes), 1)
+        self.assertEqual(client.writes[0][0], "PATCH")
+        self.assertEqual(len(client.get_calls), 5)
+        self.assertEqual(sleep.call_count, 3)
 
 
 class RepositoryDefaultBranchExecutionTests(unittest.TestCase):
