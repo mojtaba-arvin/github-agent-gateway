@@ -10,6 +10,8 @@ def classify_record(record: dict[str, Any] | None, comments: list[dict[str, Any]
     if not isinstance(record, dict):
         return {'classification': 'unparseable_or_missing_marker', 'reason': 'No valid trusted queue marker was found.'}
     reconciled = terminal_record(record, comments)
+    if not isinstance(reconciled, dict):
+        return {'classification': 'manual_review_unresolved', 'request_id': record.get('request_id'), 'reason': 'No matching trusted terminal result exists for this queue marker.'}
     status = reconciled.get('status')
     terminal_status = reconciled.get('terminal_status')
     payload = reconciled.get('terminal_result_payload')
@@ -32,6 +34,8 @@ def _all_pages(token: str, path: str) -> list[dict[str, Any]]:
         if not isinstance(items, list): raise ValueError('GitHub collection response is invalid')
         result.extend(item for item in items if isinstance(item, dict))
         if len(items) < 100: break
+    else:
+        raise ValueError('manual-review comment pagination exceeded ten pages')
     return result
 
 def _latest_queue_record(comments: list[dict[str, Any]]) -> dict[str, Any] | None:
