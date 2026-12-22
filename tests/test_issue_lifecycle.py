@@ -10,7 +10,7 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
     def test_unconfirmed_mutation_failure_is_published_and_quarantined_without_closing(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
         self.assertIn('result_status = "RESULT_UNCONFIRMED" if result_unconfirmed else "failed"', workflow)
-        self.assertIn('gateway-manual-review', workflow)
+        self.assertIn('gateway-reconciliation-required', workflow)
         self.assertIn('"retry_authorized":False', workflow)
         self.assertIn('gateway-failure-unconfirmed.flag', workflow)
         self.assertIn('has_unconfirmed_mutation_evidence', workflow)
@@ -58,14 +58,14 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
         self.assertIn('status not in {"error", "result_unconfirmed"}', workflow)
         self.assertIn('"status":"RESULT_UNCONFIRMED"', workflow)
         self.assertIn('"retry_authorized":False', workflow)
-        self.assertIn('gateway-manual-review', workflow)
+        self.assertIn('gateway-reconciliation-required', workflow)
         self.assertIn('gateway-request', workflow)
 
     def test_only_success_closes_as_completed(self):
         self.assertEqual(close_reason_for_result("ok"), "completed")
         self.assertEqual(close_reason_for_result("success"), "completed")
 
-    def test_template_update_apply_waits_for_exact_merge_and_admin_audit(self):
+    def test_template_update_pr_creation_completes_gateway_request_without_waiting_for_consumer_merge(self):
         result = {
             "operation": "bootstrap.adoption",
             "data": {
@@ -74,7 +74,7 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
                 "pull_request_number": 42,
             },
         }
-        self.assertIsNone(close_reason_for_result("ok", result))
+        self.assertEqual(close_reason_for_result("ok", result), "completed")
         self.assertEqual(close_reason_for_result("ok"), "completed")
         noop = {"operation": "bootstrap.adoption", "data": {
             "template_update_mode": "apply", "adoption_status": "NOOP"
