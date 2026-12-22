@@ -59,14 +59,24 @@ def _plan_summary(plan: Any) -> dict[str, Any] | None:
     return summary
 
 
-def render_result_summary(result: Any, *, artifact_url: str, artifact_sha256: str, artifact_size_bytes: int, max_chars: int = MAX_RESULT_JSON_CHARS) -> str:
-    """Render a bounded actionable summary linked to the complete sanitized result artifact."""
+def render_result_summary(
+    result: Any,
+    *,
+    artifact_url: str | None = None,
+    artifact_sha256: str | None = None,
+    artifact_size_bytes: int | None = None,
+    max_chars: int = MAX_RESULT_JSON_CHARS,
+) -> str:
+    """Render a bounded allowlisted summary; link a full artifact only when one is safe to publish."""
     if not isinstance(result, dict) or not isinstance(result.get("data"), dict):
         raise ValueError("oversized Gateway result has no structured data to summarize")
-    if not isinstance(artifact_url, str) or not artifact_url.startswith("https://"):
-        raise ValueError("complete Gateway result artifact URL is missing")
-    if not isinstance(artifact_sha256, str) or not artifact_sha256:
-        raise ValueError("complete Gateway result artifact digest is missing")
+    if artifact_url is not None:
+        if not isinstance(artifact_url, str) or not artifact_url.startswith("https://"):
+            raise ValueError("complete Gateway result artifact URL is malformed")
+        if not isinstance(artifact_sha256, str) or not artifact_sha256:
+            raise ValueError("complete Gateway result artifact digest is missing")
+        if not isinstance(artifact_size_bytes, int) or artifact_size_bytes < 0:
+            raise ValueError("complete Gateway result artifact size is missing")
     data = result["data"]
     summary_data = {key: data[key] for key in PREVIEW_BINDING_KEYS if key in data}
     for key in SUMMARY_DATA_KEYS:
@@ -77,7 +87,13 @@ def render_result_summary(result: Any, *, artifact_url: str, artifact_sha256: st
         summary_data["plan_summary"] = plan
     summary = {key: result[key] for key in ("status", "operation", "request_id", "repository", "capability_id") if key in result}
     summary["data"] = summary_data
-    summary["complete_result_artifact"] = {"url": artifact_url, "sha256": artifact_sha256, "size_bytes": int(artifact_size_bytes), "format": "gateway-result:v1 JSON"}
+    if artifact_url is not None:
+        summary["complete_result_artifact"] = {
+            "url": artifact_url,
+            "sha256": artifact_sha256,
+            "size_bytes": artifact_size_bytes,
+            "format": "gateway-result:v1 JSON",
+        }
     rendered = json.dumps(summary, ensure_ascii=False, separators=(",", ":"))
     if len(rendered) > max_chars:
         raise ValueError(f"gateway result summary exceeds the {max_chars}-character comment budget")
