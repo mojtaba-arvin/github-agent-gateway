@@ -30,6 +30,9 @@ MAX_WORKFLOW_RUN_PAGES=10
 MAX_RECOVERY_RECONCILE_PAGES=2
 MAX_RECOVERY_RECONCILE_ISSUES=100
 MAX_RECOVERY_DISPATCHING_RECORDS=20
+# Closed legacy inbox history can exceed the normal 1,000-record active scan cap.
+MAX_TERMINAL_RECOVERY_PAGES=15
+MAX_TERMINAL_RECOVERY_ISSUES=1500
 MANUAL_REVIEW_LABEL="gateway-reconciliation-required"
 LEGACY_MANUAL_REVIEW_LABEL="gateway-manual-review"
 LEGACY_AWAITING_MERGE_LABEL="gateway-awaiting-merge"
@@ -210,18 +213,20 @@ def next_page_path(link_header:str,repository:str,repository_id:str)->str|None:
     if not any(parsed.path.startswith(prefix) for prefix in allowed): raise ValueError("queue pagination escaped the exact Gateway repository")
     return parsed.path+("?"+parsed.query if parsed.query else "")
 
-def pages(token:str,path:str,repository:str,repository_id:str)->list[dict[str,Any]]:
+def pages(token:str,path:str,repository:str,repository_id:str,*,max_pages:int=10,max_records:int=MAX_ISSUES)->list[dict[str,Any]]:
+    if type(max_pages) is not int or max_pages<1 or type(max_records) is not int or max_records<1:
+        raise ValueError("queue pagination limits must be positive integers")
     result=[]; next_path=path
-    for _ in range(10):
+    for _ in range(max_pages):
         if "/comments?" in path: METRICS["comments_pages"]+=1
         elif "/issues?" in path: METRICS["issues_pages"]+=1
         page,headers=api(token,"GET",next_path)
         if not isinstance(page,list): raise ValueError("queue API returned an unexpected collection")
         result.extend(x for x in page if isinstance(x,dict))
-        if len(result)>MAX_ISSUES: raise ValueError("queue scan exceeded its 1000-record safety limit")
+        if len(result)>max_records: raise ValueError(f"queue scan exceeded its {max_records}-record safety limit")
         next_path=next_page_path(headers.get("link",""),repository,repository_id)
         if not next_path: return result
-    raise ValueError("queue pagination exceeded ten pages")
+    raise ValueError(f"queue pagination exceeded {max_pages} pages")
 
 def bounded_pages(token:str,path:str,repository:str,repository_id:str,*,max_pages:int,max_records:int)->tuple[list[dict[str,Any]],bool]:
     """Read a bounded collection and report whether the complete inventory was observed."""
@@ -1852,8 +1857,14 @@ def main()->int:
             repository,repository_id,max_pages=MAX_RECOVERY_RECONCILE_PAGES,
             max_records=MAX_RECOVERY_RECONCILE_ISSUES
         )
+    elif scan_mode=="terminal_recovery":
+        queue_issues=pages(
+            token,f"/repos/{owner}/{name}/issues?state={queue_state}&labels=gateway-request&per_page=100",
+            repository,repository_id,max_pages=MAX_TERMINAL_RECOVERY_PAGES,
+            max_records=MAX_TERMINAL_RECOVERY_ISSUES
+        )
     else:
-        queue_issues=pages(token,f"/repos/{owner}/{name}/issues?state={queue_state}&labels=gateway-request&per_page=100",repository,repository_id) if scan_mode in {"all","active_queue","terminal_recovery","inventory_only","orphan_reconcile"} else []
+        queue_issues=pages(token,f"/repos/{owner}/{name}/issues?state={queue_state}&labels=gateway-request&per_page=100",repository,repository_id) if scan_mode in {"all","active_queue","inventory_only","orphan_reconcile"} else []
     review_issues=[]
     if scan_mode in {"all","manual_review","inventory_only"}:
         issue_number=os.environ.get("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER","")
@@ -1877,7 +1888,8 @@ def main()->int:
     else:
         by_number={item.get("number"):item for item in queue_issues+review_issues if isinstance(item.get("number"),int)}
         issues=list(by_number.values())
-    if len(issues)>MAX_ISSUES: raise ValueError("queue and manual-review indexes exceeded the combined scan limit")
+    combined_scan_limit=MAX_TERMINAL_RECOVERY_ISSUES if scan_mode=="terminal_recovery" else MAX_ISSUES
+    if len(issues)>combined_scan_limit: raise ValueError("queue and manual-review indexes exceeded the combined scan limit")
     issues.sort(key=lambda item:(str(item.get("created_at","")),int(item.get("number",0))))
     comment_issues=[issue for issue in issues if isinstance(issue.get("number"),int) and is_gateway_request_issue(issue)
         and should_load_issue_comments(issue,scan_mode)]
