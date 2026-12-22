@@ -659,8 +659,10 @@ class GatewayQueueRecordTests(unittest.TestCase):
 
     def test_comment_scan_group_separates_active_queue_from_manual_review(self):
         self.assertEqual(comment_scan_group({"labels":[{"name":"gateway-request"}]}),"active_queue")
+        self.assertEqual(comment_scan_group({"labels":[{"name":"gateway-reconciliation-required"}]}),"manual_review")
         self.assertEqual(comment_scan_group({"labels":[{"name":"gateway-manual-review"}]}),"manual_review")
-        self.assertEqual(comment_scan_group({"labels":[{"name":"gateway-request"},{"name":"gateway-manual-review"}]}),"active_queue")
+        self.assertEqual(comment_scan_group({"labels":[{"name":"gateway-awaiting-merge"}]}),"manual_review")
+        self.assertEqual(comment_scan_group({"labels":[{"name":"gateway-request"},{"name":"gateway-reconciliation-required"}]}),"active_queue")
         self.assertEqual(comment_scan_group({"labels":[]}),"other")
 
     def test_queue_summary_emits_sanitized_wait_and_throughput_metrics(self):
@@ -687,13 +689,16 @@ class GatewayQueueRecordTests(unittest.TestCase):
     def test_manual_review_report_is_actionable_and_sanitized(self):
         report=manual_review_report([{
             "issue_number":42,"request_id":"gateway-manual-review-42",
+            "owner":"mojtaba-arvin","due_at":"2026-12-22T22:00:00Z",
             "reason":"ambiguous dispatch | inspect target",
             "issue_url":"https://github.com/mojtaba-arvin/github-agent-gateway/issues/42",
         }])
         self.assertIn("[#42]", report[2])
         self.assertIn("gateway-manual-review-42", report[2])
+        self.assertIn("@mojtaba-arvin", report[2])
+        self.assertIn("2026-12-22T22:00:00Z", report[2])
         self.assertIn("ambiguous dispatch / inspect target", report[2])
-        self.assertEqual(manual_review_report([]),["No requests currently require manual review."])
+        self.assertEqual(manual_review_report([]),["No requests currently require bounded reconciliation."])
 
 
     def test_tag_and_release_mutations_use_target_scoped_idempotency_claims(self):
@@ -752,10 +757,14 @@ class GatewayQueueRecordTests(unittest.TestCase):
                 items=[]
                 index_manual_review("token","mojtaba-arvin","github-agent-gateway",
                     "mojtaba-arvin/github-agent-gateway","1485549376",issue,record,items)
-            self.assertEqual(api_mock.call_count,3)
-            self.assertIn("gateway-manual-review",api_mock.call_args_list[1].args[3]["labels"])
+            self.assertEqual(api_mock.call_count,5)
+            self.assertIn("gateway-reconciliation-required",api_mock.call_args_list[1].args[3]["labels"])
             self.assertIn("/labels/gateway-request",api_mock.call_args_list[2].args[2])
+            self.assertIn("assignees",api_mock.call_args_list[3].args[3])
+            self.assertIn("gateway-reconciliation:v1",api_mock.call_args_list[4].args[3]["body"])
             self.assertEqual(items[0]["issue_number"],52)
+            self.assertEqual(items[0]["owner"],"mojtaba-arvin")
+            self.assertTrue(items[0]["due_at"])
         finally:
             queue.MANUAL_REVIEW_LABEL_READY=previous
 
@@ -1143,7 +1152,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertNotIn("lease_until",updated)
         self.assertNotIn("lease_minutes",updated)
 
-    def test_bootstrap_template_update_apply_waits_for_post_merge_admin_audit(self):
+    def test_bootstrap_template_update_pr_creation_completes_gateway_request(self):
         payload = {
             "operation": "bootstrap.adoption",
             "data": {
@@ -1161,8 +1170,8 @@ class GatewayQueueRecordTests(unittest.TestCase):
             {"status": "dispatching", "request_id": "gateway-bootstrap-apply", "lease_until": "2026-01-01T00:00:00Z"},
             [{"id": 44, "user": {"login": "github-actions[bot]"}, "body": body}],
         )
-        self.assertEqual(updated["status"], "awaiting_merge")
-        self.assertIn("PR #42", updated["reason"])
+        self.assertEqual(updated["status"], "completed")
+        self.assertNotIn("reason", updated)
         self.assertEqual(updated["terminal_result_payload"], payload)
         self.assertNotIn("lease_until", updated)
 
