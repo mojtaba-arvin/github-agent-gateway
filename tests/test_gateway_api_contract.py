@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 import unittest
 
-from gateway.api_contract import BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT, BOOTSTRAP_OLDER_RELEASE_SOURCE_COMMIT, BOOTSTRAP_LEGACY_SOURCE_COMMIT, BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, CAPABILITY_TRANSPORTS, MARKER, OPERATIONS, PERMISSION_INPUTS, parse_request, permission_outputs, required_permissions_for_request, template_update_idempotency_key
+from gateway.api_contract import BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT, BOOTSTRAP_OLDER_RELEASE_SOURCE_COMMIT, BOOTSTRAP_THIRD_RELEASE_SOURCE_COMMIT, BOOTSTRAP_LEGACY_SOURCE_COMMIT, BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, CAPABILITY_TRANSPORTS, MARKER, OPERATIONS, PERMISSION_INPUTS, parse_request, permission_outputs, required_permissions_for_request, template_update_idempotency_key
 from gateway.api_executor import GitHubAPIError, GitHubClient, TaskError, _run_name_contains_request_input, _workflow_declares_dispatch_input
 
 REPOSITORY = "example-org/example-repo"
@@ -276,7 +276,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(destination_sha.get("pattern"), "^[0-9a-f]{40}$")
         self.assertNotIn("const", destination_sha)
         self.assertEqual(apply["properties"]["source_commit"]["default"], BOOTSTRAP_SOURCE_COMMIT)
-        self.assertEqual(set(apply["properties"]["source_commit"]["enum"]), {BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT, BOOTSTRAP_OLDER_RELEASE_SOURCE_COMMIT, BOOTSTRAP_LEGACY_SOURCE_COMMIT})
+        self.assertEqual(set(apply["properties"]["source_commit"]["enum"]), {BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT, BOOTSTRAP_OLDER_RELEASE_SOURCE_COMMIT, BOOTSTRAP_THIRD_RELEASE_SOURCE_COMMIT, BOOTSTRAP_LEGACY_SOURCE_COMMIT})
 
     def test_gateway_instance_qualification_requires_explicit_complete_identity_and_permissions(self):
         config = {
