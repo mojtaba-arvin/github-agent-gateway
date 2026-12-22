@@ -41,7 +41,7 @@ class GatewayApplyIssueLifecycleTests(unittest.TestCase):
     def test_ambiguous_atomic_claim_failures_are_quarantined_without_replay(self):
         step = self.workflow.split("      - name: Quarantine ambiguous atomic-claim failures", 1)[1].split("\n  privacy-cleanup:", 1)[0]
         self.assertIn("steps.atomic-claim.outcome == 'failure'", step)
-        self.assertIn("gateway-manual-review", step)
+        self.assertIn("gateway-reconciliation-required", step)
         self.assertIn("gateway-request", step)
         self.assertIn("MANUAL_REVIEW_REQUIRED", step)
         self.assertIn('"retry_authorized":False', step)
@@ -74,7 +74,7 @@ class GatewayApplyIssueLifecycleTests(unittest.TestCase):
             "\n      - name:", 1
         )[0]
         self.assertIn("close_reason_for_result", step)
-        self.assertIn("gateway-manual-review", step)
+        self.assertIn("gateway-reconciliation-required", step)
         self.assertIn("gateway-request", step)
 
     def test_publication_failure_cannot_trigger_terminal_close(self):
