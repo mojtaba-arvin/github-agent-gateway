@@ -660,6 +660,7 @@ jobs:
           RESULT_ARTIFACT_URL: ${{ steps.upload-result-artifact.outputs.artifact-url || '' }}
           RESULT_ARTIFACT_SHA256: ${{ steps.result-size.outputs.sha256 || '' }}
           RESULT_ARTIFACT_SIZE_BYTES: ${{ steps.result-size.outputs.size_bytes || '0' }}
+          TARGET_PRIVATE: ${{ steps.target-visibility.outputs.private_target || 'false' }}
           CLAIM_MUTATION_COUNT: ${{ steps.atomic-claim.outputs.mutation_count || '0' }}
           CLAIM_MUTATION_EVIDENCE_SHA256: ${{ steps.atomic-claim.outputs.mutation_evidence_sha256 || '' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -678,13 +679,16 @@ jobs:
                   raise SystemExit("GH-023 sanitized inventory exceeds the bounded Issue result size; refusing to publish a partial inventory") from exc
               artifact_url=os.environ.get("RESULT_ARTIFACT_URL","")
               if not artifact_url:
-                  raise SystemExit("Oversized Gateway result artifact was not uploaded; refusing partial publication") from exc
-              rendered=render_result_summary(
-                  result,
-                  artifact_url=artifact_url,
-                  artifact_sha256=os.environ.get("RESULT_ARTIFACT_SHA256",""),
-                  artifact_size_bytes=int(os.environ.get("RESULT_ARTIFACT_SIZE_BYTES","0")),
-              )
+                  if os.environ.get("TARGET_PRIVATE") != "true":
+                      raise SystemExit("Oversized public Gateway result artifact was not uploaded; refusing partial publication") from exc
+                  rendered=render_result_summary(result)
+              else:
+                  rendered=render_result_summary(
+                      result,
+                      artifact_url=artifact_url,
+                      artifact_sha256=os.environ.get("RESULT_ARTIFACT_SHA256",""),
+                      artifact_size_bytes=int(os.environ.get("RESULT_ARTIFACT_SIZE_BYTES","0")),
+                  )
           app_slug=os.environ.get("GATEWAY_APP_SLUG","")
           if not app_slug or not re.fullmatch(r"[A-Za-z0-9-]+",app_slug):
               raise SystemExit("Gateway App slug is missing or malformed")
