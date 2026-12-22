@@ -317,7 +317,7 @@ class BoundedRecoveryInventoryTests(unittest.TestCase):
 
         repository="mojtaba-arvin/github-agent-gateway"
         with patch("scripts.process_gateway_queue.api",return_value=([{"number":1},{"number":2}],{})):
-            with self.assertRaisesRegex(ValueError,"2-record safety limit"):
+            with self.assertRaisesRegex(ValueError,"1-record safety limit"):
                 pages(
                     "token",
                     f"/repos/{repository}/issues?state=closed&labels=gateway-request&per_page=100",
