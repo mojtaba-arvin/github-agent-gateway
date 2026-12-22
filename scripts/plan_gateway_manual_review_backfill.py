@@ -1,7 +1,10 @@
 '''Produce a bounded, read-only disposition plan for legacy Gateway manual-review Issues.'''
 from __future__ import annotations
-import json, os
+import json, os, sys
+from pathlib import Path
 from typing import Any
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path: sys.path.insert(0, str(ROOT))
 from gateway.issue_lifecycle import close_reason_for_result
 from scripts.process_gateway_queue import api, parse_marker, terminal_record, MARKER, TRUSTED_RESULT_AUTHORS
 MAX_ISSUES = 200
