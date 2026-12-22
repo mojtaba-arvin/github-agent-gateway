@@ -25,8 +25,9 @@ class GatewayRequestContractTests(unittest.TestCase):
     def test_gh021_uses_bootstrap_revision_with_optional_process_label(self):
         self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
         self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "f86f6faaf069fbe7cd93a09f551dd294aa63e5cb")
-        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "ce6a95f57bb04c658e725558e0dcfad3318d522d")
+        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e")
         self.assertIn("069145619687583c7f3bf0143cf6dc9c0007e9d5", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
+        self.assertIn("ce6a95f57bb04c658e725558e0dcfad3318d522d", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
         self.assertEqual(
             BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS,
             BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS - {BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT},
@@ -86,8 +87,9 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertIn("preview.values.source_commit", section)
         self.assertIn("apply.values.source_commit", section)
         self.assertIn("accepted_source_commits", section)
-        self.assertIn("ce6a95f57bb04c658e725558e0dcfad3318d522d", section)
+        self.assertIn("9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e", section)
         self.assertIn("069145619687583c7f3bf0143cf6dc9c0007e9d5 compatibility-only", section)
+        self.assertIn("ce6a95f57bb04c658e725558e0dcfad3318d522d compatibility-only", section)
         self.assertNotIn("55535d6d903129dbbea218d9b4f1e005da16bf8f", section)
         self.assertNotIn("ef7512189ca516b2279925cfe361324f11c33aa6", section)
 
