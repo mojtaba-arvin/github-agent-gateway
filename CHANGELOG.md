@@ -8,6 +8,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ## [Unreleased]
 
 ### Changed
+- Promote new GH-021 initial-adoption and existing-adopter Template Update Preview/Apply requests to immutable Bootstrap v0.2.18 release commit `1b409e11345615b2a363d42bc8df2fd6697b01ea` (functional source `ceb47d1e4c1c54c0db426139a0cfe82213d5dd88`); retain Bootstrap v0.2.17 release `55603992cf3fcc220fe5971596797dc6523fb47f`, v0.2.16 release `9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e`, and legacy dev19 only for exact already-bound Apply work.
+
+### Changed
 - Promote new GH-021 initial-adoption and Template Update Preview/Apply requests to immutable Bootstrap v0.2.17 release commit `55603992cf3fcc220fe5971596797dc6523fb47f` (functional source `187b84130f9c82a4d243dac7f6024ad818775903`); retain Bootstrap v0.2.16 release commit `9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e` and legacy dev19 only for exact already-bound Apply work.
 
 ### Fixed
