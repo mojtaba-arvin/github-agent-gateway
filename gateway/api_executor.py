@@ -4364,11 +4364,18 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
             raise TaskError("repository auto-merge setting is missing or not boolean")
         if current is not desired:
             client.request("PATCH", repo, {"allow_auto_merge": desired})
-        readback = client.get(repo)
-        if not isinstance(readback, dict) or readback.get("full_name", "").casefold() != request.repository.casefold():
-            raise TaskError("repository auto-merge read-back did not return the exact target repository")
-        if type(readback.get("allow_auto_merge")) is not bool or readback["allow_auto_merge"] is not desired:
-            raise TaskError("repository allow_auto_merge did not match the requested value after update")
+        readback = None
+        for attempt in range(4):
+            observed = client.get(repo)
+            if not isinstance(observed, dict) or observed.get("full_name", "").casefold() != request.repository.casefold():
+                raise TaskError("repository auto-merge read-back did not return the exact target repository")
+            if type(observed.get("allow_auto_merge")) is bool and observed["allow_auto_merge"] is desired:
+                readback = observed
+                break
+            if attempt < 3:
+                time.sleep(0.25)
+        if readback is None:
+            raise TaskError("repository allow_auto_merge did not match the requested value after bounded read-back")
         return _result(op, "ok", {
             "allow_auto_merge": desired,
             "previous_allow_auto_merge": current,
