@@ -1054,6 +1054,58 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertEqual(parse_result(body),{"request_id":"gateway-test-1","status":"ok",
             "workflow_run":"https://github.com/o/r/actions/runs/42"})
 
+    def test_result_parser_reads_unconfirmed_duplicate_wrapper_fields(self):
+        body="\n".join(["gateway-result:v1","","Request: duplicate-request",
+            "Request digest: " + "a" * 64,"Target repository: mojtaba-arvin/github-agent-gateway",
+            "Preview workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/43",
+            "Status: RESULT_UNCONFIRMED",
+            "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/44",
+            "Queue workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/42",
+            "Error category: DUPLICATE_IDEMPOTENCY_KEY","Executor outcome: skipped",
+            "Stage: atomic_claim","Retryable: false"])
+        parsed = parse_result(body)
+        self.assertEqual(parsed["status"], "RESULT_UNCONFIRMED")
+        self.assertEqual(parsed["error_category"], "DUPLICATE_IDEMPOTENCY_KEY")
+        self.assertEqual(parsed["executor_outcome"], "skipped")
+        self.assertEqual(parsed["stage"], "atomic_claim")
+        self.assertIs(parsed["retryable"], False)
+
+    def test_unconfirmed_duplicate_is_verified_against_exact_queue_and_apply_runs(self):
+        digest = "a" * 64
+        body = "\n".join(["gateway-result:v1","","Request: duplicate-request",
+            "Request digest: " + digest,"Target repository: mojtaba-arvin/github-agent-gateway",
+            "Preview workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/43",
+            "Status: RESULT_UNCONFIRMED",
+            "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/44",
+            "Queue workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/42",
+            "Error category: DUPLICATE_IDEMPOTENCY_KEY","Executor outcome: skipped",
+            "Stage: atomic_claim","Retryable: false"])
+        comment = {"id": 77, "user": {"login": "github-actions[bot]"}, "body": body}
+        record = {"request_id": "duplicate-request", "request_digest": digest,
+            "repository": "mojtaba-arvin/github-agent-gateway", "operation": "workflow.dispatch",
+            "queue_run_id": "42", "queue_run_url": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/42",
+            "preview_run": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/43"}
+        with patch("scripts.process_gateway_queue.inspect_queue_run", return_value={"id": 42}), \
+             patch("scripts.process_gateway_queue.inspect_apply_run", return_value={"id": 44}):
+            verified = verified_result_comments_for_record("token", "mojtaba-arvin/github-agent-gateway", record, [comment], issue_number=12112)
+        self.assertEqual(verified, [comment])
+
+    def test_only_verified_unconfirmed_duplicate_becomes_terminal(self):
+        body = "\n".join(["gateway-result:v1","","Request: duplicate-request",
+            "Status: RESULT_UNCONFIRMED",
+            "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/44",
+            "Error category: DUPLICATE_IDEMPOTENCY_KEY","Executor outcome: skipped",
+            "Stage: atomic_claim","Retryable: false"])
+        comment = {"id": 78, "user": {"login": "github-actions[bot]"}, "body": body}
+        record = {"status": "manual_review", "request_id": "duplicate-request", "operation": "workflow.dispatch"}
+        terminal = terminal_record(record, [comment])
+        self.assertEqual(terminal["status"], "failed")
+        self.assertEqual(terminal["terminal_status"], "RESULT_UNCONFIRMED")
+        self.assertEqual(terminal["terminal_result_payload"]["error_category"], "DUPLICATE_IDEMPOTENCY_KEY")
+        generic = body.replace("DUPLICATE_IDEMPOTENCY_KEY", "RESULT_UNCONFIRMED")
+        unresolved = terminal_record(record, [{"id": 79, "user": {"login": "github-actions[bot]"}, "body": generic}])
+        self.assertEqual(unresolved["status"], "manual_review")
+
     def test_result_parser_preserves_structured_safe_lifecycle_evidence(self):
         payload={"capability_id":"GH-021","operation":"bootstrap.adoption","status":"error",
             "data":{"adoption_status":"STALE_DESTINATION","no_writes":True,"writes_performed":False}}

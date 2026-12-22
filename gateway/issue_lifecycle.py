@@ -44,6 +44,19 @@ def close_reason_for_result(status: object, result: object = None) -> str | None
     ordinary_reason = _CLOSE_REASONS.get(status)
     if ordinary_reason:
         return ordinary_reason
+    if (
+        status == "RESULT_UNCONFIRMED"
+        and isinstance(result, dict)
+        and result.get("operation") == "workflow.dispatch"
+        and result.get("error_category") == "DUPLICATE_IDEMPOTENCY_KEY"
+        and result.get("executor_outcome") == "skipped"
+        and result.get("stage") == "atomic_claim"
+        and result.get("retryable") is False
+        and not result.get("target_workflow_run")
+    ):
+        # Only the exact, verified wrapper proves this duplicate was rejected
+        # before target dispatch. Generic unconfirmed mutations remain open.
+        return "not_planned"
     if status != "error" or not isinstance(result, dict):
         return None
     data = result.get("data")

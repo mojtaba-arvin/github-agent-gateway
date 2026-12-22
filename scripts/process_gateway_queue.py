@@ -954,10 +954,10 @@ def parse_result(body:str)->dict[str,Any]|None:
     if not isinstance(body,str) or not body.startswith("gateway-result:v1"):
         return None
     fields={}
-    for key in ("Request","Request digest","Target repository","Preview workflow run","Status","Workflow run","Queue workflow run"):
+    for key in ("Request","Request digest","Target repository","Preview workflow run","Status","Workflow run","Queue workflow run","Target workflow run","Error category","Executor outcome","Stage","Retryable"):
         match=re.search(r"(?m)^"+re.escape(key)+r":\s*(.*?)\s*$",body)
         if match: fields[key]=match.group(1)
-    if not fields.get("Request") or not fields.get("Workflow run") or fields.get("Status") not in {"ok","error","failed","dispatched","dispatched_unmatched","already_dispatched","partial","rejected","duplicate"}:
+    if not fields.get("Request") or not fields.get("Workflow run") or fields.get("Status") not in {"ok","error","failed","dispatched","dispatched_unmatched","already_dispatched","partial","rejected","duplicate","RESULT_UNCONFIRMED"}:
         return None
     parsed={"request_id":fields["Request"],"status":fields["Status"],"workflow_run":fields.get("Workflow run","")}
     if fields.get("Request digest"):
@@ -968,6 +968,16 @@ def parse_result(body:str)->dict[str,Any]|None:
         parsed["preview_workflow_run"]=fields["Preview workflow run"]
     if fields.get("Queue workflow run"):
         parsed["queue_workflow_run"]=fields["Queue workflow run"]
+    if fields.get("Target workflow run"):
+        parsed["target_workflow_run"]=fields["Target workflow run"]
+    if fields.get("Error category"):
+        parsed["error_category"]=fields["Error category"]
+    if fields.get("Executor outcome"):
+        parsed["executor_outcome"]=fields["Executor outcome"]
+    if fields.get("Stage"):
+        parsed["stage"]=fields["Stage"]
+    if fields.get("Retryable"):
+        parsed["retryable"]=fields["Retryable"].strip().lower()=="true"
     payload_marker="JSON result:"
     if payload_marker in body:
         encoded=body.split(payload_marker,1)[1].strip()
@@ -1159,9 +1169,39 @@ def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str
         result_status == "ok"
         and bootstrap_template_apply_waits_for_merge(result.get("payload"))
     )
-    queue_status={"ok":"completed","error":"failed","failed":"failed",
-        "dispatched":"completed","dispatched_unmatched":"manual_review","already_dispatched":"manual_review","partial":"manual_review",
-        "rejected":"failed","duplicate":"failed"}[result_status]
+    unconfirmed_duplicate_dispatch = (
+        result_status == "RESULT_UNCONFIRMED"
+        and record.get("operation") == "workflow.dispatch"
+        and result.get("error_category") == "DUPLICATE_IDEMPOTENCY_KEY"
+        and result.get("executor_outcome") == "skipped"
+        and result.get("stage") == "atomic_claim"
+        and result.get("retryable") is False
+        and not result.get("target_workflow_run")
+        and not isinstance(result.get("payload"), dict)
+    )
+    if result_status == "RESULT_UNCONFIRMED" and not unconfirmed_duplicate_dispatch:
+        updated.update(status="manual_review",reason="unconfirmed result has no proven terminal pre-dispatch disposition")
+        updated.update(terminal_result_comment_id=str(comment.get("id","")),
+            terminal_result_url=comment.get("html_url") or comment.get("url") or "",
+            terminal_result_run=result.get("workflow_run",""),terminal_at=comment.get("created_at",""))
+        updated.pop("lease_until",None)
+        updated.pop("lease_minutes",None)
+        updated.pop("dispatch_authorized",None)
+        return updated
+    if unconfirmed_duplicate_dispatch:
+        queue_status = "failed"
+        terminal_payload = {
+            "operation": "workflow.dispatch",
+            "error_category": "DUPLICATE_IDEMPOTENCY_KEY",
+            "executor_outcome": "skipped",
+            "stage": "atomic_claim",
+            "retryable": False,
+        }
+    else:
+        queue_status={"ok":"completed","error":"failed","failed":"failed",
+            "dispatched":"completed","dispatched_unmatched":"manual_review","already_dispatched":"manual_review","partial":"manual_review",
+            "rejected":"failed","duplicate":"failed"}[result_status]
+        terminal_payload = result.get("payload")
     if waiting_for_bootstrap_merge:
         queue_status = "awaiting_merge"
     updated.update(status=queue_status,terminal_status=result_status,
@@ -1169,8 +1209,8 @@ def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str
         terminal_result_url=comment.get("html_url") or comment.get("url") or "",
         terminal_result_run=result.get("workflow_run",""),
         terminal_at=comment.get("created_at",""))
-    if isinstance(result.get("payload"),dict):
-        updated["terminal_result_payload"]=result["payload"]
+    if isinstance(terminal_payload,dict):
+        updated["terminal_result_payload"]=terminal_payload
     updated.pop("lease_until",None)
     updated.pop("lease_minutes",None)
     updated.pop("dispatch_authorized",None)
@@ -1180,6 +1220,8 @@ def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str
             + str(result.get("payload", {}).get("data", {}).get("pull_request_number"))
             + " is not complete until its exact merge and repository-administration audit are verified; automatic replay is disabled"
         )
+    if unconfirmed_duplicate_dispatch:
+        updated["reason"] = "duplicate workflow dispatch idempotency key was rejected before target execution; original request remains authoritative"
     if result_status in {"partial","dispatched_unmatched","already_dispatched","rejected","duplicate"}:
         updated["reason"]={
             "partial":"Apply published a partial result; automatic replay is prohibited",
