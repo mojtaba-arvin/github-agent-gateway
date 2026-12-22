@@ -215,16 +215,17 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
 
 
     def test_gh021_engines_use_separate_immutable_source_pins(self):
-        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "55603992cf3fcc220fe5971596797dc6523fb47f")
+        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "1b409e11345615b2a363d42bc8df2fd6697b01ea")
         self.assertIn(BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
+        self.assertIn(BOOTSTRAP_OLDER_RELEASE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
         self.assertIn(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS)
         self.assertIn("069145619687583c7f3bf0143cf6dc9c0007e9d5", BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS - {BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT})
         self.assertIn("ce6a95f57bb04c658e725558e0dcfad3318d522d", BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS - {BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT})
-        self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "55603992cf3fcc220fe5971596797dc6523fb47f")
+        self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "1b409e11345615b2a363d42bc8df2fd6697b01ea")
         self.assertEqual(BOOTSTRAP_LEGACY_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
         self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "f86f6faaf069fbe7cd93a09f551dd294aa63e5cb")
         schema_text = (Path(__file__).resolve().parents[1] / "schemas/gateway-request-v1.schema.json").read_text(encoding="utf-8")
-        self.assertEqual(schema_text.count(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT), 11)
+        self.assertEqual(schema_text.count(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT), 10)
         self.assertEqual(schema_text.count("8d41897a096cb8377b26150914ca40a962114134"), 2)
 
 
@@ -249,7 +250,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         self.assertEqual(preview_source["default"], BOOTSTRAP_SOURCE_COMMIT)
         apply_source = adoption[1]["properties"]["source_commit"]
         self.assertEqual(apply_source["default"], BOOTSTRAP_SOURCE_COMMIT)
-        self.assertEqual(set(apply_source["enum"]), {BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT, BOOTSTRAP_LEGACY_SOURCE_COMMIT})
+        self.assertEqual(set(apply_source["enum"]), {BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT, BOOTSTRAP_OLDER_RELEASE_SOURCE_COMMIT, BOOTSTRAP_LEGACY_SOURCE_COMMIT})
         for index in (2, 3):
             source = adoption[index]["properties"]["source_commit"]
             self.assertEqual(source["default"], primary)
