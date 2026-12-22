@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 from gateway.api_contract import BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS
 from gateway.bootstrap_template_update import execute, _call_with_template_update_source_compat
-from gateway.result_rendering import render_result_json
+from gateway.result_rendering import render_result_json, render_result_summary
 from gateway.task import TaskError
 
 REPOSITORY = "example-org/example-repo"
@@ -205,6 +205,53 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
         self.assertEqual(json.loads(rendered)["data"]["plan"], plan)
         with self.assertRaisesRegex(ValueError, "refusing partial JSON"):
             render_result_json(result, max_chars=10)
+
+    def test_oversized_result_summary_preserves_preview_bindings_and_artifact(self):
+        result = {
+            "status": "ok",
+            "operation": "bootstrap.adoption",
+            "request_id": "large-preview",
+            "repository": "owner/repo",
+            "capability_id": "GH-021",
+            "data": {
+                "adoption_status": "TEMPLATE_UPDATE_READY",
+                "destination_base_sha": BASE,
+                "plan_digest": DIGEST,
+                "idempotency_key": KEY,
+                "no_writes": True,
+                "writes_performed": False,
+                "changed_paths": [f"managed/{index}.md" for index in range(200)],
+                "plan": {
+                    "status": "READY",
+                    "file_decision_summary": {"total": 200, "preserved": 200},
+                    "conflicts": [],
+                    "file_decisions": [
+                        {"path": f"managed/{index}.md", "details": "x" * 1000}
+                        for index in range(200)
+                    ],
+                },
+            },
+        }
+        rendered = render_result_summary(
+            result,
+            artifact_url="https://github.com/owner/repo/actions/runs/123/artifacts/456",
+            artifact_sha256="sha256:abc123",
+            artifact_size_bytes=987654,
+        )
+        summary = json.loads(rendered)
+        self.assertEqual(summary["data"]["destination_base_sha"], BASE)
+        self.assertEqual(summary["data"]["plan_digest"], DIGEST)
+        self.assertEqual(summary["data"]["idempotency_key"], KEY)
+        self.assertTrue(summary["data"]["no_writes"])
+        self.assertEqual(summary["data"]["changed_paths"]["count"], 200)
+        self.assertEqual(summary["data"]["plan_summary"]["file_decision_summary"]["total"], 200)
+        self.assertEqual(
+            summary["complete_result_artifact"]["url"],
+            "https://github.com/owner/repo/actions/runs/123/artifacts/456",
+        )
+        self.assertLess(len(rendered), 60_000)
+        with self.assertRaisesRegex(ValueError, "refusing partial JSON"):
+            render_result_json(result)
 
     def test_result_renderer_preserves_non_preview_result_shapes(self):
         result = {
