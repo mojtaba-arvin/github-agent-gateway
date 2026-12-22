@@ -36,7 +36,7 @@
     "visibility": "public",
     "skill_version": "0.2.1",
     "child_bundle": {
-      "status": "INSTALLED_UNQUALIFIED",
+      "status": "INSTALLED_QUALIFIED",
       "source_commit": "63db290e448822d25ab33904928cd25ad0425dae",
       "skill_version": "0.2.1",
       "files": {
@@ -51,7 +51,7 @@
   },
   "verification": {
     "state": "VERIFIED",
-    "last_verified_at": "2026-12-10T08:55:23Z",
+    "last_verified_at": "2026-12-22T05:33:50Z",
     "evidence": {
       "bootstrap": {
         "source_repository": "mojtaba-arvin/github-repository-bootstrap",
@@ -88,12 +88,12 @@
       },
       "gateway_pin": {
         "repository": "mojtaba-arvin/github-agent-gateway",
-        "commit": "e9920a81af2ca57e0843c494c9241bceb9ee852c",
-        "version": "0.1.0-dev.14",
+        "commit": "63db290e448822d25ab33904928cd25ad0425dae",
+        "version": "0.2.1",
         "locator_lock_ref_match": true,
         "locator_lock_version_match": true,
         "source_version_file_match": true,
-        "canonical_skill_blob_sha": "87bb168856627d14a9161f7f27fc56f6a2d1de99"
+        "canonical_skill_blob_sha": "d068bc8628fbeb2fe8db72cbf389f75ad282499ef8e3b7a7cb5002966f48d2ce"
       },
       "task_v1": {
         "contract": "task-v1",
@@ -140,16 +140,20 @@
       "blockers": [],
       "gateway_child_read_only_qualification": {
         "status": "GATEWAY_INSTANCE_QUALIFIED",
-        "gateway_ref": "3a4c433942f0f35d253efb3114a7ec351d3f075b",
-        "gateway_skill_version": "0.2.0",
+        "gateway_ref": "63db290e448822d25ab33904928cd25ad0425dae",
+        "gateway_skill_version": "0.2.1",
         "target_repository_id": 1485549376,
         "installation_id": 189590100,
         "app_id": 6081322,
         "permissions": {
+          "actions": "read",
+          "administration": "read",
+          "contents": "write",
+          "issues": "read",
           "metadata": "read",
-          "contents": "read"
+          "pull_requests": "read"
         },
-        "attestation_sha256": "a7eae45057c01bbdd2800d4252e19551a3e62b0b3e5d03ee05ac2c7a09ca34d5"
+        "attestation_sha256": "91d95db1d78e0d9801bdbbef77134322e99a59b92902c393600dbb9c9341b64b"
       }
     }
   },
