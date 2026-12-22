@@ -55,6 +55,11 @@ class BootstrapPostMergeAuditTests(unittest.TestCase):
             "pull_request_number": 77,
         })
 
+    def test_discovery_uses_the_dedicated_awaiting_merge_index(self):
+        from pathlib import Path
+        source = (Path(__file__).resolve().parents[1] / 'scripts/reconcile_bootstrap_post_merge_audit.py').read_text()
+        self.assertIn('labels=gateway-awaiting-merge', source)
+        self.assertNotIn('state=open&labels=gateway-manual-review', source)
     def test_preview_partial_and_non_template_operations_are_not_selected(self):
         issue, comments = self._issue(mode="preview")
         self.assertIsNone(template_update_context(issue, comments))
