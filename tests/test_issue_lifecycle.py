@@ -98,6 +98,23 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
         result = {"data": {"errors": [{"code": "UPSTREAM_ERROR"}]}}
         self.assertIsNone(close_reason_for_result("error", result))
 
+    def test_verified_unconfirmed_duplicate_wrapper_is_terminal_not_planned(self):
+        result = {'operation': 'workflow.dispatch',
+                  'error_category': 'DUPLICATE_IDEMPOTENCY_KEY',
+                  'executor_outcome': 'skipped', 'stage': 'atomic_claim',
+                  'retryable': False}
+        self.assertEqual(close_reason_for_result('RESULT_UNCONFIRMED', result), 'not_planned')
+
+    def test_generic_unconfirmed_wrapper_remains_open(self):
+        result = {'operation': 'workflow.dispatch', 'error_category': 'RESULT_UNCONFIRMED',
+                  'executor_outcome': 'skipped', 'stage': 'atomic_claim', 'retryable': False}
+        self.assertIsNone(close_reason_for_result('RESULT_UNCONFIRMED', result))
+
+    def test_unconfirmed_duplicate_with_target_run_remains_open(self):
+        result = {'operation': 'workflow.dispatch', 'error_category': 'DUPLICATE_IDEMPOTENCY_KEY',
+                  'executor_outcome': 'skipped', 'stage': 'atomic_claim', 'retryable': False,
+                  'target_workflow_run': 'https://github.com/o/r/actions/runs/99'}
+        self.assertIsNone(close_reason_for_result('RESULT_UNCONFIRMED', result))
     def test_duplicate_workflow_dispatch_idempotency_is_terminal_before_dispatch(self):
         result = {
             'operation': 'workflow.dispatch',
