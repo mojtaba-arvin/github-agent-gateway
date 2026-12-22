@@ -376,7 +376,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
 
     def test_apply_reauthenticates_source_issue_with_scoped_gateway_app_token(self):
         token = self.apply.split("Mint a read-only Gateway App token for source Issue verification", 1)[1].split("\n      - name:", 1)[0]
-        request = self.apply.split("Re-fetch and authenticate the exact source Issue", 1)[1].split("Validate envelope, schema, and operation parameters", 1)[0]
+        request = self.apply.split("Re-fetch and authenticate the exact source Issue", 1)[1].split("Queue transient source Issue read failure for scheduled retry", 1)[0]
         self.assertIn("permission-issues: read", token)
         self.assertIn("permission-metadata: read", token)
         self.assertIn("repositories: ${{ github.event.repository.name }}", token)
@@ -432,11 +432,13 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("gateway-inbox:v1",rejected)
 
     def test_workflow_dispatch_receives_reauthenticated_source_issue_identity(self):
-        request_step=self.apply.split("Re-fetch and authenticate the exact source Issue",1)[1].split("Re-check target visibility",1)[0]
-        self.assertIn('user.get("type") != "User"',request_step)
-        self.assertIn("actor_login={login}",request_step)
-        self.assertIn('output.write(f"actor_login={login}\\n")',request_step)
-        self.assertNotIn('output.write(f"actor_login={login}\\\\n")',request_step)
+        request_step=self.apply.split("Re-fetch and authenticate the exact source Issue",1)[1].split("Queue transient source Issue read failure for scheduled retry",1)[0]
+        helper=(ROOT/"scripts/fetch_gateway_source_issue.py").read_text(encoding="utf-8")
+        self.assertIn("scripts/fetch_gateway_source_issue.py",request_step)
+        self.assertIn('user.get("type") != "User"',helper)
+        self.assertIn("actor_login={login}",helper)
+        self.assertIn('output.write(f"actor_login={login}\\n")',helper)
+        self.assertNotIn('output.write(f"actor_login={login}\\\\n")',helper)
         execute_step=self.apply.split("Execute only the registered GitHub API operation",1)[1].split("Publish the sanitized result",1)[0]
         self.assertIn("GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.issue_number }}",execute_step)
         self.assertIn("GATEWAY_ACTOR_ID: ${{ inputs.actor_id }}",execute_step)
