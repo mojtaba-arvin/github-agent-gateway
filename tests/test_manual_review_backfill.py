@@ -34,4 +34,9 @@ class ManualReviewBackfillPlanTests(unittest.TestCase):
             result = classify_record({'request_id': 'request-3'}, [])
         self.assertEqual(result['classification'], 'manual_review_unresolved')
 
+    def test_manual_review_workflow_emits_dry_run_before_reconciliation(self):
+        from pathlib import Path
+        workflow = (Path(__file__).resolve().parents[1] / '.github/workflows/gateway-inbox-manual-review.yml').read_text()
+        self.assertIn('python scripts/plan_gateway_manual_review_backfill.py', workflow)
+        self.assertLess(workflow.index('Dry-run legacy manual-review inventory'), workflow.index('Reconcile exact manual-review records'))
 if __name__ == '__main__': unittest.main()
