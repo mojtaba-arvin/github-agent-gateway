@@ -20,7 +20,7 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
         self.assertIn("group: gateway-inbox-admission-${{ github.event.issue.number }}-${{ github.event_name }}", content)
         self.assertIn("cancel-in-progress: false", content)
 
-    def test_durable_queue_wakeup_is_serialized_and_checks_exact_workflow_state(self):
+    def test_durable_queue_wakeup_dispatches_from_the_admission_runner(self):
         root = Path(__file__).resolve().parents[1]
         preview = (root / ".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
         queue = (root / ".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
@@ -31,18 +31,13 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
         )[0]
         self.assertNotIn("actions/workflows/gateway-inbox-queue.yml/dispatches", enqueue)
         self.assertIn("gateway-queue:v1", enqueue)
-        wake = preview.split("  wake_queue:", 1)[1]
-        self.assertIn("group: gateway-inbox-queue-wakeup", wake)
-        self.assertIn("cancel-in-progress: false", wake)
-        self.assertIn("actions: write", wake)
-        self.assertIn("contents: read", wake)
-        self.assertIn("issues: write", wake)
-        self.assertIn("issue_number: ${{ github.event.issue.number }}", preview)
-        self.assertIn("rate_limit_deferred", wake)
-        self.assertIn("Publish sanitized rate-limit retry metadata to source Issue", wake)
-        self.assertIn("python scripts/recover_stale_queue_runs.py", wake)
-        self.assertIn("if: steps.queue-state.outputs.dispatch_required == 'true'", wake)
-        self.assertNotIn("count_runs queued", wake)
+        dispatch = preview.split("Dispatch durable Apply queue scan directly from the admitted preview run", 1)[1]
+        self.assertIn("if: steps.enqueue.outputs.queued == 'true'", dispatch)
+        self.assertIn("actions/workflows/gateway-inbox-queue.yml/dispatches", dispatch)
+        self.assertIn("GH_TOKEN: ${{ github.token }}", dispatch)
+        self.assertIn("actions: write", preview)
+        self.assertNotIn("  wake_queue:", preview)
+        self.assertNotIn("gateway-inbox-queue-wakeup", preview)
         self.assertIn('cron: "2-59/5 * * * *"', queue)
         self.assertIn("cancel-in-progress: false", queue)
 
@@ -56,14 +51,17 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
         self.assertIn("GH_TOKEN: ${{ github.token }}", queue)
         self.assertIn("repositories: ${{ github.event.repository.name }}", queue)
 
-    def test_preview_recovery_uses_a_separate_actions_read_token(self):
+    def test_preview_wakeup_uses_the_admission_job_token_without_an_extra_runner(self):
         root = Path(__file__).resolve().parents[1]
         preview = (root / ".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
-        wake = preview.split("  wake_queue:", 1)[1]
-        self.assertIn("id: actions-read-token", wake)
-        self.assertIn("permission-actions: read", wake)
-        self.assertIn("GATEWAY_ACTIONS_READ_TOKEN: ${{ steps.actions-read-token.outputs.token }}", wake)
-        self.assertIn("GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}", wake)
+        dispatch = preview.split("Dispatch durable Apply queue scan directly from the admitted preview run", 1)[1]
+        self.assertIn("GH_TOKEN: ${{ github.token }}", dispatch)
+        self.assertIn("if: steps.enqueue.outputs.queued == 'true'", dispatch)
+        self.assertNotIn("id: actions-read-token", preview)
+        self.assertNotIn("id: gateway-app-token", preview)
+        recovery = (root / ".github/workflows/gateway-inbox-recovery.yml").read_text(encoding="utf-8")
+        self.assertIn('cron: "*/5 * * * *"', recovery)
+        self.assertIn("python scripts/recover_stale_queue_runs.py", recovery)
 
     def test_stale_queue_recovery_is_bounded_and_validates_filtered_pagination(self):
         root = Path(__file__).resolve().parents[1]
@@ -85,18 +83,21 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
         self.assertIn('latest.get("conclusion")=="cancelled"', queue)
         self.assertIn("cancel_stale:bool=False", queue)
 
-    def test_queue_wakeup_coalescing_cannot_drop_durable_requests(self):
+    def test_direct_wakeup_is_after_durable_admission_and_recovery_remains_scheduled(self):
         root = Path(__file__).resolve().parents[1]
         preview = (root / ".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
         queue = (root / ".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
-        enqueue = preview.split("Persist the validated request in the shared durable Apply queue", 1)[1].split(
-            "Redact a private or unverified request", 1
-        )[0]
-        self.assertLess(enqueue.index('gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments"'),
-                        enqueue.index('echo "queued=true" >> "$GITHUB_OUTPUT"'))
-        self.assertIn("group: gateway-inbox-queue-wakeup", preview)
+        recovery = (root / ".github/workflows/gateway-inbox-recovery.yml").read_text(encoding="utf-8")
+        enqueue_marker = preview.index('gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments"')
+        queued_output = preview.index('echo "queued=true" >> "$GITHUB_OUTPUT"')
+        dispatch_step = preview.index("Dispatch durable Apply queue scan directly from the admitted preview run")
+        self.assertLess(enqueue_marker, queued_output)
+        self.assertLess(queued_output, dispatch_step)
+        self.assertIn("if: steps.enqueue.outputs.queued == 'true'", preview[dispatch_step:])
         self.assertIn('cron: "2-59/5 * * * *"', queue)
-        self.assertIn("QUEUE_SCAN_MODE: ${{ github.event.schedule == '13,43 * * * *' && 'orphan_reconcile' || inputs.scan_mode || 'active_queue' }}", queue)
+        self.assertIn('cron: "*/5 * * * *"', recovery)
+        self.assertIn("group: ${{ (github.event.schedule", queue)
+        self.assertNotIn("gateway-inbox-queue-wakeup", preview)
 
     def test_preview_requires_protocol_marker_at_the_start_of_the_issue_body(self):
         root = Path(__file__).resolve().parents[1]
