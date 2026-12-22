@@ -53,17 +53,22 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         self.assertEqual(request.params["plan_digest"], DIGEST)
 
 
-    def test_previous_initial_adoption_release_is_apply_only_and_bound(self):
-        with self.assertRaises(TaskError):
-            parse_request(make({"contract_version":1,"operation":"preview",
-                "source_commit":BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT,"profile":"standard-agent"}))
-        request = parse_request(make({"contract_version":1,"operation":"apply",
-            "source_commit":BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT,"profile":"standard-agent",
-            "destination_base_sha":BASE,"plan_digest":DIGEST,
-            "idempotency_key":"previous-release-apply-01"}))
-        self.assertEqual(request.params["source_commit"], BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT)
-        self.assertEqual(request.params["destination_base_sha"], BASE)
-        self.assertEqual(request.params["plan_digest"], DIGEST)
+    def test_previous_initial_adoption_releases_are_apply_only_and_bound(self):
+        for source_commit, key in (
+            (BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT, "previous-release-apply-01"),
+            (BOOTSTRAP_OLDER_RELEASE_SOURCE_COMMIT, "older-release-apply-01"),
+        ):
+            with self.subTest(source_commit=source_commit):
+                with self.assertRaises(TaskError):
+                    parse_request(make({"contract_version":1,"operation":"preview",
+                        "source_commit":source_commit,"profile":"standard-agent"}))
+                request = parse_request(make({"contract_version":1,"operation":"apply",
+                    "source_commit":source_commit,"profile":"standard-agent",
+                    "destination_base_sha":BASE,"plan_digest":DIGEST,
+                    "idempotency_key":key}))
+                self.assertEqual(request.params["source_commit"], source_commit)
+                self.assertEqual(request.params["destination_base_sha"], BASE)
+                self.assertEqual(request.params["plan_digest"], DIGEST)
 
     def test_preview_rejects_apply_fields(self):
         with self.assertRaises(TaskError):
