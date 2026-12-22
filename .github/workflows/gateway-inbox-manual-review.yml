@@ -9,6 +9,14 @@ on:
         description: Correlation ID injected by the protected Gateway
         type: string
         required: true
+      scan_mode:
+        description: Select open manual-review reconciliation or closed terminal recovery
+        type: choice
+        required: false
+        default: manual_review
+        options:
+          - manual_review
+          - terminal_recovery
   issue_comment:
     types: [created]
   schedule:
@@ -47,7 +55,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Recover closed terminal queue records
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.scan_mode == 'terminal_recovery')
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
@@ -57,11 +65,13 @@ jobs:
           QUEUE_SCAN_MODE: terminal_recovery
         run: python scripts/process_gateway_queue.py
       - name: Dry-run legacy manual-review inventory
+        if: github.event_name == 'schedule' || github.event_name == 'issue_comment' || (github.event_name == 'workflow_dispatch' && inputs.scan_mode == 'manual_review')
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: python scripts/plan_gateway_manual_review_backfill.py
       - name: Reconcile exact manual-review records
+        if: github.event_name == 'schedule' || github.event_name == 'issue_comment' || (github.event_name == 'workflow_dispatch' && inputs.scan_mode == 'manual_review')
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
