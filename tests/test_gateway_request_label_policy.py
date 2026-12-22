@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pathlib import Path
 import unittest
 
 from scripts.enforce_gateway_request_label import (
@@ -8,6 +9,8 @@ from scripts.enforce_gateway_request_label import (
     labels_without_request_label,
     should_retain_request_label,
 )
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class GatewayRequestLabelPolicyTests(unittest.TestCase):
@@ -45,6 +48,18 @@ class GatewayRequestLabelPolicyTests(unittest.TestCase):
     def test_incomplete_label_inventory_fails_closed(self):
         with self.assertRaises(ValueError):
             labels_without_request_label([{"name": "bug"}, {}])
+
+    def test_workflow_enforces_label_on_open_edit_and_label_events(self):
+        workflow = (ROOT / ".github/workflows/gateway-request-label-policy.yml").read_text(encoding="utf-8")
+        self.assertIn("types: [opened, edited, labeled]", workflow)
+        self.assertIn("issues: write", workflow)
+        self.assertIn("contains(github.event.issue.labels.*.name, 'gateway-request')", workflow)
+        self.assertIn("run: python scripts/enforce_gateway_request_label.py", workflow)
+
+    def test_contributor_policy_documents_reserved_label(self):
+        policy = (ROOT / "docs/contributing/issue-label-policy.md").read_text(encoding="utf-8")
+        self.assertIn("`gateway-request` is reserved for Gateway Inbox protocol Issues", policy)
+        self.assertIn("`gateway:request`", policy)
 
 
 if __name__ == "__main__":
