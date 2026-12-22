@@ -230,7 +230,7 @@ jobs:
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" -f "labels[]=gateway-request" >/dev/null
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-queue-comment.txt)"
           echo "queued=true" >> "$GITHUB_OUTPUT"
-          echo "Validated request durably queued; the serialized wake-up job will inspect the queue before dispatch."
+          echo "Validated request durably queued; the durable Apply queue scan will inspect admitted requests before dispatch."
       - name: Reconcile request labels to the canonical taxonomy
         if: steps.enqueue.outcome == 'success'
         env:
