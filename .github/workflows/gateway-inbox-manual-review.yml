@@ -1,6 +1,6 @@
-name: Gateway manual-review reconciliation
+name: Gateway bounded reconciliation
 
-run-name: Gateway manual review / ${{ inputs.gateway_request_id }} / ${{ inputs.reconciliation_generation || 'default' }}
+run-name: Gateway reconciliation / ${{ inputs.gateway_request_id }} / ${{ inputs.reconciliation_generation || 'default' }}
 
 on:
   workflow_dispatch:
