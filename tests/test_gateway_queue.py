@@ -775,8 +775,10 @@ class GatewayQueueRecordTests(unittest.TestCase):
     def test_queue_scan_has_explicit_issue_and_page_load_bounds(self):
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         self.assertIn("MAX_ISSUES=1000",source)
-        self.assertIn("for _ in range(10):",source)
-        self.assertIn("len(result)>MAX_ISSUES",source)
+        self.assertIn("max_pages:int=10,max_records:int=MAX_ISSUES",source)
+        self.assertIn("len(result)>max_records",source)
+        self.assertIn("MAX_TERMINAL_RECOVERY_PAGES=15",source)
+        self.assertIn("MAX_TERMINAL_RECOVERY_ISSUES=1500",source)
         self.assertIn("combined scan limit",source)
 
     def test_manual_review_recovery_is_fail_closed_and_never_reuses_request_id(self):
