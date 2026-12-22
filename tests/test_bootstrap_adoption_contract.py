@@ -110,7 +110,8 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
     def test_human_capability_catalog_matches_executable_bootstrap_pin(self):
         catalog = (Path(__file__).resolve().parents[1] / ".github" / "agent-capabilities.md").read_text()
         self.assertIn(f"`source_commit={SOURCE}`", catalog)
-        self.assertIn(f"immutable commit `{SOURCE}`", catalog)
+        self.assertIn(f"immutable Bootstrap v0.2.16 release commit `{SOURCE}`", catalog)
+        self.assertIn(f"legacy Bootstrap v0.1.0-dev.19 commit `{BOOTSTRAP_LEGACY_SOURCE_COMMIT}`", catalog)
         self.assertNotIn("3d8288cf57b31ab246a545bb4ec1f973a4940737", catalog)
         self.assertNotIn("4819a1f1a4d10f9632678e656eea251578b2dc50", catalog)
         self.assertNotIn("3d14d6fa47bd3ef0190957a09b965668e217d1b5", catalog)
