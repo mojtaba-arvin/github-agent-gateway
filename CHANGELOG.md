@@ -7,9 +7,12 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-22
+
 ### Fixed
 - Dispatch the exact immutable tag-bound distribution workflow when API-created release tags do not emit a tag-push run; correlate the run to the Gateway request and reconcile retries without duplicate dispatch or publication.
-
+- Allow GH-008 `publish_bundle` to validate configured tag prefixes and suffixes, including independent SDK namespaces such as `sdk-v`.
+- Align GH-008 workflow-backed and bundle Release permissions and documentation with the least-privilege executor; document product-specific version/changelog paths and tag-template overrides.
 
 ### Changed
 - Advance new GH-021 Template Update requests to the immutable Bootstrap v0.2.6 release commit dd88da09f93df369efea093e99c3cc1a148c1951; retain the former v0.2.5 release commit 31d246ebba12330a221ae92edbd27c2a1fa2e53d, v0.2.4 release commit 76f2b3281fd198b71b26c7bc55b3d3bd3490c86a, and v0.2.2 source e395d8b0fc1d78371b4bf6d27788b05575667fe0 as compatibility-only for already-bound work.

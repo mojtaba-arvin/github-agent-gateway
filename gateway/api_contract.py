@@ -1378,8 +1378,14 @@ def parse_request(body: str) -> GatewayRequest:
         params["idempotency_key"] = expected_key
     if operation == "rest.releases.publish_bundle":
         tag_name = params.get("tag_name")
-        if not isinstance(tag_name, str) or not _valid_git_tag_name(tag_name) or not tag_name.startswith("v"):
-            raise TaskError("tag_name must be one safe v-prefixed immutable release tag")
+        tag_prefix = params.get("tag_prefix", "v")
+        tag_suffix = params.get("tag_suffix", "")
+        if (not isinstance(tag_prefix, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", tag_prefix)
+                or not isinstance(tag_suffix, str) or not re.fullmatch(r"[A-Za-z0-9._-]{0,63}", tag_suffix)):
+            raise TaskError("tag_prefix and tag_suffix must be safe literal Git tag components")
+        if (not isinstance(tag_name, str) or not _valid_git_tag_name(tag_name)
+                or not tag_name.startswith(tag_prefix) or (tag_suffix and not tag_name.endswith(tag_suffix))):
+            raise TaskError("tag_name must match the configured safe immutable release tag prefix and suffix")
         if not isinstance(params.get("target_sha"), str) or not re.fullmatch(r"[0-9a-f]{40}", params["target_sha"]):
             raise TaskError("target_sha must be a full lowercase 40-character commit SHA")
         if not isinstance(params.get("body"), str) or not params["body"].strip() or len(params["body"]) > 60_000:
