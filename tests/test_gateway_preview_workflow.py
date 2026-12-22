@@ -103,7 +103,7 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
         preview = (root / ".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
         self.assertIn("startsWith(github.event.issue.body || '', 'gateway-request:v1')", preview)
         self.assertNotIn("contains(github.event.issue.body || '', 'gateway-request:v1')", preview)
-        self.assertIn('if not body.startswith("gateway-request:v1\\\\n"):', preview)
+        self.assertIn(r'if not body.startswith("gateway-request:v1\n"):', preview)
 
     def test_pending_work_index_skips_gateway_request_transport_issues(self):
         root = Path(__file__).resolve().parents[1]
