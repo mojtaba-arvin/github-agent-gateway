@@ -1,45 +1,50 @@
-# Commit message policy
+# Commit message and PR-title policy
 
-## Header
+This repository uses a conventional-commit style for commit subjects and pull request titles. The policy is intentionally small: it improves history scanning and makes release notes easier to prepare without imposing a large taxonomy.
 
-Use a Conventional Commit header:
+## Accepted subject format
 
-```text
-<type>(<optional-scope>)<optional-breaking-marker>: <lowercase summary>
-```
+`<type>(<scope>): <summary>`
 
-The deterministic header grammar is:
+- Use a lowercase type and scope.
+- Keep the summary imperative and concise.
+- Do not end the summary with a period.
+- Prefer a scope that names the affected subsystem or product area.
 
-```regex
-^(feat|fix|docs|test|refactor|perf|build|ci|chore|revert)(\([a-z0-9]+(-[a-z0-9]+)*\))?(!)?: [a-z0-9][a-z0-9 ,:'"/()+=_-]*$
-```
-
-- Allowed types: `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`, `chore`, `revert`.
-- Scope is optional; when present it is lowercase kebab-case.
-- Summary is lowercase, specific, action-oriented, and has no trailing period. Canonical capitalization is permitted only for the approved product name `GitHub` and the acronym `API`; the validator normalizes those exact tokens for grammar checks.
-- Header maximum: 100 characters.
-- Avoid vague subjects such as `updates`, `work`, `misc`, `fix stuff`, and `WIP`.
-- Use `!` for a breaking change and include a non-empty `BREAKING CHANGE:` footer explaining the incompatibility and migration impact.
-- A generated Git merge commit beginning with `Merge ` is accepted only when the GitHub API confirms that the commit has two or more parents. A user-authored single-parent message cannot claim this exception. No blanket bot exception is configured.
+Common types include `feat`, `fix`, `docs`, `test`, `refactor`, `build`, `ci`, and `chore`.
 
 Examples:
-- `feat(router): add scoped operation dispatch`
-- `fix(auth): reject expired installation tokens`
-- `test(api): cover permission denial responses`
-- `docs(security): clarify token isolation`
-- `feat(api)!: remove the legacy endpoint` followed by a non-empty `BREAKING CHANGE:` footer.
 
-## Enforcement layers
+- `feat(gateway): add bounded queue admission`
+- `fix(api): reject stale branch deletion requests`
+- `docs(operations): clarify recovery procedure`
 
-- `scripts/check_commit_message.py` is the deterministic source of truth.
-- `scripts/install_git_hooks.py` installs an advisory native `commit-msg` hook for the current clone.
-- `scripts/check_pr_commits.py` validates the PR title and every commit subject using complete paginated GitHub API enumeration; it fails closed on API or pagination errors.
-- `.github/workflows/policy.yml` runs policy tests and the PR checks, then emits the aggregate `PR gate`.
+## Pull request titles
 
-The validator checks syntax, allowed types, scope, length, punctuation, generic subjects, and breaking-change footer structure. Whether a sentence is genuinely imperative or meaningful remains editorial guidance and is not falsely represented as machine-verifiable.
+Pull request titles use the same format as commit subjects. The PR gate validates both the title and commit subjects so that squash merges retain a useful, policy-compliant subject.
 
-## Merge behavior and enforcement boundary
+## Merge behavior and enforcement
 
-The repository currently allows squash, merge-commit, and rebase merges. Its squash title setting is `COMMIT_OR_PR_TITLE`, and its squash message setting is `COMMIT_MESSAGES`; this policy chooses squash as the intended method and validates the PR title plus every PR commit subject. This is a documented convention, not a restriction on the other enabled merge methods. The live ruleset inventory is empty and `main` reports `protected=false`; the detailed classic branch-protection endpoint returns HTTP 403, so full classic details remain UNVERIFIED. No evidence shows that `PR gate` is required. PR CI validates changes but does not yet prevent an unvalidated merge.
+The repository enables merge-commit, squash, and rebase merges. Squash is the preferred method for ordinary feature work because it keeps the main-branch history compact, but the repository does not prohibit the other enabled methods.
 
-The initial commit subject `Initial commit` is historical default-branch history and is not rewritten. Future changes are governed prospectively.
+The live GitHub Rulesets API inventory contains three active rulesets:
+
+| Ruleset | ID | Target |
+| --- | ---: | --- |
+| Agent-friendly default branch protection | `28862906` | `refs/heads/main` |
+| Protect Gateway atomic claim tags | `29367433` | Gateway atomic-claim tags |
+| Protect product release tag immutability | `29347833` | Product release tags |
+
+The main-branch ruleset is active and has no bypass actors. It:
+
+- Requires changes to reach `main` through a pull request.
+- Requires the strict `PR gate` status check from GitHub Actions integration `15368`, so the PR branch must be up to date.
+- Blocks branch deletion and non-fast-forward updates.
+- Requires review-thread resolution.
+- Requires extra approval for unattributed changes.
+- Sets required approving reviews to `0`; this does not remove the separate review-thread-resolution or unattributed-change safeguards.
+- Preserves the repository's enabled merge methods: merge-commit, squash, and rebase.
+
+The `PR gate` is therefore required for merges to `main`. Its workflow runs the repository unit-test suite and policy checks, including branch-name, commit-message, workflow-template, and catalog validation.
+
+Repository metadata currently reports `main.protected=false`. That field describes classic branch protection; it is not evidence that `main` is unprotected by rulesets. The detailed classic branch-protection endpoint is unavailable to the connected GitHub integration (403), while the Rulesets API read successfully confirms the active ruleset configuration above.
