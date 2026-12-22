@@ -230,7 +230,7 @@ jobs:
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" -f "labels[]=gateway-request" >/dev/null
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-queue-comment.txt)"
           echo "queued=true" >> "$GITHUB_OUTPUT"
-          echo "Validated request durably queued; the serialized wake-up job will inspect the queue before dispatch."
+          echo "Validated request durably queued; the durable Apply queue scan will inspect admitted requests before dispatch."
       - name: Reconcile request labels to the canonical taxonomy
         if: steps.enqueue.outcome == 'success'
         env:
@@ -322,120 +322,16 @@ jobs:
               ;;
           esac
 
-  wake_queue:
-    name: Wake durable Apply queue when idle
-    needs: preview
-    if: needs.preview.outputs.queued == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    # Coalesce concurrent wake-ups only after each request has been persisted.
-    # Any coalesced wake-up is recovered by the durable five-minute scanner.
-    concurrency:
-      group: gateway-inbox-queue-wakeup
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      issues: write
-    steps:
-      - name: Check out protected Gateway source
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Mint least-privilege Gateway token for queue recovery and wake-up
-        id: gateway-app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
-        with:
-          client-id: ${{ vars.GATEWAY_APP_ID }}
-          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
-          owner: mojtaba-arvin
-          repositories: github-agent-gateway
-          permission-metadata: read
-          permission-actions: write
-
-      - name: Mint single-repository Actions inventory read token
-        id: actions-read-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
-        with:
-          client-id: ${{ vars.GATEWAY_APP_ID }}
-          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
-          owner: mojtaba-arvin
-          repositories: github-agent-gateway
-          permission-metadata: read
-          permission-actions: read
-
-      - name: Reconcile stale queued runs and inspect exact queue state
-        id: queue-state
-        env:
-          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
-          GATEWAY_ACTIONS_READ_TOKEN: ${{ steps.actions-read-token.outputs.token }}
-          GATEWAY_API_USAGE_FILE: gateway-preview-wake-api-usage.json
-          GATEWAY_GH_TOKEN_CREDENTIAL_KIND: installation
-        run: |
-          set -euo pipefail
-          python scripts/recover_stale_queue_runs.py
-      - name: Upload sanitized preview wake API usage evidence
-        if: always() && hashFiles('gateway-preview-wake-api-usage.json') != ''
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: gateway-preview-wake-api-usage
-          path: gateway-preview-wake-api-usage.json
-          if-no-files-found: ignore
-          retention-days: 30
-      - name: Publish sanitized rate-limit retry metadata to source Issue
-        if: steps.queue-state.outputs.rate_limit_deferred == 'true'
-        continue-on-error: true
+      - name: Dispatch durable Apply queue scan directly from the admitted preview run
+        if: steps.enqueue.outputs.queued == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          ISSUE_NUMBER: ${{ needs.preview.outputs.issue_number }}
-          REQUEST_ID: ${{ needs.preview.outputs.request_id }}
-          HTTP_STATUS: ${{ steps.queue-state.outputs.rate_limit_http_status }}
-          RETRY_AT: ${{ steps.queue-state.outputs.rate_limit_retry_at }}
-          HEADERS_JSON: ${{ steps.queue-state.outputs.rate_limit_headers_json }}
-        run: |
-          set -euo pipefail
-          python - <<'PY'
-          import json, os, subprocess
-          issue_number = os.environ.get("ISSUE_NUMBER", "")
-          request_id = os.environ.get("REQUEST_ID", "")
-          if not issue_number.isdigit() or not request_id:
-              print("::warning::Queue retry metadata was not published because the source Issue identity was unavailable.")
-              raise SystemExit(0)
-          headers = json.loads(os.environ["HEADERS_JSON"])
-          body = (
-              "The durable Gateway queue wake was deferred by an explicit GitHub API rate limit.\n\n"
-              f"Request ID: `{request_id}`\n"
-              f"HTTP status: `{os.environ['HTTP_STATUS']}`\n"
-              f"Retry at (UTC): `{os.environ['RETRY_AT']}`\n"
-              f"Available rate-limit headers: `{json.dumps(headers, sort_keys=True)}`\n\n"
-              "The request remains queued. The scheduled queue scanner is the recovery path; no target mutation was issued by this wake attempt."
-          )
-          result = subprocess.run(
-              ["gh", "api", "--method", "POST",
-               f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{issue_number}/comments",
-               "-f", f"body={body}"], 
-              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20,
-          )
-          if result.returncode:
-              print("::warning::The sanitized retry comment could not be published; the workflow summary retains the retry metadata.")
-          PY
-      - name: Dispatch one serialized Apply queue wake-up
-        if: steps.queue-state.outputs.dispatch_required == 'true'
-        env:
-          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
-          REQUEST_ID: ${{ needs.preview.outputs.request_id }}
+          REQUEST_ID: ${{ steps.request.outputs.request_id }}
         run: |
           set -euo pipefail
           if ! gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/gateway-inbox-queue.yml/dispatches" \
               -f ref=main -f "inputs[gateway_request_id]=$REQUEST_ID" >/dev/null; then
-            echo "::warning::Queue wake-up dispatch failed; the scheduled scanner remains the recovery path."
+            echo "::warning::Queue wake-up dispatch failed; the scheduled scanner and independent stale-run recovery remain the recovery paths."
             exit 0
           fi
-          echo "One serialized durable Apply queue wake-up was dispatched."
-
+          echo "One durable Apply queue scan was dispatched from the admission runner."
