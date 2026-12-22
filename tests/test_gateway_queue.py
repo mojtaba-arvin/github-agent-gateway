@@ -1995,10 +1995,14 @@ class PreviewAdmissionLifecycleTests(unittest.TestCase):
         root=Path(__file__).resolve().parents[1]
         workflow=(root/".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
         recovery=(root/"scripts/recover_stale_queue_runs.py").read_text(encoding="utf-8")
-        self.assertIn("group: gateway-inbox-queue-wakeup",workflow)
-        self.assertIn("cancel-in-progress: false",workflow)
-        self.assertIn("python scripts/recover_stale_queue_runs.py",workflow)
-        self.assertIn("if: steps.queue-state.outputs.dispatch_required == 'true'",workflow)
+        self.assertNotIn("gateway-inbox-queue-wakeup", workflow)
+        self.assertNotIn("python scripts/recover_stale_queue_runs.py", workflow)
+        dispatch = workflow.split("Dispatch durable Apply queue scan directly from the admitted preview run", 1)[1]
+        self.assertIn("if: steps.enqueue.outputs.queued == 'true'", dispatch)
+        self.assertIn("actions/workflows/gateway-inbox-queue.yml/dispatches", dispatch)
+        recovery_workflow = (root/".github/workflows/gateway-inbox-recovery.yml").read_text(encoding="utf-8")
+        self.assertIn('cron: "*/5 * * * *"', recovery_workflow)
+        self.assertIn("python scripts/recover_stale_queue_runs.py", recovery_workflow)
         self.assertIn("dispatch_required",recovery)
         self.assertIn("STALE_QUEUED_RUN_AGE_SECONDS",recovery)
 
