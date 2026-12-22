@@ -60,7 +60,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          GITHUB_STEP_SUMMARY: ${{ github.step_summary }}
         run: python scripts/plan_gateway_manual_review_backfill.py
       - name: Reconcile exact manual-review records
         env:
