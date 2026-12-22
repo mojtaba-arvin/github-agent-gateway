@@ -9,6 +9,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ### Fixed
 - Dispatch the exact immutable tag-bound distribution workflow when API-created release tags do not emit a tag-push run; correlate the run to the Gateway request and reconcile retries without duplicate dispatch or publication.
+- Align GH-008 workflow-backed Release permissions and documentation with the least-privilege executor; document product-specific version/changelog paths and tag-prefix overrides.
 
 
 ### Changed
