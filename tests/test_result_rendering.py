@@ -1,0 +1,85 @@
+from __future__ import annotations
+
+import json
+import unittest
+from pathlib import Path
+
+from gateway.result_rendering import render_result_json, render_result_summary
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class ResultRenderingTests(unittest.TestCase):
+    def result(self):
+        return {
+            "status": "ok",
+            "operation": "bootstrap.adoption",
+            "request_id": "private-preview-1",
+            "repository": "owner/private-repo",
+            "capability_id": "GH-021",
+            "data": {
+                "destination_base_sha": "a" * 40,
+                "plan_digest": "b" * 64,
+                "idempotency_key": "private-preview-key",
+                "source_commit": "c" * 40,
+                "no_writes": True,
+                "changed_paths": ["bootstrap-manifest.json"],
+                "plan": {
+                    "status": "READY",
+                    "summary": "Preview is ready",
+                    "operation_count": 1,
+                    "plan_digest": "b" * 64,
+                    "file_decision_summary": {"total": 97, "noops": 97},
+                    "gateway_child_validation": {
+                        "status": "READY",
+                        "mode": "BOOTSTRAP_CHILD",
+                        "files": [{"path": "AGENTS.md", "status": "READY"}],
+                    },
+                    "changed_paths": ["bootstrap-manifest.json"],
+                    "conflicts": [],
+                    "raw_response_body": "must-not-be-published",
+                    "token": "must-not-be-published",
+                },
+                "raw_response_body": "must-not-be-published",
+                "token": "must-not-be-published",
+                "source_content": "must-not-be-published",
+            },
+        }
+
+    def test_private_summary_needs_no_public_artifact_and_omits_sensitive_fields(self):
+        rendered = render_result_summary(self.result())
+        payload = json.loads(rendered)
+        self.assertEqual(payload["data"]["plan_digest"], "b" * 64)
+        self.assertEqual(payload["data"]["plan_summary"]["status"], "READY")
+        self.assertNotIn("complete_result_artifact", payload)
+        self.assertNotIn("must-not-be-published", rendered)
+        self.assertNotIn("raw_response_body", rendered)
+        self.assertNotIn('"token"', rendered)
+        self.assertNotIn("source_content", rendered)
+
+    def test_public_summary_links_the_complete_artifact(self):
+        rendered = render_result_summary(
+            self.result(),
+            artifact_url="https://github.com/example/repo/actions/runs/1/artifacts/2",
+            artifact_sha256="d" * 64,
+            artifact_size_bytes=1234,
+        )
+        payload = json.loads(rendered)
+        self.assertEqual(payload["complete_result_artifact"]["sha256"], "d" * 64)
+        self.assertEqual(payload["complete_result_artifact"]["size_bytes"], 1234)
+
+    def test_private_result_summary_is_used_only_when_public_artifact_is_absent(self):
+        workflow = (ROOT / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
+        self.assertIn("TARGET_PRIVATE: ${{ steps.target-visibility.outputs.private_target || 'false' }}", workflow)
+        self.assertIn('if os.environ.get("TARGET_PRIVATE") != "true":', workflow)
+        self.assertIn("Oversized public Gateway result artifact was not uploaded", workflow)
+        self.assertIn("steps.target-visibility.outputs.private_target != 'true'", workflow)
+
+    def test_oversized_full_result_still_fails_closed(self):
+        with self.assertRaisesRegex(ValueError, "comment budget"):
+            render_result_json(self.result(), max_chars=10)
+
+
+if __name__ == "__main__":
+    unittest.main()
