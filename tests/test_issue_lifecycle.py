@@ -98,6 +98,22 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
         result = {"data": {"errors": [{"code": "UPSTREAM_ERROR"}]}}
         self.assertIsNone(close_reason_for_result("error", result))
 
+    def test_duplicate_workflow_dispatch_idempotency_is_terminal_before_dispatch(self):
+        result = {
+            'operation': 'workflow.dispatch',
+            'data': {'errors': [{'code': 'DUPLICATE_IDEMPOTENCY_KEY'}]},
+        }
+        self.assertEqual(close_reason_for_result('error', result), 'not_planned')
+
+    def test_duplicate_idempotency_for_other_operations_remains_open(self):
+        result = {'operation': 'rest.releases.publish_from_workflow',
+                  'data': {'errors': [{'code': 'DUPLICATE_IDEMPOTENCY_KEY'}]}}
+        self.assertIsNone(close_reason_for_result('error', result))
+
+    def test_duplicate_dispatch_with_accepted_target_run_remains_open(self):
+        result = {'operation': 'workflow.dispatch', 'workflow_run_id': '123',
+                  'data': {'errors': [{'code': 'DUPLICATE_IDEMPOTENCY_KEY'}]}}
+        self.assertIsNone(close_reason_for_result('error', result))
     def test_commit_identity_policy_rejections_are_terminal_no_write_outcomes(self):
         for code in ("COMMIT_IDENTITY_POLICY_REJECTED", "BOOTSTRAP_REQUIRES_TRUSTED_BASE_SUPPORT"):
             with self.subTest(code=code):
