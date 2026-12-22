@@ -341,6 +341,16 @@ Never report a target as Gateway-ready unless its exact merged files, Actions av
 - **Boundary:** GH-022 qualifies Gateway and App identity; it does not authorize or execute a later privileged mutation. The versioned `BOOTSTRAP_CHILD` v1 result contains exactly the three Gateway-owned files from the installation manifest, each with mode/content/SHA-256, plus a digest of the sorted file manifest. It is plan-only. Bootstrap validates this child contract, merges it with Bootstrap-owned files, and alone owns the combined Preview, conflict decision, PR, and merge. The parent still applies its own policy and obtains explicit intent for high-impact operations.
 
 
+## Bootstrap initial adoption for repositories without a manifest (GH-021)
+
+For a destination that does not yet have a valid schema-v2 `bootstrap-manifest.json`, use the Gateway `bootstrap.adoption` initial-adoption mode. Resolve the source from the GH-021 capability catalog and cross-check the strict request schema and executable contract before submitting a request.
+
+- New Preview requests must use immutable Bootstrap v0.2.16 release commit `9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e`. Its release manifest declares component version 0.2.16 and binds the functional source commit `a1fea4797db51a197f85d81ac6398cbc85ebc876`; do not substitute the functional source SHA for the release commit.
+- Preview is read-only and accepts only `contract_version=1`, `operation=preview`, the exact source SHA, and `profile=standard-agent`. It must return `READY`, the exact destination base SHA, and the composite plan digest before any Apply.
+- New Apply requests use the same v0.2.16 release SHA and must bind the exact READY Preview `destination_base_sha`, `plan_digest`, and unique `idempotency_key`. Apply is PR-only; never write the default branch or replay a stale plan.
+- The legacy Bootstrap v0.1.0-dev.19 commit `5a970416f0ad503f5f91aca231ab87ec5e30e6cb` is compatibility-only for an already-bound Apply. It is rejected for every new Preview and may be supplied to Apply only with the exact prior READY Preview base SHA, digest, and idempotency key. Do not use the legacy pin to create a new adoption plan.
+- Preserve destination-owned paths and fail closed on conflicts, missing source closure, or unverified child evidence. Apply only after a fresh Preview is READY and all conflicts are resolved.
+
 ## Bootstrap adoption: composite schema-v2 updates (GH-021)
 
 For an existing repository with a schema-v2 bootstrap-manifest.json, route adoption through the Gateway bootstrap.adoption capability and the pinned Bootstrap composite Template Update contract. Do not dispatch the legacy template-update.yml workflow or call an initial-adoption path for an existing adopter.
