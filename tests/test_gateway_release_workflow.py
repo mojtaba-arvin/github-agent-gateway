@@ -419,7 +419,7 @@ class ReleaseWorkflowProductNamespaceTests(unittest.TestCase):
         request = make_request(
             tag_name="sdk-v1.2.3-beta.1",
             tag_message="Release SDK 1.2.3 beta 1",
-            body="## [1.2.3-beta.1] - 2026-12-22\\n\\n### Fixed\\n- Correct SDK release metadata.\\n",
+            body="## [1.2.3-beta.1] - 2026-12-22\n\n### Fixed\n- Correct SDK release metadata.\n",
             version_file="callrecorder-sdk/VERSION",
             changelog_file="callrecorder-sdk/CHANGELOG.md",
             tag_prefix="sdk-v",
