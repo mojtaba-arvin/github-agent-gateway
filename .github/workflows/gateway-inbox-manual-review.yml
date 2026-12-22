@@ -56,6 +56,11 @@ jobs:
           GITHUB_SERVER_URL: ${{ github.server_url }}
           QUEUE_SCAN_MODE: terminal_recovery
         run: python scripts/process_gateway_queue.py
+      - name: Dry-run legacy manual-review inventory
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python scripts/plan_gateway_manual_review_backfill.py
       - name: Reconcile exact manual-review records
         env:
           GH_TOKEN: ${{ github.token }}
