@@ -30,7 +30,6 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
     def test_queue_recovery_and_preview_publish_credential_separated_api_usage(self):
         queue = (ROOT / ".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
         recovery = (ROOT / ".github/workflows/gateway-inbox-recovery.yml").read_text(encoding="utf-8")
-        wake = self.preview.split("  wake_queue:", 1)[1]
         self.assertIn("GATEWAY_API_USAGE_FILE: gateway-queue-api-usage.json", queue)
         self.assertIn("GATEWAY_GH_TOKEN_CREDENTIAL_KIND: job_token", queue)
         self.assertIn("Upload sanitized queue API usage evidence", queue)
@@ -38,9 +37,9 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("GATEWAY_API_USAGE_FILE: gateway-recovery-api-usage.json", recovery)
         self.assertIn("GATEWAY_GH_TOKEN_CREDENTIAL_KIND: job_token", recovery)
         self.assertIn("Upload sanitized recovery API usage evidence", recovery)
-        self.assertIn("GATEWAY_API_USAGE_FILE: gateway-preview-wake-api-usage.json", wake)
-        self.assertIn("GATEWAY_GH_TOKEN_CREDENTIAL_KIND: installation", wake)
-        self.assertIn("Upload sanitized preview wake API usage evidence", wake)
+        self.assertIn("Dispatch durable Apply queue scan directly from the admitted preview run", self.preview)
+        self.assertIn("GH_TOKEN: ${{ github.token }}", self.preview)
+        self.assertNotIn("gateway-preview-wake-api-usage.json", self.preview)
 
     def test_preview_checks_out_the_exact_event_revision_it_records(self):
         checkout=self.preview.split("Check out protected Gateway source",1)[1].split("Set up Python",1)[0]
@@ -219,14 +218,12 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("queue_reason",self.preview)
         self.assertIn("gateway-inbox-queue.yml/dispatches",self.preview)
         self.assertNotIn("uses: ./.github/workflows/gateway-inbox-apply.yml",self.preview)
-        self.assertIn("secrets.GATEWAY_APP_PRIVATE_KEY",self.preview)
-        self.assertIn("vars.GATEWAY_APP_ID",self.preview)
-        self.assertIn("id: gateway-app-token",self.preview)
-        wake = self.preview.split("  wake_queue:",1)[1]
-        self.assertIn("permission-metadata: read",wake)
-        self.assertIn("permission-actions: write",wake)
-        self.assertNotIn("permission-issues: write",wake)
-        self.assertNotIn("permission-pull-requests: write",wake)
+        self.assertNotIn("secrets.GATEWAY_APP_PRIVATE_KEY", self.preview)
+        self.assertNotIn("vars.GATEWAY_APP_ID", self.preview)
+        self.assertNotIn("id: gateway-app-token", self.preview)
+        dispatch = self.preview.split("Dispatch durable Apply queue scan directly from the admitted preview run", 1)[1]
+        self.assertIn("if: steps.enqueue.outputs.queued == 'true'", dispatch)
+        self.assertIn("GH_TOKEN: ${{ github.token }}", dispatch)
     def test_apply_dispatcher_has_only_gateway_actions_permission(self):
         queue=(ROOT/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
         discover=queue.split("  discover:\n",1)[1]
