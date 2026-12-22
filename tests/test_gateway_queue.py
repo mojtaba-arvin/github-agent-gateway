@@ -1258,6 +1258,14 @@ class GatewayQueueRecordTests(unittest.TestCase):
             self.assertEqual(verified_result_comments_for_record("token", "mojtaba-arvin/github-agent-gateway", record, [comment(preview="43")]), [])
         wrong_run = {**apply_run, "display_title": "Gateway Issue Inbox / another-request / " + "a" * 64}
         self.assertFalse(is_exact_apply_run(wrong_run, "mojtaba-arvin/github-agent-gateway", "42", "gateway-test", "a" * 64))
+        queue_suffix_run = {**apply_run, "display_title": "Gateway Issue Inbox / gateway-test / " + "a" * 64 + " / queue"}
+        self.assertTrue(is_exact_apply_run(queue_suffix_run, "mojtaba-arvin/github-agent-gateway", "42", "gateway-test", "a" * 64))
+        explicit_suffix_run = {**apply_run, "display_title": "Gateway Issue Inbox / gateway-test / " + "a" * 64 + " / queue-drain-51023782462"}
+        self.assertTrue(is_exact_apply_run(explicit_suffix_run, "mojtaba-arvin/github-agent-gateway", "42", "gateway-test", "a" * 64))
+        wrong_suffix_run = {**apply_run, "display_title": "Gateway Issue Inbox / gateway-test / " + "a" * 64 + " / ../other"}
+        self.assertFalse(is_exact_apply_run(wrong_suffix_run, "mojtaba-arvin/github-agent-gateway", "42", "gateway-test", "a" * 64))
+        wrong_digest_run = {**apply_run, "display_title": "Gateway Issue Inbox / gateway-test / " + "b" * 64 + " / queue"}
+        self.assertFalse(is_exact_apply_run(wrong_digest_run, "mojtaba-arvin/github-agent-gateway", "42", "gateway-test", "a" * 64))
         with patch("scripts.process_gateway_queue.inspect_queue_run", return_value=queue_run), patch("scripts.process_gateway_queue.inspect_apply_run", return_value=None):
             self.assertEqual(verified_result_comments_for_record("token", "mojtaba-arvin/github-agent-gateway", record, [comment()]), [])
         queue_native = comment()
