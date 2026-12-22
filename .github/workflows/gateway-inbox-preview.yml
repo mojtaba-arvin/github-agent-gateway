@@ -76,7 +76,7 @@ jobs:
           elif issue.get("state") != "open":
               raise SystemExit("Gateway requests must be open Issues")
           body=issue.get("body") or ""
-          if not body.startswith("gateway-request:v1\\n"):
+          if not body.startswith("gateway-request:v1\n"):
               raise SystemExit("Gateway request envelope is missing")
           Path("gateway-request.txt").write_text(body,encoding="utf-8")
           PY
