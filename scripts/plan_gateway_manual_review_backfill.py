@@ -6,13 +6,13 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path: sys.path.insert(0, str(ROOT))
 from gateway.issue_lifecycle import close_reason_for_result
-from scripts.process_gateway_queue import api, parse_marker, terminal_record, MARKER, TRUSTED_RESULT_AUTHORS
+from scripts.process_gateway_queue import api, parse_marker, terminal_record, verified_result_comments_for_record, MARKER, TRUSTED_RESULT_AUTHORS
 MAX_ISSUES = 200
 
-def classify_record(record: dict[str, Any] | None, comments: list[dict[str, Any]]) -> dict[str, Any]:
+def classify_record(record: dict[str, Any] | None, verified_comments: list[dict[str, Any]]) -> dict[str, Any]:
     if not isinstance(record, dict):
         return {'classification': 'unparseable_or_missing_marker', 'reason': 'No valid trusted queue marker was found.'}
-    reconciled = terminal_record(record, comments)
+    reconciled = terminal_record(record, verified_comments)
     if not isinstance(reconciled, dict):
         return {'classification': 'manual_review_unresolved', 'request_id': record.get('request_id'), 'reason': 'No matching trusted terminal result exists for this queue marker.'}
     status = reconciled.get('status')
@@ -64,7 +64,9 @@ def build_plan(token: str, repository: str) -> dict[str, Any]:
         number = issue.get('number')
         if type(number) is not int or number <= 0: continue
         comments = _all_pages(token, f'/repos/{owner}/{name}/issues/{number}/comments')
-        rows.append({'issue_number': number, **classify_record(_latest_queue_record(comments), comments)})
+        record = _latest_queue_record(comments)
+        verified = verified_result_comments_for_record(token, repository, record, comments, os.environ.get('GITHUB_SERVER_URL', 'https://github.com'), number) if isinstance(record, dict) else []
+        rows.append({'issue_number': number, **classify_record(record, verified)})
     counts = {}
     for row in rows:
         key = row['classification']; counts[key] = counts.get(key, 0) + 1
