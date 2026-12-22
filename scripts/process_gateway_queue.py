@@ -1226,7 +1226,16 @@ def is_exact_apply_run(run:dict[str,Any]|None,repository:str,run_id:str,request_
     run_repository=(run.get("repository") or {}).get("full_name")
     if not run_repository or run_repository.casefold()!=repository.casefold(): return False
     expected_title=f"Gateway Issue Inbox / {request_id} / {request_digest}"
-    return run.get("display_title")==expected_title
+    display_title=run.get("display_title")
+    if display_title==expected_title:
+        return True
+    prefix=expected_title+" / "
+    if not isinstance(display_title,str) or not display_title.startswith(prefix):
+        return False
+    # The protected workflow appends its correlation selector (normally "queue").
+    # Accept only the documented scalar token shape, never an arbitrary title prefix.
+    suffix=display_title[len(prefix):]
+    return bool(re.fullmatch(r"(?:queue|[A-Za-z0-9][A-Za-z0-9._:-]{0,127})",suffix))
 
 def inspect_apply_run(token:str,repository:str,run_id:str,request_id:str,request_digest:str)->dict[str,Any]|None:
     if not isinstance(run_id,str) or not run_id.isdigit(): return None
