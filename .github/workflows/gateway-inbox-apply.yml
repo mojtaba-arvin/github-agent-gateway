@@ -834,6 +834,10 @@ jobs:
               raise SystemExit(0)
           repository=os.environ["GITHUB_REPOSITORY"]
           issue=os.environ["ISSUE_NUMBER"]
+          subprocess.run(["gh","api","--method","POST",f"repos/{repository}/labels",
+              "-f","name=gateway-reconciliation-required","-f","color=b60205",
+              "-f","description=Gateway request needs owner-assigned read-only reconciliation within 60 minutes; automatic replay is disabled"],
+              check=False,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
           subprocess.run(["gh","api","--method","POST",f"repos/{repository}/issues/{issue}/labels",
               "-f","labels[]=gateway-reconciliation-required"],check=True,stdout=subprocess.DEVNULL)
           owner=repository.split("/",1)[0]
