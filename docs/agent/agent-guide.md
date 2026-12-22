@@ -47,6 +47,7 @@ Create exactly one Issue in the Gateway fork for each request. For ordinary huma
 
 - Title: `[Gateway Request] <operation> — <owner/repository>` (reserved machine-generated transport format; not a human-authored Conventional Issue Title).
 - Body: first line exactly `gateway-request:v1`; next content is the JSON object, not a fenced code block.
+- Label: use only the canonical `gateway-request` label. Never apply the legacy `Gateway Request` label; the Inbox reconciler removes legacy variants while preserving unrelated labels.
 - Required top-level keys only: `schema_version`, `request_id`, `operation`, `target`, `params`.
 - `schema_version` must be `1`.
 - `request_id` must be unique and 8–128 characters. Never intentionally reuse it.
