@@ -169,7 +169,7 @@ jobs:
           import json, os, re
           from pathlib import Path
           retry_at=os.environ.get("RETRY_AT","")
-          if not re.fullmatch(r"\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z",retry_at):
+          if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z",retry_at):
               raise SystemExit("UPSTREAM_ERROR omitted a bounded UTC retry_at")
           try:
               attempt=max(1,int(os.environ.get("QUEUE_ATTEMPT","1")))
@@ -196,15 +196,15 @@ jobs:
           if record["status"] == "manual_review":
               record["reason"]="maximum automatic source Issue read retry count reached"
           Path("gateway-queue-comment.txt").write_text(
-              "gateway-queue:v1\\n"+json.dumps(record,ensure_ascii=False,sort_keys=True,indent=2),
+              "gateway-queue:v1\n"+json.dumps(record,ensure_ascii=False,sort_keys=True,indent=2),
               encoding="utf-8")
           result_body=(
-              "gateway-preview:v1\\n\\nStatus: UPSTREAM_ERROR\\n"
-              f"HTTP status: {status}\\nStage: source_issue_read\\n"
-              "Retryable: true\\n"
-              f"Retry at (UTC): {retry_at}\\n"
-              f"Request: {record['request_id']}\\n"
-              f"Request digest: {record['request_digest']}\\n"
+              "gateway-preview:v1\n\nStatus: UPSTREAM_ERROR\n"
+              f"HTTP status: {status}\nStage: source_issue_read\n"
+              "Retryable: true\n"
+              f"Retry at (UTC): {retry_at}\n"
+              f"Request: {record['request_id']}\n"
+              f"Request digest: {record['request_digest']}\n"
               "The source Issue read failed before actor revalidation, atomic claim, or target execution. "
               "The original immutable request is retained in the durable queue."
           )
