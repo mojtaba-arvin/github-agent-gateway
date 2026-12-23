@@ -377,7 +377,7 @@ class GitHubClient:
             encoded = json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
             descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
             try:
-                payload = (encoded + "\\n").encode("utf-8")
+                payload = (encoded + "\n").encode("utf-8")
                 if os.write(descriptor, payload) != len(payload):
                     raise OSError("short mutation journal write")
                 os.fsync(descriptor)
