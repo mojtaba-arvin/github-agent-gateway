@@ -12,8 +12,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  normalize-gateway-request:
+  normalize-gateway-request-edited:
     if: >-
+      github.event.action == 'edited' &&
       github.event.issue.pull_request == null &&
       startsWith(github.event.issue.body || '', 'gateway-request:v1')
     runs-on: ubuntu-latest
