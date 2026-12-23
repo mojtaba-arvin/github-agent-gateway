@@ -91,13 +91,13 @@ class BatchAuthorizationTests(unittest.TestCase):
             make_record(ref="heads/feature..oops"),
             make_record(ref="heads/feature\\\\name"),
         ):
-            body = "gateway-authorization:v1\\n" + json.dumps(record)
+            body = "gateway-authorization:v1\n" + json.dumps(record)
             with self.subTest(record=record), self.assertRaises(CleanupError):
                 parse_authorization(body, REPO)
 
     def test_rejects_lifecycle_evidence_without_exact_ref_and_sha(self):
         record = make_record(lifecycle_evidence="The old branch has no active work; accepted changes exist elsewhere.")
-        body = "gateway-authorization:v1\\n" + json.dumps(record)
+        body = "gateway-authorization:v1\n" + json.dumps(record)
         with self.assertRaisesRegex(CleanupError, "exact branch name and expected SHA"):
             parse_authorization(body, REPO)
 
