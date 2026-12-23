@@ -14,7 +14,7 @@ class ReconciliationReason(str, Enum):
 
 REQUIRED_EVIDENCE: dict[ReconciliationReason, tuple[str, ...]] = {
     ReconciliationReason.SOURCE_ADMISSION_IDENTITY_MISMATCH: (
-        "request_id", "request_digest", "failure_code",
+        "request_id", "request_digest", "failure_code", "expected_observed_identity",
     ),
     ReconciliationReason.REACHABLE_PARTIAL_WRITE: (
         "request_id", "request_digest", "mutation_evidence", "target_state_readback",
@@ -23,7 +23,7 @@ REQUIRED_EVIDENCE: dict[ReconciliationReason, tuple[str, ...]] = {
         "request_id", "request_digest", "mutation_evidence", "proof_no_reachable_write",
     ),
     ReconciliationReason.UNKNOWN_MUTATION_OUTCOME: (
-        "request_id", "request_digest", "mutation_evidence", "target_state_readback",
+        "request_id", "request_digest", "mutation_evidence", "semantic_postcondition_readback",
     ),
 }
 
@@ -124,12 +124,21 @@ def reconciliation_reason_metadata(record: Mapping[str, Any]) -> dict[str, Any]:
     if not isinstance(failure_code, str):
         data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
         failure_code = data.get("error_code") or data.get("error_category")
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+    reconciliation = data.get("reconciliation") if isinstance(data.get("reconciliation"), dict) else {}
+    identity_details = record.get("identity_mismatch") or payload.get("identity_mismatch") or data.get("identity_mismatch")
     present = {
         "request_id": isinstance(request_id, str) and bool(request_id.strip()),
         "request_digest": isinstance(request_digest, str) and len(request_digest) == 64,
         "failure_code": isinstance(failure_code, str) and bool(failure_code.strip()),
+        "expected_observed_identity": isinstance(identity_details, dict) and bool(identity_details),
         "mutation_evidence": bool(evidence),
         "target_state_readback": any(bool(item.get("readbacks")) for item in evidence),
+        "semantic_postcondition_readback": (
+            payload.get("semantic_postcondition_verified") is True
+            or data.get("semantic_postcondition_verified") is True
+            or reconciliation.get("semantic_postcondition_verified") is True
+        ),
         "proof_no_reachable_write": bool(evidence) and all(
             _is_blob_only(item) for item in evidence if _accepted(item)
         ) and any(_accepted(item) for item in evidence),
