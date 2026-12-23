@@ -112,8 +112,15 @@ def index_manual_review(token:str,owner:str,name:str,repository:str,repository_i
     case=build_reconciliation_case(repository,issue,record)
     marker=reconciliation_comment_marker(case["case_id"])
     if comments is None:
-        comments,_=api(token,"GET",f"/repos/{owner}/{name}/issues/{number}/comments?per_page=100")
+        comments=pages(token,f"/repos/{owner}/{name}/issues/{number}/comments?per_page=100",repository,repository_id,
+            max_pages=10,max_records=MAX_ISSUES)
     existing=next((item for item in comments if marker in str(item.get("body") or "")),None)
+    if existing is None and len(comments)>=50:
+        # The fast GraphQL inventory returns only the most recent 50 comments.
+        # Fall back to the bounded complete REST history before creating a notice.
+        complete_comments=pages(token,f"/repos/{owner}/{name}/issues/{number}/comments?per_page=100",repository,repository_id,
+            max_pages=10,max_records=MAX_ISSUES)
+        existing=next((item for item in complete_comments if marker in str(item.get("body") or "")),None)
     if existing is None:
         due=str(record.get("reconciliation_due_at") or (
             datetime.now(timezone.utc)+timedelta(minutes=60)
