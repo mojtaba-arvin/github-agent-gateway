@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import Final
 
+from gateway.reconciliation import is_verified_no_reachable_change
+
 _CLOSE_REASONS: Final[dict[str, str]] = {
     "ok": "completed",
     "success": "completed",
@@ -74,6 +76,10 @@ def close_reason_for_result(status: object, result: object = None) -> str | None
                 # another request. The duplicate is rejected before a target
                 # dispatch; preserve the atomic claim as an audit record.
                 return "not_planned"
+    if is_verified_no_reachable_change(result.get("operation"), data):
+        # A registered verifier must bind the proof to an exact target read-back,
+        # an immutable evidence digest, and zero reachable mutations.
+        return "not_planned"
     if (
         result.get("capability_id") != "GH-021"
         or result.get("operation") != "bootstrap.adoption"
