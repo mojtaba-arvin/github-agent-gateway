@@ -545,7 +545,8 @@ def validate_dispatch_context(
         raise CleanupError("Gateway dispatch source Issue must contain a JSON object")
     if source_record.get("request_id") != gateway_request_id or source_record.get("operation") != "workflow.dispatch":
         raise CleanupError("Gateway dispatch source Issue does not match the injected request ID and operation")
-    if (source_record.get("target") or {}).get("repository") != gateway_repo:
+    source_target = source_record.get("target") or {}
+    if not isinstance(source_target, dict) or source_target.get("repository") != gateway_repo:
         raise CleanupError("Gateway dispatch source Issue targets a different repository")
     params = source_record.get("params") or {}
     if not isinstance(params, dict):
@@ -587,10 +588,10 @@ def validate_dispatch_context(
     gateway_owner = gateway_repo.split("/", 1)[0]
     if target_owner.casefold() != gateway_owner.casefold():
         raise CleanupError("batch target must belong to the Gateway repository owner")
+    record = parse_authorization(body, target_repo)
     target_metadata = _run_gh(github_token, f"repos/{target_repo}")
     if target_metadata.get("private") is not False:
         raise CleanupError("public Gateway batch inbox only supports public targets; use a private Gateway for private repositories")
-    record = parse_authorization(body, target_repo)
     return {
         "authorization_issue": issue,
         "source_issue": source_issue,
