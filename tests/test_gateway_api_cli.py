@@ -56,6 +56,48 @@ class ReleaseBundleCliOutputTests(unittest.TestCase):
         self.assertIn("idempotency_key=" + params["idempotency_key"], values)
 
 
+class ExplicitDiscardCliValidationTests(unittest.TestCase):
+    def _validate_discard(self, include_confirmation):
+        params = {
+            "ref": "heads/old-branch",
+            "expected_sha": "a" * 40,
+            "expected_default_branch_sha": "b" * 40,
+            "lifecycle_disposition": "DISCARD",
+            "confirm_no_linked_issue_work": True,
+            "lifecycle_evidence": "Exact target ref heads/old-branch at expected SHA " + "a" * 40 + "; obsolete unique paths reviewed.",
+        }
+        if include_confirmation:
+            params["confirm_unique_content_discard"] = True
+        payload = {
+            "schema_version": 1,
+            "request_id": "gateway-discard-cli-test-01",
+            "operation": "rest.refs.delete",
+            "target": {"repository": "mojtaba-arvin/example-repo"},
+            "params": params,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            body = root / "request.json"
+            policy = root / "api-policy.json"
+            output = root / "github-output"
+            body.write_text("gateway-request:v1\n" + json.dumps(payload), encoding="utf-8")
+            policy.write_text(json.dumps({"trusted_actor_ids": [6056661]}), encoding="utf-8")
+            args = argparse.Namespace(
+                body_file=str(body), policy_file=str(policy), actor_id=6056661,
+                actor_login="mojtaba-arvin", expected_digest=None,
+                expected_request_id=None, expected_repository=None,
+            )
+            with patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)}, clear=True):
+                return validate(args)
+
+    def test_owner_standing_policy_does_not_replace_discard_confirmation(self):
+        with self.assertRaisesRegex(TaskError, "always requires explicit unique-content discard confirmation"):
+            self._validate_discard(include_confirmation=False)
+
+    def test_explicit_discard_confirmation_is_accepted_under_owner_standing_policy(self):
+        self.assertEqual(self._validate_discard(include_confirmation=True), 0)
+
+
 class ReleaseWorkflowCliOutputTests(unittest.TestCase):
     def test_validate_derives_and_exports_one_command_release_idempotency_key(self):
         params = {
