@@ -449,70 +449,95 @@ def _merged_pr_proofs(
     refs: list[dict[str, Any]],
     chunk_size: int = 3,
     page_size: int = 17,
-) -> tuple[dict[str, list[dict[str, Any]]], dict[str, Any]]:
-    """Fetch complete exact-commit merged-PR proofs through bounded GH-004 queries."""
-    if not 1 <= chunk_size <= 3 or not 1 <= page_size <= 100:
-        raise CleanupError("merged-PR proof query bounds are invalid")
-    if page_size ** chunk_size > 5000:
-        raise CleanupError("merged-PR proof query exceeds the GH-004 node budget")
+    max_pages: int = 10,
+) -> tuple[dict[str, list[dict[str, Any]]], dict[str, Any], int]:
+    """Fetch complete exact-commit merged-PR proofs through bounded repository-root queries."""
+    if type(chunk_size) is not int or not 1 <= chunk_size <= 3:
+        raise CleanupError("merged-PR proof query chunks must contain one to three connections")
+    if type(page_size) is not int or not 1 <= page_size <= 17:
+        raise CleanupError("merged-PR proof page size must be between 1 and 17 (GH-004 5,000-node budget)")
+    if type(max_pages) is not int or not 1 <= max_pages <= 10:
+        raise CleanupError("merged-PR proof page bound must be between 1 and 10 (GH-004 pagination policy)")
+
     deletes = [entry for entry in refs if entry["disposition"] == "DELETE"]
     proofs: dict[str, list[dict[str, Any]]] = {}
     last_rate: dict[str, Any] = {}
+    query_count = 0
+
+    def query_for(entries: list[dict[str, Any]], after: str | None = None) -> str:
+        if not entries or len(entries) > 3:
+            raise CleanupError("merged-PR proof query must contain one to three commit connections")
+        aliases = []
+        after_arg = f", after: {json.dumps(after)}" if after is not None else ""
+        for index, entry in enumerate(entries):
+            sha = entry["expected_sha"]
+            aliases.append(
+                f"proof_{index}: object(expression: {json.dumps(sha)}) {{ ... on Commit {{ "
+                f"associatedPullRequests(first: {page_size}{after_arg}) {{ "
+                "nodes { mergedAt baseRefName headRefOid } pageInfo { hasNextPage endCursor } } } }"
+            )
+        return (
+            "query($owner: String!, $name: String!) { "
+            "repository(owner: $owner, name: $name) { "
+            + " ".join(aliases)
+            + " } rateLimit { remaining resetAt cost } }"
+        )
+
+    def read_page(data: dict[str, Any], index: int) -> tuple[list[dict[str, Any]], bool, str | None]:
+        repository = data.get("repository")
+        if not isinstance(repository, dict):
+            raise CleanupError("merged-PR proof response omitted the repository object")
+        commit = repository.get(f"proof_{index}")
+        if not isinstance(commit, dict):
+            raise CleanupError("merged-PR proof response omitted an exact commit object")
+        connection = commit.get("associatedPullRequests")
+        if not isinstance(connection, dict):
+            raise CleanupError("merged-PR proof response omitted the associated pull-request connection")
+        nodes = connection.get("nodes")
+        page_info = connection.get("pageInfo")
+        if not isinstance(nodes, list) or not isinstance(page_info, dict):
+            raise CleanupError("merged-PR proof response omitted nodes or pagination metadata")
+        has_next = page_info.get("hasNextPage")
+        cursor = page_info.get("endCursor")
+        if type(has_next) is not bool:
+            raise CleanupError("merged-PR proof pagination state is malformed")
+        if has_next and (not isinstance(cursor, str) or not cursor):
+            raise CleanupError("merged-PR proof has another page but no usable cursor")
+        normalized = []
+        for pr in nodes:
+            if not isinstance(pr, dict):
+                raise CleanupError("merged-PR proof contains a malformed pull-request node")
+            normalized.append({
+                "mergedAt": pr.get("mergedAt"),
+                "baseRefName": pr.get("baseRefName"),
+                "headRefOid": pr.get("headRefOid"),
+            })
+        return normalized, has_next, cursor if isinstance(cursor, str) else None
+
     for offset in range(0, len(deletes), chunk_size):
         chunk = deletes[offset:offset + chunk_size]
-        pending: dict[int, str | None] = {index: None for index in range(len(chunk))}
-        for entry in chunk:
-            proofs[entry["expected_sha"]] = []
-        while pending:
-            aliases = []
-            for index, cursor in pending.items():
-                sha = chunk[index]["expected_sha"]
-                after = f", after: {json.dumps(cursor)}" if cursor else ""
-                aliases.append(
-                    f"proof_{index}: object(expression: {json.dumps(sha)}) "
-                    "{ ... on Commit { associatedPullRequests("
-                    f"first: {page_size}{after}) "
-                    "{ nodes { mergedAt baseRefName headRefOid } "
-                    "pageInfo { hasNextPage endCursor } } } }"
-                )
-            query = (
-                "query($owner: String!, $name: String!) { "
-                "repository(owner: $owner, name: $name) { "
-                + " ".join(aliases)
-                + " } rateLimit { remaining resetAt cost } }"
-            )
-            data = _graphql(token, query, owner, name)
-            repository = data.get("repository")
-            if not isinstance(repository, dict):
-                raise CleanupError("merged-PR proof query did not resolve the target repository")
-            last_rate = data.get("rateLimit") or last_rate
-            next_pending: dict[int, str | None] = {}
-            for index in pending:
-                entry = chunk[index]
-                commit = repository.get(f"proof_{index}")
-                if not isinstance(commit, dict):
-                    raise CleanupError(f"exact commit object is missing for {entry['ref']}")
-                connection = commit.get("associatedPullRequests")
-                if not isinstance(connection, dict) or not isinstance(connection.get("nodes"), list):
-                    raise CleanupError(f"merged-PR proof connection is incomplete for {entry['ref']}")
-                for pr in connection["nodes"]:
-                    if not isinstance(pr, dict):
-                        raise CleanupError(f"merged-PR proof node is malformed for {entry['ref']}")
-                    proofs[entry["expected_sha"]].append({
-                        "mergedAt": pr.get("mergedAt"),
-                        "baseRefName": pr.get("baseRefName"),
-                        "headRefOid": pr.get("headRefOid"),
-                    })
-                page_info = connection.get("pageInfo")
-                if not isinstance(page_info, dict) or type(page_info.get("hasNextPage")) is not bool:
-                    raise CleanupError(f"merged-PR proof pagination is incomplete for {entry['ref']}")
-                if page_info["hasNextPage"]:
-                    cursor = page_info.get("endCursor")
-                    if not isinstance(cursor, str) or not cursor:
-                        raise CleanupError(f"merged-PR proof pagination cursor is missing for {entry['ref']}")
-                    next_pending[index] = cursor
-            pending = next_pending
-    return proofs, last_rate
+        data = _graphql(token, query_for(chunk), owner, name)
+        query_count += 1
+        last_rate = data.get("rateLimit") or last_rate
+        for index, entry in enumerate(chunk):
+            sha = entry["expected_sha"]
+            nodes, has_next, cursor = read_page(data, index)
+            collected = list(nodes)
+            seen_cursors: set[str] = set()
+            page_count = 1
+            while has_next:
+                if page_count >= max_pages or cursor is None or cursor in seen_cursors:
+                    raise CleanupError("merged-PR proof pagination is incomplete or exceeded its bound")
+                seen_cursors.add(cursor)
+                page_query = query_for([entry], after=cursor)
+                page_data = _graphql(token, page_query, owner, name)
+                query_count += 1
+                last_rate = page_data.get("rateLimit") or last_rate
+                next_nodes, has_next, cursor = read_page(page_data, 0)
+                collected.extend(next_nodes)
+                page_count += 1
+            proofs[sha] = collected
+    return proofs, last_rate, query_count
 
 
 def _get_inventory(repo: str, github_token: str, app_token: str, record: dict[str, Any]) -> dict[str, Any]:
@@ -541,7 +566,7 @@ def _get_inventory(repo: str, github_token: str, app_token: str, record: dict[st
                 "workflow_runs",
             )
         )
-    merged_prs_by_sha, proof_rate = _merged_pr_proofs(app_token, owner, name, record["refs"])
+    merged_prs_by_sha, proof_rate, proof_query_count = _merged_pr_proofs(app_token, owner, name, record["refs"])
     if proof_rate:
         rate = proof_rate
     ruleset_summaries = _paginated(
@@ -559,6 +584,7 @@ def _get_inventory(repo: str, github_token: str, app_token: str, record: dict[st
         "active_runs": active_runs,
         "rulesets": rulesets,
         "merged_prs_by_sha": merged_prs_by_sha,
+        "graphql_proof_query_count": proof_query_count,
         "graphql_rate_limit": rate,
     })
     return inventory
@@ -697,10 +723,9 @@ def main() -> int:
         inventory = _get_inventory(target_repo, app_token, app_token, record)
         plan, rejected = validate_inventory_partial(record, inventory)
         remaining = int(inventory.get("graphql_rate_limit", {}).get("remaining", 0))
-        proof_count = sum(1 for entry in record["refs"] if entry["disposition"] == "DELETE")
-        proof_chunks = (proof_count + 9) // 10
+        proof_query_count = int(inventory.get("graphql_proof_query_count", 0))
         mutation_chunks = (len(plan) + 9) // 10
-        required = (proof_chunks + mutation_chunks) * 10 + 50
+        required = (proof_query_count + mutation_chunks) * 10 + 50
         if remaining < required:
             reset_at = inventory.get("graphql_rate_limit", {}).get("resetAt", "unknown")
             raise CleanupError(
@@ -751,6 +776,7 @@ def main() -> int:
             "per_ref": per_ref,
             "verified": True,
             "graphql_mutation_errors": outcome["graphql_mutation_errors"],
+            "graphql_proof_query_count": proof_query_count,
         }
         _post_comment(github_token, gateway_repo, issue_number, RESULT_PREFIX + "\n" + json.dumps(result, indent=2, sort_keys=True))
         _summary(
