@@ -24,6 +24,8 @@ One owner-authored `workflow.dispatch` request creates one queue admission and o
 ## Shared inventory and per-ref safety
 
 The workflow inventories the target repository once for:
+The merged-PR proof lookup is repository-bound: every exact commit is read with `Repository.object(expression: <sha>)` beneath the `repository(owner, name)` root. Each query carries at most three `associatedPullRequests` connections, requests at most 17 nodes per page, and reads `pageInfo`; every additional page is fetched with its exact cursor. A missing object, malformed page, repeated/missing cursor, or the 10-page-per-commit bound is exhausted rejects the preflight before any ref mutation. The query never uses an unbound query-root `object` field. The request budget includes every initial proof chunk and every pagination follow-up.
+
 - exact default branch and candidate ref IDs/SHAs (GraphQL aliases, independent of branch enumeration order or the first 100 refs);
 - branch metadata and protection state;
 - active branch-target rulesets and their ref-name include/exclude conditions;
@@ -40,11 +42,11 @@ GitHub does not provide an atomic compare-and-delete for refs. The exact-SHA che
 
 ## Request-count and performance model
 
-For an all-DELETE batch of N refs and chunk size 10, the ref-specific GraphQL request count is:
+For an all-DELETE batch of N refs, the base ref-specific GraphQL request count is:
 
-`3 + 2 × ceil(N / 10)`
+`3 + ceil(N / 3) + ceil(N / 10) + P`
 
-The three shared requests are initial exact-ref inventory, immediate pre-mutation revalidation, and postflight read-back. The two chunked groups are merged-PR proof lookup and delete mutation. Thus the ref-specific GraphQL request count is 5, 5, 13, and 23 for 1, 10, 50, and 100 refs respectively (assuming the one-ref batch is admitted). Branch/PR/Issue/Actions/ruleset inventories are shared per batch, not repeated per ref. This is a deterministic request-count model, not a measured latency claim; production p50/p95 timing must be collected from equivalent completed runs before setting an SLO.
+The three shared requests are initial exact-ref inventory, immediate pre-mutation revalidation, and postflight read-back. Proof lookup uses at most three commit connections per query with 50 associated PRs per page; `P` is the number of additional proof-pagination queries after the first page (at most nine follow-ups per commit). Delete mutations remain chunked at 10 refs. With no extra proof pages, the base counts are 5, 8, 25, and 47 for 1, 10, 50, and 100 refs respectively. Branch/PR/Issue/Actions/ruleset inventories are shared per batch, not repeated per ref. This is a deterministic request-count model, not a measured latency claim; production p50/p95 timing must be collected from equivalent completed runs before setting an SLO.
 
 ## Compatibility
 
