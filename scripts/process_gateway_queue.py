@@ -14,7 +14,7 @@ from gateway.api_usage import ApiUsageCollector, capture_api_usage, operation_va
 from gateway.api_cli import write_usage_artifact
 from gateway.issue_lifecycle import close_reason_for_result
 from gateway.reconciliation import (
-    build_reconciliation_case, reconciliation_comment_marker,
+    build_reconciliation_case, classify_reconciliation_reason, reconciliation_comment_marker,
     record_reconciliation_case_metrics, record_reconciliation_resolution_metrics,
 )
 from gateway.mutation_lifecycle import (
@@ -2169,6 +2169,7 @@ def main()->int:
         identity_mismatches=request_identity_mismatch_fields(request,digest,record)
         if identity_mismatches:
             reason="immutable admission identity differs in field(s): "+", ".join(identity_mismatches)
+            record["identity_mismatch_fields"]=identity_mismatches
             quarantine_request(token,owner,name,repository,repository_id,issue,comment,record,comments,
                 "REQUEST_IDENTITY_MISMATCH",reason,manual_reviews)
             summary.append(f"Issue #{issue['number']}: request identity mismatch in {', '.join(identity_mismatches)}; automatic admission withheld.")
@@ -2185,6 +2186,7 @@ def main()->int:
                 summary.append(f"Issue #{issue['number']}: duplicate of Issue #{duplicate['issue_number']}; closed as not planned without target dispatch.")
                 note_due_not_selected(issue,record,"duplicate request identity; no target dispatch")
             else:
+                record["duplicate_issue_number"]=int(duplicate["issue_number"])
                 quarantine_request(token,owner,name,repository,repository_id,issue,comment,record,comments,
                     "DUPLICATE_WITH_POSSIBLE_EXECUTION","duplicate identity detected after an earlier request may already have been dispatched; automatic replay withheld",manual_reviews)
                 summary.append(f"Issue #{issue['number']}: duplicate detected after possible dispatch; manual review required.")
