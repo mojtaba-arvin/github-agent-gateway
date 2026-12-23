@@ -841,6 +841,20 @@ def parse_marker(body:str)->dict[str,Any]|None:
 def render(record:dict[str,Any])->str: return MARKER+"\n"+json.dumps(record,ensure_ascii=False,sort_keys=True,indent=2)
 IMMUTABLE_QUEUE_FIELDS=("request_id","request_digest","actor_id","repository","gateway_sha","preview_run","idempotency_key","operation")
 
+
+def request_identity_mismatch_fields(request: Any, digest: str, record: dict[str, Any]) -> list[str]:
+    """Name only the immutable admission fields that differ from the current source Issue."""
+    observed = {
+        "request_id": getattr(request, "request_id", None),
+        "request_digest": digest,
+        "repository": getattr(request, "repository", None),
+    }
+    return [
+        field for field, value in observed.items()
+        if str(value or "") != str(record.get(field) or "")
+    ]
+
+
 def merge_queue_marker_history(markers:list[tuple[dict[str,Any],dict[str,Any]]])->dict[str,Any]:
     """Restore omitted immutable admission fields while retaining latest retry state."""
     if not markers:
@@ -2078,7 +2092,7 @@ def main()->int:
                 except Exception:
                     inventory_counts["invalid_request_contracts"]+=1
                 else:
-                    if request.request_id!=record.get("request_id") or digest!=record.get("request_digest") or request.repository!=record.get("repository"):
+                    if request_identity_mismatch_fields(request,digest,record):
                         inventory_counts["request_identity_mismatches"]+=1
             continue
         if status in {"completed","failed"}:
@@ -2104,10 +2118,12 @@ def main()->int:
             summary.append(f"Issue #{issue['number']}: invalid request contract quarantined; automatic admission withheld.")
             note_due_not_selected(issue,record,"invalid request contract; quarantined")
             continue
-        if request.request_id!=record.get("request_id") or digest!=record.get("request_digest") or request.repository!=record.get("repository"):
+        identity_mismatches=request_identity_mismatch_fields(request,digest,record)
+        if identity_mismatches:
+            reason="immutable admission identity differs in field(s): "+", ".join(identity_mismatches)
             quarantine_request(token,owner,name,repository,repository_id,issue,comment,record,comments,
-                "REQUEST_IDENTITY_MISMATCH","request ID, digest, or target repository differs from the immutable admission record",manual_reviews)
-            summary.append(f"Issue #{issue['number']}: request identity/digest mismatch quarantined; automatic admission withheld.")
+                "REQUEST_IDENTITY_MISMATCH",reason,manual_reviews)
+            summary.append(f"Issue #{issue['number']}: request identity mismatch in {', '.join(identity_mismatches)}; automatic admission withheld.")
             note_due_not_selected(issue,record,"request identity or digest mismatch; quarantined")
             continue
         duplicate=seen_request_ids.get(request.request_id)
