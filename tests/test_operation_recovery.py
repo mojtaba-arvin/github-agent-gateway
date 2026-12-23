@@ -77,6 +77,10 @@ class DurableOperationRecoveryTests(unittest.TestCase):
         self.assertEqual(recovery_decisions(self.plan, [rejected])["decisions"][0]["action"],
                          "stop_owner_reconciliation")
 
+    def test_verified_checkpoint_requires_semantic_readback_digest(self):
+        with self.assertRaises(RecoveryJournalError):
+            checkpoint_record(self.plan, "create_branch", "step_verified")
+
     def test_checkpoint_round_trip_is_append_only_and_identity_bound(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "checkpoints.jsonl"
@@ -104,13 +108,13 @@ class DurableOperationRecoveryTests(unittest.TestCase):
                 load_checkpoints(path, self.plan)
 
     def test_verified_step_cannot_skip_unverified_dependencies(self):
-        third = checkpoint_record(self.plan, "enable_policy", "step_verified")
+        third = checkpoint_record(self.plan, "enable_policy", "step_verified", evidence_sha256="e" * 64)
         with self.assertRaises(RecoveryJournalError):
             recovery_decisions(self.plan, [third])
 
     def test_checkpoint_transition_cannot_reopen_verified_or_rejected_step(self):
         started = checkpoint_record(self.plan, "create_branch", "step_started")
-        verified = checkpoint_record(self.plan, "create_branch", "step_verified")
+        verified = checkpoint_record(self.plan, "create_branch", "step_verified", evidence_sha256="f" * 64)
         restarted = checkpoint_record(self.plan, "create_branch", "step_started")
         with self.assertRaises(RecoveryJournalError):
             recovery_decisions(self.plan, [started, verified, restarted])
