@@ -122,7 +122,7 @@ def index_manual_review(token:str,owner:str,name:str,repository:str,repository_i
         record["reconciliation_due_at"]=due
         record["reconciliation_case"]=case
         notice={"schema_version":1,**case,"due_at":due,"owner":owner}
-        body="gateway-reconciliation:v1\\n"+json.dumps(notice,ensure_ascii=False,sort_keys=True,indent=2)+"\\n"+marker
+        body="gateway-reconciliation:v1\n"+json.dumps(notice,ensure_ascii=False,sort_keys=True,indent=2)+"\n"+marker
         api(token,"POST",f"/repos/{owner}/{name}/issues/{number}/comments",{"body":body})
         record_reconciliation_case_metrics(METRICS,case,created=True)
     else:
@@ -137,7 +137,7 @@ def index_manual_review(token:str,owner:str,name:str,repository:str,repository_i
         record["reconciliation_case"]=case
         if existing.get("id") and existing_case.get("evidence_sha256")!=case.get("evidence_sha256"):
             notice={"schema_version":1,**case,"due_at":case.get("due_at") or record.get("reconciliation_due_at",""),"owner":owner}
-            body="gateway-reconciliation:v1\\n"+json.dumps(notice,ensure_ascii=False,sort_keys=True,indent=2)+"\\n"+marker
+            body="gateway-reconciliation:v1\n"+json.dumps(notice,ensure_ascii=False,sort_keys=True,indent=2)+"\n"+marker
             api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{existing['id']}",{"body":body})
         record_reconciliation_case_metrics(METRICS,case,created=False,duplicate_suppressed=True)
     add_manual_review(items,issue,record)
@@ -2426,7 +2426,7 @@ def main()->int:
     output_path=os.environ.get("GITHUB_OUTPUT")
     if output_path:
         with open(output_path,"a",encoding="utf-8") as output:
-            output.write("deferred_request_ids="+json.dumps(deferred_ids,separators=(",",":"))+"\\n")
+            output.write("deferred_request_ids="+json.dumps(deferred_ids,separators=(",",":"))+"\n")
     for line in summary:
         print(line)
     oldest_wait=max(selected_wait_seconds,default=0)
