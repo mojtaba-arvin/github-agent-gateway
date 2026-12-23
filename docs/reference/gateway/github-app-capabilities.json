@@ -2499,7 +2499,12 @@
             "8d648c91cca290e0b238747093491fce6d87f764",
             "d353cfce18f9e16836dd86541a3119de4c73392a",
             "e6bae7a2be0bb20ce78536e1da6869564685a3db"
-          ]
+          ],
+          "release_version": "0.2.20",
+          "release_tag": "v0.2.20",
+          "release_commit": "c8778886fda3d490cb95e9d02bfe25fad79b6031",
+          "functional_source_commit": "a2476c86d9f131596d13bc1e800aebffdf07fa7b",
+          "descriptor_sha256": null
         },
         "repository_admin_record": {
           "required": [
