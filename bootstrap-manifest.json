@@ -34,7 +34,7 @@
     "repository_id": 1485549376,
     "app_id": 6081322,
     "visibility": "public",
-    "skill_version": "0.3.3",
+    "skill_version": "0.3.2",
     "child_bundle": {
       "status": "INSTALLED_QUALIFIED",
       "source_commit": "63db290e448822d25ab33904928cd25ad0425dae",
@@ -185,7 +185,7 @@
       },
       "github-agent-gateway": {
         "repository": "mojtaba-arvin/github-agent-gateway",
-        "version": "0.3.3",
+        "version": "0.3.2",
         "channel": "stable",
         "commit": "a0c9a59c003816de20e03106278b654ad3d894e7",
         "contracts": {
