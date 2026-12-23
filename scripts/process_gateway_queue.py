@@ -120,6 +120,7 @@ def index_manual_review(token:str,owner:str,name:str,repository:str,repository_i
         case["due_at"]=due
         case["owner"]=owner
         record["reconciliation_due_at"]=due
+        record["reconciliation_created_at"]=case["created_at"]
         record["reconciliation_case"]=case
         notice={"schema_version":1,**case,"due_at":due,"owner":owner}
         body="gateway-reconciliation:v1\n"+json.dumps(notice,ensure_ascii=False,sort_keys=True,indent=2)+"\n"+marker
@@ -134,6 +135,8 @@ def index_manual_review(token:str,owner:str,name:str,repository:str,repository_i
         if isinstance(existing_case,dict):
             case["created_at"]=str(existing_case.get("created_at") or case["created_at"])
             case["due_at"]=str(existing_case.get("due_at") or record.get("reconciliation_due_at") or "")
+        record["reconciliation_due_at"]=case.get("due_at","")
+        record["reconciliation_created_at"]=case["created_at"]
         record["reconciliation_case"]=case
         if existing.get("id") and existing_case.get("evidence_sha256")!=case.get("evidence_sha256"):
             notice={"schema_version":1,**case,"due_at":case.get("due_at") or record.get("reconciliation_due_at",""),"owner":owner}
@@ -1218,7 +1221,8 @@ def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str
     statuses={parsed["status"] for _,parsed in matches}
     updated=dict(record)
     if len(statuses)>1:
-        updated.update(status="manual_review",reason="conflicting terminal result comments exist for this request")
+        updated.update(status="manual_review",reason="conflicting terminal result comments exist for this request",
+            reconciliation_failure_code="CONFLICTING_TERMINAL_RESULTS")
         return updated
     comment,result=matches[-1]
     result_status=result["status"]
@@ -1233,7 +1237,8 @@ def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str
         and not isinstance(result.get("payload"), dict)
     )
     if result_status == "RESULT_UNCONFIRMED" and not unconfirmed_duplicate_dispatch:
-        updated.update(status="manual_review",reason="unconfirmed result has no proven terminal pre-dispatch disposition")
+        updated.update(status="manual_review",reason="unconfirmed result has no proven terminal pre-dispatch disposition",
+            reconciliation_failure_code="RESULT_UNCONFIRMED")
         updated.update(terminal_result_comment_id=str(comment.get("id","")),
             terminal_result_url=comment.get("html_url") or comment.get("url") or "",
             terminal_result_run=result.get("workflow_run",""),terminal_at=comment.get("created_at",""))
@@ -1275,6 +1280,12 @@ def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str
             "rejected":"request was rejected before target execution; no automatic replay is authorized",
             "duplicate":"request duplicates an earlier request identity or idempotency key; no target execution was admitted",
         }[result_status]
+        if result_status == "partial":
+            updated["reconciliation_failure_code"]="PARTIAL_RESULT"
+        elif result_status in {"dispatched_unmatched","already_dispatched"}:
+            updated["reconciliation_failure_code"]="TARGET_RUN_UNCORRELATED"
+        elif result_status == "duplicate":
+            updated["reconciliation_failure_code"]="DUPLICATE_POSSIBLE_EXECUTION"
     return updated
 
 def close_terminal_issue(token:str,owner:str,name:str,issue_number:int,terminal_status:object,terminal_result:object=None)->bool:
