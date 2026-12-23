@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 import hashlib
 import json
+import os
 import time
 from typing import Any, Iterator
 
@@ -17,6 +18,8 @@ _ACTIVE_EVIDENCE: ContextVar[list[dict[str, Any]] | None] = ContextVar(
     "gateway_mutation_evidence", default=None
 )
 _ACTIVE_CLIENT_FAMILY: ContextVar[str] = ContextVar("gateway_mutation_client_family", default="core_executor")
+_ACTIVE_JOURNAL_PATH: ContextVar[str | None] = ContextVar("gateway_mutation_journal_path", default=None)
+_ACTIVE_JOURNAL_CONTEXT: ContextVar[dict[str, str]] = ContextVar("gateway_mutation_journal_context", default={})
 _MAX_EVIDENCE = 64
 
 
@@ -24,14 +27,54 @@ _MAX_EVIDENCE = 64
 def mutation_evidence_scope(
     evidence: list[dict[str, Any]], *, client_family: str = "core_executor"
 ) -> Iterator[None]:
-    """Bind all nested transport adapters to the current request evidence list."""
+    """Bind transport adapters to one request's evidence and append-only journal."""
     evidence_token = _ACTIVE_EVIDENCE.set(evidence)
     client_token = _ACTIVE_CLIENT_FAMILY.set(client_family)
+    journal_path = os.environ.get("GATEWAY_EXECUTION_JOURNAL_PATH") or None
+    journal_token = _ACTIVE_JOURNAL_PATH.set(journal_path)
+    journal_context = {
+        key: os.environ.get(env_name, "")[:limit]
+        for key, env_name, limit in (
+            ("request_id", "GATEWAY_REQUEST_ID", 128),
+            ("request_digest", "GATEWAY_REQUEST_DIGEST", 64),
+            ("repository", "GATEWAY_TARGET_REPOSITORY", 256),
+            ("operation", "GATEWAY_OPERATION", 128),
+            ("idempotency_key", "GATEWAY_IDEMPOTENCY_KEY", 256),
+            ("source_issue_number", "GATEWAY_SOURCE_ISSUE_NUMBER", 32),
+            ("run_id", "GATEWAY_CURRENT_RUN_ID", 32),
+        )
+    }
+    context_token = _ACTIVE_JOURNAL_CONTEXT.set(journal_context)
     try:
         yield
     finally:
+        _ACTIVE_JOURNAL_CONTEXT.reset(context_token)
+        _ACTIVE_JOURNAL_PATH.reset(journal_token)
         _ACTIVE_CLIENT_FAMILY.reset(client_token)
         _ACTIVE_EVIDENCE.reset(evidence_token)
+
+
+def _persist_journal_event(event: str, entry: dict[str, Any]) -> None:
+    """Append a sanitized mutation snapshot; journal I/O must never change API semantics."""
+    path = _ACTIVE_JOURNAL_PATH.get()
+    if not path:
+        return
+    record = {
+        "schema_version": 1,
+        "event": event,
+        "timestamp_ns": time.time_ns(),
+        **_ACTIVE_JOURNAL_CONTEXT.get(),
+        "mutation": entry,
+    }
+    try:
+        encoded = json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+        with open(path, "a", encoding="utf-8") as journal:
+            journal.write(encoded + "\\n")
+            journal.flush()
+    except (OSError, TypeError, ValueError) as error:
+        # The in-memory evidence remains authoritative for this invocation. Do not
+        # turn a successfully accepted GitHub mutation into an executor failure.
+        entry["journal_persist_error"] = type(error).__name__
 
 
 def _is_mutation(method: str, endpoint: str, payload: Any) -> bool:
@@ -74,6 +117,7 @@ def begin_mutation(method: str, endpoint: str, payload: Any, *, client_family: s
         "readbacks": [],
     }
     evidence.append(entry)
+    _persist_journal_event("mutation_started", entry)
     return entry
 
 
@@ -111,6 +155,8 @@ def finish_mutation(
         entry["outcome"] = "unconfirmed_transport_error"
         entry["accepted"] = None
         entry["error_type"] = type(error).__name__ if error else "TransportError"
+    _persist_journal_event("mutation_finished", entry)
+
 
 def annotate_graphql_errors(error_count: int, error_codes: list[str] | None = None) -> None:
     """Mark a GraphQL mutation response with errors as unconfirmed, never as success."""
@@ -125,6 +171,7 @@ def annotate_graphql_errors(error_count: int, error_codes: list[str] | None = No
             safe_codes = [str(code)[:80] for code in (error_codes or []) if isinstance(code, str)]
             if safe_codes:
                 entry["error_codes"] = safe_codes[:10]
+            _persist_journal_event("graphql_errors", entry)
             return
 
 
@@ -157,6 +204,7 @@ def record_readback(
         "observation": observation,
         "error_type": type(error).__name__ if error is not None else "",
     })
+    _persist_journal_event("readback_recorded", entry)
 
 
 def mutation_evidence_summary(evidence: list[dict[str, Any]]) -> dict[str, Any]:
