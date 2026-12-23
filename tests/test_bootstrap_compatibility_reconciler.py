@@ -80,6 +80,12 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         self.assertEqual(result["gateway_ref"], ref)
         self.assertEqual(result["gateway_version"], "0.3.2")
 
+    def test_invalid_historical_child_pin_is_skipped_not_a_global_discovery_failure(self):
+        archive, _ = self.make_bootstrap_archive(skill_version="0.2.3")
+        with patch("reconcile_bootstrap_compatibility.read_pinned_gateway_version", return_value="0.3.2"):
+            result = reconciler.qualify_gateway_child_for_release(archive, "0.2.21")
+        self.assertIsNone(result)
+
     def test_release_archive_rejects_stale_gateway_skill_lock(self):
         archive, _ = self.make_bootstrap_archive(skill_version="0.2.3")
         with patch("reconcile_bootstrap_compatibility.read_pinned_gateway_version", return_value="0.3.2"):
@@ -100,7 +106,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
 
     def test_semver_is_stable_and_numeric(self):
         self.assertEqual(reconciler.semver("0.2.20"), (0, 2, 20))
-        self.assertGreater(reconciler.semver("0.2.21"), reconciler.semver("0.2.9"))
+        self.assertGreater(reconciler.semver("0.2.22"), reconciler.semver("0.2.9"))
         for invalid in ("v0.2.20", "0.2", "0.2.20-rc.1", "01.2.3"):
             with self.subTest(version=invalid), self.assertRaises(reconciler.ReconcileError):
                 reconciler.semver(invalid)
@@ -133,8 +139,8 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         initial_pin = initial_adoption_preview["properties"]["source_commit"]["const"]
         old_primary = "c8778886fda3d490cb95e9d02bfe25fad79b6031"
         release = {
-            "version": "0.2.21",
-            "tag": "v0.2.21",
+            "version": "0.2.22",
+            "tag": "v0.2.22",
             "release_commit": "a" * 40,
             "functional_source_commit": "b" * 40,
             "descriptor_sha256": "c" * 64,
@@ -146,7 +152,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         catalog = json.loads(rendered["docs/reference/gateway/github-app-capabilities.json"])
         capability = next(item for item in catalog["capabilities"] if item["id"] == "GH-021")
         template = capability["parameters"]["template_update"]
-        self.assertEqual(template["release_version"], "0.2.21")
+        self.assertEqual(template["release_version"], "0.2.22")
         self.assertEqual(template["release_commit"], "a" * 40)
         self.assertEqual(template["functional_source_commit"], "b" * 40)
         self.assertEqual(template["preview"]["values"]["source_commit"], "a" * 40)
@@ -167,7 +173,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         self.assertIn('BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "' + "a" * 40 + '"', code)
         self.assertIn('"' + old_primary + '"', code)
         self.assertIn('"0.3.5"', rendered["templates/target-agent-skill.json"])
-        self.assertIn("Bootstrap 0.2.21", rendered["skills/github-agent-gateway/SKILL.md"])
+        self.assertIn("Bootstrap 0.2.22", rendered["skills/github-agent-gateway/SKILL.md"])
         self.assertIn("Bootstrap v0.2.20", rendered[".github/agent-capabilities.md"])
         self.assertIn("0.3.4", rendered["CHANGELOG.md"])
 
