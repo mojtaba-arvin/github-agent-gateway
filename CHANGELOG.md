@@ -7,6 +7,10 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Fixed
+- Keep the Gateway self-consumer locator, Skill lock, and bootstrap desired-state pin aligned to the latest published immutable release commit.
+- Block publication when the prior release pin is stale or inconsistent, and promote the new pin through an idempotent, issue-linked PR after publication.
+
 ## [0.2.2] - 2026-12-23
 
 ### Fixed
