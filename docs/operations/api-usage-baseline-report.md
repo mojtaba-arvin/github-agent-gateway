@@ -225,15 +225,16 @@ The three rejected attempts were explicitly fail-closed at `branch_ref_precondit
 
 ### `rest.pull_requests.update_branch/default` — GH-020
 
-Four successful runs are available, all with 11 App-installation REST Core attempts. This population is **n=4**, below the five-sample threshold; no p50/p95 is published.
+Six completed attempts are available, five successful and one fail-closed rejection. All six have App-installation REST Core telemetry. The five successful executions satisfy the five-run minimum for this operation bucket. Across all six attempts, nearest-rank p50/p95 operation elapsed was **4,705 / 6,421 ms**; runner wait p50/p95 was **7 / 22 s** and execute-job duration p50/p95 was **30 / 36 s**. The failed attempt was rejected because the PR was already closed/merged; it did not perform a branch update.
 
 | Run ID | Artifact ID | Operation elapsed (ms) | REST Core attempts | Runner wait (s) | Execute duration (s) | Outcome |
 |---:|---:|---:|---:|---:|---:|---|
+| 51351172974 | 17671225272 | 948 | 2 | 22 | 30 | rejected: PR not open/unmerged |
+| 51354000736 | 17672210980 | 5,714 | 10 | 7 | 31 | success |
 | 51366274485 | 17676707923 | 6,421 | 11 | 6 | 35 | success |
-| 51368210051 | 17676957638 | 4,705 | 11 | 7 | 28 | success |
 | 51367625588 | 17677366935 | 4,721 | 11 | 18 | 36 | success |
+| 51368210051 | 17676957638 | 4,705 | 11 | 7 | 28 | success |
 | 51369486709 | 17679130308 | 4,489 | 11 | 7 | 26 | success |
 
-The same 20-artifact inventory also contained only two `rest.releases.publish_from_workflow` samples, one `gateway.instance.qualify` sample, and one `rest.rulesets.list` sample. They are retained as raw observations but do not satisfy their workload-class thresholds.
-
+The rejected attempt failed at execution with `EXECUTION_FAILED`: the target PR was not open and unmerged. It remains a valid API-attempt cost observation but not a successful branch-update execution.
 These operation-level observations improve GH-001/GH-005 cost and runner evidence. They do not replace the required five-sample populations for Preview, Bootstrap Apply, scheduled recovery, mixed independent targets, or target CI. In particular, they do not justify enabling production admission or selecting concurrency/reserve defaults.
