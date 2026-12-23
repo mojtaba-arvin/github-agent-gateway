@@ -6,6 +6,11 @@ on:
   schedule:
     - cron: "23 */6 * * *"
   workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Gateway request ID for exact run correlation
+        required: false
+        type: string
 
 permissions:
   contents: write
