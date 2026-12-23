@@ -280,6 +280,7 @@ class GitHubClient:
         }
         self.mutation_evidence.append(entry)
         self._pending_mutation_index = len(self.mutation_evidence) - 1
+        self._persist_journal_event("mutation_started", entry)
         try:
             result = self._request(method, path, payload, host=host, content_type=content_type, raw=raw, retryable=retryable)
         except Exception as exc:
@@ -298,6 +299,7 @@ class GitHubClient:
             entry["outcome"] = "accepted"
             entry["accepted"] = True
             self.mutation_succeeded = True
+            self._persist_journal_event("mutation_finished", entry)
             return
         entry["error_type"] = type(error).__name__
         entry["retry_safe"] = bool(getattr(error, "retry_safe", False)) or (entry["method"] in {"PUT", "DELETE"} and not self.mutation_succeeded)
@@ -317,6 +319,7 @@ class GitHubClient:
         else:
             entry["outcome"] = "unconfirmed_transport_error"
             entry["accepted"] = None
+        self._persist_journal_event("mutation_finished", entry)
 
     def annotate_last_mutation(self, *, error_code: str, error_count: int = 0) -> None:
         if self._pending_mutation_index is None:
@@ -326,6 +329,7 @@ class GitHubClient:
         entry["accepted"] = None
         entry["error_code"] = error_code[:80]
         entry["error_count"] = max(0, min(int(error_count), 100))
+        self._persist_journal_event("graphql_errors", entry)
 
     def _record_readback(self, method: str, path: str, error: Exception | None) -> None:
         if self._pending_mutation_index is None:
@@ -346,6 +350,79 @@ class GitHubClient:
             "observation": "read" if error is None else "not_found" if status == 404 else "read_failed",
             "error_type": "" if error is None else type(error).__name__,
         })
+        self._persist_journal_event("readback_recorded", entry)
+
+    def _persist_journal_event(self, event: str, entry: dict[str, Any]) -> None:
+        path = os.environ.get("GATEWAY_EXECUTION_JOURNAL_PATH")
+        if not path:
+            return
+        context = {
+            "request_id": os.environ.get("GATEWAY_REQUEST_ID", "")[:128],
+            "request_digest": os.environ.get("GATEWAY_REQUEST_DIGEST", "")[:64],
+            "repository": os.environ.get("GATEWAY_TARGET_REPOSITORY", "")[:256],
+            "operation": os.environ.get("GATEWAY_OPERATION", "")[:128],
+            "idempotency_key": os.environ.get("GATEWAY_IDEMPOTENCY_KEY", "")[:256],
+            "source_issue_number": os.environ.get("GATEWAY_SOURCE_ISSUE_NUMBER", "")[:32],
+            "run_id": os.environ.get("GATEWAY_CURRENT_RUN_ID", "")[:32],
+        }
+        record = {
+            "schema_version": 1,
+            "event": event,
+            "timestamp_ns": time.time_ns(),
+            "step_id": f"{context['request_id']}:{entry.get('sequence', 0)}:{str(entry.get('request_sha256', ''))[:12]}",
+            **context,
+            "mutation": entry,
+        }
+        try:
+            encoded = json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+            descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            try:
+                payload = (encoded + "\n").encode("utf-8")
+                if os.write(descriptor, payload) != len(payload):
+                    raise OSError("short mutation journal write")
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
+        except (OSError, TypeError, ValueError):
+            entry["journal_persist_error"] = True
+
+    def record_semantic_verification(
+        self, mutation_path: str, readback_path: str, fields: list[str], readback: dict[str, Any]
+    ) -> str:
+        entry = next((item for item in reversed(self.mutation_evidence)
+                      if item.get("path") == mutation_path
+                      and item.get("outcome") in {"accepted", "accepted_unreadable"}), None)
+        if entry is None or not fields or any(not isinstance(field, str) or not field for field in fields):
+            raise TaskError("semantic verification is not bound to an accepted mutation")
+        observations = [item for item in entry.get("readbacks", [])
+                        if item.get("path") == readback_path and item.get("method") == "GET"
+                        and (
+                            (item.get("http_status") == 200 and item.get("observation") == "read")
+                            or (fields == ["deleted"] and item.get("http_status") == 404 and item.get("observation") == "not_found")
+                        )]
+        if not observations:
+            raise TaskError("semantic verification lacks an exact successful read-back")
+        projection: dict[str, Any] = {}
+        missing = object()
+        for field in fields:
+            value: Any = readback
+            for component in field.split("."):
+                if not isinstance(value, dict) or component not in value:
+                    value = missing
+                    break
+                value = value[component]
+            if value is missing:
+                raise TaskError("semantic verification read-back omitted a verified field")
+            projection[field] = value
+        encoded = json.dumps(projection, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        digest = hashlib.sha256(encoded).hexdigest()
+        entry["semantic_verification"] = {
+            "readback_path": readback_path[:500],
+            "fields": list(fields),
+            "projection_sha256": digest,
+        }
+        self._persist_journal_event("semantic_verified", entry)
+        return digest
 
     def _request(self, method: str, path: str, payload: Any = None, *, host: str = API,
                 content_type: str = "application/json", raw: bytes | None = None,
@@ -636,7 +713,7 @@ def _verify_generic_rest_readback(method: str, path: str, body: Any, readback: A
             observed = readback.get("object", {}).get("sha") if isinstance(readback.get("object"), dict) else None
             if observed != (body or {}).get("sha"):
                 raise TaskError("generic REST ref creation read-back did not match target SHA")
-            verified.extend(["ref", "sha"])
+            verified.extend(["ref", "object.sha"])
         elif path == "/pages":
             for key in ("build_type", "cname", "https_enforced"):
                 if key in (body or {}):
@@ -3029,8 +3106,9 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     readback_path += "?" + urllib.parse.urlencode({"ref": branch_name})
             readback = client.get(readback_path)
         else:
+            readback_path = repo + p["path"]
             try:
-                client.get(repo + p["path"])
+                client.get(readback_path)
             except GitHubAPIError as exc:
                 if exc.status == 404:
                     readback = {"deleted": True}
@@ -3048,6 +3126,9 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
             if "https_enforced" in expected_body and readback.get("https_enforced") is not expected_body["https_enforced"]:
                 raise TaskError("Pages site read-back did not confirm requested https_enforced state")
         verified_fields = _verify_generic_rest_readback(method, p["path"], p.get("body"), readback)
+        if method == "DELETE":
+            verified_fields = ["deleted"]
+        client.record_semantic_verification(repo + p["path"], readback_path, verified_fields, readback)
         return _result(op, "ok", {"method": method, "path": p["path"], "response": response,
                                  "readback": readback, "verified_fields": verified_fields, "verified": True})
 
