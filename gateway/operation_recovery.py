@@ -105,6 +105,8 @@ def checkpoint_record(
     step = next((item for item in plan.get("steps", []) if item.get("key") == step_key), None)
     if step is None:
         raise RecoveryJournalError(f"unknown step key: {step_key}")
+    if event == "step_verified" and not evidence_sha256:
+        raise RecoveryJournalError("verified checkpoints require semantic read-back evidence")
     if evidence_sha256 and not SHA256_RE.fullmatch(evidence_sha256):
         raise RecoveryJournalError("evidence_sha256 must be a lowercase SHA-256 digest")
     return {
@@ -158,6 +160,8 @@ def load_checkpoints(
             raise RecoveryJournalError(f"invalid checkpoint at line {line_number}") from error
         if not isinstance(record, dict) or record.get("schema_version") != SCHEMA_VERSION:
             raise RecoveryJournalError(f"unsupported checkpoint at line {line_number}")
+        if set(record) != {"schema_version", "event", "identity", "plan_sha256", "step_key", "step_id", "evidence_sha256"}:
+            raise RecoveryJournalError(f"checkpoint contains unsupported fields at line {line_number}")
         if record.get("identity") != expected or record.get("plan_sha256") != plan["plan_sha256"]:
             raise RecoveryJournalError(f"checkpoint identity or plan mismatch at line {line_number}")
         key = record.get("step_key")
@@ -169,6 +173,8 @@ def load_checkpoints(
         evidence = record.get("evidence_sha256", "")
         if evidence and not SHA256_RE.fullmatch(evidence):
             raise RecoveryJournalError(f"invalid evidence digest at line {line_number}")
+        if record["event"] == "step_verified" and not evidence:
+            raise RecoveryJournalError(f"verified checkpoint lacks semantic evidence at line {line_number}")
         records.append(record)
     return records
 
