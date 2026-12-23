@@ -249,11 +249,13 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
             variant = next(item for item in after_variants if item.get("properties", {}).get("operation", {}).get("const") == operation)
             self.assertEqual(variant["properties"]["source_commit"]["default"], "a" * 40)
             self.assertIn(old_primary, variant["properties"]["source_commit"]["enum"])
+            policy = variant["allOf"][0]
+            self.assertEqual(policy["if"]["properties"]["source_commit"]["not"]["const"], "a" * 40)
 
         code = rendered["gateway/api_contract.py"]
         self.assertIn('BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "' + "a" * 40 + '"', code)
         self.assertIn('"' + old_primary + '"', code)
-        self.assertIn('"0.3.5"', rendered["templates/target-agent-skill.json"])
+        self.assertIn('"0.3.6"', rendered["templates/target-agent-skill.json"])
         self.assertIn("Bootstrap 0.2.24", rendered["skills/github-agent-gateway/SKILL.md"])
         self.assertIn("Bootstrap v0.2.23", rendered[".github/agent-capabilities.md"])
         self.assertIn("0.3.5", rendered["CHANGELOG.md"])
