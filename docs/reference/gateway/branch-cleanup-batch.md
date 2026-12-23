@@ -15,7 +15,7 @@ Create a closed owner-authored issue in the Gateway repository whose body starts
 - for `DISCARD`, `confirm_unique_content_discard: true`;
 - for an explicitly retained open issue that is only an investigation record, `linked_issue_number` on that entry.
 
-The target must be owned by the same account as the Gateway repository and the Gateway App must be installed on it. The workflow validates the closed Issue, owner identity, full body digest, target owner and authorization schema before minting a short-lived App token scoped only to the named target repository. The token grants only Contents:write, Administration:read, Pull requests:read, Issues:read, and Actions:read. The workflow's GITHUB_TOKEN is used only to read/comment on the Gateway authorization Issue.
+The target must be public, owned by the same account as the Gateway repository, and have the Gateway App installed on it. The public Gateway Inbox checks target visibility before minting the App token and rechecks it during execution. Private repositories must use a private Gateway deployment/inbox; their identifiers and payloads must never be placed in this public authorization Issue. The workflow validates the closed Issue, owner identity, full body digest, target owner and authorization schema before minting a short-lived App token scoped only to the named target repository. The token grants only Contents:write, Administration:read, Pull requests:read, Issues:read, and Actions:read. The workflow's GITHUB_TOKEN is used only to read/comment on the Gateway authorization Issue.
 
 The owner command is a separate Issue comment containing the SHA-256 digest of the complete authorization Issue body:
 
