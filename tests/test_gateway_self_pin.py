@@ -92,13 +92,17 @@ class GatewaySelfPinTests(unittest.TestCase):
         lock_path = self.root / LOCK_PATH
         lock = json.loads(lock_path.read_text())
         lock["version"] = "1.1.0"
+        config_path = self.root / CONFIG_PATH
+        config = json.loads(config_path.read_text())
+        config["gateway_skill_version"] = "1.1.0"
+        config_path.write_text(json.dumps(config), encoding="utf-8")
         lock_path.write_text(json.dumps(lock), encoding="utf-8")
         with self.assertRaisesRegex(SelfPinValidationError, "does not match Skill lock"):
             validate_self_pin(self.root, self.commit("bad lock"), REPOSITORY)
 
     def test_rejects_self_reference(self):
         self.prepare_promoted_commit()
-        target = self.commit("self-referencing target")
+        target = self.commit("release tag target")
         config_path = self.root / CONFIG_PATH
         config = json.loads(config_path.read_text())
         lock_path = self.root / LOCK_PATH
@@ -108,23 +112,16 @@ class GatewaySelfPinTests(unittest.TestCase):
         config_path.write_text(json.dumps(config), encoding="utf-8")
         lock_path.write_text(json.dumps(lock), encoding="utf-8")
         with self.assertRaisesRegex(SelfPinValidationError, "prior source commit"):
-            validate_self_pin(self.root, self.commit("self ref"), REPOSITORY)
+            validate_self_pin(self.root, target, REPOSITORY)
 
     def test_rejects_non_ancestor_pin(self):
         self.prepare_promoted_commit()
-        other = self.root.parent / (self.root.name + "-other")
-        subprocess.run(["git", "clone", "-q", str(self.root), str(other)], check=True)
-        try:
-            subprocess.run(["git", "-C", str(other), "config", "user.name", "Other"], check=True)
-            subprocess.run(["git", "-C", str(other), "config", "user.email", "other@example.com"], check=True)
-            (other / "VERSION").write_text("1.2.0\n", encoding="utf-8")
-            subprocess.run(["git", "-C", str(other), "add", "VERSION"], check=True)
-            subprocess.run(["git", "-C", str(other), "commit", "-qm", "unrelated target"], check=True)
-            target = subprocess.check_output(["git", "-C", str(other), "rev-parse", "HEAD"], text=True).strip()
-            with self.assertRaisesRegex(SelfPinValidationError, "ancestor"):
-                validate_self_pin(self.root, target, REPOSITORY)
-        finally:
-            subprocess.run(["rm", "-rf", str(other)], check=True)
+        subprocess.run(["git", "-C", str(self.root), "checkout", "--orphan", "unrelated"], check=True, capture_output=True)
+        (self.root / "VERSION").write_text("1.2.0\\n", encoding="utf-8")
+        (self.root / SKILL_PATH).write_text("# Skill v1.2.0\\n", encoding="utf-8")
+        target = self.commit("unrelated release target")
+        with self.assertRaisesRegex(SelfPinValidationError, "ancestor"):
+            validate_self_pin(self.root, target, REPOSITORY)
 
 
 if __name__ == "__main__":
