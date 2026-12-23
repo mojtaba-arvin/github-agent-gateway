@@ -180,6 +180,29 @@ class QueueWakeupObservabilityTests(unittest.TestCase):
 
         self.assertLess(assignment_line("lag_warning"), assignment_line("metrics"))
 
+    def test_main_initializes_reconciliation_metrics_before_step_summary_rendering(self):
+        source = Path(__file__).resolve().parents[1] / "scripts/process_gateway_queue.py"
+        tree = ast.parse(source.read_text(encoding="utf-8"))
+        main = next(
+            node for node in tree.body
+            if isinstance(node, ast.FunctionDef) and node.name == "main"
+        )
+        assignment_lines = [
+            node.lineno for node in ast.walk(main)
+            if isinstance(node, ast.Assign)
+            and any(isinstance(target, ast.Name) and target.id == "reconciliation_metrics"
+                    for target in node.targets)
+        ]
+        self.assertEqual(len(assignment_lines), 1)
+        summary_lines = [
+            node.lineno for node in ast.walk(main)
+            if isinstance(node, ast.Assign)
+            and any(isinstance(target, ast.Name) and target.id == "report"
+                    for target in node.targets)
+        ]
+        self.assertTrue(summary_lines)
+        self.assertLess(assignment_lines[0], min(summary_lines))
+
     def test_next_scheduled_queue_scan_reports_the_next_configured_utc_boundary(self):
         self.assertEqual(next_scheduled_queue_scan(epoch("2026-12-15T15:37:42Z")), "2026-12-15T15:42:00Z")
         self.assertEqual(next_scheduled_queue_scan(epoch("2026-12-15T15:42:00Z")), "2026-12-15T15:43:00Z")
