@@ -28,7 +28,7 @@ def make_record(disposition="DISCARD", **overrides):
         "ref": "heads/old-branch",
         "expected_sha": BRANCH_SHA,
         "disposition": disposition,
-        "lifecycle_evidence": "Closed PR and issue; all accepted work is already on main.",
+        "lifecycle_evidence": f"Exact target ref heads/old-branch at expected SHA {BRANCH_SHA}; closed PR and issue; accepted work is on main.",
         "confirm_no_linked_issue_work": True,
     }
     if disposition == "DISCARD":
@@ -83,6 +83,22 @@ class BatchAuthorizationTests(unittest.TestCase):
         record["refs"][0].pop("confirm_unique_content_discard")
         body = "gateway-authorization:v1\n" + json.dumps(record)
         with self.assertRaisesRegex(CleanupError, "confirm_unique_content_discard"):
+            parse_authorization(body, REPO)
+
+    def test_rejects_invalid_batch_id_and_unsafe_git_refs(self):
+        for record in (
+            make_record(batch_id="../bad"),
+            make_record(ref="heads/feature..oops"),
+            make_record(ref="heads/feature\\\\name"),
+        ):
+            body = "gateway-authorization:v1\\n" + json.dumps(record)
+            with self.subTest(record=record), self.assertRaises(CleanupError):
+                parse_authorization(body, REPO)
+
+    def test_rejects_lifecycle_evidence_without_exact_ref_and_sha(self):
+        record = make_record(lifecycle_evidence="The old branch has no active work; accepted changes exist elsewhere.")
+        body = "gateway-authorization:v1\\n" + json.dumps(record)
+        with self.assertRaisesRegex(CleanupError, "exact branch name and expected SHA"):
             parse_authorization(body, REPO)
 
     def test_rejects_wrong_repository(self):
