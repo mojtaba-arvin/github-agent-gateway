@@ -395,7 +395,7 @@ def _reconcile_blob_only_apply_failure(
         or not isinstance(default_branch, str)
         or not default_branch
         or not isinstance(destination_base_sha, str)
-        or not DIGEST_RE.fullmatch(destination_base_sha)
+        or not SHA_RE.fullmatch(destination_base_sha)
     ):
         return None
     for item in evidence:
