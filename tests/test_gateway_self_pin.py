@@ -120,6 +120,8 @@ class GatewaySelfPinTests(unittest.TestCase):
     def test_rejects_non_ancestor_pin(self):
         self.prepare_promoted_commit()
         subprocess.run(["git", "-C", str(self.root), "checkout", "--orphan", "unrelated"], check=True, capture_output=True)
+        (self.root / ".github").mkdir(parents=True, exist_ok=True)
+        (self.root / "skills/github-agent-gateway").mkdir(parents=True, exist_ok=True)
         (self.root / "VERSION").write_text("1.2.0\\n", encoding="utf-8")
         (self.root / SKILL_PATH).write_text("# Skill v1.2.0\\n", encoding="utf-8")
         config = {"schema_version": 1, "gateway_repository": REPOSITORY,
