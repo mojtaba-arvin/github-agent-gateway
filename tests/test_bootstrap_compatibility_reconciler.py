@@ -106,6 +106,12 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         with self.assertRaisesRegex(reconciler.ReconcileError, "locator and Skill lock disagree"):
             reconciler.verify_gateway_child_pin(FakeGitHub(), archive, "0.2.22")
 
+    def test_manual_reconciliation_workflow_exposes_gateway_request_correlation(self):
+        workflow = (ROOT / ".github/workflows/bootstrap-release-compatibility.yml").read_text(encoding="utf-8")
+        self.assertIn("gateway_request_id", workflow)
+        self.assertIn("inputs.gateway_request_id || github.run_id", workflow)
+        self.assertIn("workflow_dispatch:", workflow)
+
     def test_semver_is_stable_and_numeric(self):
         self.assertEqual(reconciler.semver("0.2.20"), (0, 2, 20))
         self.assertGreater(reconciler.semver("0.2.21"), reconciler.semver("0.2.9"))
