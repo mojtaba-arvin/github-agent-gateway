@@ -17,12 +17,9 @@ Create a closed owner-authored issue in the Gateway repository whose body starts
 
 The target must be public, owned by the same account as the Gateway repository, and have the Gateway App installed on it. The public Gateway Inbox checks target visibility before minting the App token and rechecks it during execution. Private repositories must use a private Gateway deployment/inbox; their identifiers and payloads must never be placed in this public authorization Issue. The workflow validates the closed Issue, owner identity, full body digest, target owner and authorization schema before minting a short-lived App token scoped only to the named target repository. The token grants only Contents:write, Administration:read, Pull requests:read, Issues:read, and Actions:read. The workflow's GITHUB_TOKEN is used only to read/comment on the Gateway authorization Issue.
 
-The owner command is a separate Issue comment containing the SHA-256 digest of the complete authorization Issue body:
+The owner command is one separate Gateway `workflow.dispatch` request, authored by the trusted owner in the Gateway Issue Inbox. It targets `.github/workflows/gateway-branch-cleanup-batch.yml` on `main` and supplies `authorization_issue_number` plus the exact `authorization_sha256`. The request also binds the dispatcher-injected `gateway_request_id`, `source_issue_number`, `actor_id`, and `actor_login`; the workflow verifies the Gateway App run actor and the trusted human actor before minting the target token.
 
-    gateway-branch-cleanup-batch:v1
-    sha256=<64 lowercase hexadecimal characters>
-
-One command starts one workflow run for the whole batch. No per-ref child Issues or per-ref Apply dispatches are created.
+One owner-authored `workflow.dispatch` request creates one queue admission and one workflow run for the whole batch. The workflow uses `workflow_dispatch`, not `issue_comment`; ordinary comments do not start cleanup jobs. No per-ref child Issues or per-ref Apply dispatches are created.
 
 ## Shared inventory and per-ref safety
 
