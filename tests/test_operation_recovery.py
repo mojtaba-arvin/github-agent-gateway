@@ -1,0 +1,113 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from gateway.operation_recovery import (
+    RecoveryJournalError,
+    append_checkpoint,
+    build_step_plan,
+    checkpoint_record,
+    load_checkpoints,
+    recovery_decisions,
+)
+
+IDENTITY = {
+    "request_id": "gateway-recovery-test",
+    "request_digest": "a" * 64,
+    "repository": "owner/target",
+    "operation": "workflow.dispatch",
+}
+STEPS = [
+    {"key": "create_branch", "depends_on": [], "replay_policy": "never"},
+    {"key": "create_pull_request", "depends_on": ["create_branch"], "replay_policy": "never"},
+    {"key": "enable_policy", "depends_on": ["create_pull_request"], "replay_policy": "idempotent"},
+]
+
+
+class DurableOperationRecoveryTests(unittest.TestCase):
+    def setUp(self):
+        self.plan = build_step_plan(IDENTITY, STEPS)
+
+    def test_step_ids_are_stable_and_bound_to_immutable_request_identity(self):
+        self.assertEqual(self.plan, build_step_plan(dict(IDENTITY), STEPS))
+        changed = dict(IDENTITY, request_digest="b" * 64)
+        self.assertNotEqual(
+            self.plan["steps"][0]["step_id"],
+            build_step_plan(changed, STEPS)["steps"][0]["step_id"],
+        )
+
+    def test_plan_rejects_cycles_unknown_dependencies_and_duplicate_keys(self):
+        with self.assertRaises(RecoveryJournalError):
+            build_step_plan(IDENTITY, [{"key": "a", "depends_on": ["missing"]}])
+        with self.assertRaises(RecoveryJournalError):
+            build_step_plan(IDENTITY, [
+                {"key": "a", "depends_on": ["b"]},
+                {"key": "b", "depends_on": ["a"]},
+            ])
+        with self.assertRaises(RecoveryJournalError):
+            build_step_plan(IDENTITY, [{"key": "a"}, {"key": "a"}])
+
+    def test_clean_operation_starts_with_first_step_only(self):
+        result = recovery_decisions(self.plan, [])
+        self.assertEqual([item["action"] for item in result["decisions"]],
+                         ["execute", "blocked_dependency", "blocked_dependency"])
+        self.assertFalse(result["automatic_replay_authorized"])
+
+    def test_verified_checkpoint_resumes_at_next_dependent_step(self):
+        first = checkpoint_record(self.plan, "create_branch", "step_verified", evidence_sha256="c" * 64)
+        result = recovery_decisions(self.plan, [first])
+        self.assertEqual([item["action"] for item in result["decisions"]],
+                         ["already_verified", "execute", "blocked_dependency"])
+
+    def test_accepted_or_started_without_verification_requires_readback_not_replay(self):
+        started = checkpoint_record(self.plan, "create_branch", "step_started")
+        result = recovery_decisions(self.plan, [started])
+        self.assertEqual([item["action"] for item in result["decisions"]],
+                         ["verify_before_continue", "blocked_dependency", "blocked_dependency"])
+        self.assertFalse(result["automatic_replay_authorized"])
+
+    def test_ambiguous_and_rejected_steps_stop_the_chain(self):
+        ambiguous = checkpoint_record(self.plan, "create_branch", "step_ambiguous")
+        rejected = checkpoint_record(self.plan, "create_branch", "step_rejected")
+        self.assertEqual(recovery_decisions(self.plan, [ambiguous])["decisions"][0]["action"],
+                         "verify_before_continue")
+        self.assertEqual(recovery_decisions(self.plan, [rejected])["decisions"][0]["action"],
+                         "stop_owner_reconciliation")
+
+    def test_checkpoint_round_trip_is_append_only_and_identity_bound(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "checkpoints.jsonl"
+            started = checkpoint_record(self.plan, "create_branch", "step_started")
+            verified = checkpoint_record(self.plan, "create_branch", "step_verified", evidence_sha256="d" * 64)
+            append_checkpoint(path, started)
+            append_checkpoint(path, verified)
+            records = load_checkpoints(path, self.plan)
+            self.assertEqual([record["event"] for record in records],
+                             ["step_started", "step_verified"])
+            self.assertEqual(recovery_decisions(self.plan, records)["decisions"][0]["action"],
+                             "already_verified")
+            self.assertEqual(len(path.read_text(encoding="utf-8").splitlines()), 2)
+
+    def test_corrupt_or_cross_request_journal_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "checkpoints.jsonl"
+            path.write_text("{bad json}\n", encoding="utf-8")
+            with self.assertRaises(RecoveryJournalError):
+                load_checkpoints(path, self.plan)
+            other = build_step_plan(dict(IDENTITY, request_id="other"), STEPS)
+            path.write_text(json.dumps(checkpoint_record(other, "create_branch", "step_started")) + "\n",
+                            encoding="utf-8")
+            with self.assertRaises(RecoveryJournalError):
+                load_checkpoints(path, self.plan)
+
+    def test_verified_step_cannot_skip_unverified_dependencies(self):
+        third = checkpoint_record(self.plan, "enable_policy", "step_verified")
+        with self.assertRaises(RecoveryJournalError):
+            recovery_decisions(self.plan, [third])
+
+
+if __name__ == "__main__":
+    unittest.main()
