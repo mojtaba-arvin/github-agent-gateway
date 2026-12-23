@@ -1,6 +1,6 @@
 name: Bootstrap release compatibility reconciliation
 
-run-name: Bootstrap compatibility reconciliation / ${{ github.event_name }} / ${{ github.run_id }}
+run-name: Bootstrap compatibility reconciliation / ${{ inputs.gateway_request_id || github.run_id }}
 
 on:
   schedule:
