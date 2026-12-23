@@ -1,11 +1,16 @@
 name: Bootstrap release compatibility reconciliation
 
-run-name: Bootstrap compatibility reconciliation / ${{ github.event_name }} / ${{ github.run_id }}
+run-name: Bootstrap compatibility reconciliation / ${{ inputs.gateway_request_id || github.run_id }}
 
 on:
   schedule:
     - cron: "23 */6 * * *"
   workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Gateway request ID for exact run correlation
+        required: false
+        type: string
 
 permissions:
   contents: write
