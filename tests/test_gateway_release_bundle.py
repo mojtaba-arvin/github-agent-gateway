@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from gateway.api_contract import MARKER, parse_request, release_bundle_idempotency_key, required_permissions_for_request
-from gateway.api_executor import execute
+from gateway.api_executor import execute, _release_bundle_artifact_files, _verify_release_bundle_provenance, _verify_release_bundle_workflow_binding
 from gateway.task import TaskError
 from scripts.acquire_gateway_claim import should_claim_idempotency
 
@@ -17,6 +19,73 @@ VERSION = "1.2.3"
 BODY = "# Release v1.2.3\n\n## [1.2.3] - 2026-12-19\n\n### Fixed\n- Fix release publishing.\n"
 ASSET_BYTES = b"release payload"
 ASSET_SHA = hashlib.sha256(ASSET_BYTES).hexdigest()
+WORKFLOW_SHA = "c" * 40
+WORKFLOW_PATH = ".github/workflows/standalone-release.yml"
+BOUND_TAG_NAME = "v" + VERSION + "-code.6"
+PROVENANCE_DOCUMENT = {
+    "schemaVersion": "android.standalone-debug-release/v1",
+    "sourceCommit": SHA,
+    "workflowRunId": "123",
+    "releaseTag": BOUND_TAG_NAME,
+}
+MANIFEST_DOCUMENT = {
+    "schemaVersion": "android.release-manifest/v1",
+    "source": {"androidSha": SHA, "repository": REPO},
+    "provenance": {"workflowRunId": 123},
+    "releaseTag": BOUND_TAG_NAME,
+    "productVersion": VERSION,
+    "compatibility": {"appVersionCode": 6},
+}
+PROVENANCE_BYTES = json.dumps(PROVENANCE_DOCUMENT, separators=(",", ":")).encode("utf-8")
+MANIFEST_BYTES = json.dumps(MANIFEST_DOCUMENT, separators=(",", ":")).encode("utf-8")
+
+
+def workflow_binding(**overrides):
+    binding = {
+        "sha": WORKFLOW_SHA,
+        "path": WORKFLOW_PATH,
+        "provenance": {
+            "asset_name": "provenance.json",
+            "schema_version": "android.standalone-debug-release/v1",
+            "source_sha_field": "sourceCommit",
+            "workflow_run_id_field": "workflowRunId",
+            "release_tag_field": "releaseTag",
+        },
+        "manifest": {
+            "asset_name": "release-manifest.json",
+            "schema_version": "android.release-manifest/v1",
+            "source_sha_field": "source.androidSha",
+            "workflow_run_id_field": "provenance.workflowRunId",
+            "release_tag_field": "releaseTag",
+            "repository_field": "source.repository",
+            "version_field": "productVersion",
+            "version_code_field": "compatibility.appVersionCode",
+        },
+    }
+    binding.update(overrides)
+    return binding
+
+
+def bound_assets(provenance_bytes=PROVENANCE_BYTES, manifest_bytes=MANIFEST_BYTES):
+    return [
+        {"name": "distribution.zip", "content_type": "application/zip",
+         "artifact_path": "dist/distribution.zip", "sha256": ASSET_SHA},
+        {"name": "provenance.json", "content_type": "application/json",
+         "artifact_path": "provenance.json", "sha256": hashlib.sha256(provenance_bytes).hexdigest()},
+        {"name": "release-manifest.json", "content_type": "application/json",
+         "artifact_path": "release-manifest.json", "sha256": hashlib.sha256(manifest_bytes).hexdigest()},
+    ]
+
+
+def make_bound_request(binding=None, **overrides):
+    params = {
+        "tag_name": BOUND_TAG_NAME,
+        "tag_suffix": "-code.6",
+        "version_code_file": "VERSION_CODE",
+        "workflow_binding": binding or workflow_binding(),
+    }
+    params.update(overrides)
+    return make_request(assets=bound_assets(), **params)
 
 
 def make_request(assets=None, **overrides):
