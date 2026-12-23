@@ -127,6 +127,20 @@ class GatewayProtocolTests(unittest.TestCase):
         self.assertEqual(result["data"]["workflow_id"], 123)
         self.assertIn("no correlated run", result["warning"])
 
+    def test_result_envelope_preserves_unconfirmed_mutation_as_nonterminal(self):
+        request = parse_protocol_payload(json.dumps(PAYLOAD))
+        result = build_protocol_result(request, {
+            "operation": request.operation,
+            "status": "result_unconfirmed",
+            "data": {"retry_authorized": False, "outcome": "readback_pending"},
+            "warning": "Do not replay; reconcile the exact target resource read-only.",
+        })
+        self.assertEqual(result["status"], "result_unconfirmed")
+        self.assertEqual(result["request_id"], request.request_id)
+        self.assertEqual(result["repository"], request.repository)
+        self.assertFalse(result["data"]["retry_authorized"])
+        self.assertIn("Do not replay", result["warning"])
+
     def test_result_envelope_accepts_explicit_cancellation(self):
         request = parse_protocol_payload(json.dumps(PAYLOAD))
         result = build_protocol_result(request, {
