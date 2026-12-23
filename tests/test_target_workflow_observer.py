@@ -247,6 +247,43 @@ class UnconfirmedCancelReconciliationTests(unittest.TestCase):
         self.assertEqual(records[0]["reconcile_kind"], "unconfirmed_cancel")
         self.assertEqual(records[0]["run_id"], 123)
 
+    @patch("scripts.observe_target_workflows.load_issue_comments")
+    @patch("scripts.observe_target_workflows.paginate")
+    @patch("scripts.observe_target_workflows.request")
+    def test_discovery_fetches_comments_only_for_cancel_request_envelopes(self, request, paginate, load_comments):
+        issue, _ = self.fixture()
+        other_issue = {
+            "number": 89,
+            "body": "gateway-request:v1\\n" + json.dumps({
+                "schema_version": 1,
+                "request_id": "ordinary-dispatch",
+                "operation": "workflow.dispatch",
+                "target": {"repository": TARGET},
+                "params": {},
+            }),
+            "state": "closed",
+            "labels": [{"name": "gateway-manual-review"}],
+            "user": {"id": 6056661, "login": "mojtaba-arvin", "type": "User"},
+        }
+        malformed_issue = {
+            "number": 90,
+            "body": "legacy manual-review issue without a request envelope",
+            "state": "closed",
+            "labels": [{"name": "gateway-manual-review"}],
+            "user": {"id": 6056661, "login": "mojtaba-arvin", "type": "User"},
+        }
+        request.return_value = ({"id": 123, "full_name": GATEWAY}, {})
+        paginate.side_effect = [[], [other_issue, malformed_issue, issue]]
+        load_comments.return_value = {}
+        records = observer.discover("gateway-token", GATEWAY)
+        self.assertEqual(records, [])
+        self.assertEqual(load_comments.call_count, 2)
+        self.assertEqual(load_comments.call_args_list[0].args[-1], [])
+        self.assertEqual(
+            [item["number"] for item in load_comments.call_args_list[1].args[-1]],
+            [issue["number"]],
+        )
+
     @patch("scripts.observe_target_workflows.request")
     def test_reconciles_only_exact_completed_cancelled_run(self, request):
         issue, comment = self.fixture()

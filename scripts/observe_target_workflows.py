@@ -616,6 +616,18 @@ def load_untrusted_target_issue(token: str, gateway_repository: str, issue_numbe
     raise ValueError("uncorrelated target tracker is not eligible for reconciliation")
 
 
+def is_unconfirmed_cancel_candidate(issue: dict[str, Any]) -> bool:
+    """Cheaply select manual-review issues whose authenticated request could be a cancel result."""
+    body = issue.get("body")
+    if not isinstance(body, str) or not body.startswith(REQUEST_MARKER + "\n"):
+        return False
+    try:
+        envelope = json.loads(body.split("\n", 1)[1])
+    except (IndexError, json.JSONDecodeError):
+        return False
+    return isinstance(envelope, dict) and envelope.get("operation") == "workflow.run.cancel"
+
+
 def discover(token: str, gateway_repository: str) -> list[dict[str, Any]]:
     owner, name, repository_id = gateway_repository_identity(token, gateway_repository)
     issues_path = f"/repos/{owner}/{name}/issues?state=all&labels=gateway-target-run&sort=created&direction=asc&per_page=100"
@@ -662,8 +674,15 @@ def discover(token: str, gateway_repository: str) -> list[dict[str, Any]]:
         if "pull_request" not in issue and type(issue.get("number")) is int
         and issue["number"] not in already
     ]
-    manual_comments = load_issue_comments(token, owner, name, gateway_repository, repository_id, manual_candidates)
-    for issue in manual_candidates:
+    # Only workflow.run.cancel requests can pass validate_unconfirmed_cancel_result().
+    # Filter by the immutable request envelope before fetching comments; keep closed
+    # issues eligible because an unconfirmed cancellation may need reconciliation.
+    cancel_candidates = [
+        issue for issue in manual_candidates
+        if is_unconfirmed_cancel_candidate(issue)
+    ]
+    manual_comments = load_issue_comments(token, owner, name, gateway_repository, repository_id, cancel_candidates)
+    for issue in cancel_candidates:
         comments = manual_comments.get(issue["number"], [])
         matches = []
         for comment in comments:
