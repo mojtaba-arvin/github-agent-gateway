@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import io
 import json
 import sys
 import unittest
+import zipfile
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -11,9 +14,103 @@ import reconcile_bootstrap_compatibility as reconciler
 
 
 class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
+    def make_bootstrap_archive(self, *, version="0.2.23", skill_version="0.3.3", gateway_ref="8b0b156156411db9cc4ba964e71cbe420a0dc75a", lock_ref=None):
+        locator = {
+            "schema_version": 1,
+            "gateway_repository": reconciler.GATEWAY_REPOSITORY,
+            "gateway_ref": gateway_ref,
+            "gateway_repository_id": 1485549376,
+            "gateway_app_id": 6081322,
+            "gateway_visibility": "public",
+            "gateway_skill_version": skill_version,
+        }
+        lock = {
+            "schema_version": 1,
+            "document_type": "gateway_agent_skill_lock",
+            "skill": "github-agent-gateway",
+            "source": {
+                "repository_config": ".github/agent-gateway.json",
+                "repository_field": "gateway_repository",
+                "ref_field": "gateway_ref",
+                "ref": lock_ref or gateway_ref,
+                "path": "skills/github-agent-gateway/SKILL.md",
+                "version_file": "VERSION",
+            },
+            "version": skill_version,
+        }
+        manifest = {
+            "schema_version": 2,
+            "repository": reconciler.BOOTSTRAP_REPOSITORY,
+            "gateway": {
+                "repository": reconciler.GATEWAY_REPOSITORY,
+                "commit": gateway_ref,
+                "repository_id": 1485549376,
+                "app_id": 6081322,
+                "visibility": "public",
+                "skill_version": skill_version,
+            },
+            "desired_state": {
+                "components": {
+                    "github-agent-gateway": {
+                        "repository": reconciler.GATEWAY_REPOSITORY,
+                        "version": skill_version,
+                        "channel": "stable",
+                        "commit": gateway_ref,
+                    }
+                }
+            },
+        }
+        buffer = io.BytesIO()
+        prefix = f"github-repository-bootstrap-{version}/"
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+            for path, value in (
+                (".github/agent-gateway.json", locator),
+                (".github/agent-gateway-skill.json", lock),
+                ("bootstrap-manifest.json", manifest),
+            ):
+                archive.writestr(prefix + path, json.dumps(value))
+        return buffer.getvalue(), gateway_ref
+
+    def test_release_archive_requires_gateway_child_skill_lock_to_match_pinned_version(self):
+        archive, ref = self.make_bootstrap_archive()
+        with patch("reconcile_bootstrap_compatibility.read_pinned_gateway_version", return_value="0.3.3"):
+            result = reconciler.verify_gateway_child_pin(archive, "0.2.23")
+        self.assertEqual(result["gateway_ref"], ref)
+        self.assertEqual(result["gateway_version"], "0.3.3")
+
+    def test_invalid_child_pin_is_skipped_not_a_global_discovery_failure(self):
+        archive, _ = self.make_bootstrap_archive(version="0.2.22", skill_version="0.3.2", gateway_ref="a0c9a59c003816de20e03106278b654ad3d894e7")
+        with patch("reconcile_bootstrap_compatibility.read_pinned_gateway_version", return_value="0.3.2"):
+            result = reconciler.qualify_gateway_child_for_release(archive, "0.2.22")
+        self.assertIsNone(result)
+
+    def test_release_archive_rejects_consistent_but_outdated_gateway_child(self):
+        archive, _ = self.make_bootstrap_archive(skill_version="0.3.2")
+        with patch("reconcile_bootstrap_compatibility.read_pinned_gateway_version", return_value="0.3.2"):
+            with self.assertRaisesRegex(reconciler.ReconcileError, "below the minimum supported version 0.3.3"):
+                reconciler.verify_gateway_child_pin(archive, "0.2.23")
+
+    def test_release_archive_rejects_stale_gateway_skill_lock(self):
+        archive, _ = self.make_bootstrap_archive(skill_version="0.2.3")
+        with patch("reconcile_bootstrap_compatibility.read_pinned_gateway_version", return_value="0.3.3"):
+            with self.assertRaisesRegex(reconciler.ReconcileError, "pinned Gateway VERSION"):
+                reconciler.verify_gateway_child_pin(archive, "0.2.23")
+
+    def test_release_archive_rejects_skill_lock_bound_to_different_gateway_ref(self):
+        archive, _ = self.make_bootstrap_archive(lock_ref="b" * 40)
+        with patch("reconcile_bootstrap_compatibility.read_pinned_gateway_version", return_value="0.3.3"):
+            with self.assertRaisesRegex(reconciler.ReconcileError, "locator and Skill lock disagree"):
+                reconciler.verify_gateway_child_pin(archive, "0.2.23")
+
+    def test_manual_reconciliation_workflow_exposes_gateway_request_correlation(self):
+        workflow = (ROOT / ".github/workflows/bootstrap-release-compatibility.yml").read_text(encoding="utf-8")
+        self.assertIn("gateway_request_id", workflow)
+        self.assertIn("inputs.gateway_request_id || github.run_id", workflow)
+        self.assertIn("workflow_dispatch:", workflow)
+
     def test_semver_is_stable_and_numeric(self):
         self.assertEqual(reconciler.semver("0.2.20"), (0, 2, 20))
-        self.assertGreater(reconciler.semver("0.2.21"), reconciler.semver("0.2.9"))
+        self.assertGreater(reconciler.semver("0.2.23"), reconciler.semver("0.2.9"))
         for invalid in ("v0.2.20", "0.2", "0.2.20-rc.1", "01.2.3"):
             with self.subTest(version=invalid), self.assertRaises(reconciler.ReconcileError):
                 reconciler.semver(invalid)
@@ -46,8 +143,8 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         initial_pin = initial_adoption_preview["properties"]["source_commit"]["const"]
         old_primary = "c8778886fda3d490cb95e9d02bfe25fad79b6031"
         release = {
-            "version": "0.2.21",
-            "tag": "v0.2.21",
+            "version": "0.2.23",
+            "tag": "v0.2.23",
             "release_commit": "a" * 40,
             "functional_source_commit": "b" * 40,
             "descriptor_sha256": "c" * 64,
@@ -55,11 +152,11 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         }
 
         rendered = reconciler.render_updates(files, [release])
-        self.assertEqual(rendered["VERSION"], "0.3.4\n")
+        self.assertEqual(rendered["VERSION"], "0.3.5\n")
         catalog = json.loads(rendered["docs/reference/gateway/github-app-capabilities.json"])
         capability = next(item for item in catalog["capabilities"] if item["id"] == "GH-021")
         template = capability["parameters"]["template_update"]
-        self.assertEqual(template["release_version"], "0.2.21")
+        self.assertEqual(template["release_version"], "0.2.23")
         self.assertEqual(template["release_commit"], "a" * 40)
         self.assertEqual(template["functional_source_commit"], "b" * 40)
         self.assertEqual(template["preview"]["values"]["source_commit"], "a" * 40)
@@ -79,8 +176,8 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         code = rendered["gateway/api_contract.py"]
         self.assertIn('BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "' + "a" * 40 + '"', code)
         self.assertIn('"' + old_primary + '"', code)
-        self.assertIn('"0.3.4"', rendered["templates/target-agent-skill.json"])
-        self.assertIn("Bootstrap 0.2.21", rendered["skills/github-agent-gateway/SKILL.md"])
+        self.assertIn('"0.3.5"', rendered["templates/target-agent-skill.json"])
+        self.assertIn("Bootstrap 0.2.23", rendered["skills/github-agent-gateway/SKILL.md"])
         self.assertIn("Bootstrap v0.2.20", rendered[".github/agent-capabilities.md"])
         self.assertIn("0.3.4", rendered["CHANGELOG.md"])
 

@@ -7,6 +7,13 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-23
+
+### Fixed
+- Verify the Gateway Child locator, Skill lock, and Bootstrap manifest inside every Bootstrap release archive against the exact pinned Gateway VERSION before promoting a new Template Update source. Reject child versions below stable 0.3.3, skip invalid historical releases independently, and fail closed.
+- Add correlated manual dispatch support for the Bootstrap release compatibility reconciler so operators can run the exact same verified workflow immediately without waiting for the schedule.
+
+
 ### Added
 - Add a scheduled and manually dispatchable, fail-closed Bootstrap release compatibility reconciler. It verifies immutable release descriptors and provenance, then creates one idempotent, policy-gated Gateway PR for a newer Template Update source without granting Bootstrap cross-repository write access (GH-021, #13087).
 

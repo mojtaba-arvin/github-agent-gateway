@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
 import json
 import os
 import re
@@ -11,10 +12,12 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
 from datetime import date
 from typing import Any
 
 BOOTSTRAP_REPOSITORY = "mojtaba-arvin/github-repository-bootstrap"
+MIN_GATEWAY_CHILD_VERSION = "0.3.3"
 GATEWAY_REPOSITORY = "mojtaba-arvin/github-agent-gateway"
 API = "https://api.github.com"
 DESCRIPTOR_NAME = "bootstrap-compatibility.json"
@@ -134,6 +137,120 @@ def resolve_tag_commit(gh: GitHub, tag: str) -> str:
     raise ReconcileError(f"Cannot resolve {tag} to an immutable commit")
 
 
+def read_pinned_gateway_version(ref: str) -> str:
+    """Read VERSION from the exact immutable public Gateway commit."""
+    url = f"https://raw.githubusercontent.com/{GATEWAY_REPOSITORY}/{ref}/VERSION"
+    request = urllib.request.Request(
+        url,
+        headers={"Accept": "text/plain", "User-Agent": "gateway-bootstrap-compatibility-reconciler"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            value = response.read(4096).decode("utf-8").strip()
+    except (urllib.error.URLError, TimeoutError, UnicodeError) as error:
+        raise ReconcileError(f"Cannot read pinned Gateway VERSION at {ref}: {error}") from error
+    if not value:
+        raise ReconcileError(f"Pinned Gateway VERSION at {ref} is empty")
+    return value
+
+
+def verify_gateway_child_pin(archive_payload: bytes, version: str) -> dict[str, Any]:
+    """Reject Bootstrap archives whose Gateway Child locator/Skill lock is not pinned consistently."""
+    prefix = f"github-repository-bootstrap-{version}/"
+    try:
+        with zipfile.ZipFile(io.BytesIO(archive_payload)) as archive:
+            members = archive.namelist()
+
+            def read_json(path: str) -> dict[str, Any]:
+                name = prefix + path
+                if members.count(name) != 1:
+                    raise ReconcileError(f"Bootstrap {version} archive must contain exactly one {path}")
+                try:
+                    value = json.loads(archive.read(name).decode("utf-8"))
+                except (UnicodeError, json.JSONDecodeError, KeyError) as error:
+                    raise ReconcileError(f"Bootstrap {version} archive has invalid {path}") from error
+                if not isinstance(value, dict):
+                    raise ReconcileError(f"Bootstrap {version} archive {path} must be a JSON object")
+                return value
+
+            locator = read_json(".github/agent-gateway.json")
+            lock = read_json(".github/agent-gateway-skill.json")
+            manifest = read_json("bootstrap-manifest.json")
+    except (zipfile.BadZipFile, OSError) as error:
+        raise ReconcileError(f"Bootstrap {version} source archive is not a readable ZIP") from error
+
+    repository = locator.get("gateway_repository")
+    ref = locator.get("gateway_ref")
+    skill_version = locator.get("gateway_skill_version")
+    if repository != GATEWAY_REPOSITORY or not isinstance(ref, str) or not SHA_RE.fullmatch(ref):
+        raise ReconcileError(f"Bootstrap {version} has an invalid immutable Gateway child locator")
+    if type(locator.get("gateway_repository_id")) is not int or locator["gateway_repository_id"] <= 0:
+        raise ReconcileError(f"Bootstrap {version} has an invalid Gateway repository ID")
+    if type(locator.get("gateway_app_id")) is not int or locator["gateway_app_id"] <= 0:
+        raise ReconcileError(f"Bootstrap {version} has an invalid Gateway App ID")
+    if locator.get("gateway_visibility") not in {"public", "private"}:
+        raise ReconcileError(f"Bootstrap {version} has an invalid Gateway visibility")
+
+    source = lock.get("source") if isinstance(lock, dict) else None
+    if (locator.get("schema_version") != 1
+            or lock.get("schema_version") != 1
+            or lock.get("document_type") != "gateway_agent_skill_lock"
+            or lock.get("skill") != "github-agent-gateway"
+            or not isinstance(source, dict)
+            or source.get("repository_config") != ".github/agent-gateway.json"
+            or source.get("repository_field") != "gateway_repository"
+            or source.get("ref_field") != "gateway_ref"
+            or source.get("ref") != ref
+            or source.get("path") != "skills/github-agent-gateway/SKILL.md"
+            or source.get("version_file") != "VERSION"
+            or lock.get("version") != skill_version):
+        raise ReconcileError(f"Bootstrap {version} Gateway child locator and Skill lock disagree")
+
+    gateway = manifest.get("gateway")
+    desired = manifest.get("desired_state")
+    components = desired.get("components") if isinstance(desired, dict) else None
+    component = components.get("github-agent-gateway") if isinstance(components, dict) else None
+    expected = {
+        "repository": repository,
+        "commit": ref,
+        "repository_id": locator["gateway_repository_id"],
+        "app_id": locator["gateway_app_id"],
+        "visibility": locator["gateway_visibility"],
+        "skill_version": skill_version,
+    }
+    if (not isinstance(gateway, dict)
+            or any(gateway.get(key) != value for key, value in expected.items())
+            or not isinstance(component, dict)):
+        raise ReconcileError(f"Bootstrap {version} manifest Gateway identity differs from its child locator")
+    if (component.get("repository") != repository
+            or component.get("commit") != ref
+            or component.get("version") != skill_version
+            or component.get("channel") != "stable"):
+        raise ReconcileError(f"Bootstrap {version} Gateway component pin differs from its child Skill lock")
+
+    remote_version = read_pinned_gateway_version(ref)
+    if semver(remote_version) < semver(MIN_GATEWAY_CHILD_VERSION):
+        raise ReconcileError(
+            f"Bootstrap {version} Gateway child source {remote_version} is below "
+            f"the minimum supported version {MIN_GATEWAY_CHILD_VERSION}"
+        )
+    if remote_version != skill_version:
+        raise ReconcileError(
+            f"Bootstrap {version} Gateway Skill lock mismatch: "
+            f"lock={skill_version!r}, pinned Gateway VERSION={remote_version!r}"
+        )
+    return {"gateway_repository": repository, "gateway_ref": ref, "gateway_version": remote_version}
+
+
+def qualify_gateway_child_for_release(archive_payload: bytes, version: str) -> dict[str, Any] | None:
+    """Skip releases with invalid Gateway child pins while continuing to inspect newer releases."""
+    try:
+        return verify_gateway_child_pin(archive_payload, version)
+    except ReconcileError as error:
+        print(f"Skipping Bootstrap v{version}: {error}", file=sys.stderr)
+        return None
+
+
 def verify_release(gh: GitHub, release: dict[str, Any]) -> dict[str, Any] | None:
     if release.get("draft") or release.get("prerelease") or not release.get("published_at"):
         return None
@@ -164,6 +281,9 @@ def verify_release(gh: GitHub, release: dict[str, Any]) -> dict[str, Any] | None
     for key, item in found.items():
         if sha256(payloads[key]) != checksum_entry(checksums, names[key]):
             raise ReconcileError(f"{tag} {names[key]} does not match SHA256SUMS")
+    gateway_child = qualify_gateway_child_for_release(payloads["archive"], version)
+    if gateway_child is None:
+        return None
     descriptor = json.loads(payloads["descriptor"].decode("utf-8"))
     manifest = json.loads(payloads["manifest"].decode("utf-8"))
     tag_commit = resolve_tag_commit(gh, tag)
@@ -208,6 +328,7 @@ def verify_release(gh: GitHub, release: dict[str, Any]) -> dict[str, Any] | None
         "functional_source_commit": functional,
         "descriptor_sha256": sha256(payloads["descriptor"]),
         "manifest_schema_versions": descriptor["manifest_schema_versions"],
+        "gateway_child": gateway_child,
     }
 
 
