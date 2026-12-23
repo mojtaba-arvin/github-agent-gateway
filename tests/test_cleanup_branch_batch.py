@@ -357,6 +357,26 @@ class MutationTests(unittest.TestCase):
             parsed = _run_gh("token", "graphql", "-f", "query=mutation { ... }")
         self.assertEqual(parsed, response)
 
+    def test_graphql_errors_include_bounded_structured_diagnostics(self):
+        from unittest.mock import patch
+        from scripts.cleanup_branch_batch import _graphql
+
+        response = {
+            "data": None,
+            "errors": [{
+                "type": "FORBIDDEN",
+                "message": "Resource not accessible by integration",
+                "path": ["repository", "ref_0"],
+                "extensions": {"code": "FORBIDDEN"},
+            }],
+        }
+        with patch("scripts.cleanup_branch_batch._run_gh", return_value=response):
+            with self.assertRaises(CleanupError) as caught:
+                _graphql("token", "query containing private-ref-value")
+        self.assertIn("FORBIDDEN", str(caught.exception))
+        self.assertIn("Resource not accessible by integration", str(caught.exception))
+        self.assertNotIn("private-ref-value", str(caught.exception))
+
     def test_graphql_failure_does_not_echo_query_or_raw_stderr(self):
         from types import SimpleNamespace
         from unittest.mock import patch
