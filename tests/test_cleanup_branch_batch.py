@@ -254,6 +254,18 @@ class PartialPreflightAndRulesetTests(unittest.TestCase):
 
 
 class BatchedGraphQLInventoryTests(unittest.TestCase):
+    def test_merged_pr_proof_limits_match_gateway_graphql_contract(self):
+        ref = {"ref": "heads/branch", "expected_sha": "a" * 40, "disposition": "DELETE"}
+        with patch("scripts.cleanup_branch_batch._graphql") as graphql:
+            for kwargs, message in (
+                ({"chunk_size": 4}, "one to three connections"),
+                ({"page_size": 18}, "5,000-node budget"),
+                ({"max_pages": 11}, "pagination policy"),
+            ):
+                with self.subTest(kwargs=kwargs), self.assertRaisesRegex(CleanupError, message):
+                    _merged_pr_proofs("token", "owner", "repo", [ref], **kwargs)
+            graphql.assert_not_called()
+
     def test_exact_ref_inventory_does_not_depend_on_first_hundred_branch_refs(self):
         from unittest.mock import patch
         response = {
@@ -271,102 +283,96 @@ class BatchedGraphQLInventoryTests(unittest.TestCase):
         query = graphql.call_args.args[1]
         self.assertIn('ref(qualifiedName: "refs/heads/feature/late")', query)
 
-    def test_merged_pr_proof_queries_are_repository_bound_and_fanout_bounded(self):
+    def test_merged_pr_proof_queries_are_repository_bound_and_chunked(self):
         refs = [
             {"ref": f"heads/branch-{i}", "expected_sha": f"{i:040x}", "disposition": "DELETE"}
             for i in range(11)
         ]
         responses = []
-        for offset in range(0, len(refs), 3):
-            chunk = refs[offset:offset + 3]
+        for offset in (0, 3, 6, 9):
+            count = min(3, len(refs) - offset)
             responses.append({
                 "repository": {
-                    f"proof_{i}": {
-                        "associatedPullRequests": {
-                            "nodes": [{
-                                "mergedAt": "2026-12-23T00:00:00Z",
-                                "baseRefName": "main",
-                                "headRefOid": entry["expected_sha"],
-                            }],
-                            "pageInfo": {"hasNextPage": False, "endCursor": None},
+                    **{
+                        f"proof_{i}": {
+                            "associatedPullRequests": {
+                                "nodes": [{
+                                    "mergedAt": "2026-12-23T00:00:00Z",
+                                    "baseRefName": "main",
+                                    "headRefOid": refs[offset + i]["expected_sha"],
+                                }],
+                                "pageInfo": {"hasNextPage": False, "endCursor": None},
+                            }
                         }
+                        for i in range(count)
                     }
-                    for i, entry in enumerate(chunk)
                 },
                 "rateLimit": {"remaining": 4000 - offset, "resetAt": "later", "cost": 10},
             })
         with patch("scripts.cleanup_branch_batch._graphql", side_effect=responses) as graphql:
-            proofs, rate = _merged_pr_proofs("token", "owner", "repo", refs)
+            proofs, rate, query_count = _merged_pr_proofs("token", "owner", "repo", refs)
         self.assertEqual(graphql.call_count, 4)
+        self.assertEqual(query_count, 4)
         self.assertEqual(len(proofs), 11)
         self.assertEqual(proofs[refs[0]["expected_sha"]][0]["baseRefName"], "main")
         self.assertEqual(rate["remaining"], 3991)
         for call in graphql.call_args_list:
             query = call.args[1]
-            self.assertIn("repository(owner: $owner, name: $name)", query)
-            self.assertNotIn("object(oid:", query)
-            self.assertIn("object(expression:", query)
-            self.assertIn("first: 17", query)
-            self.assertLessEqual(query.count("associatedPullRequests("), 3)
             self.assertEqual(call.args[2:], ("owner", "repo"))
+            self.assertIn("repository(owner: $owner, name: $name)", query)
+            self.assertIn("object(expression:", query)
+            self.assertNotIn("object(oid:", query)
+            self.assertNotIn("query { proof_", query)
+            self.assertLessEqual(query.count(": object(expression:"), 3)
+            self.assertIn("associatedPullRequests(first: 17)", query)
+            self.assertIn("pageInfo { hasNextPage endCursor }", query)
 
-    def test_merged_pr_proofs_follow_each_connection_cursor_to_completion(self):
-        refs = [
-            {"ref": "heads/branch-a", "expected_sha": "a" * 40, "disposition": "DELETE"},
-            {"ref": "heads/branch-b", "expected_sha": "b" * 40, "disposition": "DELETE"},
-        ]
-        first_page = {
+    def test_merged_pr_proofs_follow_all_pages_and_fail_closed_on_missing_cursor(self):
+        ref = {"ref": "heads/branch", "expected_sha": "a" * 40, "disposition": "DELETE"}
+        first = {
+            "repository": {
+                "proof_0": {
+                    "associatedPullRequests": {
+                        "nodes": [{"mergedAt": "2026-12-22T00:00:00Z", "baseRefName": "main", "headRefOid": "a" * 40}],
+                        "pageInfo": {"hasNextPage": True, "endCursor": "cursor-1"},
+                    }
+                }
+            },
+            "rateLimit": {"remaining": 3900, "resetAt": "later", "cost": 5},
+        }
+        second = {
             "repository": {
                 "proof_0": {
                     "associatedPullRequests": {
                         "nodes": [{"mergedAt": "2026-12-23T00:00:00Z", "baseRefName": "main", "headRefOid": "a" * 40}],
-                        "pageInfo": {"hasNextPage": True, "endCursor": "cursor-a"},
-                    }
-                },
-                "proof_1": {
-                    "associatedPullRequests": {
-                        "nodes": [{"mergedAt": "2026-12-22T00:00:00Z", "baseRefName": "main", "headRefOid": "b" * 40}],
-                        "pageInfo": {"hasNextPage": False, "endCursor": None},
-                    }
-                },
-            },
-            "rateLimit": {"remaining": 4900, "resetAt": "later", "cost": 2},
-        }
-        second_page = {
-            "repository": {
-                "proof_0": {
-                    "associatedPullRequests": {
-                        "nodes": [{"mergedAt": "2026-12-24T00:00:00Z", "baseRefName": "main", "headRefOid": "a" * 40}],
-                        "pageInfo": {"hasNextPage": False, "endCursor": None},
+                        "pageInfo": {"hasNextPage": False, "endCursor": "cursor-2"},
                     }
                 }
             },
-            "rateLimit": {"remaining": 4890, "resetAt": "later", "cost": 1},
+            "rateLimit": {"remaining": 3895, "resetAt": "later", "cost": 5},
         }
-        with patch("scripts.cleanup_branch_batch._graphql", side_effect=[first_page, second_page]) as graphql:
-            proofs, rate = _merged_pr_proofs("token", "owner", "repo", refs)
-        self.assertEqual(graphql.call_count, 2)
-        self.assertEqual(len(proofs["a" * 40]), 2)
-        self.assertEqual(len(proofs["b" * 40]), 1)
-        second_query = graphql.call_args_list[1].args[1]
-        self.assertIn('after: "cursor-a"', second_query)
-        self.assertNotIn("proof_1:", second_query)
-        self.assertEqual(rate["remaining"], 4890)
+        with patch("scripts.cleanup_branch_batch._graphql", side_effect=[first, second]) as graphql:
+            proofs, rate, query_count = _merged_pr_proofs("token", "owner", "repo", [ref])
+        self.assertEqual(len(proofs[ref["expected_sha"]]), 2)
+        self.assertEqual(query_count, 2)
+        self.assertEqual(rate["remaining"], 3895)
+        self.assertIn('after: "cursor-1"', graphql.call_args_list[1].args[1])
 
-    def test_incomplete_merged_pr_pagination_fails_closed(self):
-        refs = [{"ref": "heads/branch-a", "expected_sha": "a" * 40, "disposition": "DELETE"}]
-        response = {
+        incomplete = {
             "repository": {
                 "proof_0": {
                     "associatedPullRequests": {
                         "nodes": [],
+                        "pageInfo": {"hasNextPage": True, "endCursor": None},
                     }
                 }
             }
         }
-        with patch("scripts.cleanup_branch_batch._graphql", return_value=response):
-            with self.assertRaisesRegex(CleanupError, "pagination is incomplete"):
-                _merged_pr_proofs("token", "owner", "repo", refs)
+        with patch("scripts.cleanup_branch_batch._graphql", return_value=incomplete):
+            with self.assertRaisesRegex(CleanupError, "no usable cursor"):
+                _merged_pr_proofs("token", "owner", "repo", [ref])
+
+
 
 
 class RefNameNormalizationTests(unittest.TestCase):
@@ -613,11 +619,49 @@ class BatchWorkflowContractTests(unittest.TestCase):
                 )
         self.assertEqual(run_gh.call_count, 3)
 
-    def test_batch_request_budget_scales_by_ten_ref_chunks(self):
+    def test_batch_request_budget_scales_by_proof_and_mutation_chunks(self):
         import math
-        for count, expected in ((1, 5), (10, 5), (50, 13), (100, 23)):
-            chunks = math.ceil(count / 10)
-            self.assertEqual(3 + 2 * chunks, expected)
+        for count, expected in ((1, 5), (10, 8), (50, 25), (100, 47)):
+            proof_queries = math.ceil(count / 3)
+            mutation_chunks = math.ceil(count / 10)
+            self.assertEqual(3 + proof_queries + mutation_chunks, expected)
+
+
+class IncompleteProofSafetyTests(unittest.TestCase):
+    def test_main_never_attempts_mutation_when_commit_proof_is_incomplete(self):
+        import os
+        from scripts.cleanup_branch_batch import main
+        env = {
+            "GITHUB_REPOSITORY": REPO,
+            "AUTH_ISSUE_NUMBER": "1",
+            "GITHUB_TOKEN": "gateway-token",
+            "GATEWAY_APP_TOKEN": "target-token",
+            "AUTH_ISSUE_SHA256": "a" * 64,
+            "GATEWAY_REQUEST_ID": "gateway-cleanup-request-001",
+            "GATEWAY_SOURCE_ISSUE_NUMBER": "2",
+            "GATEWAY_ACTOR_ID": "6056661",
+            "GATEWAY_ACTOR_LOGIN": "mojtaba-arvin",
+            "GATEWAY_DISPATCH_ACTOR_ID": "6056661",
+        }
+        dispatch = {
+            "authorization_issue": {},
+            "target_repository": REPO,
+            "record": {"refs": [{"ref": "heads/branch", "expected_sha": BRANCH_SHA, "disposition": "DELETE"}]},
+        }
+        with patch.dict(os.environ, env, clear=True), patch(
+            "scripts.cleanup_branch_batch.validate_dispatch_context", return_value=dispatch
+        ), patch(
+            "scripts.cleanup_branch_batch._get_inventory",
+            side_effect=CleanupError("incomplete exact-commit proof"),
+        ), patch("scripts.cleanup_branch_batch._graphql") as graphql, patch(
+            "scripts.cleanup_branch_batch._post_comment"
+        ) as post_comment, patch("scripts.cleanup_branch_batch._summary"):
+            self.assertEqual(main(), 1)
+        graphql.assert_not_called()
+        result_body = post_comment.call_args.args[3]
+        result = json.loads(result_body.split("\n", 1)[1])
+        self.assertFalse(result["mutation_attempted"])
+        self.assertIn("incomplete exact-commit proof", result["error"])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,457 @@
+"""Typed, bounded, read-only reconciliation policy for Gateway request outcomes."""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import urllib.parse
+from enum import Enum
+from typing import Any, Callable
+
+
+RECONCILIATION_MARKER = "gateway-reconciliation:v1"
+TRUSTED_RECONCILIATION_AUTHORS = {
+    "github-actions[bot]",
+    "mojtaba-repository-automation[bot]",
+}
+
+
+class ReasonCode(str, Enum):
+    REQUEST_IDENTITY_MISMATCH = "REQUEST_IDENTITY_MISMATCH"
+    REACHABLE_PARTIAL_WRITE = "REACHABLE_PARTIAL_WRITE"
+    UNKNOWN_MUTATION_OUTCOME = "UNKNOWN_MUTATION_OUTCOME"
+    READBACK_UNAVAILABLE = "READBACK_UNAVAILABLE"
+    SEMANTIC_READBACK_UNVERIFIED = "SEMANTIC_READBACK_UNVERIFIED"
+    BLOB_ONLY_NO_REACHABLE_CANDIDATE = "BLOB_ONLY_NO_REACHABLE_CANDIDATE"
+    UNMATCHED_WORKFLOW_DISPATCH = "UNMATCHED_WORKFLOW_DISPATCH"
+    CONFLICTING_TERMINAL_RESULTS = "CONFLICTING_TERMINAL_RESULTS"
+    NO_REACHABLE_CHANGE = "NO_REACHABLE_CHANGE"
+    SEMANTIC_POSTCONDITION_VERIFIED = "SEMANTIC_POSTCONDITION_VERIFIED"
+
+
+REASON_REQUIRED_EVIDENCE: dict[str, tuple[str, ...]] = {
+    ReasonCode.REQUEST_IDENTITY_MISMATCH.value: (
+        "request_id", "request_digest", "repository", "mismatch_fields",
+        "queue_attempt", "apply_dispatch_absent",
+    ),
+    ReasonCode.REACHABLE_PARTIAL_WRITE.value: (
+        "request_id", "request_digest", "repository", "operation",
+        "workflow_run", "mutation_count", "mutation_evidence_sha256",
+    ),
+    ReasonCode.UNKNOWN_MUTATION_OUTCOME.value: (
+        "request_id", "request_digest", "repository", "operation",
+        "workflow_run", "mutation_count", "mutation_evidence_sha256",
+    ),
+    ReasonCode.READBACK_UNAVAILABLE.value: (
+        "request_id", "request_digest", "repository", "operation",
+        "mutation_evidence_sha256", "readback_path",
+    ),
+    ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value: (
+        "request_id", "request_digest", "repository", "operation",
+        "mutation_evidence_sha256", "readback_path",
+    ),
+    ReasonCode.BLOB_ONLY_NO_REACHABLE_CANDIDATE.value: (
+        "request_id", "request_digest", "repository", "destination_base_sha",
+        "mutation_evidence_sha256", "default_branch_readback",
+    ),
+    ReasonCode.UNMATCHED_WORKFLOW_DISPATCH.value: (
+        "request_id", "request_digest", "repository", "operation",
+        "workflow_run", "exact_run_inventory",
+    ),
+    ReasonCode.CONFLICTING_TERMINAL_RESULTS.value: (
+        "request_id", "request_digest", "repository", "terminal_result_comment_ids",
+    ),
+    ReasonCode.NO_REACHABLE_CHANGE.value: (
+        "request_id", "request_digest", "repository", "operation",
+        "read_only_observation",
+    ),
+    ReasonCode.SEMANTIC_POSTCONDITION_VERIFIED.value: (
+        "request_id", "request_digest", "repository", "operation",
+        "readback_path", "verified_fields",
+    ),
+}
+
+
+def _payload(result: object) -> dict[str, Any]:
+    if not isinstance(result, dict):
+        return {}
+    payload = result.get("payload")
+    if isinstance(payload, dict):
+        return payload
+    return result
+
+
+def _mutation_evidence(result: object) -> list[dict[str, Any]]:
+    payload = _payload(result)
+    evidence = payload.get("mutation_evidence")
+    if not isinstance(evidence, list):
+        data = payload.get("data")
+        evidence = data.get("mutation_evidence") if isinstance(data, dict) else None
+    return [item for item in evidence if isinstance(item, dict)] if isinstance(evidence, list) else []
+
+
+def mutation_evidence_digest(evidence: list[dict[str, Any]]) -> str:
+    encoded = json.dumps(evidence, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def classify_reconciliation_reason(
+    record: dict[str, Any],
+    result: dict[str, Any] | None = None,
+    identity_mismatch_fields: list[str] | None = None,
+) -> str:
+    """Return one stable reason code; never infer that an ambiguous write succeeded."""
+    reason = str(record.get("reason") or "").casefold()
+    status = str(result.get("status") or record.get("terminal_status") or "").casefold() if isinstance(result, dict) else str(record.get("terminal_status") or "").casefold()
+    operation = str(record.get("operation") or "")
+    payload = _payload(result) if isinstance(result, dict) else _payload(record.get("terminal_result_payload"))
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+    evidence = _mutation_evidence(result if isinstance(result, dict) else record.get("terminal_result_payload"))
+
+    if identity_mismatch_fields or "identity mismatch" in reason or "differs from the immutable admission record" in reason:
+        return ReasonCode.REQUEST_IDENTITY_MISMATCH.value
+    if "conflicting terminal result" in reason:
+        return ReasonCode.CONFLICTING_TERMINAL_RESULTS.value
+    if status in {"dispatched_unmatched", "already_dispatched"} or operation == "workflow.dispatch":
+        return ReasonCode.UNMATCHED_WORKFLOW_DISPATCH.value
+    if status == "partial" or data.get("adoption_status") == "PARTIAL":
+        if evidence and all(
+            item.get("method") == "POST"
+            and str(item.get("path") or "").rstrip("/").endswith("/git/blobs")
+            and item.get("accepted") is True
+            for item in evidence
+        ):
+            return ReasonCode.BLOB_ONLY_NO_REACHABLE_CANDIDATE.value
+        return ReasonCode.REACHABLE_PARTIAL_WRITE.value
+    if status == "result_unconfirmed":
+        accepted = [item for item in evidence if item.get("accepted") is True or item.get("outcome") in {"accepted", "accepted_unreadable", "in_flight"}]
+        if accepted and any(not item.get("readbacks") for item in accepted):
+            return ReasonCode.READBACK_UNAVAILABLE.value
+        if accepted and any(item.get("readbacks") for item in accepted):
+            return ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value
+        return ReasonCode.UNKNOWN_MUTATION_OUTCOME.value
+    return ReasonCode.UNKNOWN_MUTATION_OUTCOME.value
+
+
+def reconciliation_key(repository: str, request_id: str, request_digest: str, reason_code: str) -> str:
+    material = "\0".join((repository, request_id, request_digest, reason_code))
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
+def build_reconciliation_notice(
+    issue_number: int,
+    record: dict[str, Any],
+    owner: str,
+    due_at: str,
+    result: dict[str, Any] | None = None,
+    diagnosis: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    evidence = _mutation_evidence(result if isinstance(result, dict) else record.get("terminal_result_payload"))
+    payload = _payload(result) if isinstance(result, dict) else _payload(record.get("terminal_result_payload"))
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+    reason_code = str(record.get("reconciliation_reason_code") or classify_reconciliation_reason(record, result))
+    request_id = str(record.get("request_id") or f"issue-{issue_number}")
+    request_digest = str(record.get("request_digest") or "")
+    repository = str(record.get("repository") or "")
+    notice_evidence: dict[str, Any] = {
+        "operation": str(record.get("operation") or payload.get("operation") or ""),
+        "workflow_run": str(record.get("terminal_result_run") or (result or {}).get("workflow_run") or ""),
+        "terminal_result_comment_id": str(record.get("terminal_result_comment_id") or ""),
+        "mutation_count": len(evidence),
+        "mutation_evidence_sha256": mutation_evidence_digest(evidence) if evidence else "",
+    }
+    destination_base_sha = data.get("destination_base_sha")
+    if isinstance(destination_base_sha, str):
+        notice_evidence["destination_base_sha"] = destination_base_sha
+    readback_path = ""
+    for item in evidence:
+        for readback in item.get("readbacks", []) if isinstance(item.get("readbacks"), list) else []:
+            if isinstance(readback, dict) and isinstance(readback.get("path"), str):
+                readback_path = readback["path"]
+    if readback_path:
+        notice_evidence["readback_path"] = readback_path
+    if isinstance(diagnosis, dict):
+        notice_evidence.update(diagnosis.get("evidence") or {})
+    required_evidence = list(
+        REASON_REQUIRED_EVIDENCE.get(
+            reason_code,
+            REASON_REQUIRED_EVIDENCE[ReasonCode.UNKNOWN_MUTATION_OUTCOME.value],
+        )
+    )
+    evidence_snapshot = {
+        "request_id": request_id,
+        "request_digest": request_digest,
+        "repository": repository,
+        **notice_evidence,
+    }
+    missing_evidence = [
+        field for field in required_evidence
+        if evidence_snapshot.get(field) in (None, "", [])
+    ]
+    return {
+        "schema_version": 1,
+        "reconciliation_key": reconciliation_key(repository, request_id, request_digest, reason_code),
+        "issue_number": issue_number,
+        "request_id": request_id,
+        "request_digest": request_digest,
+        "repository": repository,
+        "operation": notice_evidence["operation"],
+        "reason_code": reason_code,
+        "source_reason_code": str(record.get("reconciliation_source_reason_code") or record.get("reconciliation_reason_code") or reason_code),
+        "required_evidence": required_evidence,
+        "evidence_complete": not missing_evidence,
+        "missing_evidence": missing_evidence,
+        "evidence": notice_evidence,
+        "owner": owner,
+        "due_at": due_at,
+        "diagnosis_status": str((diagnosis or {}).get("status") or "pending"),
+        "diagnosis_reason": str((diagnosis or {}).get("reason") or record.get("reason") or ""),
+        "resolution": str((diagnosis or {}).get("resolution") or ""),
+        "close_reason": str((diagnosis or {}).get("close_reason") or ""),
+        "retry_authorized": False,
+        "policy": "bounded read-only reconciliation only; never replay an ambiguous mutation",
+    }
+
+
+def find_existing_reconciliation_notice(
+    comments: list[dict[str, Any]], request_id: str, request_digest: str
+) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """Find a trusted notice for the same immutable request; tolerate legacy notices."""
+    matches = []
+    for comment in comments:
+        author = (comment.get("user") or {}).get("login")
+        body = comment.get("body")
+        if author not in TRUSTED_RECONCILIATION_AUTHORS or not isinstance(body, str) or not body.startswith(RECONCILIATION_MARKER):
+            continue
+        try:
+            notice = json.loads(body[len(RECONCILIATION_MARKER):].strip())
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(notice, dict) or notice.get("request_id") != request_id:
+            continue
+        observed_digest = str(notice.get("request_digest") or "")
+        if observed_digest and request_digest and observed_digest != request_digest:
+            continue
+        matches.append((comment, notice))
+    return matches[-1] if matches else None
+
+
+def render_reconciliation_notice(notice: dict[str, Any]) -> str:
+    return RECONCILIATION_MARKER + "\n" + json.dumps(notice, ensure_ascii=False, sort_keys=True, indent=2)
+
+
+def _unresolved(reason_code: str, reason: str, evidence: dict[str, Any] | None = None) -> dict[str, Any]:
+    return {
+        "status": "unresolved",
+        "reason_code": reason_code,
+        "reason": reason,
+        "resolution": "",
+        "close_reason": None,
+        "evidence": evidence or {},
+        "retry_authorized": False,
+    }
+
+
+def diagnose_read_only(
+    request: Any,
+    record: dict[str, Any],
+    result: dict[str, Any] | None,
+    read_public: Callable[[str, str], tuple[int | None, Any]],
+    identity_mismatch_fields: list[str] | None = None,
+) -> dict[str, Any]:
+    """Run only bounded, public-target GET diagnostics for registered safe postconditions."""
+    reason_code = classify_reconciliation_reason(record, result, identity_mismatch_fields)
+    request_id = str(record.get("request_id") or "")
+    request_digest = str(record.get("request_digest") or "")
+    repository = str(getattr(request, "repository", "") or record.get("repository") or "")
+    if repository.count("/") != 1:
+        return _unresolved(reason_code, "Target repository identity is incomplete; read-only diagnosis was withheld.")
+    owner, name = repository.split("/", 1)
+    if not owner or not name or any(ch.isspace() for ch in repository):
+        return _unresolved(reason_code, "Target repository identity is invalid; read-only diagnosis was withheld.")
+
+    # A source/admission identity mismatch is known to occur before queue dispatch
+    # only when the immutable marker proves attempt zero and no queue or result run.
+    if reason_code == ReasonCode.REQUEST_IDENTITY_MISMATCH.value:
+        evidence = _mutation_evidence(result if isinstance(result, dict) else record.get("terminal_result_payload"))
+        try:
+            attempt = int(record.get("attempt", -1))
+            mutation_count = int(record.get("mutation_count", 0) or 0)
+        except (TypeError, ValueError, OverflowError):
+            attempt, mutation_count = -1, -1
+        if (
+            attempt == 0
+            and not record.get("queue_run_id")
+            and not record.get("terminal_result_comment_id")
+            and not record.get("mutation_evidence_sha256")
+            and mutation_count==0
+            and not evidence
+            and record.get("dispatch_authorized") is True
+        ):
+            return {
+                "status": "resolved",
+                "reason_code": ReasonCode.NO_REACHABLE_CHANGE.value,
+                "reason": "Immutable admission identity mismatch was detected before queue dispatch; the marker proves attempt zero and no Apply run or mutation evidence.",
+                "resolution": "no_target_mutation",
+                "close_reason": "not_planned",
+                "evidence": {"attempt": 0, "queue_run_id": "", "mutation_count": 0, "request_id": request_id, "request_digest": request_digest},
+                "retry_authorized": False,
+            }
+        return _unresolved(reason_code, "Identity mismatch lacks complete pre-dispatch evidence; owner reconciliation remains required.")
+
+    operation = getattr(request, "operation", None)
+    params = getattr(request, "params", {}) or {}
+    result_source = result if isinstance(result, dict) else record.get("terminal_result_payload")
+    payload = _payload(result_source)
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+    evidence = _mutation_evidence(result_source)
+
+    if operation == "rest.request":
+        method = str(params.get("method") or "").upper()
+        path = str(params.get("path") or "")
+        if not (method == "PUT" and path == "/immutable-releases" and params.get("body") is None):
+            return _unresolved(reason_code, "No registered read-only verifier exists for this REST request.")
+    elif operation == "rest.refs.delete":
+        ref = str(params.get("ref") or "")
+        expected_sha = str(params.get("expected_sha") or "")
+        expected_default_sha = str(params.get("expected_default_branch_sha") or "")
+        if (
+            not ref.startswith("heads/") or ref == "heads/"
+            or not re.fullmatch(r"[0-9a-f]{40}", expected_sha)
+            or not re.fullmatch(r"[0-9a-f]{40}", expected_default_sha)
+        ):
+            return _unresolved(reason_code, "Branch deletion request lacks exact ref/default-SHA evidence.")
+    elif operation == "bootstrap.adoption":
+        if not (
+            data.get("adoption_status") == "PARTIAL"
+            and isinstance(data.get("destination_base_sha"), str)
+            and re.fullmatch(r"[0-9a-f]{40}", data["destination_base_sha"])
+            and evidence
+            and all(
+                item.get("method") == "POST"
+                and str(item.get("path") or "").rstrip("/").endswith("/git/blobs")
+                and item.get("accepted") is True
+                for item in evidence
+            )
+        ):
+            return _unresolved(reason_code, "Bootstrap result is not the registered blob-only partial-write case.")
+    else:
+        return _unresolved(reason_code, "No registered operation-specific read-only verifier exists; owner reconciliation remains required.")
+
+    # Do not probe a private or unidentifiable target from the public Gateway inbox.
+    status, metadata = read_public(repository, f"/repos/{owner}/{name}")
+    if status != 200 or not isinstance(metadata, dict) or metadata.get("private") is not False:
+        return _unresolved(reason_code, "Target visibility or repository metadata could not be verified as public; no target read was attempted.")
+
+    if operation == "rest.request":
+        read_status, readback = read_public(repository, f"/repos/{owner}/{name}/immutable-releases")
+        if read_status == 200 and isinstance(readback, dict) and readback.get("enabled") is True:
+            return {
+                "status": "resolved", "reason_code": ReasonCode.SEMANTIC_POSTCONDITION_VERIFIED.value,
+                "reason": "The exact immutable-release postcondition is present on the public target.",
+                "resolution": "semantic_postcondition_verified", "close_reason": "completed",
+                "evidence": {"readback_path": "/immutable-releases", "verified_fields": ["enabled"], "enabled": True},
+                "retry_authorized": False,
+            }
+        if read_status == 200 and isinstance(readback, dict) and readback.get("enabled") is False:
+            return {
+                "status": "resolved", "reason_code": ReasonCode.NO_REACHABLE_CHANGE.value,
+                "reason": "The exact immutable-release read-back proves the requested setting is not enabled; no requested postcondition is present and no replay is authorized.",
+                "resolution": "no_reachable_change", "close_reason": "not_planned",
+                "evidence": {"readback_path": "/immutable-releases", "verified_fields": ["enabled"], "enabled": False},
+                "retry_authorized": False,
+            }
+        return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "The immutable-release endpoint did not return a complete enabled boolean; semantic reconciliation remains unresolved.")
+
+    if operation == "rest.refs.delete":
+        default_branch = metadata.get("default_branch")
+        if not isinstance(default_branch, str) or not default_branch:
+            return _unresolved(reason_code, "Public target metadata omitted its default branch.")
+        default_status, default_ref = read_public(repository, f"/repos/{owner}/{name}/git/ref/heads/{urllib.parse.quote(default_branch, safe='/')}")
+        default_object = default_ref.get("object") if isinstance(default_ref, dict) else None
+        observed_default_sha = default_object.get("sha") if isinstance(default_object, dict) else None
+        if default_status != 200 or observed_default_sha != expected_default_sha:
+            return _unresolved(reason_code, "Default branch SHA moved or could not be verified; no deletion outcome is inferred.")
+        branch = ref[len("heads/"):]
+        if branch == default_branch:
+            return _unresolved(reason_code, "The requested ref is the default branch; reconciliation cannot resolve a prohibited deletion.")
+        branch_status, branch_ref = read_public(repository, f"/repos/{owner}/{name}/git/ref/heads/{urllib.parse.quote(branch, safe='/')}")
+        if branch_status == 404:
+            return {
+                "status": "resolved", "reason_code": ReasonCode.SEMANTIC_POSTCONDITION_VERIFIED.value,
+                "reason": "The exact branch ref is absent and the pinned default branch SHA is unchanged.",
+                "resolution": "semantic_postcondition_verified", "close_reason": "completed",
+                "evidence": {"readback_path": f"/git/ref/{ref}", "verified_fields": ["deleted"], "default_branch_sha": observed_default_sha},
+                "retry_authorized": False,
+            }
+        branch_object = branch_ref.get("object") if isinstance(branch_ref, dict) else None
+        observed_branch_sha = branch_object.get("sha") if isinstance(branch_object, dict) else None
+        if branch_status == 200 and observed_branch_sha == expected_sha:
+            return {
+                "status": "resolved", "reason_code": ReasonCode.NO_REACHABLE_CHANGE.value,
+                "reason": "The exact branch ref remains at its pre-request SHA and the pinned default branch SHA is unchanged; no deletion occurred.",
+                "resolution": "no_reachable_change", "close_reason": "not_planned",
+                "evidence": {"readback_path": f"/git/ref/{ref}", "branch_sha": observed_branch_sha, "default_branch_sha": observed_default_sha},
+                "retry_authorized": False,
+            }
+        return _unresolved(ReasonCode.UNKNOWN_MUTATION_OUTCOME.value, "The branch ref is present at a different SHA or its exact state could not be verified.")
+
+    if operation == "bootstrap.adoption":
+        default_branch = metadata.get("default_branch")
+        if not isinstance(default_branch, str) or not default_branch:
+            return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "Default branch metadata is unavailable for blob-only reconciliation.")
+        ref_status, default_ref = read_public(repository, f"/repos/{owner}/{name}/git/ref/heads/{urllib.parse.quote(default_branch, safe='/')}")
+        default_object = default_ref.get("object") if isinstance(default_ref, dict) else None
+        observed_sha = default_object.get("sha") if isinstance(default_object, dict) else None
+        expected_sha = data["destination_base_sha"]
+        if ref_status == 200 and observed_sha == expected_sha:
+            return {
+                "status": "resolved", "reason_code": ReasonCode.NO_REACHABLE_CHANGE.value,
+                "reason": "All accepted writes were unreachable Git blob objects and the exact default branch still points to the pinned destination base SHA.",
+                "resolution": "no_reachable_change", "close_reason": "not_planned",
+                "evidence": {"destination_base_sha": expected_sha, "default_branch_sha": observed_sha, "blob_write_count": len(evidence), "reachable_write_count": 0},
+                "retry_authorized": False,
+            }
+        return _unresolved(ReasonCode.REACHABLE_PARTIAL_WRITE.value, "Blob-only writes cannot be classified as unreachable because the exact default branch SHA changed or could not be read.")
+
+    return _unresolved(reason_code, "No registered operation-specific read-only verifier exists; owner reconciliation remains required.")
+
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+NO_REACHABLE_CHANGE_VERIFIERS: dict[tuple[str, str], frozenset[str]] = {
+    # GH-021 is the only verifier with a trusted producer in the executor today.
+    # Do not register REST or workflow-dispatch contracts until their read-back
+    # producers are implemented and independently bind the journal evidence.
+    ("GH-021", "bootstrap.adoption"): frozenset({"gh021-blob-only-v1"}),
+}
+
+
+def is_verified_no_reachable_change(capability_id: object, operation: object, data: object) -> bool:
+    """Accept only a proof from a verifier registered for this capability and operation."""
+    if not isinstance(capability_id, str) or not isinstance(operation, str) or not isinstance(data, dict):
+        return False
+    proof = data.get("reconciliation")
+    if not isinstance(proof, dict):
+        return False
+    verifier_id = proof.get("verifier_id")
+    allowed = NO_REACHABLE_CHANGE_VERIFIERS.get((capability_id, operation))
+    evidence_sha = proof.get("evidence_sha256")
+    target_sha = proof.get("target_state_sha256")
+    return bool(
+        allowed
+        and verifier_id in allowed
+        and proof.get("verified") is True
+        and proof.get("no_reachable_change") is True
+        and proof.get("automatic_replay_allowed") is False
+        and type(proof.get("reachable_mutations")) is int
+        and proof.get("reachable_mutations") == 0
+        and type(proof.get("readback_count")) is int
+        and proof.get("readback_count") >= 1
+        and isinstance(evidence_sha, str)
+        and SHA256_RE.fullmatch(evidence_sha)
+        and isinstance(target_sha, str)
+        and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", target_sha)
+    )
+
+

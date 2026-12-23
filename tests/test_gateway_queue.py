@@ -180,6 +180,29 @@ class QueueWakeupObservabilityTests(unittest.TestCase):
 
         self.assertLess(assignment_line("lag_warning"), assignment_line("metrics"))
 
+    def test_main_initializes_reconciliation_metrics_before_step_summary_rendering(self):
+        source = Path(__file__).resolve().parents[1] / "scripts/process_gateway_queue.py"
+        tree = ast.parse(source.read_text(encoding="utf-8"))
+        main = next(
+            node for node in tree.body
+            if isinstance(node, ast.FunctionDef) and node.name == "main"
+        )
+        assignment_lines = [
+            node.lineno for node in ast.walk(main)
+            if isinstance(node, ast.Assign)
+            and any(isinstance(target, ast.Name) and target.id == "reconciliation_metrics"
+                    for target in node.targets)
+        ]
+        self.assertEqual(len(assignment_lines), 1)
+        summary_lines = [
+            node.lineno for node in ast.walk(main)
+            if isinstance(node, ast.Assign)
+            and any(isinstance(target, ast.Name) and target.id == "report"
+                    for target in node.targets)
+        ]
+        self.assertTrue(summary_lines)
+        self.assertLess(assignment_lines[0], min(summary_lines))
+
     def test_next_scheduled_queue_scan_reports_the_next_configured_utc_boundary(self):
         self.assertEqual(next_scheduled_queue_scan(epoch("2026-12-15T15:37:42Z")), "2026-12-15T15:42:00Z")
         self.assertEqual(next_scheduled_queue_scan(epoch("2026-12-15T15:42:00Z")), "2026-12-15T15:43:00Z")
@@ -838,7 +861,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
                  patch("scripts.process_gateway_queue.api",return_value=(None,{})) as api_mock:
                 items=[]
                 index_manual_review("token","mojtaba-arvin","github-agent-gateway",
-                    "mojtaba-arvin/github-agent-gateway","1485549376",issue,record,items)
+                    "mojtaba-arvin/github-agent-gateway","1485549376",issue,record,items,comments=[])
             self.assertEqual(api_mock.call_count,5)
             self.assertIn("gateway-reconciliation-required",api_mock.call_args_list[1].args[3]["labels"])
             self.assertIn("/labels/gateway-request",api_mock.call_args_list[2].args[2])
@@ -1161,7 +1184,8 @@ class GatewayQueueRecordTests(unittest.TestCase):
             "html_url":"https://github.com/mojtaba-arvin/github-agent-gateway/issues/13795#issuecomment-901",
             "created_at":"2026-12-23T16:04:00Z","body":body}])
         self.assertEqual(terminal["status"],"manual_review")
-        self.assertNotIn("terminal_status",terminal)
+        self.assertEqual(terminal["terminal_status"], "RESULT_UNCONFIRMED")
+        self.assertEqual(terminal["reconciliation_reason_code"], "UNMATCHED_WORKFLOW_DISPATCH")
         self.assertEqual(terminal["terminal_result_comment_id"],"901")
         self.assertIn("/issues/13795#issuecomment-901",terminal["terminal_result_url"])
         self.assertEqual(terminal["terminal_result_run"],run_url)

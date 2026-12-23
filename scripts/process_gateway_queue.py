@@ -13,6 +13,11 @@ from gateway.rate_limit import is_rate_limit_response
 from gateway.api_usage import ApiUsageCollector, capture_api_usage, operation_variant_for_request, record_api_request
 from gateway.api_cli import write_usage_artifact
 from gateway.issue_lifecycle import close_reason_for_result
+from gateway.reconciliation import (
+    REASON_REQUIRED_EVIDENCE, ReasonCode, build_reconciliation_notice,
+    classify_reconciliation_reason, diagnose_read_only,
+    find_existing_reconciliation_notice, render_reconciliation_notice,
+)
 from gateway.mutation_lifecycle import (
     begin_mutation, finish_mutation, mutation_evidence_scope,
     mutation_evidence_summary, record_readback,
@@ -23,6 +28,7 @@ MARKER="gateway-queue:v1"
 INBOX_MARKER="gateway-inbox:v1"
 TRUSTED_RESULT_AUTHORS={"github-actions[bot]","mojtaba-repository-automation[bot]"}
 MAX_ISSUES=1000
+MAX_MANUAL_REVIEW_CASES=MAX_ISSUES
 MAX_BATCH=5
 QUEUE_LAG_WARNING_SECONDS=900
 # Keep each Actions run-list response below the Gateway API's 1 MiB response limit.
@@ -47,7 +53,7 @@ METRICS={"api_calls":0,"api_reads":0,"api_writes":0,"api_errors":0,"http_error_r
     "active_queue_issues_scanned":0,"manual_review_issues_scanned":0,"other_issues_scanned":0,
     "active_queue_comments_pages":0,"manual_review_comments_pages":0,"other_comments_pages":0,
     "active_queue_comments_elapsed_ms":0,"manual_review_comments_elapsed_ms":0,"other_comments_elapsed_ms":0,
-    "graphql_comment_batches":0,"graphql_comment_cost":0,"graphql_comment_remaining":-1,"graphql_comment_fallback_issues":0,"graphql_comment_marker_fallback_issues":0,"graphql_comment_errors":0}
+    "graphql_comment_batches":0,"graphql_comment_cost":0,"graphql_comment_remaining":-1,"graphql_comment_fallback_issues":0,"graphql_comment_marker_fallback_issues":0,"graphql_comment_errors":0,"reconciliation_reason_counts":{},"reconciliation_unresolved_reason_counts":{},"reconciliation_resolution_counts":{},"reconciliation_resolutions_by_outcome":{},"reconciliation_false_positive_count":0,"reconciliation_cases_created":0,"reconciliation_owner_notifications":0,"reconciliation_duplicate_events_suppressed":0,"manual_review_age_seconds":[]}
 def has_reconciliation_label(labels:set[str])->bool:
     return bool({MANUAL_REVIEW_LABEL,LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL}&labels)
 
@@ -57,21 +63,42 @@ def add_manual_review(items:list[dict[str,Any]],issue:dict[str,Any],record:dict[
     reason=" ".join(str(record.get("reason") or "reconciliation required").split()).replace("|","/")[:180]
     due=str(record.get("reconciliation_due_at") or "")
     owner=str(record.get("reconciliation_owner") or "")
+    reason_code=str(record.get("reconciliation_reason_code") or classify_reconciliation_reason(record))
+    age_seconds=0
+    created_at=issue.get("created_at")
+    if isinstance(created_at,str):
+        try:
+            created=datetime.fromisoformat(created_at.replace("Z","+00:00"))
+            age_seconds=max(0,int((datetime.now(timezone.utc)-created).total_seconds()))
+        except (ValueError,OverflowError):
+            age_seconds=0
+    for metric_name in ("reconciliation_reason_counts", "reconciliation_unresolved_reason_counts"):
+        counts = METRICS.get(metric_name)
+        if not isinstance(counts, dict):
+            counts = {}
+            METRICS[metric_name] = counts
+        counts[reason_code] = int(counts.get(reason_code, 0)) + 1
+    ages = METRICS.get("manual_review_age_seconds")
+    if not isinstance(ages, list):
+        ages = []
+        METRICS["manual_review_age_seconds"] = ages
+    ages.append(age_seconds)
     items.append({"issue_number":number,"request_id":str(record.get("request_id") or "")[:128],
-        "owner":owner,"due_at":due,"reason":reason,
+        "reason_code":reason_code,"age_seconds":age_seconds,"owner":owner,"due_at":due,"reason":reason,
         "issue_url":f"https://github.com/{os.environ.get('GITHUB_REPOSITORY','')}/issues/{number}"})
 
 def manual_review_report(items:list[dict[str,Any]])->list[str]:
     if not items: return ["No requests currently require bounded reconciliation."]
-    lines=["| Issue | Owner | Due (UTC) | Request ID | Reason |","|---|---|---|---|---|"]
+    lines=["| Issue | Reason code | Age (s) | Owner | Due (UTC) | Request ID | Reason |","|---|---|---:|---|---|---|---|"]
     for item in sorted(items,key=lambda x:x["issue_number"]):
         reason=" ".join(str(item.get("reason") or "").split()).replace("|","/")[:180]
-        lines.append(f"| [#{item['issue_number']}]({item['issue_url']}) | @{item.get('owner') or 'unassigned'} | {item.get('due_at') or 'not recorded'} | {item['request_id']} | {reason} |")
+        lines.append(f"| [#{item['issue_number']}]({item['issue_url']}) | {item.get('reason_code') or 'UNKNOWN_MUTATION_OUTCOME'} | {item.get('age_seconds',0)} | @{item.get('owner') or 'unassigned'} | {item.get('due_at') or 'not recorded'} | {item['request_id']} | {reason} |")
     return lines
 
 def index_manual_review(token:str,owner:str,name:str,repository:str,repository_id:str,
-        issue:dict[str,Any],record:dict[str,Any],items:list[dict[str,Any]])->None:
-    """Quarantine ambiguous writes without replay, with an explicit owner and deadline."""
+        issue:dict[str,Any],record:dict[str,Any],items:list[dict[str,Any]],
+        comments:list[dict[str,Any]]|None=None,diagnosis:dict[str,Any]|None=None)->None:
+    """Index manual review with one updatable, request-keyed structured notice."""
     global MANUAL_REVIEW_LABEL_READY
     if not MANUAL_REVIEW_LABEL_READY:
         try:
@@ -85,8 +112,7 @@ def index_manual_review(token:str,owner:str,name:str,repository:str,repository_i
     number=issue.get("number")
     if type(number) is not int: raise ValueError("reconciliation Issue number is invalid")
     labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
-    first_notice=MANUAL_REVIEW_LABEL not in labels
-    if first_notice:
+    if MANUAL_REVIEW_LABEL not in labels:
         api(token,"POST",f"/repos/{owner}/{name}/issues/{number}/labels",{"labels":[MANUAL_REVIEW_LABEL]})
     for stale in (LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL,"gateway-request"):
         if stale in labels:
@@ -98,15 +124,158 @@ def index_manual_review(token:str,owner:str,name:str,repository:str,repository_i
     if owner not in assignees:
         api(token,"PATCH",f"/repos/{owner}/{name}/issues/{number}",{"assignees":sorted(assignees|{owner})})
     record["reconciliation_owner"]=owner
-    if first_notice:
+    request_id=str(record.get("request_id") or f"issue-{number}")
+    request_digest=str(record.get("request_digest") or "")
+    record["reconciliation_reason_code"]=str(record.get("reconciliation_reason_code") or classify_reconciliation_reason(record))
+    if comments is None or len(comments) >= 50:
+        complete_comments, inventory_complete = bounded_pages(
+            token,
+            f"/repos/{owner}/{name}/issues/{number}/comments?per_page=100",
+            repository,
+            repository_id,
+            max_pages=10,
+            max_records=MAX_ISSUES,
+        )
+        if not inventory_complete:
+            raise RuntimeError(
+                "reconciliation comment history is incomplete; refusing to create a potentially duplicate notice"
+            )
+        comments = complete_comments
+    existing=find_existing_reconciliation_notice(comments,request_id,request_digest)
+    due=(existing[1].get("due_at") if existing else None) or record.get("reconciliation_due_at")
+    if not isinstance(due,str) or not due:
         due=(datetime.now(timezone.utc)+timedelta(minutes=60)).replace(microsecond=0).isoformat().replace("+00:00","Z")
-        record["reconciliation_due_at"]=due
-        notice={"schema_version":1,"issue_number":number,
-            "request_id":str(record.get("request_id") or f"issue-{number}"),
-            "owner":owner,"due_at":due,"policy":"read-only reconciliation only; no automatic replay"}
-        api(token,"POST",f"/repos/{owner}/{name}/issues/{number}/comments",
-            {"body":"gateway-reconciliation:v1\n"+json.dumps(notice,ensure_ascii=False,sort_keys=True,indent=2)})
+    record["reconciliation_due_at"]=due
+    notice=build_reconciliation_notice(number,record,owner,due,diagnosis=diagnosis)
+    body=render_reconciliation_notice(notice)
+    if existing:
+        if existing[1]!=notice:
+            api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{existing[0]['id']}",{"body":body})
+        METRICS["reconciliation_duplicate_events_suppressed"] = int(
+            METRICS.get("reconciliation_duplicate_events_suppressed", 0)
+        ) + 1
+    else:
+        api(token,"POST",f"/repos/{owner}/{name}/issues/{number}/comments",{"body":body})
+        METRICS["reconciliation_cases_created"] = int(METRICS.get("reconciliation_cases_created", 0)) + 1
+        METRICS["reconciliation_owner_notifications"] = int(
+            METRICS.get("reconciliation_owner_notifications", 0)
+        ) + 1
     add_manual_review(items,issue,record)
+
+
+def read_public_target(repository:str,path:str)->tuple[int|None,Any]:
+    """Perform a bounded unauthenticated GET only after the caller verifies public visibility."""
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",repository):
+        return None,None
+    if (
+        not isinstance(path,str)
+        or (path!=f"/repos/{repository}" and not path.startswith(f"/repos/{repository}/"))
+        or ".." in path.split("/")
+    ):
+        return None,None
+    request=urllib.request.Request(API+path,method="GET",headers={
+        "Accept":"application/vnd.github+json",
+        "User-Agent":"github-agent-gateway-reconciliation",
+        "X-GitHub-Api-Version":"2022-11-28",
+    })
+    try:
+        with urllib.request.urlopen(request,timeout=8) as response:
+            final=urllib.parse.urlsplit(response.geturl())
+            expected=urllib.parse.urlsplit(API+path)
+            if final.scheme!="https" or final.hostname!="api.github.com" or final.path!=expected.path:
+                return None,None
+            raw=response.read(1_000_001)
+            if len(raw)>1_000_000: return 413,None
+            return response.status,json.loads(raw.decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        final=urllib.parse.urlsplit(exc.geturl())
+        expected=urllib.parse.urlsplit(API+path)
+        if final.scheme!="https" or final.hostname!="api.github.com" or final.path!=expected.path:
+            return None,None
+        raw=exc.read(2048)
+        try: payload=json.loads(raw.decode("utf-8")) if raw else {}
+        except (ValueError,UnicodeDecodeError): payload={}
+        return exc.code,payload
+    except (urllib.error.URLError,TimeoutError,ValueError,UnicodeDecodeError):
+        return None,None
+
+
+def publish_reconciliation_resolution(token:str,owner:str,name:str,repository:str,
+        issue:dict[str,Any],queue_comment:dict[str,Any]|None,record:dict[str,Any],
+        comments:list[dict[str,Any]],diagnosis:dict[str,Any])->bool:
+    """Publish an idempotent audit and close only a read-only verified disposition."""
+    if diagnosis.get("status")!="resolved" or diagnosis.get("retry_authorized") is not False:
+        return False
+    close_reason=diagnosis.get("close_reason")
+    if close_reason not in {"completed","not_planned"}:
+        return False
+    number=issue.get("number")
+    if type(number) is not int or number<=0: return False
+    request_id=str(record.get("request_id") or f"issue-{number}")
+    request_digest=str(record.get("request_digest") or "")
+    due=str(record.get("reconciliation_due_at") or "")
+    if not due:
+        due=(datetime.now(timezone.utc)+timedelta(minutes=60)).replace(microsecond=0).isoformat().replace("+00:00","Z")
+    source_reason_code=str(record.get("reconciliation_reason_code") or classify_reconciliation_reason(record,record.get("terminal_result_payload")))
+    record["reconciliation_source_reason_code"]=source_reason_code
+    record["reconciliation_reason_code"]=str(diagnosis.get("reason_code") or ReasonCode.UNKNOWN_MUTATION_OUTCOME.value)
+    notice=build_reconciliation_notice(number,record,owner,due,diagnosis=diagnosis)
+    existing=find_existing_reconciliation_notice(comments,request_id,request_digest)
+    if existing:
+        if existing[1]!=notice:
+            api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{existing[0]['id']}",{"body":render_reconciliation_notice(notice)})
+    else:
+        api(token,"POST",f"/repos/{owner}/{name}/issues/{number}/comments",{"body":render_reconciliation_notice(notice)})
+    resolved_inbox_exists=False
+    for comment in comments:
+        if (comment.get("user") or {}).get("login") not in TRUSTED_RESULT_AUTHORS: continue
+        body=str(comment.get("body") or "")
+        if not body.startswith(INBOX_MARKER): continue
+        try: payload=json.loads(body[len(INBOX_MARKER):].strip())
+        except (ValueError,TypeError): continue
+        if isinstance(payload,dict) and payload.get("request_id")==request_id and payload.get("status")=="RESOLVED" and payload.get("resolution")==diagnosis.get("resolution"):
+            resolved_inbox_exists=True
+            break
+    observed_at=datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00","Z")
+    inbox_diagnosis={**diagnosis,"status":"RESOLVED","failure_code":diagnosis.get("reason_code",""),
+        "terminal_status":record.get("terminal_status") or ("ok" if close_reason=="completed" else "rejected"),
+        "terminal_result_comment_id":record.get("terminal_result_comment_id") or ""}
+    if not resolved_inbox_exists:
+        api(token,"POST",f"/repos/{owner}/{name}/issues/{number}/comments",{
+            "body":render_inbox_diagnosis(number,request_id,inbox_diagnosis,observed_at)})
+    record.update(status="completed" if close_reason=="completed" else "failed",
+        reconciliation_reason_code=str(diagnosis.get("reason_code") or ReasonCode.UNKNOWN_MUTATION_OUTCOME.value),
+        reconciliation_resolution=str(diagnosis.get("resolution") or ""),
+        reconciliation_evidence=diagnosis.get("evidence") or {},
+        reconciliation_close_reason=close_reason,
+        reconciliation_resolved_at=observed_at,
+        retry_authorized=False)
+    record.setdefault("terminal_status","ok" if close_reason=="completed" else "rejected")
+    record.setdefault("terminal_at",observed_at)
+    if queue_comment and type(queue_comment.get("id")) is int:
+        api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{queue_comment['id']}",{"body":render(record)})
+    api(token,"PATCH",f"/repos/{owner}/{name}/issues/{number}",{"state":"closed","state_reason":close_reason})
+    labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
+    for stale in ("gateway-request",MANUAL_REVIEW_LABEL,LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL):
+        if stale in labels:
+            try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{number}/labels/{stale}")
+            except QueueAPIError as exc:
+                if exc.status!=404: raise
+                mark_handled_http_error(exc,404)
+    key=str(diagnosis.get("resolution") or "unresolved")
+    METRICS["reconciliation_resolution_counts"][key]=METRICS["reconciliation_resolution_counts"].get(key,0)+1
+    outcomes = METRICS.get("reconciliation_resolutions_by_outcome")
+    if not isinstance(outcomes, dict):
+        outcomes = {}
+        METRICS["reconciliation_resolutions_by_outcome"] = outcomes
+    outcomes[key] = int(outcomes.get(key, 0)) + 1
+    if key in {"no_reachable_change", "semantic_postcondition_verified"}:
+        METRICS["reconciliation_false_positive_count"] = int(
+            METRICS.get("reconciliation_false_positive_count", 0)
+        ) + 1
+    for reason_code in {source_reason_code,str(diagnosis.get("reason_code") or ReasonCode.UNKNOWN_MUTATION_OUTCOME.value)}:
+        METRICS["reconciliation_reason_counts"][reason_code]=METRICS["reconciliation_reason_counts"].get(reason_code,0)+1
+    return True
 
 class QueueAPIError(RuntimeError):
     def __init__(self,status:int,headers:Any,message:str=""):
@@ -1109,7 +1278,8 @@ def render_inbox_diagnosis(issue_number:int,request_id:str,diagnosis:dict[str,An
         "observed_at":observed_at,
     }
     for field in ("resolution","terminal_status","terminal_result_comment_id",
-            "verified_preview_run_id","source_marker_comment_ids"):
+            "verified_preview_run_id","source_marker_comment_ids","reason_code",
+            "required_evidence","evidence","close_reason","request_digest","repository","operation"):
         if field in diagnosis:
             record[field]=diagnosis[field]
     return INBOX_MARKER+"\n"+json.dumps(record,ensure_ascii=False,sort_keys=True,indent=2)
@@ -1122,24 +1292,43 @@ def quarantine_request(token:str,owner:str,name:str,repository:str,repository_id
     request_id=str(record.get("request_id") or f"issue-{issue['number']}")
     record["status"]="manual_review"
     record["reason"]=" ".join(reason.split())[:500]
+    record["failure_code"]=code
+    mismatch_fields=["request_identity"] if code in {"REQUEST_IDENTITY_MISMATCH","SOURCE_IDENTITY_MISMATCH"} else None
+    if code=="QUEUE_MARKER_HISTORY_CONFLICT":
+        record["reconciliation_reason_code"]=ReasonCode.CONFLICTING_TERMINAL_RESULTS.value
+    else:
+        record["reconciliation_reason_code"]=classify_reconciliation_reason(record,None,mismatch_fields)
+    record["reconciliation_required_evidence"]=list(REASON_REQUIRED_EVIDENCE.get(
+        record["reconciliation_reason_code"],REASON_REQUIRED_EVIDENCE[ReasonCode.UNKNOWN_MUTATION_OUTCOME.value]))
     if comment and isinstance(comment.get("id"),int):
         api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
-    index_manual_review(token,owner,name,repository,repository_id,issue,record,items)
+    index_manual_review(token,owner,name,repository,repository_id,issue,record,items,comments=comments)
+    notice=build_reconciliation_notice(
+        int(issue["number"]),record,owner,str(record.get("reconciliation_due_at") or ""),diagnosis=None)
     already_recorded=False
     for existing in comments:
         body=str(existing.get("body") or "")
+        if (existing.get("user") or {}).get("login") not in TRUSTED_RESULT_AUTHORS:
+            continue
         if body.startswith(INBOX_MARKER):
             try:
                 payload=json.loads(body[len(INBOX_MARKER):].strip())
             except (ValueError,TypeError):
                 continue
-            if isinstance(payload,dict) and payload.get("failure_code")==code:
+            if (
+                isinstance(payload,dict)
+                and payload.get("failure_code")==code
+                and payload.get("request_id")==request_id
+            ):
                 already_recorded=True
                 break
     if not already_recorded:
         observed_at=datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00","Z")
         diagnosis={"status":"MANUAL_REVIEW_REQUIRED","failure_code":code,"reason":record["reason"],
-            "workflow_run":"","retry_authorized":False}
+            "workflow_run":"","retry_authorized":False,"reason_code":record["reconciliation_reason_code"],
+            "required_evidence":record["reconciliation_required_evidence"],
+            "evidence":notice["evidence"],"request_digest":record.get("request_digest",""),
+            "repository":record.get("repository",""),"operation":record.get("operation","")}
         api(token,"POST",f"/repos/{owner}/{name}/issues/{issue['number']}/comments",
             {"body":render_inbox_diagnosis(issue["number"],request_id,diagnosis,observed_at)})
 
@@ -1183,7 +1372,8 @@ def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str
     statuses={parsed["status"] for _,parsed in matches}
     updated=dict(record)
     if len(statuses)>1:
-        updated.update(status="manual_review",reason="conflicting terminal result comments exist for this request")
+        updated.update(status="manual_review",reason="conflicting terminal result comments exist for this request",
+            reconciliation_reason_code=ReasonCode.CONFLICTING_TERMINAL_RESULTS.value)
         return updated
     comment,result=matches[-1]
     result_status=result["status"]
@@ -1198,10 +1388,16 @@ def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str
         and not isinstance(result.get("payload"), dict)
     )
     if result_status == "RESULT_UNCONFIRMED" and not unconfirmed_duplicate_dispatch:
-        updated.update(status="manual_review",reason="unconfirmed result has no proven terminal pre-dispatch disposition")
+        payload=result.get("payload")
+        updated.update(status="manual_review",reason="unconfirmed result has no proven terminal pre-dispatch disposition",
+            terminal_status=result_status,
+            terminal_result_payload=payload if isinstance(payload,dict) else {})
         updated.update(terminal_result_comment_id=str(comment.get("id","")),
             terminal_result_url=comment.get("html_url") or comment.get("url") or "",
             terminal_result_run=result.get("workflow_run",""),terminal_at=comment.get("created_at",""))
+        reason_code=classify_reconciliation_reason(updated,result)
+        updated["reconciliation_reason_code"]=reason_code
+        updated["reconciliation_required_evidence"]=list(REASON_REQUIRED_EVIDENCE.get(reason_code,()))
         updated.pop("lease_until",None)
         updated.pop("lease_minutes",None)
         updated.pop("dispatch_authorized",None)
@@ -1220,6 +1416,8 @@ def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str
             "dispatched":"completed","dispatched_unmatched":"manual_review","already_dispatched":"manual_review","partial":"manual_review",
             "rejected":"failed","duplicate":"failed"}[result_status]
         terminal_payload = result.get("payload")
+        if result_status=="error" and close_reason_for_result("error",terminal_payload) is None:
+            queue_status="manual_review"
     updated.update(status=queue_status,terminal_status=result_status,
         terminal_result_comment_id=str(comment.get("id","")),
         terminal_result_url=comment.get("html_url") or comment.get("url") or "",
@@ -1240,6 +1438,12 @@ def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str
             "rejected":"request was rejected before target execution; no automatic replay is authorized",
             "duplicate":"request duplicates an earlier request identity or idempotency key; no target execution was admitted",
         }[result_status]
+    elif result_status=="error" and queue_status=="manual_review":
+        updated["reason"]="Apply published an unclassified error result; bounded read-only reconciliation is required and automatic replay is prohibited"
+    if queue_status=="manual_review":
+        reason_code=classify_reconciliation_reason(updated,result)
+        updated["reconciliation_reason_code"]=reason_code
+        updated["reconciliation_required_evidence"]=list(REASON_REQUIRED_EVIDENCE.get(reason_code,()))
     return updated
 
 def close_terminal_issue(token:str,owner:str,name:str,issue_number:int,terminal_status:object,terminal_result:object=None)->bool:
@@ -1991,7 +2195,7 @@ def main()->int:
                     api(token,"POST",f"/repos/{owner}/{name}/issues/{issue['number']}/comments",{
                         "body":render_inbox_diagnosis(issue["number"],request_id,diagnosis,observed_at)})
                     record={"request_id":request_id or f"issue-{issue['number']}","reason":diagnosis["reason"]}
-                    index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
+                    index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews,comments=comments)
                     summary.append(f"Issue #{issue['number']}: {diagnosis['status']}; automatic replay withheld and manual review indexed.")
             elif queue_marker_seen:
                 labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
@@ -2122,9 +2326,23 @@ def main()->int:
             continue
         identity_mismatches=request_identity_mismatch_fields(request,digest,record)
         if identity_mismatches:
-            reason="immutable admission identity differs in field(s): "+", ".join(identity_mismatches)
+            existing_results=matching_results(comments,request.request_id)
+            if existing_results:
+                diagnosis={"status":"unresolved","reason_code":ReasonCode.REQUEST_IDENTITY_MISMATCH.value,
+                    "reason":"A terminal result comment exists for the mismatched request identity; exact run correlation is required before closure.",
+                    "retry_authorized":False}
+            else:
+                diagnosis=diagnose_read_only(request,record,None,read_public_target,identity_mismatches)
+            if diagnosis.get("status")=="resolved" and publish_reconciliation_resolution(
+                token,owner,name,repository,issue,comment,record,comments,diagnosis
+            ):
+                summary.append(f"Issue #{issue['number']}: pre-dispatch identity mismatch reconciled as {diagnosis.get('resolution')}; closed without target mutation or replay.")
+                note_due_not_selected(issue,record,"pre-dispatch identity mismatch resolved; no target mutation")
+                continue
+            record["reconciliation_reason_code"]=diagnosis.get("reason_code",ReasonCode.REQUEST_IDENTITY_MISMATCH.value)
+            record["reason"]=diagnosis.get("reason") or ("immutable admission identity differs in field(s): "+", ".join(identity_mismatches))
             quarantine_request(token,owner,name,repository,repository_id,issue,comment,record,comments,
-                "REQUEST_IDENTITY_MISMATCH",reason,manual_reviews)
+                "REQUEST_IDENTITY_MISMATCH",record["reason"],manual_reviews)
             summary.append(f"Issue #{issue['number']}: request identity mismatch in {', '.join(identity_mismatches)}; automatic admission withheld.")
             note_due_not_selected(issue,record,"request identity or digest mismatch; quarantined")
             continue
@@ -2165,7 +2383,20 @@ def main()->int:
                     if exc.status==404: mark_handled_http_error(exc,404)
                     else: summary.append(f"Issue #{issue['number']}: terminal result recorded; queue label cleanup deferred.")
             if reconciled.get("status")=="manual_review":
-                index_manual_review(token,owner,name,repository,repository_id,issue,reconciled,manual_reviews)
+                diagnosis=diagnose_read_only(
+                    request,reconciled,
+                    {"status":reconciled.get("terminal_status",""),"payload":reconciled.get("terminal_result_payload") or {}},
+                    read_public_target,
+                )
+                if diagnosis.get("status")=="resolved" and publish_reconciliation_resolution(
+                    token,owner,name,repository,issue,comment,reconciled,comments,diagnosis
+                ):
+                    summary.append(f"Issue #{issue['number']}: bounded read-only diagnosis resolved {diagnosis.get('resolution')}; no mutation replayed.")
+                    note_due_not_selected(issue,record,"read-only reconciliation resolved; no replay")
+                    continue
+                reconciled["reconciliation_reason_code"]=diagnosis.get("reason_code",ReasonCode.UNKNOWN_MUTATION_OUTCOME.value)
+                reconciled["reason"]=diagnosis.get("reason") or reconciled.get("reason","reconciliation remains unresolved")
+                index_manual_review(token,owner,name,repository,repository_id,issue,reconciled,manual_reviews,comments=comments,diagnosis=diagnosis)
             elif reconciled.get("status") in {"completed","failed"}:
                 for stale_label in (MANUAL_REVIEW_LABEL,LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL):
                     try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/{stale_label}")
@@ -2179,8 +2410,17 @@ def main()->int:
             if status=="queued":
                 note_due_not_selected(issue,record,"manual-review scan is read-only; active queue scan owns admission")
             if status=="manual_review":
-                index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
-                summary.append(f"Issue #{issue['number']}: bounded reconciliation remains unresolved; Apply withheld.")
+                diagnosis=diagnose_read_only(request,record,record.get("terminal_result_payload"),read_public_target)
+                if diagnosis.get("status")=="resolved" and publish_reconciliation_resolution(
+                    token,owner,name,repository,issue,comment,record,comments,diagnosis
+                ):
+                    summary.append(f"Issue #{issue['number']}: bounded read-only diagnosis resolved {diagnosis.get('resolution')}; no Apply replay.")
+                    note_due_not_selected(issue,record,"read-only reconciliation resolved; no replay")
+                    continue
+                record["reconciliation_reason_code"]=diagnosis.get("reason_code",ReasonCode.UNKNOWN_MUTATION_OUTCOME.value)
+                record["reason"]=diagnosis.get("reason") or record.get("reason","reconciliation remains unresolved")
+                index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews,comments=comments,diagnosis=diagnosis)
+                summary.append(f"Issue #{issue['number']}: bounded reconciliation remains unresolved ({record['reconciliation_reason_code']}); Apply withheld.")
             else:
                 summary.append(f"Issue #{issue['number']}: reconciliation label has a non-reconciliation queue state; Apply withheld.")
             continue
@@ -2188,7 +2428,7 @@ def main()->int:
             record["status"]="manual_review"
             record["reason"]="request Issue was closed before Apply admission; automatic dispatch was withheld"
             api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
-            index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
+            index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews,comments=comments)
             summary.append(f"Issue #{issue['number']}: closed before Apply admission; manual review required.")
             note_due_not_selected(issue,record,"source Issue closed before Apply admission")
             continue
@@ -2424,6 +2664,27 @@ def main()->int:
         "recovery_inventory_complete":recovery_inventory_complete if scan_mode=="recovery_only" else None,
         "recovery_dispatching_records_seen":recovery_dispatching_seen if scan_mode=="recovery_only" else 0,
         "recovery_dispatching_records_deferred":recovery_dispatching_deferred if scan_mode=="recovery_only" else 0}
+    manual_review_ages=METRICS["manual_review_age_seconds"]
+    preventable_false_positives=(
+        METRICS["reconciliation_resolution_counts"].get("no_reachable_change",0)
+        +METRICS["reconciliation_resolution_counts"].get("no_target_mutation",0)
+        +METRICS["reconciliation_resolution_counts"].get("semantic_postcondition_verified",0)
+    )
+    legitimate_unresolved=sum(METRICS["reconciliation_unresolved_reason_counts"].values())
+    reconciliation_metrics={
+        "manual_review_by_reason":dict(METRICS["reconciliation_reason_counts"]),
+        "unresolved_manual_review_by_reason":dict(METRICS["reconciliation_unresolved_reason_counts"]),
+        "resolution_outcomes":dict(METRICS["reconciliation_resolution_counts"]),
+        "manual_review_count":len(manual_reviews),
+        "oldest_manual_review_age_seconds":max(manual_review_ages,default=0),
+        "average_manual_review_age_seconds":round(sum(manual_review_ages)/len(manual_review_ages),2) if manual_review_ages else 0,
+        "preventable_false_positive_count":preventable_false_positives,
+        "legitimate_unresolved_count":legitimate_unresolved,
+        "preventable_manual_review_false_positive_rate":(
+            round(preventable_false_positives/(preventable_false_positives+legitimate_unresolved),4)
+            if preventable_false_positives+legitimate_unresolved else 0
+        ),
+    }
     target=os.environ.get("GITHUB_STEP_SUMMARY")
     if target and scan_mode=="inventory_only":
         report=["# Gateway queue read-only inventory","",
@@ -2466,6 +2727,11 @@ def main()->int:
             f"- GraphQL windows missing a trusted queue marker: {METRICS['graphql_comment_marker_fallback_issues']}",
             f"- Actions run lookups: {METRICS['actions_run_lookups']}",
             f"- HTTP error responses: {METRICS['http_error_responses']}",f"- Handled expected HTTP errors: {METRICS['handled_http_errors']}",f"- Unhandled API errors: {max(0,METRICS['api_errors']-METRICS['handled_http_errors'])}",f"- Transport errors: {METRICS['transport_errors']}",f"- Rate-limit responses: {METRICS['rate_limit_responses']}",
+            "", "## Reconciliation metrics", "",
+            f"- Manual-review reasons: `{json.dumps(reconciliation_metrics['manual_review_by_reason'],sort_keys=True)}`",
+            f"- Resolution outcomes: `{json.dumps(reconciliation_metrics['resolution_outcomes'],sort_keys=True)}`",
+            f"- Oldest manual-review age (seconds): {reconciliation_metrics['oldest_manual_review_age_seconds']}",
+            f"- Preventable manual-review false-positive rate: {reconciliation_metrics['preventable_manual_review_false_positive_rate']}",
             "", "## Manual review queue", "",
             *(["Manual-review records are reconciled by the dedicated event-driven and scheduled workflow."]
               if scan_mode=="active_queue" else
@@ -2480,7 +2746,7 @@ def main()->int:
         "oldest_selected_wait_seconds":oldest_wait,"oldest_queued_age_seconds":oldest_queued_age,
         "due_requests_not_selected":due_not_selected,"next_scan":next_scan,
         "runner_state":runner_state,"concurrency_state":concurrency_state,
-        "metrics":metrics,"manual_review":manual_reviews,
+        "metrics":metrics,"reconciliation_metrics":reconciliation_metrics,"manual_review":manual_reviews,
         "inventory":inventory_counts if scan_mode=="inventory_only" else None}
     if scan_mode=="inventory_only":
         output_path=os.environ.get("QUEUE_INVENTORY_OUTPUT","")

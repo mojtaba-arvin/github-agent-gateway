@@ -1,0 +1,485 @@
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from gateway.reconciliation import (
+    ReasonCode,
+    build_reconciliation_notice,
+    classify_reconciliation_reason,
+    diagnose_read_only,
+    find_existing_reconciliation_notice,
+    reconciliation_key,
+    render_reconciliation_notice,
+)
+
+
+class TypedReconciliationClassificationTests(unittest.TestCase):
+    def test_issue_13692_is_a_pre_dispatch_identity_mismatch(self):
+        record = {
+            "request_id": "gateway-20261223-d2d-cleanup-03",
+            "request_digest": "d" * 64,
+            "repository": "mojtaba-arvin/data-to-decision-copilot",
+            "reason": "request ID, digest, or target repository differs from the immutable admission record",
+        }
+        self.assertEqual(
+            classify_reconciliation_reason(record, None, ["request_digest"]),
+            ReasonCode.REQUEST_IDENTITY_MISMATCH.value,
+        )
+
+    def test_issue_13697_is_semantic_readback_unverified_not_unknown_write(self):
+        record = {
+            "request_id": "openielts-enable-immutable-releases-20261223-001",
+            "request_digest": "6" * 64,
+            "repository": "mojtaba-arvin/open-ielts-strategy",
+            "operation": "rest.request",
+            "terminal_status": "RESULT_UNCONFIRMED",
+        }
+        result = {
+            "status": "RESULT_UNCONFIRMED",
+            "payload": {
+                "mutation_evidence": [{
+                    "accepted": True, "outcome": "accepted", "method": "PUT",
+                    "path": "repos/mojtaba-arvin/open-ielts-strategy/immutable-releases",
+                    "readbacks": [{"method": "GET", "http_status": 200,
+                        "observation": "read", "path": "repos/mojtaba-arvin/open-ielts-strategy/immutable-releases"}],
+                }],
+            },
+        }
+        self.assertEqual(
+            classify_reconciliation_reason(record, result),
+            ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value,
+        )
+
+    def test_issue_13553_blob_only_partial_is_a_candidate_until_default_branch_readback(self):
+        record = {
+            "request_id": "bootstrap-025-apply-video-service-20261223-01",
+            "request_digest": "0" * 64,
+            "repository": "mojtaba-arvin/video-service",
+            "operation": "bootstrap.adoption",
+            "terminal_status": "partial",
+        }
+        evidence = [{
+            "accepted": True, "method": "POST",
+            "path": "repos/mojtaba-arvin/video-service/git/blobs",
+            "outcome": "accepted", "readbacks": [],
+        } for _ in range(9)]
+        result = {"status": "partial", "payload": {
+            "data": {"adoption_status": "PARTIAL", "destination_base_sha": "a" * 40},
+            "mutation_evidence": evidence,
+        }}
+        self.assertEqual(
+            classify_reconciliation_reason(record, result),
+            ReasonCode.BLOB_ONLY_NO_REACHABLE_CANDIDATE.value,
+        )
+
+    def test_reachable_partial_write_is_not_misclassified_as_blob_only(self):
+        record = {"operation": "bootstrap.adoption", "terminal_status": "partial"}
+        result = {"status": "partial", "payload": {
+            "data": {"adoption_status": "PARTIAL"},
+            "mutation_evidence": [{
+                "accepted": True, "method": "POST",
+                "path": "repos/owner/repo/git/refs", "outcome": "accepted",
+            }],
+        }}
+        self.assertEqual(
+            classify_reconciliation_reason(record, result),
+            ReasonCode.REACHABLE_PARTIAL_WRITE.value,
+        )
+
+    def test_unconfirmed_write_without_readback_is_readback_unavailable(self):
+        record = {"operation": "rest.request", "terminal_status": "RESULT_UNCONFIRMED"}
+        result = {"status": "RESULT_UNCONFIRMED", "payload": {
+            "mutation_evidence": [{"accepted": True, "method": "PUT", "path": "/repos/owner/repo/settings", "readbacks": []}],
+        }}
+        self.assertEqual(
+            classify_reconciliation_reason(record, result),
+            ReasonCode.READBACK_UNAVAILABLE.value,
+        )
+
+
+class ReadOnlyReconciliationTests(unittest.TestCase):
+    def setUp(self):
+        self.repository = "mojtaba-arvin/open-ielts-strategy"
+
+    def test_issue_13692_resolves_only_with_attempt_zero_and_no_dispatch_evidence(self):
+        request = SimpleNamespace(repository="mojtaba-arvin/data-to-decision-copilot", operation="rest.refs.delete", params={})
+        record = {
+            "request_id": "gateway-20261223-d2d-cleanup-03",
+            "request_digest": "d" * 64,
+            "repository": request.repository,
+            "reason": "request identity mismatch",
+            "attempt": 0,
+            "dispatch_authorized": True,
+        }
+        def unexpected_read(*_args):
+            raise AssertionError("pre-dispatch identity mismatch must not probe target state")
+        decision = diagnose_read_only(request, record, None, unexpected_read, ["request_digest"])
+        self.assertEqual(decision["status"], "resolved")
+        self.assertEqual(decision["resolution"], "no_target_mutation")
+        self.assertEqual(decision["close_reason"], "not_planned")
+        self.assertIs(decision["retry_authorized"], False)
+
+    def test_issue_13697_immutable_release_postcondition_is_verified_by_exact_get(self):
+        request = SimpleNamespace(repository=self.repository, operation="rest.request",
+            params={"method": "PUT", "path": "/immutable-releases", "body": None})
+        record = {"request_id": "r-13697", "request_digest": "6" * 64,
+            "repository": self.repository, "operation": "rest.request"}
+        result = {"status": "RESULT_UNCONFIRMED", "payload": {"mutation_evidence": [{
+            "accepted": True, "method": "PUT", "path": "repos/mojtaba-arvin/open-ielts-strategy/immutable-releases",
+            "readbacks": [{"method": "GET", "http_status": 200}],
+        }]}}
+        calls = []
+        def read_public(repository, path):
+            calls.append((repository, path))
+            if path == f"/repos/{self.repository}":
+                return 200, {"private": False, "default_branch": "main"}
+            if path == f"/repos/{self.repository}/immutable-releases":
+                return 200, {"enabled": True}
+            raise AssertionError(path)
+        decision = diagnose_read_only(request, record, result, read_public)
+        self.assertEqual(decision["status"], "resolved")
+        self.assertEqual(decision["reason_code"], ReasonCode.SEMANTIC_POSTCONDITION_VERIFIED.value)
+        self.assertEqual(decision["close_reason"], "completed")
+        self.assertEqual(len(calls), 2)
+        self.assertIs(decision["retry_authorized"], False)
+
+    def test_immutable_release_false_readback_proves_no_reachable_change(self):
+        request = SimpleNamespace(repository=self.repository, operation="rest.request",
+            params={"method": "PUT", "path": "/immutable-releases", "body": None})
+        record = {"request_id": "r", "request_digest": "a" * 64, "repository": self.repository}
+        def read_public(repository, path):
+            return (200, {"private": False}) if path == f"/repos/{self.repository}" else (200, {"enabled": False})
+        decision = diagnose_read_only(request, record, None, read_public)
+        self.assertEqual(decision["resolution"], "no_reachable_change")
+        self.assertEqual(decision["close_reason"], "not_planned")
+        self.assertIs(decision["retry_authorized"], False)
+
+    def test_issue_13553_blob_only_partial_resolves_only_when_default_branch_is_unchanged(self):
+        request = SimpleNamespace(repository="mojtaba-arvin/video-service", operation="bootstrap.adoption", params={})
+        record = {"request_id": "r-13553", "request_digest": "0" * 64,
+            "repository": request.repository, "operation": "bootstrap.adoption"}
+        result = {"status": "partial", "payload": {
+            "data": {"adoption_status": "PARTIAL", "destination_base_sha": "a" * 40},
+            "mutation_evidence": [{
+                "accepted": True, "method": "POST",
+                "path": "repos/mojtaba-arvin/video-service/git/blobs", "outcome": "accepted",
+            } for _ in range(9)],
+        }}
+        def read_public(repository, path):
+            if path == "/repos/mojtaba-arvin/video-service":
+                return 200, {"private": False, "default_branch": "main"}
+            if path == "/repos/mojtaba-arvin/video-service/git/ref/heads/main":
+                return 200, {"object": {"sha": "a" * 40}}
+            raise AssertionError(path)
+        decision = diagnose_read_only(request, record, result, read_public)
+        self.assertEqual(decision["status"], "resolved")
+        self.assertEqual(decision["reason_code"], ReasonCode.NO_REACHABLE_CHANGE.value)
+        self.assertEqual(decision["close_reason"], "not_planned")
+        self.assertEqual(decision["evidence"]["reachable_write_count"], 0)
+
+    def test_blob_only_partial_stays_unresolved_when_default_branch_moved(self):
+        request = SimpleNamespace(repository="mojtaba-arvin/video-service", operation="bootstrap.adoption", params={})
+        record = {"request_id": "r-13553", "request_digest": "0" * 64,
+            "repository": request.repository, "operation": "bootstrap.adoption"}
+        result = {"status": "partial", "payload": {
+            "data": {"adoption_status": "PARTIAL", "destination_base_sha": "a" * 40},
+            "mutation_evidence": [{
+                "accepted": True, "method": "POST",
+                "path": "repos/mojtaba-arvin/video-service/git/blobs", "outcome": "accepted",
+            }],
+        }}
+        def read_public(repository, path):
+            if path == "/repos/mojtaba-arvin/video-service":
+                return 200, {"private": False, "default_branch": "main"}
+            return 200, {"object": {"sha": "b" * 40}}
+        decision = diagnose_read_only(request, record, result, read_public)
+        self.assertEqual(decision["status"], "unresolved")
+        self.assertEqual(decision["reason_code"], ReasonCode.REACHABLE_PARTIAL_WRITE.value)
+
+    def test_ref_delete_requires_pinned_default_sha_and_exact_ref_readback(self):
+        request = SimpleNamespace(repository=self.repository, operation="rest.refs.delete",
+            params={"ref": "heads/old-branch", "expected_sha": "b" * 40, "expected_default_branch_sha": "a" * 40})
+        record = {"request_id": "r", "request_digest": "a" * 64, "repository": self.repository}
+        def read_public(repository, path):
+            if path == f"/repos/{self.repository}":
+                return 200, {"private": False, "default_branch": "main"}
+            if path.endswith("/git/ref/heads/main"):
+                return 200, {"object": {"sha": "a" * 40}}
+            if path.endswith("/git/ref/heads/old-branch"):
+                return 404, {}
+            raise AssertionError(path)
+        decision = diagnose_read_only(request, record, None, read_public)
+        self.assertEqual(decision["resolution"], "semantic_postcondition_verified")
+        self.assertEqual(decision["close_reason"], "completed")
+        self.assertIs(decision["retry_authorized"], False)
+
+    def test_private_or_unavailable_target_is_never_probed_beyond_metadata(self):
+        request = SimpleNamespace(repository=self.repository, operation="rest.request",
+            params={"method": "PUT", "path": "/immutable-releases", "body": None})
+        record = {"request_id": "r", "request_digest": "a" * 64, "repository": self.repository}
+        calls = []
+        def read_public(repository, path):
+            calls.append(path)
+            return 404, {}
+        decision = diagnose_read_only(request, record, None, read_public)
+        self.assertEqual(decision["status"], "unresolved")
+        self.assertEqual(calls, [f"/repos/{self.repository}"])
+
+
+class IdempotentReconciliationNoticeTests(unittest.TestCase):
+    def test_notice_keeps_reason_and_reports_missing_required_evidence(self):
+        record = {
+            "request_id": "r-unknown",
+            "request_digest": "a" * 64,
+            "repository": "owner/repo",
+            "operation": "rest.request",
+            "reconciliation_reason_code": ReasonCode.UNKNOWN_MUTATION_OUTCOME.value,
+        }
+        notice = build_reconciliation_notice(13768, record, "owner", "2026-12-23T16:00:00Z")
+        self.assertEqual(notice["reason_code"], ReasonCode.UNKNOWN_MUTATION_OUTCOME.value)
+        self.assertFalse(notice["evidence_complete"])
+        self.assertIn("workflow_run", notice["missing_evidence"])
+        self.assertIn("mutation_evidence_sha256", notice["missing_evidence"])
+
+    def test_repeated_delivery_finds_same_notice_without_creating_a_second_key(self):
+        record = {"request_id": "r-13697", "request_digest": "6" * 64,
+            "repository": "mojtaba-arvin/open-ielts-strategy", "operation": "rest.request",
+            "reconciliation_reason_code": ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value}
+        first = build_reconciliation_notice(13697, record, "mojtaba-arvin", "2026-12-23T15:00:00Z")
+        second = build_reconciliation_notice(13697, record, "mojtaba-arvin", "2026-12-23T15:00:00Z")
+        self.assertEqual(first["reconciliation_key"], second["reconciliation_key"])
+        comment = {"id": 55, "user": {"login": "github-actions[bot]"},
+            "body": render_reconciliation_notice(first)}
+        found = find_existing_reconciliation_notice([comment], "r-13697", "6" * 64)
+        self.assertIsNotNone(found)
+        self.assertEqual(found[0]["id"], 55)
+        self.assertEqual(reconciliation_key(record["repository"], "r-13697", "6" * 64,
+            ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value), first["reconciliation_key"])
+
+
+
+class QueueReconciliationIntegrationTests(unittest.TestCase):
+    def test_repeated_manual_review_delivery_updates_one_notice_without_duplicate_comment(self):
+        from scripts import process_gateway_queue as queue
+        record = {
+            "request_id": "r-13697",
+            "request_digest": "6" * 64,
+            "repository": "mojtaba-arvin/open-ielts-strategy",
+            "operation": "rest.request",
+            "reason": "semantic read-back requires exact target verification",
+            "reconciliation_reason_code": ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value,
+            "reconciliation_due_at": "2026-12-23T15:00:00Z",
+            "reconciliation_owner": "mojtaba-arvin",
+        }
+        notice = build_reconciliation_notice(
+            13697, record, "mojtaba-arvin", record["reconciliation_due_at"]
+        )
+        comments = [{
+            "id": 55,
+            "user": {"login": "github-actions[bot]"},
+            "body": render_reconciliation_notice(notice),
+        }]
+        issue = {
+            "number": 13697,
+            "state": "open",
+            "labels": [{"name": queue.MANUAL_REVIEW_LABEL}],
+            "assignees": [{"login": "mojtaba-arvin"}],
+            "created_at": "2026-12-23T14:00:00Z",
+        }
+        items = []
+        previous = queue.MANUAL_REVIEW_LABEL_READY
+        try:
+            queue.MANUAL_REVIEW_LABEL_READY = True
+            with patch("scripts.process_gateway_queue.api") as api_mock:
+                queue.index_manual_review(
+                    "token", "mojtaba-arvin", "github-agent-gateway",
+                    "mojtaba-arvin/github-agent-gateway", "repo-id",
+                    issue, record, items, comments=comments,
+                )
+                queue.index_manual_review(
+                    "token", "mojtaba-arvin", "github-agent-gateway",
+                    "mojtaba-arvin/github-agent-gateway", "repo-id",
+                    issue, record, items, comments=comments,
+                )
+                api_mock.assert_not_called()
+            self.assertEqual(len(items), 1)
+            self.assertEqual(items[0]["reason_code"], ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value)
+        finally:
+            queue.MANUAL_REVIEW_LABEL_READY = previous
+
+    def test_new_reconciliation_notice_counts_case_and_owner_notification_once(self):
+        from scripts import process_gateway_queue as queue
+        record = {
+            "request_id": "r-new-notice",
+            "request_digest": "c" * 64,
+            "repository": "mojtaba-arvin/github-agent-gateway",
+            "operation": "rest.request",
+            "reconciliation_reason_code": ReasonCode.UNKNOWN_MUTATION_OUTCOME.value,
+            "reconciliation_due_at": "2026-12-23T17:00:00Z",
+            "reconciliation_owner": "mojtaba-arvin",
+        }
+        issue = {
+            "number": 13768,
+            "labels": [{"name": queue.MANUAL_REVIEW_LABEL}],
+            "assignees": [{"login": "mojtaba-arvin"}],
+            "created_at": "2026-12-23T16:00:00Z",
+        }
+        previous = queue.MANUAL_REVIEW_LABEL_READY
+        metric_keys = (
+            "reconciliation_cases_created",
+            "reconciliation_owner_notifications",
+            "reconciliation_duplicate_events_suppressed",
+        )
+        saved = {key: queue.METRICS.get(key) for key in metric_keys}
+        try:
+            queue.MANUAL_REVIEW_LABEL_READY = True
+            for key in metric_keys:
+                queue.METRICS[key] = 0
+            with patch("scripts.process_gateway_queue.api") as api_mock:
+                queue.index_manual_review(
+                    "token", "mojtaba-arvin", "github-agent-gateway",
+                    "mojtaba-arvin/github-agent-gateway", "repo-id",
+                    issue, record, [], comments=[],
+                )
+                self.assertEqual(api_mock.call_count, 1)
+            self.assertEqual(queue.METRICS["reconciliation_cases_created"], 1)
+            self.assertEqual(queue.METRICS["reconciliation_owner_notifications"], 1)
+            self.assertEqual(queue.METRICS["reconciliation_duplicate_events_suppressed"], 0)
+        finally:
+            queue.MANUAL_REVIEW_LABEL_READY = previous
+            for key, value in saved.items():
+                if value is None:
+                    queue.METRICS.pop(key, None)
+                else:
+                    queue.METRICS[key] = value
+
+    def test_manual_review_uses_bounded_complete_comment_history_before_creating_notice(self):
+        from scripts import process_gateway_queue as queue
+        record = {
+            "request_id": "r-old-notice",
+            "request_digest": "a" * 64,
+            "repository": "mojtaba-arvin/github-agent-gateway",
+            "operation": "rest.request",
+            "reconciliation_reason_code": ReasonCode.UNKNOWN_MUTATION_OUTCOME.value,
+            "reconciliation_due_at": "2026-12-23T17:00:00Z",
+            "reconciliation_owner": "mojtaba-arvin",
+        }
+        notice = build_reconciliation_notice(13768, record, "mojtaba-arvin", record["reconciliation_due_at"])
+        existing = {
+            "id": 777,
+            "user": {"login": "github-actions[bot]"},
+            "body": render_reconciliation_notice(notice),
+        }
+        recent_comments = [{"id": n, "body": "ordinary comment"} for n in range(50)]
+        issue = {
+            "number": 13768,
+            "labels": [{"name": queue.MANUAL_REVIEW_LABEL}],
+            "assignees": [{"login": "mojtaba-arvin"}],
+            "created_at": "2026-12-23T16:00:00Z",
+        }
+        previous = queue.MANUAL_REVIEW_LABEL_READY
+        try:
+            queue.MANUAL_REVIEW_LABEL_READY = True
+            with patch("scripts.process_gateway_queue.bounded_pages", return_value=([existing], True)) as pages, \
+                 patch("scripts.process_gateway_queue.api") as api_mock:
+                queue.index_manual_review(
+                    "token", "mojtaba-arvin", "github-agent-gateway",
+                    "mojtaba-arvin/github-agent-gateway", "repo-id",
+                    issue, record, [], comments=recent_comments,
+                )
+                pages.assert_called_once()
+                api_mock.assert_not_called()
+        finally:
+            queue.MANUAL_REVIEW_LABEL_READY = previous
+
+    def test_manual_review_does_not_create_notice_when_comment_inventory_is_truncated(self):
+        from scripts import process_gateway_queue as queue
+        record = {
+            "request_id": "r-truncated",
+            "request_digest": "b" * 64,
+            "repository": "mojtaba-arvin/github-agent-gateway",
+            "operation": "rest.request",
+            "reconciliation_reason_code": ReasonCode.UNKNOWN_MUTATION_OUTCOME.value,
+        }
+        issue = {
+            "number": 13768,
+            "labels": [{"name": queue.MANUAL_REVIEW_LABEL}],
+            "assignees": [{"login": "mojtaba-arvin"}],
+        }
+        previous = queue.MANUAL_REVIEW_LABEL_READY
+        try:
+            queue.MANUAL_REVIEW_LABEL_READY = True
+            with patch("scripts.process_gateway_queue.bounded_pages", return_value=([], False)), \
+                 patch("scripts.process_gateway_queue.api") as api_mock:
+                with self.assertRaisesRegex(RuntimeError, "comment history is incomplete"):
+                    queue.index_manual_review(
+                        "token", "mojtaba-arvin", "github-agent-gateway",
+                        "mojtaba-arvin/github-agent-gateway", "repo-id",
+                        issue, record, [], comments=[{"id": n} for n in range(50)],
+                    )
+                api_mock.assert_not_called()
+        finally:
+            queue.MANUAL_REVIEW_LABEL_READY = previous
+
+    def test_public_target_reader_accepts_exact_metadata_path_without_authorization_header(self):
+        from scripts.process_gateway_queue import read_public_target
+        class FakeResponse:
+            status = 200
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return False
+            def geturl(self):
+                return "https://api.github.com/repos/mojtaba-arvin/open-ielts-strategy"
+            def read(self, _limit):
+                return b'{"private":false}'
+        response = FakeResponse()
+        with patch("scripts.process_gateway_queue.urllib.request.urlopen") as urlopen:
+            urlopen.return_value.__enter__.return_value = response
+            status, body = read_public_target(
+                "mojtaba-arvin/open-ielts-strategy",
+                "/repos/mojtaba-arvin/open-ielts-strategy",
+            )
+        self.assertEqual(status, 200)
+        self.assertEqual(body, {"private": False})
+        request = urlopen.call_args.args[0]
+        self.assertNotIn("Authorization", request.headers)
+
+    def test_terminal_record_retains_unconfirmed_payload_and_typed_reason(self):
+        from scripts.process_gateway_queue import terminal_record
+        import json
+        digest = "6" * 64
+        payload = {
+            "operation": "rest.request",
+            "mutation_evidence": [{
+                "accepted": True, "method": "PUT",
+                "path": "repos/mojtaba-arvin/open-ielts-strategy/immutable-releases",
+                "readbacks": [{"method": "GET", "http_status": 200, "path": "repos/mojtaba-arvin/open-ielts-strategy/immutable-releases"}],
+            }],
+        }
+        body = "\n".join([
+            "gateway-result:v1", "",
+            "Request: r-13697",
+            "Request digest: " + digest,
+            "Target repository: mojtaba-arvin/open-ielts-strategy",
+            "Status: RESULT_UNCONFIRMED",
+            "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/99",
+            "JSON result:",
+            "```json",
+            json.dumps(payload),
+            "```",
+        ])
+        comment = {"id": 101, "user": {"login": "github-actions[bot]"}, "body": body}
+        record = {
+            "request_id": "r-13697", "request_digest": digest,
+            "repository": "mojtaba-arvin/open-ielts-strategy",
+            "operation": "rest.request", "status": "dispatching",
+        }
+        terminal = terminal_record(record, [comment])
+        self.assertEqual(terminal["status"], "manual_review")
+        self.assertEqual(terminal["terminal_status"], "RESULT_UNCONFIRMED")
+        self.assertEqual(terminal["reconciliation_reason_code"], ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value)
+        self.assertEqual(terminal["terminal_result_payload"], payload)
+
+if __name__ == "__main__":
+    unittest.main()
