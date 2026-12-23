@@ -1407,7 +1407,7 @@ def parse_request(body: str) -> GatewayRequest:
         if not isinstance(params.get("body"), str) or not params["body"].strip() or len(params["body"]) > 60_000:
             raise TaskError("body must contain bounded non-empty release notes")
         workflow_path = params.get("workflow_path")
-        if (not isinstance(workflow_path, str) or not re.fullmatch(r"\.github/workflows/[a-z0-9][a-z0-9._-]{0,100}\.ya?ml", workflow_path)):
+        if (not isinstance(workflow_path, str) or not re.fullmatch(r"\.github/workflows/[A-Za-z0-9][A-Za-z0-9._-]{0,100}\.ya?ml", workflow_path)):
             raise TaskError("workflow_path must be one exact workflow file under .github/workflows")
         if not isinstance(params.get("artifact_name"), str) or not params["artifact_name"] or len(params["artifact_name"]) > 128:
             raise TaskError("artifact_name must be a bounded non-empty artifact name")
@@ -1490,6 +1490,9 @@ def parse_request(body: str) -> GatewayRequest:
                         raise TaskError(f"workflow_binding.{label}.{field_name} must be a safe dotted JSON field path")
             if provenance["asset_name"] == manifest["asset_name"]:
                 raise TaskError("workflow_binding provenance and manifest must use distinct declared assets")
+            asset_types = {item["name"]: item["content_type"] for item in assets}
+            if asset_types[provenance["asset_name"]] != "application/json" or asset_types[manifest["asset_name"]] != "application/json":
+                raise TaskError("workflow_binding provenance and manifest assets must use application/json")
             if "version_code_file" not in params:
                 raise TaskError("workflow_binding requires version_code_file so the manifest versionCode can be verified")
             version_code_file = params["version_code_file"]
