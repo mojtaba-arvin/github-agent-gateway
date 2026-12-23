@@ -1085,7 +1085,7 @@ jobs:
                   artifact_sha256=os.environ.get('RESULT_ARTIFACT_SHA256',''),
                   artifact_size_bytes=int(os.environ.get('RESULT_ARTIFACT_SIZE_BYTES','0')))
           marker='<!-- gateway-result-publication-recovery:'+os.environ['REQUEST_ID']+' -->'
-          comments=subprocess.run(['gh','api','--paginate',
+          comments=subprocess.run(['gh','api','--paginate','--slurp',
               'repos/'+os.environ['GITHUB_REPOSITORY']+'/issues/'+os.environ['ISSUE_NUMBER']+'/comments?per_page=100'],
               check=True,capture_output=True,text=True)
           pages=json.loads(comments.stdout)
