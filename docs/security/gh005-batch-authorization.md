@@ -2,9 +2,9 @@
 
 ## Purpose
 
-GH-005 deletes one branch ref per execution. A multi-branch cleanup may use one authorization record for the reviewed batch, while Gateway still performs an independent safety preflight and records an independent result for every branch.
+Single-ref `rest.refs.delete` continues to delete one branch ref per Issue Inbox execution. For large public-repository cleanups, the dedicated GH-005 batch workflow consumes one closed authorization record and retires up to 100 refs in one workflow run. It performs shared inventory once, validates each ref independently, and records an independent terminal outcome for every ref.
 
-A batch authorization is a scoped authorization record, not a bulk-delete operation and not a replacement for live branch checks.
+Batch authorization is scoped to one public target repository and does not replace live branch checks. Batch execution is non-atomic and reports partial completion explicitly.
 
 ## Authorization record
 
@@ -39,16 +39,16 @@ gateway-authorization:v1
 Contract:
 - `schema_version` is exactly `1`.
 - `batch_id` is a unique 8–128 character safe identifier.
-- `target_repository`, `default_branch`, and `expected_default_branch_sha` bind the authorization to one repository state.
+- `target_repository`, `default_branch`, and `expected_default_branch_sha` bind the authorization to one repository state. The public Gateway Inbox accepts public targets only; private targets must use a private Gateway deployment and inbox.
 - `non_atomic_sha_preflight_acknowledged` must be `true`. GitHub's ref-delete endpoint does not support conditional SHA deletion, so the SHA preflight and delete retain a small race window.
 - `default_branch` is the exact live Git branch name; safe nested names such as `research/reboot-core` are supported, while unsafe Git ref components are rejected.
-- `refs` contains 2–100 unique branch refs. Each entry contains exactly `ref`, `expected_sha`, and `disposition`; disposition is `DELETE` or `DISCARD`.
-- The Issue must be closed, must not be a pull request, and must be authored by the same GitHub user as each child request.
+- `refs` contains 1–100 unique branch refs for the dedicated batch workflow. Each entry includes `ref`, exact `expected_sha`, `disposition`, `lifecycle_evidence` naming the exact ref and SHA, and `confirm_no_linked_issue_work: true`; `DISCARD` additionally requires `confirm_unique_content_discard: true`. The legacy child-request mode retains its per-child parameter contract.
+- The authorization Issue must be closed, must not be a pull request, and must be authored by the trusted Gateway owner.
 - Compute SHA-256 over the exact UTF-8 Issue body, including the marker and newline. Do not normalize whitespace or reserialize the JSON before hashing.
 
 ## Execution modes
 
-For large reviewed cleanups, use the canonical [single-run GH-005 batch workflow](../reference/gateway/branch-cleanup-batch.md). It accepts one closed authorization Issue for up to 100 refs, mints one target-repository-scoped App token, performs shared inventory once, and returns a per-ref terminal result from one workflow run. This is the preferred path for bulk retirement; do not create N child Issues for N branches.
+For large reviewed cleanups, use the canonical [single-run GH-005 batch workflow](../reference/gateway/branch-cleanup-batch.md). It accepts one closed authorization Issue for up to 100 refs in one public target repository, mints one target-repository-scoped App token, performs shared inventory once, and returns a per-ref terminal result from one workflow run. This is the preferred path for bulk retirement; do not create N child Issues for N branches.
 
 ### Per-ref Issue Inbox compatibility mode
 
