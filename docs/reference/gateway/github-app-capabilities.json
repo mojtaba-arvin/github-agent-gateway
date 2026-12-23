@@ -2397,7 +2397,7 @@
             "values": {
               "contract_version": 1,
               "operation": "template_update_preview",
-              "source_commit": "c8778886fda3d490cb95e9d02bfe25fad79b6031"
+              "source_commit": "41b015994c617fd1921d79c96daf1fc04fef08c6"
             },
             "permissions": {
               "contents": "read"
@@ -2430,7 +2430,7 @@
             "values": {
               "contract_version": 1,
               "operation": "template_update_apply",
-              "source_commit": "c8778886fda3d490cb95e9d02bfe25fad79b6031"
+              "source_commit": "41b015994c617fd1921d79c96daf1fc04fef08c6"
             },
             "constraints": {
               "destination_base_sha": "exact 40-character SHA returned by READY Preview",
@@ -2462,6 +2462,7 @@
             "existing_pr_apply_behavior": "Update the exact existing PR branch in place using a non-force ref update. If the destination base is already an ancestor of the PR head, create a single-parent commit with the original PR head as its only parent. Use a two-parent commit only when active target rules permit it; fail Preview before writes when rebase-only/linear-history constraints make a two-parent update incompatible. Reconcile branch ref, PR, linked Issue, commit marker, parent list, destination base, and planned tree with bounded read-only retries; never replay Apply. Do not create a new Issue, branch, or PR."
           },
           "accepted_source_commits": [
+            "41b015994c617fd1921d79c96daf1fc04fef08c6",
             "c8778886fda3d490cb95e9d02bfe25fad79b6031",
             "f15d9003f51495a3998a972b7306a77f71852492",
             "1b409e11345615b2a363d42bc8df2fd6697b01ea",
@@ -2500,11 +2501,11 @@
             "d353cfce18f9e16836dd86541a3119de4c73392a",
             "e6bae7a2be0bb20ce78536e1da6869564685a3db"
           ],
-          "release_version": "0.2.20",
-          "release_tag": "v0.2.20",
-          "release_commit": "c8778886fda3d490cb95e9d02bfe25fad79b6031",
-          "functional_source_commit": "a2476c86d9f131596d13bc1e800aebffdf07fa7b",
-          "descriptor_sha256": null
+          "release_version": "0.2.23",
+          "release_tag": "v0.2.23",
+          "release_commit": "41b015994c617fd1921d79c96daf1fc04fef08c6",
+          "functional_source_commit": "d07bf1caea4a01669dc4251935df5424bdc5f16b",
+          "descriptor_sha256": "c328ade1a20ee3955562d1f75b87fe35ad19ce590f2447f3e2053c388f49109c"
         },
         "repository_admin_record": {
           "required": [
