@@ -4,7 +4,9 @@ import base64
 import hashlib
 import json
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, MARKER, parse_request
@@ -46,6 +48,46 @@ def delete_params(**overrides):
     if "expected_sha" in overrides and "lifecycle_evidence" not in overrides:
         values["lifecycle_evidence"] = f"Reviewed old-branch at {values['expected_sha']}; no unique changes, linked issue work, or active workflows remain."
     return values
+
+
+class MutationJournalPersistenceTests(unittest.TestCase):
+    def test_semantic_verification_is_fsynced_as_exact_request_bound_journal_event(self):
+        with tempfile.TemporaryDirectory() as directory:
+            journal = Path(directory) / "execution.jsonl"
+            env = {
+                "GATEWAY_EXECUTION_JOURNAL_PATH": str(journal),
+                "GATEWAY_REQUEST_ID": "gateway-journal-test",
+                "GATEWAY_REQUEST_DIGEST": "a" * 64,
+                "GATEWAY_TARGET_REPOSITORY": REPO,
+                "GATEWAY_OPERATION": "rest.request",
+                "GATEWAY_IDEMPOTENCY_KEY": "journal-key",
+                "GATEWAY_SOURCE_ISSUE_NUMBER": "17",
+                "GATEWAY_CURRENT_RUN_ID": "12345",
+            }
+            client = GitHubClient("token")
+            mutation_path = f"/repos/{REPO}/labels"
+            readback_path = f"/repos/{REPO}/labels/release"
+            client.mutation_evidence.append({
+                "sequence": 1,
+                "path": mutation_path,
+                "request_sha256": "b" * 64,
+                "outcome": "accepted",
+                "readbacks": [{
+                    "method": "GET", "path": readback_path, "http_status": 200,
+                    "observation": "read",
+                }],
+            })
+            with patch.dict(os.environ, env):
+                digest = client.record_semantic_verification(
+                    mutation_path, readback_path, ["name", "color"],
+                    {"name": "release", "color": "ff0000"},
+                )
+            records = [json.loads(line) for line in journal.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(records), 1)
+            self.assertEqual(records[0]["event"], "semantic_verified")
+            self.assertEqual(records[0]["request_id"], "gateway-journal-test")
+            self.assertEqual(records[0]["run_id"], "12345")
+            self.assertEqual(records[0]["mutation"]["semantic_verification"]["projection_sha256"], digest)
 
 
 class BranchContentPreservationTests(unittest.TestCase):
