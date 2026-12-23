@@ -274,3 +274,18 @@ This meets the five-observation threshold **only** for the request-only Preview 
 Run [#51373439789](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/51373439789) discovered one real lifecycle candidate and completed both discovery and observation successfully. Its discover artifact #17677569924 recorded 5 installation attempts (1 GraphQL Points request and 4 REST Core requests) over 3,136 ms. The verification artifact recorded 2 REST Core GETs over 862 ms. The observe artifact recorded 18 REST Core attempts over 9,070 ms, including one DELETE, four PATCH/POST mutation calls combined, and the remaining read operations; all listed groups were successful except one 4xx label lookup. The discover job runner wait/execution were 8 / 10 seconds; the observe job runner wait/execution were 7 / 22 seconds. The observe job completed successfully.
 
 This is a second candidate-bearing post-prefilter live validation, not a five-sample observer-with-candidate baseline. Together with run #51367894977 it demonstrates that the prefilter still finds and processes real lifecycle work, but it does not qualify target Apply execution or sustained capacity. The 4xx label lookup is retained as a status-class observation and is not interpreted as a successful mutation.
+
+
+### Instance qualification read sequence — five live samples (2026-12-23)
+
+Five completed, successful schema-v4 artifacts qualify the narrow GH-022 `gateway.instance.qualify/default` App-installation REST Core operation bucket. Each run recorded nine REST Core attempts and nine known cost units. Operation elapsed p50/p95 was **3,194 / 4,163 ms**. Runner wait p50/p95 was **23 / 285 s**; execute-job duration p50/p95 was **28 / 35 s**. The 285-second runner wait is a real outlier and remains visible.
+
+| Run ID | Artifact ID | Operation elapsed (ms) | REST Core attempts / cost units | Runner wait (s) | Execute duration (s) | Outcome |
+|---:|---:|---:|---:|---:|---:|---|
+| 51351947982 | 17670467202 | 3,194 | 9 / 9 | 19 | 35 | success |
+| 51350127839 | 17671006954 | 4,163 | 9 / 9 | 285 | 30 | success |
+| 51351330462 | 17671022197 | 3,361 | 9 / 9 | 23 | 28 | success |
+| 51351339723 | 17671390021 | 2,361 | 9 / 9 | 33 | 22 | success |
+| 51368949830 | 17677891649 | 2,859 | 9 / 9 | 8 | 24 | success |
+
+This meets the five-observation threshold for this narrow instance-qualification operation and REST Core resource bucket. It does not establish a general read-heavy baseline for every repository/ruleset read operation, nor does it cover Bootstrap Preview/Apply, scheduled recovery, or target execution. The cumulative remaining-unit snapshots in these artifacts are not per-operation quota deltas.
