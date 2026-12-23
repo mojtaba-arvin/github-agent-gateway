@@ -20,7 +20,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from gateway.api_contract import request_digest
-from gateway.operation_recovery import (\n    RecoveryJournalError, build_recovery_from_mutation_journal,\n    checkpoint_record, recovery_decisions,\n)
+from gateway.operation_recovery import (
+    RecoveryJournalError, build_recovery_from_mutation_journal,
+    checkpoint_record, recovery_decisions,
+)
 
 MAX_ARTIFACT_BYTES = 100_000_000
 MAX_JOURNAL_BYTES = 2 * 1024 * 1024
@@ -92,7 +95,14 @@ def semantic_readback_matches(token: str, target_repository: str, semantic: dict
                 return False
             observed = json.loads(response.read(2_000_001).decode("utf-8"))
     except urllib.error.HTTPError as error:
-        if fields == ["deleted"] and error.code == 404:
+        error_url = urllib.parse.urlsplit(error.geturl())
+        if (
+            fields == ["deleted"]
+            and error.code == 404
+            and error_url.scheme == "https"
+            and error_url.hostname == "api.github.com"
+            and error_url.path == path
+        ):
             observed = {"deleted": True}
         else:
             return False
