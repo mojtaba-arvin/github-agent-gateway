@@ -386,7 +386,8 @@ class BatchWorkflowContractTests(unittest.TestCase):
         self.assertIn("permission-pull-requests: read", workflow)
         self.assertIn("permission-issues: read", workflow)
         self.assertIn("permission-actions: read", workflow)
-        self.assertIn("public Gateway batch inbox only supports public targets", workflow)
+        script = (root / "scripts/cleanup_branch_batch.py").read_text(encoding="utf-8")
+        self.assertIn("public Gateway batch inbox only supports public targets", script)
 
     def _dispatch_fixtures(self):
         auth_body = "gateway-authorization:v1\n" + json.dumps(make_record())
