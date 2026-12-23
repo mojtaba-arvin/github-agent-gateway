@@ -38,6 +38,7 @@ MAX_RECOVERY_DISPATCHING_RECORDS=20
 # Closed legacy inbox history can exceed the normal 1,000-record active scan cap.
 MAX_TERMINAL_RECOVERY_PAGES=15
 MAX_TERMINAL_RECOVERY_ISSUES=1500
+MAX_MANUAL_REVIEW_CASES=MAX_ISSUES
 MANUAL_REVIEW_LABEL="gateway-reconciliation-required"
 LEGACY_MANUAL_REVIEW_LABEL="gateway-manual-review"
 LEGACY_AWAITING_MERGE_LABEL="gateway-awaiting-merge"
@@ -2477,6 +2478,22 @@ def main()->int:
         "workflow_runs":queue_workflow_state(token,owner,name,int(time.time()))}
     elapsed_ms=int((time.monotonic()-scan_started)*1000)
     lag_warning=queue_lag_warning(oldest_queued_age)
+    reconciliation_ages=[]
+    reconciliation_due_cases=0
+    reconciliation_open_by_reason={}
+    for item in manual_reviews:
+        code=str(item.get("reason_code") or "operational_state_uncertain")
+        reconciliation_open_by_reason[code]=reconciliation_open_by_reason.get(code,0)+1
+        try:
+            age=max(0,now-epoch(str(item.get("created_at") or "")))
+            reconciliation_ages.append(age)
+        except (ValueError,OverflowError):
+            pass
+        try:
+            if item.get("due_at") and epoch(str(item["due_at"]))<=now:
+                reconciliation_due_cases+=1
+        except (ValueError,OverflowError):
+            pass
     metrics={**METRICS,**mutation_evidence_summary(MUTATION_EVIDENCE),
         "scan_mode":scan_mode,"scan_elapsed_ms":elapsed_ms,"issues_scanned":len(issues),
         "requests_selected":len(ready),"batch_limit":MAX_BATCH,
@@ -2488,6 +2505,13 @@ def main()->int:
         "due_requests_not_selected_omitted":max(0,due_requests_seen-len(ready)-len(due_not_selected)),
         "next_scan":next_scan,"runner_state":runner_state,"concurrency_state":concurrency_state,
         "manual_review_count":inventory_counts["manual_review"] if scan_mode=="inventory_only" else len(manual_reviews),
+        "reconciliation_open_cases":len(manual_reviews),
+        "reconciliation_open_cases_by_reason":reconciliation_open_by_reason,
+        "reconciliation_open_case_oldest_age_seconds":max(reconciliation_ages,default=0),
+        "reconciliation_open_case_average_age_seconds":int(sum(reconciliation_ages)/len(reconciliation_ages)) if reconciliation_ages else 0,
+        "reconciliation_due_cases":reconciliation_due_cases,
+        "reconciliation_queue_capacity":MAX_MANUAL_REVIEW_CASES,
+        "reconciliation_queue_saturation_ratio":round(len(manual_reviews)/MAX_MANUAL_REVIEW_CASES,4),
         "inventory_counts":inventory_counts if scan_mode=="inventory_only" else {},
         "recovery_inventory_complete":recovery_inventory_complete if scan_mode=="recovery_only" else None,
         "recovery_dispatching_records_seen":recovery_dispatching_seen if scan_mode=="recovery_only" else 0,
