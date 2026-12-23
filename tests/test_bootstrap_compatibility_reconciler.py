@@ -214,17 +214,27 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
             "CHANGELOG.md",
         ]
         files = {path: (ROOT / path).read_text(encoding="utf-8") for path in paths}
+        baseline_catalog = json.loads(files["docs/reference/gateway/github-app-capabilities.json"])
+        baseline_capability = next(item for item in baseline_catalog["capabilities"] if item["id"] == "GH-021")
+        baseline_template = baseline_capability["parameters"]["template_update"]
+        baseline_template["release_version"] = "0.2.23"
+        baseline_template["release_tag"] = "v0.2.23"
+        baseline_template["release_commit"] = "41b015994c617fd1921d79c96daf1fc04fef08c6"
+        baseline_template["preview"]["values"]["source_commit"] = "41b015994c617fd1921d79c96daf1fc04fef08c6"
+        baseline_template["apply"]["values"]["source_commit"] = "41b015994c617fd1921d79c96daf1fc04fef08c6"
+        files["docs/reference/gateway/github-app-capabilities.json"] = json.dumps(baseline_catalog, indent=2, ensure_ascii=False) + "\n"
+        files["tests/test_bootstrap_adoption_contract.py"] = files["tests/test_bootstrap_adoption_contract.py"].replace("5ee42534d48b3a4ce0ded5daf30e669754735dee", "41b015994c617fd1921d79c96daf1fc04fef08c6")
         before_schema = json.loads(files["schemas/gateway-request-v1.schema.json"])
         adoption = next(item for item in before_schema["allOf"] if item.get("if", {}).get("properties", {}).get("operation", {}).get("const") == "bootstrap.adoption")
         initial_adoption_preview = next(item for item in adoption["then"]["properties"]["params"]["oneOf"] if item.get("properties", {}).get("operation", {}).get("const") == "preview")
         initial_pin = initial_adoption_preview["properties"]["source_commit"]["const"]
         old_primary = "41b015994c617fd1921d79c96daf1fc04fef08c6"
         release = {
-            "version": "0.2.24",
-            "tag": "v0.2.24",
-            "release_commit": "a" * 40,
-            "functional_source_commit": "b" * 40,
-            "descriptor_sha256": "c" * 64,
+            "version": "0.2.25",
+            "tag": "v0.2.25",
+            "release_commit": "5ee42534d48b3a4ce0ded5daf30e669754735dee",
+            "functional_source_commit": "7d5c3fd57d4207b34ccaf002ae3140508101d24c",
+            "descriptor_sha256": "1dec069e2274575ea10cb2f51688b8797b531c992f0b0174c4318dedabe718c1",
             "manifest_schema_versions": [2],
         }
 
@@ -233,11 +243,11 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         catalog = json.loads(rendered["docs/reference/gateway/github-app-capabilities.json"])
         capability = next(item for item in catalog["capabilities"] if item["id"] == "GH-021")
         template = capability["parameters"]["template_update"]
-        self.assertEqual(template["release_version"], "0.2.24")
-        self.assertEqual(template["release_commit"], "a" * 40)
-        self.assertEqual(template["functional_source_commit"], "b" * 40)
-        self.assertEqual(template["preview"]["values"]["source_commit"], "a" * 40)
-        self.assertEqual(template["apply"]["values"]["source_commit"], "a" * 40)
+        self.assertEqual(template["release_version"], "0.2.25")
+        self.assertEqual(template["release_commit"], "5ee42534d48b3a4ce0ded5daf30e669754735dee")
+        self.assertEqual(template["functional_source_commit"], "7d5c3fd57d4207b34ccaf002ae3140508101d24c")
+        self.assertEqual(template["preview"]["values"]["source_commit"], "5ee42534d48b3a4ce0ded5daf30e669754735dee")
+        self.assertEqual(template["apply"]["values"]["source_commit"], "5ee42534d48b3a4ce0ded5daf30e669754735dee")
         self.assertIn(old_primary, template["accepted_source_commits"])
 
         after_schema = json.loads(rendered["schemas/gateway-request-v1.schema.json"])
@@ -247,18 +257,18 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         self.assertEqual(after_initial["properties"]["source_commit"]["const"], initial_pin)
         for operation in ("template_update_preview", "template_update_apply"):
             variant = next(item for item in after_variants if item.get("properties", {}).get("operation", {}).get("const") == operation)
-            self.assertEqual(variant["properties"]["source_commit"]["default"], "a" * 40)
+            self.assertEqual(variant["properties"]["source_commit"]["default"], "5ee42534d48b3a4ce0ded5daf30e669754735dee")
             self.assertIn(old_primary, variant["properties"]["source_commit"]["enum"])
             if operation == "template_update_preview":
                 policy = variant["allOf"][0]
-                self.assertEqual(policy["if"]["properties"]["source_commit"]["not"]["const"], "a" * 40)
+                self.assertEqual(policy["if"]["properties"]["source_commit"]["not"]["const"], "5ee42534d48b3a4ce0ded5daf30e669754735dee")
 
         code = rendered["gateway/api_contract.py"]
-        self.assertIn('BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "' + "a" * 40 + '"', code)
+        self.assertIn('BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "' + "5ee42534d48b3a4ce0ded5daf30e669754735dee" + '"', code)
         self.assertIn('"' + old_primary + '"', code)
         self.assertIn('"0.3.6"', rendered["templates/target-agent-skill.json"])
-        self.assertIn("Bootstrap 0.2.24", rendered["skills/github-agent-gateway/SKILL.md"])
-        self.assertIn("Bootstrap v0.2.23", rendered[".github/agent-capabilities.md"])
+        self.assertIn("Bootstrap 0.2.25", rendered["skills/github-agent-gateway/SKILL.md"])
+        self.assertIn("Bootstrap v0.2.25", rendered[".github/agent-capabilities.md"])
         self.assertIn("0.3.5", rendered["CHANGELOG.md"])
 
 
