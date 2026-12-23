@@ -42,6 +42,7 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
+          permission-administration: read
 
       - name: Preflight and delete the authorized branch batch
         env:
