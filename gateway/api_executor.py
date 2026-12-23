@@ -393,7 +393,10 @@ class GitHubClient:
             raise TaskError("semantic verification is not bound to an accepted mutation")
         observations = [item for item in entry.get("readbacks", [])
                         if item.get("path") == readback_path and item.get("method") == "GET"
-                        and item.get("http_status") == 200 and item.get("observation") == "read"]
+                        and (
+                            (item.get("http_status") == 200 and item.get("observation") == "read")
+                            or (fields == ["deleted"] and item.get("http_status") == 404 and item.get("observation") == "not_found")
+                        )]
         if not observations:
             raise TaskError("semantic verification lacks an exact successful read-back")
         projection = {field: readback[field] for field in fields if field in readback}
@@ -3110,6 +3113,8 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
             if "https_enforced" in expected_body and readback.get("https_enforced") is not expected_body["https_enforced"]:
                 raise TaskError("Pages site read-back did not confirm requested https_enforced state")
         verified_fields = _verify_generic_rest_readback(method, p["path"], p.get("body"), readback)
+        if method == "DELETE":
+            verified_fields = ["deleted"]
         client.record_semantic_verification(repo + p["path"], readback_path, verified_fields, readback)
         return _result(op, "ok", {"method": method, "path": p["path"], "response": response,
                                  "readback": readback, "verified_fields": verified_fields, "verified": True})
