@@ -65,7 +65,7 @@ class GatewayReleaseValidationTests(unittest.TestCase):
         self.assertNotIn("contents: write", publish_job)
         self.assertNotIn("GH_TOKEN: ${{ github.token }}", workflow)
         self.assertLess(workflow.index("Reconfirm tag target before publication"), workflow.index("Mint least-privilege Gateway Release App token"))
-        self.assertLess(workflow.index("Mint least-privilege Gateway Release App token"), workflow.index("Create GitHub Release"))
+        self.assertLess(workflow.index("Mint least-privilege Gateway Release App token"), workflow.index("Create or verify GitHub Release"))
         self.assertIn("Build release provenance manifest", workflow)
         self.assertIn("Bind exact dated changelog heading into release notes", workflow)
         self.assertLess(workflow.index("Validate release metadata"), workflow.index("Bind exact dated changelog heading into release notes"))
@@ -75,13 +75,15 @@ class GatewayReleaseValidationTests(unittest.TestCase):
         self.assertNotIn("ref: main\\n          path: release-tools", workflow)
         self.assertIn("gateway-release-manifest.json#Gateway release provenance manifest", workflow)
         self.assertLess(workflow.index("Validate immutable self-consumer pin"), workflow.index("Run complete test suite on the tagged commit"))
+        self.assertIn("--expected-pin-sha", workflow)
+        self.assertIn("latest published Gateway Release", workflow)
         self.assertIn("permission-pull-requests: write", workflow)
         self.assertIn("gh pr create --repo", workflow)
         self.assertIn("gh pr merge", workflow)
         self.assertIn("--auto --squash", workflow)
         self.assertLess(workflow.index("Create or verify GitHub Release"), workflow.index("Promote self-consumer pin through an idempotent PR"))
         self.assertLess(workflow.index("Run complete test suite on the tagged commit"), workflow.index("Build release provenance manifest"))
-        self.assertLess(workflow.index("Build release provenance manifest"), workflow.index("Create GitHub Release"))
+        self.assertLess(workflow.index("Build release provenance manifest"), workflow.index("Create or verify GitHub Release"))
 
     def test_future_release_title_is_exactly_the_tag(self) -> None:
         root = Path(__file__).resolve().parents[1]
