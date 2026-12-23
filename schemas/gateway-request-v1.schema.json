@@ -218,6 +218,7 @@
                   "source_commit": {
                     "type": "string",
                     "enum": [
+                      "c8778886fda3d490cb95e9d02bfe25fad79b6031",
                       "f15d9003f51495a3998a972b7306a77f71852492",
                       "1b409e11345615b2a363d42bc8df2fd6697b01ea",
                       "55603992cf3fcc220fe5971596797dc6523fb47f",
@@ -256,8 +257,8 @@
                       "069145619687583c7f3bf0143cf6dc9c0007e9d5"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "Exact approved immutable Bootstrap source SHA. New GH-021 requests use immutable Bootstrap v0.2.19 release commit f15d9003f51495a3998a972b7306a77f71852492; its release manifest binds component version 0.2.19 to functional source commit 44d4d61b74093c154b88230bde60840739bf0626. Previous Bootstrap v0.2.18 release commit 1b409e11345615b2a363d42bc8df2fd6697b01ea, v0.2.17 release commit 55603992cf3fcc220fe5971596797dc6523fb47f and v0.2.16 release commit 9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e are compatibility-only for already-bound work; older approved Bootstrap sources remain compatibility-only for already-bound work. Compatibility-only revisions are accepted for Preview only with an exact existing_pr binding; Apply may retain them only with the exact prior Preview destination_base_sha, plan_digest, and idempotency_key. New Preview requests without existing_pr must use the primary source.",
-                    "default": "f15d9003f51495a3998a972b7306a77f71852492"
+                    "description": "Exact approved immutable Bootstrap source SHA. New GH-021 requests use immutable Bootstrap v0.2.20 release commit c8778886fda3d490cb95e9d02bfe25fad79b6031; its release manifest binds component version 0.2.19 to functional source commit a2476c86d9f131596d13bc1e800aebffdf07fa7b. Previous Bootstrap v0.2.18 release commit 1b409e11345615b2a363d42bc8df2fd6697b01ea, v0.2.17 release commit 55603992cf3fcc220fe5971596797dc6523fb47f and v0.2.16 release commit 9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e are compatibility-only for already-bound work; older approved Bootstrap sources remain compatibility-only for already-bound work. Compatibility-only revisions are accepted for Preview only with an exact existing_pr binding; Apply may retain them only with the exact prior Preview destination_base_sha, plan_digest, and idempotency_key. New Preview requests without existing_pr must use the primary source.",
+                    "default": "c8778886fda3d490cb95e9d02bfe25fad79b6031"
                   },
                   "existing_pr": {
                     "type": "object",
@@ -296,7 +297,7 @@
                       "properties": {
                         "source_commit": {
                           "not": {
-                            "const": "f15d9003f51495a3998a972b7306a77f71852492"
+                            "const": "c8778886fda3d490cb95e9d02bfe25fad79b6031"
                           }
                         }
                       },
@@ -333,6 +334,7 @@
                   "source_commit": {
                     "type": "string",
                     "enum": [
+                      "c8778886fda3d490cb95e9d02bfe25fad79b6031",
                       "f15d9003f51495a3998a972b7306a77f71852492",
                       "1b409e11345615b2a363d42bc8df2fd6697b01ea",
                       "55603992cf3fcc220fe5971596797dc6523fb47f",
@@ -371,8 +373,8 @@
                       "069145619687583c7f3bf0143cf6dc9c0007e9d5"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "Exact approved immutable Bootstrap source SHA. New GH-021 requests use immutable Bootstrap v0.2.19 release commit f15d9003f51495a3998a972b7306a77f71852492; its release manifest binds component version 0.2.19 to functional source commit 44d4d61b74093c154b88230bde60840739bf0626. Previous Bootstrap v0.2.18 release commit 1b409e11345615b2a363d42bc8df2fd6697b01ea, v0.2.17 release commit 55603992cf3fcc220fe5971596797dc6523fb47f and v0.2.16 release commit 9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e are compatibility-only for already-bound work; older approved Bootstrap sources remain compatibility-only for already-bound work. Compatibility-only revisions are accepted for Preview only with an exact existing_pr binding; Apply may retain them only with the exact prior Preview destination_base_sha, plan_digest, and idempotency_key. New Preview requests without existing_pr must use the primary source.",
-                    "default": "f15d9003f51495a3998a972b7306a77f71852492"
+                    "description": "Exact approved immutable Bootstrap source SHA. New GH-021 requests use immutable Bootstrap v0.2.20 release commit c8778886fda3d490cb95e9d02bfe25fad79b6031; its release manifest binds component version 0.2.19 to functional source commit a2476c86d9f131596d13bc1e800aebffdf07fa7b. Previous Bootstrap v0.2.18 release commit 1b409e11345615b2a363d42bc8df2fd6697b01ea, v0.2.17 release commit 55603992cf3fcc220fe5971596797dc6523fb47f and v0.2.16 release commit 9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e are compatibility-only for already-bound work; older approved Bootstrap sources remain compatibility-only for already-bound work. Compatibility-only revisions are accepted for Preview only with an exact existing_pr binding; Apply may retain them only with the exact prior Preview destination_base_sha, plan_digest, and idempotency_key. New Preview requests without existing_pr must use the primary source.",
+                    "default": "c8778886fda3d490cb95e9d02bfe25fad79b6031"
                   },
                   "destination_base_sha": {
                     "type": "string",
