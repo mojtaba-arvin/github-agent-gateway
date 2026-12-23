@@ -62,16 +62,25 @@ jobs:
 
       - name: Validate immutable self-consumer pin
         env:
+          RELEASE_TAG: ${{ inputs.tag }}
           RELEASE_SHA: ${{ steps.source.outputs.sha }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
+          previous_tag="$(curl -fsSL -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -r --arg current "$RELEASE_TAG" '[.[] | select(.draft == false and .tag_name != $current)] | sort_by(.published_at) | last | .tag_name // empty')"
+          if [[ -z "$previous_tag" ]]; then
+            echo "No previous published Gateway Release is available to qualify the self-consumer pin." >&2
+            exit 1
+          fi
+          git fetch --no-tags origin "refs/tags/$previous_tag"
+          expected_pin_sha="$(git rev-parse 'FETCH_HEAD^{commit}')"
           gateway_ref="$(python3 -c 'import json; print(json.load(open(".github/agent-gateway.json"))["gateway_ref"])')"
           git fetch --no-tags origin "$gateway_ref"
           python3 .gateway-release-tools/scripts/validate_gateway_self_pin.py \
             --root "$GITHUB_WORKSPACE" \
             --target-sha "$RELEASE_SHA" \
-            --repository "$GITHUB_REPOSITORY"
+            --repository "$GITHUB_REPOSITORY" \
+            --expected-pin-sha "$expected_pin_sha"
 
       - name: Validate release metadata
         env:
@@ -200,6 +209,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           gh auth setup-git
           git fetch origin main
+          git fetch --no-tags origin "refs/tags/$RELEASE_TAG"
           if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
             git fetch origin "$branch"
             git checkout -B "$branch" "origin/$branch"
