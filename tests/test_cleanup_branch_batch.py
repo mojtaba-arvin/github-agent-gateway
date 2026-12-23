@@ -440,7 +440,7 @@ class BatchWorkflowContractTests(unittest.TestCase):
         with patch("scripts.cleanup_branch_batch._run_gh", side_effect=[source_issue, auth_issue, {"private": False}]) as run_gh:
             result = validate_dispatch_context(
                 "token", REPO, "456", digest, request_id, "123",
-                "6056661", "mojtaba-arvin", "3656661",
+                "6056661", "mojtaba-arvin", "365439602",
             )
         self.assertEqual(result["target_repository"], REPO)
         self.assertEqual(result["record"]["batch_id"], "test-batch")
@@ -452,7 +452,7 @@ class BatchWorkflowContractTests(unittest.TestCase):
             with self.assertRaisesRegex(CleanupError, "only supports public targets"):
                 validate_dispatch_context(
                     "token", REPO, "456", digest, request_id, "123",
-                    "6056661", "mojtaba-arvin", "3656661",
+                    "6056661", "mojtaba-arvin", "365439602",
                 )
         self.assertEqual(run_gh.call_count, 3)
 
