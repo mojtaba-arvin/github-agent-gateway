@@ -430,7 +430,7 @@ def _get_inventory(repo: str, github_token: str, app_token: str, record: dict[st
     owner, name = repo.split("/", 1)
     requested_refs = [entry["ref"] for entry in record["refs"]]
     graph, rate = _graphql_state(app_token, owner, name, requested_refs)
-    branches_raw = _paginated(github_token, f"repos/{repo}/branches?per_page=100")
+    branches_raw = _paginated(app_token, f"repos/{repo}/branches?per_page=100")
     branches = {
         item["name"]: {
             "sha": ((item.get("commit") or {}).get("sha")),
@@ -438,16 +438,16 @@ def _get_inventory(repo: str, github_token: str, app_token: str, record: dict[st
         }
         for item in branches_raw if item.get("name")
     }
-    open_prs = _paginated(github_token, f"repos/{repo}/pulls?state=open&per_page=100")
+    open_prs = _paginated(app_token, f"repos/{repo}/pulls?state=open&per_page=100")
     open_issues = [
-        item for item in _paginated(github_token, f"repos/{repo}/issues?state=open&per_page=100")
+        item for item in _paginated(app_token, f"repos/{repo}/issues?state=open&per_page=100")
         if "pull_request" not in item
     ]
     active_runs: list[dict[str, Any]] = []
     for status in ACTIVE_RUN_STATUSES:
         active_runs.extend(
             _paginated(
-                github_token,
+                app_token,
                 f"repos/{repo}/actions/runs?status={status}&per_page=100",
                 "workflow_runs",
             )
@@ -492,22 +492,34 @@ def _summary(body: str) -> None:
 
 
 def main() -> int:
-    repo = os.environ["GITHUB_REPOSITORY"]
+    gateway_repo = os.environ["GITHUB_REPOSITORY"]
+    gateway_owner = gateway_repo.split("/", 1)[0]
     issue_number = int(os.environ["AUTH_ISSUE_NUMBER"])
     comment_body = os.environ["CLEANUP_COMMENT_BODY"]
     github_token = os.environ["GITHUB_TOKEN"]
     app_token = os.environ["GATEWAY_APP_TOKEN"]
     partial_result: dict[str, Any] | None = None
     try:
-        issue = _run_gh(github_token, f"repos/{repo}/issues/{issue_number}")
+        issue = _run_gh(github_token, f"repos/{gateway_repo}/issues/{issue_number}")
         if issue.get("state") != "closed" or (issue.get("user") or {}).get("id") != OWNER_ID:
             raise CleanupError("authorization issue must be closed and authored by the repository owner")
         body = issue.get("body") or ""
         digest = parse_comment_digest(comment_body)
         if body_digest(body) != digest:
             raise CleanupError("authorization issue body SHA-256 does not match the owner command")
-        record = parse_authorization(body, repo)
-        inventory = _get_inventory(repo, github_token, app_token, record)
+        lines = body.splitlines()
+        try:
+            envelope = json.loads("\\n".join(lines[1:]))
+            target_repo = envelope.get("target_repository")
+        except (json.JSONDecodeError, AttributeError, IndexError) as exc:
+            raise CleanupError("authorization target repository could not be resolved") from exc
+        if not isinstance(target_repo, str) or "/" not in target_repo:
+            raise CleanupError("authorization target repository is malformed")
+        target_owner, _ = target_repo.split("/", 1)
+        if target_owner.casefold() != gateway_owner.casefold():
+            raise CleanupError("batch target must belong to the Gateway repository owner")
+        record = parse_authorization(body, target_repo)
+        inventory = _get_inventory(target_repo, app_token, app_token, record)
         plan, rejected = validate_inventory_partial(record, inventory)
         remaining = int(inventory.get("graphql_rate_limit", {}).get("remaining", 0))
         proof_count = sum(1 for entry in record["refs"] if entry["disposition"] == "DELETE")
@@ -520,7 +532,7 @@ def main() -> int:
                 f"GraphQL quota is insufficient for this batch; remaining={remaining}, "
                 f"required={required}, resetAt={reset_at}. No refs were deleted."
             )
-        owner, name = repo.split("/", 1)
+        owner, name = target_repo.split("/", 1)
         fresh, _ = _graphql_state(app_token, owner, name, [item["ref"] for item in plan])
         if fresh["default_branch"] != inventory["default_branch"]:
             raise CleanupError("default branch changed between preflight and mutation")
@@ -562,7 +574,7 @@ def main() -> int:
             "verified": True,
             "graphql_mutation_errors": outcome["graphql_mutation_errors"],
         }
-        _post_comment(github_token, repo, issue_number, RESULT_PREFIX + "\n" + json.dumps(result, indent=2, sort_keys=True))
+        _post_comment(github_token, gateway_repo, issue_number, RESULT_PREFIX + "\n" + json.dumps(result, indent=2, sort_keys=True))
         _summary(
             "## Branch cleanup batch\\n\\n"
             + "\\n".join(
@@ -588,7 +600,7 @@ def main() -> int:
         try:
             _post_comment(
                 github_token,
-                repo,
+                gateway_repo,
                 issue_number,
                 "gateway-branch-cleanup-result:v1\n" + json.dumps(failure, indent=2, sort_keys=True),
             )
