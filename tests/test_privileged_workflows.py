@@ -56,5 +56,9 @@ class GatewayProductReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("gh auth setup-git", promotion)
         self.assertIn('git push origin "$branch"', promotion)
 
+    def test_self_pin_promotion_pr_title_uses_policy_safe_version_slug(self):
+        self.assertIn('--title "chore(release): promote gateway self-pin $version_slug"', self.workflow)
+        self.assertNotIn('--title "chore(release): promote gateway self-pin to $RELEASE_TAG"', self.workflow)
+
 if __name__ == "__main__":
     unittest.main()
