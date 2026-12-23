@@ -1577,7 +1577,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertIn("terminal_record(record,verified_result_comments)",source)
         self.assertIn('if author not in TRUSTED_RESULT_AUTHORS: continue',source)
         self.assertIn("queue_run_id",source)
-        self.assertIn('digest!=record.get("request_digest")',source)
+        self.assertIn("request_identity_mismatch_fields(request,digest,record)",source)
         self.assertIn('status=="queued" and issue.get("state")!="open"',source)
 if __name__=="__main__":
     unittest.main()
