@@ -143,6 +143,7 @@ class ReconciliationReasonTaxonomyTests(unittest.TestCase):
         )
 
     def test_manual_review_index_reports_reason_code_and_counts_each_issue_once(self):
+        had_previous = "reconciliation_reason_counts" in METRICS
         previous = METRICS.get("reconciliation_reason_counts")
         METRICS["reconciliation_reason_counts"] = 0
         try:
@@ -162,7 +163,10 @@ class ReconciliationReasonTaxonomyTests(unittest.TestCase):
                 "SOURCE_ADMISSION_IDENTITY_MISMATCH": 1,
             })
         finally:
-            METRICS["reconciliation_reason_counts"] = previous if isinstance(previous, dict) else {}
+            if had_previous:
+                METRICS["reconciliation_reason_counts"] = previous
+            else:
+                METRICS.pop("reconciliation_reason_counts", None)
 
     def test_unknown_or_incomplete_evidence_fails_closed(self):
         self.assertEqual(
