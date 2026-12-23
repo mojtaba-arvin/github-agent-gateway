@@ -33,7 +33,7 @@ Missing required evidence is recorded explicitly in `missing_evidence`; the case
 
 A no-reachable-change result is accepted only from a verifier registered for the exact operation. The proof must state `verified=true`, `no_reachable_change=true`, `automatic_replay_allowed=false`, zero reachable mutations, at least one read-back, a SHA-256 evidence digest, and a target-state SHA. Unknown verifier IDs or incomplete proofs remain open for owner review.
 
-The legacy Bootstrap GH-021 blob-only proof remains supported. The registry also defines verifier IDs for REST Git-object-only writes and pre-dispatch workflow claims; those verifiers must produce the full evidence object before lifecycle automation may close a case. No reconciliation path replays a possibly accepted mutation.
+The legacy Bootstrap GH-021 blob-only proof remains the only currently registered no-reachable-change verifier. REST Git-object-only and pre-dispatch workflow claims remain unregistered until concrete, trusted producers independently verify the mutation journal and exact target read-back; a target-supplied `reconciliation` object is not sufficient. No reconciliation path replays a possibly accepted mutation.
 
 ## Metrics
 
