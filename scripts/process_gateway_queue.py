@@ -983,9 +983,11 @@ def parse_result(body:str)->dict[str,Any]|None:
     for key in ("Request","Request digest","Target repository","Preview workflow run","Status","Workflow run","Queue workflow run","Target workflow run","Error category","Executor outcome","Stage","Retryable"):
         match=re.search(r"(?m)^"+re.escape(key)+r":\s*(.*?)\s*$",body)
         if match: fields[key]=match.group(1)
-    if not fields.get("Request") or not fields.get("Workflow run") or fields.get("Status") not in {"ok","error","failed","dispatched","dispatched_unmatched","already_dispatched","partial","rejected","duplicate","RESULT_UNCONFIRMED"}:
+    raw_status=fields.get("Status","")
+    normalized_status="RESULT_UNCONFIRMED" if raw_status.strip().casefold()=="result_unconfirmed" else raw_status
+    if not fields.get("Request") or not fields.get("Workflow run") or normalized_status not in {"ok","error","failed","dispatched","dispatched_unmatched","already_dispatched","partial","rejected","duplicate","RESULT_UNCONFIRMED"}:
         return None
-    parsed={"request_id":fields["Request"],"status":fields["Status"],"workflow_run":fields.get("Workflow run","")}
+    parsed={"request_id":fields["Request"],"status":normalized_status,"workflow_run":fields.get("Workflow run","")}
     if fields.get("Request digest"):
         parsed["request_digest"]=fields["Request digest"]
     if fields.get("Target repository"):
