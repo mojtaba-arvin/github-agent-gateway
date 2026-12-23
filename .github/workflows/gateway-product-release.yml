@@ -272,7 +272,7 @@ jobs:
               gh issue reopen "$issue_number" --repo "$GITHUB_REPOSITORY"
             fi
             gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
-              --title "chore(release): promote gateway self-pin to $RELEASE_TAG" \
+              --title "chore(release): promote gateway self-pin $version_slug" \
               --body "Automated post-publication self-consumer pin promotion. Updates the locator, Skill lock, and bootstrap desired-state manifest to $RELEASE_SHA and aligns the Skill version to $version. Closes #$issue_number. Uses a normal PR; no direct default-branch write or tag mutation."
             pr_number="$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --head "$branch" --json number --jq '.[0].number // empty')"
           fi
