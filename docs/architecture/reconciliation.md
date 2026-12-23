@@ -4,7 +4,7 @@ Gateway reconciliation is a bounded, read-only lifecycle for requests whose term
 
 ## Stable reason codes
 
-Every gateway-reconciliation:v1 notice carries a stable reason_code, a deterministic reconciliation_key, the immutable request identity, the evidence available, and the evidence still required.
+Every gateway-reconciliation:v1 notice carries a stable reason_code, a deterministic reconciliation_key, the immutable request identity, the evidence available, and the evidence still required. The notice also records `evidence_complete` and an explicit `missing_evidence` list. Missing values never change an unknown or partial outcome into success.
 
 | Reason code | Meaning | Required disposition |
 |---|---|---|
@@ -36,7 +36,7 @@ Private or visibility-unknown targets are not probed from the public inbox. Unsu
 
 The reconciliation identity is the SHA-256 digest of repository, request_id, request_digest, and reason_code separated by NUL bytes.
 
-Repeated queue delivery finds the trusted gateway-reconciliation:v1 notice for the same request identity and updates it in place. It does not create another owner notification. Legacy notices without a digest are upgraded in place when their request ID matches. The queue marker and original result comments remain append-only evidence.
+Repeated queue delivery finds the trusted gateway-reconciliation:v1 notice for the same request identity and updates it in place. It does not create another owner notification. Legacy notices without a digest are upgraded in place when their request ID matches. The queue marker and original result comments remain append-only evidence. Before creating a notice, the worker searches a bounded complete REST comment inventory (at most 10 pages / 1,000 comments); if pagination is truncated, it fails closed and does not risk creating a duplicate.
 
 ## Resolution rules
 
