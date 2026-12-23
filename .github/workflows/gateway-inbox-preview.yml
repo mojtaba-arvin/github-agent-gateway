@@ -87,6 +87,22 @@ jobs:
           set -euo pipefail
           python -m gateway.api_cli validate-contract --body-file gateway-request.txt
 
+      - name: Normalize title after request contract validation
+        id: normalize-title
+        if: steps.contract.outcome == 'success' && steps.target-visibility.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          python scripts/normalize_gateway_request_title.py
+          if [[ -s "$GITHUB_OUTPUT" ]]; then
+            source "$GITHUB_OUTPUT"
+          fi
+          if [[ -n "${title:-}" ]]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" -f "title=$title" >/dev/null
+          fi
+
       - name: Enforce visibility boundary before validation or dispatch
         id: target-visibility
         if: always() && steps.extract-request.outcome == 'success'
