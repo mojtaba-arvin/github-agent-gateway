@@ -138,9 +138,9 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         }
         found = {key: {} for key in payloads}
         payloads["checksums"] = (
-            f"{reconciler.sha256(payloads['descriptor'])}  {names['descriptor']}\\n"
-            f"{reconciler.sha256(payloads['manifest'])}  {names['manifest']}\\n"
-            f"{reconciler.sha256(payloads['archive'])}  {names['archive']}\\n"
+            f"{reconciler.sha256(payloads['descriptor'])}  {names['descriptor']}\n"
+            f"{reconciler.sha256(payloads['manifest'])}  {names['manifest']}\n"
+            f"{reconciler.sha256(payloads['archive'])}  {names['archive']}\n"
         ).encode("utf-8")
         reconciler.verify_release_checksums(found, payloads, names, payloads["checksums"].decode("utf-8"))
 
