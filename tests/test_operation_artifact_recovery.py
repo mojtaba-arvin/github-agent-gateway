@@ -65,6 +65,21 @@ class OperationArtifactRecoveryTests(unittest.TestCase):
             self.assertFalse(semantic_readback_matches("token", REPOSITORY, semantic))
             urlopen.assert_not_called()
 
+    def test_semantic_readback_supports_nested_verified_fields(self):
+        observed = {"ref": "refs/heads/topic", "object": {"sha": "b" * 40}}
+        projection = {"ref": observed["ref"], "object.sha": observed["object"]["sha"]}
+        encoded = json.dumps(projection, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+        response = BytesIO(json.dumps(observed).encode())
+        response.status = 200
+        response.geturl = lambda: "https://api.github.com/repos/owner/target/git/ref/heads/topic"
+        semantic = {
+            "readback_path": "/repos/owner/target/git/ref/heads/topic",
+            "fields": ["ref", "object.sha"],
+            "projection_sha256": hashlib.sha256(encoded).hexdigest(),
+        }
+        with patch("scripts.recover_operation_artifact.urllib.request.urlopen", return_value=response):
+            self.assertTrue(semantic_readback_matches("token", REPOSITORY, semantic))
+
     def test_semantic_readback_rejects_changed_current_projection(self):
         observed = {"name": "different", "color": "ff0000"}
         response = BytesIO(json.dumps(observed).encode())
