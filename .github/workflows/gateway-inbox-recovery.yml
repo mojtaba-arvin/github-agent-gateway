@@ -22,6 +22,16 @@ on:
         required: false
         default: ""
         type: string
+      gateway_operation_recovery_issue_number:
+        description: Exact Gateway source Issue whose Apply mutation artifact should be recovered read-only
+        required: false
+        default: ""
+        type: string
+      gateway_operation_recovery_run_id:
+        description: Exact completed Gateway Apply workflow run ID for that source Issue
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -116,3 +126,40 @@ jobs:
           path: gateway-recovery-api-usage.json
           if-no-files-found: ignore
           retention-days: 30
+
+  operation-recovery:
+    if: inputs.gateway_operation_recovery_issue_number != '' && inputs.gateway_operation_recovery_run_id != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: gateway-operation-recovery-${{ inputs.gateway_operation_recovery_issue_number }}-${{ inputs.gateway_operation_recovery_run_id }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+    steps:
+      - name: Check out protected Gateway source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Retrieve and reconcile the exact Apply mutation artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GATEWAY_OPERATION_RECOVERY_ISSUE_NUMBER: ${{ inputs.gateway_operation_recovery_issue_number }}
+          GATEWAY_OPERATION_RECOVERY_RUN_ID: ${{ inputs.gateway_operation_recovery_run_id }}
+        run: python scripts/recover_operation_artifact.py
+      - name: Upload bounded operation recovery decision evidence
+        if: always() && hashFiles('gateway-operation-recovery-report.json') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gateway-operation-recovery-${{ inputs.gateway_operation_recovery_issue_number }}-${{ inputs.gateway_operation_recovery_run_id }}
+          path: gateway-operation-recovery-report.json
+          if-no-files-found: ignore
+          retention-days: 90
