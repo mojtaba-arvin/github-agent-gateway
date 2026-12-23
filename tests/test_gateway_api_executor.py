@@ -79,8 +79,8 @@ class MutationJournalPersistenceTests(unittest.TestCase):
             })
             with patch.dict(os.environ, env):
                 digest = client.record_semantic_verification(
-                    mutation_path, readback_path, ["name", "color"],
-                    {"name": "release", "color": "ff0000"},
+                    mutation_path, readback_path, ["name", "object.sha", "description"],
+                    {"name": "release", "object": {"sha": "b" * 40}, "description": None},
                 )
             records = [json.loads(line) for line in journal.read_text(encoding="utf-8").splitlines()]
             self.assertEqual(len(records), 1)
