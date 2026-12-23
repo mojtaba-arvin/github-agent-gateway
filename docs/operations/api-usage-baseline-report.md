@@ -149,3 +149,15 @@ Five completed `Gateway target workflow lifecycle observer` runs were read back 
 Nearest-rank statistics for this single idle-discovery class (n=5): discovery elapsed p50/p95 **17,929 / 22,677 ms**; installation GraphQL group elapsed p50/p95 **14,798 / 18,562 ms**; installation REST Core group elapsed p50/p95 **3,131 / 4,115 ms**. Each run recorded 40 installation GraphQL points and 4 installation REST Core calls, all with 2xx status. Resource snapshots are retained in the individual artifacts and must not be subtracted across runs because they are cumulative snapshots.
 
 Interpretation: the observer's idle discovery pass has a measurable GraphQL-heavy API footprint even when it finds no lifecycle work. This qualifies only the `gateway.target_workflow_observer/discover` idle class. Since the `observe` job was skipped in all five runs, this sample does not provide target Actions-read cost, mutation/read-back evidence, runner wait, target execution time, or any Apply/Preview workload coverage. Do not treat the five discovery runs as the missing five Apply or target-observation samples.
+
+
+### Root-cause attribution for the idle observer samples
+
+A read-only live inventory of the two discovery indexes established the source of the 40 GraphQL calls:
+
+- `gateway-target-run`: 0 matching issues.
+- `gateway-manual-review`: 200 matching issues across two REST pages; all 200 were closed.
+- All 200 manual-review issue bodies were inspected. None contained a `workflow.run.cancel` request envelope; 7 contained other Gateway request envelopes and 193 were legacy/non-envelope bodies.
+- The discovery implementation nevertheless fetched comments for all 200 manual-review issues. At five issues per GraphQL batch, that caused the 40 GraphQL requests measured above. The `observe` job was skipped because none of the comments produced an authenticated unconfirmed-cancel candidate.
+
+The safe optimization filters manual-review issues by the exact request envelope and `workflow.run.cancel` operation before comment retrieval. The existing `validate_unconfirmed_cancel_result` remains the authorization boundary, and closed cancellation issues remain eligible. The implementation and regression tests were merged in PR #13740 (merge commit `82da6e5d1deae630ac42313b5f43892446aac9a1`), tracked by Issue #13735. This attribution supersedes any assumption that the 40-call cost came from the `gateway-target-run` index.
