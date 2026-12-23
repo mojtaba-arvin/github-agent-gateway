@@ -1,0 +1,60 @@
+# Bootstrap release compatibility reconciliation
+
+## Purpose
+
+Existing-consumer Template Update consumes an immutable Bootstrap release commit. Bootstrap and Gateway publish independently, so a valid Bootstrap release does not prove that the running Gateway accepts its source commit. Gateway must discover and qualify new Bootstrap releases before advertising them for new Preview requests.
+
+## Ownership and trust boundary
+
+- Bootstrap publishes immutable release assets and the canonical `bootstrap-compatibility.json` descriptor.
+- Gateway is the only writer to its own source registry, API contract, schemas, catalog, tests, and Skill documentation.
+- The reconciler runs in Gateway Actions using only Gateway's own `GITHUB_TOKEN` permissions to create a Gateway Issue, branch, and PR.
+- Bootstrap receives no Gateway token, PAT, App key, installation token, or write permission.
+- A Bootstrap release remains valid even when Gateway is offline or rejects its descriptor.
+
+## Release qualification
+
+The scheduled/manual workflow paginates all public stable Bootstrap releases and ignores pre-descriptor historical releases. For each candidate descriptor it verifies:
+
+1. Stable `vMAJOR.MINOR.PATCH` tag and exact dereferenced Git commit.
+2. Descriptor schema version, component identity, version, tag, tag commit, functional source commit, supported manifest schema versions, Gateway operation channel, protocol, and pending status.
+3. GitHub asset digests and SHA256SUMS entries for descriptor, release manifest, and source archive.
+4. Release-manifest product/version/tag/source commit and exact source-archive SHA-256.
+5. Existence of both the tag commit and functional source commit in the Bootstrap repository.
+
+The tag/release commit and functional source commit are different fields and are never substituted for each other. Unsupported or contradictory metadata fails closed.
+
+## Reconciliation transaction
+
+The GH-021 capability catalog stores the current Template Update release version, tag, release commit, functional source commit, and descriptor digest. The reconciler compares verified descriptors by numeric semantic version, rejects downgrades, and selects the newest verified release.
+
+For each new primary source it generates one deterministic issue and branch keyed by tag, release SHA, and descriptor digest. Repeated schedule/manual runs reuse the same issue, branch, or open PR. The generated PR updates together:
+
+- executable Template Update source pin and compatibility set;
+- strict Preview/Apply source enums/defaults;
+- machine-readable capability catalog and provenance metadata;
+- human-readable capability contract and operator Skill;
+- regression tests proving initial adoption remains independently pinned;
+- Gateway patch version, release changelog, and future-consumer Skill template.
+
+All previous immutable sources remain in the explicit compatibility set for already-bound work. They are never promoted to the primary source. New Preview requests without an exact existing-PR binding use only the primary source. Apply remains bound to its exact prior Preview. No consumer Apply is triggered by Bootstrap release discovery.
+
+## Publication and readiness
+
+The generated PR uses the ordinary Gateway PR gate and enables GitHub Auto-merge; no check is bypassed. The new source is not active until the Gateway compatibility PR is merged and a compatible Gateway release is published. The self-consumer stays pinned to the previous immutable Gateway release during release preparation; the existing post-publication self-pin promotion updates it only after publication is read back.
+
+Consumer Preview replay is a separate, bounded rollout step. It must not be coupled to release discovery and must never auto-Apply.
+
+## Failure and retry semantics
+
+- Missing descriptor: historical release; skip.
+- Malformed descriptor, incomplete pagination, digest mismatch, tag/source mismatch, unsupported protocol, or missing manifest evidence: fail the run without changing active pins.
+- Duplicate discovery: no duplicate issue, branch, or PR.
+- Out-of-order release: never downgrade the catalog primary.
+- Partial branch/PR creation: deterministic retry resumes the exact branch and content.
+- Existing open PR: reuse it; merged PR: treat as terminal success.
+- Gateway unavailable: Bootstrap release remains published and Gateway stays on its last verified source.
+
+## Acceptance
+
+Tests cover numeric SemVer ordering, strict checksum parsing, immutable provenance, preservation of old sources, separation from initial adoption, deterministic generation, and retry-safe issue/branch/PR behavior. A live acceptance run must verify a new descriptor, produce one PR, re-run as a no-op, pass the full Gateway PR gate, merge, publish a compatible Gateway release, and independently read back the release before any consumer Preview replay is eligible.

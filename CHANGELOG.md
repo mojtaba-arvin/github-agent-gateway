@@ -7,6 +7,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Added
+- Add a scheduled and manually dispatchable, fail-closed Bootstrap release compatibility reconciler. It verifies immutable release descriptors and provenance, then creates one idempotent, policy-gated Gateway PR for a newer Template Update source without granting Bootstrap cross-repository write access (GH-021, #13087).
+
 ## [0.3.3] - 2026-12-23
 
 ### Fixed
