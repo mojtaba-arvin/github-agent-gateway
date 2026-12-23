@@ -38,12 +38,13 @@ def validate_self_pin(root: Path, target_sha: str, repository: str, expected_pin
     try:
         config = json.loads((root / CONFIG_PATH).read_text(encoding="utf-8"))
         lock = json.loads((root / LOCK_PATH).read_text(encoding="utf-8"))
+        manifest = json.loads((root / "bootstrap-manifest.json").read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise SelfPinValidationError(f"cannot read self-consumer config/lock: {exc}") from exc
 
     source = lock.get("source") if isinstance(lock, dict) else None
-    if not isinstance(config, dict) or not isinstance(source, dict):
-        raise SelfPinValidationError("self-consumer config and lock must be JSON objects")
+    if not isinstance(config, dict) or not isinstance(source, dict) or not isinstance(manifest, dict):
+        raise SelfPinValidationError("self-consumer config, lock, and bootstrap manifest must be JSON objects")
     if config.get("gateway_repository") != repository:
         raise SelfPinValidationError("gateway_repository does not match the release repository")
     if config.get("gateway_ref") != source.get("ref"):
@@ -57,6 +58,11 @@ def validate_self_pin(root: Path, target_sha: str, repository: str, expected_pin
         raise SelfPinValidationError("gateway_ref does not match the latest published release target")
     if config.get("gateway_skill_version") != lock.get("version"):
         raise SelfPinValidationError("gateway_skill_version and Skill lock version must be identical")
+    desired_gateway = manifest.get("desired_state", {}).get("components", {}).get("github-agent-gateway", {})
+    if manifest.get("gateway", {}).get("commit") != pinned_sha or desired_gateway.get("commit") != pinned_sha:
+        raise SelfPinValidationError("bootstrap manifest gateway commit must match the immutable self-consumer pin")
+    if manifest.get("gateway", {}).get("skill_version") != lock.get("version") or desired_gateway.get("version") != lock.get("version"):
+        raise SelfPinValidationError("bootstrap manifest gateway versions must match the Skill lock version")
     if source.get("path") != SKILL_PATH or source.get("version_file") != "VERSION":
         raise SelfPinValidationError("Skill lock must reference the canonical Skill and VERSION paths")
     if source.get("repository_config") != CONFIG_PATH or source.get("repository_field") != "gateway_repository" or source.get("ref_field") != "gateway_ref":
