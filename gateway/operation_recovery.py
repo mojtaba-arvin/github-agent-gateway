@@ -199,8 +199,18 @@ def recovery_decisions(
         key = record.get("step_key")
         step = by_key.get(key)
         event = record.get("event")
-        if step is None or record.get("step_id") != step["step_id"] or event not in STEP_EVENTS:
+        if (
+            step is None
+            or record.get("step_id") != step["step_id"]
+            or event not in STEP_EVENTS
+            or set(record) != {"schema_version", "event", "identity", "plan_sha256", "step_key", "step_id", "evidence_sha256"}
+        ):
             raise RecoveryJournalError("checkpoint does not match the operation plan")
+        evidence = record.get("evidence_sha256", "")
+        if evidence and (not isinstance(evidence, str) or not SHA256_RE.fullmatch(evidence)):
+            raise RecoveryJournalError("checkpoint evidence digest is invalid")
+        if event == "step_verified" and not evidence:
+            raise RecoveryJournalError("verified checkpoint lacks semantic read-back evidence")
         previous = latest.get(key, "")
         if event not in allowed_transitions[previous]:
             raise RecoveryJournalError(f"invalid checkpoint transition for {key}: {previous} -> {event}")
