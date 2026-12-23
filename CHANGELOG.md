@@ -10,6 +10,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ## [0.3.6] - 2026-12-23
 
 ### Fixed
+- Use the published Bootstrap v0.2.25 release commit as the primary source for new existing-consumer Template Update requests; retain Bootstrap v0.2.23 and earlier revisions only for already-bound compatibility.
+
+### Fixed
 - Reconcile existing-consumer Template Update to Bootstrap 0.2.25 from its verified release descriptor; preserve older immutable sources only for bound compatibility.
 
 
