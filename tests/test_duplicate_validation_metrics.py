@@ -104,5 +104,60 @@ class DuplicateValidationMetricsTests(unittest.TestCase):
         self.assertIn('"graphql_requests": 1', helper)
         self.assertIn('"graphql_searches": 1 + int(requires_idempotency_search)', helper)
         self.assertIn('"idempotency_searches": int(requires_idempotency_search)', helper)
+
+    def test_preview_duplicate_validation_usage_artifact_is_schema_v4_and_sanitized(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from scripts.check_duplicate_request import write_duplicate_validation_usage
+
+        response = {"data": {"rateLimit": {"cost": 2, "remaining": 4780, "resetAt": "2026-12-23T16:01:19Z"}}}
+        metrics = {"graphql_cost": 2}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "usage.json"
+            self.assertTrue(write_duplicate_validation_usage(response, metrics, 123, path))
+            artifact = json.loads(path.read_text())
+        self.assertEqual(artifact["schema_version"], 4)
+        self.assertEqual(artifact["operation"], "gateway.inbox.preview.duplicate_validation")
+        self.assertEqual(artifact["operation_variant"], "duplicate_validation_with_idempotency")
+        self.assertEqual(artifact["request_count"], 1)
+        self.assertEqual(artifact["elapsed_ms"], 123)
+        self.assertEqual(artifact["groups"][0]["credential_kind"], "job_token")
+        self.assertEqual(artifact["groups"][0]["resource_class"], "graphql_points")
+        self.assertEqual(artifact["groups"][0]["rate_limit_cost"], 2)
+        self.assertEqual(artifact["rate_limits"][0]["remaining_units"], 4780)
+        serialized = json.dumps(artifact)
+        for secret in ("owner/repo", "issue-123", "secret-token", "idempotency-key", "raw-query"):
+            self.assertNotIn(secret, serialized)
+
+    def test_preview_workflow_uploads_only_scoped_duplicate_validation_artifact(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github/workflows/gateway-inbox-preview.yml").read_text()
+        self.assertIn("GRAPHQL_REQUEST_STARTED_MS", workflow)
+        self.assertIn("GRAPHQL_REQUEST_ELAPSED_MS", workflow)
+        self.assertIn("--usage-file gateway-preview-duplicate-validation-api-usage.json", workflow)
+        self.assertIn("gateway-preview-duplicate-validation-api-usage-${{ github.run_id }}", workflow)
+        self.assertIn("steps.duplicate-validation.outcome == 'success'", workflow)
+        self.assertIn("retention-days: 7", workflow)
+
+
+
+    def test_preview_duplicate_validation_request_only_variant_and_malformed_response(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from scripts.check_duplicate_request import write_duplicate_validation_usage
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "usage.json"
+            response = {"data": {"rateLimit": {"cost": 1, "remaining": 4900, "resetAt": "2026-12-23T16:01:19Z"}}}
+            self.assertTrue(write_duplicate_validation_usage(response, {"graphql_cost": 1, "idempotency_searches": 0}, 80, path))
+            artifact = json.loads(path.read_text())
+        self.assertEqual(artifact["operation_variant"], "duplicate_validation_request_only")
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(ValueError):
+                write_duplicate_validation_usage({"data": {}}, {"graphql_cost": 1}, 80, Path(directory) / "bad.json")
+
 if __name__ == "__main__":
     unittest.main()

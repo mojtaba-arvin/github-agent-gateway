@@ -4,6 +4,8 @@ import json
 import os
 import re
 import sys
+import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +14,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from gateway.api_contract import release_workflow_idempotency_key
+from gateway.api_usage import ApiUsageCollector
 
 
 class DuplicateValidationError(ValueError):
@@ -194,6 +197,58 @@ def validate_duplicate_request(
     }
 
 
+
+def write_duplicate_validation_usage(
+    response: dict[str, Any], metrics: dict[str, int | str], elapsed_ms: int, path: str | Path
+) -> bool:
+    """Write one sanitized schema-v4 record for the measured Preview GraphQL request."""
+    if type(elapsed_ms) is not int or elapsed_ms < 0:
+        raise ValueError("GraphQL request elapsed time must be a non-negative integer")
+    data = response.get("data") if isinstance(response, dict) else None
+    rate_limit = data.get("rateLimit") if isinstance(data, dict) else None
+    if not isinstance(rate_limit, dict):
+        raise ValueError("GraphQL rate-limit observation is missing")
+    collector = ApiUsageCollector(
+        "gateway.inbox.preview.duplicate_validation", "GH-001",
+        "duplicate_validation_with_idempotency" if metrics.get("idempotency_searches", 0) else "duplicate_validation_request_only"
+    )
+    cost = metrics.get("graphql_cost")
+    collector.record(
+        credential_kind="job_token", api_family="graphql", method="POST", endpoint="/graphql",
+        status_code=200, elapsed_ms=elapsed_ms,
+        headers={"X-RateLimit-Resource": "graphql"},
+        rate_limit_cost=cost if type(cost) is int and cost >= 0 else None,
+    )
+    snapshot = collector.snapshot()
+    remaining = rate_limit.get("remaining")
+    reset_at = rate_limit.get("resetAt")
+    rate_snapshot: dict[str, Any] = {
+        "credential_kind": "job_token", "resource_class": "graphql_points",
+        "resource": "graphql", "observed_at_epoch": int(time.time()),
+        "secondary_rate_limit": False,
+    }
+    if type(remaining) is int and remaining >= 0:
+        rate_snapshot["remaining"] = str(remaining)
+        rate_snapshot["remaining_units"] = remaining
+    if isinstance(reset_at, str):
+        try:
+            reset_epoch = int(datetime.fromisoformat(reset_at.replace("Z", "+00:00")).timestamp())
+        except ValueError:
+            reset_epoch = None
+        if reset_epoch is not None:
+            rate_snapshot["reset"] = str(reset_epoch)
+            rate_snapshot["reset_at_epoch"] = reset_epoch
+    snapshot["rate_limits"] = [rate_snapshot]
+    try:
+        Path(path).write_text(
+            json.dumps(snapshot, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n",
+            encoding="utf-8",
+        )
+        return True
+    except OSError:
+        return False
+
+
 def main() -> int:
     import argparse
     from pathlib import Path
@@ -206,6 +261,8 @@ def main() -> int:
     parser.add_argument("--operation", default="")
     parser.add_argument("--target-repository", default="")
     parser.add_argument("--request-digest", default="")
+    parser.add_argument("--elapsed-ms", type=int)
+    parser.add_argument("--usage-file")
     args = parser.parse_args()
     response = json.loads(Path(args.response_file).read_text(encoding="utf-8"))
     try:
@@ -227,6 +284,10 @@ def main() -> int:
                 output.write(f"error_code={exc.code}\n")
                 output.write(f"error_message={str(exc)}\n")
         raise SystemExit(str(exc))
+    if args.usage_file:
+        if args.elapsed_ms is None:
+            raise SystemExit("--usage-file requires --elapsed-ms measured around the GraphQL HTTP request")
+        write_duplicate_validation_usage(response, metrics, args.elapsed_ms, args.usage_file)
     print("Duplicate request and idempotency admission checks passed.")
     print(" ".join(f"{key}={value}" for key, value in metrics.items()))
     output_path = os.environ.get("GITHUB_OUTPUT")
