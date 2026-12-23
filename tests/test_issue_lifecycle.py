@@ -82,6 +82,43 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
         self.assertEqual(close_reason_for_result("ok", noop), "completed")
 
 
+    def test_registered_rest_verifier_can_close_a_verified_no_reachable_change(self):
+        result = {
+            "operation": "rest.request",
+            "data": {
+                "reconciliation": {
+                    "verifier_id": "rest-git-objects-unreachable-v1",
+                    "verified": True,
+                    "no_reachable_change": True,
+                    "automatic_replay_allowed": False,
+                    "reachable_mutations": 0,
+                    "readback_count": 1,
+                    "target_state_sha256": "a" * 40,
+                    "evidence_sha256": "b" * 64,
+                }
+            },
+        }
+        self.assertEqual(close_reason_for_result("error", result), "not_planned")
+
+    def test_unregistered_or_incomplete_no_reachable_change_proof_stays_open(self):
+        base = {
+            "operation": "rest.request",
+            "data": {"reconciliation": {
+                "verifier_id": "unregistered-verifier",
+                "verified": True, "no_reachable_change": True,
+                "automatic_replay_allowed": False, "reachable_mutations": 0,
+                "readback_count": 1, "target_state_sha256": "a" * 40,
+                "evidence_sha256": "b" * 64,
+            }},
+        }
+        self.assertIsNone(close_reason_for_result("error", base))
+        base["data"]["reconciliation"]["verifier_id"] = "rest-git-objects-unreachable-v1"
+        base["data"]["reconciliation"]["automatic_replay_allowed"] = True
+        self.assertIsNone(close_reason_for_result("error", base))
+        base["data"]["reconciliation"]["automatic_replay_allowed"] = False
+        base["data"]["reconciliation"]["reachable_mutations"] = 1
+        self.assertIsNone(close_reason_for_result("error", base))
+
     def test_verified_blob_only_bootstrap_failure_closes_without_reconciliation(self):
         result = {
             "capability_id": "GH-021",
