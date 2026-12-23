@@ -2498,6 +2498,13 @@ def main()->int:
                 reconciliation_due_cases+=1
         except (ValueError,OverflowError):
             pass
+    reconciliation_resolution_count=sum(
+        int(value) for value in METRICS.get("reconciliation_resolutions_by_outcome",{}).values()
+    )
+    reconciliation_false_positive_rate=(
+        round(int(METRICS.get("reconciliation_false_positive_count",0))/reconciliation_resolution_count,4)
+        if reconciliation_resolution_count else 0.0
+    )
     metrics={**METRICS,**mutation_evidence_summary(MUTATION_EVIDENCE),
         "scan_mode":scan_mode,"scan_elapsed_ms":elapsed_ms,"issues_scanned":len(issues),
         "requests_selected":len(ready),"batch_limit":MAX_BATCH,
@@ -2514,6 +2521,8 @@ def main()->int:
         "reconciliation_open_case_oldest_age_seconds":max(reconciliation_ages,default=0),
         "reconciliation_open_case_average_age_seconds":int(sum(reconciliation_ages)/len(reconciliation_ages)) if reconciliation_ages else 0,
         "reconciliation_due_cases":reconciliation_due_cases,
+        "reconciliation_resolution_count":reconciliation_resolution_count,
+        "reconciliation_false_positive_rate":reconciliation_false_positive_rate,
         "reconciliation_queue_capacity":MAX_MANUAL_REVIEW_CASES,
         "reconciliation_queue_saturation_ratio":round(len(manual_reviews)/MAX_MANUAL_REVIEW_CASES,4),
         "inventory_counts":inventory_counts if scan_mode=="inventory_only" else {},
