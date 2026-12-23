@@ -295,7 +295,7 @@ def recovery_decisions(
     by_key = {step["key"]: step for step in plan["steps"]}
     latest: dict[str, str] = {}
     allowed_transitions = {
-        "": {"step_started"},
+        "": {"step_started", "step_verified", "step_rejected", "step_ambiguous"},
         "step_started": {"step_started", "step_verified", "step_rejected", "step_ambiguous"},
         "step_ambiguous": {"step_ambiguous", "step_verified"},
         "step_verified": {"step_verified"},
