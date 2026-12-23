@@ -360,7 +360,7 @@ def _redact_graphql_diagnostic_message(message: str) -> str:
         (r"(?i)\bBearer\s+[^\s,;]+", "Bearer [redacted]"),
         (r"(?i)\b(?:token|secret|password|authorization|cookie|client_secret)\s*[:=]\s*[^\s,;]+", "[redacted]"),
         (r"(?i)https?://[^\s\])}>,;]+", "[url]"),
-        (r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", "[email]"),
+        (r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", "[email]"),
         (r"\b[0-9a-f]{8}-[0-9a-f-]{27,}\b", "[id]"),
         (r"\b[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\b", "[repository]"),
     )
