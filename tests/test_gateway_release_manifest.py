@@ -33,6 +33,12 @@ class GatewayReleaseManifestTests(unittest.TestCase):
         (self.root / ".github/agent-gateway-skill.json").write_text(json.dumps({
             "source": {"ref": "a" * 40}, "version": "1.2.0"
         }), encoding="utf-8")
+        (self.root / "bootstrap-manifest.json").write_text(json.dumps({
+            "gateway": {"commit": "a" * 40, "skill_version": "1.2.0"},
+            "desired_state": {"components": {"github-agent-gateway": {
+                "commit": "a" * 40, "version": "1.2.0"
+            }}}
+        }), encoding="utf-8")
         self.notes = self.root / "release-notes.md"
         self.notes.write_text(
             "# GitHub Agent Gateway v1.2.0\n\n"
