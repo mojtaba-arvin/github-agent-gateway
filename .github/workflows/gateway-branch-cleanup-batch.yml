@@ -41,12 +41,13 @@ jobs:
           AUTH_ISSUE_STATE: ${{ github.event.issue.state }}
           CLEANUP_COMMENT_BODY: ${{ github.event.comment.body }}
           GATEWAY_OWNER: ${{ github.repository_owner }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           python - <<'PY'
           import json
           import os
 
-          from scripts.cleanup_branch_batch import body_digest, parse_authorization, parse_comment_digest
+          from scripts.cleanup_branch_batch import _run_gh, body_digest, parse_authorization, parse_comment_digest
 
           body = os.environ.get("AUTH_ISSUE_BODY") or ""
           comment = os.environ.get("CLEANUP_COMMENT_BODY") or ""
@@ -67,6 +68,9 @@ jobs:
           owner, name = target.split("/", 1)
           if owner.casefold() != os.environ["GATEWAY_OWNER"].casefold():
               raise SystemExit("batch target must belong to the Gateway repository owner")
+          target_metadata = _run_gh(os.environ["GITHUB_TOKEN"], f"repos/{target}")
+          if target_metadata.get("private") is not False:
+              raise SystemExit("public Gateway batch inbox only supports public targets; use a private Gateway for private repositories")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write(f"repository_name={name}\n")
           PY
