@@ -1,6 +1,5 @@
 """Dispatch due initial and rate-limited Gateway requests through one durable queue."""
 from __future__ import annotations
-from gateway.result_rendering import extract_result_json
 import hashlib, json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timezone, timedelta
 from functools import wraps
@@ -8,6 +7,7 @@ from pathlib import Path
 # Direct script execution starts in scripts/; restore the repository import root.
 ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
+from gateway.result_rendering import extract_result_json
 from typing import Any
 from gateway.rate_limit import is_rate_limit_response
 from gateway.api_usage import ApiUsageCollector, capture_api_usage, operation_variant_for_request, record_api_request
