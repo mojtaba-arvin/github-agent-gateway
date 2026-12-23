@@ -509,7 +509,7 @@ def main() -> int:
             raise CleanupError("authorization issue body SHA-256 does not match the owner command")
         lines = body.splitlines()
         try:
-            envelope = json.loads("\\n".join(lines[1:]))
+            envelope = json.loads("\n".join(lines[1:]))
             target_repo = envelope.get("target_repository")
         except (json.JSONDecodeError, AttributeError, IndexError) as exc:
             raise CleanupError("authorization target repository could not be resolved") from exc
