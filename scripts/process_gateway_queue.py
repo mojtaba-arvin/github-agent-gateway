@@ -1161,6 +1161,10 @@ def quarantine_request(token:str,owner:str,name:str,repository:str,repository_id
     record["status"]="manual_review"
     record["reason"]=" ".join(reason.split())[:500]
     record["reconciliation_failure_code"]=code
+    if code == "QUEUE_MARKER_HISTORY_CONFLICT":
+        record.setdefault("identity_mismatch_fields",["queue_marker_history"])
+    elif code == "INVALID_RETRY_TIMESTAMP":
+        record.setdefault("identity_mismatch_fields",["retry_timestamp"])
     if comment and isinstance(comment.get("id"),int):
         api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
     index_manual_review(token,owner,name,repository,repository_id,issue,record,items,comments)
