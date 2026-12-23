@@ -18,7 +18,7 @@ jobs:
   cleanup-reviewed-branch-batch:
     if: >-
       github.event.issue.pull_request == null &&
-      github.actor_id == '6056661' &&
+      github.event.comment.user.id == 6056661 &&
       startsWith(github.event.comment.body, 'gateway-branch-cleanup-batch:v1')
     runs-on: ubuntu-latest
     timeout-minutes: 10
