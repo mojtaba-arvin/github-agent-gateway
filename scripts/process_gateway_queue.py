@@ -2577,7 +2577,17 @@ def main()->int:
               ["Targeted result event only; no Apply admission is performed."]
               if scan_mode=="targeted_reconcile" else
               ["Closed terminal-result recovery only; no Apply admission is performed."]
-              if scan_mode=="terminal_recovery" else manual_review_report(manual_reviews))]
+              if scan_mode=="terminal_recovery" else manual_review_report(manual_reviews)),
+            "", "## Reconciliation metrics", "",
+            f"- Open cases: {metrics['reconciliation_open_cases']} / {metrics['reconciliation_queue_capacity']}",
+            f"- Open cases by reason: {json.dumps(metrics['reconciliation_open_cases_by_reason'],sort_keys=True)}",
+            f"- Oldest / average open age (seconds): {metrics['reconciliation_open_case_oldest_age_seconds']} / {metrics['reconciliation_open_case_average_age_seconds']}",
+            f"- Due cases: {metrics['reconciliation_due_cases']}",
+            f"- Queue saturation ratio: {metrics['reconciliation_queue_saturation_ratio']}",
+            f"- New cases indexed / owner notices: {metrics['reconciliation_cases_created']} / {metrics['reconciliation_owner_notifications']}",
+            f"- Duplicate events suppressed: {metrics['reconciliation_duplicate_events_suppressed']}",
+            f"- Resolution outcomes: {json.dumps(metrics['reconciliation_resolutions_by_outcome'],sort_keys=True)}",
+            f"- False-positive rate: {metrics['reconciliation_false_positive_rate']} ({metrics['reconciliation_false_positive_count']} verified no-reachable-change resolutions)"]
         Path(target).write_text("\n".join(report)+"\n",encoding="utf-8")
     print(f"Queue wake-up: next_scan={next_scan['trigger']} scheduled_fallback_at={next_scan['scheduled_fallback_at']} due_not_selected={len(due_not_selected)} oldest_queued_age_seconds={oldest_queued_age} runner={runner_state['runner_name']} job={runner_state['github_job']} queue_group={concurrency_state['queue_group']} recovery_group={concurrency_state['recovery_group']} workflow_run_state={json.dumps({key:concurrency_state['workflow_runs'][key] for key in ('queue','recovery')},sort_keys=True)} repository_queued_runs={concurrency_state['workflow_runs'].get('repository_queued_runs',{}).get('observed_runs',0)}/{concurrency_state['workflow_runs'].get('repository_queued_runs',{}).get('total_count')} oldest_run_age_seconds={concurrency_state['workflow_runs'].get('repository_queued_runs',{}).get('oldest_queued_age_seconds')}")
     print(f"Queue scan metrics: mode={scan_mode} elapsed_ms={elapsed_ms} scanned={len(issues)} selected={len(ready)} batch_limit={MAX_BATCH} api_calls={METRICS['api_calls']} api_reads={METRICS['api_reads']} api_writes={METRICS['api_writes']} comments_pages={METRICS['comments_pages']} graphql_comment_batches={METRICS['graphql_comment_batches']} graphql_comment_cost={METRICS['graphql_comment_cost']} graphql_comment_fallback_issues={METRICS['graphql_comment_fallback_issues']} graphql_comment_marker_fallback_issues={METRICS['graphql_comment_marker_fallback_issues']} actions_run_lookups={METRICS['actions_run_lookups']} http_error_responses={METRICS['http_error_responses']} handled_http_errors={METRICS['handled_http_errors']} unhandled_api_errors={max(0,METRICS['api_errors']-METRICS['handled_http_errors'])} transport_errors={METRICS['transport_errors']} rate_limit_responses={METRICS['rate_limit_responses']} manual_review={inventory_counts['manual_review'] if scan_mode=='inventory_only' else len(manual_reviews)}")
