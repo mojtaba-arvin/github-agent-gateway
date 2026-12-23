@@ -149,5 +149,20 @@ class GatewayCapacityScenarioTests(unittest.TestCase):
         self.assertTrue(by_id["request-003"].admitted)
 
 
+    def test_full_global_capacity_defers_all_pending_requests(self):
+        requests = [request(i, f"owner/target-{i:03d}") for i in range(100)]
+        decisions = select_admissions(
+            requests,
+            policy(max_in_flight=5),
+            capacity(active=5),
+            now_epoch=1_000,
+        )
+        self.assertEqual(sum(item.admitted for item in decisions), 0)
+        self.assertEqual(len(decisions), 100)
+        self.assertTrue(
+            all(item.reason == "global_in_flight_capacity" for item in decisions)
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
