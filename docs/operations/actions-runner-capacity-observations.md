@@ -99,3 +99,8 @@ Nearest-rank sample statistics (n=5):
 These five comparable queue-worker runs do not show a sustained runner-supply bottleneck: the longest combined queued-to-started wait was 28 seconds. This does not invalidate the earlier multi-hour durable-queue age or the separate target-PR runner-wait sample. It narrows the diagnosis: a request waiting hours for an active Apply scan is not explained by the queue worker's current runner allocation latency. Continue to measure scheduled-scan/wake delivery and target-PR CI runner wait as separate populations.
 
 No global concurrency increase, cancel-in-progress change, target-serialization relaxation, or additional runner pool is justified by this sample. Preserve the durable queue, one-request-per-target batch rule, and scheduled recovery scanner while collecting target-CI samples separately.
+
+
+## Additional censored observation — 2026-12-23 13:11:40Z
+
+PR #13646 introduced a three-job repository-policy run (#51340264264). At 13:11:40Z, all three independent jobs (Policy tests, Branch name, Commit messages) remained `queued`, with no `started_at`, completion timestamp, or runner assignment exposed by the job API. Each job had been created at 13:09:59Z, so each had a right-censored runner-acquisition age of **101 seconds** at the observation time. Do not treat 101 seconds as a completed wait or include it in p50/p95 until the jobs start (or are cancelled). The observation is separate from queue-worker and target-CI classes; it demonstrates that even lightweight repository-policy checks can be held in the Actions queue during a burst. Exact run: [#51340264264](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/51340264264).
