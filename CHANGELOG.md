@@ -7,7 +7,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
-## [0.3.1] - 2026-12-23
+## [0.3.2] - 2026-12-23
 
 ### Added
 - Add a first-class GH-005 batch branch-retirement workflow for up to 100 refs in one run, scoped to one public target repository; private targets remain behind a private Gateway inbox. Resolve the target from a digest-pinned owner authorization Issue, mint one least-privilege target App token, share repository inventories, and return independently verified per-ref outcomes.
@@ -20,6 +20,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ### Fixed
 - Replace per-ref REST merged-PR lookups with bounded GraphQL alias batches; fetch exact candidate refs independently of the first 100 branch refs; inspect active branch rulesets; and continue independent mutation chunks while reporting partial outcomes without blind replay.
 - Fail closed on stale shared default-branch state, protected refs, matching active rulesets, unresolved dependencies, and incomplete exact-SHA revalidation.
+- Keep the self-consumer locator, Skill lock, and bootstrap desired-state tuple pinned to the latest published release until the new tag passes immutable self-pin validation; never publish a tag with a mismatched pinned source version.
 ## [0.2.3] - 2026-12-23
 
 ### Fixed
