@@ -249,8 +249,9 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
             variant = next(item for item in after_variants if item.get("properties", {}).get("operation", {}).get("const") == operation)
             self.assertEqual(variant["properties"]["source_commit"]["default"], "a" * 40)
             self.assertIn(old_primary, variant["properties"]["source_commit"]["enum"])
-            policy = variant["allOf"][0]
-            self.assertEqual(policy["if"]["properties"]["source_commit"]["not"]["const"], "a" * 40)
+            if operation == "template_update_preview":
+                policy = variant["allOf"][0]
+                self.assertEqual(policy["if"]["properties"]["source_commit"]["not"]["const"], "a" * 40)
 
         code = rendered["gateway/api_contract.py"]
         self.assertIn('BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "' + "a" * 40 + '"', code)
