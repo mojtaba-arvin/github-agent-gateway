@@ -172,3 +172,18 @@ Two additional post-prefilter **idle** observer runs provide direct no-candidate
 | 51368388918 | 17677382438 | 2,821 ms | 4 | 0 | 4 |
 
 Both artifacts report installation credentials and successful 2xx REST calls. No GraphQL groups are present. These two idle samples are consistent with the prefilter eliminating the previous 40 GraphQL comment batches. The sample size is only n=2, so no p50/p95 is published and this does not meet the five-observation controlled-baseline requirement. Together with the candidate-bearing run #51367894977 (1 GraphQL + 4 REST calls), these runs show the optimized discovery path retains the ability to discover a real candidate while avoiding comment reads for irrelevant manual-review issues.
+
+
+### Candidate-snapshot artifacts excluded from API-cost baselines (2026-12-23)
+
+The following schema-v1 `gateway-admission-candidates` artifacts were downloaded and read back while auditing the #9898 evidence inventory:
+
+| Queue workflow run | Candidate artifact | Snapshot contents | Baseline treatment |
+|---:|---:|---|---|
+| #51352447665 | #17671601186 | Three active requests and three queued/due requests, with hashed target IDs and operation labels | Exclude from API-cost samples: no per-request API attempt timing, credential/resource cost groups, or rate-limit snapshots |
+| #51352129043 | #17671815139 | Three active requests and eight queued/due requests, with hashed target IDs and operation labels | Exclude from API-cost samples for the same reason |
+| #51365600549 | #17675923890 | No active requests and one due read-only `rest.rulesets.list` candidate | Exclude from API-cost samples; this is candidate-state evidence, not request telemetry |
+
+These artifacts are useful for understanding the queue's active/due candidate population and target-isolation state at the observation time. They are **not** schema-v4 API-usage artifacts and must not be counted toward the five-sample requirement for API cost, quota headroom, runner wait, or completed operation latency. The matching queue-scan usage artifact for run #51365600549 remains a separate sample (14 total attempts, including 3 App-installation REST Core attempts); the candidate snapshot does not add another independent cost observation.
+
+No request payloads or repository names are present in these candidate snapshots; request and target identifiers are SHA-256 values. Keep candidate-state evidence separate from operation telemetry in all future aggregation and capacity decisions.
