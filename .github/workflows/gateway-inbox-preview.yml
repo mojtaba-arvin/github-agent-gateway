@@ -87,6 +87,16 @@ jobs:
           set -euo pipefail
           python -m gateway.api_cli validate-contract --body-file gateway-request.txt
 
+      - name: Enforce visibility boundary before validation or dispatch
+        id: target-visibility
+        if: always() && steps.extract-request.outcome == 'success'
+        env:
+          GATEWAY_APP_TOKEN: ${{ github.token }}
+          ACTOR_ID: ${{ github.event.issue.user.id }}
+        run: |
+          set -euo pipefail
+          python scripts/check_target_visibility.py --body-file gateway-request.txt --actor-id "$ACTOR_ID"
+
       - name: Normalize title after request contract validation
         id: normalize-title
         if: steps.contract.outcome == 'success' && steps.target-visibility.outcome == 'success'
@@ -102,16 +112,6 @@ jobs:
           if [[ -n "${title:-}" ]]; then
             gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" -f "title=$title" >/dev/null
           fi
-
-      - name: Enforce visibility boundary before validation or dispatch
-        id: target-visibility
-        if: always() && steps.extract-request.outcome == 'success'
-        env:
-          GATEWAY_APP_TOKEN: ${{ github.token }}
-          ACTOR_ID: ${{ github.event.issue.user.id }}
-        run: |
-          set -euo pipefail
-          python scripts/check_target_visibility.py --body-file gateway-request.txt --actor-id "$ACTOR_ID"
 
       - name: Validate the request contract and trusted actor
         id: request
