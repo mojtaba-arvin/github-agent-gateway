@@ -25,7 +25,7 @@ from typing import Any
 
 from gateway.api_usage import ApiUsageCollector, capture_api_usage, record_api_request
 from gateway.api_cli import write_usage_artifact
-from gateway.result_rendering import render_result_json
+from gateway.result_rendering import extract_result_json, render_result_json
 
 from gateway.mutation_lifecycle import (
     begin_mutation, finish_mutation, mutation_evidence_scope,
@@ -354,9 +354,8 @@ def validate_unconfirmed_cancel_result(
         key, sep, value = line.partition(": ")
         if sep:
             metadata[key] = value
-    try:
-        result = json.loads(rendered)
-    except json.JSONDecodeError:
+    result = extract_result_json(body)
+    if result is None:
         return None
     if not isinstance(result, dict) or result.get("status") != "result_unconfirmed" or result.get("operation") != "workflow.run.cancel":
         return None
@@ -985,12 +984,11 @@ def update_gateway_result_target_outcome(token: str, gateway_repository: str, is
             continue
         if not re.search(r"(?m)^Request: " + re.escape(str(record["request_id"])) + r"\s*$", body):
             continue
-        prefix, separator, raw = body.partition("JSON result:\n")
+        prefix, separator, _raw = body.partition("JSON result:\n")
         if not separator:
             continue
-        try:
-            result = json.loads(raw)
-        except json.JSONDecodeError:
+        result = extract_result_json(body)
+        if result is None:
             continue
         if not isinstance(result, dict):
             continue
@@ -1009,7 +1007,7 @@ def update_gateway_result_target_outcome(token: str, gateway_repository: str, is
     }
     prefix = re.sub(r"(?m)^Target workflow:.*\n?", "", prefix).rstrip()
     prefix += f"\nTarget workflow: {status} ({conclusion or 'unknown'})\n"
-    updated_body = prefix + "JSON result:\n" + render_result_json(result)
+    updated_body = prefix + "JSON result:\n```json\n" + render_result_json(result) + "\n```"
     request(token, "PATCH", f"/repos/{owner}/{name}/issues/comments/{comment['id']}", {"body": updated_body})
     observed, _ = request(token, "GET", f"/repos/{owner}/{name}/issues/comments/{comment['id']}")
     if not isinstance(observed, dict) or observed.get("body") != updated_body:
