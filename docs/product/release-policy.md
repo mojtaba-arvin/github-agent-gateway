@@ -55,14 +55,15 @@ This version describes the Gateway product/control-plane contract as a whole. In
 ## Release procedure
 
 1. Review the intended source revision and ensure all required CI checks pass on that exact commit.
-2. Set root `VERSION` to the intended stable or prerelease version.
-3. Move the relevant entries from `Unreleased` to a dated version heading in `CHANGELOG.md`.
-4. Merge the reviewed release-candidate changes through the normal PR process.
-5. Verify an active tag ruleset covers `v*` and blocks tag updates and deletion. Then create or verify the `vVERSION` tag at the exact intended commit; never move or overwrite an existing tag. The workflow requires an existing tag and does not create or move one.
-6. From the default branch, explicitly dispatch the **Gateway Product Release** workflow with that tag.
-7. The workflow checks out the selected tag, verifies tag/version/changelog consistency, validates the immutable self-consumer pin against the exact release target, runs the full unit suite, and creates the GitHub Release only after every check passes.
-8. After publication, the workflow creates or reuses a deterministic normal PR that advances the self-consumer locator, Skill lock, and bootstrap desired-state pin to the exact published tag target SHA and version. It never writes directly to the default branch. Auto-merge is requested through GitHub's normal PR governance; if it cannot be enabled or the PR remains open, the next release preflight blocks until the pin promotion is merged.
-9. Verify the Release URL, tag target, prerelease flag, published notes, provenance manifest, and self-consumer promotion PR/merge state.
+2. Set root `VERSION` to the intended stable or prerelease version and update the distributed target Skill template version.
+3. Keep the self-consumer tuple (`gateway_ref`, source ref, Skill lock version, `gateway_skill_version`, and bootstrap current/desired self-pin versions) unchanged at the last published Release. Do not pre-bump the self-consumer lock: its version must continue to match the `VERSION` file at the immutable commit currently referenced by `gateway_ref`.
+4. Move the relevant entries from `Unreleased` to a dated version heading in `CHANGELOG.md`.
+5. Merge the reviewed release-candidate changes through the normal PR process.
+6. Verify an active tag ruleset covers `v*` and blocks tag updates and deletion. Then create or verify the `vVERSION` tag at the exact intended commit; never move or overwrite an existing tag. The workflow requires an existing tag and does not create or move one.
+7. From the default branch, explicitly dispatch the **Gateway Product Release** workflow with that tag.
+8. The workflow checks out the selected tag, verifies tag/version/changelog consistency, validates the immutable self-consumer pin against the exact release target, runs the full unit suite, and creates the GitHub Release only after every check passes.
+9. After publication, the workflow creates or reuses a deterministic normal PR that advances the self-consumer locator, Skill lock, and bootstrap desired-state pin to the exact published tag target SHA and version. It never writes directly to the default branch. Auto-merge is requested through GitHub's normal PR governance; if it cannot be enabled or the PR remains open, the next release preflight blocks until the pin promotion is merged.
+10. Verify the Release URL, tag target, prerelease flag, published notes, provenance manifest, and self-consumer promotion PR/merge state.
 
 The workflow is not a tag-push trigger. Existing tags do not cause retroactive publication. A failed validation creates no Release.
 
