@@ -86,12 +86,15 @@ class BatchAuthorizationTests(unittest.TestCase):
             parse_authorization(body, REPO)
 
     def test_rejects_invalid_batch_id_and_unsafe_git_refs(self):
-        for record in (
-            make_record(batch_id="../bad"),
+        invalid_batch = make_record()
+        invalid_batch["batch_id"] = "../bad"
+        records = (
+            invalid_batch,
             make_record(ref="heads/feature..oops"),
             make_record(ref="heads/feature\\\\name"),
-        ):
-            body = "gateway-authorization:v1\n" + json.dumps(record)
+        )
+        for record in records:
+            body = "gateway-authorization:v1\\n" + json.dumps(record)
             with self.subTest(record=record), self.assertRaises(CleanupError):
                 parse_authorization(body, REPO)
 
