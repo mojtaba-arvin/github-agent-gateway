@@ -120,6 +120,16 @@ def checksum_entry(checksums: str, name: str) -> str:
     return matches[0]
 
 
+def verify_release_checksums(found: dict[str, Any], payloads: dict[str, bytes], names: dict[str, str], checksums: str) -> None:
+    """Verify release payloads against SHA256SUMS without requiring a self-referential entry."""
+    for key in found:
+        if key == "checksums":
+            # The SHA256SUMS asset is authenticated by its GitHub asset digest above.
+            continue
+        if sha256(payloads[key]) != checksum_entry(checksums, names[key]):
+            raise ReconcileError(f"{names[key]} does not match SHA256SUMS")
+
+
 def resolve_tag_commit(gh: GitHub, tag: str) -> str:
     ref = gh.api("GET", f"/repos/{BOOTSTRAP_REPOSITORY}/git/ref/tags/{urllib.parse.quote(tag, safe='')}")
     obj = ref.get("object", {})
@@ -278,9 +288,7 @@ def verify_release(gh: GitHub, release: dict[str, Any]) -> dict[str, Any] | None
         if declared and declared != f"sha256:{observed}":
             raise ReconcileError(f"{tag} {names[key]} GitHub asset digest mismatch")
     checksums = payloads["checksums"].decode("utf-8")
-    for key, item in found.items():
-        if sha256(payloads[key]) != checksum_entry(checksums, names[key]):
-            raise ReconcileError(f"{tag} {names[key]} does not match SHA256SUMS")
+    verify_release_checksums(found, payloads, names, checksums)
     gateway_child = qualify_gateway_child_for_release(payloads["archive"], version)
     if gateway_child is None:
         return None
