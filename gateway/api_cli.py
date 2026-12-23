@@ -246,11 +246,11 @@ def validate(args: argparse.Namespace) -> int:
     if args.expected_digest and digest != args.expected_digest:
         raise TaskError("request body changed after the preview event")
     standing_authorization = owner_standing_authorization(args.actor_id, args.actor_login, request.repository) if request.operation == "rest.refs.delete" else None
-    if request.operation == "rest.refs.delete" and standing_authorization is None:
-        if request.params.get("confirm_no_linked_issue_work") is not True:
+    if request.operation == "rest.refs.delete":
+        if standing_authorization is None and request.params.get("confirm_no_linked_issue_work") is not True:
             raise TaskError("GH-005 requires the owner standing policy or explicit no-linked-work confirmation")
         if request.params.get("lifecycle_disposition") == "DISCARD" and request.params.get("confirm_unique_content_discard") is not True:
-            raise TaskError("GH-005 DISCARD requires the owner standing policy or explicit unique-content discard confirmation")
+            raise TaskError("GH-005 DISCARD always requires explicit unique-content discard confirmation, including under owner standing authorization")
     values={
         "request_id":request.request_id,
         "operation":request.operation,

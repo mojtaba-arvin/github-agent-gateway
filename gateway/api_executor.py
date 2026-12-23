@@ -3588,7 +3588,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                         continue
                     if archive_tag_proof is not None:
                         archive_tag_used = True
-                    elif p.get("lifecycle_disposition") == "DISCARD" and (p.get("confirm_unique_content_discard") is True or owner_standing_authorization is not None):
+                    elif p.get("lifecycle_disposition") == "DISCARD" and p.get("confirm_unique_content_discard") is True:
                         unique_paths_discarded.append(path)
                     else:
                         if merged_pr_proof is None:

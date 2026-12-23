@@ -1856,7 +1856,7 @@ class P1RestCapabilityTests(unittest.TestCase):
                 execute(request("rest.refs.delete", delete_params(expected_sha=branch_sha)), "app-token")
         self.assertFalse(client.deleted_ref)
 
-    def test_ref_delete_allows_explicit_discard_of_unique_content_without_archive(self):
+    def test_owner_standing_discard_requires_explicit_confirmation(self):
         branch_sha = "b" * 40
 
         class DiscardedUniqueCommits(FakeClient):
@@ -1884,19 +1884,30 @@ class P1RestCapabilityTests(unittest.TestCase):
             lifecycle_disposition="DISCARD",
             lifecycle_evidence="Unique content unique-work.py is obsolete and no longer wanted on old-branch at " + branch_sha + "; no active linked work remains.",
         )
+        standing_authorization = {
+            "authorization_type": "owner_standing_policy",
+            "policy_version": "owner-branch-lifecycle-authorization:v1",
+            "policy_sha256": "d" * 64,
+            "owner_id": 6056661,
+            "owner_login": "mojtaba-arvin",
+            "target_owner_login": "mojtaba-arvin",
+            "non_atomic_sha_preflight_acknowledged": True,
+        }
+        client = DiscardedUniqueCommits()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "branch has unique tree content not preserved"):
+                execute(
+                    request("rest.refs.delete", params), "app-token",
+                    owner_standing_authorization=standing_authorization,
+                )
+        self.assertFalse(client.deleted_ref)
+
+        params["confirm_unique_content_discard"] = True
         client = DiscardedUniqueCommits()
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             result = execute(
                 request("rest.refs.delete", params), "app-token",
-                owner_standing_authorization={
-                    "authorization_type": "owner_standing_policy",
-                    "policy_version": "owner-branch-lifecycle-authorization:v1",
-                    "policy_sha256": "d" * 64,
-                    "owner_id": 6056661,
-                    "owner_login": "mojtaba-arvin",
-                    "target_owner_login": "mojtaba-arvin",
-                    "non_atomic_sha_preflight_acknowledged": True,
-                },
+                owner_standing_authorization=standing_authorization,
             )
         self.assertEqual(result["data"]["deleted_ref"], "heads/old-branch")
         self.assertEqual(result["data"]["lifecycle_disposition"], "DISCARD")
