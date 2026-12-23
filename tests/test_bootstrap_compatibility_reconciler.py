@@ -14,8 +14,7 @@ import reconcile_bootstrap_compatibility as reconciler
 
 
 class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
-    def make_bootstrap_archive(self, *, version="0.2.23", skill_version="0.3.3", lock_ref=None):
-        gateway_ref = "8b0b156156411db9cc4ba964e71cbe420a0dc75a"
+    def make_bootstrap_archive(self, *, version="0.2.23", skill_version="0.3.3", gateway_ref="8b0b156156411db9cc4ba964e71cbe420a0dc75a", lock_ref=None):
         locator = {
             "schema_version": 1,
             "gateway_repository": reconciler.GATEWAY_REPOSITORY,
@@ -80,7 +79,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         self.assertEqual(result["gateway_version"], "0.3.3")
 
     def test_invalid_child_pin_is_skipped_not_a_global_discovery_failure(self):
-        archive, _ = self.make_bootstrap_archive(version="0.2.22", skill_version="0.3.2")
+        archive, _ = self.make_bootstrap_archive(version="0.2.22", skill_version="0.3.2", gateway_ref="a0c9a59c003816de20e03106278b654ad3d894e7")
         with patch("reconcile_bootstrap_compatibility.read_pinned_gateway_version", return_value="0.3.2"):
             result = reconciler.qualify_gateway_child_for_release(archive, "0.2.22")
         self.assertIsNone(result)
