@@ -299,8 +299,11 @@ def build_recovery_from_mutation_journal(
                     or not isinstance(observations, list)
                     or not any(
                         isinstance(item, dict) and item.get("method") == "GET"
-                        and item.get("path") == readback_path and item.get("http_status") == 200
-                        and item.get("observation") == "read"
+                        and item.get("path") == readback_path
+                        and (
+                            (item.get("http_status") == 200 and item.get("observation") == "read")
+                            or (fields == ["deleted"] and item.get("http_status") == 404 and item.get("observation") == "not_found")
+                        )
                         for item in observations
                     )
                 ):
