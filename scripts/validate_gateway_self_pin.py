@@ -31,7 +31,7 @@ def _git(root: Path, *args: str) -> str:
     return result.stdout.strip()
 
 
-def validate_self_pin(root: Path, target_sha: str, repository: str, expected_pin_sha: str | None = None) -> dict[str, str]:
+def validate_self_pin(root: Path, target_sha: str, repository: str, expected_pin_sha: str | None = None, expected_pin_version: str | None = None) -> dict[str, str]:
     root = Path(root)
     if not SHA_RE.fullmatch(target_sha):
         raise SelfPinValidationError("release target must be a full lowercase 40-character SHA")
@@ -75,6 +75,8 @@ def validate_self_pin(root: Path, target_sha: str, repository: str, expected_pin
         raise SelfPinValidationError(
             f"pinned commit VERSION {pinned_version!r} does not match Skill lock version {lock.get('version')!r}"
         )
+    if expected_pin_version is not None and pinned_version != expected_pin_version:
+        raise SelfPinValidationError("pinned commit VERSION does not match the latest published Release tag version")
     ancestor = subprocess.run(
         ["git", "-C", str(root), "merge-base", "--is-ancestor", pinned_sha, target_sha],
         capture_output=True, text=True, check=False, timeout=20,
@@ -90,9 +92,10 @@ def main() -> int:
     parser.add_argument("--target-sha", required=True)
     parser.add_argument("--repository", default="mojtaba-arvin/github-agent-gateway")
     parser.add_argument("--expected-pin-sha")
+    parser.add_argument("--expected-pin-version")
     args = parser.parse_args()
     try:
-        result = validate_self_pin(args.root, args.target_sha, args.repository, args.expected_pin_sha)
+        result = validate_self_pin(args.root, args.target_sha, args.repository, args.expected_pin_sha, args.expected_pin_version)
     except (OSError, SelfPinValidationError) as exc:
         print(f"self-pin validation failed: {exc}", file=sys.stderr)
         return 1
