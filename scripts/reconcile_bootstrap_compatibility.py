@@ -308,7 +308,7 @@ def update_api_contract(content: str, newest: dict[str, Any], compatibility: lis
 
 
 def update_skill(content: str, newest: dict[str, Any], old_sha: str, old_version: str) -> str:
-    pattern = r"The primary source is the immutable Bootstrap v[0-9.]+ release commit [0-9a-f]{40}; its release manifest pins component version [0-9.]+ to functional source commit [0-9a-f]{40}\\."
+    pattern = r"The primary source is the immutable Bootstrap v[0-9.]+ release commit [0-9a-f]{40}; its release manifest pins component version [0-9.]+ to functional source commit [0-9a-f]{40}\."
     replacement = (
         f"The primary source is the immutable Bootstrap {newest['version']} release commit {newest['release_commit']}; "
         f"its release manifest pins component version {newest['version']} to functional source commit {newest['functional_source_commit']}. "
@@ -321,7 +321,7 @@ def update_skill(content: str, newest: dict[str, Any], old_sha: str, old_version
 
 
 def update_human_catalog(content: str, newest: dict[str, Any], old_sha: str, old_version: str) -> str:
-    pattern = r"Existing schema-v2 adopters use immutable Template Update release source `[0-9a-f]{40}` \(Bootstrap v[0-9.]+; release manifest binds component version [0-9.]+ to functional source `[0-9a-f]{40}`\);"
+    pattern = r"Existing schema-v2 adopters use immutable Template Update release source \`[0-9a-f]{40}\` \(Bootstrap v[0-9.]+; release manifest binds component version [0-9.]+ to functional source \`[0-9a-f]{40}\`\);
     replacement = (
         f"Existing schema-v2 adopters use immutable Template Update release source `{newest['release_commit']}` "
         f"(Bootstrap v{newest['version']}; release manifest binds component version {newest['version']} "
