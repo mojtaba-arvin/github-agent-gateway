@@ -218,10 +218,10 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         adoption = next(item for item in before_schema["allOf"] if item.get("if", {}).get("properties", {}).get("operation", {}).get("const") == "bootstrap.adoption")
         initial_adoption_preview = next(item for item in adoption["then"]["properties"]["params"]["oneOf"] if item.get("properties", {}).get("operation", {}).get("const") == "preview")
         initial_pin = initial_adoption_preview["properties"]["source_commit"]["const"]
-        old_primary = "c8778886fda3d490cb95e9d02bfe25fad79b6031"
+        old_primary = "41b015994c617fd1921d79c96daf1fc04fef08c6"
         release = {
-            "version": "0.2.23",
-            "tag": "v0.2.23",
+            "version": "0.2.24",
+            "tag": "v0.2.24",
             "release_commit": "a" * 40,
             "functional_source_commit": "b" * 40,
             "descriptor_sha256": "c" * 64,
@@ -229,11 +229,11 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         }
 
         rendered = reconciler.render_updates(files, [release])
-        self.assertEqual(rendered["VERSION"], "0.3.5\n")
+        self.assertEqual(rendered["VERSION"], "0.3.6\n")
         catalog = json.loads(rendered["docs/reference/gateway/github-app-capabilities.json"])
         capability = next(item for item in catalog["capabilities"] if item["id"] == "GH-021")
         template = capability["parameters"]["template_update"]
-        self.assertEqual(template["release_version"], "0.2.23")
+        self.assertEqual(template["release_version"], "0.2.24")
         self.assertEqual(template["release_commit"], "a" * 40)
         self.assertEqual(template["functional_source_commit"], "b" * 40)
         self.assertEqual(template["preview"]["values"]["source_commit"], "a" * 40)
@@ -254,9 +254,9 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         self.assertIn('BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "' + "a" * 40 + '"', code)
         self.assertIn('"' + old_primary + '"', code)
         self.assertIn('"0.3.5"', rendered["templates/target-agent-skill.json"])
-        self.assertIn("Bootstrap 0.2.23", rendered["skills/github-agent-gateway/SKILL.md"])
-        self.assertIn("Bootstrap v0.2.20", rendered[".github/agent-capabilities.md"])
-        self.assertIn("0.3.4", rendered["CHANGELOG.md"])
+        self.assertIn("Bootstrap 0.2.24", rendered["skills/github-agent-gateway/SKILL.md"])
+        self.assertIn("Bootstrap v0.2.23", rendered[".github/agent-capabilities.md"])
+        self.assertIn("0.3.5", rendered["CHANGELOG.md"])
 
 
 if __name__ == "__main__":
