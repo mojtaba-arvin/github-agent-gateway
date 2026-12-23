@@ -79,7 +79,7 @@ class ExplicitDiscardCliValidationTests(unittest.TestCase):
             body = root / "request.json"
             policy = root / "api-policy.json"
             output = root / "github-output"
-            body.write_text("gateway-request:v1\\n" + json.dumps(payload), encoding="utf-8")
+            body.write_text("gateway-request:v1\n" + json.dumps(payload), encoding="utf-8")
             policy.write_text(json.dumps({"trusted_actor_ids": [6056661]}), encoding="utf-8")
             args = argparse.Namespace(
                 body_file=str(body), policy_file=str(policy), actor_id=6056661,
