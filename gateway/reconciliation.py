@@ -153,22 +153,23 @@ def build_reconciliation_case(
     }
 
 
-NO_REACHABLE_CHANGE_VERIFIERS: dict[str, frozenset[str]] = {
-    "bootstrap.adoption": frozenset({"gh021-blob-only-v1"}),
-    "rest.request": frozenset({"rest-git-objects-unreachable-v1"}),
-    "workflow.dispatch": frozenset({"gateway-pre-dispatch-claim-v1"}),
+NO_REACHABLE_CHANGE_VERIFIERS: dict[tuple[str, str], frozenset[str]] = {
+    # GH-021 is the only verifier with a trusted producer in the executor today.
+    # Do not register REST or workflow-dispatch contracts until their read-back
+    # producers are implemented and independently bind the journal evidence.
+    ("GH-021", "bootstrap.adoption"): frozenset({"gh021-blob-only-v1"}),
 }
 
 
-def is_verified_no_reachable_change(operation: object, data: object) -> bool:
-    """Accept no-reachable-change only from a registered operation-specific verifier."""
-    if not isinstance(operation, str) or not isinstance(data, dict):
+def is_verified_no_reachable_change(capability_id: object, operation: object, data: object) -> bool:
+    """Accept only a proof from a verifier registered for this capability and operation."""
+    if not isinstance(capability_id, str) or not isinstance(operation, str) or not isinstance(data, dict):
         return False
     proof = data.get("reconciliation")
     if not isinstance(proof, dict):
         return False
     verifier_id = proof.get("verifier_id")
-    allowed = NO_REACHABLE_CHANGE_VERIFIERS.get(operation)
+    allowed = NO_REACHABLE_CHANGE_VERIFIERS.get((capability_id, operation))
     evidence_sha = proof.get("evidence_sha256")
     target_sha = proof.get("target_state_sha256")
     return bool(
