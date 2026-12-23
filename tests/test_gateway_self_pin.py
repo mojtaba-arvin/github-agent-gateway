@@ -112,6 +112,11 @@ class GatewaySelfPinTests(unittest.TestCase):
         config["gateway_skill_version"] = "1.1.0"
         config_path.write_text(json.dumps(config), encoding="utf-8")
         lock_path.write_text(json.dumps(lock), encoding="utf-8")
+        manifest_path = self.root / "bootstrap-manifest.json"
+        manifest = json.loads(manifest_path.read_text())
+        manifest["gateway"]["skill_version"] = "1.1.0"
+        manifest["desired_state"]["components"]["github-agent-gateway"]["version"] = "1.1.0"
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
         with self.assertRaisesRegex(SelfPinValidationError, "does not match Skill lock"):
             validate_self_pin(self.root, self.commit("bad lock"), REPOSITORY)
 
