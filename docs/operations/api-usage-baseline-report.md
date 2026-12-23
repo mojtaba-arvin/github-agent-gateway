@@ -127,3 +127,8 @@ A further successful queue-scan sample was read back from run #51365600549. Its 
 | Queue scan | #51365950448 | 17677680245 | installation | REST Core | 2026-12-23 15:14:41 | 14 total / 3 installation | not captured | not captured | success |
 
 Run #51365950448 produced a schema-v4 queue usage artifact with 14 total API attempts, including 3 App installation REST Core requests. Queue operation elapsed was 6,122 ms and the installation REST Core group elapsed was 1,946 ms. Job-level timestamps were not exposed in the retrieved record, so runner wait and execution are not reported. The matching candidate artifact #17676616831 contained one due, read-only `rest.rulesets.get` request, zero active requests, and no truncation. This is not a mixed-target mutation or an admission-deferral sample; it only confirms the candidate snapshot's read-only due-request state.
+
+
+| Queue scan | #51366202178 | 17677615216 | installation | REST Core | 2026-12-23 15:15:48 | 14 total / 3 installation | not captured | not captured | success |
+
+Run #51366202178 is a completed Gateway Apply-queue discover run whose schema-v4 telemetry identifies the logical operation as `gateway.queue.scan/default`. It records 14 total API attempts, including 3 App installation REST Core requests; operation elapsed was 5,476 ms and installation REST Core group elapsed was 1,441 ms. The remaining 11 attempts belong to the job token (Search and Core) and are not installation-budget consumption. Exact job-level timestamps were not exposed in the retrieved job record, so runner wait and execution remain unreported. This is an additional queue-scan sample only; it is not counted as an Apply target-execution sample.
