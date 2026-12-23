@@ -198,6 +198,7 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
+          permission-issues: write
           permission-pull-requests: write
 
       - name: Promote self-consumer pin through an idempotent PR
@@ -210,7 +211,25 @@ jobs:
         run: |
           set -euo pipefail
           version="${RELEASE_TAG#v}"
-          branch="automation/gateway-self-pin-${version}"
+          marker="<!-- gateway-self-pin-promotion:v1 tag=${RELEASE_TAG} -->"
+          issue_json="$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --limit 1000 --json number,title,body,state | jq --arg marker "$marker" '[.[] | select((.body // "") | contains($marker))] | sort_by(.number) | last // empty')"
+          issue_number=""
+          issue_state=""
+          if [[ -n "$issue_json" ]]; then
+            issue_number="$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("number", ""))' <<< "$issue_json")"
+            issue_state="$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("state", ""))' <<< "$issue_json")"
+          fi
+          if [[ -z "$issue_number" ]]; then
+            issue_url="$(gh issue create --repo "$GITHUB_REPOSITORY" \
+              --title "chore(release): promote gateway self-pin to $RELEASE_TAG" \
+              --body "$marker
+
+          Tracks the automatic post-publication update of the Gateway locator, Skill lock, and bootstrap desired-state manifest to $RELEASE_SHA ($version).")"
+            issue_number="${issue_url##*/}"
+            issue_state="OPEN"
+          fi
+          version_slug="${version//./-}"
+          branch="chore/issue-${issue_number}-gateway-self-pin-${version_slug}"
           cd .gateway-release-tools
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -236,18 +255,32 @@ jobs:
           pr_state="$(python3 -c 'import json,sys; p=json.load(sys.stdin); print(p[0]["state"] if p else "")' <<< "$pr_data")"
           merged_at="$(python3 -c 'import json,sys; p=json.load(sys.stdin); print(p[0].get("mergedAt") or "" if p else "")' <<< "$pr_data")"
           if [[ -n "$pr_number" && "$pr_state" == "CLOSED" && -z "$merged_at" ]]; then
+            if [[ "$issue_state" == "CLOSED" ]]; then
+              gh issue reopen "$issue_number" --repo "$GITHUB_REPOSITORY"
+            fi
             gh pr reopen "$pr_number" --repo "$GITHUB_REPOSITORY"
           elif [[ -z "$pr_number" ]]; then
-            if git diff --quiet origin/main -- .github/agent-gateway.json .github/agent-gateway-skill.json; then
+            if git diff --quiet origin/main -- .github/agent-gateway.json .github/agent-gateway-skill.json bootstrap-manifest.json; then
+              if [[ "$issue_state" == "OPEN" ]]; then
+                gh issue close "$issue_number" --repo "$GITHUB_REPOSITORY" --reason completed
+              fi
               echo "Self-consumer pin already matches this release on main."
               exit 0
             fi
+            if [[ "$issue_state" == "CLOSED" ]]; then
+              gh issue reopen "$issue_number" --repo "$GITHUB_REPOSITORY"
+            fi
             gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
-              --title "chore(release): promote Gateway self-pin to $RELEASE_TAG" \
-              --body "Automated post-publication self-consumer pin promotion. Updates both immutable source fields to $RELEASE_SHA and aligns the Skill version to $version. Uses a normal PR; no direct default-branch write or tag mutation."
+              --title "chore(release): promote gateway self-pin to $RELEASE_TAG" \
+              --body "Automated post-publication self-consumer pin promotion. Updates the locator, Skill lock, and bootstrap desired-state manifest to $RELEASE_SHA and aligns the Skill version to $version. Closes #$issue_number. Uses a normal PR; no direct default-branch write or tag mutation."
             pr_number="$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --head "$branch" --json number --jq '.[0].number // empty')"
+          fi
+          if [[ -n "$pr_number" && -z "$merged_at" && "$issue_state" == "CLOSED" ]]; then
+            gh issue reopen "$issue_number" --repo "$GITHUB_REPOSITORY"
           fi
           if [[ -n "$pr_number" && -z "$merged_at" ]]; then
             gh pr merge "$pr_number" --auto --squash || echo "::warning::Self-pin promotion PR #$pr_number is open; auto-merge could not be enabled. The next release preflight will block until the pin is merged."
             echo "Self-pin promotion PR: #$pr_number"
+          elif [[ -n "$pr_number" && -n "$merged_at" && "$issue_state" == "OPEN" ]]; then
+            gh issue close "$issue_number" --repo "$GITHUB_REPOSITORY" --reason completed
           fi
