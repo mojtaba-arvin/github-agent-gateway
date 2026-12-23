@@ -7,6 +7,13 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Added
+- Add a first-class GH-005 batch branch-retirement workflow for up to 100 refs in one run, scoped to one target repository. Resolve the target from a digest-pinned owner authorization Issue, mint one least-privilege target App token, share repository inventories, and return independently verified per-ref outcomes.
+
+### Fixed
+- Replace per-ref REST merged-PR lookups with bounded GraphQL alias batches; fetch exact candidate refs independently of the first 100 branch refs; inspect active branch rulesets; and continue independent mutation chunks while reporting partial outcomes without blind replay.
+- Fail closed on stale shared default-branch state, protected refs, matching active rulesets, unresolved dependencies, and incomplete exact-SHA revalidation.
+
 ## [0.2.3] - 2026-12-23
 
 ### Fixed
