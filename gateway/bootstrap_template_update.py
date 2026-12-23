@@ -376,6 +376,74 @@ def _call_with_template_update_source_compat(callback: Any, *args: Any, **kwargs
         adoption.load_gateway_source_contract = loader
 
 
+def _reconcile_blob_only_apply_failure(
+    repository: str,
+    default_branch: str,
+    destination_base_sha: str,
+    client: Any,
+) -> dict[str, Any] | None:
+    """Prove a failed new adoption left only unreachable Git blob objects.
+
+    This is read-only. It deliberately refuses to classify incomplete,
+    ambiguous, non-blob, or non-accepted mutation evidence as safe.
+    """
+    evidence = getattr(client, "mutation_evidence", None)
+    if (
+        not isinstance(evidence, list)
+        or not evidence
+        or len(evidence) >= 64
+        or not isinstance(default_branch, str)
+        or not default_branch
+        or not isinstance(destination_base_sha, str)
+        or not SHA_RE.fullmatch(destination_base_sha)
+    ):
+        return None
+    for item in evidence:
+        if not isinstance(item, dict):
+            return None
+        path = str(item.get("path") or "").rstrip("/")
+        status = item.get("http_status")
+        if (
+            item.get("method") != "POST"
+            or not path.endswith("/git/blobs")
+            or item.get("accepted") is not True
+            or item.get("outcome") != "accepted"
+            or not isinstance(status, int)
+            or not 200 <= status < 300
+            or not isinstance(item.get("request_sha256"), str)
+            or not DIGEST_RE.fullmatch(item["request_sha256"])
+            or not isinstance(item.get("response_sha256"), str)
+            or not DIGEST_RE.fullmatch(item["response_sha256"])
+            or item.get("additional_mutations_omitted")
+        ):
+            return None
+    try:
+        import template_update as bootstrap_template_update
+        observed_ref = bootstrap_template_update.graphql_ref(
+            repository, f"refs/heads/{default_branch}"
+        )
+        observed_sha = ((observed_ref or {}).get("target") or {}).get("oid")
+    except Exception:
+        return None
+    if observed_sha != destination_base_sha:
+        return None
+    return {
+        "verified": True,
+        "reason": "NO_REACHABLE_REPOSITORY_CHANGE",
+        "read_only": True,
+        "no_reachable_change": True,
+        "automatic_replay_allowed": False,
+        "repository": repository,
+        "default_branch": default_branch,
+        "expected_default_branch_sha": destination_base_sha,
+        "observed_default_branch_sha": observed_sha,
+        "default_branch_unchanged": True,
+        "accepted_unreferenced_blob_writes": len(evidence),
+        "non_blob_mutation_count": 0,
+        "evidence_complete": True,
+    }
+
+
 def execute(
     request: Any,
     *,
@@ -627,6 +695,34 @@ def execute(
                                 "stage": failure.stage,
                                 "summary": failure.summary,
                             },
+                        })
+                if existing_pr_context is None:
+                    reconciliation = _reconcile_blob_only_apply_failure(
+                        request.repository, default_branch, destination_base_sha, client,
+                    )
+                    if reconciliation and reconciliation.get("verified") is True:
+                        return _result("bootstrap.adoption", "error", {
+                            "adoption_status": "FAILED_NO_REACHABLE_CHANGE",
+                            "error_category": failure.category,
+                            "error_code": "BOOTSTRAP_APPLY_NO_REACHABLE_CHANGE",
+                            "root_error_code": failure.error_code,
+                            "stage": failure.stage,
+                            "summary": (
+                                "Bootstrap apply stopped after only unreferenced Git blob writes; "
+                                "read-only reconciliation confirmed the destination default branch "
+                                "is unchanged and no reachable repository change was recorded."
+                            ),
+                            "repository": request.repository,
+                            "source_commit": source_commit,
+                            "destination_base_sha": destination_base_sha,
+                            "plan_digest": plan_digest,
+                            "idempotency_key": idempotency_key,
+                            "reconciliation_required": False,
+                            "reconciliation": reconciliation,
+                            "no_writes": False,
+                            "writes_performed": True,
+                            "reachable_writes_performed": False,
+                            "automatic_replay_allowed": False,
                         })
                 return _result("bootstrap.adoption", "partial", {
                     "adoption_status": "PARTIAL",

@@ -714,6 +714,78 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
         self.assertEqual(reconciliation["observed"]["actual_sha256"], old_digest)
         self.apply_function.assert_called_once()
 
+    def test_new_adoption_blob_only_failure_is_reconciled_without_owner_escalation(self):
+        blob_evidence = [{
+            "method": "POST",
+            "path": f"repos/{REPOSITORY}/git/blobs",
+            "http_status": 201,
+            "accepted": True,
+            "outcome": "accepted",
+            "request_sha256": "a" * 64,
+            "response_sha256": "b" * 64,
+        } for _ in range(9)]
+        self.client = SimpleNamespace(mutation_evidence=blob_evidence)
+        self.template_module.graphql_ref.return_value = {"target": {"oid": BASE}}
+        self.apply_function.side_effect = RuntimeError("GraphQL read failed after blob creation")
+
+        result = self.execute_with_mocks(self.request(
+            "template_update_apply",
+            destination_base_sha=BASE,
+            plan_digest=DIGEST,
+            idempotency_key=KEY,
+        ))
+
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["data"]["adoption_status"], "FAILED_NO_REACHABLE_CHANGE")
+        self.assertFalse(result["data"]["reconciliation_required"])
+        self.assertTrue(result["data"]["writes_performed"])
+        self.assertFalse(result["data"]["reachable_writes_performed"])
+        self.assertEqual(result["data"]["reconciliation"]["accepted_unreferenced_blob_writes"], 9)
+        self.assertTrue(result["data"]["reconciliation"]["default_branch_unchanged"])
+        self.assertFalse(result["data"]["reconciliation"]["automatic_replay_allowed"])
+
+    def test_new_adoption_non_blob_write_remains_partial(self):
+        self.client = SimpleNamespace(mutation_evidence=[{
+            "method": "POST",
+            "path": f"repos/{REPOSITORY}/git/refs",
+            "http_status": 201,
+            "accepted": True,
+            "outcome": "accepted",
+            "request_sha256": "a" * 64,
+            "response_sha256": "b" * 64,
+        }])
+        self.template_module.graphql_ref.return_value = {"target": {"oid": BASE}}
+        self.apply_function.side_effect = RuntimeError("read-back failed")
+        result = self.execute_with_mocks(self.request(
+            "template_update_apply",
+            destination_base_sha=BASE,
+            plan_digest=DIGEST,
+            idempotency_key=KEY,
+        ))
+        self.assertEqual(result["status"], "partial")
+        self.assertTrue(result["data"]["reconciliation_required"])
+
+    def test_new_adoption_blob_only_failure_with_moved_default_branch_remains_partial(self):
+        self.client = SimpleNamespace(mutation_evidence=[{
+            "method": "POST",
+            "path": f"repos/{REPOSITORY}/git/blobs",
+            "http_status": 201,
+            "accepted": True,
+            "outcome": "accepted",
+            "request_sha256": "a" * 64,
+            "response_sha256": "b" * 64,
+        }])
+        self.template_module.graphql_ref.return_value = {"target": {"oid": "e" * 40}}
+        self.apply_function.side_effect = RuntimeError("read-back failed")
+        result = self.execute_with_mocks(self.request(
+            "template_update_apply",
+            destination_base_sha=BASE,
+            plan_digest=DIGEST,
+            idempotency_key=KEY,
+        ))
+        self.assertEqual(result["status"], "partial")
+        self.assertTrue(result["data"]["reconciliation_required"])
+
     def test_existing_adoption_pr_apply_reconciliation_returns_expected_and_observed_mismatch(self):
         context = self.existing_pr_context()
         self.bind_existing_pr_preview(context)

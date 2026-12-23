@@ -82,6 +82,45 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
         self.assertEqual(close_reason_for_result("ok", noop), "completed")
 
 
+    def test_verified_blob_only_bootstrap_failure_closes_without_reconciliation(self):
+        result = {
+            "capability_id": "GH-021",
+            "operation": "bootstrap.adoption",
+            "data": {
+                "adoption_status": "FAILED_NO_REACHABLE_CHANGE",
+                "reconciliation_required": False,
+                "writes_performed": True,
+                "reachable_writes_performed": False,
+                "reconciliation": {
+                    "verified": True,
+                    "no_reachable_change": True,
+                    "automatic_replay_allowed": False,
+                },
+            },
+        }
+        self.assertEqual(close_reason_for_result("error", result), "not_planned")
+
+    def test_unverified_or_replayable_blob_only_failure_remains_open(self):
+        result = {
+            "operation": "bootstrap.adoption",
+            "data": {
+                "adoption_status": "FAILED_NO_REACHABLE_CHANGE",
+                "reconciliation_required": False,
+                "writes_performed": True,
+                "reachable_writes_performed": False,
+                "reconciliation": {
+                    "verified": False,
+                    "no_reachable_change": True,
+                    "automatic_replay_allowed": False,
+                },
+            },
+        }
+        self.assertIsNone(close_reason_for_result("error", result))
+        result["data"]["reconciliation"]["verified"] = True
+        result["data"]["reconciliation"]["automatic_replay_allowed"] = True
+        self.assertIsNone(close_reason_for_result("error", result))
+
+
     def test_stale_head_is_terminal_no_write_attempt_not_planned(self):
         result = {"status": "error", "operation": "rest.pull_requests.update_branch",
                   "data": {"expected_head_sha": "a" * 40, "actual_head_sha": "b" * 40,
