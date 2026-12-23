@@ -153,7 +153,7 @@ def read_pinned_gateway_version(ref: str) -> str:
     return value
 
 
-def verify_gateway_child_pin(gh: GitHub, archive_payload: bytes, version: str) -> dict[str, Any]:
+def verify_gateway_child_pin(archive_payload: bytes, version: str) -> dict[str, Any]:
     """Reject Bootstrap archives whose Gateway Child locator/Skill lock is not pinned consistently."""
     prefix = f"github-repository-bootstrap-{version}/"
     try:
@@ -265,7 +265,7 @@ def verify_release(gh: GitHub, release: dict[str, Any]) -> dict[str, Any] | None
     for key, item in found.items():
         if sha256(payloads[key]) != checksum_entry(checksums, names[key]):
             raise ReconcileError(f"{tag} {names[key]} does not match SHA256SUMS")
-    gateway_child = verify_gateway_child_pin(gh, payloads["archive"], version)
+    gateway_child = verify_gateway_child_pin(payloads["archive"], version)
     descriptor = json.loads(payloads["descriptor"].decode("utf-8"))
     manifest = json.loads(payloads["manifest"].decode("utf-8"))
     tag_commit = resolve_tag_commit(gh, tag)
