@@ -1145,6 +1145,29 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertEqual(parse_result(body),{"request_id":"gateway-test-1","status":"ok",
             "workflow_run":"https://github.com/o/r/actions/runs/42"})
 
+    def test_result_parser_normalizes_lowercase_unconfirmed_wire_status(self):
+        run_url="https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/51376767598"
+        body="\n".join(["gateway-result:v1","","Request: gateway-live-unconfirmed",
+            "Status: result_unconfirmed",f"Workflow run: {run_url}",
+            "JSON result:",json.dumps({"operation":"workflow.dispatch","status":"result_unconfirmed",
+                "data":{"retry_authorized":False,"run_id":51376767598}})])
+        parsed=parse_result(body)
+        self.assertIsNotNone(parsed)
+        self.assertEqual(parsed["status"],"RESULT_UNCONFIRMED")
+        record={"status":"dispatching","request_id":"gateway-live-unconfirmed",
+            "operation":"workflow.dispatch","lease_until":"2026-12-23T16:30:00Z",
+            "dispatch_authorized":False}
+        terminal=terminal_record(record,[{"id":901,"user":{"login":"github-actions[bot]"},
+            "html_url":"https://github.com/mojtaba-arvin/github-agent-gateway/issues/13795#issuecomment-901",
+            "created_at":"2026-12-23T16:04:00Z","body":body}])
+        self.assertEqual(terminal["status"],"manual_review")
+        self.assertNotIn("terminal_status",terminal)
+        self.assertEqual(terminal["terminal_result_comment_id"],"901")
+        self.assertIn("/issues/13795#issuecomment-901",terminal["terminal_result_url"])
+        self.assertEqual(terminal["terminal_result_run"],run_url)
+        self.assertNotIn("lease_until",terminal)
+        self.assertNotIn("dispatch_authorized",terminal)
+
     def test_result_parser_reads_unconfirmed_duplicate_wrapper_fields(self):
         body="\n".join(["gateway-result:v1","","Request: duplicate-request",
             "Request digest: " + "a" * 64,"Target repository: mojtaba-arvin/github-agent-gateway",
@@ -1166,7 +1189,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
         body = "\n".join(["gateway-result:v1","","Request: duplicate-request",
             "Request digest: " + digest,"Target repository: mojtaba-arvin/github-agent-gateway",
             "Preview workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/43",
-            "Status: RESULT_UNCONFIRMED",
+            "Status: result_unconfirmed",
             "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/44",
             "Queue workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/42",
             "Error category: DUPLICATE_IDEMPOTENCY_KEY","Executor outcome: skipped",
