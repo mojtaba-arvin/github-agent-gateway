@@ -90,6 +90,32 @@ class MutationJournalPersistenceTests(unittest.TestCase):
             self.assertEqual(records[0]["mutation"]["semantic_verification"]["projection_sha256"], digest)
 
 
+class MutationJournalLineFramingTests(unittest.TestCase):
+    def test_multiple_events_are_written_as_independent_jsonl_records(self):
+        with tempfile.TemporaryDirectory() as directory:
+            journal = Path(directory) / "execution.jsonl"
+            env = {
+                "GATEWAY_EXECUTION_JOURNAL_PATH": str(journal),
+                "GATEWAY_REQUEST_ID": "gateway-journal-framing-test",
+                "GATEWAY_REQUEST_DIGEST": "a" * 64,
+                "GATEWAY_TARGET_REPOSITORY": REPO,
+                "GATEWAY_OPERATION": "rest.request",
+                "GATEWAY_IDEMPOTENCY_KEY": "journal-key",
+                "GATEWAY_SOURCE_ISSUE_NUMBER": "17",
+                "GATEWAY_CURRENT_RUN_ID": "12345",
+            }
+            client = GitHubClient("token")
+            with patch.dict(os.environ, env):
+                client._persist_journal_event("mutation_started", {"sequence": 1, "request_sha256": "b" * 64})
+                client._persist_journal_event("mutation_finished", {"sequence": 1, "request_sha256": "b" * 64})
+            lines = journal.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(lines), 2)
+            records = [json.loads(line) for line in lines]
+            self.assertEqual([record["event"] for record in records],
+                             ["mutation_started", "mutation_finished"])
+            self.assertEqual([record["mutation"]["sequence"] for record in records], [1, 1])
+
+
 class BranchContentPreservationTests(unittest.TestCase):
     def test_identical_content_is_preserved(self):
         content = b"first line\nsecond line\n"
