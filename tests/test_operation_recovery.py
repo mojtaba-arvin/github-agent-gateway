@@ -78,6 +78,15 @@ class DurableOperationRecoveryTests(unittest.TestCase):
         self.assertEqual(recovery_decisions(self.plan, [rejected])["decisions"][0]["action"],
                          "stop_owner_reconciliation")
 
+    def test_ambiguous_checkpoint_can_be_resolved_by_semantic_readback(self):
+        ambiguous = checkpoint_record(self.plan, "create_branch", "step_ambiguous")
+        verified = checkpoint_record(
+            self.plan, "create_branch", "step_verified", evidence_sha256="b" * 64
+        )
+        result = recovery_decisions(self.plan, [ambiguous, verified])
+        self.assertEqual(result["decisions"][0]["action"], "already_verified")
+        self.assertFalse(result["automatic_replay_authorized"])
+
     def test_verified_checkpoint_requires_semantic_readback_digest(self):
         with self.assertRaises(RecoveryJournalError):
             checkpoint_record(self.plan, "create_branch", "step_verified")
