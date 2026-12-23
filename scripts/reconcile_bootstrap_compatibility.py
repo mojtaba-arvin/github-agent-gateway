@@ -1,0 +1,490 @@
+#!/usr/bin/env python3
+"""Discover verified Bootstrap releases and open one idempotent Gateway compatibility PR."""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import date
+from typing import Any
+
+BOOTSTRAP_REPOSITORY = "mojtaba-arvin/github-repository-bootstrap"
+GATEWAY_REPOSITORY = "mojtaba-arvin/github-agent-gateway"
+API = "https://api.github.com"
+DESCRIPTOR_NAME = "bootstrap-compatibility.json"
+MARKER_PREFIX = "<!-- bootstrap-gateway-compatibility:v1 "
+VERSION_RE = re.compile(r"^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$")
+SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+
+
+class ReconcileError(RuntimeError):
+    pass
+
+
+class GitHub:
+    def __init__(self, token: str):
+        if not token:
+            raise ReconcileError("GITHUB_TOKEN is required")
+        self.token = token
+
+    def request(self, method: str, url: str, payload: Any = None, *, binary: bool = False):
+        data = None if payload is None else json.dumps(payload).encode("utf-8")
+        headers = {
+            "Authorization": f"Bearer {self.token}",
+            "Accept": "application/vnd.github+json" if not binary else "application/octet-stream",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "gateway-bootstrap-compatibility-reconciler",
+        }
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(url, data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=30) as response:
+                raw = response.read(25 * 1024 * 1024 + 1)
+                if len(raw) > 25 * 1024 * 1024:
+                    raise ReconcileError(f"GitHub response exceeds size limit: {url}")
+                if binary:
+                    return raw, response.headers
+                return json.loads(raw.decode("utf-8")), response.headers
+        except urllib.error.HTTPError as error:
+            detail = error.read(4000).decode("utf-8", "replace")
+            raise ReconcileError(f"GitHub API {method} {url} returned {error.code}: {detail}") from error
+        except (urllib.error.URLError, TimeoutError, UnicodeError, json.JSONDecodeError) as error:
+            raise ReconcileError(f"GitHub API request failed for {url}: {error}") from error
+
+    def api(self, method: str, path: str, payload: Any = None):
+        return self.request(method, API + path, payload)[0]
+
+    def pages(self, path: str):
+        page = 1
+        while page <= 100:
+            url = API + path + ("&" if "?" in path else "?") + f"per_page=100&page={page}"
+            items = self.request("GET", url)[0]
+            if not isinstance(items, list):
+                raise ReconcileError(f"Expected a paginated list from {url}")
+            yield from items
+            if len(items) < 100:
+                return
+            page += 1
+        raise ReconcileError(f"Pagination safety limit exceeded for {path}")
+
+    def download(self, url: str) -> bytes:
+        return self.request("GET", url, binary=True)[0]
+
+    def get_file(self, path: str, ref: str):
+        encoded = urllib.parse.quote(path, safe="/")
+        item = self.api("GET", f"/repos/{GATEWAY_REPOSITORY}/contents/{encoded}?ref={urllib.parse.quote(ref, safe='')}")
+        if item.get("encoding") != "base64":
+            raise ReconcileError(f"Unexpected content encoding for {path}")
+        content = base64.b64decode(item["content"]).decode("utf-8")
+        return content, item["sha"]
+
+    def put_file(self, path: str, ref: str, content: str, sha: str, message: str):
+        encoded = urllib.parse.quote(path, safe="/")
+        return self.api("PUT", f"/repos/{GATEWAY_REPOSITORY}/contents/{encoded}", {
+            "message": message,
+            "content": base64.b64encode(content.encode("utf-8")).decode("ascii"),
+            "sha": sha,
+            "branch": ref,
+        })
+
+
+def semver(value: str) -> tuple[int, int, int]:
+    match = VERSION_RE.fullmatch(value)
+    if not match:
+        raise ReconcileError(f"Unsupported non-stable Bootstrap version: {value}")
+    return tuple(int(part) for part in match.groups())
+
+
+def asset(release: dict[str, Any], name: str) -> dict[str, Any] | None:
+    return next((item for item in release.get("assets", []) if item.get("name") == name), None)
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def checksum_entry(checksums: str, name: str) -> str:
+    matches = [line.split()[0] for line in checksums.splitlines() if len(line.split()) == 2 and line.split()[1] == name]
+    if len(matches) != 1 or not re.fullmatch(r"[0-9a-f]{64}", matches[0]):
+        raise ReconcileError(f"SHA256SUMS must contain exactly one valid entry for {name}")
+    return matches[0]
+
+
+def resolve_tag_commit(gh: GitHub, tag: str) -> str:
+    ref = gh.api("GET", f"/repos/{BOOTSTRAP_REPOSITORY}/git/ref/tags/{urllib.parse.quote(tag, safe='')}")
+    obj = ref.get("object", {})
+    for _ in range(5):
+        if obj.get("type") == "commit":
+            sha = obj.get("sha", "")
+            if not SHA_RE.fullmatch(sha):
+                break
+            gh.api("GET", f"/repos/{BOOTSTRAP_REPOSITORY}/commits/{sha}")
+            return sha
+        if obj.get("type") != "tag" or not SHA_RE.fullmatch(obj.get("sha", "")):
+            break
+        tag_obj = gh.api("GET", f"/repos/{BOOTSTRAP_REPOSITORY}/git/tags/{obj['sha']}")
+        obj = tag_obj.get("object", {})
+    raise ReconcileError(f"Cannot resolve {tag} to an immutable commit")
+
+
+def verify_release(gh: GitHub, release: dict[str, Any]) -> dict[str, Any] | None:
+    if release.get("draft") or release.get("prerelease") or not release.get("published_at"):
+        return None
+    tag = release.get("tag_name", "")
+    if not tag.startswith("v"):
+        return None
+    version = tag[1:]
+    semver(version)
+    names = {
+        "descriptor": DESCRIPTOR_NAME,
+        "manifest": "release-manifest.json",
+        "checksums": "SHA256SUMS",
+        "archive": f"github-repository-bootstrap-{version}.zip",
+    }
+    found = {key: asset(release, name) for key, name in names.items()}
+    # Older releases predate the descriptor protocol and are intentionally ignored.
+    if found["descriptor"] is None:
+        return None
+    if any(found[key] is None for key in ("manifest", "checksums")):
+        raise ReconcileError(f"{tag} has a compatibility descriptor but is missing release provenance assets")
+    payloads = {key: gh.download(item["browser_download_url"]) for key, item in found.items()}
+    for key, item in found.items():
+        observed = sha256(payloads[key])
+        declared = item.get("digest")
+        if declared and declared != f"sha256:{observed}":
+            raise ReconcileError(f"{tag} {names[key]} GitHub asset digest mismatch")
+    checksums = payloads["checksums"].decode("utf-8")
+    for key, item in found.items():
+        if sha256(payloads[key]) != checksum_entry(checksums, names[key]):
+            raise ReconcileError(f"{tag} {names[key]} does not match SHA256SUMS")
+    descriptor = json.loads(payloads["descriptor"].decode("utf-8"))
+    manifest = json.loads(payloads["manifest"].decode("utf-8"))
+    tag_commit = resolve_tag_commit(gh, tag)
+    required = {
+        "descriptor_schema_version": 1,
+        "component": "github-repository-bootstrap",
+        "version": version,
+        "channel": "stable",
+        "tag": tag,
+        "tag_commit": tag_commit,
+    }
+    for key, expected in required.items():
+        if descriptor.get(key) != expected:
+            raise ReconcileError(f"{tag} descriptor field {key} mismatch")
+    functional = descriptor.get("functional_source_commit")
+    if not isinstance(functional, str) or not SHA_RE.fullmatch(functional):
+        raise ReconcileError(f"{tag} has an invalid functional_source_commit")
+    if not isinstance(descriptor.get("manifest_schema_versions"), list) or not descriptor["manifest_schema_versions"]:
+        raise ReconcileError(f"{tag} does not declare supported manifest schema versions")
+    gateway = descriptor.get("gateway_compatibility", {})
+    if gateway.get("channel") != "existing_consumer_template_update" or gateway.get("request_protocol") != "gateway-request:v1":
+        raise ReconcileError(f"{tag} declares an unsupported Gateway compatibility channel")
+    expected_operations = {"bootstrap.adoption.template_update_preview", "bootstrap.adoption.template_update_apply"}
+    if set(gateway.get("operations", [])) != expected_operations:
+        raise ReconcileError(f"{tag} declares unsupported Gateway operations")
+    if gateway.get("status") != "PENDING_GATEWAY":
+        raise ReconcileError(f"{tag} must not claim Gateway compatibility before Gateway independently verifies it")
+    if descriptor.get("release_url") != release.get("html_url"):
+        raise ReconcileError(f"{tag} descriptor release_url mismatch")
+    if manifest.get("product") != "github-repository-bootstrap" or manifest.get("version") != version or manifest.get("tag") != tag or manifest.get("source_commit") != tag_commit:
+        raise ReconcileError(f"{tag} release-manifest provenance mismatch")
+    archive_records = [item for item in manifest.get("artifacts", []) if item.get("name") == names["archive"]]
+    if len(archive_records) != 1 or archive_records[0].get("sha256") != sha256(payloads["archive"]):
+        raise ReconcileError(f"{tag} source archive is not bound by release-manifest provenance")
+    gh.api("GET", f"/repos/{BOOTSTRAP_REPOSITORY}/commits/{functional}")
+    if not SHA_RE.fullmatch(tag_commit):
+        raise ReconcileError(f"{tag} tag commit is malformed")
+    return {
+        "version": version,
+        "tag": tag,
+        "release_commit": tag_commit,
+        "functional_source_commit": functional,
+        "descriptor_sha256": sha256(payloads["descriptor"]),
+        "manifest_schema_versions": descriptor["manifest_schema_versions"],
+    }
+
+
+def discover(gh: GitHub) -> list[dict[str, Any]]:
+    releases = list(gh.pages(f"/repos/{BOOTSTRAP_REPOSITORY}/releases"))
+    verified = []
+    for release in releases:
+        result = verify_release(gh, release)
+        if result:
+            verified.append(result)
+    return sorted(verified, key=lambda item: semver(item["version"]))
+
+
+def find_capability(catalog: dict[str, Any]) -> dict[str, Any]:
+    for capability in catalog.get("capabilities", []):
+        if capability.get("id") == "GH-021":
+            return capability
+    raise ReconcileError("GH-021 is missing from the capability catalog")
+
+
+def render_updates(files: dict[str, str], releases: list[dict[str, Any]]) -> dict[str, str]:
+    if not releases:
+        return {}
+    catalog = json.loads(files["docs/reference/gateway/github-app-capabilities.json"])
+    capability = find_capability(catalog)
+    template = capability["parameters"]["template_update"]
+    current = template.get("release_version")
+    if not current:
+        raise ReconcileError("GH-021 template_update.release_version must be initialized before automated reconciliation")
+    current_version = semver(current)
+    newer = [item for item in releases if semver(item["version"]) > current_version]
+    if not newer:
+        return {}
+    newest = newer[-1]
+    old_sha = template["preview"]["values"]["source_commit"]
+    all_compat = list(dict.fromkeys([old_sha, *[item["release_commit"] for item in newer[:-1]], *template.get("accepted_source_commits", [])]))
+    template["release_version"] = newest["version"]
+    template["release_tag"] = newest["tag"]
+    template["release_commit"] = newest["release_commit"]
+    template["functional_source_commit"] = newest["functional_source_commit"]
+    template["descriptor_sha256"] = newest["descriptor_sha256"]
+    for mode in ("preview", "apply"):
+        template[mode]["values"]["source_commit"] = newest["release_commit"]
+    template["accepted_source_commits"] = [newest["release_commit"], *[sha for sha in all_compat if sha != newest["release_commit"]]]
+
+    schema = json.loads(files["schemas/gateway-request-v1.schema.json"])
+    adoption = next(item for item in schema["allOf"] if item.get("if", {}).get("properties", {}).get("operation", {}).get("const") == "bootstrap.adoption")
+    variants = adoption["then"]["properties"]["params"]["oneOf"]
+    for operation in ("template_update_preview", "template_update_apply"):
+        variant = next(item for item in variants if item.get("properties", {}).get("operation", {}).get("const") == operation)
+        source = variant["properties"]["source_commit"]
+        enum = source.setdefault("enum", [])
+        for sha in [newest["release_commit"], *all_compat]:
+            if sha not in enum:
+                enum.insert(0, sha)
+        source["default"] = newest["release_commit"]
+        source["description"] = (
+            f"Exact approved immutable Bootstrap {newest['version']} release commit {newest['release_commit']} for new existing-consumer Template Update requests; "
+            f"the release manifest binds functional source commit {newest['functional_source_commit']}. "
+            "Older immutable revisions are compatibility-only and require the exact existing PR binding for Preview or exact prior Preview bindings for Apply."
+        )
+
+    files["gateway/api_contract.py"] = update_api_contract(files["gateway/api_contract.py"], newest, all_compat)
+    files["schemas/gateway-request-v1.schema.json"] = json.dumps(schema, indent=2) + "\n"
+    files["docs/reference/gateway/github-app-capabilities.json"] = json.dumps(catalog, indent=2, ensure_ascii=False) + "\n"
+    files["skills/github-agent-gateway/SKILL.md"] = update_skill(files["skills/github-agent-gateway/SKILL.md"], newest, old_sha, current)
+    files[".github/agent-capabilities.md"] = update_human_catalog(files[".github/agent-capabilities.md"], newest, old_sha, current)
+    files["tests/test_bootstrap_adoption_contract.py"] = update_test_contract(files["tests/test_bootstrap_adoption_contract.py"], newest, old_sha)
+    files["tests/test_gateway_api_contract.py"] = files["tests/test_gateway_api_contract.py"].replace(
+        f'assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "{old_sha}")',
+        f'assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "{newest["release_commit"]}")',
+    )
+    files["VERSION"] = bump_patch(files["VERSION"])
+    new_gateway_version = files["VERSION"].strip()
+    files["templates/target-agent-skill.json"] = set_json_value(files["templates/target-agent-skill.json"], "version", new_gateway_version)
+    files["CHANGELOG.md"] = update_changelog(files["CHANGELOG.md"], new_gateway_version, newest)
+    return files
+
+
+def update_api_contract(content: str, newest: dict[str, Any], compatibility: list[str]) -> str:
+    pattern = r'BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "[0-9a-f]{40}"'
+    replacement = f'BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "{newest["release_commit"]}"'
+    updated, count = re.subn(pattern, replacement, content, count=1)
+    if count != 1:
+        raise ReconcileError("Cannot locate executable Template Update primary source pin")
+    start = updated.index("BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({")
+    end = updated.index("\n})", start)
+    block = updated[start:end]
+    for sha in compatibility:
+        if sha == newest["release_commit"] or sha in block:
+            continue
+        block = block.replace(
+            "    BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,",
+            f'    BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,\n    "{sha}",',
+            1,
+        )
+    return updated[:start] + block + updated[end:]
+
+
+def update_skill(content: str, newest: dict[str, Any], old_sha: str, old_version: str) -> str:
+    pattern = r"The primary source is the immutable Bootstrap v[0-9.]+ release commit [0-9a-f]{40}; its release manifest pins component version [0-9.]+ to functional source commit [0-9a-f]{40}\."
+    replacement = (
+        f"The primary source is the immutable Bootstrap {newest['version']} release commit {newest['release_commit']}; "
+        f"its release manifest pins component version {newest['version']} to functional source commit {newest['functional_source_commit']}. "
+        f"Keep the previous Bootstrap {old_version} release commit {old_sha} compatibility-only."
+    )
+    updated, count = re.subn(pattern, replacement, content, count=1)
+    if count != 1:
+        raise ReconcileError("Cannot locate the GH-021 primary-source paragraph in the Skill")
+    return updated
+
+
+def update_human_catalog(content: str, newest: dict[str, Any], old_sha: str, old_version: str) -> str:
+    pattern = r"Existing schema-v2 adopters use immutable Template Update release source \`[0-9a-f]{40}\` \(Bootstrap v[0-9.]+; release manifest binds component version [0-9.]+ to functional source \`[0-9a-f]{40}\`\);
+    replacement = (
+        f"Existing schema-v2 adopters use immutable Template Update release source `{newest['release_commit']}` "
+        f"(Bootstrap v{newest['version']}; release manifest binds component version {newest['version']} "
+        f"to functional source `{newest['functional_source_commit']}`); the previous Bootstrap v{old_version} release commit "
+        f"`{old_sha}` remains compatibility-only for already-bound work;"
+    )
+    updated, count = re.subn(pattern, replacement, content, count=1)
+    if count != 1:
+        raise ReconcileError("Cannot locate the existing-adopter Template Update source paragraph in the human catalog")
+    return updated
+
+
+def update_test_contract(content: str, newest: dict[str, Any], old_sha: str) -> str:
+    updated = content.replace(
+        f'assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "{old_sha}")',
+        f'assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "{newest["release_commit"]}")',
+    )
+    if updated == content:
+        raise ReconcileError("Cannot update the Template Update source assertion in contract tests")
+    start = updated.find("expected_sources = [")
+    if start < 0:
+        raise ReconcileError("Cannot locate the expected Template Update source list")
+    end = updated.find("]", start)
+    if end < 0:
+        raise ReconcileError("Malformed expected Template Update source list")
+    expected = updated[start:end]
+    if old_sha not in expected:
+        updated = updated[:end] + f', "{old_sha}"' + updated[end:]
+    return updated
+
+
+def bump_patch(content: str) -> str:
+    version = content.strip()
+    major, minor, patch = semver(version)
+    return f"{major}.{minor}.{patch + 1}\n"
+
+
+def set_json_value(content: str, key: str, value: str) -> str:
+    data = json.loads(content)
+    data[key] = value
+    return json.dumps(data, indent=2) + "\n"
+
+
+def update_changelog(content: str, gateway_version: str, release: dict[str, Any]) -> str:
+    heading = "## [Unreleased]"
+    if heading not in content:
+        raise ReconcileError("CHANGELOG.md has no Unreleased heading")
+    section = (
+        f"## [{gateway_version}] - {date.today().isoformat()}\n\n"
+        "### Fixed\n"
+        f"- Reconcile existing-consumer Template Update to Bootstrap {release['version']} from its verified release descriptor; preserve older immutable sources only for bound compatibility.\n\n"
+    )
+    return content.replace(heading, heading + "\n\n" + section.rstrip() + "\n", 1)
+
+
+def create_or_reuse_issue(gh: GitHub, release: dict[str, Any]) -> dict[str, Any]:
+    marker = f"{MARKER_PREFIX}tag={release['tag']} sha={release['release_commit']} descriptor={release['descriptor_sha256']} -->"
+    query = urllib.parse.quote(f"repo:{GATEWAY_REPOSITORY} is:issue {marker}")
+    found = gh.api("GET", f"/search/issues?q={query}&per_page=100")
+    for item in found.get("items", []):
+        if marker in item.get("body", ""):
+            return item
+    return gh.api("POST", f"/repos/{GATEWAY_REPOSITORY}/issues", {
+        "title": f"fix(bootstrap): reconcile Template Update source {release['tag']}",
+        "body": marker + "\n\nAutomatically generated from the verified public Bootstrap release descriptor. Review the exact source provenance and generated compatibility contract before merge.",
+    })
+
+
+def create_or_reuse_branch(gh: GitHub, branch: str):
+    try:
+        return gh.api("GET", f"/repos/{GATEWAY_REPOSITORY}/git/ref/heads/{urllib.parse.quote(branch, safe='/')}")
+    except ReconcileError as error:
+        if "returned 404" not in str(error):
+            raise
+    main = gh.api("GET", f"/repos/{GATEWAY_REPOSITORY}/git/ref/heads/main")
+    return gh.api("POST", f"/repos/{GATEWAY_REPOSITORY}/git/refs", {
+        "ref": f"refs/heads/{branch}",
+        "sha": main["object"]["sha"],
+    })
+
+
+def reconcile(gh: GitHub, release: dict[str, Any]) -> str:
+    issue = create_or_reuse_issue(gh, release)
+    issue_number = issue["number"]
+    branch = f"feat/issue-{issue_number}-bootstrap-{release['version'].replace('.', '-')}-compat"
+    pulls = gh.api("GET", f"/repos/{GATEWAY_REPOSITORY}/pulls?state=all&head={urllib.parse.quote(GATEWAY_REPOSITORY.split('/')[0] + ':' + branch)}&base=main&per_page=100")
+    for pull in pulls:
+        if pull.get("merged_at"):
+            return ""
+        if pull.get("state") == "open":
+            return pull["html_url"]
+        if pull.get("state") == "closed":
+            reopened = gh.api("PATCH", f"/repos/{GATEWAY_REPOSITORY}/pulls/{pull['number']}", {"state": "open"})
+            return reopened["html_url"]
+    create_or_reuse_branch(gh, branch)
+    paths = [
+        "gateway/api_contract.py",
+        "schemas/gateway-request-v1.schema.json",
+        "docs/reference/gateway/github-app-capabilities.json",
+        "skills/github-agent-gateway/SKILL.md",
+        ".github/agent-capabilities.md",
+        "tests/test_bootstrap_adoption_contract.py",
+        "tests/test_gateway_api_contract.py",
+        "VERSION",
+        "templates/target-agent-skill.json",
+        "CHANGELOG.md",
+    ]
+    files = {}
+    main_shas = {}
+    for path in paths:
+        files[path], main_shas[path] = gh.get_file(path, "main")
+    rendered = render_updates(files, discover(gh))
+    if not rendered:
+        return ""
+    for path in paths:
+        if rendered[path] == files[path]:
+            continue
+        branch_content, branch_sha = gh.get_file(path, branch)
+        if branch_content != rendered[path]:
+            gh.put_file(path, branch, rendered[path], branch_sha, "fix(bootstrap): reconcile verified template update source")
+    pr = gh.api("POST", f"/repos/{GATEWAY_REPOSITORY}/pulls", {
+        "title": f"fix(bootstrap): reconcile Template Update source {release['tag']}",
+        "head": branch,
+        "base": "main",
+        "body": f"## Summary\n\n- Update existing-consumer Template Update to verified Bootstrap {release['version']}.\n- Preserve all previous immutable sources as compatibility-only for already-bound work.\n- Keep initial-adoption pins independent.\n- Update executable contract, strict schema, capability catalog, documentation, tests, and Gateway patch version together.\n\nCloses #{issue_number}\n\nDescriptor SHA-256: `{release['descriptor_sha256']}`\nTag commit: `{release['release_commit']}`\nFunctional source commit: `{release['functional_source_commit']}`",
+    })
+    return pr["html_url"]
+
+
+def main() -> int:
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    try:
+        gh = GitHub(token or "")
+        releases = discover(gh)
+        if not releases:
+            print("No Bootstrap release with a verified compatibility descriptor is available.")
+            return 0
+        # The catalog stores the current immutable primary and version; do not infer from Git tags.
+        catalog_text, _ = gh.get_file("docs/reference/gateway/github-app-capabilities.json", "main")
+        catalog = json.loads(catalog_text)
+        template = find_capability(catalog)["parameters"]["template_update"]
+        current = template.get("release_version")
+        if not current:
+            raise ReconcileError("GH-021 template_update.release_version is not initialized")
+        candidates = [item for item in releases if semver(item["version"]) > semver(current)]
+        if not candidates:
+            print(f"Gateway already advertises Bootstrap {current}; no update is required.")
+            return 0
+        latest = candidates[-1]
+        url = reconcile(gh, latest)
+        if url:
+            output = os.environ.get("GITHUB_OUTPUT")
+            if output:
+                with open(output, "a", encoding="utf-8") as handle:
+                    handle.write(f"pull_request_url={url}\n")
+            print(f"Compatibility PR: {url}")
+        else:
+            print("No compatibility change was necessary.")
+        return 0
+    except (ReconcileError, OSError, ValueError, KeyError, TypeError) as error:
+        print(f"Bootstrap compatibility reconciliation failed closed: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
