@@ -37,6 +37,9 @@ _CODE_TO_REASON = {
     "TARGET_RUN_UNCORRELATED": ReconciliationReason.TARGET_RUN_UNCORRELATED,
     "TARGET_STATE_UNVERIFIED": ReconciliationReason.TARGET_RUN_UNCORRELATED,
     "INVALID_REQUEST_CONTRACT": ReconciliationReason.INVALID_REQUEST_CONTRACT,
+    "MALFORMED_QUEUE_MARKER": ReconciliationReason.INVALID_REQUEST_CONTRACT,
+    "INVALID_RETRY_TIMESTAMP": ReconciliationReason.INVALID_REQUEST_CONTRACT,
+    "QUEUE_MARKER_HISTORY_CONFLICT": ReconciliationReason.REQUEST_IDENTITY_MISMATCH,
     "BATCH_AUTHORIZATION_INVALID": ReconciliationReason.AUTHORIZATION_INVALID,
     "AUTHORIZATION_INVALID": ReconciliationReason.AUTHORIZATION_INVALID,
     "QUEUE_LEASE_UNRESOLVED": ReconciliationReason.QUEUE_LEASE_UNRESOLVED,
@@ -44,8 +47,8 @@ _CODE_TO_REASON = {
 }
 
 _REQUIRED_EVIDENCE: dict[ReconciliationReason, tuple[str, ...]] = {
-    ReconciliationReason.UNKNOWN_MUTATION_OUTCOME: ("request_id", "request_digest", "repository", "workflow_run"),
-    ReconciliationReason.REACHABLE_PARTIAL_WRITE: ("request_id", "request_digest", "repository", "workflow_run", "mutation_count"),
+    ReconciliationReason.UNKNOWN_MUTATION_OUTCOME: ("request_id", "request_digest", "repository", "workflow_run", "mutation_count"),
+    ReconciliationReason.REACHABLE_PARTIAL_WRITE: ("request_id", "request_digest", "repository", "workflow_run", "mutation_count", "mutation_evidence_sha256"),
     ReconciliationReason.SOURCE_IDENTITY_MISMATCH: ("source_issue_number", "expected_actor_id", "observed_actor_id", "request_digest"),
     ReconciliationReason.REQUEST_IDENTITY_MISMATCH: ("request_id", "request_digest", "repository", "mismatch_fields"),
     ReconciliationReason.DUPLICATE_POSSIBLE_EXECUTION: ("request_id", "request_digest", "repository", "duplicate_issue_number"),
