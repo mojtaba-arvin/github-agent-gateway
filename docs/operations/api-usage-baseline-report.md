@@ -421,3 +421,14 @@ The manual, read-only admission observer [run #51402526596](https://github.com/m
 The only fresh installation resource-budget snapshot surviving the 900-second window was REST Core with **4,985 remaining units**. No fresh Search, GraphQL Points, or Upload budget snapshot was published. The observer returned `secondary_cooldown_until_epoch=null`; no Secondary-limit retry-after sample was available. The artifact records `policy_configured=false` and `shadow_decisions_enabled=false`.
 
 Interpretation: operation-cost estimates for GraphQL Points, Search, and Upload now meet the five-sample threshold, but live per-resource headroom snapshots remain incomplete. A cost distribution is not a quota snapshot. Do not invent resource reserves, treat cumulative remaining values as per-run deltas, or enable Production Admission from this report.
+
+
+### Additional sequential direct Preview wake sample — 2026-12-23 18:17 UTC
+
+A serial read-only GH-012 request (#13964, `rest.repository.metadata.get`) provides one additional successful direct Preview-to-queue wake sample, distinct from the earlier five-scan batch:
+- Preview run #51403941809: preview job runner wait **151 s**, execution **10 s**, conclusion success.
+- Direct Preview-triggered queue scan #51404454667: discover runner wait **9 s**, execution **29 s**, conclusion success.
+- Preview workflow creation to direct queue-run creation: **147 s**.
+- The first per-request Apply wake run #51404498445 was cancelled by the shared concurrency path; the durable record remained and continuation Apply run #51404569963 completed successfully, returning GH-012 metadata. The source Issue #13964 was closed after successful result reconciliation.
+
+This adds one completed direct-wake observation (two successful direct wakes total across the earlier batch and this serial sample). It does not satisfy the five-successful-direct-wake threshold. The four cancelled direct wake attempts in the earlier batch remain cancellations, not successes; do not count continuation scans as direct Preview wakes.
