@@ -53,4 +53,4 @@ Repository metadata reports `main.protected=false`. This is the classic branch-p
 
 ## Change control
 
-Branch naming is canonical in [branch-naming-policy.md](../docs/branch-naming-policy.md); commit messages are canonical in [commit-message-policy.md](../docs/commit-message-policy.md). Update each policy, validator, tests, contributor instructions, and workflow in the same PR.
+Branch naming is canonical in [branch-naming-policy.md](../docs/contributing/branch-naming-policy.md); commit messages are canonical in [commit-message-policy.md](../docs/contributing/commit-message-policy.md). Update each policy, validator, tests, contributor instructions, and workflow in the same PR.
