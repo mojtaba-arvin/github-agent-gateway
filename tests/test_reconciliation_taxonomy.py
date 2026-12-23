@@ -76,6 +76,49 @@ class ReconciliationReasonTaxonomyTests(unittest.TestCase):
         )
         self.assertEqual(reconciliation_reason_metadata(record)["evidence_missing"], [])
 
+    def test_unknown_mutation_evidence_prevents_blob_only_no_reachable_classification(self):
+        record = {
+            "request_id": "gateway-blob-plus-unknown-ref",
+            "request_digest": "b" * 64,
+            "status": "partial",
+            "terminal_result_payload": {
+                "status": "partial",
+                "data": {"adoption_status": "PARTIAL"},
+                "mutation_evidence": [
+                    {"accepted": True, "outcome": "accepted", "path": "repos/o/r/git/blobs"},
+                    {"accepted": None, "outcome": "unknown", "path": "repos/o/r/git/refs"},
+                ],
+            },
+        }
+        self.assertEqual(
+            classify_reconciliation_reason(record),
+            ReconciliationReason.UNKNOWN_MUTATION_OUTCOME,
+        )
+        self.assertIn(
+            "semantic_postcondition_readback",
+            reconciliation_reason_metadata(record)["evidence_missing"],
+        )
+
+    def test_explicitly_rejected_mutations_prove_no_reachable_change(self):
+        record = {
+            "request_id": "gateway-rejected-before-acceptance",
+            "request_digest": "c" * 64,
+            "status": "partial",
+            "terminal_result_payload": {
+                "status": "partial",
+                "mutation_evidence": [{
+                    "accepted": False,
+                    "outcome": "rejected",
+                    "path": "repos/o/r/git/refs",
+                }],
+            },
+        }
+        self.assertEqual(
+            classify_reconciliation_reason(record),
+            ReconciliationReason.NO_REACHABLE_CHANGE,
+        )
+        self.assertEqual(reconciliation_reason_metadata(record)["evidence_missing"], [])
+
     def test_partial_reachable_ref_write_is_not_classified_as_blob_only(self):
         record = {
             "request_id": "gateway-partial-ref-write",
