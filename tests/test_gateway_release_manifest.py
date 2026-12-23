@@ -26,6 +26,19 @@ class GatewayReleaseManifestTests(unittest.TestCase):
             "### Added\n- A tested release manifest.\n"
         )
         (self.root / "CHANGELOG.md").write_text(self.changelog, encoding="utf-8")
+        (self.root / ".github").mkdir()
+        (self.root / ".github/agent-gateway.json").write_text(json.dumps({
+            "gateway_ref": "a" * 40, "gateway_skill_version": "1.2.0"
+        }), encoding="utf-8")
+        (self.root / ".github/agent-gateway-skill.json").write_text(json.dumps({
+            "source": {"ref": "a" * 40}, "version": "1.2.0"
+        }), encoding="utf-8")
+        (self.root / "bootstrap-manifest.json").write_text(json.dumps({
+            "gateway": {"commit": "a" * 40, "skill_version": "1.2.0"},
+            "desired_state": {"components": {"github-agent-gateway": {
+                "commit": "a" * 40, "version": "1.2.0"
+            }}}
+        }), encoding="utf-8")
         self.notes = self.root / "release-notes.md"
         self.notes.write_text(
             "# GitHub Agent Gateway v1.2.0\n\n"
@@ -40,7 +53,10 @@ class GatewayReleaseManifestTests(unittest.TestCase):
             "release_notes_path": self.notes,
             "workflow_run_id": 12345,
             "workflow_run_attempt": 2,
-            "environ": {},
+            "environ": {
+                "GATEWAY_PREVIOUS_RELEASE_TAG": "v1.2.0",
+                "GATEWAY_PREVIOUS_RELEASE_SHA": "a" * 40,
+            },
         }
 
     def tearDown(self) -> None:
@@ -58,6 +74,11 @@ class GatewayReleaseManifestTests(unittest.TestCase):
         self.assertEqual(manifest["changelog_sha256"], hashlib.sha256(self.changelog.encode()).hexdigest())
         self.assertEqual(manifest["release_notes_sha256"], hashlib.sha256(self.notes.read_bytes()).hexdigest())
         self.assertEqual(manifest["validation_status"], "passed")
+        self.assertEqual(manifest["validation_steps"], ["tag-target", "version-changelog", "self-pin-consistency", "full-test-suite"])
+        self.assertEqual(manifest["self_pin"], {
+            "gateway_ref": "a" * 40, "version": "1.2.0",
+            "previous_release_tag": "v1.2.0", "previous_release_target_sha": "a" * 40,
+        })
         self.assertEqual(json.loads(json.dumps(manifest))["schema_version"], 1)
 
     def test_rejects_tag_that_does_not_match_version(self) -> None:
