@@ -187,3 +187,53 @@ The following schema-v1 `gateway-admission-candidates` artifacts were downloaded
 These artifacts are useful for understanding the queue's active/due candidate population and target-isolation state at the observation time. They are **not** schema-v4 API-usage artifacts and must not be counted toward the five-sample requirement for API cost, quota headroom, runner wait, or completed operation latency. The matching queue-scan usage artifact for run #51365600549 remains a separate sample (14 total attempts, including 3 App-installation REST Core attempts); the candidate snapshot does not add another independent cost observation.
 
 No request payloads or repository names are present in these candidate snapshots; request and target identifiers are SHA-256 values. Keep candidate-state evidence separate from operation telemetry in all future aggregation and capacity decisions.
+
+
+## Live capability-operation samples and runner timing (2026-12-23)
+
+A fresh audit of the latest 20 `gateway-api-usage-*` schema-v4 artifacts identified three comparable operation populations. All listed artifacts were downloaded and parsed; exact `execute` job timestamps were read from the corresponding workflow runs. Runner wait is `started_at - created_at`; execution is `completed_at - started_at`. These are capability-operation workflow samples, not queue-scan samples, and must remain a separate workload population.
+
+### `workflow.dispatch/default` — GH-001
+
+Five completed, successful runs each recorded eight App-installation REST Core attempts and eight known cost units. Nearest-rank p50/p95 operation elapsed was **4,263 / 4,633 ms**; per-artifact REST Core elapsed was the same. Runner wait p50/p95 was **7 / 19 s** and execute-job duration p50/p95 was **34 / 37 s**.
+
+| Run ID | Artifact ID | Operation elapsed (ms) | REST Core attempts / cost units | Runner wait (s) | Execute duration (s) | Outcome |
+|---:|---:|---:|---:|---:|---:|---|
+| 51367747899 | 17676717990 | 4,263 | 8 / 8 | 7 | 29 | success |
+| 51368539258 | 17677287458 | 4,633 | 8 / 8 | 7 | 37 | success |
+| 51369109458 | 17677319864 | 4,459 | 8 / 8 | 6 | 34 | success |
+| 51370466145 | 17679530591 | 3,630 | 8 / 8 | 7 | 29 | success |
+| 51371400495 | 17679141139 | 3,714 | 8 / 8 | 19 | 37 | success |
+
+This qualifies five observations for the `workflow.dispatch/default` App-installation REST Core operation-cost bucket. It does not qualify Bootstrap Preview/Apply end-to-end, queue wake, or target execution.
+
+### `rest.refs.delete/default` — GH-005
+
+Seven completed attempts were captured. All seven have an App-installation REST Core group; four also have a Search group, which is only **n=4** and remains below the five-sample threshold. REST Core attempts/cost units per artifact were 4, 27, 29, 29, 31, 31, and 4 (nearest-rank p50/p95 **27 / 31**). Operation elapsed p50/p95 was **9,273 / 11,033 ms**; REST Core group elapsed p50/p95 was **8,469 / 10,294 ms**. Runner wait p50/p95 was **7 / 9 s** and execute-job duration p50/p95 was **29 / 41 s**.
+
+| Run ID | Artifact ID | Operation elapsed (ms) | REST Core attempts / cost units | Search attempts | Runner wait (s) | Execute duration (s) | Outcome |
+|---:|---:|---:|---:|---:|---:|---:|---|
+| 51366882498 | 17676862056 | 2,168 | 4 / 4 | 0 | 7 | 26 | rejected: stale default-branch SHA |
+| 51367328669 | 17677386594 | 1,425 | 4 / 4 | 0 | 7 | 25 | rejected: stale default-branch SHA |
+| 51369938393 | 17678651877 | 2,243 | 4 / 4 | 0 | 8 | 28 | rejected: stale default-branch SHA |
+| 51370352473 | 17677313594 | 10,898 | 27 / 27 | 2 | 6 | 34 | success |
+| 51370990472 | 17678616684 | 11,033 | 31 / 31 | 2 | 9 | 29 | success |
+| 51371107039 | 17678623246 | 9,273 | 29 / 29 | 2 | 8 | 30 | success |
+| 51371287233 | 17679585769 | 10,682 | 29 / 29 | 2 | 7 | 41 | success |
+
+The three rejected attempts were explicitly fail-closed at `branch_ref_precondition` with `STALE_DEFAULT_BRANCH_SHA`; they did not perform the requested ref mutation and must not be counted as successful mutation executions. Thus this set has seven cost-bearing attempts but only four successful mutations, still one short of five successful write executions. The bimodal 4-call versus 27–31-call pattern also warrants keeping the per-run cost distribution visible; do not infer a single fixed mutation cost from the median.
+
+### `rest.pull_requests.update_branch/default` — GH-020
+
+Four successful runs are available, all with 11 App-installation REST Core attempts. This population is **n=4**, below the five-sample threshold; no p50/p95 is published.
+
+| Run ID | Artifact ID | Operation elapsed (ms) | REST Core attempts | Runner wait (s) | Execute duration (s) | Outcome |
+|---:|---:|---:|---:|---:|---:|---|
+| 51366274485 | 17676707923 | 6,421 | 11 | 6 | 35 | success |
+| 51368210051 | 17676957638 | 4,705 | 11 | 7 | 28 | success |
+| 51367625588 | 17677366935 | 4,721 | 11 | 18 | 36 | success |
+| 51369486709 | 17679130308 | 4,489 | 11 | 7 | 26 | success |
+
+The same 20-artifact inventory also contained only two `rest.releases.publish_from_workflow` samples, one `gateway.instance.qualify` sample, and one `rest.rulesets.list` sample. They are retained as raw observations but do not satisfy their workload-class thresholds.
+
+These operation-level observations improve GH-001/GH-005 cost and runner evidence. They do not replace the required five-sample populations for Preview, Bootstrap Apply, scheduled recovery, mixed independent targets, or target CI. In particular, they do not justify enabling production admission or selecting concurrency/reserve defaults.
