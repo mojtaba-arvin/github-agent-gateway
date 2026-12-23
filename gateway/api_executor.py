@@ -390,7 +390,8 @@ class GitHubClient:
         self, mutation_path: str, readback_path: str, fields: list[str], readback: dict[str, Any]
     ) -> str:
         entry = next((item for item in reversed(self.mutation_evidence)
-                      if item.get("path") == mutation_path and item.get("outcome") == "accepted"), None)
+                      if item.get("path") == mutation_path
+                      and item.get("outcome") in {"accepted", "accepted_unreadable"}), None)
         if entry is None or not fields or any(not isinstance(field, str) or not field for field in fields):
             raise TaskError("semantic verification is not bound to an accepted mutation")
         observations = [item for item in entry.get("readbacks", [])
