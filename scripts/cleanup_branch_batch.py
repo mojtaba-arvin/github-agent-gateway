@@ -515,6 +515,8 @@ def main() -> int:
     partial_result: dict[str, Any] | None = None
     try:
         issue = _run_gh(github_token, f"repos/{gateway_repo}/issues/{issue_number}")
+        if issue.get("pull_request") is not None:
+            raise CleanupError("authorization source must be an Issue, not a pull request")
         if issue.get("state") != "closed" or (issue.get("user") or {}).get("id") != OWNER_ID:
             raise CleanupError("authorization issue must be closed and authored by the repository owner")
         body = issue.get("body") or ""
