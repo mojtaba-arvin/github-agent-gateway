@@ -1156,9 +1156,10 @@ def quarantine_request(token:str,owner:str,name:str,repository:str,repository_id
     request_id=str(record.get("request_id") or f"issue-{issue['number']}")
     record["status"]="manual_review"
     record["reason"]=" ".join(reason.split())[:500]
+    record["reconciliation_failure_code"]=code
     if comment and isinstance(comment.get("id"),int):
         api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
-    index_manual_review(token,owner,name,repository,repository_id,issue,record,items)
+    index_manual_review(token,owner,name,repository,repository_id,issue,record,items,comments)
     already_recorded=False
     for existing in comments:
         body=str(existing.get("body") or "")
@@ -2025,7 +2026,7 @@ def main()->int:
                     api(token,"POST",f"/repos/{owner}/{name}/issues/{issue['number']}/comments",{
                         "body":render_inbox_diagnosis(issue["number"],request_id,diagnosis,observed_at)})
                     record={"request_id":request_id or f"issue-{issue['number']}","reason":diagnosis["reason"]}
-                    index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
+                    index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews,comments)
                     summary.append(f"Issue #{issue['number']}: {diagnosis['status']}; automatic replay withheld and manual review indexed.")
             elif queue_marker_seen:
                 labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
@@ -2199,7 +2200,7 @@ def main()->int:
                     if exc.status==404: mark_handled_http_error(exc,404)
                     else: summary.append(f"Issue #{issue['number']}: terminal result recorded; queue label cleanup deferred.")
             if reconciled.get("status")=="manual_review":
-                index_manual_review(token,owner,name,repository,repository_id,issue,reconciled,manual_reviews)
+                index_manual_review(token,owner,name,repository,repository_id,issue,reconciled,manual_reviews,comments)
             elif reconciled.get("status") in {"completed","failed"}:
                 for stale_label in (MANUAL_REVIEW_LABEL,LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL):
                     try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/{stale_label}")
