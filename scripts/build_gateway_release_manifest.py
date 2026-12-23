@@ -68,6 +68,14 @@ def build_manifest(
         raise ManifestValidationError("gateway_ref and Skill lock source.ref must be identical")
     if gateway_config.get("gateway_skill_version") != skill_lock.get("version"):
         raise ManifestValidationError("gateway_skill_version and Skill lock version must be identical")
+    previous_tag = env.get("GATEWAY_PREVIOUS_RELEASE_TAG")
+    previous_sha = env.get("GATEWAY_PREVIOUS_RELEASE_SHA")
+    if bool(previous_tag) != bool(previous_sha):
+        raise ManifestValidationError("previous Release tag and target SHA must be supplied together")
+    if previous_sha and gateway_config.get("gateway_ref") != previous_sha:
+        raise ManifestValidationError("self-pin does not match the previous Release target recorded in provenance")
+    if previous_tag and skill_lock.get("version") != previous_tag.removeprefix("v"):
+        raise ManifestValidationError("self-pin version does not match the previous Release tag recorded in provenance")
 
     changelog_bytes = (root / "CHANGELOG.md").read_bytes()
     notes_bytes = release_notes_path.read_bytes()
@@ -98,6 +106,8 @@ def build_manifest(
         "self_pin": {
             "gateway_ref": gateway_config["gateway_ref"],
             "version": skill_lock["version"],
+            "previous_release_tag": previous_tag,
+            "previous_release_target_sha": previous_sha,
         },
         "version": version,
         "workflow_path": WORKFLOW_PATH,
