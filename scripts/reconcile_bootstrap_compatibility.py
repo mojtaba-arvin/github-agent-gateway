@@ -580,11 +580,7 @@ def reconcile(gh: GitHub, release: dict[str, Any]) -> str:
     rendered = render_updates(files, discover(gh))
     if not rendered:
         return ""
-    changed = {
-        path: content
-        for path, content in rendered.items()
-        if content != original_files[path]
-    }
+    changed = changed_files(original_files, rendered)
     if not changed:
         return ""
     for path, content in changed.items():
