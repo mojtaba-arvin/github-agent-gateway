@@ -398,6 +398,11 @@ def render_updates(files: dict[str, str], releases: list[dict[str, Any]]) -> dic
             if sha not in enum:
                 enum.insert(0, sha)
         source["default"] = newest["release_commit"]
+        for rule in variant.get("allOf", []):
+            source_policy = rule.get("if", {}).get("properties", {}).get("source_commit", {})
+            not_policy = source_policy.get("not", {})
+            if isinstance(not_policy, dict) and "const" in not_policy:
+                not_policy["const"] = newest["release_commit"]
         source["description"] = (
             f"Exact approved immutable Bootstrap {newest['version']} release commit {newest['release_commit']} for new existing-consumer Template Update requests; "
             f"the release manifest binds functional source commit {newest['functional_source_commit']}. "
