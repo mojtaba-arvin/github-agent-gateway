@@ -218,6 +218,7 @@
                   "source_commit": {
                     "type": "string",
                     "enum": [
+                      "5ee42534d48b3a4ce0ded5daf30e669754735dee",
                       "41b015994c617fd1921d79c96daf1fc04fef08c6",
                       "c8778886fda3d490cb95e9d02bfe25fad79b6031",
                       "f15d9003f51495a3998a972b7306a77f71852492",
@@ -258,8 +259,8 @@
                       "069145619687583c7f3bf0143cf6dc9c0007e9d5"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "Exact approved immutable Bootstrap 0.2.23 release commit 41b015994c617fd1921d79c96daf1fc04fef08c6 for new existing-consumer Template Update requests; the release manifest binds functional source commit d07bf1caea4a01669dc4251935df5424bdc5f16b. Older immutable revisions are compatibility-only and require the exact existing PR binding for Preview or exact prior Preview bindings for Apply.",
-                    "default": "41b015994c617fd1921d79c96daf1fc04fef08c6"
+                    "description": "Exact approved immutable Bootstrap 0.2.25 release commit 5ee42534d48b3a4ce0ded5daf30e669754735dee for new existing-consumer Template Update requests; the release manifest binds functional source commit 7d5c3fd57d4207b34ccaf002ae3140508101d24c. Older immutable revisions are compatibility-only and require the exact existing PR binding for Preview or exact prior Preview bindings for Apply.",
+                    "default": "5ee42534d48b3a4ce0ded5daf30e669754735dee"
                   },
                   "existing_pr": {
                     "type": "object",
@@ -298,7 +299,7 @@
                       "properties": {
                         "source_commit": {
                           "not": {
-                            "const": "41b015994c617fd1921d79c96daf1fc04fef08c6"
+                            "const": "5ee42534d48b3a4ce0ded5daf30e669754735dee"
                           }
                         }
                       },
@@ -335,6 +336,7 @@
                   "source_commit": {
                     "type": "string",
                     "enum": [
+                      "5ee42534d48b3a4ce0ded5daf30e669754735dee",
                       "41b015994c617fd1921d79c96daf1fc04fef08c6",
                       "c8778886fda3d490cb95e9d02bfe25fad79b6031",
                       "f15d9003f51495a3998a972b7306a77f71852492",
@@ -375,8 +377,8 @@
                       "069145619687583c7f3bf0143cf6dc9c0007e9d5"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "Exact approved immutable Bootstrap 0.2.23 release commit 41b015994c617fd1921d79c96daf1fc04fef08c6 for new existing-consumer Template Update requests; the release manifest binds functional source commit d07bf1caea4a01669dc4251935df5424bdc5f16b. Older immutable revisions are compatibility-only and require the exact existing PR binding for Preview or exact prior Preview bindings for Apply.",
-                    "default": "41b015994c617fd1921d79c96daf1fc04fef08c6"
+                    "description": "Exact approved immutable Bootstrap 0.2.25 release commit 5ee42534d48b3a4ce0ded5daf30e669754735dee for new existing-consumer Template Update requests; the release manifest binds functional source commit 7d5c3fd57d4207b34ccaf002ae3140508101d24c. Older immutable revisions are compatibility-only and require the exact existing PR binding for Preview or exact prior Preview bindings for Apply.",
+                    "default": "5ee42534d48b3a4ce0ded5daf30e669754735dee"
                   },
                   "destination_base_sha": {
                     "type": "string",
