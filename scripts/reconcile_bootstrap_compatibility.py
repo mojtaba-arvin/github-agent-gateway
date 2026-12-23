@@ -17,6 +17,7 @@ from datetime import date
 from typing import Any
 
 BOOTSTRAP_REPOSITORY = "mojtaba-arvin/github-repository-bootstrap"
+MIN_GATEWAY_CHILD_VERSION = "0.3.3"
 GATEWAY_REPOSITORY = "mojtaba-arvin/github-agent-gateway"
 API = "https://api.github.com"
 DESCRIPTOR_NAME = "bootstrap-compatibility.json"
@@ -228,7 +229,11 @@ def verify_gateway_child_pin(archive_payload: bytes, version: str) -> dict[str, 
         raise ReconcileError(f"Bootstrap {version} Gateway component pin differs from its child Skill lock")
 
     remote_version = read_pinned_gateway_version(ref)
-    semver(remote_version)
+    if semver(remote_version) < semver(MIN_GATEWAY_CHILD_VERSION):
+        raise ReconcileError(
+            f"Bootstrap {version} Gateway child source {remote_version} is below "
+            f"the minimum supported version {MIN_GATEWAY_CHILD_VERSION}"
+        )
     if remote_version != skill_version:
         raise ReconcileError(
             f"Bootstrap {version} Gateway Skill lock mismatch: "
