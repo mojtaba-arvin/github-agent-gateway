@@ -267,3 +267,10 @@ After PR #13756 merged (commit `3ec953e1785a88e1aa3f3624ba69f3b60803db5e`), five
 | 51373109821 | 17680441056 | 2,083 | 1 | 6 | 12 | success |
 
 This meets the five-observation threshold **only** for the request-only Preview duplicate-validation variant and its job-token GraphQL Points bucket. All five artifacts contain a single job-token GraphQL attempt, and their rate-limit remaining values are cumulative provider snapshots with reset timestamps; do not subtract them across runs. These samples do not cover the idempotency-enabled Preview variant, App-installation traffic, Preview-to-queue wake, or Apply target execution. Do not combine them with installation-token operation costs or claim a complete Preview/Bootstrap capacity baseline.
+
+
+### Second post-prefilter candidate-bearing observer run (2026-12-23)
+
+Run [#51373439789](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/51373439789) discovered one real lifecycle candidate and completed both discovery and observation successfully. Its discover artifact #17677569924 recorded 5 installation attempts (1 GraphQL Points request and 4 REST Core requests) over 3,136 ms. The verification artifact recorded 2 REST Core GETs over 862 ms. The observe artifact recorded 18 REST Core attempts over 9,070 ms, including one DELETE, four PATCH/POST mutation calls combined, and the remaining read operations; all listed groups were successful except one 4xx label lookup. The discover job runner wait/execution were 8 / 10 seconds; the observe job runner wait/execution were 7 / 22 seconds. The observe job completed successfully.
+
+This is a second candidate-bearing post-prefilter live validation, not a five-sample observer-with-candidate baseline. Together with run #51367894977 it demonstrates that the prefilter still finds and processes real lifecycle work, but it does not qualify target Apply execution or sustained capacity. The 4xx label lookup is retained as a status-class observation and is not interpreted as a successful mutation.
