@@ -407,6 +407,40 @@ class BundleWorkflowBindingExecutionTests(unittest.TestCase):
         self.assertEqual(client.release_creates, 0)
 
 
+class BundleArtifactDownloadClient(WorkflowBindingClient):
+    def get(self, path):
+        if path == "/repos/" + REPO + "/actions/runs/123":
+            return {
+                "id": 123, "status": "completed", "conclusion": "success",
+                "head_sha": WORKFLOW_SHA, "head_branch": "main",
+                "event": "workflow_dispatch", "path": WORKFLOW_PATH,
+                "repository": {"full_name": REPO},
+            }
+        return super().get(path)
+
+    def paginate(self, path):
+        if path.endswith("/actions/runs/123/artifacts"):
+            return [{"id": 99, "name": "bootstrap-distribution", "expired": False, "size_in_bytes": 1000}]
+        raise AssertionError("unexpected PAGINATE " + path)
+
+
+class BundleArtifactDownloadBindingTests(unittest.TestCase):
+    def test_artifact_download_rejects_digest_tampering_after_workflow_binding(self):
+        request = make_bound_request()
+        client = BundleArtifactDownloadClient()
+
+        def write_artifact(command, **kwargs):
+            root = Path(command[command.index("--dir") + 1])
+            (root / "dist").mkdir(parents=True, exist_ok=True)
+            (root / "dist" / "distribution.zip").write_bytes(b"tampered distribution")
+            (root / "provenance.json").write_bytes(PROVENANCE_BYTES)
+            (root / "release-manifest.json").write_bytes(MANIFEST_BYTES)
+
+        with patch("gateway.api_executor.subprocess.run", side_effect=write_artifact):
+            with self.assertRaisesRegex(TaskError, "SHA-256 mismatch"):
+                _release_bundle_artifact_files(client, request, "token")
+
+
 class BundleTagTemplateValidationTests(unittest.TestCase):
     def test_rejects_tag_name_that_does_not_match_configured_prefix(self):
         with self.assertRaisesRegex(TaskError, "configured safe immutable release tag prefix and suffix"):
