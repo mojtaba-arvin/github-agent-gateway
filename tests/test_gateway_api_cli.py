@@ -63,6 +63,7 @@ class ExplicitDiscardCliValidationTests(unittest.TestCase):
             "expected_sha": "a" * 40,
             "expected_default_branch_sha": "b" * 40,
             "lifecycle_disposition": "DISCARD",
+            "confirm_no_linked_issue_work": True,
             "lifecycle_evidence": "Exact target ref heads/old-branch at expected SHA " + "a" * 40 + "; obsolete unique paths reviewed.",
         }
         if include_confirmation:
