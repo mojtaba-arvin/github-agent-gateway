@@ -395,7 +395,7 @@ def _graphql_state(
 
 def _merged_pr_proofs(
     token: str, refs: list[dict[str, Any]], chunk_size: int = 10
-) -> dict[str, list[dict[str, Any]]]:
+) -> tuple[dict[str, list[dict[str, Any]]], dict[str, Any]]:
     """Fetch exact-commit merged-PR proofs with bounded GraphQL alias batches."""
     deletes = [entry for entry in refs if entry["disposition"] == "DELETE"]
     proofs: dict[str, list[dict[str, Any]]] = {}
