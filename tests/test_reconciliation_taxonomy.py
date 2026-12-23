@@ -1,5 +1,7 @@
 import unittest
 
+from scripts.process_gateway_queue import METRICS, add_manual_review, manual_review_report
+
 from gateway.reconciliation import (
     ReconciliationReason,
     classify_reconciliation_reason,
@@ -96,6 +98,28 @@ class ReconciliationReasonTaxonomyTests(unittest.TestCase):
             "target_state_readback",
             reconciliation_reason_metadata(record)["evidence_missing"],
         )
+
+    def test_manual_review_index_reports_reason_code_and_counts_each_issue_once(self):
+        previous = dict(METRICS.get("reconciliation_reason_counts", {}))
+        METRICS["reconciliation_reason_counts"] = {}
+        try:
+            record = {
+                "request_id": "gateway-identity-mismatch",
+                "request_digest": "d" * 64,
+                "failure_code": "REQUEST_IDENTITY_MISMATCH",
+                "reason": "request identity differs",
+            }
+            items = []
+            issue = {"number": 13692}
+            add_manual_review(items, issue, record)
+            add_manual_review(items, issue, record)
+            report = manual_review_report(items)
+            self.assertIn("SOURCE_ADMISSION_IDENTITY_MISMATCH", report[2])
+            self.assertEqual(METRICS["reconciliation_reason_counts"], {
+                "SOURCE_ADMISSION_IDENTITY_MISMATCH": 1,
+            })
+        finally:
+            METRICS["reconciliation_reason_counts"] = previous
 
     def test_unknown_or_incomplete_evidence_fails_closed(self):
         self.assertEqual(
