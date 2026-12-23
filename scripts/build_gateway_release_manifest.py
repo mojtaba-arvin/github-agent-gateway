@@ -62,12 +62,18 @@ def build_manifest(
     try:
         gateway_config = json.loads((root / ".github/agent-gateway.json").read_text(encoding="utf-8"))
         skill_lock = json.loads((root / ".github/agent-gateway-skill.json").read_text(encoding="utf-8"))
+        bootstrap_manifest = json.loads((root / "bootstrap-manifest.json").read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise ManifestValidationError("self-consumer pin metadata is unreadable: " + str(exc)) from exc
     if gateway_config.get("gateway_ref") != skill_lock.get("source", {}).get("ref"):
         raise ManifestValidationError("gateway_ref and Skill lock source.ref must be identical")
     if gateway_config.get("gateway_skill_version") != skill_lock.get("version"):
         raise ManifestValidationError("gateway_skill_version and Skill lock version must be identical")
+    desired_gateway = bootstrap_manifest.get("desired_state", {}).get("components", {}).get("github-agent-gateway", {})
+    if bootstrap_manifest.get("gateway", {}).get("commit") != gateway_config.get("gateway_ref") or desired_gateway.get("commit") != gateway_config.get("gateway_ref"):
+        raise ManifestValidationError("bootstrap manifest commits must match the immutable self-consumer pin")
+    if bootstrap_manifest.get("gateway", {}).get("skill_version") != skill_lock.get("version") or desired_gateway.get("version") != skill_lock.get("version"):
+        raise ManifestValidationError("bootstrap manifest versions must match the Skill lock version")
     previous_tag = env.get("GATEWAY_PREVIOUS_RELEASE_TAG")
     previous_sha = env.get("GATEWAY_PREVIOUS_RELEASE_SHA")
     if bool(previous_tag) != bool(previous_sha):
