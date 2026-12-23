@@ -303,3 +303,19 @@ The following five runs were triggered by the repository's scheduled recovery pa
 | 51145124005 | 17583107591 | 6,119 | 7 | 8 | 33 | 15 | success |
 
 For this exact scheduled recovery operation and job-token credential population, operation elapsed p50/p95 is **6,119 / 7,496 ms**, runner wait p50/p95 is **8 / 39 s**, and recover-job duration p50/p95 is **14 / 17 s**. These samples are not App-installation budget evidence. They qualify the scheduled stale-run recovery read sequence only; they do not qualify the separate queue reconciliation job, Preview-to-queue wake, or Apply target execution.
+
+### Idempotency-enabled Preview duplicate-validation — five live samples (2026-12-23)
+
+Five naturally occurring successful Gateway Issue Inbox Preview runs were created by five distinct authenticated Gateway `workflow.dispatch` requests, each with a unique request ID and unique idempotency key. All five artifacts explicitly identify `gateway.inbox.preview.duplicate_validation/duplicate_validation_with_idempotency`, one successful job-token GraphQL request, resource class `graphql_points`, and one observed Point. The operation variant proves the idempotency search branch was included; these are not request-only samples.
+
+| Source Issue | Preview run | Artifact ID | GraphQL elapsed (ms) | Cost (points) | Runner wait (s) | Preview job (s) | Outcome |
+|---:|---:|---:|---:|---:|---:|---:|---|
+| 13791 | 51375703550 | 17680247763 | 690 | 1 | 17 | 14 | success |
+| 13792 | 51375707025 | 17680109590 | 138 | 1 | 17 | 12 | success |
+| 13793 | 51375712323 | 17679992764 | 2,417 | 1 | 30 | 21 | success |
+| 13794 | 51375718447 | 17681231187 | 3,864 | 1 | 30 | 22 | success |
+| 13795 | 51375724295 | 17681305743 | 701 | 1 | 31 | 13 | success |
+
+For this exact request-only-independent, idempotency-enabled Preview variant, GraphQL elapsed p50/p95 is **701 / 3,864 ms**, runner wait p50/p95 is **30 / 31 s**, and Preview job duration p50/p95 is **14 / 22 s**. Each artifact is a separate successful run and has its own generated timestamp. Provider remaining-unit snapshots are cumulative and must not be subtracted across runs.
+
+These five samples satisfy the minimum count for the **job-token GraphQL Points** cost bucket of this exact Preview variant only. The artifacts contain only sanitized route-family aggregates and provider resource snapshots; no GraphQL document, variables, request body, issue number, or repository identifier is persisted in the telemetry JSON. They do not measure App-installation GraphQL Points, REST Search as a separate resource bucket, or end-to-end queue wake / Apply execution. Keep credential and operation boundaries separate.
