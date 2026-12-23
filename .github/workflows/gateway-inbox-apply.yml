@@ -575,6 +575,12 @@ jobs:
           GATEWAY_QUEUE_ATTEMPT: ${{ inputs.queue_attempt }}
           GATEWAY_CURRENT_RUN_ID: ${{ github.run_id }}
           GATEWAY_API_USAGE_FILE: gateway-api-usage.json
+          GATEWAY_EXECUTION_JOURNAL_PATH: gateway-execution-journal.jsonl
+          GATEWAY_REQUEST_ID: ${{ inputs.request_id }}
+          GATEWAY_REQUEST_DIGEST: ${{ inputs.request_digest }}
+          GATEWAY_TARGET_REPOSITORY: ${{ inputs.repository }}
+          GATEWAY_OPERATION: ${{ inputs.operation }}
+          GATEWAY_IDEMPOTENCY_KEY: ${{ inputs.idempotency_key }}
         run: |
           set -euo pipefail
           python -m gateway.api_cli execute --body-file gateway-request.txt --output-file gateway-result.json
@@ -587,6 +593,15 @@ jobs:
           path: gateway-api-usage.json
           if-no-files-found: ignore
           retention-days: 30
+
+      - name: Upload append-only sanitized mutation journal
+        if: always() && hashFiles('gateway-execution-journal.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gateway-mutation-journal-${{ inputs.issue_number }}-${{ github.run_id }}
+          path: gateway-execution-journal.jsonl
+          if-no-files-found: ignore
+          retention-days: 90
 
       - name: Publish a separate trusted target workflow lifecycle marker
         if: success() && steps.execute.outcome == 'success' && steps.validate-request.outputs.operation == 'workflow.dispatch'

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import io
 import json
+import os
+import tempfile
 import unittest
 import urllib.error
 from unittest.mock import patch
@@ -28,6 +30,72 @@ class FakeResponse:
 
     def read(self):
         return json.dumps(self.payload).encode("utf-8")
+
+
+class DurableMutationJournalTests(unittest.TestCase):
+    def test_mutation_and_readback_events_are_appended_without_payloads_or_tokens(self):
+        from gateway.mutation_lifecycle import begin_mutation, finish_mutation, record_readback
+
+        with tempfile.TemporaryDirectory() as directory:
+            journal_path = os.path.join(directory, "mutation-journal.jsonl")
+            evidence = []
+            environment = {
+                "GATEWAY_EXECUTION_JOURNAL_PATH": journal_path,
+                "GATEWAY_REQUEST_ID": "journal-test-request",
+                "GATEWAY_REQUEST_DIGEST": "a" * 64,
+                "GATEWAY_TARGET_REPOSITORY": "owner/target",
+                "GATEWAY_OPERATION": "bootstrap.adoption",
+                "GATEWAY_IDEMPOTENCY_KEY": "template-update-v1:test",
+                "GATEWAY_SOURCE_ISSUE_NUMBER": "13553",
+                "GATEWAY_CURRENT_RUN_ID": "123456",
+            }
+            with patch.dict(os.environ, environment):
+                with mutation_evidence_scope(evidence, client_family="bootstrap_app"):
+                    mutation = begin_mutation(
+                        "POST", "/repos/owner/target/git/blobs",
+                        {"content": "sensitive-content-must-not-be-written"},
+                    )
+                    finish_mutation(
+                        mutation, status=201, response=b'{"sha":"abc"}', elapsed_ms=12,
+                    )
+                    record_readback(
+                        "GET", "/repos/owner/target/git/blobs/abc",
+                        status=200, response=b'{"sha":"abc"}',
+                        related_to="/repos/owner/target/git/blobs",
+                    )
+
+            with open(journal_path, encoding="utf-8") as journal:
+                records = [json.loads(line) for line in journal if line.strip()]
+            self.assertEqual(
+                [record["event"] for record in records],
+                ["mutation_started", "mutation_finished", "readback_recorded"],
+            )
+            self.assertEqual(records[-1]["request_id"], "journal-test-request")
+            self.assertEqual(records[-1]["request_digest"], "a" * 64)
+            self.assertEqual(records[-1]["repository"], "owner/target")
+            self.assertEqual(records[-1]["operation"], "bootstrap.adoption")
+            self.assertEqual(records[-1]["source_issue_number"], "13553")
+            self.assertEqual(records[-1]["run_id"], "123456")
+            self.assertEqual(records[-1]["mutation"]["sequence"], 1)
+            self.assertEqual(
+                records[-1]["step_id"],
+                f"journal-test-request:1:{records[-1]['mutation']['request_sha256'][:12]}",
+            );
+            self.assertEqual(records[-1]["mutation"]["readbacks"][0]["observation"], "found")
+            serialized = json.dumps(records)
+            self.assertNotIn("sensitive-content-must-not-be-written", serialized)
+            self.assertNotIn(TOKEN, serialized)
+
+    def test_journal_write_failure_does_not_change_mutation_outcome(self):
+        from gateway.mutation_lifecycle import begin_mutation, finish_mutation
+
+        evidence = []
+        with patch.dict(os.environ, {"GATEWAY_EXECUTION_JOURNAL_PATH": "/missing-dir/journal.jsonl"}):
+            with mutation_evidence_scope(evidence):
+                mutation = begin_mutation("POST", "/repos/owner/target/issues", {"title": "test"})
+                finish_mutation(mutation, status=201, response=b"{}", elapsed_ms=1)
+        self.assertEqual(evidence[0]["outcome"], "accepted")
+        self.assertEqual(evidence[0]["journal_persist_error"], "FileNotFoundError")
 
 
 class SharedMutationLifecycleTests(unittest.TestCase):
