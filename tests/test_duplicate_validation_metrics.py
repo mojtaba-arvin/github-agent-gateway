@@ -112,7 +112,7 @@ class DuplicateValidationMetricsTests(unittest.TestCase):
         from scripts.check_duplicate_request import write_duplicate_validation_usage
 
         response = {"data": {"rateLimit": {"cost": 2, "remaining": 4780, "resetAt": "2026-12-23T16:01:19Z"}}}
-        metrics = {"graphql_cost": 2}
+        metrics = {"graphql_cost": 2, "idempotency_searches": 1}
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "usage.json"
             self.assertTrue(write_duplicate_validation_usage(response, metrics, 123, path))
