@@ -34,6 +34,9 @@ def parse_authorization(body: str, repository: str) -> dict[str, Any]:
         raise CleanupError("authorization issue body contains invalid JSON") from exc
     if record.get("schema_version") != 1:
         raise CleanupError("unsupported authorization schema version")
+    batch_id = record.get("batch_id")
+    if not isinstance(batch_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{6,126}[A-Za-z0-9]", batch_id):
+        raise CleanupError("batch_id must be a unique 8-128 character safe identifier")
     if record.get("target_repository") != repository:
         raise CleanupError("authorization target repository does not match this workflow")
     default_branch = record.get("default_branch")
@@ -54,18 +57,29 @@ def parse_authorization(body: str, repository: str) -> dict[str, Any]:
         if not isinstance(ref, str) or not ref.startswith("heads/"):
             raise CleanupError("each ref must use heads/<branch> form")
         branch_name = ref[len("heads/"):]
-        if not branch_name or branch_name == default_branch or branch_name.startswith("/") or branch_name.endswith("/"):
-            raise CleanupError("default branch or malformed ref cannot be deleted")
-        if ".." in branch_name or branch_name in seen:
-            raise CleanupError("authorization contains a malformed or duplicate ref")
+        if (
+            not re.fullmatch(
+                r"(?!/)(?!.*//)(?!.*\\.\\.)(?!.*(?:^|/)\\.)(?!.*(?:^|/)[^/]*\\.lock(?:/|$))(?!.*@\\{)(?!.*[/.]$)[A-Za-z0-9][A-Za-z0-9._/-]{0,239}",
+                branch_name,
+            )
+            or branch_name == default_branch
+        ):
+            raise CleanupError("default branch or malformed Git ref cannot be deleted")
+        if branch_name in seen:
+            raise CleanupError("authorization contains a duplicate ref")
         seen.add(branch_name)
         if not SHA_RE.fullmatch(str(entry.get("expected_sha", ""))):
             raise CleanupError(f"expected_sha is invalid for {ref}")
         if entry.get("disposition") not in {"DELETE", "DISCARD"}:
             raise CleanupError(f"unsupported lifecycle disposition for {ref}")
         evidence = entry.get("lifecycle_evidence")
-        if not isinstance(evidence, str) or len(evidence.strip()) < 30:
-            raise CleanupError(f"lifecycle evidence is incomplete for {ref}")
+        if (
+            not isinstance(evidence, str)
+            or len(evidence.strip()) < 30
+            or branch_name not in evidence
+            or entry["expected_sha"] not in evidence
+        ):
+            raise CleanupError(f"lifecycle evidence must identify the exact branch name and expected SHA for {ref}")
         if entry.get("confirm_no_linked_issue_work") is not True:
             raise CleanupError(f"confirm_no_linked_issue_work is required for {ref}")
         if entry["disposition"] == "DISCARD" and entry.get("confirm_unique_content_discard") is not True:
