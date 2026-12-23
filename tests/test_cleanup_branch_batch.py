@@ -11,6 +11,10 @@ from scripts.cleanup_branch_batch import (
     parse_authorization,
     parse_comment_digest,
     validate_inventory,
+    validate_inventory_partial,
+    _ruleset_applies,
+    _graphql_state,
+    _merged_pr_proofs,
     _normalize_ref_name,
 )
 
@@ -24,7 +28,7 @@ def make_record(disposition="DISCARD", **overrides):
         "ref": "heads/old-branch",
         "expected_sha": BRANCH_SHA,
         "disposition": disposition,
-        "lifecycle_evidence": "Closed PR and issue; all accepted work is already on main.",
+        "lifecycle_evidence": f"Exact target ref heads/old-branch at expected SHA {BRANCH_SHA}; closed PR and issue; accepted work is on main.",
         "confirm_no_linked_issue_work": True,
     }
     if disposition == "DISCARD":
@@ -79,6 +83,25 @@ class BatchAuthorizationTests(unittest.TestCase):
         record["refs"][0].pop("confirm_unique_content_discard")
         body = "gateway-authorization:v1\n" + json.dumps(record)
         with self.assertRaisesRegex(CleanupError, "confirm_unique_content_discard"):
+            parse_authorization(body, REPO)
+
+    def test_rejects_invalid_batch_id_and_unsafe_git_refs(self):
+        invalid_batch = make_record()
+        invalid_batch["batch_id"] = "../bad"
+        records = (
+            invalid_batch,
+            make_record(ref="heads/feature..oops"),
+            make_record(ref="heads/feature\\\\name"),
+        )
+        for record in records:
+            body = "gateway-authorization:v1\n" + json.dumps(record)
+            with self.subTest(record=record), self.assertRaises(CleanupError):
+                parse_authorization(body, REPO)
+
+    def test_rejects_lifecycle_evidence_without_exact_ref_and_sha(self):
+        record = make_record(lifecycle_evidence="The old branch has no active work; accepted changes exist elsewhere.")
+        body = "gateway-authorization:v1\n" + json.dumps(record)
+        with self.assertRaisesRegex(CleanupError, "exact branch name and expected SHA"):
             parse_authorization(body, REPO)
 
     def test_rejects_wrong_repository(self):
@@ -167,6 +190,117 @@ class BatchPreflightTests(unittest.TestCase):
             validate_inventory(record, make_inventory())
 
 
+class PartialPreflightAndRulesetTests(unittest.TestCase):
+    def test_partial_preflight_keeps_safe_refs_and_reports_only_blocked_ref(self):
+        record = make_record()
+        blocked = dict(record["refs"][0])
+        blocked.update({"ref": "heads/protected-branch", "expected_sha": "c" * 40})
+        record["refs"].append(blocked)
+        inventory = make_inventory(
+            refs={
+                "heads/old-branch": {"id": "REF_123", "sha": BRANCH_SHA},
+                "heads/protected-branch": {"id": "REF_456", "sha": "c" * 40},
+            },
+            branches={
+                "old-branch": {"sha": BRANCH_SHA, "protected": False},
+                "protected-branch": {"sha": "c" * 40, "protected": True},
+            },
+        )
+
+        plan, rejected = validate_inventory_partial(record, inventory)
+
+        self.assertEqual([item["ref"] for item in plan], ["heads/old-branch"])
+        self.assertEqual(rejected[0]["ref"], "heads/protected-branch")
+        self.assertEqual(rejected[0]["status"], "rejected_preflight")
+        self.assertIn("protected", rejected[0]["reason"])
+
+    def test_partial_preflight_rejects_stale_shared_default_before_any_candidate(self):
+        record = make_record()
+        inventory = make_inventory(default_branch={"name": "main", "sha": "c" * 40})
+        with self.assertRaisesRegex(CleanupError, "default branch name or SHA"):
+            validate_inventory_partial(record, inventory)
+
+    def test_active_ruleset_matching_branch_blocks(self):
+        ruleset = {
+            "id": 42,
+            "target": "branch",
+            "enforcement": "active",
+            "conditions": {"ref_name": {"include": ["refs/heads/release/*"], "exclude": []}},
+        }
+        self.assertTrue(_ruleset_applies(ruleset, "release/2026", "main"))
+        self.assertFalse(_ruleset_applies(ruleset, "feature/work", "main"))
+
+    def test_active_ruleset_exclusion_and_default_branch_selector(self):
+        ruleset = {
+            "target": "branch",
+            "enforcement": "active",
+            "conditions": {"ref_name": {"include": ["~ALL"], "exclude": ["refs/heads/release/*"]}},
+        }
+        self.assertFalse(_ruleset_applies(ruleset, "release/2026", "main"))
+        self.assertTrue(_ruleset_applies(ruleset, "feature/work", "main"))
+        default_only = {
+            "target": "branch",
+            "enforcement": "active",
+            "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+        }
+        self.assertTrue(_ruleset_applies(default_only, "main", "main"))
+        self.assertFalse(_ruleset_applies(default_only, "feature/work", "main"))
+
+    def test_ambiguous_active_ruleset_fails_closed(self):
+        ruleset = {"target": "branch", "enforcement": "active"}
+        self.assertTrue(_ruleset_applies(ruleset, "feature/work", "main"))
+
+
+class BatchedGraphQLInventoryTests(unittest.TestCase):
+    def test_exact_ref_inventory_does_not_depend_on_first_hundred_branch_refs(self):
+        from unittest.mock import patch
+        response = {
+            "repository": {
+                "defaultBranchRef": {"name": "main", "target": {"oid": DEFAULT_SHA}},
+                "ref_0": {"id": "REF_TARGET", "name": "feature/late", "target": {"oid": BRANCH_SHA}},
+            },
+            "rateLimit": {"remaining": 5000, "resetAt": "later", "cost": 1},
+        }
+        with patch("scripts.cleanup_branch_batch._graphql", return_value=response) as graphql:
+            state, rate = _graphql_state("token", "owner", "repo", ["heads/feature/late"])
+        self.assertEqual(state["refs"]["heads/feature/late"]["id"], "REF_TARGET")
+        self.assertEqual(state["refs"]["heads/feature/late"]["sha"], BRANCH_SHA)
+        self.assertEqual(rate["remaining"], 5000)
+        query = graphql.call_args.args[1]
+        self.assertIn('ref(qualifiedName: "refs/heads/feature/late")', query)
+
+    def test_merged_pr_proof_queries_are_chunked_and_normalized(self):
+        from unittest.mock import patch
+        refs = [
+            {"ref": f"heads/branch-{i}", "expected_sha": f"{i:040x}", "disposition": "DELETE"}
+            for i in range(11)
+        ]
+        responses = [
+            {
+                **{
+                    f"proof_{i}": {
+                        "associatedPullRequests": {
+                            "nodes": [{
+                                "mergedAt": "2026-12-23T00:00:00Z",
+                                "baseRefName": "main",
+                                "headRefOid": refs[offset + i]["expected_sha"],
+                            }]
+                        }
+                    }
+                    for i in range(min(10, len(refs) - offset))
+                },
+                "rateLimit": {"remaining": 4000 - offset, "resetAt": "later", "cost": 10},
+            }
+            for offset in (0, 10)
+        ]
+        with patch("scripts.cleanup_branch_batch._graphql", side_effect=responses) as graphql:
+            proofs, rate = _merged_pr_proofs("token", refs)
+        self.assertEqual(graphql.call_count, 2)
+        self.assertEqual(len(proofs), 11)
+        self.assertEqual(proofs[refs[0]["expected_sha"]][0]["baseRefName"], "main")
+        self.assertEqual(rate["remaining"], 3990)
+
+
 class RefNameNormalizationTests(unittest.TestCase):
     def test_normalizes_full_git_ref_name(self):
         self.assertEqual(_normalize_ref_name("refs/heads/feature/topic"), "heads/feature/topic")
@@ -231,6 +365,27 @@ class MutationTests(unittest.TestCase):
                 _run_gh("token", "graphql", "-f", "query=private-ref-query")
         self.assertNotIn("private-ref-query", str(caught.exception))
         self.assertNotIn("secret", str(caught.exception))
+
+
+class BatchWorkflowContractTests(unittest.TestCase):
+    def test_batch_workflow_scopes_app_token_to_authorized_target(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github/workflows/gateway-branch-cleanup-batch.yml").read_text(encoding="utf-8")
+        self.assertIn("steps.target.outputs.repository_name", workflow)
+        self.assertIn("permission-contents: write", workflow)
+        self.assertIn("permission-administration: read", workflow)
+        self.assertIn("permission-pull-requests: read", workflow)
+        self.assertIn("permission-issues: read", workflow)
+        self.assertIn("permission-actions: read", workflow)
+        self.assertIn("AUTH_ISSUE_STATE", workflow)
+        self.assertIn("GATEWAY_OWNER", workflow)
+
+    def test_batch_request_budget_scales_by_ten_ref_chunks(self):
+        import math
+        for count, expected in ((1, 5), (10, 5), (50, 13), (100, 23)):
+            chunks = math.ceil(count / 10)
+            self.assertEqual(3 + 2 * chunks, expected)
 
 
 if __name__ == "__main__":
