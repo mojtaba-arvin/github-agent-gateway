@@ -214,22 +214,23 @@ jobs:
             git commit -m "chore(release): promote Gateway self-pin to $RELEASE_TAG"
             git push origin "$branch"
           fi
-          pr_number="$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --head "$branch" --json number --jq '.[0].number // empty')"
-          if [[ -z "$pr_number" ]]; then
+          pr_data="$(gh pr list --repo "$GITHUB_REPOSITORY" --state all --head "$branch" --json number,state,mergedAt)"
+          pr_number="$(python3 -c 'import json,sys; p=json.load(sys.stdin); print(p[0]["number"] if p else "")' <<< "$pr_data")"
+          pr_state="$(python3 -c 'import json,sys; p=json.load(sys.stdin); print(p[0]["state"] if p else "")' <<< "$pr_data")"
+          merged_at="$(python3 -c 'import json,sys; p=json.load(sys.stdin); print(p[0].get("mergedAt") or "" if p else "")' <<< "$pr_data")"
+          if [[ -n "$pr_number" && "$pr_state" == "CLOSED" && -z "$merged_at" ]]; then
+            gh pr reopen "$pr_number" --repo "$GITHUB_REPOSITORY"
+          elif [[ -z "$pr_number" ]]; then
             if git diff --quiet origin/main -- .github/agent-gateway.json .github/agent-gateway-skill.json; then
               echo "Self-consumer pin already matches this release on main."
               exit 0
-            fi
-            if git diff --cached --quiet && git diff --quiet; then
-              echo "No promotion diff and no open PR; refusing to assume a closed PR was merged."
-              exit 1
             fi
             gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
               --title "chore(release): promote Gateway self-pin to $RELEASE_TAG" \
               --body "Automated post-publication self-consumer pin promotion. Updates both immutable source fields to $RELEASE_SHA and aligns the Skill version to $version. Uses a normal PR; no direct default-branch write or tag mutation."
             pr_number="$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --head "$branch" --json number --jq '.[0].number // empty')"
           fi
-          if [[ -n "$pr_number" ]]; then
+          if [[ -n "$pr_number" && -z "$merged_at" ]]; then
             gh pr merge "$pr_number" --auto --squash || echo "::warning::Self-pin promotion PR #$pr_number is open; auto-merge could not be enabled. The next release preflight will block until the pin is merged."
             echo "Self-pin promotion PR: #$pr_number"
           fi
