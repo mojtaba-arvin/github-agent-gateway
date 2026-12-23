@@ -221,8 +221,7 @@ def build_recovery_from_mutation_journal(
             raise RecoveryJournalError("mutation identity changed within one sequence")
         item["events"].append((event, mutation))
     if not grouped:
-        plan = build_step_plan(operation, [])
-        return {"plan": plan, "checkpoints": [], "recovery": recovery_decisions(plan, [])}
+        raise RecoveryJournalError("mutation journal has no authoritative mutation evidence")
     sequences = sorted(grouped)
     if sequences != list(range(1, len(sequences) + 1)):
         raise RecoveryJournalError("mutation journal sequence has a gap")
@@ -251,10 +250,14 @@ def build_recovery_from_mutation_journal(
         key = keys[sequence]
         checkpoints.append(checkpoint_record(plan, key, "step_started"))
         terminal_state = ""
+        finished = False
         for event, mutation in events[1:]:
             if event == "mutation_started":
                 raise RecoveryJournalError(f"mutation {sequence} restarted within one journal")
             if event == "mutation_finished":
+                if finished:
+                    raise RecoveryJournalError(f"mutation {sequence} has duplicate finish records")
+                finished = True
                 outcome = mutation.get("outcome")
                 if outcome == "rejected":
                     terminal_state = "step_rejected"
@@ -267,8 +270,12 @@ def build_recovery_from_mutation_journal(
                 elif outcome not in {"accepted", "accepted_unreadable"}:
                     raise RecoveryJournalError(f"mutation {sequence} has an unknown outcome")
             elif event == "graphql_errors":
+                if not finished or terminal_state == "step_rejected":
+                    raise RecoveryJournalError(f"mutation {sequence} has out-of-order GraphQL error evidence")
                 terminal_state = "step_ambiguous"
             elif event == "readback_recorded":
+                if not finished or terminal_state == "step_rejected":
+                    raise RecoveryJournalError(f"mutation {sequence} has out-of-order read-back evidence")
                 # Generic resource visibility is not the operation's semantic postcondition.
                 continue
         if terminal_state:
