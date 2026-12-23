@@ -11,6 +11,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ### Fixed
 - Use the published Bootstrap v0.2.25 release commit as the primary source for new existing-consumer Template Update requests; retain Bootstrap v0.2.23 and earlier revisions only for already-bound compatibility.
+- Validate the immutable release descriptor and reachable functional source snapshot before accepting a Bootstrap Template Update source pin.
 
 ### Fixed
 - Reconcile existing-consumer Template Update to Bootstrap 0.2.25 from its verified release descriptor; preserve older immutable sources only for bound compatibility.
