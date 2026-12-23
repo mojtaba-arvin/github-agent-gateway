@@ -9,7 +9,9 @@ import re
 import subprocess
 import sys
 import tempfile
-import zipfile
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +20,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from gateway.api_contract import request_digest
-from gateway.operation_recovery import RecoveryJournalError, build_recovery_from_mutation_journal
+from gateway.operation_recovery import (\n    RecoveryJournalError, build_recovery_from_mutation_journal,\n    checkpoint_record, recovery_decisions,\n)
 
 MAX_ARTIFACT_BYTES = 100_000_000
 MAX_JOURNAL_BYTES = 2 * 1024 * 1024
@@ -63,6 +65,46 @@ def parse_journal(path: Path) -> list[dict[str, Any]]:
     if not records:
         raise RecoveryJournalError("mutation journal is empty")
     return records
+
+
+def semantic_readback_matches(token: str, target_repository: str, semantic: dict[str, Any]) -> bool:
+    path = semantic.get("readback_path")
+    fields = semantic.get("fields")
+    expected_digest = semantic.get("projection_sha256")
+    if (not isinstance(path, str) or not path.startswith(f"/repos/{target_repository}/")
+            or path.startswith("//") or ".." in path.split("/")
+            or not isinstance(fields, list) or not fields
+            or not isinstance(expected_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_digest)):
+        return False
+    request = urllib.request.Request(
+        "https://api.github.com" + path,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "Authorization": "Bearer " + token,
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "github-agent-gateway-recovery",
+        },
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            if response.status != 200 or urllib.parse.urlsplit(response.geturl()).hostname != "api.github.com":
+                return False
+            observed = json.loads(response.read(2_000_001).decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        if fields == ["deleted"] and error.code == 404:
+            observed = {"deleted": True}
+        else:
+            return False
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, TimeoutError):
+        return False
+    if not isinstance(observed, dict):
+        return False
+    projection = {field: observed[field] for field in fields if field in observed}
+    if set(projection) != set(fields):
+        return False
+    encoded = json.dumps(projection, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest() == expected_digest
 
 
 def main() -> int:
@@ -155,6 +197,31 @@ def main() -> int:
             raise RecoveryJournalError("artifact journal contains cross-request or cross-run evidence")
 
     recovered = build_recovery_from_mutation_journal(identity, records)
+    read_token = os.environ.get("GATEWAY_TARGET_READ_TOKEN") or os.environ.get("GH_TOKEN", "")
+    if not read_token:
+        raise RecoveryJournalError("a read-only target token is required for semantic re-verification")
+    semantic_by_sequence: dict[int, dict[str, Any]] = {}
+    for record in records:
+        if record.get("event") == "semantic_verified":
+            mutation = record.get("mutation")
+            if isinstance(mutation, dict) and type(mutation.get("sequence")) is int:
+                semantic_by_sequence[mutation["sequence"]] = mutation.get("semantic_verification", {})
+    checkpoints = list(recovered["checkpoints"])
+    semantic_rechecks: dict[str, str] = {}
+    for sequence, step in enumerate(recovered["plan"]["steps"], start=1):
+        semantic = semantic_by_sequence.get(sequence)
+        if not isinstance(semantic, dict):
+            continue
+        key = step["key"]
+        if semantic_readback_matches(read_token, target_repository, semantic):
+            semantic_rechecks[key] = "verified_current_state"
+            continue
+        semantic_rechecks[key] = "current_state_not_proven"
+        for index, checkpoint in enumerate(checkpoints):
+            if checkpoint.get("step_key") == key and checkpoint.get("event") == "step_verified":
+                checkpoints[index] = checkpoint_record(recovered["plan"], key, "step_ambiguous")
+                break
+    recovery = recovery_decisions(recovered["plan"], checkpoints)
     report = {
         "schema_version": 1,
         "issue_number": issue_number_int,
@@ -165,7 +232,8 @@ def main() -> int:
         "artifact_id": artifact.get("id"),
         "artifact_sha256": hashlib.sha256(journal_resolved.read_bytes()).hexdigest(),
         "mutation_count": len(recovered["plan"]["steps"]),
-        "recovery": recovered["recovery"],
+        "recovery": recovery,
+        "semantic_rechecks": semantic_rechecks,
         "automatic_replay_authorized": False,
     }
     report_path = Path("gateway-operation-recovery-report.json")
@@ -182,7 +250,7 @@ def main() -> int:
         "Recovery decisions:\n"
         + "\n".join(
             f"- {item['step_key']}: {item['action']}"
-            for item in recovered["recovery"]["decisions"]
+            for item in recovery["decisions"]
         )
         + "\n\nOnly operation-specific semantic verification evidence is accepted as a completed checkpoint. "
         "Started or ambiguous mutations remain verify-before-continue; rejected mutations stop for owner reconciliation. "
