@@ -62,7 +62,7 @@ jobs:
               raise SystemExit("owner batch digest is malformed")
           if hashlib.sha256(body.encode("utf-8")).hexdigest() != digest[7:]:
               raise SystemExit("owner batch digest does not match the authorization body")
-          record = json.loads("\\n".join(lines[1:]))
+          record = json.loads("\n".join(lines[1:]))
           target = record.get("target_repository")
           if not isinstance(target, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", target):
               raise SystemExit("target repository is malformed")
@@ -70,7 +70,7 @@ jobs:
           if owner.casefold() != os.environ["GATEWAY_OWNER"].casefold():
               raise SystemExit("batch target must belong to the Gateway repository owner")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"repository_name={name}\\n")
+              output.write(f"repository_name={name}\n")
           PY
       - name: Mint least-privilege Gateway App token for target repository mutation
         id: gateway-app-token
