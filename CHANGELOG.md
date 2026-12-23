@@ -19,23 +19,6 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ### Changed
 - Promote new GH-021 initial-adoption and existing-adopter Template Update Preview/Apply requests to immutable Bootstrap v0.2.19 release commit `f15d9003f51495a3998a972b7306a77f71852492` (functional source `44d4d61b74093c154b88230bde60840739bf0626`); retain Bootstrap v0.2.18 release `1b409e11345615b2a363d42bc8df2fd6697b01ea`, v0.2.17 release `55603992cf3fcc220fe5971596797dc6523fb47f`, v0.2.16 release `9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e`, and legacy dev19 only for exact already-bound Apply work.
 
-### Fixed
-- Retry transient GitHub 502/503/504 responses while re-reading the exact Gateway source Issue before Apply execution. After bounded local retries, publish a structured `UPSTREAM_ERROR` and schedule the same immutable request in `gateway-queue:v1`; no new request identity or executor dispatch is created.
-
-### Changed
-- Promote new GH-021 initial-adoption and existing-adopter Template Update Preview/Apply requests to immutable Bootstrap v0.2.19 release commit `f15d9003f51495a3998a972b7306a77f71852492` (functional source `44d4d61b74093c154b88230bde60840739bf0626`); retain Bootstrap v0.2.18 release `1b409e11345615b2a363d42bc8df2fd6697b01ea`, v0.2.17 release `55603992cf3fcc220fe5971596797dc6523fb47f`, v0.2.16 release `9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e`, and legacy dev19 only for exact already-bound Apply work.
-
-### Changed
-- Promote new GH-021 initial-adoption and Template Update Preview/Apply requests to immutable Bootstrap v0.2.17 release commit `55603992cf3fcc220fe5971596797dc6523fb47f` (functional source `187b84130f9c82a4d243dac7f6024ad818775903`); retain Bootstrap v0.2.16 release commit `9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e` and legacy dev19 only for exact already-bound Apply work.
-
-### Fixed
-- Validate the exact version marker, changelog heading, release-notes body, active workflow identity, and timeout before creating an immutable release tag; deterministic precondition failures now produce zero tag or workflow mutations.
-
-### Changed
-- Correct the GH-021 capability catalog's canonical self-adoption source pin to the immutable Bootstrap dev39 release commit.
-- Promote new GH-021 initial-adoption Preview/Apply requests to the immutable Bootstrap v0.2.16 release commit 9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e; retain Bootstrap v0.1.0-dev.19 commit 5a970416f0ad503f5f91aca231ab87ec5e30e6cb only for already-bound Apply requests with exact Preview base, digest, and idempotency bindings.
-- Pin new GH-021 Template Update requests to the immutable Bootstrap v0.2.16 release commit 9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e; its release manifest pins component version 0.2.16 to functional source a1fea4797db51a197f85d81ac6398cbc85ebc876. Keep the prior Bootstrap v0.2.15 release commit ce6a95f57bb04c658e725558e0dcfad3318d522d and functional source 069145619687583c7f3bf0143cf6dc9c0007e9d5 compatibility-only for already-bound work.
-
 ## [0.2.1] - 2026-12-22
 
 ### Fixed
