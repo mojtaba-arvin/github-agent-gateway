@@ -805,7 +805,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         self.assertIn('if reconciled.get("status") in {"completed","failed"}',source)
         self.assertIn('if status=="manual_review":',source)
-        self.assertIn("index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)",source)
+        self.assertIn("index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews,comments)",source)
 
     def test_queue_scan_has_explicit_issue_and_page_load_bounds(self):
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
@@ -838,7 +838,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
                  patch("scripts.process_gateway_queue.api",return_value=(None,{})) as api_mock:
                 items=[]
                 index_manual_review("token","mojtaba-arvin","github-agent-gateway",
-                    "mojtaba-arvin/github-agent-gateway","1485549376",issue,record,items)
+                    "mojtaba-arvin/github-agent-gateway","1485549376",issue,record,items,[])
             self.assertEqual(api_mock.call_count,5)
             self.assertIn("gateway-reconciliation-required",api_mock.call_args_list[1].args[3]["labels"])
             self.assertIn("/labels/gateway-request",api_mock.call_args_list[2].args[2])
