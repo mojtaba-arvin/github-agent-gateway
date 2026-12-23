@@ -2,6 +2,7 @@
 """Safely remove a reviewed batch of obsolete Gateway branches in one run."""
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import json
 import os
@@ -102,6 +103,34 @@ def is_machine_maintained_pending_work_index(issue: dict[str, Any]) -> bool:
     )
 
 
+def _ruleset_applies(ruleset: dict[str, Any], branch_name: str, default_branch: str) -> bool:
+    """Return true for a definite match; fail closed for active ambiguous rulesets."""
+    if ruleset.get("enforcement") != "active" or ruleset.get("target") != "branch":
+        return False
+    conditions = ruleset.get("conditions")
+    if not isinstance(conditions, dict):
+        return True
+    ref_condition = conditions.get("ref_name")
+    if not isinstance(ref_condition, dict):
+        return True
+    includes = ref_condition.get("include")
+    excludes = ref_condition.get("exclude", [])
+    if not isinstance(includes, list) or not includes or not isinstance(excludes, list):
+        return True
+    full_ref = "refs/heads/" + branch_name
+
+    def matches(pattern: Any) -> bool:
+        if not isinstance(pattern, str):
+            return True
+        if pattern == "~ALL":
+            return True
+        if pattern == "~DEFAULT_BRANCH":
+            return branch_name == default_branch
+        return fnmatch.fnmatchcase(full_ref, pattern)
+
+    return any(matches(pattern) for pattern in includes) and not any(matches(pattern) for pattern in excludes)
+
+
 def validate_inventory(record: dict[str, Any], inventory: dict[str, Any]) -> list[dict[str, Any]]:
     default_branch = record["default_branch"]
     current_default = inventory["default_branch"]
@@ -115,6 +144,7 @@ def validate_inventory(record: dict[str, Any], inventory: dict[str, Any]) -> lis
     open_prs = inventory["open_prs"]
     open_issues = inventory["open_issues"]
     active_runs = inventory["active_runs"]
+    rulesets = inventory.get("rulesets", [])
     merged_prs_by_sha = inventory.get("merged_prs_by_sha", {})
     for entry in record["refs"]:
         ref = entry["ref"]
@@ -132,6 +162,13 @@ def validate_inventory(record: dict[str, Any], inventory: dict[str, Any]) -> lis
             raise CleanupError(f"branch SHA changed after authorization: {ref}")
         if branch_info.get("protected") is not False:
             raise CleanupError(f"ref is protected or protection status is unknown: {ref}")
+        matching_rulesets = [
+            ruleset for ruleset in rulesets
+            if _ruleset_applies(ruleset, branch_name, default_branch)
+        ]
+        if matching_rulesets:
+            ids = ", ".join(str(item.get("id", "unknown")) for item in matching_rulesets[:5])
+            raise CleanupError(f"an active branch ruleset applies to {ref} (ruleset IDs: {ids})")
         for pr in open_prs:
             head_ref = (pr.get("head") or {}).get("ref")
             base_ref = (pr.get("base") or {}).get("ref")
@@ -159,9 +196,9 @@ def validate_inventory(record: dict[str, Any], inventory: dict[str, Any]) -> lis
         if entry["disposition"] == "DELETE":
             proofs = merged_prs_by_sha.get(expected_sha, [])
             proof = any(
-                pr.get("merged_at")
-                and (pr.get("base") or {}).get("ref") == default_branch
-                and (pr.get("head") or {}).get("sha") == expected_sha
+                (pr.get("merged_at") or pr.get("mergedAt"))
+                and ((pr.get("base") or {}).get("ref") or pr.get("baseRefName")) == default_branch
+                and ((pr.get("head") or {}).get("sha") or pr.get("headRefOid")) == expected_sha
                 for pr in proofs
             )
             if not proof:
@@ -176,6 +213,22 @@ def validate_inventory(record: dict[str, Any], inventory: dict[str, Any]) -> lis
             "disposition": entry["disposition"],
         })
     return plan
+
+
+def validate_inventory_partial(
+    record: dict[str, Any], inventory: dict[str, Any]
+) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    """Validate every ref independently while keeping shared inventory failures fatal."""
+    plan: list[dict[str, Any]] = []
+    rejected: list[dict[str, str]] = []
+    for entry in record["refs"]:
+        candidate = dict(record)
+        candidate["refs"] = [entry]
+        try:
+            plan.extend(validate_inventory(candidate, inventory))
+        except CleanupError as exc:
+            rejected.append({"ref": entry["ref"], "status": "rejected_preflight", "reason": str(exc)})
+    return plan, rejected
 
 
 def build_delete_mutation(plan: list[dict[str, Any]]) -> str:
@@ -292,24 +345,33 @@ def _normalize_ref_name(name_value: str) -> str | None:
     return "heads/" + name_value
 
 
-def _graphql_state(token: str, owner: str, name: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    query = """
-query($owner: String!, $name: String!) {
-  repository(owner: $owner, name: $name) {
-    defaultBranchRef { name target { oid } }
-    refs(refPrefix: "refs/heads/", first: 100) {
-      nodes { id name target { oid } }
-    }
-  }
-  rateLimit { remaining resetAt cost }
-}
-"""
+def _graphql_state(
+    token: str, owner: str, name: str, requested_refs: list[str] | None = None
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    aliases = []
+    for index, ref in enumerate(requested_refs or []):
+        if not ref.startswith("heads/"):
+            raise CleanupError("requested GraphQL inventory ref is not a branch ref")
+        branch_name = ref[len("heads/"):]
+        aliases.append(
+            f"ref_{index}: ref(qualifiedName: {json.dumps('refs/heads/' + branch_name)}) "
+            "{ id name target { oid } }"
+        )
+    query = (
+        "query($owner: String!, $name: String!) { "
+        "repository(owner: $owner, name: $name) { "
+        "defaultBranchRef { name target { oid } } "
+        + " ".join(aliases)
+        + " } rateLimit { remaining resetAt cost } }"
+    )
     data = _graphql(token, query, owner, name)
     repository = data.get("repository")
     if not repository or not repository.get("defaultBranchRef"):
         raise CleanupError("GraphQL inventory could not resolve the repository default branch")
     ref_map: dict[str, dict[str, Any]] = {}
-    for node in (repository.get("refs") or {}).get("nodes", []):
+    for key, node in repository.items():
+        if not key.startswith("ref_") or not isinstance(node, dict):
+            continue
         ref_key = _normalize_ref_name(node.get("name"))
         if ref_key:
             ref_map[ref_key] = {
@@ -326,9 +388,41 @@ query($owner: String!, $name: String!) {
     }, data.get("rateLimit") or {}
 
 
+def _merged_pr_proofs(
+    token: str, refs: list[dict[str, Any]], chunk_size: int = 10
+) -> dict[str, list[dict[str, Any]]]:
+    """Fetch exact-commit merged-PR proofs with bounded GraphQL alias batches."""
+    deletes = [entry for entry in refs if entry["disposition"] == "DELETE"]
+    proofs: dict[str, list[dict[str, Any]]] = {}
+    for offset in range(0, len(deletes), chunk_size):
+        chunk = deletes[offset:offset + chunk_size]
+        aliases = []
+        for index, entry in enumerate(chunk):
+            sha = entry["expected_sha"]
+            aliases.append(
+                f'proof_{index}: object(oid: "{sha}") {{ ... on Commit {{ '
+                "associatedPullRequests(first: 100) { nodes { mergedAt baseRefName headRefOid } } } }"
+            )
+        query = "query { " + " ".join(aliases) + " rateLimit { remaining resetAt cost } }"
+        data = _graphql(token, query)
+        for index, entry in enumerate(chunk):
+            commit = data.get(f"proof_{index}") or {}
+            connection = commit.get("associatedPullRequests") or {}
+            proofs[entry["expected_sha"]] = [
+                {
+                    "mergedAt": pr.get("mergedAt"),
+                    "baseRefName": pr.get("baseRefName"),
+                    "headRefOid": pr.get("headRefOid"),
+                }
+                for pr in connection.get("nodes", []) if isinstance(pr, dict)
+            ]
+    return proofs
+
+
 def _get_inventory(repo: str, github_token: str, app_token: str, record: dict[str, Any]) -> dict[str, Any]:
     owner, name = repo.split("/", 1)
-    graph, rate = _graphql_state(app_token, owner, name)
+    requested_refs = [entry["ref"] for entry in record["refs"]]
+    graph, rate = _graphql_state(app_token, owner, name, requested_refs)
     branches_raw = _paginated(github_token, f"repos/{repo}/branches?per_page=100")
     branches = {
         item["name"]: {
@@ -351,21 +445,21 @@ def _get_inventory(repo: str, github_token: str, app_token: str, record: dict[st
                 "workflow_runs",
             )
         )
-    merged_prs_by_sha: dict[str, list[dict[str, Any]]] = {}
-    for entry in record["refs"]:
-        if entry["disposition"] != "DELETE":
-            continue
-        sha = entry["expected_sha"]
-        merged_prs_by_sha[sha] = _paginated(
-            github_token,
-            f"repos/{repo}/commits/{sha}/pulls?per_page=100",
-        )
+    merged_prs_by_sha = _merged_pr_proofs(app_token, record["refs"])
+    ruleset_summaries = _paginated(
+        github_token, f"repos/{repo}/rulesets?includes_parents=true&per_page=100"
+    )
+    rulesets = []
+    for summary in ruleset_summaries:
+        if summary.get("enforcement") == "active" and summary.get("target") == "branch":
+            rulesets.append(_run_gh(github_token, f"repos/{repo}/rulesets/{summary['id']}"))
     inventory = dict(graph)
     inventory.update({
         "branches": branches,
         "open_prs": open_prs,
         "open_issues": open_issues,
         "active_runs": active_runs,
+        "rulesets": rulesets,
         "merged_prs_by_sha": merged_prs_by_sha,
         "graphql_rate_limit": rate,
     })
