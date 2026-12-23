@@ -7,6 +7,12 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-23
+
+### Fixed
+- Reconcile existing-consumer Template Update to Bootstrap 0.2.23 from its verified release descriptor; preserve older immutable sources only for bound compatibility.
+
+
 ### Fixed
 - Verify the release descriptor, manifest, and source archive against SHA256SUMS without requiring SHA256SUMS to contain a self-referential entry; validate the checksum asset through its GitHub asset digest when available.
 - Use separate least-privilege GitHub App tokens for public Bootstrap release reads and Gateway compatibility writes, avoiding repository-token PR creation restrictions.

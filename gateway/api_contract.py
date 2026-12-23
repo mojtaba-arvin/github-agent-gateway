@@ -35,9 +35,13 @@ BOOTSTRAP_REPOSITORY_ADMIN_SOURCE_COMMIT = "087fc8e3bea86e2cd3605fe4f1205b13b335
 BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = "f86f6faaf069fbe7cd93a09f551dd294aa63e5cb"
 # Immutable Bootstrap v0.2.20 release commit; its manifest pins functional source a2476c86d9f131596d13bc1e800aebffdf07fa7b.
 # Previous v0.2.19 remains compatibility-only for already-bound work.
-BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "c8778886fda3d490cb95e9d02bfe25fad79b6031"
+BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "41b015994c617fd1921d79c96daf1fc04fef08c6"
 BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+    "9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e",
+    "55603992cf3fcc220fe5971596797dc6523fb47f",
+    "1b409e11345615b2a363d42bc8df2fd6697b01ea",
+    "c8778886fda3d490cb95e9d02bfe25fad79b6031",
     # Previous Bootstrap v0.2.19 immutable release; compatibility-only for already-bound work.
     "f15d9003f51495a3998a972b7306a77f71852492",
     # Previous Bootstrap v0.2.18 immutable release; compatibility-only for already-bound work.
