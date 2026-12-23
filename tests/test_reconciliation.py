@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
+from scripts import process_gateway_queue as queue
 from gateway.reconciliation import (
     ReconciliationReason,
     build_reconciliation_case,
@@ -80,6 +82,43 @@ class ReconciliationTaxonomyTests(unittest.TestCase):
         self.assertEqual(metrics["reconciliation_cases_by_reason"]["unknown_mutation_outcome"], 1)
         self.assertEqual(metrics["reconciliation_owner_notifications"], 1)
         self.assertEqual(metrics["reconciliation_duplicate_events_suppressed"], 1)
+
+    def test_manual_review_index_uses_one_idempotent_source_issue_notice(self):
+        calls = []
+        def fake_api(token, method, path, payload=None):
+            calls.append((method, path, payload))
+            if method == "POST" and path.endswith("/comments"):
+                return {"id": 9001}, {}
+            return {}, {}
+        issue = {
+            "number": 456,
+            "user": {"id": 6056661, "login": "mojtaba-arvin"},
+            "labels": [],
+            "assignees": [],
+        }
+        record = dict(self.record)
+        items = []
+        comments = []
+        with patch.object(queue, "api", side_effect=fake_api), patch.object(queue, "MANUAL_REVIEW_LABEL_READY", True):
+            queue.index_manual_review(
+                "token", "owner", "gateway", "owner/gateway", "123", issue, record, items, comments
+            )
+            notice_calls = [call for call in calls if call[0] == "POST" and call[1].endswith("/comments")]
+            self.assertEqual(len(notice_calls), 1)
+            notice_body = notice_calls[0][2]["body"]
+            self.assertIn("<!-- gateway-reconciliation-case:", notice_body)
+            marker = notice_body.splitlines()[-1]
+            comments.append({"id": 9001, "body": notice_body})
+            issue["labels"] = [{"name": "gateway-reconciliation-required"}]
+            issue["assignees"] = [{"login": "mojtaba-arvin"}]
+            queue.index_manual_review(
+                "token", "owner", "gateway", "owner/gateway", "123", issue, record, items, comments
+            )
+        notice_calls = [call for call in calls if call[0] == "POST" and call[1].endswith("/comments")]
+        self.assertEqual(len(notice_calls), 1)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["reason_code"], "unknown_mutation_outcome")
+        self.assertIn(marker, comments[0]["body"])
 
     def test_resolution_metrics_track_outcomes_and_false_positives(self):
         metrics = {}
