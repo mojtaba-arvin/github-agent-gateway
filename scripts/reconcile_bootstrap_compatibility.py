@@ -136,6 +136,23 @@ def resolve_tag_commit(gh: GitHub, tag: str) -> str:
     raise ReconcileError(f"Cannot resolve {tag} to an immutable commit")
 
 
+def read_pinned_gateway_version(ref: str) -> str:
+    """Read VERSION from the exact immutable public Gateway commit."""
+    url = f"https://raw.githubusercontent.com/{GATEWAY_REPOSITORY}/{ref}/VERSION"
+    request = urllib.request.Request(
+        url,
+        headers={"Accept": "text/plain", "User-Agent": "gateway-bootstrap-compatibility-reconciler"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            value = response.read(4096).decode("utf-8").strip()
+    except (urllib.error.URLError, TimeoutError, UnicodeError) as error:
+        raise ReconcileError(f"Cannot read pinned Gateway VERSION at {ref}: {error}") from error
+    if not value:
+        raise ReconcileError(f"Pinned Gateway VERSION at {ref} is empty")
+    return value
+
+
 def verify_gateway_child_pin(gh: GitHub, archive_payload: bytes, version: str) -> dict[str, Any]:
     """Reject Bootstrap archives whose Gateway Child locator/Skill lock is not pinned consistently."""
     prefix = f"github-repository-bootstrap-{version}/"
@@ -198,7 +215,9 @@ def verify_gateway_child_pin(gh: GitHub, archive_payload: bytes, version: str) -
         "visibility": locator["gateway_visibility"],
         "skill_version": skill_version,
     }
-    if gateway != expected or not isinstance(component, dict):
+    if (not isinstance(gateway, dict)
+            or any(gateway.get(key) != value for key, value in expected.items())
+            or not isinstance(component, dict)):
         raise ReconcileError(f"Bootstrap {version} manifest Gateway identity differs from its child locator")
     if (component.get("repository") != repository
             or component.get("commit") != ref
@@ -206,8 +225,7 @@ def verify_gateway_child_pin(gh: GitHub, archive_payload: bytes, version: str) -
             or component.get("channel") != "stable"):
         raise ReconcileError(f"Bootstrap {version} Gateway component pin differs from its child Skill lock")
 
-    remote_version, _ = gh.get_file("VERSION", ref)
-    remote_version = remote_version.strip()
+    remote_version = read_pinned_gateway_version(ref)
     semver(remote_version)
     if remote_version != skill_version:
         raise ReconcileError(
