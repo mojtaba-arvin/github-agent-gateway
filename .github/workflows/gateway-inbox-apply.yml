@@ -1059,6 +1059,7 @@ jobs:
           TARGET_REPOSITORY: ${{ inputs.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RESULT_FILE: gateway-result.json
+          REQUEST_FILE: gateway-request.txt
           RESULT_ARTIFACT_URL: ${{ steps.upload-result-artifact.outputs.artifact-url || '' }}
           RESULT_ARTIFACT_SHA256: ${{ steps.result-size.outputs.sha256 || '' }}
           RESULT_ARTIFACT_SIZE_BYTES: ${{ steps.result-size.outputs.size_bytes || '0' }}
