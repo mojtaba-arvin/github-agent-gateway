@@ -15,6 +15,8 @@ AUTH_PREFIX = "gateway-authorization:v1"
 COMMENT_PREFIX = "gateway-branch-cleanup-batch:v1"
 RESULT_PREFIX = "gateway-branch-cleanup-result:v1"
 OWNER_ID = 6056661
+OWNER_LOGIN = "mojtaba-arvin"
+GATEWAY_APP_ACTOR_ID = 3656661
 ACTIVE_RUN_STATUSES = ("queued", "in_progress", "waiting", "pending", "requested")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -505,39 +507,113 @@ def _summary(body: str) -> None:
             handle.write(body + "\n")
 
 
+def validate_dispatch_context(
+    github_token: str,
+    gateway_repo: str,
+    auth_issue_number: str,
+    auth_sha256: str,
+    gateway_request_id: str,
+    source_issue_number: str,
+    actor_id: str,
+    actor_login: str,
+    dispatch_actor_id: str,
+) -> dict[str, Any]:
+    if dispatch_actor_id != str(GATEWAY_APP_ACTOR_ID):
+        raise CleanupError("batch workflow must be dispatched by the trusted Gateway App")
+    if actor_id != str(OWNER_ID) or actor_login.casefold() != OWNER_LOGIN:
+        raise CleanupError("workflow.dispatch actor must be the trusted repository owner")
+    if not DIGEST_RE.fullmatch(auth_sha256):
+        raise CleanupError("authorization SHA-256 input is malformed")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{6,126}[A-Za-z0-9]", gateway_request_id):
+        raise CleanupError("Gateway request ID is malformed")
+    if not source_issue_number.isdigit() or int(source_issue_number) <= 0:
+        raise CleanupError("Gateway source Issue number is malformed")
+
+    source_issue = _run_gh(github_token, f"repos/{gateway_repo}/issues/{source_issue_number}")
+    if source_issue.get("pull_request") is not None:
+        raise CleanupError("Gateway dispatch source must be an Issue, not a pull request")
+    if (source_issue.get("user") or {}).get("id") != OWNER_ID:
+        raise CleanupError("Gateway dispatch source Issue must be authored by the repository owner")
+    source_lines = (source_issue.get("body") or "").splitlines()
+    if not source_lines or source_lines[0].strip() != "gateway-request:v1":
+        raise CleanupError("Gateway dispatch source Issue marker is invalid")
+    try:
+        source_record = json.loads("\n".join(source_lines[1:]))
+    except json.JSONDecodeError as exc:
+        raise CleanupError("Gateway dispatch source Issue body is invalid JSON") from exc
+    if source_record.get("request_id") != gateway_request_id or source_record.get("operation") != "workflow.dispatch":
+        raise CleanupError("Gateway dispatch source Issue does not match the injected request ID and operation")
+    if (source_record.get("target") or {}).get("repository") != gateway_repo:
+        raise CleanupError("Gateway dispatch source Issue targets a different repository")
+    params = source_record.get("params") or {}
+    inputs = params.get("inputs") or {}
+    if params.get("workflow") != ".github/workflows/gateway-branch-cleanup-batch.yml" or params.get("ref") != "main":
+        raise CleanupError("Gateway dispatch source Issue does not target the protected batch workflow on main")
+    if str(inputs.get("authorization_issue_number")) != auth_issue_number or inputs.get("authorization_sha256") != auth_sha256:
+        raise CleanupError("Gateway dispatch inputs do not match the authorization Issue and digest")
+    if (
+        params.get("request_id_input") != "gateway_request_id"
+        or params.get("source_issue_number_input") != "source_issue_number"
+        or params.get("actor_id_input") != "actor_id"
+        or params.get("actor_login_input") != "actor_login"
+    ):
+        raise CleanupError("Gateway dispatch source Issue does not request all protected identity bindings")
+
+    issue = _run_gh(github_token, f"repos/{gateway_repo}/issues/{auth_issue_number}")
+    if issue.get("pull_request") is not None:
+        raise CleanupError("authorization source must be an Issue, not a pull request")
+    if issue.get("state") != "closed" or (issue.get("user") or {}).get("id") != OWNER_ID:
+        raise CleanupError("authorization Issue must be closed and authored by the repository owner")
+    body = issue.get("body") or ""
+    if body_digest(body) != auth_sha256:
+        raise CleanupError("authorization Issue body SHA-256 does not match the Gateway dispatch input")
+    lines = body.splitlines()
+    if not lines or lines[0].strip() != AUTH_PREFIX:
+        raise CleanupError("authorization Issue marker is invalid")
+    try:
+        envelope = json.loads("\n".join(lines[1:]))
+        target_repo = envelope.get("target_repository")
+    except (json.JSONDecodeError, AttributeError, IndexError) as exc:
+        raise CleanupError("authorization target repository could not be resolved") from exc
+    if not isinstance(target_repo, str) or "/" not in target_repo:
+        raise CleanupError("authorization target repository is malformed")
+    target_owner, _ = target_repo.split("/", 1)
+    gateway_owner = gateway_repo.split("/", 1)[0]
+    if target_owner.casefold() != gateway_owner.casefold():
+        raise CleanupError("batch target must belong to the Gateway repository owner")
+    target_metadata = _run_gh(github_token, f"repos/{target_repo}")
+    if target_metadata.get("private") is not False:
+        raise CleanupError("public Gateway batch inbox only supports public targets; use a private Gateway for private repositories")
+    record = parse_authorization(body, target_repo)
+    return {
+        "authorization_issue": issue,
+        "source_issue": source_issue,
+        "target_repository": target_repo,
+        "record": record,
+    }
+
+
 def main() -> int:
     gateway_repo = os.environ["GITHUB_REPOSITORY"]
-    gateway_owner = gateway_repo.split("/", 1)[0]
     issue_number = int(os.environ["AUTH_ISSUE_NUMBER"])
-    comment_body = os.environ["CLEANUP_COMMENT_BODY"]
     github_token = os.environ["GITHUB_TOKEN"]
     app_token = os.environ["GATEWAY_APP_TOKEN"]
     partial_result: dict[str, Any] | None = None
     try:
-        issue = _run_gh(github_token, f"repos/{gateway_repo}/issues/{issue_number}")
-        if issue.get("pull_request") is not None:
-            raise CleanupError("authorization source must be an Issue, not a pull request")
-        if issue.get("state") != "closed" or (issue.get("user") or {}).get("id") != OWNER_ID:
-            raise CleanupError("authorization issue must be closed and authored by the repository owner")
-        body = issue.get("body") or ""
-        digest = parse_comment_digest(comment_body)
-        if body_digest(body) != digest:
-            raise CleanupError("authorization issue body SHA-256 does not match the owner command")
-        lines = body.splitlines()
-        try:
-            envelope = json.loads("\n".join(lines[1:]))
-            target_repo = envelope.get("target_repository")
-        except (json.JSONDecodeError, AttributeError, IndexError) as exc:
-            raise CleanupError("authorization target repository could not be resolved") from exc
-        if not isinstance(target_repo, str) or "/" not in target_repo:
-            raise CleanupError("authorization target repository is malformed")
-        target_owner, _ = target_repo.split("/", 1)
-        if target_owner.casefold() != gateway_owner.casefold():
-            raise CleanupError("batch target must belong to the Gateway repository owner")
-        target_metadata = _run_gh(github_token, f"repos/{target_repo}")
-        if target_metadata.get("private") is not False:
-            raise CleanupError("public Gateway batch inbox only supports public targets; use a private Gateway for private repositories")
-        record = parse_authorization(body, target_repo)
+        dispatch = validate_dispatch_context(
+            github_token=github_token,
+            gateway_repo=gateway_repo,
+            auth_issue_number=os.environ["AUTH_ISSUE_NUMBER"],
+            auth_sha256=os.environ["AUTH_ISSUE_SHA256"],
+            gateway_request_id=os.environ["GATEWAY_REQUEST_ID"],
+            source_issue_number=os.environ["GATEWAY_SOURCE_ISSUE_NUMBER"],
+            actor_id=os.environ["GATEWAY_ACTOR_ID"],
+            actor_login=os.environ["GATEWAY_ACTOR_LOGIN"],
+            dispatch_actor_id=os.environ["GATEWAY_DISPATCH_ACTOR_ID"],
+        )
+        issue = dispatch["authorization_issue"]
+        target_repo = dispatch["target_repository"]
+        record = dispatch["record"]
         inventory = _get_inventory(target_repo, app_token, app_token, record)
         plan, rejected = validate_inventory_partial(record, inventory)
         remaining = int(inventory.get("graphql_rate_limit", {}).get("remaining", 0))
