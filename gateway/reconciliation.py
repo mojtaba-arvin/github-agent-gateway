@@ -172,6 +172,22 @@ def build_reconciliation_notice(
         notice_evidence["readback_path"] = readback_path
     if isinstance(diagnosis, dict):
         notice_evidence.update(diagnosis.get("evidence") or {})
+    required_evidence = list(
+        REASON_REQUIRED_EVIDENCE.get(
+            reason_code,
+            REASON_REQUIRED_EVIDENCE[ReasonCode.UNKNOWN_MUTATION_OUTCOME.value],
+        )
+    )
+    evidence_snapshot = {
+        "request_id": request_id,
+        "request_digest": request_digest,
+        "repository": repository,
+        **notice_evidence,
+    }
+    missing_evidence = [
+        field for field in required_evidence
+        if evidence_snapshot.get(field) in (None, "", [])
+    ]
     return {
         "schema_version": 1,
         "reconciliation_key": reconciliation_key(repository, request_id, request_digest, reason_code),
@@ -182,7 +198,9 @@ def build_reconciliation_notice(
         "operation": notice_evidence["operation"],
         "reason_code": reason_code,
         "source_reason_code": str(record.get("reconciliation_source_reason_code") or record.get("reconciliation_reason_code") or reason_code),
-        "required_evidence": list(REASON_REQUIRED_EVIDENCE.get(reason_code, REASON_REQUIRED_EVIDENCE[ReasonCode.UNKNOWN_MUTATION_OUTCOME.value])),
+        "required_evidence": required_evidence,
+        "evidence_complete": not missing_evidence,
+        "missing_evidence": missing_evidence,
         "evidence": notice_evidence,
         "owner": owner,
         "due_at": due_at,
