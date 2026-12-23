@@ -338,3 +338,41 @@ For this five-run queue-scan population, operation elapsed p50/p95 is **9,126 / 
 ### Direct Preview wake cancellation outcome
 
 The five Preview runs each attempted a direct `gateway-inbox-queue.yml` dispatch. Direct queue runs were #51375807814 (success), #51375805469 (cancelled), #51375887929 (cancelled), #51375900466 (cancelled), and #51375882970 (cancelled). The four cancelled runs had no discover job. The durable markers were subsequently processed by the successful continuation scans listed above. Thus this sample set qualifies the queue-drain scan population and demonstrates cancellation/coalescing recovery; it does **not** provide five successful direct Preview wake executions or five direct wake-to-start latency measurements.
+
+
+### App-installation GraphQL Points — five live read-only samples (2026-12-23)
+
+Five independent GH-004 `graphql.request/query` Apply executions completed successfully and emitted read-back-verified schema-v4 artifacts. Each made one App-installation GraphQL request, each provider response reported cost=1 Point, and each also made one separate App-installation REST Core repository read. Keep those two resource buckets separate.
+
+| Apply run | Source Issue | Artifact | GraphQL elapsed (ms) | GraphQL cost | Runner wait (s) | Execute duration (s) |
+|---:|---:|---:|---:|---:|---:|---:|
+| 51383818752 | 13821 | 17685520611 | 361 | 1 | 441 | 27 |
+| 51385819274 | 13822 | 17685337145 | 385 | 1 | 340 | 26 |
+| 51387208242 | 13823 | 17685467415 | 253 | 1 | 301 | 25 |
+| 51388872167 | 13824 | 17686947449 | 339 | 1 | 247 | 24 |
+| 51390735148 | 13825 | 17687471416 | 310 | 1 | 198 | 22 |
+
+The five-run GraphQL request elapsed p50/p95 is **339 / 385 ms**; cost p50/p95 is **1 / 1 Point**. Execute runner wait p50/p95 is **301 / 441 s**, and execute duration p50/p95 is **25 / 27 s**. All five exact Apply runs and their execute jobs succeeded. The five rate-limit snapshots show cumulative GraphQL remaining values 5648, 5647, 5646, 5645, and 5644; these are not per-operation deltas and must not be subtracted across runs.
+
+### App-installation Upload — five live successful samples (2026-12-23)
+
+Five GH-008 `rest.releases.asset_upload/default` Apply executions uploaded tiny JSON probe assets to the existing temporary draft release #473250083. Every Apply succeeded, returned HTTP 201, and verified the remote asset digest by read-back. The draft release was not published.
+
+| Apply run | Source Issue | Artifact | Upload POST elapsed (ms) | Full operation elapsed (ms) | Runner wait (s) | Execute duration (s) |
+|---:|---:|---:|---:|---:|---:|---:|
+| 51392220620 | 13831 | 17688342505 | 867 | 1,795 | 225 | 31 |
+| 51382586008 | 13832 | 17684462811 | 901 | 1,781 | 505 | 24 |
+| 51393497813 | 13833 | 17688657499 | 887 | 1,608 | 105 | 22 |
+| 51393741020 | 13834 | 17689420984 | 906 | 1,637 | 312 | 25 |
+| 51394371127 | 13835 | 17686759964 | 840 | 1,989 | 225 | 21 |
+
+Upload POST elapsed p50/p95 is **887 / 906 ms**; full operation elapsed p50/p95 is **1,781 / 1,989 ms**. Execute runner wait p50/p95 is **225 / 505 s**; execute duration p50/p95 is **24 / 31 s**. Each artifact identifies one installation upload request and separate REST Core reads. However, the upload group's `rate_limit_resource` is `unknown` in all five artifacts. This qualifies five successful Upload operation observations, **not** a measured Upload quota/headroom budget. Do not map the Upload operation to REST Core or infer a separate numeric upload reserve from these records.
+
+### Resource-bucket acceptance boundary after these samples
+
+- App-installation GraphQL Points query: n=5 comparable successful operation samples; cost 1 Point each.
+- App-installation Search: the existing successful GH-005 mutation population has n=6 Search observations (and the broader GH-005 attempt ledger includes rejects); retain that exact operation/credential scope.
+- Upload: n=5 successful operation observations and remote digest read-back; provider rate-limit resource remains unknown, so Upload headroom is still unqualified.
+- Secondary limits: no naturally observed, comparable secondary-limit rejection/cooldown sample was present in these ten artifacts. Do not manufacture one by exhausting production quotas; keep the secondary cooldown/reserve unconfigured until a legitimate provider response supplies retry-after evidence.
+
+These samples improve operation-cost evidence but do not complete the entire installation resource-budget matrix or authorize Production Admission.
