@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -16,6 +17,13 @@ SKILL_PATH = "skills/github-agent-gateway/SKILL.md"
 
 class PromotionError(ValueError):
     """Raised when a release cannot safely promote the self-consumer pin."""
+
+
+def _git(root: Path, *args: str) -> str:
+    result = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=False, timeout=20)
+    if result.returncode:
+        raise PromotionError("git command failed: " + (result.stderr or result.stdout).strip())
+    return result.stdout.strip()
 
 
 def promote_self_pin(root: Path, target_sha: str, version: str, repository: str) -> bool:
@@ -38,6 +46,14 @@ def promote_self_pin(root: Path, target_sha: str, version: str, repository: str)
         raise PromotionError("Skill lock repository/ref field mapping is not canonical")
     if source.get("path") != SKILL_PATH or source.get("version_file") != "VERSION":
         raise PromotionError("Skill lock must reference the canonical Skill and VERSION paths")
+
+    try:
+        target_version = _git(root, "show", f"{target_sha}:VERSION")
+        _git(root, "cat-file", "-e", f"{target_sha}:{SKILL_PATH}")
+    except PromotionError as exc:
+        raise PromotionError("release target is not a complete Gateway source commit: " + str(exc)) from exc
+    if target_version != version:
+        raise PromotionError("release target VERSION does not match requested version")
 
     config["gateway_ref"] = target_sha
     config["gateway_skill_version"] = version
