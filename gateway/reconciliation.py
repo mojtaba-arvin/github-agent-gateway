@@ -72,9 +72,17 @@ def _accepted(item: Mapping[str, Any]) -> bool:
     }
 
 
+def _definitely_rejected(item: Mapping[str, Any]) -> bool:
+    return item.get("accepted") is False and item.get("outcome") == "rejected"
+
+
 def _is_blob_only(item: Mapping[str, Any]) -> bool:
     segments = _path_segments(item)
-    return len(segments) >= 2 and segments[-2:] == ("git", "blobs")
+    return (
+        len(segments) >= 5
+        and segments[0] == "repos"
+        and segments[3:5] == ("git", "blobs")
+    )
 
 
 def _is_reachable_write(item: Mapping[str, Any]) -> bool:
@@ -101,14 +109,21 @@ def classify_reconciliation_reason(record: Mapping[str, Any]) -> ReconciliationR
 
     evidence = _mutation_evidence(record, payload)
     accepted = [item for item in evidence if _accepted(item)]
+    unknown = [
+        item for item in evidence
+        if not _accepted(item) and not _definitely_rejected(item)
+    ]
     status = str(payload.get("status") or record.get("status") or "").casefold()
     adoption_status = str(data.get("adoption_status") or "").casefold()
 
-    if accepted and (status == "partial" or adoption_status == "partial"):
-        if all(_is_blob_only(item) for item in accepted):
-            return ReconciliationReason.NO_REACHABLE_CHANGE
+    if evidence and (status == "partial" or adoption_status == "partial"):
         if any(_is_reachable_write(item) for item in accepted):
             return ReconciliationReason.REACHABLE_PARTIAL_WRITE
+        if not unknown and all(
+            _definitely_rejected(item) or (_accepted(item) and _is_blob_only(item))
+            for item in evidence
+        ):
+            return ReconciliationReason.NO_REACHABLE_CHANGE
 
     return ReconciliationReason.UNKNOWN_MUTATION_OUTCOME
 
@@ -140,8 +155,9 @@ def reconciliation_reason_metadata(record: Mapping[str, Any]) -> dict[str, Any]:
             or reconciliation.get("semantic_postcondition_verified") is True
         ),
         "proof_no_reachable_write": bool(evidence) and all(
-            _is_blob_only(item) for item in evidence if _accepted(item)
-        ) and any(_accepted(item) for item in evidence),
+            _definitely_rejected(item) or (_accepted(item) and _is_blob_only(item))
+            for item in evidence
+        ),
     }
     required = REQUIRED_EVIDENCE[reason]
     return {
