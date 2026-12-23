@@ -84,7 +84,7 @@ jobs:
           )
           _, repository_name = context["target_repository"].split("/", 1)
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"repository_name={repository_name}\\n")
+              output.write(f"repository_name={repository_name}\n")
           PY
 
       - name: Mint least-privilege Gateway App token for target repository mutation
