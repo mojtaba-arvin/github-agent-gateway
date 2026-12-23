@@ -1161,7 +1161,9 @@ class GatewayQueueRecordTests(unittest.TestCase):
             "html_url":"https://github.com/mojtaba-arvin/github-agent-gateway/issues/13795#issuecomment-901",
             "created_at":"2026-12-23T16:04:00Z","body":body}])
         self.assertEqual(terminal["status"],"manual_review")
-        self.assertEqual(terminal["terminal_status"],"RESULT_UNCONFIRMED")
+        self.assertNotIn("terminal_status",terminal)
+        self.assertEqual(terminal["terminal_result_comment_id"],"901")
+        self.assertIn("/issues/13795#issuecomment-901",terminal["terminal_result_url"])
         self.assertEqual(terminal["terminal_result_run"],run_url)
         self.assertNotIn("lease_until",terminal)
         self.assertNotIn("dispatch_authorized",terminal)
