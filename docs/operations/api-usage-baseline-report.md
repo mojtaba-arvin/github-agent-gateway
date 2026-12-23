@@ -402,3 +402,22 @@ For these five same-class runs:
 Four early per-request Apply-queue wake runs were cancelled by the shared serialized queue concurrency path (#51401789564, #51401790408, #51401796436, #51401859270). The five durable queue records were retained. The successful serialized Apply executions listed above later dispatched each unique request exactly once; each target workflow completed and the lifecycle observer wrote `target_succeeded`. The queue completion scans also completed successfully. This is a bounded five-request no-loss/cancellation-recovery observation, not a 100-request live throughput test or a proof for every crash/failure interleaving.
 
 The target fixture is intentionally a read-only smoke workflow on Gateway's own `main` branch. It qualifies the Gateway Apply/dispatch/reconciliation and Target CI runner path; it does not substitute for five independent application-repository Bootstrap/Apply workload classes. The 100/minute test remains a deterministic policy simulation, not live provider load. Keep production admission disabled.
+
+
+### Post-probe installation resource observer — 2026-12-23 18:08 UTC
+
+The manual, read-only admission observer [run #51402526596](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/51402526596) published artifact #17691609286 after the five GraphQL and five Upload Apply samples. It considered 98 schema-v4 usage artifacts: 98 valid, zero invalid, zero stale/future cost artifacts, and 120 stale rate-limit snapshots excluded by the explicit 900-second freshness window.
+
+| Operation / variant | Resource | Comparable samples | p50 cost | p95 cost | Status |
+|---|---|---:|---:|---:|---|
+| `graphql.request/query` | GraphQL Points | 5 | 1 | 1 | Ready |
+| `rest.refs.delete/default` | Search | 20 | 2 | 2 | Ready |
+| `rest.releases.asset_upload/default` | Upload | 5 | 1 | 1 | Ready |
+| `rest.releases.asset_upload/default` | REST Core | 5 | 3 | 3 | Ready |
+| `workflow.dispatch/default` | REST Core | 24 | 8 | 8 | Ready |
+| `gateway.instance.qualify/default` | REST Core | 20 | 9 | 9 | Ready |
+| `rest.refs.delete/default` | REST Core | 32 | 27 | 57 | Ready |
+
+The only fresh installation resource-budget snapshot surviving the 900-second window was REST Core with **4,985 remaining units**. No fresh Search, GraphQL Points, or Upload budget snapshot was published. The observer returned `secondary_cooldown_until_epoch=null`; no Secondary-limit retry-after sample was available. The artifact records `policy_configured=false` and `shadow_decisions_enabled=false`.
+
+Interpretation: operation-cost estimates for GraphQL Points, Search, and Upload now meet the five-sample threshold, but live per-resource headroom snapshots remain incomplete. A cost distribution is not a quota snapshot. Do not invent resource reserves, treat cumulative remaining values as per-run deltas, or enable Production Admission from this report.
