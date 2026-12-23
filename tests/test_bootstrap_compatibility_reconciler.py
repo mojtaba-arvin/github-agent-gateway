@@ -14,6 +14,40 @@ import reconcile_bootstrap_compatibility as reconciler
 
 
 class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
+    def test_requests_use_separate_tokens_for_bootstrap_reads_and_gateway_writes(self):
+        requests = []
+
+        class Response:
+            headers = {}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return None
+
+            def read(self, _limit=-1):
+                return b"{}"
+
+        def capture(request, timeout):
+            requests.append(request)
+            return Response()
+
+        client = reconciler.GitHub("bootstrap-read-token", "gateway-write-token")
+        with patch("reconcile_bootstrap_compatibility.urllib.request.urlopen", side_effect=capture):
+            client.request("GET", "https://api.github.com/repos/mojtaba-arvin/github-repository-bootstrap/releases")
+            client.request("POST", "https://api.github.com/repos/mojtaba-arvin/github-agent-gateway/pulls", {})
+            client.request("GET", "https://github.com/mojtaba-arvin/github-repository-bootstrap/releases/download/v0.2.23/source.zip", binary=True)
+
+        self.assertEqual(
+            [request.get_header("Authorization") for request in requests],
+            [
+                "Bearer bootstrap-read-token",
+                "Bearer gateway-write-token",
+                "Bearer bootstrap-read-token",
+            ],
+        )
+
     def make_bootstrap_archive(self, *, version="0.2.23", skill_version="0.3.3", gateway_ref="8b0b156156411db9cc4ba964e71cbe420a0dc75a", lock_ref=None):
         locator = {
             "schema_version": 1,
