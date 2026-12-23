@@ -1,31 +1,56 @@
 # Gateway batch branch cleanup
 
-This owner-authorized workflow is the bounded path for cleaning a large set of obsolete branches without spending one REST installation-core preflight per branch.
+This is the canonical GH-005 bulk-retirement path for a reviewed set of branches in one target repository. It replaces N independent `rest.refs.delete` Issue → Preview → queue lease → Apply lifecycles with one owner-authorized batch record and one dedicated Gateway workflow run. The single-ref Inbox operation remains backward compatible.
+
+The batch is bounded to 100 unique branch refs. A batch is not atomic: each ref is independently preflighted, mutation is issued in bounded GraphQL chunks of 10, and every candidate receives a read-after-write outcome. A partial batch is an explicit terminal result; do not blindly replay it.
 
 ## Authorization
 
-Create a closed owner-authored issue whose body starts with gateway-authorization:v1 and contains:
+Create a closed owner-authored issue in the Gateway repository whose body starts with `gateway-authorization:v1` and contains:
 
-- target_repository, default_branch, and the exact expected_default_branch_sha;
-- non_atomic_sha_preflight_acknowledged: true;
-- a unique refs entry for every branch, including its exact head SHA, disposition, and lifecycle evidence;
-- confirm_no_linked_issue_work: true for every entry;
-- for DISCARD, confirm_unique_content_discard: true;
-- for an explicitly retained open issue that is only an investigation record, linked_issue_number on that entry.
+- `target_repository`, `default_branch`, and the exact `expected_default_branch_sha`;
+- `non_atomic_sha_preflight_acknowledged: true`;
+- a unique `refs` entry for every branch, including exact head SHA, disposition, and substantive lifecycle evidence;
+- `confirm_no_linked_issue_work: true` for every entry;
+- for `DISCARD`, `confirm_unique_content_discard: true`;
+- for an explicitly retained open issue that is only an investigation record, `linked_issue_number` on that entry.
 
-The owner command is a separate issue comment containing the SHA-256 digest of the complete issue body:
+The target must be public, owned by the same account as the Gateway repository, and have the Gateway App installed on it. The public Gateway Inbox checks target visibility before minting the App token and rechecks it during execution. Private repositories must use a private Gateway deployment/inbox; their identifiers and payloads must never be placed in this public authorization Issue. The workflow validates the closed Issue, owner identity, full body digest, target owner and authorization schema before minting a short-lived App token scoped only to the named target repository. The token grants only Contents:write, Administration:read, Pull requests:read, Issues:read, and Actions:read. The workflow's GITHUB_TOKEN is used only to read/comment on the Gateway authorization Issue.
+
+The owner command is a separate Issue comment containing the SHA-256 digest of the complete authorization Issue body:
 
     gateway-branch-cleanup-batch:v1
-    sha256=<64 lowercase hex characters>
+    sha256=<64 lowercase hexadecimal characters>
 
-The workflow verifies the issue is closed and owner-authored, verifies the body digest, and rejects duplicate or malformed refs.
+One command starts one workflow run for the whole batch. No per-ref child Issues or per-ref Apply dispatches are created.
 
-## Safety checks
+## Shared inventory and per-ref safety
 
-Before any mutation, the workflow verifies the exact default-branch SHA, exact branch SHAs, unprotected status, no open PR head/base references, no active Actions runs, and no open issue references other than a specifically declared investigation issue. DELETE requires an exact merged-PR proof for the branch head SHA. DISCARD requires explicit owner confirmation and lifecycle evidence.
+The workflow inventories the target repository once for:
+- exact default branch and candidate ref IDs/SHAs (GraphQL aliases, independent of branch enumeration order or the first 100 refs);
+- branch metadata and protection state;
+- active branch-target rulesets and their ref-name include/exclude conditions;
+- open PR head/base references;
+- open Issue references;
+- active Actions runs;
+- exact merged-PR evidence for DELETE candidates.
 
-All refs are re-read immediately before mutation. The workflow then issues one GraphQL mutation containing one deleteRef field per authorized ref and performs a GraphQL read-back to verify every ref is absent. If preflight fails, no refs are deleted. If the mutation is partial, the workflow reports the exact refs still present.
+Each candidate is validated independently against that shared snapshot. An incomplete shared inventory or changed default-branch name/SHA aborts the entire batch before mutation. A candidate with a stale/missing SHA, protected branch, matching active ruleset, open PR/Issue dependency, active workflow, or missing exact merged-PR proof (for DELETE) is rejected individually; unrelated safe candidates may proceed. DISCARD remains an explicit owner decision and is never inferred from missing proof.
 
-## Quota isolation
+All accepted refs are re-read immediately before mutation, including the default branch and exact ref node IDs/SHAs. The workflow sends GraphQL `deleteRef` aliases in chunks of at most 10, continues independent chunks after a structured/transport mutation failure, then performs one exact-ref postflight inventory. The result comment records each ref as `deleted_verified`, `still_present`, or `rejected_preflight`, along with its expected and observed SHA/reason. A mutation error does not override a successful absence read-back.
 
-Repository, PR, issue, branch-protection, and Actions inventory reads use the run-scoped GITHUB_TOKEN. Ref enumeration and deletion use the Gateway App token through GraphQL, so a depleted REST installation core quota does not strand a large cleanup batch. The workflow checks GraphQL remaining quota before mutation and makes no changes if the batch cannot be completed safely.
+GitHub does not provide an atomic compare-and-delete for refs. The exact-SHA checks are mandatory preconditions, not a server-side lease; this limitation is acknowledged once in the authorization record.
+
+## Request-count and performance model
+
+For an all-DELETE batch of N refs and chunk size 10, the ref-specific GraphQL request count is:
+
+`3 + 2 × ceil(N / 10)`
+
+The three shared requests are initial exact-ref inventory, immediate pre-mutation revalidation, and postflight read-back. The two chunked groups are merged-PR proof lookup and delete mutation. Thus the ref-specific GraphQL request count is 5, 5, 13, and 23 for 1, 10, 50, and 100 refs respectively (assuming the one-ref batch is admitted). Branch/PR/Issue/Actions/ruleset inventories are shared per batch, not repeated per ref. This is a deterministic request-count model, not a measured latency claim; production p50/p95 timing must be collected from equivalent completed runs before setting an SLO.
+
+## Compatibility
+
+- Single-ref `rest.refs.delete` remains unchanged and continues through the normal Issue Inbox.
+- The batch workflow is the explicit GH-005 batch execution mode; do not create one child request per ref when this mode is available.
+- Batches never cross target repositories. Submit one authorization record/workflow run per target repository.
