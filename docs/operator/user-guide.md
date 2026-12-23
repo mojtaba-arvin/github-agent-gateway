@@ -353,21 +353,21 @@ The repository includes a protocol CLI adapter. It requires Python 3.12+ and an 
 
 ## Release bundles built from an immutable tag by the protected default-branch workflow
 
-By default, GH-008 \`rest.releases.publish_bundle\` requires the successful artifact workflow run's \`head_sha\` to equal the immutable release tag target SHA. Keep that strict same-SHA behavior for ordinary releases.
+By default, GH-008 `rest.releases.publish_bundle` requires the successful artifact workflow run's `head_sha` to equal the immutable release tag target SHA. Keep that strict same-SHA behavior for ordinary releases.
 
-For a workflow that must execute from the protected default branch (for example, because the tag predates a runner/workflow fix) while explicitly checking out and building an older immutable source tag, supply \`params.workflow_binding\`. This is an opt-in, provenance-verified split binding; it does not relax the source-tag check.
+For a workflow that must execute from the protected default branch (for example, because the tag predates a runner/workflow fix) while explicitly checking out and building an older immutable source tag, supply `params.workflow_binding`. This is an opt-in, provenance-verified split binding; it does not relax the source-tag check.
 
 The request must:
-- use a successful \`workflow_dispatch\` run from the repository's live default branch;
+- use a successful `workflow_dispatch` run from the repository's live default branch;
 - bind the exact run SHA and workflow path;
 - include two distinct declared release assets: a provenance JSON and a release manifest JSON;
 - declare safe dotted field paths and expected schema versions for both documents;
 - bind both documents to the exact target source SHA, workflow run ID, release tag, and repository; the manifest must also match the source version and versionCode;
-- include \`version_code_file\` so Gateway can verify the manifest versionCode against the immutable tag's source marker.
+- include `version_code_file` so Gateway can verify the manifest versionCode against the immutable tag's source marker.
 
 Example binding (the field selectors must match the JSON schemas actually emitted by the target workflow):
 
-\`\`\`json
+```json
 {
   "workflow_binding": {
     "sha": "4c2c5ba24afba92f34a066ae79b1637099eeb789",
@@ -391,6 +391,6 @@ Example binding (the field selectors must match the JSON schemas actually emitte
     }
   }
 }
-\`\`\`
+```
 
-Gateway verifies the workflow SHA is the run's exact \`head_sha\`, the run path/event/branch match, and that workflow SHA remains an ancestor of the live default branch. It downloads only the artifact attached to that exact run, verifies every declared asset digest, then parses the exact downloaded provenance/manifest bytes. A caller-supplied source SHA alone is never trusted. The workflow binding is included in the release-bundle idempotency key. Any missing, malformed, mismatched, expired, or tampered evidence fails closed before draft creation or asset upload.
+Gateway verifies the workflow SHA is the run's exact `head_sha`, the run path/event/branch match, and that workflow SHA remains an ancestor of the live default branch. It downloads only the artifact attached to that exact run, verifies every declared asset digest, then parses the exact downloaded provenance/manifest bytes. A caller-supplied source SHA alone is never trusted. The workflow binding is included in the release-bundle idempotency key. Any missing, malformed, mismatched, expired, or tampered evidence fails closed before draft creation or asset upload.
