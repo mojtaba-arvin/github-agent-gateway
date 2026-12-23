@@ -10,7 +10,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ## [0.3.4] - 2026-12-23
 
 ### Fixed
-- Verify the Gateway Child locator, Skill lock, and Bootstrap manifest inside every Bootstrap release archive against the exact pinned Gateway VERSION before promoting a new Template Update source. Invalid child pins fail closed.
+- Verify the Gateway Child locator, Skill lock, and Bootstrap manifest inside every Bootstrap release archive against the exact pinned Gateway VERSION before promoting a new Template Update source. Reject child versions below stable 0.3.3, skip invalid historical releases independently, and fail closed.
 - Add correlated manual dispatch support for the Bootstrap release compatibility reconciler so operators can run the exact same verified workflow immediately without waiting for the schedule.
 
 
