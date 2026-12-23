@@ -31,6 +31,27 @@ def render_result_json(result: Any, *, max_chars: int = MAX_RESULT_JSON_CHARS) -
     return rendered
 
 
+def extract_result_json(body: str) -> dict[str, Any] | None:
+    """Read legacy raw or fenced gateway-result JSON without interpreting Markdown."""
+    if not isinstance(body, str):
+        return None
+    marker = "JSON result:\n"
+    if marker not in body:
+        return None
+    raw = body.split(marker, 1)[1].strip()
+    if raw.startswith("```json\n"):
+        if not raw.endswith("\n```"):
+            return None
+        raw = raw[len("```json\n"):-len("\n```")]
+    elif raw.startswith("```"):
+        return None
+    try:
+        payload = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
 def _bounded_items(value: Any, *, limit: int = 12) -> Any:
     if not isinstance(value, list):
         return value
