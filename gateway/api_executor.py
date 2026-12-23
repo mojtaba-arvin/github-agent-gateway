@@ -1789,8 +1789,7 @@ def _release_bundle_artifact_files(client: GitHubClient, request: GatewayRequest
         raise TaskError("release artifact workflow run does not belong to the exact target repository")
     if run.get("status") != "completed" or run.get("conclusion") != "success":
         raise TaskError("release artifact workflow run must be completed successfully")
-    if run.get("head_sha") != p["target_sha"]:
-        raise TaskError("release artifact workflow run head SHA must equal the immutable release tag target")
+    workflow_evidence = _verify_release_bundle_workflow_binding(client, repo, run, p)
     artifacts = client.paginate(f"{repo}/actions/runs/{run_id}/artifacts")
     matches = [item for item in artifacts if item.get("name") == p["artifact_name"]]
     if len(matches) != 1:
@@ -1843,10 +1842,102 @@ def _release_bundle_artifact_files(client: GitHubClient, request: GatewayRequest
         "artifact_id": artifact.get("id"),
         "artifact_name": artifact.get("name"),
         "workflow_run_id": run_id,
-        "source_sha": run.get("head_sha"),
+        "source_sha": p["target_sha"],
+        "workflow_sha": run.get("head_sha"),
+        "workflow_path": run.get("path"),
+        "workflow_branch": run.get("head_branch"),
         "asset_count": len(files),
         "total_size": total_size,
     }
+
+
+def _verify_release_bundle_workflow_binding(client: GitHubClient, repo: str, run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    """Bind the workflow definition to the current default branch separately from the source tag."""
+    binding = params.get("workflow_binding")
+    if binding is None:
+        if run.get("head_sha") != params["target_sha"]:
+            raise TaskError("release artifact workflow run head SHA must equal the immutable release tag target")
+        return {"workflow_sha": run.get("head_sha"), "workflow_path": run.get("path"),
+                "workflow_branch": run.get("head_branch")}
+    if run.get("head_sha") != binding["sha"]:
+        raise TaskError("release artifact workflow run head SHA does not match workflow_binding.sha")
+    if run.get("event") != "workflow_dispatch":
+        raise TaskError("a split workflow/source release must use a workflow_dispatch run")
+    if run.get("path") != binding["path"]:
+        raise TaskError("release artifact workflow path does not match workflow_binding.path")
+    repository = client.get(repo)
+    default_branch = repository.get("default_branch") if isinstance(repository, dict) else None
+    if not isinstance(default_branch, str) or not default_branch:
+        raise TaskError("target repository default branch could not be verified")
+    if run.get("head_branch") != default_branch:
+        raise TaskError("release workflow must run from the exact current default branch")
+    branch = client.get(repo + "/branches/" + urllib.parse.quote(default_branch, safe=""))
+    default_sha = (branch.get("commit") or {}).get("sha") if isinstance(branch, dict) else None
+    if not isinstance(default_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", default_sha):
+        raise TaskError("live default branch head SHA could not be verified")
+    comparison = client.get(repo + "/compare/" + binding["sha"] + "..." + default_sha)
+    if (not isinstance(comparison, dict) or comparison.get("status") not in {"ahead", "identical"}
+            or comparison.get("behind_by") != 0):
+        raise TaskError("workflow SHA must remain reachable from the live default branch")
+    return {"workflow_sha": run.get("head_sha"), "workflow_path": run.get("path"),
+            "workflow_branch": run.get("head_branch"), "default_branch_sha": default_sha}
+
+
+def _json_field_value(document: dict[str, Any], field_path: str) -> Any:
+    """Read one contract-validated dotted JSON field path without dynamic evaluation."""
+    current: Any = document
+    for segment in field_path.split("."):
+        if not isinstance(current, dict) or segment not in current:
+            raise TaskError("release provenance JSON is missing a declared field")
+        current = current[segment]
+    return current
+
+
+def _verify_release_bundle_provenance(files: dict[str, bytes], params: dict[str, Any],
+                                      repository: str, version: str, version_code: str) -> None:
+    """Verify both artifact provenance documents bind the exact run and immutable release source."""
+    binding = params.get("workflow_binding")
+    if binding is None:
+        return
+
+    def load_document(config: dict[str, Any], label: str) -> dict[str, Any]:
+        raw = files.get(config["asset_name"])
+        if not isinstance(raw, bytes):
+            raise TaskError(f"release {label} asset is missing from the verified artifact")
+        try:
+            document = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise TaskError(f"release {label} asset is not valid UTF-8 JSON") from exc
+        if not isinstance(document, dict) or document.get("schemaVersion") != config["schema_version"]:
+            raise TaskError(f"release {label} schema version does not match the declared contract")
+        return document
+
+    expected = {
+        "source_sha": params["target_sha"],
+        "workflow_run_id": str(params["artifact_run_id"]),
+        "release_tag": params["tag_name"],
+    }
+    provenance_config = binding["provenance"]
+    provenance = load_document(provenance_config, "provenance")
+    for field, key in (("source_sha_field", "source_sha"),
+                       ("workflow_run_id_field", "workflow_run_id"),
+                       ("release_tag_field", "release_tag")):
+        if str(_json_field_value(provenance, provenance_config[field])).casefold() != expected[key].casefold():
+            raise TaskError(f"release provenance {key} does not match the exact target request")
+
+    manifest_config = binding["manifest"]
+    manifest = load_document(manifest_config, "manifest")
+    for field, key in (("source_sha_field", "source_sha"),
+                       ("workflow_run_id_field", "workflow_run_id"),
+                       ("release_tag_field", "release_tag")):
+        if str(_json_field_value(manifest, manifest_config[field])).casefold() != expected[key].casefold():
+            raise TaskError(f"release manifest {key} does not match the exact target request")
+    if str(_json_field_value(manifest, manifest_config["repository_field"])).casefold() != repository.casefold():
+        raise TaskError("release manifest repository does not match the exact target repository")
+    if str(_json_field_value(manifest, manifest_config["version_field"])) != version:
+        raise TaskError("release manifest version does not match the exact source version marker")
+    if str(_json_field_value(manifest, manifest_config["version_code_field"])) != version_code:
+        raise TaskError("release manifest versionCode does not match the exact source versionCode marker")
 
 
 def _publish_release_bundle(client: GitHubClient, request: GatewayRequest, token: str) -> dict[str, Any]:
@@ -1866,6 +1957,9 @@ def _publish_release_bundle(client: GitHubClient, request: GatewayRequest, token
     if changelog_heading not in p["body"]:
         raise TaskError("release notes must include the exact matching CHANGELOG.md section heading")
     files, artifact_source = _release_bundle_artifact_files(client, request, token)
+    if p.get("workflow_binding") is not None:
+        version_code = _read_text_file_at_commit(client, repo, p["version_code_file"], tag_commit).strip()
+        _verify_release_bundle_provenance(files, p, request.repository, version, version_code)
     existing = [item for item in client.paginate(repo + "/releases") if item.get("tag_name") == p["tag_name"]]
     if len(existing) > 1:
         raise TaskError("multiple Releases already reference the requested tag")
