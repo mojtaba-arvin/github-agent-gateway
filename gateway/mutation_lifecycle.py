@@ -59,11 +59,16 @@ def _persist_journal_event(event: str, entry: dict[str, Any]) -> None:
     path = _ACTIVE_JOURNAL_PATH.get()
     if not path:
         return
+    context = _ACTIVE_JOURNAL_CONTEXT.get()
+    request_id = context.get("request_id", "")
+    sequence = entry.get("sequence", 0)
+    request_hash = str(entry.get("request_sha256") or "")[:12]
     record = {
         "schema_version": 1,
         "event": event,
         "timestamp_ns": time.time_ns(),
-        **_ACTIVE_JOURNAL_CONTEXT.get(),
+        "step_id": f"{request_id}:{sequence}:{request_hash}",
+        **context,
         "mutation": entry,
     }
     try:
