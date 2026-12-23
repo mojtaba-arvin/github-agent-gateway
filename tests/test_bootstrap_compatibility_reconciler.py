@@ -186,12 +186,18 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         original = {
             "VERSION": "0.3.4\n",
             "docs/catalog.json": "{\n  \"release_version\": \"0.2.20\"\n}\n",
+            "unchanged.md": "same\n",
         }
         rendered = {
             "VERSION": "0.3.5\n",
             "docs/catalog.json": "{\n  \"release_version\": \"0.2.23\"\n}\n",
+            "unchanged.md": "same\n",
         }
-        self.assertEqual(reconciler.changed_files(original, rendered), rendered)
+        expected = {
+            "VERSION": rendered["VERSION"],
+            "docs/catalog.json": rendered["docs/catalog.json"],
+        }
+        self.assertEqual(reconciler.changed_files(original, rendered), expected)
         self.assertEqual(reconciler.changed_files(rendered, rendered), {})
 
     def test_new_descriptor_updates_only_template_update_contract_and_preserves_history(self):
