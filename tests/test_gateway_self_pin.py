@@ -66,9 +66,9 @@ class GatewaySelfPinTests(unittest.TestCase):
         self.assertEqual(lock["version"], "1.2.0")
 
     def test_promotion_is_idempotent(self):
-        promote_self_pin(self.root, self.target_sha, "1.2.0", REPOSITORY)
+        self.assertTrue(promote_self_pin(self.root, self.target_sha, "1.2.0", REPOSITORY))
         before = [(self.root / p).read_bytes() for p in (CONFIG_PATH, LOCK_PATH)]
-        promote_self_pin(self.root, self.target_sha, "1.2.0", REPOSITORY)
+        self.assertFalse(promote_self_pin(self.root, self.target_sha, "1.2.0", REPOSITORY))
         after = [(self.root / p).read_bytes() for p in (CONFIG_PATH, LOCK_PATH)]
         self.assertEqual(before, after)
 
