@@ -487,8 +487,8 @@ def update_test_contract(content: str, newest: dict[str, Any], old_sha: str) -> 
         f'assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "{old_sha}")',
         f'assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "{newest["release_commit"]}")',
     )
-    if updated == content:
-        raise ReconcileError("Cannot update the Template Update source assertion in contract tests")
+    if updated == content and f'assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "{newest["release_commit"]}")' not in content:
+        raise ReconcileError("Cannot update or verify the Template Update source assertion in contract tests")
     start = updated.find("expected_sources = [")
     if start < 0:
         raise ReconcileError("Cannot locate the expected Template Update source list")
@@ -496,7 +496,7 @@ def update_test_contract(content: str, newest: dict[str, Any], old_sha: str) -> 
     if end < 0:
         raise ReconcileError("Malformed expected Template Update source list")
     expected = updated[start:end]
-    if old_sha not in expected:
+    if old_sha != newest["release_commit"] and old_sha not in expected:
         updated = updated[:end] + f', "{old_sha}"' + updated[end:]
     return updated
 
