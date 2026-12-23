@@ -7,6 +7,12 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+## [0.3.6] - 2026-12-23
+
+### Fixed
+- Reconcile existing-consumer Template Update to Bootstrap 0.2.25 from its verified release descriptor; preserve older immutable sources only for bound compatibility.
+
+
 ### Fixed
 - Accept `result_unconfirmed` as a supported nonterminal protocol result so accepted-but-unverified mutations can be safely published and reconciled without being misclassified as executor errors or replayed.
 
