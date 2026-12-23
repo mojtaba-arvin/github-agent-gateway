@@ -1,4 +1,5 @@
 name: Gateway batch branch cleanup
+run-name: Gateway batch cleanup ${{ inputs.gateway_request_id || github.run_number }}
 
 on:
   workflow_dispatch:
