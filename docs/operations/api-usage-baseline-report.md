@@ -160,3 +160,15 @@ The safe prefilter was implemented and merged in PR #13740 (commit `82da6e5d1dea
 The first post-change run with an actual lifecycle candidate was [#51367894977](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/51367894977). Its discover artifact #17677063097 recorded 5 API attempts (1 GraphQL call / 1 point, 4 REST Core calls) and 5,558 ms elapsed. Verify/observe artifact #17678251077 recorded 2 verification calls (807 ms) and 13 observation calls (6,508 ms); the observe job completed successfully and target Issue #13739 was closed. This run did not perform the former 40 GraphQL batches over the 200 unrelated manual-review issues.
 
 Compared with the five pre-change idle samples, the post-change candidate discovery used 1 rather than 40 GraphQL calls and 5 rather than 44 total discovery API attempts. This is a bounded live validation with one real candidate, not an idle-to-idle controlled benchmark or a general production percentile. It does not provide Preview wake or Apply execution capacity evidence.
+
+
+### Additional post-prefilter idle observer samples (2026-12-23)
+
+Two additional post-prefilter **idle** observer runs provide direct no-candidate validation. In both runs, discovery succeeded and the `observe` job was skipped:
+
+| Run ID | Artifact ID | Discovery elapsed | API attempts | GraphQL calls | REST Core calls |
+|---:|---:|---:|---:|---:|---:|
+| 51368228505 | 17677122794 | 2,785 ms | 4 | 0 | 4 |
+| 51368388918 | 17677382438 | 2,821 ms | 4 | 0 | 4 |
+
+Both artifacts report installation credentials and successful 2xx REST calls. No GraphQL groups are present. These two idle samples are consistent with the prefilter eliminating the previous 40 GraphQL comment batches. The sample size is only n=2, so no p50/p95 is published and this does not meet the five-observation controlled-baseline requirement. Together with the candidate-bearing run #51367894977 (1 GraphQL + 4 REST calls), these runs show the optimized discovery path retains the ability to discover a real candidate while avoiding comment reads for irrelevant manual-review issues.
