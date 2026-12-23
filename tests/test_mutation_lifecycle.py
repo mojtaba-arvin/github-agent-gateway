@@ -77,6 +77,7 @@ class DurableMutationJournalTests(unittest.TestCase):
             self.assertEqual(records[-1]["source_issue_number"], "13553")
             self.assertEqual(records[-1]["run_id"], "123456")
             self.assertEqual(records[-1]["mutation"]["sequence"], 1)
+            self.assertEqual(records[-1]["step_id"], "journal-test-request:1:");
             self.assertEqual(records[-1]["mutation"]["readbacks"][0]["observation"], "found")
             serialized = json.dumps(records)
             self.assertNotIn("sensitive-content-must-not-be-written", serialized)
