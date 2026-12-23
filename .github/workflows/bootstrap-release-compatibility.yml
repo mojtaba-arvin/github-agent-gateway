@@ -1,0 +1,62 @@
+name: Bootstrap release compatibility reconciliation
+
+run-name: Bootstrap compatibility reconciliation / ${{ github.event_name }} / ${{ github.run_id }}
+
+on:
+  schedule:
+    - cron: "23 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: bootstrap-release-compatibility-reconciliation
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    name: Verify Bootstrap releases and open compatibility PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out protected Gateway source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+
+      - name: Verify stable Bootstrap release provenance and reconcile source pins
+        id: reconcile
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/reconcile_bootstrap_compatibility.py
+
+      - name: Enable normal policy-gated auto-merge for generated compatibility PR
+        if: steps.reconcile.outputs.pull_request_url != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ steps.reconcile.outputs.pull_request_url }}
+        run: gh pr merge "$PR_URL" --auto --squash --repo "$GITHUB_REPOSITORY"
+
+      - name: Record reconciliation outcome
+        if: always()
+        env:
+          PR_URL: ${{ steps.reconcile.outputs.pull_request_url }}
+        run: |
+          {
+            echo "## Bootstrap compatibility reconciliation"
+            if [[ -n "$PR_URL" ]]; then
+              echo "Generated or reused compatibility PR: $PR_URL"
+              echo "Auto-merge is enabled and remains subject to the normal Gateway PR gate."
+            else
+              echo "No newer verified Bootstrap stable release required a compatibility update."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
