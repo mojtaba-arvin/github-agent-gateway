@@ -576,8 +576,8 @@ def main() -> int:
         }
         _post_comment(github_token, gateway_repo, issue_number, RESULT_PREFIX + "\n" + json.dumps(result, indent=2, sort_keys=True))
         _summary(
-            "## Branch cleanup batch\\n\\n"
-            + "\\n".join(
+            "## Branch cleanup batch\n\n"
+            + "\n".join(
                 [f"- Deleted and verified {ref}." for ref in deleted]
                 + [
                     f"- {item['status']}: {item['ref']} — {item.get('reason', item.get('observed_sha', 'requires review'))}."
