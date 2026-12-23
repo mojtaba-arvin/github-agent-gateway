@@ -80,6 +80,10 @@ class DurableOperationRecoveryTests(unittest.TestCase):
     def test_verified_checkpoint_requires_semantic_readback_digest(self):
         with self.assertRaises(RecoveryJournalError):
             checkpoint_record(self.plan, "create_branch", "step_verified")
+        forged = checkpoint_record(self.plan, "create_branch", "step_started")
+        forged["event"] = "step_verified"
+        with self.assertRaises(RecoveryJournalError):
+            recovery_decisions(self.plan, [forged])
 
     def test_checkpoint_round_trip_is_append_only_and_identity_bound(self):
         with tempfile.TemporaryDirectory() as directory:
