@@ -74,13 +74,15 @@ jobs:
           fi
           git fetch --no-tags origin "refs/tags/$previous_tag"
           expected_pin_sha="$(git rev-parse 'FETCH_HEAD^{commit}')"
+          expected_pin_version="${previous_tag#v}"
           gateway_ref="$(python3 -c 'import json; print(json.load(open(".github/agent-gateway.json"))["gateway_ref"])')"
           git fetch --no-tags origin "$gateway_ref"
           python3 .gateway-release-tools/scripts/validate_gateway_self_pin.py \
             --root "$GITHUB_WORKSPACE" \
             --target-sha "$RELEASE_SHA" \
             --repository "$GITHUB_REPOSITORY" \
-            --expected-pin-sha "$expected_pin_sha"
+            --expected-pin-sha "$expected_pin_sha" \
+            --expected-pin-version "$expected_pin_version"
 
       - name: Validate release metadata
         env:
