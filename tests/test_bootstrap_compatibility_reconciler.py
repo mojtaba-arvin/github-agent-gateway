@@ -184,12 +184,12 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
 
     def test_changed_files_compares_rendered_content_to_original_snapshot(self):
         original = {
-            "VERSION": "0.3.4\\n",
-            "docs/catalog.json": "{\\n  \"release_version\": \"0.2.20\"\\n}\\n",
+            "VERSION": "0.3.4\n",
+            "docs/catalog.json": "{\n  \"release_version\": \"0.2.20\"\n}\n",
         }
         rendered = {
-            "VERSION": "0.3.5\\n",
-            "docs/catalog.json": "{\\n  \"release_version\": \"0.2.23\"\\n}\\n",
+            "VERSION": "0.3.5\n",
+            "docs/catalog.json": "{\n  \"release_version\": \"0.2.23\"\n}\n",
         }
         self.assertEqual(reconciler.changed_files(original, rendered), rendered)
         self.assertEqual(reconciler.changed_files(rendered, rendered), {})
