@@ -346,8 +346,26 @@ def _graphql(
     if name is not None:
         args.extend(["-F", f"name={name}"])
     response = _run_gh(token, *args)
-    if response.get("errors") and not allow_errors:
-        raise CleanupError("GitHub GraphQL request returned errors")
+    errors = response.get("errors")
+    if errors and not allow_errors:
+        safe_errors = []
+        for item in errors[:5]:
+            if not isinstance(item, dict):
+                continue
+            safe = {}
+            extensions = item.get("extensions")
+            if isinstance(extensions, dict) and isinstance(extensions.get("code"), str):
+                safe["code"] = extensions["code"][:80]
+            if isinstance(item.get("type"), str):
+                safe["type"] = item["type"][:80]
+            if isinstance(item.get("message"), str):
+                safe["message"] = item["message"][:240]
+            path = item.get("path")
+            if isinstance(path, list):
+                safe["path"] = [str(part)[:80] for part in path[:8]]
+            safe_errors.append(safe)
+        detail = json.dumps(safe_errors, sort_keys=True, separators=(",", ":"))
+        raise CleanupError("GitHub GraphQL request returned errors: " + detail)
     data = response.get("data") or {}
     if response.get("errors"):
         data["_errors"] = response["errors"]
