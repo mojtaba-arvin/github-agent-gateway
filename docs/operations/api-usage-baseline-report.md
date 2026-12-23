@@ -376,3 +376,29 @@ Upload POST elapsed p50/p95 is **887 / 906 ms**; full operation elapsed p50/p95 
 - Secondary limits: no naturally observed, comparable secondary-limit rejection/cooldown sample was present in these ten artifacts. Do not manufacture one by exhausting production quotas; keep the secondary cooldown/reserve unconfigured until a legitimate provider response supplies retry-after evidence.
 
 These samples improve operation-cost evidence but do not complete the entire installation resource-budget matrix or authorize Production Admission.
+
+
+### Gateway Apply → target workflow execution → Target CI — five live samples (2026-12-23)
+
+Five unique Gateway requests (#13938–#13942) passed Preview, were durably admitted, and dispatched the protected read-only `gateway-target-lifecycle-smoke.yml` workflow on the same repository's `main` ref. Each target workflow validated the injected request ID, source Issue number, authenticated requester ID, and requester login. All five target CI runs completed successfully and were reconciled by the lifecycle observer as `target_succeeded`.
+
+| Source Issue | Apply run | Target CI run | Apply execute runner wait (s) | Apply execute duration (s) | Apply-start → target-run start (s) | Target CI runner wait (s) | Target CI duration (s) | Result |
+|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 13938 | 51401874868 | 51401976760 | 7 | 30 | 21 | 6 | 3 | target_succeeded |
+| 13939 | 51401974150 | 51402079400 | 7 | 33 | 21 | 8 | 2 | target_succeeded |
+| 13940 | 51402096429 | 51402194055 | 6 | 29 | 19 | 8 | 3 | target_succeeded |
+| 13941 | 51402218368 | 51402310913 | 6 | 27 | 17 | 7 | 4 | target_succeeded |
+| 13942 | 51402326714 | 51402425821 | 7 | 30 | 20 | 18 | 3 | target_succeeded |
+
+For these five same-class runs:
+- Apply execute runner wait p50/p95: **7 / 7 s**.
+- Apply execute duration p50/p95: **30 / 33 s**.
+- Apply execute start → target workflow run start p50/p95: **20 / 21 s**.
+- Target CI runner wait p50/p95: **8 / 18 s**.
+- Target CI job duration p50/p95: **3 / 4 s**.
+
+### Cancellation, coalescing, and no-loss result for the five Target CI requests
+
+Four early per-request Apply-queue wake runs were cancelled by the shared serialized queue concurrency path (#51401789564, #51401790408, #51401796436, #51401859270). The five durable queue records were retained. The successful serialized Apply executions listed above later dispatched each unique request exactly once; each target workflow completed and the lifecycle observer wrote `target_succeeded`. The queue completion scans also completed successfully. This is a bounded five-request no-loss/cancellation-recovery observation, not a 100-request live throughput test or a proof for every crash/failure interleaving.
+
+The target fixture is intentionally a read-only smoke workflow on Gateway's own `main` branch. It qualifies the Gateway Apply/dispatch/reconciliation and Target CI runner path; it does not substitute for five independent application-repository Bootstrap/Apply workload classes. The 100/minute test remains a deterministic policy simulation, not live provider load. Keep production admission disabled.
