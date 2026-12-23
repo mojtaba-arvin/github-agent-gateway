@@ -79,8 +79,9 @@ def semantic_readback_matches(token: str, target_repository: str, semantic: dict
             or not isinstance(fields, list) or not fields
             or not isinstance(expected_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_digest)):
         return False
+    expected_url = urllib.parse.urlsplit("https://api.github.com" + path)
     request = urllib.request.Request(
-        "https://api.github.com" + path,
+        expected_url.geturl(),
         headers={
             "Accept": "application/vnd.github+json",
             "Authorization": "Bearer " + token,
@@ -91,7 +92,14 @@ def semantic_readback_matches(token: str, target_repository: str, semantic: dict
     )
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
-            if response.status != 200 or urllib.parse.urlsplit(response.geturl()).hostname != "api.github.com":
+            observed_url = urllib.parse.urlsplit(response.geturl())
+            if (
+                response.status != 200
+                or observed_url.scheme != "https"
+                or observed_url.hostname != "api.github.com"
+                or observed_url.path != expected_url.path
+                or observed_url.query != expected_url.query
+            ):
                 return False
             observed = json.loads(response.read(2_000_001).decode("utf-8"))
     except urllib.error.HTTPError as error:
@@ -101,7 +109,8 @@ def semantic_readback_matches(token: str, target_repository: str, semantic: dict
             and error.code == 404
             and error_url.scheme == "https"
             and error_url.hostname == "api.github.com"
-            and error_url.path == path
+            and error_url.path == expected_url.path
+            and error_url.query == expected_url.query
         ):
             observed = {"deleted": True}
         else:
