@@ -369,6 +369,43 @@ class MutationTests(unittest.TestCase):
         self.assertNotIn("secret", str(caught.exception))
 
 
+class GraphQLErrorDiagnosticTests(unittest.TestCase):
+    def test_graphql_errors_include_bounded_safe_type_path_and_message(self):
+        from scripts.cleanup_branch_batch import _graphql
+        response = {"errors": [{
+            "type": "undefinedField",
+            "path": ["repository", "ref_0"],
+            "message": "Field 'ref' is not defined on type 'Repository'.",
+        }]}
+        with patch("scripts.cleanup_branch_batch._run_gh", return_value=response):
+            with self.assertRaises(CleanupError) as caught:
+                _graphql("token", "query { private-ref-query }", "owner", "repo")
+        self.assertIn("undefinedField", str(caught.exception))
+        self.assertIn("repository.ref_0", str(caught.exception))
+        self.assertIn("Field 'ref' is not defined", str(caught.exception))
+        self.assertNotIn("private-ref-query", str(caught.exception))
+
+    def test_graphql_error_diagnostics_include_safe_error_code(self):
+        from scripts.cleanup_branch_batch import _safe_graphql_error_details
+        details = _safe_graphql_error_details([{
+            "extensions": {"code": "FORBIDDEN"},
+            "type": "FORBIDDEN",
+            "path": ["repository", "ref_0"],
+            "message": "Resource not accessible by integration",
+        }])
+        self.assertIn("code=FORBIDDEN", details)
+        self.assertIn("repository.ref_0", details)
+
+    def test_graphql_error_diagnostics_redact_credentials_and_bound_messages(self):
+        from scripts.cleanup_branch_batch import _safe_graphql_error_details
+        details = _safe_graphql_error_details([{
+            "message": "Bearer ghp_abcdefghijklmnopqrstuvwxyz0123456789 " + ("x" * 500),
+        }])
+        self.assertNotIn("ghp_abcdefghijklmnopqrstuvwxyz0123456789", details)
+        self.assertLessEqual(len(details), 1200)
+        self.assertIn("[redacted]", details)
+
+
 class BatchWorkflowContractTests(unittest.TestCase):
     def test_batch_workflow_uses_gateway_dispatch_and_scopes_target_token(self):
         from pathlib import Path
