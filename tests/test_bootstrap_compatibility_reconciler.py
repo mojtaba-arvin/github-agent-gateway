@@ -226,7 +226,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         files["tests/test_bootstrap_adoption_contract.py"] = files["tests/test_bootstrap_adoption_contract.py"].replace("5ee42534d48b3a4ce0ded5daf30e669754735dee", "41b015994c617fd1921d79c96daf1fc04fef08c6")
         files["VERSION"] = "0.3.5\n"
         changelog = files["CHANGELOG.md"]
-        new_release_start = changelog.find("## [0.3.7]")
+        new_release_start = changelog.find("## [0.3.6]")
         previous_release_start = changelog.find("## [0.3.5]", new_release_start)
         self.assertGreaterEqual(new_release_start, 0)
         self.assertGreater(previous_release_start, new_release_start)
