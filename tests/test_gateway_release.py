@@ -56,7 +56,7 @@ class GatewayReleaseValidationTests(unittest.TestCase):
     def test_release_publication_uses_least_privilege_gateway_app_token(self) -> None:
         root = Path(__file__).resolve().parents[1]
         workflow = (root / ".github/workflows/gateway-product-release.yml").read_text(encoding="utf-8")
-        token = workflow.split("Mint least-privilege Gateway Release App token", 1)[1].split("Create GitHub Release", 1)[0]
+        token = workflow.split("Mint least-privilege Gateway Release App token", 1)[1].split("Create or verify GitHub Release", 1)[0]
         self.assertIn("permission-metadata: read", token)
         self.assertIn("permission-contents: write", token)
         self.assertIn("GH_TOKEN: ${{ steps.release-token.outputs.token }}", workflow)
@@ -74,6 +74,12 @@ class GatewayReleaseValidationTests(unittest.TestCase):
         self.assertIn("python3 .gateway-release-tools/scripts/build_gateway_release_manifest.py", workflow)
         self.assertNotIn("ref: main\\n          path: release-tools", workflow)
         self.assertIn("gateway-release-manifest.json#Gateway release provenance manifest", workflow)
+        self.assertLess(workflow.index("Validate immutable self-consumer pin"), workflow.index("Run complete test suite on the tagged commit"))
+        self.assertIn("permission-pull-requests: write", workflow)
+        self.assertIn("gh pr create --repo", workflow)
+        self.assertIn("gh pr merge", workflow)
+        self.assertIn("--auto --squash", workflow)
+        self.assertLess(workflow.index("Create or verify GitHub Release"), workflow.index("Promote self-consumer pin through an idempotent PR"))
         self.assertLess(workflow.index("Run complete test suite on the tagged commit"), workflow.index("Build release provenance manifest"))
         self.assertLess(workflow.index("Build release provenance manifest"), workflow.index("Create GitHub Release"))
 
