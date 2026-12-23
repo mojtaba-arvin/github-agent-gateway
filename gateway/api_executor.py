@@ -402,14 +402,15 @@ class GitHubClient:
         if not observations:
             raise TaskError("semantic verification lacks an exact successful read-back")
         projection: dict[str, Any] = {}
+        missing = object()
         for field in fields:
             value: Any = readback
             for component in field.split("."):
                 if not isinstance(value, dict) or component not in value:
-                    value = None
+                    value = missing
                     break
                 value = value[component]
-            if value is None:
+            if value is missing:
                 raise TaskError("semantic verification read-back omitted a verified field")
             projection[field] = value
         encoded = json.dumps(projection, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
