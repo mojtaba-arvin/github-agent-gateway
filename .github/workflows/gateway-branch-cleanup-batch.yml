@@ -59,7 +59,7 @@ jobs:
           if body_digest(body) != digest:
               raise SystemExit("owner batch digest does not match the authorization body")
           try:
-              envelope = json.loads("\\n".join(lines[1:]))
+              envelope = json.loads("\n".join(lines[1:]))
               target = envelope.get("target_repository")
           except (json.JSONDecodeError, AttributeError, IndexError) as exc:
               raise SystemExit("authorization target repository could not be resolved") from exc
@@ -68,7 +68,7 @@ jobs:
           if owner.casefold() != os.environ["GATEWAY_OWNER"].casefold():
               raise SystemExit("batch target must belong to the Gateway repository owner")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"repository_name={name}\\n")
+              output.write(f"repository_name={name}\n")
           PY
       - name: Mint least-privilege Gateway App token for target repository mutation
         id: gateway-app-token
