@@ -288,3 +288,18 @@ Five completed, successful schema-v4 artifacts qualify the narrow GH-022 `gatewa
 | 51368949830 | 17677891649 | 2,859 | 9 / 9 | 8 | 24 | success |
 
 This meets the five-observation threshold for this narrow instance-qualification operation and REST Core resource bucket. It does not establish a general read-heavy baseline for every repository/ruleset read operation, nor does it cover Bootstrap Preview/Apply, scheduled recovery, or target execution. The cumulative remaining-unit snapshots in these artifacts are not per-operation quota deltas.
+
+
+### Scheduled stale-run recovery — five successful live samples (2026-12-21 to 2026-12-22)
+
+The following five runs were triggered by the repository's scheduled recovery path (`event=schedule`), not manual dispatch. The `recover` job completed successfully in all five. Each exact stale-run-recovery artifact records `gateway.queue.wake_recovery/default`, 15 job-token API attempts: 7 Search requests and 8 REST Core requests. The one branch lookup returning 4xx is retained as a failed lookup, not counted as a successful read. No secondary-limit event was recorded in these artifacts.
+
+| Scheduled run | Artifact ID | Operation elapsed (ms) | Search calls | REST Core calls | Runner wait (s) | Recover job (s) | Outcome |
+|---:|---:|---:|---:|---:|---:|---:|---|
+| 50855920352 | 17460463772 | 7,496 | 7 | 8 | 8 | 17 | success |
+| 50927602554 | 17493115087 | 4,651 | 7 | 8 | 7 | 12 | success |
+| 50971304909 | 17510822462 | 5,419 | 7 | 8 | 39 | 12 | success |
+| 51051353392 | 17541969833 | 6,692 | 7 | 8 | 6 | 14 | success |
+| 51145124005 | 17583107591 | 6,119 | 7 | 8 | 33 | 15 | success |
+
+For this exact scheduled recovery operation and job-token credential population, operation elapsed p50/p95 is **6,119 / 7,496 ms**, runner wait p50/p95 is **8 / 39 s**, and recover-job duration p50/p95 is **14 / 17 s**. These samples are not App-installation budget evidence. They qualify the scheduled stale-run recovery read sequence only; they do not qualify the separate queue reconciliation job, Preview-to-queue wake, or Apply target execution.
