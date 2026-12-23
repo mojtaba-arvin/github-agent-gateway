@@ -47,7 +47,10 @@ class GatewayReleaseManifestTests(unittest.TestCase):
             "release_notes_path": self.notes,
             "workflow_run_id": 12345,
             "workflow_run_attempt": 2,
-            "environ": {},
+            "environ": {
+                "GATEWAY_PREVIOUS_RELEASE_TAG": "v1.2.0",
+                "GATEWAY_PREVIOUS_RELEASE_SHA": "a" * 40,
+            },
         }
 
     def tearDown(self) -> None:
@@ -66,7 +69,10 @@ class GatewayReleaseManifestTests(unittest.TestCase):
         self.assertEqual(manifest["release_notes_sha256"], hashlib.sha256(self.notes.read_bytes()).hexdigest())
         self.assertEqual(manifest["validation_status"], "passed")
         self.assertEqual(manifest["validation_steps"], ["tag-target", "version-changelog", "self-pin-consistency", "full-test-suite"])
-        self.assertEqual(manifest["self_pin"], {"gateway_ref": "a" * 40, "version": "1.2.0"})
+        self.assertEqual(manifest["self_pin"], {
+            "gateway_ref": "a" * 40, "version": "1.2.0",
+            "previous_release_tag": "v1.2.0", "previous_release_target_sha": "a" * 40,
+        })
         self.assertEqual(json.loads(json.dumps(manifest))["schema_version"], 1)
 
     def test_rejects_tag_that_does_not_match_version(self) -> None:
