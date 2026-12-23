@@ -31,13 +31,18 @@ def policy(max_in_flight: int = 5) -> AdmissionPolicy:
     )
 
 
-def capacity(*, active: int = 0, busy: frozenset[str] = frozenset()) -> CapacityState:
+def capacity(
+    *,
+    active: int = 0,
+    busy: frozenset[str] = frozenset(),
+    observed_at_epoch: int = 1_000,
+) -> CapacityState:
     budgets = {
         resource: ResourceBudget(
             resource_class=resource,
             remaining_units=10_000,
-            observed_at_epoch=1_000,
-            reset_at_epoch=2_000,
+            observed_at_epoch=observed_at_epoch,
+            reset_at_epoch=observed_at_epoch + 1_000,
         )
         for resource in (
             ResourceClass.REST_CORE,
@@ -105,7 +110,7 @@ class GatewayCapacityScenarioTests(unittest.TestCase):
             decisions = select_admissions(
                 pending,
                 policy(max_in_flight=5),
-                capacity(),
+                capacity(observed_at_epoch=1_000 + scan_number),
                 now_epoch=1_000 + scan_number,
             )
             selected = [item.request_id for item in decisions if item.admitted]
