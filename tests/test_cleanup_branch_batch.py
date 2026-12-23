@@ -472,6 +472,58 @@ class GraphQLErrorDiagnosticTests(unittest.TestCase):
         self.assertIn("[redacted]", details)
 
 
+class GraphQLErrorDiagnosticHardeningTests(unittest.TestCase):
+    def test_classifies_permission_network_graphql_and_invalid_response(self):
+        from scripts.cleanup_branch_batch import _safe_graphql_error_details
+        cases = [
+            ({"extensions": {"code": "FORBIDDEN"}, "message": "Resource not accessible by integration"}, "permission"),
+            ({"message": "Connection timed out while contacting GitHub"}, "network"),
+            ({"type": "undefinedField", "message": "Field is not defined"}, "graphql"),
+            ({"message": "Malformed invalid JSON response"}, "invalid_response"),
+        ]
+        for error, category in cases:
+            with self.subTest(category=category):
+                self.assertIn("category=" + category, _safe_graphql_error_details([error]))
+
+    def test_redacts_urls_emails_repository_identifiers_and_secret_assignments(self):
+        from scripts.cleanup_branch_batch import _safe_graphql_error_details
+        details = _safe_graphql_error_details([{
+            "type": "FORBIDDEN",
+            "path": ["repository", "ref_0", "target"],
+            "message": (
+                "Access denied for private-owner/private-repo; contact "
+                "admin@example.com at https://example.test/private?token=abc "
+                "authorization=super-secret"
+            ),
+        }])
+        for sensitive in (
+            "private-owner/private-repo", "admin@example.com",
+            "https://example.test", "abc", "super-secret",
+        ):
+            self.assertNotIn(sensitive, details)
+        self.assertIn("[repository]", details)
+        self.assertIn("[email]", details)
+        self.assertIn("[url]", details)
+        self.assertIn("path=repository.ref_0.target", details)
+
+    def test_rejects_untrusted_type_and_path_segments(self):
+        from scripts.cleanup_branch_batch import _safe_graphql_error_details
+        details = _safe_graphql_error_details([{
+            "type": "undefinedField\nleaked-account",
+            "path": ["repository", "owner/private-account", "ref_0"],
+            "message": "Field is not defined",
+        }])
+        self.assertNotIn("leaked-account", details)
+        self.assertNotIn("private-account", details)
+        self.assertIn("path=repository.ref_0", details)
+
+    def test_malformed_error_entries_are_ignored_and_output_is_bounded(self):
+        from scripts.cleanup_branch_batch import _safe_graphql_error_details
+        details = _safe_graphql_error_details([None, "bad", {"message": "x" * 1000}])
+        self.assertLessEqual(len(details), 1200)
+        self.assertIn("category=graphql", details)
+
+
 class BatchWorkflowContractTests(unittest.TestCase):
     def test_batch_workflow_uses_gateway_dispatch_and_scopes_target_token(self):
         from pathlib import Path
