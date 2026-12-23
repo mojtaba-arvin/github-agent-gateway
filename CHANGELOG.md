@@ -7,6 +7,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Fixed
+- Accept `result_unconfirmed` as a supported nonterminal protocol result so accepted-but-unverified mutations can be safely published and reconciled without being misclassified as executor errors or replayed.
+
 ## [0.3.5] - 2026-12-23
 
 ### Fixed
