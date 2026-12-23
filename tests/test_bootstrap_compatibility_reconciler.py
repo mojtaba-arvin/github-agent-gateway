@@ -226,7 +226,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         files["tests/test_bootstrap_adoption_contract.py"] = files["tests/test_bootstrap_adoption_contract.py"].replace("5ee42534d48b3a4ce0ded5daf30e669754735dee", "41b015994c617fd1921d79c96daf1fc04fef08c6")
         files["VERSION"] = "0.3.5\n"
         changelog = files["CHANGELOG.md"]
-        new_release_start = changelog.find("## [0.3.6]")
+        new_release_start = changelog.find("## [0.3.7]")
         previous_release_start = changelog.find("## [0.3.5]", new_release_start)
         self.assertGreaterEqual(new_release_start, 0)
         self.assertGreater(previous_release_start, new_release_start)
@@ -246,7 +246,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         }
 
         rendered = reconciler.render_updates(files, [release])
-        self.assertEqual(rendered["VERSION"], "0.3.6\n")
+        self.assertEqual(rendered["VERSION"], "0.3.7\n")
         catalog = json.loads(rendered["docs/reference/gateway/github-app-capabilities.json"])
         capability = next(item for item in catalog["capabilities"] if item["id"] == "GH-021")
         template = capability["parameters"]["template_update"]
@@ -273,7 +273,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         code = rendered["gateway/api_contract.py"]
         self.assertIn('BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "' + "5ee42534d48b3a4ce0ded5daf30e669754735dee" + '"', code)
         self.assertIn('"' + old_primary + '"', code)
-        self.assertIn('"0.3.6"', rendered["templates/target-agent-skill.json"])
+        self.assertIn('"0.3.7"', rendered["templates/target-agent-skill.json"])
         self.assertIn("Bootstrap 0.2.25", rendered["skills/github-agent-gateway/SKILL.md"])
         self.assertIn("Bootstrap v0.2.25", rendered[".github/agent-capabilities.md"])
         self.assertIn("0.3.5", rendered["CHANGELOG.md"])
