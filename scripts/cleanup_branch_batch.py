@@ -59,7 +59,7 @@ def parse_authorization(body: str, repository: str) -> dict[str, Any]:
         branch_name = ref[len("heads/"):]
         if (
             not re.fullmatch(
-                r"(?!/)(?!.*//)(?!.*\\.\\.)(?!.*(?:^|/)\\.)(?!.*(?:^|/)[^/]*\\.lock(?:/|$))(?!.*@\\{)(?!.*[/.]$)[A-Za-z0-9][A-Za-z0-9._/-]{0,239}",
+                r"(?!/)(?!.*//)(?!.*\.\.)(?!.*(?:^|/)\.)(?!.*(?:^|/)[^/]*\.lock(?:/|$))(?!.*@\{)(?!.*[/.]$)[A-Za-z0-9][A-Za-z0-9._/-]{0,239}",
                 branch_name,
             )
             or branch_name == default_branch
