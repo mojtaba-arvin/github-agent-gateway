@@ -42,6 +42,13 @@ class GatewaySelfPinTests(unittest.TestCase):
         }
         (self.root / CONFIG_PATH).write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
         (self.root / LOCK_PATH).write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
+        manifest = {
+            "gateway": {"repository": REPOSITORY, "commit": "0" * 40, "skill_version": "1.1.0"},
+            "desired_state": {"components": {"github-agent-gateway": {
+                "repository": REPOSITORY, "commit": "0" * 40, "version": "1.1.0"
+            }}},
+        }
+        (self.root / "bootstrap-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         self.target_sha = self.commit("release source v1.2.0")
 
     def tearDown(self):
@@ -49,7 +56,7 @@ class GatewaySelfPinTests(unittest.TestCase):
 
     def commit(self, message):
         subprocess.run(["git", "-C", str(self.root), "add", "."], check=True)
-        subprocess.run(["git", "-C", str(self.root), "commit", "-qm", message], check=True)
+        subprocess.run(["git", "-C", str(self.root), "commit", "--allow-empty", "-qm", message], check=True)
         return subprocess.check_output(["git", "-C", str(self.root), "rev-parse", "HEAD"], text=True).strip()
 
     def prepare_promoted_commit(self):
@@ -64,12 +71,17 @@ class GatewaySelfPinTests(unittest.TestCase):
         self.assertEqual(config["gateway_skill_version"], "1.2.0")
         self.assertEqual(lock["source"]["ref"], self.target_sha)
         self.assertEqual(lock["version"], "1.2.0")
+        manifest = json.loads((self.root / "bootstrap-manifest.json").read_text())
+        self.assertEqual(manifest["gateway"]["commit"], self.target_sha)
+        self.assertEqual(manifest["desired_state"]["components"]["github-agent-gateway"]["commit"], self.target_sha)
+        self.assertEqual(manifest["gateway"]["skill_version"], "1.2.0")
+        self.assertEqual(manifest["desired_state"]["components"]["github-agent-gateway"]["version"], "1.2.0")
 
     def test_promotion_is_idempotent(self):
         self.assertTrue(promote_self_pin(self.root, self.target_sha, "1.2.0", REPOSITORY))
-        before = [(self.root / p).read_bytes() for p in (CONFIG_PATH, LOCK_PATH)]
+        before = [(self.root / p).read_bytes() for p in (CONFIG_PATH, LOCK_PATH, "bootstrap-manifest.json")]
         self.assertFalse(promote_self_pin(self.root, self.target_sha, "1.2.0", REPOSITORY))
-        after = [(self.root / p).read_bytes() for p in (CONFIG_PATH, LOCK_PATH)]
+        after = [(self.root / p).read_bytes() for p in (CONFIG_PATH, LOCK_PATH, "bootstrap-manifest.json")]
         self.assertEqual(before, after)
 
     def test_accepts_consistent_ancestor_pin(self):
@@ -134,6 +146,11 @@ class GatewaySelfPinTests(unittest.TestCase):
                 "version": "1.2.0"}
         (self.root / CONFIG_PATH).write_text(json.dumps(config), encoding="utf-8")
         (self.root / LOCK_PATH).write_text(json.dumps(lock), encoding="utf-8")
+        manifest = {"gateway": {"repository": REPOSITORY, "commit": self.target_sha, "skill_version": "1.2.0"},
+                    "desired_state": {"components": {"github-agent-gateway": {
+                        "repository": REPOSITORY, "commit": self.target_sha, "version": "1.2.0"
+                    }}}}
+        (self.root / "bootstrap-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
         target = self.commit("unrelated release target")
         with self.assertRaisesRegex(SelfPinValidationError, "ancestor"):
             validate_self_pin(self.root, target, REPOSITORY)
