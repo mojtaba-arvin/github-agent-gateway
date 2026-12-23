@@ -64,7 +64,10 @@ def add_manual_review(items:list[dict[str,Any]],issue:dict[str,Any],record:dict[
         "owner":owner,"due_at":due,"reason_code":reason_code,"reason":reason,
         "evidence_missing":list(metadata["evidence_missing"]),
         "issue_url":f"https://github.com/{os.environ.get('GITHUB_REPOSITORY','')}/issues/{number}"})
-    counts=METRICS.setdefault("reconciliation_reason_counts",{})
+    counts=METRICS.get("reconciliation_reason_counts")
+    if not isinstance(counts,dict):
+        counts={}
+        METRICS["reconciliation_reason_counts"]=counts
     counts[reason_code]=int(counts.get(reason_code,0))+1
 
 def manual_review_report(items:list[dict[str,Any]])->list[str]:
