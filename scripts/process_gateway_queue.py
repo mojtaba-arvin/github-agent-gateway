@@ -446,6 +446,27 @@ def queue_lag_summary_lines(warning:str|None)->list[str]:
 
 def write_queue_step_summary(report_lines:list[str])->None:
     """Write the completed queue report once, after all summary sections are assembled."""
+    manual_review_ages=METRICS["manual_review_age_seconds"]
+    preventable_false_positives=(
+        METRICS["reconciliation_resolution_counts"].get("no_reachable_change",0)
+        +METRICS["reconciliation_resolution_counts"].get("no_target_mutation",0)
+        +METRICS["reconciliation_resolution_counts"].get("semantic_postcondition_verified",0)
+    )
+    legitimate_unresolved=sum(METRICS["reconciliation_unresolved_reason_counts"].values())
+    reconciliation_metrics={
+        "manual_review_by_reason":dict(METRICS["reconciliation_reason_counts"]),
+        "unresolved_manual_review_by_reason":dict(METRICS["reconciliation_unresolved_reason_counts"]),
+        "resolution_outcomes":dict(METRICS["reconciliation_resolution_counts"]),
+        "manual_review_count":len(manual_reviews),
+        "oldest_manual_review_age_seconds":max(manual_review_ages,default=0),
+        "average_manual_review_age_seconds":round(sum(manual_review_ages)/len(manual_review_ages),2) if manual_review_ages else 0,
+        "preventable_false_positive_count":preventable_false_positives,
+        "legitimate_unresolved_count":legitimate_unresolved,
+        "preventable_manual_review_false_positive_rate":(
+            round(preventable_false_positives/(preventable_false_positives+legitimate_unresolved),4)
+            if preventable_false_positives+legitimate_unresolved else 0
+        ),
+    }
     target=os.environ.get("GITHUB_STEP_SUMMARY")
     if target:
         Path(target).write_text("\n".join(report_lines)+"\n",encoding="utf-8")
@@ -2721,27 +2742,6 @@ def main()->int:
         Path(target).write_text("\n".join(report)+"\n",encoding="utf-8")
     print(f"Queue wake-up: next_scan={next_scan['trigger']} scheduled_fallback_at={next_scan['scheduled_fallback_at']} due_not_selected={len(due_not_selected)} oldest_queued_age_seconds={oldest_queued_age} runner={runner_state['runner_name']} job={runner_state['github_job']} queue_group={concurrency_state['queue_group']} recovery_group={concurrency_state['recovery_group']} workflow_run_state={json.dumps({key:concurrency_state['workflow_runs'][key] for key in ('queue','recovery')},sort_keys=True)} repository_queued_runs={concurrency_state['workflow_runs'].get('repository_queued_runs',{}).get('observed_runs',0)}/{concurrency_state['workflow_runs'].get('repository_queued_runs',{}).get('total_count')} oldest_run_age_seconds={concurrency_state['workflow_runs'].get('repository_queued_runs',{}).get('oldest_queued_age_seconds')}")
     print(f"Queue scan metrics: mode={scan_mode} elapsed_ms={elapsed_ms} scanned={len(issues)} selected={len(ready)} batch_limit={MAX_BATCH} api_calls={METRICS['api_calls']} api_reads={METRICS['api_reads']} api_writes={METRICS['api_writes']} comments_pages={METRICS['comments_pages']} graphql_comment_batches={METRICS['graphql_comment_batches']} graphql_comment_cost={METRICS['graphql_comment_cost']} graphql_comment_fallback_issues={METRICS['graphql_comment_fallback_issues']} graphql_comment_marker_fallback_issues={METRICS['graphql_comment_marker_fallback_issues']} actions_run_lookups={METRICS['actions_run_lookups']} http_error_responses={METRICS['http_error_responses']} handled_http_errors={METRICS['handled_http_errors']} unhandled_api_errors={max(0,METRICS['api_errors']-METRICS['handled_http_errors'])} transport_errors={METRICS['transport_errors']} rate_limit_responses={METRICS['rate_limit_responses']} manual_review={inventory_counts['manual_review'] if scan_mode=='inventory_only' else len(manual_reviews)}")
-    manual_review_ages=METRICS["manual_review_age_seconds"]
-    preventable_false_positives=(
-        METRICS["reconciliation_resolution_counts"].get("no_reachable_change",0)
-        +METRICS["reconciliation_resolution_counts"].get("no_target_mutation",0)
-        +METRICS["reconciliation_resolution_counts"].get("semantic_postcondition_verified",0)
-    )
-    legitimate_unresolved=sum(METRICS["reconciliation_unresolved_reason_counts"].values())
-    reconciliation_metrics={
-        "manual_review_by_reason":dict(METRICS["reconciliation_reason_counts"]),
-        "unresolved_manual_review_by_reason":dict(METRICS["reconciliation_unresolved_reason_counts"]),
-        "resolution_outcomes":dict(METRICS["reconciliation_resolution_counts"]),
-        "manual_review_count":len(manual_reviews),
-        "oldest_manual_review_age_seconds":max(manual_review_ages,default=0),
-        "average_manual_review_age_seconds":round(sum(manual_review_ages)/len(manual_review_ages),2) if manual_review_ages else 0,
-        "preventable_false_positive_count":preventable_false_positives,
-        "legitimate_unresolved_count":legitimate_unresolved,
-        "preventable_manual_review_false_positive_rate":(
-            round(preventable_false_positives/(preventable_false_positives+legitimate_unresolved),4)
-            if preventable_false_positives+legitimate_unresolved else 0
-        ),
-    }
     result={"scheduled":len(ready),"scanned":len(issues),"batch_limit":MAX_BATCH,
         "oldest_selected_wait_seconds":oldest_wait,"oldest_queued_age_seconds":oldest_queued_age,
         "due_requests_not_selected":due_not_selected,"next_scan":next_scan,

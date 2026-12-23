@@ -142,6 +142,13 @@ class QueueWakeupObservabilityTests(unittest.TestCase):
             and node.func.id == "write_queue_step_summary"
         ]
         self.assertEqual(len(write_calls), 1)
+        reconciliation_assignments = [
+            node for node in ast.walk(main)
+            if isinstance(node, ast.Assign)
+            and any(isinstance(target, ast.Name) and target.id == "reconciliation_metrics"
+                    for target in node.targets)
+        ]
+        self.assertEqual(len(reconciliation_assignments), 1)
         report_assignments = [
             node for node in ast.walk(main)
             if isinstance(node, ast.Assign)
@@ -152,6 +159,12 @@ class QueueWakeupObservabilityTests(unittest.TestCase):
                 and call.func.id == "queue_lag_summary_lines" for call in ast.walk(node.value))
             for node in report_assignments
         ))
+        self.assertTrue(report_assignments)
+        self.assertLess(
+            reconciliation_assignments[0].lineno,
+            min(node.lineno for node in report_assignments),
+            "reconciliation metrics must be initialized before any step-summary report is rendered",
+        )
         context_targets = [
             item.optional_vars.id
             for node in ast.walk(main)
