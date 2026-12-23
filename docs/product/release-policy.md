@@ -56,7 +56,7 @@ This version describes the Gateway product/control-plane contract as a whole. In
 
 1. Review the intended source revision and ensure all required CI checks pass on that exact commit.
 2. Set root `VERSION` to the intended stable or prerelease version and update the distributed target Skill template version.
-3. Keep the self-consumer tuple (`gateway_ref`, source ref, Skill lock version, `gateway_skill_version`, and bootstrap current/desired self-pin versions) unchanged at the last published Release. Do not pre-bump the self-consumer lock: its version must continue to match the root `VERSION` at the immutable commit currently referenced by `gateway_ref`.
+3. Keep the self-consumer tuple (`gateway_ref`, source ref, Skill lock version, `gateway_skill_version`, and bootstrap current/desired self-pin versions) unchanged at the last published Release. Do not pre-bump the self-consumer lock: its version must continue to match the `VERSION` file at the immutable commit currently referenced by `gateway_ref`.
 4. Move the relevant entries from `Unreleased` to a dated version heading in `CHANGELOG.md`.
 5. Merge the reviewed release-candidate changes through the normal PR process.
 6. Verify an active tag ruleset covers `v*` and blocks tag updates and deletion. Then create or verify the `vVERSION` tag at the exact intended commit; never move or overwrite an existing tag. The workflow requires an existing tag and does not create or move one.
