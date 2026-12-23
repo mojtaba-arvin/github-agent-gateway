@@ -108,6 +108,16 @@ class DurableOperationRecoveryTests(unittest.TestCase):
         with self.assertRaises(RecoveryJournalError):
             recovery_decisions(self.plan, [third])
 
+    def test_checkpoint_transition_cannot_reopen_verified_or_rejected_step(self):
+        started = checkpoint_record(self.plan, "create_branch", "step_started")
+        verified = checkpoint_record(self.plan, "create_branch", "step_verified")
+        restarted = checkpoint_record(self.plan, "create_branch", "step_started")
+        with self.assertRaises(RecoveryJournalError):
+            recovery_decisions(self.plan, [started, verified, restarted])
+        rejected = checkpoint_record(self.plan, "create_branch", "step_rejected")
+        with self.assertRaises(RecoveryJournalError):
+            recovery_decisions(self.plan, [started, rejected, verified])
+
 
 if __name__ == "__main__":
     unittest.main()
