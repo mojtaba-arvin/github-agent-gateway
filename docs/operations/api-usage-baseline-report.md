@@ -132,3 +132,20 @@ Run #51365950448 produced a schema-v4 queue usage artifact with 14 total API att
 | Queue scan | #51366202178 | 17677615216 | installation | REST Core | 2026-12-23 15:15:48 | 14 total / 3 installation | not captured | not captured | success |
 
 Run #51366202178 is a completed Gateway Apply-queue discover run whose schema-v4 telemetry identifies the logical operation as `gateway.queue.scan/default`. It records 14 total API attempts, including 3 App installation REST Core requests; operation elapsed was 5,476 ms and installation REST Core group elapsed was 1,441 ms. The remaining 11 attempts belong to the job token (Search and Core) and are not installation-budget consumption. Exact job-level timestamps were not exposed in the retrieved job record, so runner wait and execution remain unreported. This is an additional queue-scan sample only; it is not counted as an Apply target-execution sample.
+
+
+## Target lifecycle observer discovery — idle scans (2026-12-23)
+
+Five completed `Gateway target workflow lifecycle observer` runs were read back with their exact schema-v4 discovery artifacts. In all five runs, `discover` succeeded and the `observe` matrix job was skipped because discovery returned no pending lifecycle records. These are comparable **idle discovery** samples, not target workflow execution, target observation, preview wake, or Apply samples.
+
+| Run ID | Artifact ID | Discovery elapsed (ms) | Installation GraphQL calls / elapsed (ms) | Installation REST Core calls / elapsed (ms) | Result |
+|---:|---:|---:|---:|---:|---|
+| 51365701367 | 17675579958 | 15,039 | 40 / 12,498 | 4 / 2,541 | discover success; observe skipped |
+| 51365849761 | 17675039149 | 15,684 | 40 / 12,842 | 4 / 2,842 | discover success; observe skipped |
+| 51366390824 | 17675479190 | 17,929 | 40 / 14,798 | 4 / 3,131 | discover success; observe skipped |
+| 51352284832 | 17671770441 | 18,873 | 40 / 15,295 | 4 / 3,578 | discover success; observe skipped |
+| 51366292108 | 17676089127 | 22,677 | 40 / 18,562 | 4 / 4,115 | discover success; observe skipped |
+
+Nearest-rank statistics for this single idle-discovery class (n=5): discovery elapsed p50/p95 **17,929 / 22,677 ms**; installation GraphQL group elapsed p50/p95 **14,798 / 18,562 ms**; installation REST Core group elapsed p50/p95 **3,131 / 4,115 ms**. Each run recorded 40 installation GraphQL points and 4 installation REST Core calls, all with 2xx status. Resource snapshots are retained in the individual artifacts and must not be subtracted across runs because they are cumulative snapshots.
+
+Interpretation: the observer's idle discovery pass has a measurable GraphQL-heavy API footprint even when it finds no lifecycle work. This qualifies only the `gateway.target_workflow_observer/discover` idle class. Since the `observe` job was skipped in all five runs, this sample does not provide target Actions-read cost, mutation/read-back evidence, runner wait, target execution time, or any Apply/Preview workload coverage. Do not treat the five discovery runs as the missing five Apply or target-observation samples.
