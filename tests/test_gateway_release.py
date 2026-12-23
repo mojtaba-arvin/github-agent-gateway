@@ -76,7 +76,7 @@ class GatewayReleaseValidationTests(unittest.TestCase):
         self.assertIn("gateway-release-manifest.json#Gateway release provenance manifest", workflow)
         self.assertLess(workflow.index("Validate immutable self-consumer pin"), workflow.index("Run complete test suite on the tagged commit"))
         self.assertIn("--expected-pin-sha", workflow)
-        self.assertIn("latest published Gateway Release", workflow)
+        self.assertIn("releases?per_page=100", workflow)
         self.assertIn("permission-pull-requests: write", workflow)
         self.assertIn("gh pr create --repo", workflow)
         self.assertIn("gh pr merge", workflow)
