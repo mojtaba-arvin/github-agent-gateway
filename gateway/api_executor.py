@@ -401,9 +401,17 @@ class GitHubClient:
                         )]
         if not observations:
             raise TaskError("semantic verification lacks an exact successful read-back")
-        projection = {field: readback[field] for field in fields if field in readback}
-        if set(projection) != set(fields):
-            raise TaskError("semantic verification read-back omitted a verified field")
+        projection: dict[str, Any] = {}
+        for field in fields:
+            value: Any = readback
+            for component in field.split("."):
+                if not isinstance(value, dict) or component not in value:
+                    value = None
+                    break
+                value = value[component]
+            if value is None:
+                raise TaskError("semantic verification read-back omitted a verified field")
+            projection[field] = value
         encoded = json.dumps(projection, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         digest = hashlib.sha256(encoded).hexdigest()
         entry["semantic_verification"] = {
@@ -703,7 +711,7 @@ def _verify_generic_rest_readback(method: str, path: str, body: Any, readback: A
             observed = readback.get("object", {}).get("sha") if isinstance(readback.get("object"), dict) else None
             if observed != (body or {}).get("sha"):
                 raise TaskError("generic REST ref creation read-back did not match target SHA")
-            verified.extend(["ref", "sha"])
+            verified.extend(["ref", "object.sha"])
         elif path == "/pages":
             for key in ("build_type", "cname", "https_enforced"):
                 if key in (body or {}):
