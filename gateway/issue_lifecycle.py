@@ -76,7 +76,7 @@ def close_reason_for_result(status: object, result: object = None) -> str | None
                 # another request. The duplicate is rejected before a target
                 # dispatch; preserve the atomic claim as an audit record.
                 return "not_planned"
-    if is_verified_no_reachable_change(result.get("operation"), data):
+    if is_verified_no_reachable_change(result.get("capability_id"), result.get("operation"), data):
         # A registered verifier must bind the proof to an exact target read-back,
         # an immutable evidence digest, and zero reachable mutations.
         return "not_planned"
