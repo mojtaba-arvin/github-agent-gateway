@@ -31,7 +31,7 @@ def _git(root: Path, *args: str) -> str:
     return result.stdout.strip()
 
 
-def validate_self_pin(root: Path, target_sha: str, repository: str) -> dict[str, str]:
+def validate_self_pin(root: Path, target_sha: str, repository: str, expected_pin_sha: str | None = None) -> dict[str, str]:
     root = Path(root)
     if not SHA_RE.fullmatch(target_sha):
         raise SelfPinValidationError("release target must be a full lowercase 40-character SHA")
@@ -53,6 +53,8 @@ def validate_self_pin(root: Path, target_sha: str, repository: str) -> dict[str,
         raise SelfPinValidationError("gateway_ref must be a full lowercase 40-character commit SHA")
     if pinned_sha == target_sha:
         raise SelfPinValidationError("gateway_ref must point to a prior source commit, not the release commit")
+    if expected_pin_sha is not None and pinned_sha != expected_pin_sha:
+        raise SelfPinValidationError("gateway_ref does not match the latest published release target")
     if config.get("gateway_skill_version") != lock.get("version"):
         raise SelfPinValidationError("gateway_skill_version and Skill lock version must be identical")
     if source.get("path") != SKILL_PATH or source.get("version_file") != "VERSION":
@@ -87,9 +89,10 @@ def main() -> int:
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--target-sha", required=True)
     parser.add_argument("--repository", default="mojtaba-arvin/github-agent-gateway")
+    parser.add_argument("--expected-pin-sha")
     args = parser.parse_args()
     try:
-        result = validate_self_pin(args.root, args.target_sha, args.repository)
+        result = validate_self_pin(args.root, args.target_sha, args.repository, args.expected_pin_sha)
     except (OSError, SelfPinValidationError) as exc:
         print(f"self-pin validation failed: {exc}", file=sys.stderr)
         return 1
