@@ -333,6 +333,38 @@ def _paginated(token: str, endpoint: str, collection_key: str | None = None) -> 
     return items
 
 
+
+def _safe_graphql_error_details(errors: Any) -> str:
+    """Return bounded GraphQL diagnostics without echoing queries or credentials."""
+    if not isinstance(errors, list):
+        return "unspecified GraphQL error"
+    summaries: list[str] = []
+    for error in errors[:5]:
+        if not isinstance(error, dict):
+            continue
+        parts: list[str] = []
+        extensions = error.get("extensions")
+        error_code = extensions.get("code") if isinstance(extensions, dict) else None
+        if isinstance(error_code, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", error_code):
+            parts.append("code=" + error_code)
+        error_type = error.get("type")
+        if isinstance(error_type, str) and error_type:
+            parts.append("type=" + " ".join(error_type.split())[:80])
+        path = error.get("path")
+        if isinstance(path, list) and path:
+            safe_path = ".".join(str(item)[:80] for item in path[:8] if isinstance(item, (str, int)))
+            if safe_path:
+                parts.append("path=" + safe_path)
+        message = error.get("message")
+        if isinstance(message, str) and message:
+            message = " ".join(message.split())
+            message = re.sub(r"(?i)\b(?:gh[pousr]_[A-Za-z0-9_]+|Bearer\s+\S+)", "[redacted]", message)
+            parts.append("message=" + message[:240])
+        if parts:
+            summaries.append(" ".join(parts))
+    return "; ".join(summaries)[:1200] or "unspecified GraphQL error"
+
+
 def _graphql(
     token: str,
     query: str,
@@ -347,7 +379,8 @@ def _graphql(
         args.extend(["-F", f"name={name}"])
     response = _run_gh(token, *args)
     if response.get("errors") and not allow_errors:
-        raise CleanupError("GitHub GraphQL request returned errors")
+        details = _safe_graphql_error_details(response.get("errors"))
+        raise CleanupError("GitHub GraphQL request returned errors: " + details)
     data = response.get("data") or {}
     if response.get("errors"):
         data["_errors"] = response["errors"]
