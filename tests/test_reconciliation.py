@@ -99,7 +99,7 @@ class ReconciliationTaxonomyTests(unittest.TestCase):
         record = dict(self.record)
         items = []
         comments = []
-        with patch.object(queue, "api", side_effect=fake_api), patch.object(queue, "MANUAL_REVIEW_LABEL_READY", True):
+        with patch.object(queue, "api", side_effect=fake_api), patch.object(queue, "MANUAL_REVIEW_LABEL_READY", True), patch.object(queue, "METRICS", {}):
             queue.index_manual_review(
                 "token", "owner", "gateway", "owner/gateway", "123", issue, record, items, comments
             )
