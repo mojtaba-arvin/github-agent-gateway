@@ -499,9 +499,12 @@ def main() -> int:
             raise CleanupError("authorization issue body SHA-256 does not match the owner command")
         record = parse_authorization(body, repo)
         inventory = _get_inventory(repo, github_token, app_token, record)
-        plan = validate_inventory(record, inventory)
+        plan, rejected = validate_inventory_partial(record, inventory)
         remaining = int(inventory.get("graphql_rate_limit", {}).get("remaining", 0))
-        required = len(plan) * 2 + 50
+        proof_count = sum(1 for entry in record["refs"] if entry["disposition"] == "DELETE")
+        proof_chunks = (proof_count + 9) // 10
+        mutation_chunks = (len(plan) + 9) // 10
+        required = (proof_chunks + mutation_chunks) * 10 + 50
         if remaining < required:
             reset_at = inventory.get("graphql_rate_limit", {}).get("resetAt", "unknown")
             raise CleanupError(
@@ -509,7 +512,7 @@ def main() -> int:
                 f"required={required}, resetAt={reset_at}. No refs were deleted."
             )
         owner, name = repo.split("/", 1)
-        fresh, _ = _graphql_state(app_token, owner, name)
+        fresh, _ = _graphql_state(app_token, owner, name, [item["ref"] for item in plan])
         if fresh["default_branch"] != inventory["default_branch"]:
             raise CleanupError("default branch changed between preflight and mutation")
         for item in plan:
@@ -517,38 +520,50 @@ def main() -> int:
             if not current or current.get("sha") != item["expected_sha"] or current.get("id") != item["ref_id"]:
                 raise CleanupError(f"branch ref changed between preflight and mutation: {item['ref']}")
         mutation_errors = False
-        for mutation in build_delete_mutation_batches(plan, chunk_size=10):
+        for mutation in build_delete_mutation_batches(plan, chunk_size=10) if plan else []:
             try:
                 mutation_result = _graphql(app_token, mutation, allow_errors=True)
+                mutation_errors = mutation_errors or bool(mutation_result.get("_errors"))
             except CleanupError:
                 mutation_errors = True
-                break
-            if mutation_result.get("_errors"):
-                mutation_errors = True
-                break
+                continue
 
-        postflight, _ = _graphql_state(app_token, owner, name)
+        postflight, _ = _graphql_state(
+            app_token, owner, name, [item["ref"] for item in plan]
+        ) if plan else ({"refs": {}}, {})
         outcome = summarize_postflight(plan, postflight["refs"], mutation_errors)
-        if outcome["remaining_refs"]:
-            partial_result = {
-                "batch_id": record["batch_id"],
-                **outcome,
+        per_ref = [
+            {
+                "ref": item["ref"],
+                "expected_sha": item["expected_sha"],
+                "status": "deleted_verified" if item["ref"] in outcome["deleted_refs"] else "still_present",
+                "observed_sha": (postflight["refs"].get(item["ref"]) or {}).get("sha"),
             }
-            raise CleanupError(
-                f"batch mutation incomplete; deleted {len(outcome['deleted_refs'])} refs; "
-                f"{len(outcome['remaining_refs'])} remain. A fresh lifecycle review is required."
-            )
+            for item in plan
+        ] + rejected
         deleted = outcome["deleted_refs"]
         result = {
             "batch_id": record["batch_id"],
             "authorization_issue": issue_number,
             "default_branch_sha": record["expected_default_branch_sha"],
+            "status": "completed" if not rejected and not outcome["remaining_refs"] else "partial",
             "deleted_refs": deleted,
+            "remaining_refs": outcome["remaining_refs"],
+            "per_ref": per_ref,
             "verified": True,
             "graphql_mutation_errors": outcome["graphql_mutation_errors"],
         }
         _post_comment(github_token, repo, issue_number, RESULT_PREFIX + "\n" + json.dumps(result, indent=2, sort_keys=True))
-        _summary("## Branch cleanup batch\n\n" + "\n".join(f"- Deleted and verified {ref}." for ref in deleted))
+        _summary(
+            "## Branch cleanup batch\\n\\n"
+            + "\\n".join(
+                [f"- Deleted and verified {ref}." for ref in deleted]
+                + [
+                    f"- {item['status']}: {item['ref']} — {item.get('reason', item.get('observed_sha', 'requires review'))}."
+                    for item in per_ref if item["status"] != "deleted_verified"
+                ]
+            )
+        )
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0
     except Exception as exc:
