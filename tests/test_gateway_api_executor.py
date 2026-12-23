@@ -5677,10 +5677,11 @@ class ImmutableReleasePolicyExecutionTests(unittest.TestCase):
         })
         self.assertEqual(
             [(method, path) for method, path, _, _ in client.calls],
-            [
-                ("PUT", "/repos/example-org/example-repo/immutable-releases"),
-                ("GET", "/repos/example-org/example-repo/immutable-releases"),
-            ],
+            [("PUT", "/repos/example-org/example-repo/immutable-releases")],
+        )
+        self.assertEqual(
+            client.get_calls[-1],
+            "/repos/example-org/example-repo/immutable-releases",
         )
 
     def test_bodyless_enable_put_rejects_readback_that_does_not_confirm_enabled(self):
