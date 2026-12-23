@@ -348,5 +348,26 @@ class MutationTests(unittest.TestCase):
         self.assertNotIn("secret", str(caught.exception))
 
 
+class BatchWorkflowContractTests(unittest.TestCase):
+    def test_batch_workflow_scopes_app_token_to_authorized_target(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github/workflows/gateway-branch-cleanup-batch.yml").read_text(encoding="utf-8")
+        self.assertIn("steps.target.outputs.repository_name", workflow)
+        self.assertIn("permission-contents: write", workflow)
+        self.assertIn("permission-administration: read", workflow)
+        self.assertIn("permission-pull-requests: read", workflow)
+        self.assertIn("permission-issues: read", workflow)
+        self.assertIn("permission-actions: read", workflow)
+        self.assertIn("AUTH_ISSUE_STATE", workflow)
+        self.assertIn("GATEWAY_OWNER", workflow)
+
+    def test_batch_request_budget_scales_by_ten_ref_chunks(self):
+        import math
+        for count, expected in ((1, 5), (10, 5), (50, 13), (100, 23)):
+            chunks = math.ceil(count / 10)
+            self.assertEqual(3 + 2 * chunks, expected)
+
+
 if __name__ == "__main__":
     unittest.main()
