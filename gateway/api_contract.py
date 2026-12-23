@@ -152,6 +152,8 @@ def release_bundle_idempotency_key(repository: str, params: dict[str, Any]) -> s
             key=lambda item: item["name"],
         ),
     }
+    if "workflow_binding" in params:
+        payload["workflow_binding"] = params["workflow_binding"]
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     return "release-bundle-v1:" + hashlib.sha256(canonical).hexdigest()
 
@@ -253,7 +255,7 @@ OPERATIONS: dict[str, Operation] = {
     "rest.releases.delete": Operation("GH-008", {"contents":"write"}, frozenset({"release_id"}), high_risk=True),
     "rest.releases.asset_upload": Operation("GH-008", {"contents":"write"}, frozenset({"release_id","name","content_type","content_base64"}), high_risk=True),
     "rest.releases.asset_upload_from_artifact": Operation("GH-008", {"actions":"read","contents":"write"}, frozenset({"release_id","name","content_type","artifact_run_id","artifact_name","artifact_path","sha256"}), high_risk=True),
-    "rest.releases.publish_bundle": Operation("GH-008", {"actions":"read","contents":"write"}, frozenset({"tag_name","target_sha","body","artifact_run_id","artifact_name","assets","idempotency_key"}), frozenset({"version_file","version_code_file","changelog_file","tag_prefix","tag_suffix"}), high_risk=True),
+    "rest.releases.publish_bundle": Operation("GH-008", {"actions":"read","contents":"write"}, frozenset({"tag_name","target_sha","body","artifact_run_id","artifact_name","assets","idempotency_key"}), frozenset({"version_file","version_code_file","changelog_file","tag_prefix","tag_suffix","workflow_binding"}), high_risk=True),
     "rest.releases.publish_from_workflow": Operation("GH-008", {"actions":"write","contents":"write"}, frozenset({"tag_name","target_sha","tag_message","body","workflow_path","artifact_name"}), frozenset({"idempotency_key","poll_timeout_seconds","version_file","version_code_file","changelog_file","tag_prefix","tag_suffix"}), high_risk=True),
     "rest.check_runs.list": Operation("GH-009", {"checks":"read"}, frozenset({"sha"})),
     "rest.deployments.list": Operation("GH-010", {"deployments":"read"}, frozenset(), frozenset({"ref","environment","task"})),
@@ -1457,9 +1459,47 @@ def parse_request(body: str) -> GatewayRequest:
                 raise TaskError("each release asset sha256 must be a full lowercase SHA-256 digest")
             if not isinstance(item["content_type"], str) or not re.fullmatch(r"[A-Za-z0-9.+-]+/[A-Za-z0-9.+-]+", item["content_type"]):
                 raise TaskError("each release asset content_type is invalid")
+        workflow_binding = params.get("workflow_binding")
+        if workflow_binding is not None:
+            if not isinstance(workflow_binding, dict) or set(workflow_binding) != {"sha", "path", "provenance", "manifest"}:
+                raise TaskError("workflow_binding must contain exactly sha, path, provenance, and manifest")
+            if not isinstance(workflow_binding["sha"], str) or not re.fullmatch(r"[0-9a-f]{40}", workflow_binding["sha"]):
+                raise TaskError("workflow_binding.sha must be a full lowercase 40-character commit SHA")
+            workflow_path = workflow_binding["path"]
+            if not isinstance(workflow_path, str) or not re.fullmatch(r"\.github/workflows/[a-z0-9][a-z0-9._-]{0,100}\.ya?ml", workflow_path):
+                raise TaskError("workflow_binding.path must identify one exact workflow file")
+            provenance = workflow_binding["provenance"]
+            provenance_fields = {"asset_name", "schema_version", "source_sha_field", "workflow_run_id_field", "release_tag_field"}
+            manifest = workflow_binding["manifest"]
+            manifest_fields = {"asset_name", "schema_version", "source_sha_field", "workflow_run_id_field", "release_tag_field", "repository_field", "version_field", "version_code_field"}
+            if not isinstance(provenance, dict) or set(provenance) != provenance_fields:
+                raise TaskError("workflow_binding.provenance must declare its asset, schema version, and source/run/tag fields")
+            if not isinstance(manifest, dict) or set(manifest) != manifest_fields:
+                raise TaskError("workflow_binding.manifest must declare its asset, schema version, source/run/tag/repository/version/versionCode fields")
+            for label, config in (("provenance", provenance), ("manifest", manifest)):
+                asset_name = config["asset_name"]
+                if not isinstance(asset_name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", asset_name) or asset_name not in names:
+                    raise TaskError(f"workflow_binding.{label}.asset_name must name one declared release asset")
+                schema_version = config["schema_version"]
+                if not isinstance(schema_version, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,127}", schema_version):
+                    raise TaskError(f"workflow_binding.{label}.schema_version is invalid")
+                for field_name in set(config) - {"asset_name", "schema_version"}:
+                    field_path = config[field_name]
+                    if (not isinstance(field_path, str) or len(field_path) > 256
+                            or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}(?:\.[A-Za-z0-9_-]{1,64}){0,7}", field_path)):
+                        raise TaskError(f"workflow_binding.{label}.{field_name} must be a safe dotted JSON field path")
+            if provenance["asset_name"] == manifest["asset_name"]:
+                raise TaskError("workflow_binding provenance and manifest must use distinct declared assets")
+            if "version_code_file" not in params:
+                raise TaskError("workflow_binding requires version_code_file so the manifest versionCode can be verified")
+            version_code_file = params["version_code_file"]
+            if (not isinstance(version_code_file, str) or not version_code_file or len(version_code_file) > 512
+                    or version_code_file.startswith("/") or "\\" in version_code_file
+                    or any(part in {"", ".", ".."} for part in version_code_file.split("/"))):
+                raise TaskError("version_code_file must be a safe relative POSIX path when workflow_binding is used")
         expected_key = release_bundle_idempotency_key(repository, params)
         if params.get("idempotency_key") != expected_key:
-            raise TaskError("idempotency_key must bind the exact target, tag, commit, notes, artifact, and asset manifest")
+            raise TaskError("idempotency_key must bind the exact target, tag, commit, notes, artifact, asset manifest, and workflow binding")
     if operation == "rest.releases.asset_upload_from_artifact":
         if not isinstance(params["artifact_name"],str) or not params["artifact_name"] or len(params["artifact_name"]) > 128:
             raise TaskError("invalid artifact_name")
