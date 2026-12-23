@@ -8,6 +8,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ## [Unreleased]
 
 ### Fixed
+- Recover the exact sanitized executor result when primary Issue publication fails after successful execution; publish it idempotently without rerunning the target operation, then apply the normal terminal lifecycle policy while leaving partial and unconfirmed results open.
+
+### Fixed
 - Preserve `/` separators in nested Git reference names while escaping individual path segments, so annotated tag creation, resolution, and deletion read back hierarchical refs correctly.
 
 ## [0.3.2] - 2026-12-23
