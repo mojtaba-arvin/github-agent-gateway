@@ -146,6 +146,7 @@ def verify_release(gh: GitHub, release: dict[str, Any]) -> dict[str, Any] | None
         "descriptor": DESCRIPTOR_NAME,
         "manifest": "release-manifest.json",
         "checksums": "SHA256SUMS",
+        "archive": f"github-repository-bootstrap-{version}.zip",
     }
     found = {key: asset(release, name) for key, name in names.items()}
     # Older releases predate the descriptor protocol and are intentionally ignored.
@@ -194,6 +195,10 @@ def verify_release(gh: GitHub, release: dict[str, Any]) -> dict[str, Any] | None
         raise ReconcileError(f"{tag} descriptor release_url mismatch")
     if manifest.get("product") != "github-repository-bootstrap" or manifest.get("version") != version or manifest.get("tag") != tag or manifest.get("source_commit") != tag_commit:
         raise ReconcileError(f"{tag} release-manifest provenance mismatch")
+    archive_records = [item for item in manifest.get("artifacts", []) if item.get("name") == names["archive"]]
+    if len(archive_records) != 1 or archive_records[0].get("sha256") != sha256(payloads["archive"]):
+        raise ReconcileError(f"{tag} source archive is not bound by release-manifest provenance")
+    gh.api("GET", f"/repos/{BOOTSTRAP_REPOSITORY}/commits/{functional}")
     if not SHA_RE.fullmatch(tag_commit):
         raise ReconcileError(f"{tag} tag commit is malformed")
     return {
@@ -336,9 +341,15 @@ def update_test_contract(content: str, newest: dict[str, Any], old_sha: str) -> 
     )
     if updated == content:
         raise ReconcileError("Cannot update the Template Update source assertion in contract tests")
-    anchor = '"3e0f4d0ade3872075fd6fc37a27ff02b5dcc9d5e", BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT'
-    if anchor in updated and old_sha not in updated:
-        updated = updated.replace(anchor, f'"3e0f4d0ade3872075fd6fc37a27ff02b5dcc9d5e", "{old_sha}", BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT')
+    start = updated.find("expected_sources = [")
+    if start < 0:
+        raise ReconcileError("Cannot locate the expected Template Update source list")
+    end = updated.find("]", start)
+    if end < 0:
+        raise ReconcileError("Malformed expected Template Update source list")
+    expected = updated[start:end]
+    if old_sha not in expected:
+        updated = updated[:end] + f', "{old_sha}"' + updated[end:]
     return updated
 
 
