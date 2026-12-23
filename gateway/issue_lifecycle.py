@@ -78,15 +78,12 @@ def close_reason_for_result(status: object, result: object = None) -> str | None
         result.get("capability_id") != "GH-021"
         or result.get("operation") != "bootstrap.adoption"
         or not isinstance(data, dict)
-        or data.get("no_writes") is not True
-        or data.get("writes_performed") is not False
     ):
         return None
     adoption_status = data.get("adoption_status")
     reconciliation = data.get("reconciliation")
     if (
-        result.get("operation") == "bootstrap.adoption"
-        and adoption_status == "FAILED_NO_REACHABLE_CHANGE"
+        adoption_status == "FAILED_NO_REACHABLE_CHANGE"
         and data.get("reconciliation_required") is False
         and data.get("writes_performed") is True
         and data.get("reachable_writes_performed") is False
@@ -99,6 +96,8 @@ def close_reason_for_result(status: object, result: object = None) -> str | None
         # the pinned SHA. Close the request without owner reconciliation;
         # never replay the original mutation automatically.
         return "not_planned"
+    if data.get("no_writes") is not True or data.get("writes_performed") is not False:
+        return None
     if adoption_status == "STALE_DESTINATION":
         return "not_planned"
     if data.get("template_update_mode") != "preview":
