@@ -51,6 +51,34 @@ def delete_params(**overrides):
 
 
 class MutationJournalPersistenceTests(unittest.TestCase):
+    def test_append_only_journal_events_are_separate_jsonl_records(self):
+        with tempfile.TemporaryDirectory() as directory:
+            journal = Path(directory) / "execution.jsonl"
+            env = {
+                "GATEWAY_EXECUTION_JOURNAL_PATH": str(journal),
+                "GATEWAY_REQUEST_ID": "gateway-journal-lines",
+                "GATEWAY_REQUEST_DIGEST": "a" * 64,
+                "GATEWAY_TARGET_REPOSITORY": REPO,
+                "GATEWAY_OPERATION": "rest.request",
+                "GATEWAY_IDEMPOTENCY_KEY": "journal-lines-key",
+                "GATEWAY_SOURCE_ISSUE_NUMBER": "18",
+                "GATEWAY_CURRENT_RUN_ID": "12346",
+            }
+            client = GitHubClient("token")
+            entry = {
+                "sequence": 1, "path": f"/repos/{REPO}/labels",
+                "request_sha256": "c" * 64, "outcome": "in_flight", "readbacks": [],
+            }
+            with patch.dict(os.environ, env):
+                client._persist_journal_event("mutation_started", entry)
+                entry["outcome"] = "accepted"
+                client._persist_journal_event("mutation_finished", entry)
+            lines = journal.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(lines), 2)
+            self.assertEqual([json.loads(line)["event"] for line in lines],
+                             ["mutation_started", "mutation_finished"])
+
+
     def test_semantic_verification_is_fsynced_as_exact_request_bound_journal_event(self):
         with tempfile.TemporaryDirectory() as directory:
             journal = Path(directory) / "execution.jsonl"
