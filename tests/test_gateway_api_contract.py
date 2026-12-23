@@ -121,6 +121,32 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertNotIn("55535d6d903129dbbea218d9b4f1e005da16bf8f", routing_section)
         self.assertNotIn("ef7512189ca516b2279925cfe361324f11c33aa6", routing_section)
 
+    def test_gh021_product_summary_and_source_comment_match_primary_pin(self):
+        root = Path(__file__).resolve().parents[1]
+        summary = (root / "docs/product/capabilities.md").read_text(encoding="utf-8")
+        row = next(line for line in summary.splitlines() if line.startswith("| GH-021 |"))
+        self.assertEqual(
+            BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+            "6dba46f05c1137346650f5a624454d1c5b3a14c7",
+        )
+        for value in (
+            BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+            "Bootstrap v0.2.26",
+            "3e48f2ce957cd5a128c0afc3280b949a084c033b",
+            "Gateway child version `0.3.3`",
+            "8b0b156156411db9cc4ba964e71cbe420a0dc75a",
+        ):
+            self.assertIn(value, row)
+
+        contract = (root / "gateway/api_contract.py").read_text(encoding="utf-8")
+        source_comment = next(
+            line for line in contract.splitlines()
+            if "Immutable Bootstrap v0.2.26 release commit" in line
+        )
+        self.assertIn("3e48f2ce957cd5a128c0afc3280b949a084c033b", source_comment)
+        self.assertIn("0.3.3", source_comment)
+        self.assertIn("8b0b156156411db9cc4ba964e71cbe420a0dc75a", source_comment)
+
     def test_gateway_failure_close_preserves_request_index_until_reconciliation(self):
         root = Path(__file__).resolve().parents[1]
         workflow = (root / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
