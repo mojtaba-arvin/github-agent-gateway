@@ -219,6 +219,8 @@ def build_recovery_from_mutation_journal(
         })
         if (item["request_sha256"], item["method"], item["path"]) != (request_hash, method, path):
             raise RecoveryJournalError("mutation identity changed within one sequence")
+        if mutation.get("journal_persist_error") or mutation.get("additional_mutations_omitted"):
+            raise RecoveryJournalError("mutation journal reports lost or unpersisted evidence")
         item["events"].append((event, mutation))
     if not grouped:
         raise RecoveryJournalError("mutation journal has no authoritative mutation evidence")
@@ -261,7 +263,7 @@ def build_recovery_from_mutation_journal(
                     raise RecoveryJournalError(f"mutation {sequence} has duplicate finish records")
                 finished = True
                 outcome = mutation.get("outcome")
-                if outcome == "rejected":
+                if outcome in {"rejected", "rejected_before_send"}:
                     terminal_state = "step_rejected"
                 elif outcome in {
                     "unconfirmed_upstream_error",
