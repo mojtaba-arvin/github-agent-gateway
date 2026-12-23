@@ -407,6 +407,15 @@ def reconcile(gh: GitHub, release: dict[str, Any]) -> str:
     issue = create_or_reuse_issue(gh, release)
     issue_number = issue["number"]
     branch = f"feat/issue-{issue_number}-bootstrap-{release['version'].replace('.', '-')}-compat"
+    pulls = gh.api("GET", f"/repos/{GATEWAY_REPOSITORY}/pulls?state=all&head={urllib.parse.quote(GATEWAY_REPOSITORY.split('/')[0] + ':' + branch)}&base=main&per_page=100")
+    for pull in pulls:
+        if pull.get("merged_at"):
+            return ""
+        if pull.get("state") == "open":
+            return pull["html_url"]
+        if pull.get("state") == "closed":
+            reopened = gh.api("PATCH", f"/repos/{GATEWAY_REPOSITORY}/pulls/{pull['number']}", {"state": "open"})
+            return reopened["html_url"]
     create_or_reuse_branch(gh, branch)
     paths = [
         "gateway/api_contract.py",
@@ -421,24 +430,18 @@ def reconcile(gh: GitHub, release: dict[str, Any]) -> str:
         "CHANGELOG.md",
     ]
     files = {}
-    shas = {}
+    main_shas = {}
     for path in paths:
-        files[path], shas[path] = gh.get_file(path, "main")
+        files[path], main_shas[path] = gh.get_file(path, "main")
     rendered = render_updates(files, discover(gh))
     if not rendered:
         return ""
     for path in paths:
         if rendered[path] == files[path]:
             continue
-        gh.put_file(path, branch, rendered[path], shas[path], "fix(bootstrap): reconcile verified template update source")
-        # Each contents write changes the branch tree; refresh the next file from the branch.
-        _, shas[path] = gh.get_file(path, branch)
-    pulls = gh.api("GET", f"/repos/{GATEWAY_REPOSITORY}/pulls?state=all&head={urllib.parse.quote(GATEWAY_REPOSITORY.split('/')[0] + ':' + branch)}&base=main&per_page=100")
-    for pull in pulls:
-        if pull.get("state") == "open":
-            return pull["html_url"]
-        if pull.get("merged_at"):
-            return pull["html_url"]
+        branch_content, branch_sha = gh.get_file(path, branch)
+        if branch_content != rendered[path]:
+            gh.put_file(path, branch, rendered[path], branch_sha, "fix(bootstrap): reconcile verified template update source")
     pr = gh.api("POST", f"/repos/{GATEWAY_REPOSITORY}/pulls", {
         "title": f"fix(bootstrap): reconcile Template Update source {release['tag']}",
         "head": branch,
