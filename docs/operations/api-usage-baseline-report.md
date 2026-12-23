@@ -161,3 +161,16 @@ A read-only live inventory of the two discovery indexes established the source o
 - The discovery implementation nevertheless fetched comments for all 200 manual-review issues. At five issues per GraphQL batch, that caused the 40 GraphQL requests measured above. The `observe` job was skipped because none of the comments produced an authenticated unconfirmed-cancel candidate.
 
 The safe optimization filters manual-review issues by the exact request envelope and `workflow.run.cancel` operation before comment retrieval. The existing `validate_unconfirmed_cancel_result` remains the authorization boundary, and closed cancellation issues remain eligible. The implementation and regression tests were merged in PR #13740 (merge commit `82da6e5d1deae630ac42313b5f43892446aac9a1`), tracked by Issue #13735. This attribution supersedes any assumption that the 40-call cost came from the `gateway-target-run` index.
+
+
+### First post-prefilter live read-back — 2026-12-23
+
+After PR #13740 merged (commit `82da6e5d1deae630ac42313b5f43892446aac9a1`), observer run [#51367894977](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/51367894977) completed its `discover` job successfully and produced artifact #17677063097. This run had one legitimate target lifecycle candidate (Gateway Issue #13739), so it is not an idle/no-candidate sample.
+
+| Stage | Artifact | API attempts | GraphQL | REST Core | Elapsed |
+|---|---:|---:|---:|---:|---:|
+| Discover | 17677063097 | 5 | 1 call / 1 point | 4 calls | 5,558 ms |
+| Verify | 17678251077 | 2 | 0 | 2 calls | 807 ms |
+| Observe | 17678251077 | 13 | 0 | 13 calls | 6,508 ms |
+
+All recorded calls were 2xx. The target `observe` matrix job #158705111374 completed successfully, and Gateway Issue #13739 is now closed. The discovery pass performed one GraphQL comment batch for the one target lifecycle candidate and did not perform the former 40 GraphQL batches over the 200 closed manual-review issues. Compared with the five pre-change idle samples, the discovery GraphQL count fell from 40 to 1 (97.5% fewer) and total discovery API attempts fell from 44 to 5 (88.6% fewer). Because this post-change run had one real candidate, report it as a bounded live validation of the filter rather than as an exact idle-to-idle benchmark or a general production percentile.
