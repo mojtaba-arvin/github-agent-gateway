@@ -64,7 +64,8 @@ Common operations include:
 | `rest.deployments.cleanup` | Batch-retire up to 50 explicitly identified terminal deployments; active and unknown states are skipped |
 | `rest.environments.list` / `rest.environments.get` | Inspect Environment metadata and visible protection configuration; no secret values |
 | `rest.environments.delete` | Delete an unused Environment only after exact config preconditions, workflow/template reference scan, zero Deployment records, explicit destructive confirmations, and absence read-back |
-| `rest.refs.delete` | Delete a ref after safety checks |
+| `rest.refs.delete` | Delete one ref after safety checks through the Issue Inbox |
+| GH-005 batch branch cleanup | Retire up to 100 reviewed refs in one dedicated workflow run, with shared inventory, bounded GraphQL mutation chunks, and per-ref terminal verification |
 | `rest.rulesets.list/get/create/update/delete` | Inspect and mutate repository-level rulesets only; mutation requires Administration: write |
 | `rest.milestones.list/create/update/delete` | Manage repository milestones; closing is an update with `state: closed` |
 | `rest.pull_request.review_comment.create` | Create an inline review comment anchored to current PR diff |
