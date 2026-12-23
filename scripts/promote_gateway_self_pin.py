@@ -35,11 +35,13 @@ def promote_self_pin(root: Path, target_sha: str, version: str, repository: str)
         lock_path = root / LOCK_PATH
         config = json.loads(config_path.read_text(encoding="utf-8"))
         lock = json.loads(lock_path.read_text(encoding="utf-8"))
+        manifest_path = root / "bootstrap-manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise PromotionError(f"cannot read self-consumer config/lock: {exc}") from exc
     source = lock.get("source") if isinstance(lock, dict) else None
-    if not isinstance(config, dict) or not isinstance(source, dict):
-        raise PromotionError("self-consumer config and lock must be JSON objects")
+    if not isinstance(config, dict) or not isinstance(source, dict) or not isinstance(manifest, dict):
+        raise PromotionError("self-consumer config, lock, and bootstrap manifest must be JSON objects")
     if config.get("gateway_repository") != repository:
         raise PromotionError("gateway_repository does not match the release repository")
     if source.get("repository_config") != CONFIG_PATH or source.get("repository_field") != "gateway_repository" or source.get("ref_field") != "gateway_ref":
@@ -55,16 +57,33 @@ def promote_self_pin(root: Path, target_sha: str, version: str, repository: str)
     if target_version != version:
         raise PromotionError("release target VERSION does not match requested version")
 
+    desired_gateway = manifest.get("desired_state", {}).get("components", {}).get("github-agent-gateway")
+    gateway_manifest = manifest.get("gateway")
+    if not isinstance(gateway_manifest, dict) or not isinstance(desired_gateway, dict):
+        raise PromotionError("bootstrap manifest must contain gateway and desired-state records")
+    if gateway_manifest.get("repository") != repository or desired_gateway.get("repository") != repository:
+        raise PromotionError("bootstrap manifest repository identity does not match the release repository")
+
     config["gateway_ref"] = target_sha
     config["gateway_skill_version"] = version
     source["ref"] = target_sha
     lock["version"] = version
+    gateway_manifest["commit"] = target_sha
+    gateway_manifest["skill_version"] = version
+    desired_gateway["commit"] = target_sha
+    desired_gateway["version"] = version
     new_config = json.dumps(config, indent=2) + "\n"
     new_lock = json.dumps(lock, indent=2) + "\n"
-    changed = config_path.read_text(encoding="utf-8") != new_config or lock_path.read_text(encoding="utf-8") != new_lock
+    new_manifest = json.dumps(manifest, indent=2) + "\n"
+    changed = (
+        config_path.read_text(encoding="utf-8") != new_config
+        or lock_path.read_text(encoding="utf-8") != new_lock
+        or manifest_path.read_text(encoding="utf-8") != new_manifest
+    )
     if changed:
         config_path.write_text(new_config, encoding="utf-8")
         lock_path.write_text(new_lock, encoding="utf-8")
+        manifest_path.write_text(new_manifest, encoding="utf-8")
     return changed
 
 
