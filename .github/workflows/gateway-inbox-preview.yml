@@ -97,6 +97,19 @@ jobs:
           set -euo pipefail
           python scripts/check_target_visibility.py --body-file gateway-request.txt --actor-id "$ACTOR_ID"
 
+      - name: Determine canonical title after request validation
+        id: normalize-title
+        if: steps.contract.outcome == 'success' && steps.target-visibility.outcome == 'success'
+        run: python scripts/normalize_gateway_request_title.py
+
+      - name: Update canonical Gateway request title
+        if: steps.normalize-title.outputs.title != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          CANONICAL_TITLE: ${{ steps.normalize-title.outputs.title }}
+        run: gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" -f "title=$CANONICAL_TITLE" >/dev/null
+
       - name: Validate the request contract and trusted actor
         id: request
         if: steps.contract.outcome == 'success' && steps.target-visibility.outcome == 'success'
