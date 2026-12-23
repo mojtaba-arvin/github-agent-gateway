@@ -22,10 +22,10 @@ REPOSITORY = "owner/target"
 class OperationArtifactRecoveryTests(unittest.TestCase):
     def test_request_payload_requires_exact_gateway_marker(self):
         payload = {"request_id": "gateway-test", "target": {"repository": REPOSITORY}}
-        body = "gateway-request:v1\\n" + json.dumps(payload)
+        body = "gateway-request:v1\n" + json.dumps(payload)
         self.assertEqual(request_payload(body), payload)
         with self.assertRaises(RecoveryJournalError):
-            request_payload("not-a-gateway-request\\n" + json.dumps(payload))
+            request_payload("not-a-gateway-request\n" + json.dumps(payload))
 
     def test_parse_journal_rejects_empty_malformed_and_oversized_artifacts(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -33,7 +33,7 @@ class OperationArtifactRecoveryTests(unittest.TestCase):
             path.write_text("", encoding="utf-8")
             with self.assertRaises(RecoveryJournalError):
                 parse_journal(path)
-            path.write_text("{bad json}\\n", encoding="utf-8")
+            path.write_text("{bad json}\n", encoding="utf-8")
             with self.assertRaises(RecoveryJournalError):
                 parse_journal(path)
             path.write_bytes(b"{}" * (2 * 1024 * 1024))
