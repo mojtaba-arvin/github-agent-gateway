@@ -11,7 +11,11 @@ class DuplicateValidationMetricsTests(unittest.TestCase):
         step=workflow[start:end]
         self.assertIn("DUPLICATE_VALIDATION_STARTED_MS",step)
         self.assertIn("DUPLICATE_VALIDATION_ELAPSED_MS",step)
+        self.assertIn("monotonic_ms()",step)
+        self.assertNotIn("date +%s%3N",step)
         self.assertIn("gh api graphql",step)
+        self.assertIn("monotonic_ms()",step)
+        self.assertNotIn("date +%s%3N",step)
         self.assertIn("requestMatches:search",step)
         self.assertIn("idempotencyMatches:search",step)
         self.assertIn("issueCount",step)
@@ -83,6 +87,8 @@ class DuplicateValidationMetricsTests(unittest.TestCase):
             self.assertIn('includeIdempotency="$INCLUDE_IDEMPOTENCY"', step)
             self.assertIn("idempotencyMatches:search", step)
             self.assertIn("DUPLICATE_VALIDATION_ELAPSED_MS", step)
+            self.assertIn("monotonic_ms()", step)
+            self.assertNotIn("date +%s%3N", step)
             self.assertIn("GITHUB_STEP_SUMMARY", step)
             self.assertIn("first:50", step)
             self.assertIn("comments(last:50)", step)
@@ -136,6 +142,8 @@ class DuplicateValidationMetricsTests(unittest.TestCase):
         workflow = (root / ".github/workflows/gateway-inbox-preview.yml").read_text()
         self.assertIn("GRAPHQL_REQUEST_STARTED_MS", workflow)
         self.assertIn("GRAPHQL_REQUEST_ELAPSED_MS", workflow)
+        self.assertIn("monotonic_ms()", workflow)
+        self.assertNotIn("date +%s%3N", workflow)
         self.assertIn("--usage-file gateway-preview-duplicate-validation-api-usage.json", workflow)
         self.assertIn("gateway-preview-duplicate-validation-api-usage-${{ github.run_id }}", workflow)
         self.assertIn("steps.duplicate-validation.outcome == 'success'", workflow)
@@ -158,6 +166,18 @@ class DuplicateValidationMetricsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaises(ValueError):
                 write_duplicate_validation_usage({"data": {}}, {"graphql_cost": 1}, 80, Path(directory) / "bad.json")
+
+    def test_preview_duplicate_validation_rejects_negative_elapsed_sample(self):
+        import tempfile
+        from pathlib import Path
+        from scripts.check_duplicate_request import write_duplicate_validation_usage
+
+        response = {"data": {"rateLimit": {"cost": 1, "remaining": 4900, "resetAt": "2026-12-23T16:01:19Z"}}}
+        metrics = {"graphql_cost": 1, "idempotency_searches": 0}
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, "non-negative integer"):
+                write_duplicate_validation_usage(response, metrics, -1, Path(directory) / "usage.json")
+
 
 if __name__ == "__main__":
     unittest.main()
