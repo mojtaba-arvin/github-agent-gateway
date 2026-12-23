@@ -171,3 +171,123 @@ class GatewayCapacityScenarioTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TimedIngressAcceptanceTests(unittest.TestCase):
+    """Deterministic, no-network 100/minute queue-selector acceptance model."""
+
+    def simulate(self, *, target_count: int, service_seconds: int = 2) -> dict:
+        base = 2_000
+        # 100 unique durable requests arrive evenly across a 60-second ingress window.
+        requests = [
+            RequestDemand(
+                request_id=f"ingress-{index:03d}",
+                operation="rest.pull_requests.update_branch",
+                target_repository=f"owner/target-{index % target_count:03d}",
+                resource_class=ResourceClass.REST_CORE,
+                priority_class=priority_for_operation("rest.pull_requests.update_branch"),
+                admitted_at_epoch=base + (index * 60) // 100,
+                estimated_cost_units=1,
+                mutates_target=True,
+                due_at_epoch=base + (index * 60) // 100,
+            )
+            for index in range(100)
+        ]
+        # Durable admission is independent of Apply dispatch: all 100 markers exist
+        # before the simulated worker starts selecting due work.
+        durable_ids = {item.request_id for item in requests}
+        admitted_ids: set[str] = set()
+        completed_ids: set[str] = set()
+        active: dict[str, tuple[int, str]] = {}
+        max_global_active = 0
+        max_target_active = 0
+        completed_at_window_end = 0
+        end = base + 600
+
+        for now in range(base, end + 1):
+            for request_id, (finish_at, _target) in list(active.items()):
+                if finish_at <= now:
+                    completed_ids.add(request_id)
+                    del active[request_id]
+
+            if now == base + 60:
+                completed_at_window_end = len(completed_ids)
+
+            pending = [
+                item for item in requests
+                if item.request_id not in admitted_ids and item.due_at_epoch <= now
+            ]
+            active_targets = [target for _finish, target in active.values()]
+            budgets = {
+                resource: ResourceBudget(
+                    resource_class=resource,
+                    remaining_units=10_000,
+                    observed_at_epoch=now,
+                    reset_at_epoch=now + 3_600,
+                )
+                for resource in (
+                    ResourceClass.REST_CORE,
+                    ResourceClass.GRAPHQL_POINTS,
+                    ResourceClass.SEARCH,
+                    ResourceClass.UPLOAD,
+                )
+            }
+            decisions = select_admissions(
+                pending,
+                policy(max_in_flight=5),
+                CapacityState(
+                    budgets=budgets,
+                    active_in_flight_total=len(active),
+                    active_cost_by_resource={ResourceClass.REST_CORE: len(active)},
+                    active_mutations_by_target=frozenset(active_targets),
+                ),
+                now_epoch=now,
+            )
+            for decision in decisions:
+                if not decision.admitted:
+                    continue
+                request = next(item for item in pending if item.request_id == decision.request_id)
+                admitted_ids.add(decision.request_id)
+                active[decision.request_id] = (
+                    now + service_seconds,
+                    request.target_repository,
+                )
+
+            max_global_active = max(max_global_active, len(active))
+            target_counts: dict[str, int] = {}
+            for _finish, target in active.values():
+                target_counts[target] = target_counts.get(target, 0) + 1
+            max_target_active = max(max_target_active, max(target_counts.values(), default=0))
+
+            if len(completed_ids) == 100:
+                return {
+                    "durable": len(durable_ids),
+                    "admitted": len(admitted_ids),
+                    "completed": len(completed_ids),
+                    "completed_by_60s": completed_at_window_end,
+                    "max_global_active": max_global_active,
+                    "max_target_active": max_target_active,
+                    "completion_elapsed_seconds": now - base,
+                }
+
+        self.fail("simulated queue did not drain within the bounded 10-minute horizon")
+
+    def test_100_distinct_targets_accept_and_drain_at_100_per_minute(self):
+        result = self.simulate(target_count=100, service_seconds=2)
+        self.assertEqual(result["durable"], 100)
+        self.assertEqual(result["admitted"], 100)
+        self.assertEqual(result["completed"], 100)
+        self.assertEqual(result["completed_by_60s"], 100)
+        self.assertLessEqual(result["max_global_active"], 5)
+        self.assertEqual(result["max_target_active"], 1)
+        self.assertLessEqual(result["completion_elapsed_seconds"], 62)
+
+    def test_repeated_target_portfolio_preserves_all_work_and_serializes_mutations(self):
+        result = self.simulate(target_count=2, service_seconds=2)
+        self.assertEqual(result["durable"], 100)
+        self.assertEqual(result["admitted"], 100)
+        self.assertEqual(result["completed"], 100)
+        self.assertLess(result["completed_by_60s"], 100)
+        self.assertLessEqual(result["max_global_active"], 5)
+        self.assertEqual(result["max_target_active"], 1)
+        self.assertGreater(result["completion_elapsed_seconds"], 60)
