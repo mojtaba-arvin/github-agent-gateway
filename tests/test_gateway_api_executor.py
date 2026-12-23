@@ -160,6 +160,8 @@ class FakeClient:
         self.milestone_deleted = False
         self.milestone = {"number":3,"open_issues":0,"closed_issues":0,"title":"test","description":"","state":"open","due_on":None}
         self.pages_site = None
+        self.immutable_releases_enabled = False
+        self.immutable_release_readback_override = None
         self.ruleset_deleted = False
         self.review_comments = []
         self.open_issues = []
@@ -276,6 +278,12 @@ class FakeClient:
             return {"name": "old-branch", "protected": False}
         if path.endswith("/compare/main...old-branch"):
             return {"status": "identical", "ahead_by": 0, "behind_by": 0, "commits": [], "files": []}
+        if path.endswith("/immutable-releases"):
+            if self.immutable_release_readback_override is not None:
+                return dict(self.immutable_release_readback_override)
+            if self.immutable_releases_enabled:
+                return {"enabled": True, "enforced_by_owner": False}
+            raise GitHubAPIError(404, "not found")
         if path.endswith("/pages"):
             if self.pages_site is None:
                 raise GitHubAPIError(404, "not found")
@@ -433,6 +441,9 @@ class FakeClient:
             return dict(self.milestone), {}
         if path.endswith("/milestones/3") and method == "DELETE":
             self.milestone_deleted = True
+            return None, {}
+        if path.endswith("/immutable-releases") and method == "PUT":
+            self.immutable_releases_enabled = True
             return None, {}
         if path.endswith("/pages") and method in {"POST", "PUT"}:
             if self.pages_site is None:
@@ -5649,6 +5660,44 @@ class BootstrapRepositoryAdministrationAuditRoutingTests(unittest.TestCase):
         self.assertEqual(adapter.call_args.kwargs["target_installation_id"], 444)
         self.assertEqual(adapter.call_args.kwargs["target_info"]["full_name"], REPO)
         self.assertIs(adapter.call_args.kwargs["client"], client_factory.return_value)
+
+
+class ImmutableReleasePolicyExecutionTests(unittest.TestCase):
+    def test_bodyless_enable_put_succeeds_only_after_enabled_readback(self):
+        client = FakeClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.request", {
+                "method": "PUT", "path": "/immutable-releases",
+            }), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["data"]["verified"])
+        self.assertEqual(result["data"]["verified_fields"], ["enabled"])
+        self.assertEqual(result["data"]["readback"], {
+            "enabled": True, "enforced_by_owner": False,
+        })
+        self.assertEqual(
+            [(method, path) for method, path, _, _ in client.calls],
+            [
+                ("PUT", "/repos/example-org/example-repo/immutable-releases"),
+                ("GET", "/repos/example-org/example-repo/immutable-releases"),
+            ],
+        )
+
+    def test_bodyless_enable_put_rejects_readback_that_does_not_confirm_enabled(self):
+        from gateway.api_executor import _verify_generic_rest_readback
+        with self.assertRaisesRegex(TaskError, "enabled=true"):
+            _verify_generic_rest_readback(
+                "PUT", "/immutable-releases", None,
+                {"enabled": False, "enforced_by_owner": False},
+            )
+
+    def test_bodyless_enable_put_rejects_unexpected_request_body(self):
+        from gateway.api_executor import _verify_generic_rest_readback
+        with self.assertRaisesRegex(TaskError, "bodyless PUT"):
+            _verify_generic_rest_readback(
+                "PUT", "/immutable-releases", {"enabled": True},
+                {"enabled": True, "enforced_by_owner": False},
+            )
 
 
 class MutationLifecycleEvidenceTests(unittest.TestCase):
