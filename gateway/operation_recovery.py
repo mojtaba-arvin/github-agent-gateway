@@ -78,20 +78,16 @@ def build_step_plan(identity: dict[str, Any], steps: Iterable[dict[str, Any]]) -
         by_key[key] = step
         plan_steps.append(step)
     keys = set(by_key)
+    seen: set[str] = set()
     for step in plan_steps:
         missing = set(step["depends_on"]) - keys
         if missing:
             raise RecoveryJournalError(f"unknown dependencies for {step['key']}: {sorted(missing)}")
-    # Topological validation is independent of declaration order.
-    remaining = {key: set(step["depends_on"]) for key, step in by_key.items()}
-    resolved: set[str] = set()
-    while remaining:
-        ready = {key for key, deps in remaining.items() if deps <= resolved}
-        if not ready:
-            raise RecoveryJournalError("operation step dependencies contain a cycle")
-        resolved.update(ready)
-        for key in ready:
-            remaining.pop(key)
+        if not set(step["depends_on"]) <= seen:
+            raise RecoveryJournalError(
+                f"steps must be declared after their dependencies: {step['key']}"
+            )
+        seen.add(step["key"])
     plan_body = {"schema_version": SCHEMA_VERSION, "identity": operation, "steps": plan_steps}
     plan_body["plan_sha256"] = hashlib.sha256(_canonical(plan_body)).hexdigest()
     return plan_body
@@ -184,14 +180,25 @@ def recovery_decisions(
     """Return read-only next actions; ambiguous/started steps are never replayed."""
     by_key = {step["key"]: step for step in plan["steps"]}
     latest: dict[str, str] = {}
+    allowed_transitions = {
+        "": {"step_started"},
+        "step_started": {"step_started", "step_verified", "step_rejected", "step_ambiguous"},
+        "step_ambiguous": {"step_ambiguous", "step_verified"},
+        "step_verified": {"step_verified"},
+        "step_rejected": {"step_rejected"},
+    }
     for record in records:
         if record.get("identity") != plan["identity"] or record.get("plan_sha256") != plan["plan_sha256"]:
             raise RecoveryJournalError("checkpoint identity or plan mismatch")
         key = record.get("step_key")
         step = by_key.get(key)
-        if step is None or record.get("step_id") != step["step_id"] or record.get("event") not in STEP_EVENTS:
+        event = record.get("event")
+        if step is None or record.get("step_id") != step["step_id"] or event not in STEP_EVENTS:
             raise RecoveryJournalError("checkpoint does not match the operation plan")
-        latest[key] = record["event"]
+        previous = latest.get(key, "")
+        if event not in allowed_transitions[previous]:
+            raise RecoveryJournalError(f"invalid checkpoint transition for {key}: {previous} -> {event}")
+        latest[key] = event
     decisions: list[dict[str, str]] = []
     verified: set[str] = set()
     blocked = False
