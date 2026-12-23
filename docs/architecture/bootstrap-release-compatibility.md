@@ -8,8 +8,9 @@ Existing-consumer Template Update consumes an immutable Bootstrap release commit
 
 - Bootstrap publishes immutable release assets and the canonical `bootstrap-compatibility.json` descriptor.
 - Gateway is the only writer to its own source registry, API contract, schemas, catalog, tests, and Skill documentation.
-- The reconciler runs in Gateway Actions using only Gateway's own `GITHUB_TOKEN` permissions to create a Gateway Issue, branch, and PR.
-- Bootstrap receives no Gateway token, PAT, App key, installation token, or write permission.
+- The reconciler runs in Gateway Actions with two short-lived, repository-scoped GitHub App installation tokens: a read-only token limited to the public Bootstrap repository and a writer token limited to Gateway with Contents, Issues, and Pull Requests permissions.
+- The workflow's implicit `GITHUB_TOKEN` is read-only and is never used for reconciliation writes or auto-merge.
+- Bootstrap receives no Gateway write credential, PAT, App private key, or cross-repository mutation authority; the Bootstrap-scoped token is read-only and is minted by Gateway at runtime.
 - A Bootstrap release remains valid even when Gateway is offline or rejects its descriptor.
 
 ## Release qualification

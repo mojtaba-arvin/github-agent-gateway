@@ -13,9 +13,7 @@ on:
         type: string
 
 permissions:
-  contents: write
-  issues: write
-  pull-requests: write
+  contents: read
 
 concurrency:
   group: bootstrap-release-compatibility-reconciliation
@@ -38,16 +36,39 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Mint read-only Bootstrap source token
+        id: bootstrap-source-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: github-repository-bootstrap
+          permission-contents: read
+
+      - name: Mint least-privilege Gateway compatibility writer token
+        id: gateway-write-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: github-agent-gateway
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+
       - name: Verify stable Bootstrap release provenance and reconcile source pins
         id: reconcile
         env:
-          GITHUB_TOKEN: ${{ github.token }}
+          BOOTSTRAP_GITHUB_TOKEN: ${{ steps.bootstrap-source-token.outputs.token }}
+          GATEWAY_GITHUB_TOKEN: ${{ steps.gateway-write-token.outputs.token }}
         run: python scripts/reconcile_bootstrap_compatibility.py
 
       - name: Enable normal policy-gated auto-merge for generated compatibility PR
         if: steps.reconcile.outputs.pull_request_url != ''
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-write-token.outputs.token }}
           PR_URL: ${{ steps.reconcile.outputs.pull_request_url }}
         run: gh pr merge "$PR_URL" --auto --squash --repo "$GITHUB_REPOSITORY"
 

@@ -31,15 +31,20 @@ class ReconcileError(RuntimeError):
 
 
 class GitHub:
-    def __init__(self, token: str):
-        if not token:
-            raise ReconcileError("GITHUB_TOKEN is required")
-        self.token = token
+    def __init__(self, bootstrap_read_token: str, gateway_write_token: str):
+        if not bootstrap_read_token:
+            raise ReconcileError("BOOTSTRAP_GITHUB_TOKEN is required for immutable public release reads")
+        if not gateway_write_token:
+            raise ReconcileError("GATEWAY_GITHUB_TOKEN is required for Gateway repository mutations")
+        self.bootstrap_read_token = bootstrap_read_token
+        self.gateway_write_token = gateway_write_token
 
     def request(self, method: str, url: str, payload: Any = None, *, binary: bool = False):
         data = None if payload is None else json.dumps(payload).encode("utf-8")
+        path = urllib.parse.urlsplit(url).path
+        token = self.bootstrap_read_token if BOOTSTRAP_REPOSITORY in path else self.gateway_write_token
         headers = {
-            "Authorization": f"Bearer {self.token}",
+            "Authorization": f"Bearer {token}",
             "Accept": "application/vnd.github+json" if not binary else "application/octet-stream",
             "X-GitHub-Api-Version": "2022-11-28",
             "User-Agent": "gateway-bootstrap-compatibility-reconciler",
@@ -581,9 +586,10 @@ def reconcile(gh: GitHub, release: dict[str, Any]) -> str:
 
 
 def main() -> int:
-    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    bootstrap_read_token = os.environ.get("BOOTSTRAP_GITHUB_TOKEN")
+    gateway_write_token = os.environ.get("GATEWAY_GITHUB_TOKEN")
     try:
-        gh = GitHub(token or "")
+        gh = GitHub(bootstrap_read_token or "", gateway_write_token or "")
         releases = discover(gh)
         if not releases:
             print("No Bootstrap release with a verified compatibility descriptor is available.")
