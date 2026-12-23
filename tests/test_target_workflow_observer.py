@@ -644,7 +644,8 @@ class GatewayResultTerminalPublicationTests(unittest.TestCase):
         request.side_effect = fake_request
         observer.update_gateway_result_target_outcome("gateway-token", GATEWAY, 7, record, "target_succeeded", "success")
         patch_call = next(call for call in request.call_args_list if call.args[1] == "PATCH")
-        updated = json.loads(patch_call.args[3]["body"].split("JSON result:\n", 1)[1])
+        updated = observer.extract_result_json(patch_call.args[3]["body"])
+        self.assertIsNotNone(updated)
         self.assertEqual(updated["status"], "dispatched")
         self.assertEqual(updated["data"]["status"], "target_succeeded")
         self.assertEqual(updated["data"]["conclusion"], "success")
