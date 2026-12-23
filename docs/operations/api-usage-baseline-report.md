@@ -110,6 +110,12 @@ For every sample, append a row to the report or link a machine-readable sanitize
 
 | Class / mode | Run ID | Artifact ID | Credential class | Resource bucket | Sample timestamp (UTC) | API attempts | Runner wait (s) | Execution (s) | Status / censoring |
 |---|---:|---:|---|---|---|---:|---:|---:|---|
-| pending | — | — | — | — | — | — | — | — | No new observation recorded |
+| Queue scan | #51354014592 | 17671122217 | installation | REST Core | 2026-12-23 14:18:29 | 13 total / 3 installation | 8 | 17 | success |
+| Queue scan | #51352889127 | 17670978905 | installation | REST Core | 2026-12-23 14:13:03 | 14 total / 3 installation | 6 | 19 | success |
+| Queue scan | #51353928843 | 17671353159 | installation | REST Core | 2026-12-23 14:18:00 | 14 total / 3 installation | 6 | 22 | success |
+| Queue scan | #51351678785 | 17670612878 | installation | REST Core | 2026-12-23 14:08:07 | 49 total / 11 installation | 24 | 58 | success |
+| Queue scan | #51352447665 | 17670927610 | installation | REST Core | 2026-12-23 14:11:02 | 15 total / 3 installation | 7 | 23 | success |
+| Queue scan | #51352964599 | 17671680951 | installation | REST Core | 2026-12-23 14:13:26 | 13 total / 3 installation | 6 | 14 | success |
+| Queue scan | #51346002987 | 17670555428 | installation | REST Core | 2026-12-23 13:59:26 | 40 total / 3 installation | 1,192 | 60 | success |
 
-The ledger is intentionally empty until an exact live run and artifact have been read back. Existing historical samples remain scoped to their original workload class.
+The seven rows above are newly read-back, completed logical queue-scan runs. Their 158 total API attempts include both installation and job-token traffic; only the 29 installation REST Core calls belong to the App installation budget. Do not combine the job-token Search/Core groups with installation usage. For these seven samples, queue-scan operation elapsed p50/p95 is 6,653/25,942 ms; installation REST Core group elapsed p50/p95 is 1,776/4,004 ms. The corresponding `discover` job runner wait p50/p95 is 7/1,192 seconds and execution p50/p95 is 22/60 seconds. The 1,192-second wait is a real outlier (job created 13:38:49Z, started 13:58:41Z), not API latency. These seven samples qualify only the queue-scan class in this observed window; they do not complete the other workload classes or authorize production limits.
