@@ -447,12 +447,12 @@ def _get_inventory(repo: str, github_token: str, app_token: str, record: dict[st
         )
     merged_prs_by_sha = _merged_pr_proofs(app_token, record["refs"])
     ruleset_summaries = _paginated(
-        github_token, f"repos/{repo}/rulesets?includes_parents=true&per_page=100"
+        app_token, f"repos/{repo}/rulesets?includes_parents=true&per_page=100"
     )
     rulesets = []
     for summary in ruleset_summaries:
         if summary.get("enforcement") == "active" and summary.get("target") == "branch":
-            rulesets.append(_run_gh(github_token, f"repos/{repo}/rulesets/{summary['id']}"))
+            rulesets.append(_run_gh(app_token, f"repos/{repo}/rulesets/{summary['id']}"))
     inventory = dict(graph)
     inventory.update({
         "branches": branches,
