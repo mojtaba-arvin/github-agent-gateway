@@ -18,6 +18,7 @@ from urllib.parse import quote
 
 from .api_executor import GitHubAPIError, _result
 from .task import TaskError
+from .result_rendering import extract_result_json
 
 GATEWAY_REPOSITORY = "mojtaba-arvin/github-agent-gateway"
 MANIFEST_PATH = "bootstrap-manifest.json"
@@ -33,9 +34,8 @@ def _terminal_result(comments: list[dict[str, Any]], request_id: str) -> tuple[d
         if marker not in body:
             continue
         raw = body.split(marker, 1)[1].strip()
-        try:
-            parsed = json.loads(raw)
-        except (TypeError, ValueError):
+        parsed = extract_result_json(body)
+        if parsed is None:
             continue
         if isinstance(parsed, dict) and parsed.get("request_id") == request_id:
             matches.append((parsed, raw))
@@ -126,9 +126,8 @@ def _gh024_from_issue(gateway_client: Any, issue_number: int, authorization_issu
         raw = comment_body
         if "JSON result:" in comment_body:
             raw = comment_body.split("JSON result:", 1)[1].strip()
-            try:
-                parsed = json.loads(raw)
-            except (TypeError, ValueError):
+            parsed = extract_result_json(comment_body)
+            if parsed is None:
                 continue
             if not isinstance(parsed, dict) or parsed.get("request_id") != request_id:
                 continue

@@ -759,7 +759,7 @@ jobs:
               f"Gateway App: {app_slug}[bot]\n"
               f"Atomic claim evidence: {os.environ.get('CLAIM_MUTATION_COUNT','0')} writes; sha256={os.environ.get('CLAIM_MUTATION_EVIDENCE_SHA256','')}\n"
               f"Status: {result.get('status','unknown')}\n"
-              f"Workflow run: {os.environ['RUN_URL']}\n\nJSON result:\n"+rendered)
+              f"Workflow run: {os.environ['RUN_URL']}\n\nJSON result:\n" + "```json\n" + rendered + "\n```")
           Path("gateway-comment.txt").write_text(body,encoding="utf-8")
           PY
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-comment.txt)"

@@ -7,6 +7,7 @@ from pathlib import Path
 # Direct script execution starts in scripts/; restore the repository import root.
 ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
+from gateway.result_rendering import extract_result_json
 from typing import Any
 from gateway.rate_limit import is_rate_limit_response
 from gateway.api_usage import ApiUsageCollector, capture_api_usage, operation_variant_for_request, record_api_request
@@ -989,15 +990,9 @@ def parse_result(body:str)->dict[str,Any]|None:
         parsed["stage"]=fields["Stage"]
     if fields.get("Retryable"):
         parsed["retryable"]=fields["Retryable"].strip().lower()=="true"
-    payload_marker="JSON result:"
-    if payload_marker in body:
-        encoded=body.split(payload_marker,1)[1].strip()
-        try:
-            payload,_=json.JSONDecoder().raw_decode(encoded)
-        except (ValueError,TypeError):
-            payload=None
-        if isinstance(payload,dict) and payload:
-            parsed["payload"]=payload
+    payload = extract_result_json(body)
+    if isinstance(payload, dict) and payload:
+        parsed["payload"] = payload
     return parsed
 
 def parse_actions_run_id(url:str,repository:str,server_url:str="https://github.com")->str|None:
