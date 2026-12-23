@@ -256,7 +256,7 @@ These operation-level observations improve GH-001/GH-005 cost and runner evidenc
 
 ### Preview duplicate-validation telemetry — request-only variant (2026-12-23)
 
-After PR #13756 merged (commit `3ec953e1785a88e1aa3f3624ba69f3b60803db5e`), five naturally occurring successful Preview runs produced the new schema-v4 duplicate-validation artifact. All five are the same `gateway.inbox.preview.duplicate_validation/duplicate_validation_request_only` operation variant, one `job_token` GraphQL request each, resource class `graphql_points`, observed cost **1 point** each. The request elapsed values are the measured GraphQL HTTP durations, not total Preview job duration. For this five-sample request-only population, GraphQL request elapsed p50/p95 is **930 / 2,083 ms**, runner wait p50/p95 is **7 / 8 s**, and Preview job duration p50/p95 is **12 / 13 s**.
+After PR #13756 merged (commit `3ec953e1785a88e1aa3f3624ba69f3b60803db5e`), six naturally occurring successful Preview runs produced the new schema-v4 duplicate-validation artifact. All six are the same `gateway.inbox.preview.duplicate_validation/duplicate_validation_request_only` operation variant, one `job_token` GraphQL request each, resource class `graphql_points`, observed cost **1 point** each. The request elapsed values are the measured GraphQL HTTP durations, not total Preview job duration. For this six-sample request-only population, GraphQL request elapsed p50/p95 is **930 / 2,083 ms**, runner wait p50/p95 is **7 / 8 s**, and Preview job duration p50/p95 is **12 / 16 s**.
 
 | Preview run | Artifact ID | GraphQL request elapsed (ms) | Cost units | Runner wait (s) | Preview job duration (s) | Outcome |
 |---:|---:|---:|---:|---:|---:|---|
@@ -265,10 +265,9 @@ After PR #13756 merged (commit `3ec953e1785a88e1aa3f3624ba69f3b60803db5e`), five
 | 51372673724 | 17680130475 | 531 | 1 | 7 | 11 | success |
 | 51372731449 | 17680265204 | 674 | 1 | 6 | 13 | success |
 | 51373109821 | 17680441056 | 2,083 | 1 | 6 | 12 | success |
+| 51373663167 | 17677729752 | 2,055 | 1 | 8 | 16 | success |
 
-This meets the five-observation threshold **only** for the request-only Preview duplicate-validation variant and its job-token GraphQL Points bucket. All five artifacts contain a single job-token GraphQL attempt, and their rate-limit remaining values are cumulative provider snapshots with reset timestamps; do not subtract them across runs. These samples do not cover the idempotency-enabled Preview variant, App-installation traffic, Preview-to-queue wake, or Apply target execution. Do not combine them with installation-token operation costs or claim a complete Preview/Bootstrap capacity baseline.
-
-
+This meets the five-observation threshold **only** for the request-only Preview duplicate-validation variant and its job-token GraphQL Points bucket. All six artifacts contain a single job-token GraphQL attempt, and their rate-limit remaining values are cumulative provider snapshots with reset timestamps; do not subtract them across runs. These samples do not cover the idempotency-enabled Preview variant, App-installation traffic, Preview-to-queue wake, or Apply target execution. Do not combine them with installation-token operation costs or claim a complete Preview/Bootstrap capacity baseline yet.
 ### Second post-prefilter candidate-bearing observer run (2026-12-23)
 
 Run [#51373439789](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/51373439789) discovered one real lifecycle candidate and completed both discovery and observation successfully. Its discover artifact #17677569924 recorded 5 installation attempts (1 GraphQL Points request and 4 REST Core requests) over 3,136 ms. The verification artifact recorded 2 REST Core GETs over 862 ms. The observe artifact recorded 18 REST Core attempts over 9,070 ms, including one DELETE, four PATCH/POST mutation calls combined, and the remaining read operations; all listed groups were successful except one 4xx label lookup. The discover job runner wait/execution were 8 / 10 seconds; the observe job runner wait/execution were 7 / 22 seconds. The observe job completed successfully.
