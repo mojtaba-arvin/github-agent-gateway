@@ -16,10 +16,7 @@ concurrency:
 
 jobs:
   cleanup-reviewed-branch-batch:
-    if: >-
-      github.event.issue.pull_request == null &&
-      github.event.comment.user.id == 6056661 &&
-      startsWith(github.event.comment.body, 'gateway-branch-cleanup-batch:v1')
+    if: startsWith(github.event.comment.body, 'gateway-branch-cleanup-batch:v1')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -40,6 +37,7 @@ jobs:
           AUTH_ISSUE_AUTHOR_ID: ${{ github.event.issue.user.id }}
           AUTH_ISSUE_STATE: ${{ github.event.issue.state }}
           CLEANUP_COMMENT_BODY: ${{ github.event.comment.body }}
+          CLEANUP_COMMENT_AUTHOR_ID: ${{ github.event.comment.user.id }}
           GATEWAY_OWNER: ${{ github.repository_owner }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
@@ -51,6 +49,8 @@ jobs:
 
           body = os.environ.get("AUTH_ISSUE_BODY") or ""
           comment = os.environ.get("CLEANUP_COMMENT_BODY") or ""
+          if os.environ.get("CLEANUP_COMMENT_AUTHOR_ID") != "6056661":
+              raise SystemExit("batch command comment must be authored by the trusted owner")
           if os.environ.get("AUTH_ISSUE_STATE") != "closed" or os.environ.get("AUTH_ISSUE_AUTHOR_ID") != "6056661":
               raise SystemExit("authorization issue must be closed and authored by the owner")
           lines = body.splitlines()
