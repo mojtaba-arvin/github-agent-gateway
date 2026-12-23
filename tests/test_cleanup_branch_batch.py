@@ -94,7 +94,7 @@ class BatchAuthorizationTests(unittest.TestCase):
             make_record(ref="heads/feature\\\\name"),
         )
         for record in records:
-            body = "gateway-authorization:v1\\n" + json.dumps(record)
+            body = "gateway-authorization:v1\n" + json.dumps(record)
             with self.subTest(record=record), self.assertRaises(CleanupError):
                 parse_authorization(body, REPO)
 
