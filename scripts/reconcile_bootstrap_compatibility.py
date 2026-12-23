@@ -158,12 +158,12 @@ def verify_gateway_child_pin(archive_payload: bytes, version: str) -> dict[str, 
     prefix = f"github-repository-bootstrap-{version}/"
     try:
         with zipfile.ZipFile(io.BytesIO(archive_payload)) as archive:
-            names = set(archive.namelist())
+            members = archive.namelist()
 
             def read_json(path: str) -> dict[str, Any]:
                 name = prefix + path
-                if name not in names:
-                    raise ReconcileError(f"Bootstrap {version} archive is missing {path}")
+                if members.count(name) != 1:
+                    raise ReconcileError(f"Bootstrap {version} archive must contain exactly one {path}")
                 try:
                     value = json.loads(archive.read(name).decode("utf-8"))
                 except (UnicodeError, json.JSONDecodeError, KeyError) as error:
@@ -206,7 +206,9 @@ def verify_gateway_child_pin(archive_payload: bytes, version: str) -> dict[str, 
         raise ReconcileError(f"Bootstrap {version} Gateway child locator and Skill lock disagree")
 
     gateway = manifest.get("gateway")
-    component = manifest.get("desired_state", {}).get("components", {}).get("github-agent-gateway")
+    desired = manifest.get("desired_state")
+    components = desired.get("components") if isinstance(desired, dict) else None
+    component = components.get("github-agent-gateway") if isinstance(components, dict) else None
     expected = {
         "repository": repository,
         "commit": ref,
