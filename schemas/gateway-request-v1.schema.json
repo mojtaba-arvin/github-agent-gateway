@@ -298,7 +298,7 @@
                       "properties": {
                         "source_commit": {
                           "not": {
-                            "const": "c8778886fda3d490cb95e9d02bfe25fad79b6031"
+                            "const": "41b015994c617fd1921d79c96daf1fc04fef08c6"
                           }
                         }
                       },
