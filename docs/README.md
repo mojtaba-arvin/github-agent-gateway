@@ -56,3 +56,7 @@ For implementers who need exact capability and permission inventories:
 - [Python/PyPI release](maintainers/python-pypi-release.md) — separate opt-in release path, approval boundary, and publication evidence.
 
 Privileged repository API operations use the central Gateway Issue Inbox and registered operation catalog. The repository-local task runner remains read-only.
+
+## Architecture
+
+- [Reconciliation](architecture/reconciliation.md) — typed reasons, bounded read-only verification, idempotent owner notices, and resolution metrics.

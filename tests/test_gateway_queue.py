@@ -838,7 +838,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
                  patch("scripts.process_gateway_queue.api",return_value=(None,{})) as api_mock:
                 items=[]
                 index_manual_review("token","mojtaba-arvin","github-agent-gateway",
-                    "mojtaba-arvin/github-agent-gateway","1485549376",issue,record,items)
+                    "mojtaba-arvin/github-agent-gateway","1485549376",issue,record,items,comments=[])
             self.assertEqual(api_mock.call_count,5)
             self.assertIn("gateway-reconciliation-required",api_mock.call_args_list[1].args[3]["labels"])
             self.assertIn("/labels/gateway-request",api_mock.call_args_list[2].args[2])
@@ -1161,7 +1161,8 @@ class GatewayQueueRecordTests(unittest.TestCase):
             "html_url":"https://github.com/mojtaba-arvin/github-agent-gateway/issues/13795#issuecomment-901",
             "created_at":"2026-12-23T16:04:00Z","body":body}])
         self.assertEqual(terminal["status"],"manual_review")
-        self.assertNotIn("terminal_status",terminal)
+        self.assertEqual(terminal["terminal_status"], "RESULT_UNCONFIRMED")
+        self.assertEqual(terminal["reconciliation_reason_code"], "UNMATCHED_WORKFLOW_DISPATCH")
         self.assertEqual(terminal["terminal_result_comment_id"],"901")
         self.assertIn("/issues/13795#issuecomment-901",terminal["terminal_result_url"])
         self.assertEqual(terminal["terminal_result_run"],run_url)
