@@ -46,9 +46,13 @@ Contract:
 - The Issue must be closed, must not be a pull request, and must be authored by the same GitHub user as each child request.
 - Compute SHA-256 over the exact UTF-8 Issue body, including the marker and newline. Do not normalize whitespace or reserialize the JSON before hashing.
 
-## Child requests
+## Execution modes
 
-Create one ordinary `rest.refs.delete` Gateway request per branch. Every child request carries the same authorization Issue number, body digest, and reviewed default-branch name:
+For large reviewed cleanups, use the canonical [single-run GH-005 batch workflow](../reference/gateway/branch-cleanup-batch.md). It accepts one closed authorization Issue for up to 100 refs, mints one target-repository-scoped App token, performs shared inventory once, and returns a per-ref terminal result from one workflow run. This is the preferred path for bulk retirement; do not create N child Issues for N branches.
+
+### Per-ref Issue Inbox compatibility mode
+
+The original child-request mode remains supported for small or independently scheduled work. Create one ordinary `rest.refs.delete` Gateway request per branch. Every child request carries the same authorization Issue number, body digest, and reviewed default-branch name:
 
 ```json
 {
