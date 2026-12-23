@@ -334,37 +334,73 @@ def _paginated(token: str, endpoint: str, collection_key: str | None = None) -> 
 
 
 
+def _graphql_error_category(error: dict[str, Any]) -> str:
+    """Classify a GraphQL preflight failure without exposing response payloads."""
+    extensions = error.get("extensions")
+    code = extensions.get("code", "") if isinstance(extensions, dict) else ""
+    kind = error.get("type", "")
+    message = error.get("message", "")
+    signal = " ".join(
+        value.lower() for value in (code, kind, message) if isinstance(value, str)
+    )
+    if any(term in signal for term in ("forbidden", "unauthorized", "permission", "resource not accessible")):
+        return "permission"
+    if any(term in signal for term in ("timeout", "timed out", "connection", "network", "unavailable", "rate limit")):
+        return "network"
+    if any(term in signal for term in ("invalid json", "malformed", "unexpected response", "parse error")):
+        return "invalid_response"
+    return "graphql"
+
+
+def _redact_graphql_diagnostic_message(message: str) -> str:
+    """Keep useful diagnostics while removing common identity and secret values."""
+    message = " ".join(message.split())
+    patterns = (
+        (r"(?i)\b(?:gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+)\b", "[redacted]"),
+        (r"(?i)\bBearer\s+[^\s,;]+", "Bearer [redacted]"),
+        (r"(?i)\b(?:token|secret|password|authorization|cookie|client_secret)\s*[:=]\s*[^\s,;]+", "[redacted]"),
+        (r"(?i)https?://[^\s\])}>,;]+", "[url]"),
+        (r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", "[email]"),
+        (r"\b[0-9a-f]{8}-[0-9a-f-]{27,}\b", "[id]"),
+        (r"\b[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\b", "[repository]"),
+    )
+    for pattern, replacement in patterns:
+        message = re.sub(pattern, replacement, message)
+    return message[:240]
+
+
 def _safe_graphql_error_details(errors: Any) -> str:
-    """Return bounded GraphQL diagnostics without echoing queries or credentials."""
+    """Return bounded, categorized GraphQL diagnostics with identifiers and secrets redacted."""
     if not isinstance(errors, list):
-        return "unspecified GraphQL error"
+        return "category=invalid_response unspecified GraphQL error"
     summaries: list[str] = []
     for error in errors[:5]:
         if not isinstance(error, dict):
             continue
-        parts: list[str] = []
+        parts: list[str] = ["category=" + _graphql_error_category(error)]
         extensions = error.get("extensions")
         error_code = extensions.get("code") if isinstance(extensions, dict) else None
         if isinstance(error_code, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", error_code):
             parts.append("code=" + error_code)
         error_type = error.get("type")
-        if isinstance(error_type, str) and error_type:
-            parts.append("type=" + " ".join(error_type.split())[:80])
+        if isinstance(error_type, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]{0,79}", error_type):
+            parts.append("type=" + error_type)
         path = error.get("path")
         if isinstance(path, list) and path:
-            safe_path = ".".join(str(item)[:80] for item in path[:8] if isinstance(item, (str, int)))
-            if safe_path:
-                parts.append("path=" + safe_path)
+            safe_segments = [
+                str(item) if type(item) is int and 0 <= item <= 999 else item
+                for item in path[:8]
+                if (type(item) is int and 0 <= item <= 999)
+                or (isinstance(item, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", item))
+            ]
+            if safe_segments:
+                parts.append("path=" + ".".join(map(str, safe_segments)))
         message = error.get("message")
         if isinstance(message, str) and message:
-            message = " ".join(message.split())
-            message = re.sub(r"(?i)\b(?:gh[pousr]_[A-Za-z0-9_]+|Bearer\s+\S+)", "[redacted]", message)
-            parts.append("message=" + message[:240])
-        if parts:
+            parts.append("message=" + _redact_graphql_diagnostic_message(message))
+        if len(parts) > 1:
             summaries.append(" ".join(parts))
-    return "; ".join(summaries)[:1200] or "unspecified GraphQL error"
-
-
+    return "; ".join(summaries)[:1200] or "category=invalid_response unspecified GraphQL error"
 def _graphql(
     token: str,
     query: str,
