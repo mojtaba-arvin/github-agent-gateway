@@ -221,7 +221,7 @@ jobs:
           fi
           if [[ -z "$issue_number" ]]; then
             issue_url="$(gh issue create --repo "$GITHUB_REPOSITORY" \
-              --title "chore(release): promote gateway self-pin to $RELEASE_TAG" \
+              --title "chore(release): promote gateway self-pin" \
               --body "$marker
 
           Tracks the automatic post-publication update of the Gateway locator, Skill lock, and bootstrap desired-state manifest to $RELEASE_SHA ($version).")"
@@ -247,7 +247,7 @@ jobs:
             --repository "$GITHUB_REPOSITORY"
           git add .github/agent-gateway.json .github/agent-gateway-skill.json bootstrap-manifest.json
           if ! git diff --cached --quiet; then
-            git commit -m "chore(release): promote Gateway self-pin to $RELEASE_TAG"
+            git commit -m "chore(release): promote gateway self-pin for release"
             git push origin "$branch"
           fi
           pr_data="$(gh pr list --repo "$GITHUB_REPOSITORY" --state all --head "$branch" --json number,state,mergedAt)"
