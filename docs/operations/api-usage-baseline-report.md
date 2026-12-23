@@ -149,3 +149,26 @@ Five completed `Gateway target workflow lifecycle observer` runs were read back 
 Nearest-rank statistics for this single idle-discovery class (n=5): discovery elapsed p50/p95 **17,929 / 22,677 ms**; installation GraphQL group elapsed p50/p95 **14,798 / 18,562 ms**; installation REST Core group elapsed p50/p95 **3,131 / 4,115 ms**. Each run recorded 40 installation GraphQL points and 4 installation REST Core calls, all with 2xx status. Resource snapshots are retained in the individual artifacts and must not be subtracted across runs because they are cumulative snapshots.
 
 Interpretation: the observer's idle discovery pass has a measurable GraphQL-heavy API footprint even when it finds no lifecycle work. This qualifies only the `gateway.target_workflow_observer/discover` idle class. Since the `observe` job was skipped in all five runs, this sample does not provide target Actions-read cost, mutation/read-back evidence, runner wait, target execution time, or any Apply/Preview workload coverage. Do not treat the five discovery runs as the missing five Apply or target-observation samples.
+
+
+### Root-cause attribution and post-prefilter live validation (2026-12-23)
+
+Five pre-change idle observer runs (IDs 51365701367, 51365849761, 51366390824, 51352284832, 51366292108) each fetched 40 GraphQL batches and 4 REST Core requests. Live inventory established the source: `gateway-target-run` matched zero issues; `gateway-manual-review` matched 200 issues across two REST pages, all closed. Inspection of all 200 bodies found no `workflow.run.cancel` request envelope (7 other Gateway envelopes and 193 legacy/non-envelope bodies). The observer nevertheless loaded comments for all 200 manual-review issues, causing 40 GraphQL calls at five issues per batch.
+
+The safe prefilter was implemented and merged in PR #13740 (commit `82da6e5d1deae630ac42313b5f43892446aac9a1`) and tracked by #13735. It selects only exact `gateway-request:v1` envelopes with operation `workflow.run.cancel` before comment retrieval; the existing authenticated result/run validator remains authoritative and closed cancellation issues remain eligible.
+
+The first post-change run with an actual lifecycle candidate was [#51367894977](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/51367894977). Its discover artifact #17677063097 recorded 5 API attempts (1 GraphQL call / 1 point, 4 REST Core calls) and 5,558 ms elapsed. Verify/observe artifact #17678251077 recorded 2 verification calls (807 ms) and 13 observation calls (6,508 ms); the observe job completed successfully and target Issue #13739 was closed. This run did not perform the former 40 GraphQL batches over the 200 unrelated manual-review issues.
+
+Compared with the five pre-change idle samples, the post-change candidate discovery used 1 rather than 40 GraphQL calls and 5 rather than 44 total discovery API attempts. This is a bounded live validation with one real candidate, not an idle-to-idle controlled benchmark or a general production percentile. It does not provide Preview wake or Apply execution capacity evidence.
+
+
+### Additional post-prefilter idle observer samples (2026-12-23)
+
+Two additional post-prefilter **idle** observer runs provide direct no-candidate validation. In both runs, discovery succeeded and the `observe` job was skipped:
+
+| Run ID | Artifact ID | Discovery elapsed | API attempts | GraphQL calls | REST Core calls |
+|---:|---:|---:|---:|---:|---:|
+| 51368228505 | 17677122794 | 2,785 ms | 4 | 0 | 4 |
+| 51368388918 | 17677382438 | 2,821 ms | 4 | 0 | 4 |
+
+Both artifacts report installation credentials and successful 2xx REST calls. No GraphQL groups are present. These two idle samples are consistent with the prefilter eliminating the previous 40 GraphQL comment batches. The sample size is only n=2, so no p50/p95 is published and this does not meet the five-observation controlled-baseline requirement. Together with the candidate-bearing run #51367894977 (1 GraphQL + 4 REST calls), these runs show the optimized discovery path retains the ability to discover a real candidate while avoiding comment reads for irrelevant manual-review issues.
