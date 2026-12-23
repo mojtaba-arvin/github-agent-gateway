@@ -223,6 +223,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         baseline_template["preview"]["values"]["source_commit"] = "41b015994c617fd1921d79c96daf1fc04fef08c6"
         baseline_template["apply"]["values"]["source_commit"] = "41b015994c617fd1921d79c96daf1fc04fef08c6"
         files["docs/reference/gateway/github-app-capabilities.json"] = json.dumps(baseline_catalog, indent=2, ensure_ascii=False) + "\n"
+        files["tests/test_bootstrap_adoption_contract.py"] = files["tests/test_bootstrap_adoption_contract.py"].replace("5ee42534d48b3a4ce0ded5daf30e669754735dee", "41b015994c617fd1921d79c96daf1fc04fef08c6")
         before_schema = json.loads(files["schemas/gateway-request-v1.schema.json"])
         adoption = next(item for item in before_schema["allOf"] if item.get("if", {}).get("properties", {}).get("operation", {}).get("const") == "bootstrap.adoption")
         initial_adoption_preview = next(item for item in adoption["then"]["properties"]["params"]["oneOf"] if item.get("properties", {}).get("operation", {}).get("const") == "preview")
