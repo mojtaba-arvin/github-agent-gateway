@@ -24,6 +24,8 @@ The scheduled/manual workflow paginates all public stable Bootstrap releases and
 
 The tag/release commit and functional source commit are different fields and are never substituted for each other. Unsupported or contradictory metadata fails closed.
 
+A release with a valid descriptor but an invalid Gateway Child locator/Skill lock is not eligible. The reconciler inspects the verified source ZIP, checks the locator, lock, and manifest tuple, then reads VERSION from the exact immutable Gateway ref. A child-pin mismatch is recorded as a skipped release, not a global discovery failure, so an older invalid historical release cannot prevent a newer valid release from being considered.
+
 ## Reconciliation transaction
 
 The GH-021 capability catalog stores the current Template Update release version, tag, release commit, functional source commit, and descriptor digest. The reconciler compares verified descriptors by numeric semantic version, rejects downgrades, and selects the newest verified release.
