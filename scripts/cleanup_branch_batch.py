@@ -219,6 +219,11 @@ def validate_inventory_partial(
     record: dict[str, Any], inventory: dict[str, Any]
 ) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
     """Validate every ref independently while keeping shared inventory failures fatal."""
+    if inventory.get("default_branch") != {
+        "name": record["default_branch"],
+        "sha": record["expected_default_branch_sha"],
+    }:
+        raise CleanupError("default branch name or SHA changed after batch authorization")
     plan: list[dict[str, Any]] = []
     rejected: list[dict[str, str]] = []
     for entry in record["refs"]:
@@ -394,6 +399,7 @@ def _merged_pr_proofs(
     """Fetch exact-commit merged-PR proofs with bounded GraphQL alias batches."""
     deletes = [entry for entry in refs if entry["disposition"] == "DELETE"]
     proofs: dict[str, list[dict[str, Any]]] = {}
+    last_rate: dict[str, Any] = {}
     for offset in range(0, len(deletes), chunk_size):
         chunk = deletes[offset:offset + chunk_size]
         aliases = []
@@ -405,6 +411,7 @@ def _merged_pr_proofs(
             )
         query = "query { " + " ".join(aliases) + " rateLimit { remaining resetAt cost } }"
         data = _graphql(token, query)
+        last_rate = data.get("rateLimit") or last_rate
         for index, entry in enumerate(chunk):
             commit = data.get(f"proof_{index}") or {}
             connection = commit.get("associatedPullRequests") or {}
@@ -416,7 +423,7 @@ def _merged_pr_proofs(
                 }
                 for pr in connection.get("nodes", []) if isinstance(pr, dict)
             ]
-    return proofs
+    return proofs, last_rate
 
 
 def _get_inventory(repo: str, github_token: str, app_token: str, record: dict[str, Any]) -> dict[str, Any]:
@@ -445,7 +452,9 @@ def _get_inventory(repo: str, github_token: str, app_token: str, record: dict[st
                 "workflow_runs",
             )
         )
-    merged_prs_by_sha = _merged_pr_proofs(app_token, record["refs"])
+    merged_prs_by_sha, proof_rate = _merged_pr_proofs(app_token, record["refs"])
+    if proof_rate:
+        rate = proof_rate
     ruleset_summaries = _paginated(
         app_token, f"repos/{repo}/rulesets?includes_parents=true&per_page=100"
     )
