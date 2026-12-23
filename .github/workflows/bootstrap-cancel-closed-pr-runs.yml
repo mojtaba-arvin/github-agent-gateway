@@ -19,6 +19,18 @@ jobs:
         with:
           script: |
             const pullNumber = context.issue.number;
+            const pull = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pullNumber,
+            });
+            if (pull.data.state !== "closed") {
+              core.notice(
+                `Skipping stale closed event for PR #${pullNumber}; live state is ${pull.data.state}`
+              );
+              return;
+            }
+
             const active = new Set(["queued", "in_progress", "waiting", "pending"]);
             const runs = await github.paginate(
               github.rest.actions.listWorkflowRunsForRepo,
@@ -35,6 +47,17 @@ jobs:
               (run.pull_requests || []).some((pull) => pull.number === pullNumber)
             );
             for (const run of obsolete) {
+              const currentPull = await github.rest.pulls.get({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: pullNumber,
+              });
+              if (currentPull.data.state !== "closed") {
+                core.notice(
+                  `Stopping cancellation for PR #${pullNumber}; it was reopened during cleanup`
+                );
+                break;
+              }
               await github.rest.actions.cancelWorkflowRun({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
