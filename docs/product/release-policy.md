@@ -73,11 +73,11 @@ The Gateway consumes its own Skill through .github/agent-gateway.json and .githu
 - gateway_ref and source.ref must be the same full 40-character commit SHA.
 - gateway_skill_version and the Skill lock version must be identical.
 - The referenced commit's root VERSION must equal the lock version, and the canonical Skill must exist at that commit.
-- For a release candidate, the pinned source commit must be an ancestor of the release target and must not equal the release target.
+- For a release candidate, the pinned source commit must equal the latest previously published Release target, be an ancestor of the new release target, and must not equal the new release target.
 
 A release commit cannot contain its own SHA: changing gateway_ref changes the commit SHA again. Therefore, a release candidate intentionally carries the previously published immutable source pin. The tag-bound workflow validates that prior pin and records it in the provenance manifest. After the new Release is published, the workflow promotes both pin fields to the exact tag target SHA and new version through a deterministic PR. This is a separate post-publication commit and avoids self-reference.
 
-The promotion is idempotent by release version: retries reuse the same branch/PR, already-merged promotions are recognized, and closed-unmerged promotions are reopened rather than silently ignored. The promotion token is limited to repository Contents and Pull Requests writes. Branch protection and required checks remain authoritative; no direct default-branch write, tag movement, PAT, or new credential is used. A later release cannot pass its self-pin preflight while the previous promotion remains stale or incomplete.
+The preflight resolves the latest previously published Release and requires an exact SHA match; merely having a valid older pin is insufficient. This makes an unmerged promotion a hard blocker for the next release. The promotion is idempotent by release version: retries reuse the same branch/PR, already-merged promotions are recognized, and closed-unmerged promotions are reopened rather than silently ignored. The promotion token is limited to repository Contents and Pull Requests writes. Branch protection and required checks remain authoritative; no direct default-branch write, tag movement, PAT, or new credential is used. A later release cannot pass its self-pin preflight while the previous promotion remains stale or incomplete.
 
 The distributed target templates retain their generated placeholders. Bootstrap's child installation contract fills target-specific immutable pins; the product self-consumer promotion does not rewrite those templates.
 
