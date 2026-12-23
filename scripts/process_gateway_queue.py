@@ -28,6 +28,7 @@ MARKER="gateway-queue:v1"
 INBOX_MARKER="gateway-inbox:v1"
 TRUSTED_RESULT_AUTHORS={"github-actions[bot]","mojtaba-repository-automation[bot]"}
 MAX_ISSUES=1000
+MAX_MANUAL_REVIEW_CASES=MAX_ISSUES
 MAX_BATCH=5
 QUEUE_LAG_WARNING_SECONDS=900
 # Keep each Actions run-list response below the Gateway API's 1 MiB response limit.
@@ -52,7 +53,7 @@ METRICS={"api_calls":0,"api_reads":0,"api_writes":0,"api_errors":0,"http_error_r
     "active_queue_issues_scanned":0,"manual_review_issues_scanned":0,"other_issues_scanned":0,
     "active_queue_comments_pages":0,"manual_review_comments_pages":0,"other_comments_pages":0,
     "active_queue_comments_elapsed_ms":0,"manual_review_comments_elapsed_ms":0,"other_comments_elapsed_ms":0,
-    "graphql_comment_batches":0,"graphql_comment_cost":0,"graphql_comment_remaining":-1,"graphql_comment_fallback_issues":0,"graphql_comment_marker_fallback_issues":0,"graphql_comment_errors":0,"reconciliation_reason_counts":{},"reconciliation_unresolved_reason_counts":{},"reconciliation_resolution_counts":{},"manual_review_age_seconds":[]}
+    "graphql_comment_batches":0,"graphql_comment_cost":0,"graphql_comment_remaining":-1,"graphql_comment_fallback_issues":0,"graphql_comment_marker_fallback_issues":0,"graphql_comment_errors":0,"reconciliation_reason_counts":{},"reconciliation_unresolved_reason_counts":{},"reconciliation_resolution_counts":{},"reconciliation_resolutions_by_outcome":{},"reconciliation_false_positive_count":0,"reconciliation_cases_created":0,"reconciliation_owner_notifications":0,"reconciliation_duplicate_events_suppressed":0,"manual_review_age_seconds":[]}
 def has_reconciliation_label(labels:set[str])->bool:
     return bool({MANUAL_REVIEW_LABEL,LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL}&labels)
 
@@ -150,8 +151,15 @@ def index_manual_review(token:str,owner:str,name:str,repository:str,repository_i
     if existing:
         if existing[1]!=notice:
             api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{existing[0]['id']}",{"body":body})
+        METRICS["reconciliation_duplicate_events_suppressed"] = int(
+            METRICS.get("reconciliation_duplicate_events_suppressed", 0)
+        ) + 1
     else:
         api(token,"POST",f"/repos/{owner}/{name}/issues/{number}/comments",{"body":body})
+        METRICS["reconciliation_cases_created"] = int(METRICS.get("reconciliation_cases_created", 0)) + 1
+        METRICS["reconciliation_owner_notifications"] = int(
+            METRICS.get("reconciliation_owner_notifications", 0)
+        ) + 1
     add_manual_review(items,issue,record)
 
 
@@ -256,6 +264,15 @@ def publish_reconciliation_resolution(token:str,owner:str,name:str,repository:st
                 mark_handled_http_error(exc,404)
     key=str(diagnosis.get("resolution") or "unresolved")
     METRICS["reconciliation_resolution_counts"][key]=METRICS["reconciliation_resolution_counts"].get(key,0)+1
+    outcomes = METRICS.get("reconciliation_resolutions_by_outcome")
+    if not isinstance(outcomes, dict):
+        outcomes = {}
+        METRICS["reconciliation_resolutions_by_outcome"] = outcomes
+    outcomes[key] = int(outcomes.get(key, 0)) + 1
+    if key in {"no_reachable_change", "semantic_postcondition_verified"}:
+        METRICS["reconciliation_false_positive_count"] = int(
+            METRICS.get("reconciliation_false_positive_count", 0)
+        ) + 1
     for reason_code in {source_reason_code,str(diagnosis.get("reason_code") or ReasonCode.UNKNOWN_MUTATION_OUTCOME.value)}:
         METRICS["reconciliation_reason_counts"][reason_code]=METRICS["reconciliation_reason_counts"].get(reason_code,0)+1
     return True
