@@ -80,10 +80,10 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         self.assertEqual(result["gateway_ref"], ref)
         self.assertEqual(result["gateway_version"], "0.3.3")
 
-    def test_invalid_historical_child_pin_is_skipped_not_a_global_discovery_failure(self):
+    def test_invalid_child_pin_is_skipped_not_a_global_discovery_failure(self):
         archive, _ = self.make_bootstrap_archive(skill_version="0.3.2")
         with patch("reconcile_bootstrap_compatibility.read_pinned_gateway_version", return_value="0.3.2"):
-            result = reconciler.qualify_gateway_child_for_release(archive, "0.2.21")
+            result = reconciler.qualify_gateway_child_for_release(archive, "0.2.23")
         self.assertIsNone(result)
 
     def test_release_archive_rejects_consistent_but_outdated_gateway_child(self):
