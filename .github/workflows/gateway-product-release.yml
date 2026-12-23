@@ -226,7 +226,7 @@ jobs:
           python3 scripts/promote_gateway_self_pin.py \
             --root "$PWD" --target-sha "$RELEASE_SHA" --version "$version" \
             --repository "$GITHUB_REPOSITORY"
-          git add .github/agent-gateway.json .github/agent-gateway-skill.json
+          git add .github/agent-gateway.json .github/agent-gateway-skill.json bootstrap-manifest.json
           if ! git diff --cached --quiet; then
             git commit -m "chore(release): promote Gateway self-pin to $RELEASE_TAG"
             git push origin "$branch"
