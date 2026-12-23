@@ -2198,6 +2198,26 @@ def main()->int:
         )
         reconciled=terminal_record(record,verified_result_comments)
         if reconciled is not None:
+            if record.get("status") == "manual_review" and reconciled.get("status") in {"completed", "failed"}:
+                failure_code = record.get("reconciliation_failure_code") or record.get("failure_code") or record.get("terminal_status")
+                reason_code = classify_reconciliation_reason(failure_code, record).value
+                payload = reconciled.get("terminal_result_payload")
+                payload = payload if isinstance(payload, dict) else {}
+                data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+                proof = data.get("reconciliation") if isinstance(data.get("reconciliation"), dict) else {}
+                false_positive = (
+                    proof.get("verified") is True
+                    and proof.get("no_reachable_change") is True
+                    and proof.get("automatic_replay_allowed") is False
+                )
+                terminal_status = str(reconciled.get("terminal_status") or "").lower()
+                outcome = "verified_no_reachable_change" if false_positive else (
+                    "resolved_successfully" if terminal_status in {"ok", "success"} else "resolved_failed"
+                )
+                record_reconciliation_resolution_metrics(
+                    METRICS, reason_code, outcome, false_positive=false_positive
+                )
+                reconciled["reconciliation_resolution_outcome"] = outcome
             if reconciled!=record:
                 api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(reconciled)})
             if reconciled.get("status") in {"completed","failed"} and reconciled.get("terminal_result_comment_id"):
@@ -2225,7 +2245,7 @@ def main()->int:
             if status=="queued":
                 note_due_not_selected(issue,record,"manual-review scan is read-only; active queue scan owns admission")
             if status=="manual_review":
-                index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
+                index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews,comments)
                 summary.append(f"Issue #{issue['number']}: bounded reconciliation remains unresolved; Apply withheld.")
             else:
                 summary.append(f"Issue #{issue['number']}: reconciliation label has a non-reconciliation queue state; Apply withheld.")
@@ -2234,7 +2254,7 @@ def main()->int:
             record["status"]="manual_review"
             record["reason"]="request Issue was closed before Apply admission; automatic dispatch was withheld"
             api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
-            index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
+            index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews,comments)
             summary.append(f"Issue #{issue['number']}: closed before Apply admission; manual review required.")
             note_due_not_selected(issue,record,"source Issue closed before Apply admission")
             continue
@@ -2282,7 +2302,7 @@ def main()->int:
                         record["status"]="manual_review"
                         record["reason"]=f"queue run {record.get('queue_run_id','unknown')} ended ({conclusion}) but exact Apply-run inventory was incomplete or ambiguous; automatic replay was withheld"
                         api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
-                        index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
+                        index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews,comments)
                         summary.append(f"Issue #{issue['number']}: failed dispatch could not be safely retried ({conclusion}); manual review required.")
                     continue
             if expired:
@@ -2298,7 +2318,7 @@ def main()->int:
                     record["status"]="manual_review"
                     record["reason"]=f"queue run {record.get('queue_run_id','unknown')} ended or could not be verified ({conclusion}) without a matching terminal result; automatic replay was withheld"
                     api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
-                    index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
+                    index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews,comments)
                     summary.append(f"Issue #{issue['number']}: Apply outcome remains ambiguous ({conclusion}); manual review required, no replay.")
             continue
         if scan_mode=="recovery_only":
@@ -2316,7 +2336,7 @@ def main()->int:
                         if exc.status==404: mark_handled_http_error(exc,404)
                         else: summary.append(f"Issue #{issue['number']}: closed manual-review index cleanup deferred.")
                     continue
-                index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
+                index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews,comments)
                 summary.append(f"Issue #{issue['number']}: queue status manual_review; owner and 60-minute deadline are recorded; read-only reconciliation only.")
             continue
         if not dispatch_is_authorized(record):
@@ -2370,7 +2390,7 @@ def main()->int:
             record["status"]="manual_review"
             record["reason"]="maximum automatic rate-limit retry count reached"
             api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
-            index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
+            index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews,comments)
             summary.append(f"Issue #{issue['number']}: maximum retry count reached; manual review required.")
             note_due_not_selected(issue,record,"maximum automatic retry count reached")
             continue
@@ -2380,7 +2400,7 @@ def main()->int:
             record["status"]="manual_review"
             record["reason"]="queue record lacks the immutable Gateway SHA captured at admission; execution was withheld"
             api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
-            index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)
+            index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews,comments)
             summary.append(f"Issue #{issue['number']}: admitted Gateway revision is missing or invalid; manual review required.")
             note_due_not_selected(issue,record,"immutable admitted Gateway SHA is missing or invalid")
             continue
