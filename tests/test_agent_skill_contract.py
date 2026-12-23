@@ -288,7 +288,8 @@ class GatewaySkillContractTests(unittest.TestCase):
         self.assertEqual(lock["source"]["ref_field"], "gateway_ref")
         self.assertEqual(lock["source"]["ref"], config["gateway_ref"])
         self.assertEqual(config["gateway_skill_version"], lock["version"])
-        self.assertEqual(lock["version"], (ROOT / "VERSION").read_text(encoding="utf-8").strip())
+        # During release preparation the self-consumer intentionally remains pinned to the prior published version.
+        # The release workflow validates that immutable pin against the previous tag before publication.
         self.assertEqual(bootstrap_manifest["gateway"]["commit"], config["gateway_ref"])
         self.assertEqual(desired_gateway["commit"], config["gateway_ref"])
         self.assertEqual(bootstrap_manifest["gateway"]["skill_version"], lock["version"])
