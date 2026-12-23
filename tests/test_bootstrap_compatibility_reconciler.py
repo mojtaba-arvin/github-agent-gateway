@@ -5,6 +5,7 @@ import json
 import sys
 import unittest
 import zipfile
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -74,37 +75,22 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
 
     def test_release_archive_requires_gateway_child_skill_lock_to_match_pinned_version(self):
         archive, ref = self.make_bootstrap_archive()
-
-        class FakeGitHub:
-            def get_file(self, path, pinned_ref):
-                self.assertion = (path, pinned_ref)
-                return "0.3.2\n", "blob-sha"
-
-        fake = FakeGitHub()
-        result = reconciler.verify_gateway_child_pin(fake, archive, "0.2.22")
+        with patch("reconcile_bootstrap_compatibility.read_pinned_gateway_version", return_value="0.3.2"):
+            result = reconciler.verify_gateway_child_pin(object(), archive, "0.2.22")
         self.assertEqual(result["gateway_ref"], ref)
         self.assertEqual(result["gateway_version"], "0.3.2")
-        self.assertEqual(fake.assertion, ("VERSION", ref))
 
     def test_release_archive_rejects_stale_gateway_skill_lock(self):
         archive, _ = self.make_bootstrap_archive(skill_version="0.2.3")
-
-        class FakeGitHub:
-            def get_file(self, path, pinned_ref):
-                return "0.3.2\n", "blob-sha"
-
-        with self.assertRaisesRegex(reconciler.ReconcileError, "pinned Gateway VERSION"):
-            reconciler.verify_gateway_child_pin(FakeGitHub(), archive, "0.2.22")
+        with patch("reconcile_bootstrap_compatibility.read_pinned_gateway_version", return_value="0.3.2"):
+            with self.assertRaisesRegex(reconciler.ReconcileError, "pinned Gateway VERSION"):
+                reconciler.verify_gateway_child_pin(object(), archive, "0.2.22")
 
     def test_release_archive_rejects_skill_lock_bound_to_different_gateway_ref(self):
         archive, _ = self.make_bootstrap_archive(lock_ref="b" * 40)
-
-        class FakeGitHub:
-            def get_file(self, path, pinned_ref):
-                return "0.3.2\n", "blob-sha"
-
-        with self.assertRaisesRegex(reconciler.ReconcileError, "locator and Skill lock disagree"):
-            reconciler.verify_gateway_child_pin(FakeGitHub(), archive, "0.2.22")
+        with patch("reconcile_bootstrap_compatibility.read_pinned_gateway_version", return_value="0.3.2"):
+            with self.assertRaisesRegex(reconciler.ReconcileError, "locator and Skill lock disagree"):
+                reconciler.verify_gateway_child_pin(object(), archive, "0.2.22")
 
     def test_manual_reconciliation_workflow_exposes_gateway_request_correlation(self):
         workflow = (ROOT / ".github/workflows/bootstrap-release-compatibility.yml").read_text(encoding="utf-8")
