@@ -7,6 +7,12 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+## [0.3.7] - 2026-12-23
+
+### Fixed
+- Reconcile existing-consumer Template Update to Bootstrap 0.2.26 from its verified release descriptor; preserve older immutable sources only for bound compatibility.
+
+
 ## [0.3.6] - 2026-12-23
 
 ### Fixed

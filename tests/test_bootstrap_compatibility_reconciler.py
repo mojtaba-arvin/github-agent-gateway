@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import sys
 import unittest
 import zipfile
@@ -223,14 +224,21 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         baseline_template["preview"]["values"]["source_commit"] = "41b015994c617fd1921d79c96daf1fc04fef08c6"
         baseline_template["apply"]["values"]["source_commit"] = "41b015994c617fd1921d79c96daf1fc04fef08c6"
         files["docs/reference/gateway/github-app-capabilities.json"] = json.dumps(baseline_catalog, indent=2, ensure_ascii=False) + "\n"
-        files["tests/test_bootstrap_adoption_contract.py"] = files["tests/test_bootstrap_adoption_contract.py"].replace("5ee42534d48b3a4ce0ded5daf30e669754735dee", "41b015994c617fd1921d79c96daf1fc04fef08c6")
+        old_primary = "41b015994c617fd1921d79c96daf1fc04fef08c6"
+        contract_test, assertion_count = re.subn(
+            r'(assertEqual\(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, ")[0-9a-f]{40}("\))',
+            rf'\g<1>{old_primary}\g<2>',
+            files["tests/test_bootstrap_adoption_contract.py"],
+            count=1,
+        )
+        self.assertEqual(assertion_count, 1)
+        files["tests/test_bootstrap_adoption_contract.py"] = contract_test
         files["VERSION"] = "0.3.5\n"
         # The fixture resets to 0.3.5 so render_updates must add 0.3.6.
         before_schema = json.loads(files["schemas/gateway-request-v1.schema.json"])
         adoption = next(item for item in before_schema["allOf"] if item.get("if", {}).get("properties", {}).get("operation", {}).get("const") == "bootstrap.adoption")
         initial_adoption_preview = next(item for item in adoption["then"]["properties"]["params"]["oneOf"] if item.get("properties", {}).get("operation", {}).get("const") == "preview")
         initial_pin = initial_adoption_preview["properties"]["source_commit"]["const"]
-        old_primary = "41b015994c617fd1921d79c96daf1fc04fef08c6"
         release = {
             "version": "0.2.25",
             "tag": "v0.2.25",
