@@ -170,6 +170,7 @@ class FakeClient:
         self.search_issue_total_count = None
         self.issue = {"number":7,"title":"generic-rest-test","body":"old body","state":"open","labels":[],"assignees":[],"milestone":None}
         self.apply_generic_updates = True
+        self.semantic_verifications = []
         self.ruleset = {"id":17,"name":"Gateway acceptance","target":"branch","enforcement":"disabled",
             "conditions":{"ref_name":{"include":["refs/heads/gateway-acceptance-*"],"exclude":[]}},
             "rules":[{"type":"required_signatures"}]}
@@ -379,6 +380,15 @@ class FakeClient:
         if path.endswith("/tags"):
             return []
         raise AssertionError("unexpected PAGINATE " + path)
+
+    def record_semantic_verification(self, mutation_path, readback_path, fields, readback):
+        self.semantic_verifications.append({
+            "mutation_path": mutation_path,
+            "readback_path": readback_path,
+            "fields": list(fields),
+            "readback": dict(readback),
+        })
+        return "a" * 64
 
     def request(self, method, path, payload=None, **kwargs):
         self.calls.append((method, path, payload, kwargs))
