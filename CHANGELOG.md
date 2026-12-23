@@ -7,6 +7,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Fixed
+- Verify the release descriptor, manifest, and source archive against SHA256SUMS without requiring SHA256SUMS to contain a self-referential entry; validate the checksum asset through its GitHub asset digest when available.
+
 ## [0.3.4] - 2026-12-23
 
 ### Fixed

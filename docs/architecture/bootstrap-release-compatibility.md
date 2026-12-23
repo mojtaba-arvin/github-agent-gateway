@@ -28,7 +28,7 @@ A release with a valid descriptor but an invalid Gateway Child locator/Skill loc
 
 ## Reconciliation transaction
 
-The GH-021 capability catalog stores the current Template Update release version, tag, release commit, functional source commit, and descriptor digest. The reconciler compares verified descriptors by numeric semantic version, rejects downgrades, and selects the newest verified release.
+The GH-021 capability catalog stores the current Template Update release version, tag, release commit, functional source commit, and descriptor digest. The reconciler compares verified descriptors by numeric semantic version, rejects downgrades, and selects the newest verified release. SHA256SUMS authenticates the descriptor, manifest, and archive; the checksum file itself is authenticated by its GitHub asset digest when present and is never required to hash itself.
 
 For each new primary source it generates one deterministic issue and branch keyed by tag, release SHA, and descriptor digest. Repeated schedule/manual runs reuse the same issue, branch, or open PR. The generated PR updates together:
 
