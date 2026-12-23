@@ -38,6 +38,8 @@ BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = "f86f6faaf069fbe7cd93a09f551dd294aa63e5c
 BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "c8778886fda3d490cb95e9d02bfe25fad79b6031"
 BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+    # Previous Bootstrap v0.2.19 immutable release; compatibility-only for already-bound work.
+    "f15d9003f51495a3998a972b7306a77f71852492",
     # Previous Bootstrap v0.2.18 immutable release; compatibility-only for already-bound work.
     BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT,
     # Previous Bootstrap v0.2.17 immutable release; compatibility-only for already-bound work.
