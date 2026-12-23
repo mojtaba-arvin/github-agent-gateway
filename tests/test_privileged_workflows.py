@@ -39,5 +39,22 @@ class ReleaseWorkflowSecurityTests(unittest.TestCase):
         self.assertIn("https://pypi.org/pypi/", self.workflow)
         self.assertIn("GATEWAY_EXPECTED_DIGEST", self.workflow)
 
+
+class GatewayProductReleaseWorkflowTests(unittest.TestCase):
+    def setUp(self):
+        self.workflow = (ROOT / ".github/workflows/gateway-product-release.yml").read_text(encoding="utf-8")
+
+    def test_release_tooling_checkout_does_not_persist_read_only_workflow_token(self):
+        start = self.workflow.index("- name: Check out current release tooling")
+        end = self.workflow.index("- name: Set up Python", start)
+        checkout = self.workflow[start:end]
+        self.assertIn("persist-credentials: false", checkout)
+
+    def test_self_pin_git_push_uses_the_dedicated_promotion_app_token(self):
+        promotion = self.workflow[self.workflow.index("- name: Promote self-consumer pin through an idempotent PR"):]
+        self.assertIn("GH_TOKEN: ${{ steps.promotion-token.outputs.token }}", promotion)
+        self.assertIn("gh auth setup-git", promotion)
+        self.assertIn('git push origin "$branch"', promotion)
+
 if __name__ == "__main__":
     unittest.main()
