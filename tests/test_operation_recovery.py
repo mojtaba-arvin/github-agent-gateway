@@ -8,6 +8,7 @@ from pathlib import Path
 from gateway.operation_recovery import (
     RecoveryJournalError,
     append_checkpoint,
+    build_recovery_from_mutation_journal,
     build_step_plan,
     checkpoint_record,
     load_checkpoints,
@@ -110,6 +111,52 @@ class DurableOperationRecoveryTests(unittest.TestCase):
                             encoding="utf-8")
             with self.assertRaises(RecoveryJournalError):
                 load_checkpoints(path, self.plan)
+
+    def test_mutation_journal_requires_semantic_verification_before_resume(self):
+        def event(name, outcome="in_flight"):
+            mutation = {
+                "sequence": 1,
+                "request_sha256": "9" * 64,
+                "method": "POST",
+                "path": "/repos/owner/target/issues",
+                "outcome": outcome,
+            }
+            return {"schema_version": 1, "event": name, **IDENTITY, "mutation": mutation}
+
+        result = build_recovery_from_mutation_journal(
+            IDENTITY,
+            [
+                event("mutation_started"),
+                event("mutation_finished", "accepted"),
+                event("readback_recorded", "accepted"),
+            ],
+        )
+        self.assertEqual(result["recovery"]["decisions"][0]["action"], "verify_before_continue")
+        self.assertFalse(result["recovery"]["automatic_replay_authorized"])
+
+    def test_rejected_mutation_stops_and_empty_or_mismatched_journals_fail_closed(self):
+        def event(name, outcome="in_flight", identity=IDENTITY):
+            mutation = {
+                "sequence": 1,
+                "request_sha256": "8" * 64,
+                "method": "PATCH",
+                "path": "/repos/owner/target",
+                "outcome": outcome,
+            }
+            return {"schema_version": 1, "event": name, **identity, "mutation": mutation}
+
+        rejected = build_recovery_from_mutation_journal(
+            IDENTITY,
+            [event("mutation_started"), event("mutation_finished", "rejected")],
+        )
+        self.assertEqual(rejected["recovery"]["decisions"][0]["action"], "stop_owner_reconciliation")
+        with self.assertRaises(RecoveryJournalError):
+            build_recovery_from_mutation_journal(IDENTITY, [])
+        with self.assertRaises(RecoveryJournalError):
+            build_recovery_from_mutation_journal(
+                IDENTITY,
+                [event("mutation_started", identity=dict(IDENTITY, request_id="other"))],
+            )
 
     def test_verified_step_cannot_skip_unverified_dependencies(self):
         third = checkpoint_record(self.plan, "enable_policy", "step_verified", evidence_sha256="e" * 64)
