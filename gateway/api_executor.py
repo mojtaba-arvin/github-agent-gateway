@@ -576,6 +576,15 @@ def _verify_generic_rest_readback(method: str, path: str, body: Any, readback: A
     """Require exact read-after-write verification for generic REST mutations."""
     if not isinstance(readback, dict):
         raise TaskError("generic REST mutation read-back did not return an object")
+    # GitHub's immutable-release enable endpoint is deliberately bodyless:
+    # PUT returns 204 and GET returns {"enabled": true, ...}. Its postcondition
+    # is the observed enabled flag, not a comparison with a request body.
+    if method == "PUT" and path == "/immutable-releases":
+        if body is not None:
+            raise TaskError("immutable-release enable must remain a bodyless PUT")
+        if readback.get("enabled") is not True:
+            raise TaskError("immutable-release policy read-back did not confirm enabled=true")
+        return ["enabled"]
     if method in {"POST", "PATCH", "PUT"} and not isinstance(body, dict):
         raise TaskError("generic REST mutation requires an object body for exact read-back verification")
     verified: list[str] = []
