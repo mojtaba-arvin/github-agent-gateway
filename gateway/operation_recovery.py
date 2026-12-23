@@ -179,6 +179,107 @@ def load_checkpoints(
     return records
 
 
+def build_recovery_from_mutation_journal(
+    identity: dict[str, Any],
+    journal_records: Iterable[dict[str, Any]],
+) -> dict[str, Any]:
+    """Translate a sanitized mutation artifact into read-only restart decisions.
+
+    An HTTP 2xx or a generic resource read-back is not a semantic postcondition.
+    Such steps remain started and therefore require operation-specific verification.
+    """
+    operation = normalize_identity(identity)
+    grouped: dict[int, dict[str, Any]] = {}
+    allowed_events = {"mutation_started", "mutation_finished", "readback_recorded", "graphql_errors"}
+    for record in journal_records:
+        if not isinstance(record, dict) or record.get("schema_version") != SCHEMA_VERSION:
+            raise RecoveryJournalError("unsupported mutation journal record")
+        record_identity = {field: record.get(field) for field in IDENTITY_FIELDS}
+        if record_identity != operation:
+            raise RecoveryJournalError("mutation journal identity does not match the request")
+        event = record.get("event")
+        mutation = record.get("mutation")
+        if event not in allowed_events or not isinstance(mutation, dict):
+            raise RecoveryJournalError("mutation journal event is invalid")
+        sequence = mutation.get("sequence")
+        request_hash = mutation.get("request_sha256")
+        method = mutation.get("method")
+        path = mutation.get("path")
+        if type(sequence) is not int or sequence < 1 or sequence > 64:
+            raise RecoveryJournalError("mutation journal sequence is invalid")
+        if not isinstance(request_hash, str) or not SHA256_RE.fullmatch(request_hash):
+            raise RecoveryJournalError("mutation journal request digest is invalid")
+        if not isinstance(method, str) or not method or not isinstance(path, str) or not path:
+            raise RecoveryJournalError("mutation journal method or path is missing")
+        item = grouped.setdefault(sequence, {
+            "request_sha256": request_hash,
+            "method": method,
+            "path": path,
+            "events": [],
+        })
+        if (item["request_sha256"], item["method"], item["path"]) != (request_hash, method, path):
+            raise RecoveryJournalError("mutation identity changed within one sequence")
+        item["events"].append((event, mutation))
+    if not grouped:
+        plan = build_step_plan(operation, [])
+        return {"plan": plan, "checkpoints": [], "recovery": recovery_decisions(plan, [])}
+    sequences = sorted(grouped)
+    if sequences != list(range(1, len(sequences) + 1)):
+        raise RecoveryJournalError("mutation journal sequence has a gap")
+    steps: list[dict[str, Any]] = []
+    keys: dict[int, str] = {}
+    previous_key: str | None = None
+    for sequence in sequences:
+        digest = grouped[sequence]["request_sha256"]
+        key = f"mutation-{sequence:02d}-{digest[:12]}"
+        keys[sequence] = key
+        steps.append({
+            "key": key,
+            "depends_on": [previous_key] if previous_key else [],
+            "replay_policy": "never",
+        })
+        previous_key = key
+    plan = build_step_plan(operation, steps)
+    checkpoints: list[dict[str, Any]] = []
+    for sequence in sequences:
+        item = grouped[sequence]
+        events = item["events"]
+        if not events or events[0][0] != "mutation_started":
+            raise RecoveryJournalError(f"mutation {sequence} has no start checkpoint")
+        if sum(event == "mutation_started" for event, _ in events) != 1:
+            raise RecoveryJournalError(f"mutation {sequence} has duplicate start checkpoints")
+        key = keys[sequence]
+        checkpoints.append(checkpoint_record(plan, key, "step_started"))
+        terminal_state = ""
+        for event, mutation in events[1:]:
+            if event == "mutation_started":
+                raise RecoveryJournalError(f"mutation {sequence} restarted within one journal")
+            if event == "mutation_finished":
+                outcome = mutation.get("outcome")
+                if outcome == "rejected":
+                    terminal_state = "step_rejected"
+                elif outcome in {
+                    "unconfirmed_upstream_error",
+                    "unconfirmed_transport_error",
+                    "unconfirmed_graphql_errors",
+                }:
+                    terminal_state = "step_ambiguous"
+                elif outcome not in {"accepted", "accepted_unreadable"}:
+                    raise RecoveryJournalError(f"mutation {sequence} has an unknown outcome")
+            elif event == "graphql_errors":
+                terminal_state = "step_ambiguous"
+            elif event == "readback_recorded":
+                # Generic resource visibility is not the operation's semantic postcondition.
+                continue
+        if terminal_state:
+            checkpoints.append(checkpoint_record(plan, key, terminal_state))
+    return {
+        "plan": plan,
+        "checkpoints": checkpoints,
+        "recovery": recovery_decisions(plan, checkpoints),
+    }
+
+
 def recovery_decisions(
     plan: dict[str, Any],
     records: Iterable[dict[str, Any]],
