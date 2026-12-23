@@ -1,5 +1,6 @@
 import json
 import unittest
+from unittest.mock import patch
 
 from scripts.cleanup_branch_batch import (
     CleanupError,
@@ -10,6 +11,7 @@ from scripts.cleanup_branch_batch import (
     _run_gh,
     parse_authorization,
     parse_comment_digest,
+    validate_dispatch_context,
     validate_inventory,
     validate_inventory_partial,
     _ruleset_applies,
@@ -368,28 +370,91 @@ class MutationTests(unittest.TestCase):
 
 
 class BatchWorkflowContractTests(unittest.TestCase):
-    def test_batch_workflow_scopes_app_token_to_authorized_target(self):
+    def test_batch_workflow_uses_gateway_dispatch_and_scopes_target_token(self):
         from pathlib import Path
         root = Path(__file__).resolve().parents[1]
         workflow = (root / ".github/workflows/gateway-branch-cleanup-batch.yml").read_text(encoding="utf-8")
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertNotIn("issue_comment:", workflow)
+        self.assertIn("authorization_issue_number", workflow)
+        self.assertIn("authorization_sha256", workflow)
+        self.assertIn("GATEWAY_DISPATCH_ACTOR_ID", workflow)
+        self.assertIn("validate_dispatch_context", workflow)
         self.assertIn("steps.target.outputs.repository_name", workflow)
         self.assertIn("permission-contents: write", workflow)
         self.assertIn("permission-administration: read", workflow)
         self.assertIn("permission-pull-requests: read", workflow)
         self.assertIn("permission-issues: read", workflow)
         self.assertIn("permission-actions: read", workflow)
-        self.assertIn("AUTH_ISSUE_STATE", workflow)
-        self.assertIn("CLEANUP_COMMENT_AUTHOR_ID", workflow)
-        self.assertIn('if os.environ.get("CLEANUP_COMMENT_AUTHOR_ID") != "6056661":', workflow)
-        self.assertNotIn("    if: startsWith(github.event.comment.body", workflow)
-        self.assertIn("id: command", workflow)
-        self.assertIn('if [ "$CLEANUP_COMMENT_AUTHOR_ID" = "6056661" ]', workflow)
-        self.assertIn("if: steps.command.outputs.authorized == 'true'", workflow)
-        self.assertIn("AUTH_ISSUE_PULL_REQUEST_URL", workflow)
-        self.assertNotIn("github.actor_id", workflow)
-        self.assertIn("GATEWAY_OWNER", workflow)
-        self.assertIn("target_metadata.get(\"private\") is not False", workflow)
         self.assertIn("public Gateway batch inbox only supports public targets", workflow)
+
+    def _dispatch_fixtures(self):
+        auth_body = "gateway-authorization:v1\\n" + json.dumps(make_record())
+        digest = body_digest(auth_body)
+        request_id = "gateway-batch-dispatch-test-01"
+        source_record = {
+            "schema_version": 1,
+            "request_id": request_id,
+            "operation": "workflow.dispatch",
+            "target": {"repository": REPO},
+            "params": {
+                "workflow": ".github/workflows/gateway-branch-cleanup-batch.yml",
+                "ref": "main",
+                "inputs": {
+                    "authorization_issue_number": "456",
+                    "authorization_sha256": digest,
+                },
+                "request_id_input": "gateway_request_id",
+                "source_issue_number_input": "source_issue_number",
+                "actor_id_input": "actor_id",
+                "actor_login_input": "actor_login",
+            },
+        }
+        source_issue = {
+            "number": 123,
+            "state": "open",
+            "user": {"id": 6056661},
+            "body": "gateway-request:v1\\n" + json.dumps(source_record),
+        }
+        auth_issue = {
+            "number": 456,
+            "state": "closed",
+            "user": {"id": 6056661},
+            "body": auth_body,
+        }
+        return digest, request_id, source_issue, auth_issue
+
+    def test_dispatch_context_requires_gateway_app_and_owner_identity(self):
+        digest, request_id, source_issue, auth_issue = self._dispatch_fixtures()
+        with patch("scripts.cleanup_branch_batch._run_gh") as run_gh:
+            with self.assertRaisesRegex(CleanupError, "trusted Gateway App"):
+                validate_dispatch_context("token", REPO, "456", digest, request_id, "123", "6056661", "mojtaba-arvin", "123456")
+            run_gh.assert_not_called()
+        with patch("scripts.cleanup_branch_batch._run_gh") as run_gh:
+            with self.assertRaisesRegex(CleanupError, "trusted repository owner"):
+                validate_dispatch_context("token", REPO, "456", digest, request_id, "123", "999", "other", "3656661")
+            run_gh.assert_not_called()
+
+    def test_dispatch_context_validates_source_and_closed_authorization_before_target(self):
+        digest, request_id, source_issue, auth_issue = self._dispatch_fixtures()
+        with patch("scripts.cleanup_branch_batch._run_gh", side_effect=[source_issue, auth_issue, {"private": False}]) as run_gh:
+            result = validate_dispatch_context(
+                "token", REPO, "456", digest, request_id, "123",
+                "6056661", "mojtaba-arvin", "3656661",
+            )
+        self.assertEqual(result["target_repository"], REPO)
+        self.assertEqual(result["record"]["batch_id"], "test-batch")
+        self.assertEqual(run_gh.call_count, 3)
+
+    def test_dispatch_context_rejects_private_target_before_app_token_mint(self):
+        digest, request_id, source_issue, auth_issue = self._dispatch_fixtures()
+        with patch("scripts.cleanup_branch_batch._run_gh", side_effect=[source_issue, auth_issue, {"private": True}]) as run_gh:
+            with self.assertRaisesRegex(CleanupError, "only supports public targets"):
+                validate_dispatch_context(
+                    "token", REPO, "456", digest, request_id, "123",
+                    "6056661", "mojtaba-arvin", "3656661",
+                )
+        self.assertEqual(run_gh.call_count, 3)
 
     def test_batch_request_budget_scales_by_ten_ref_chunks(self):
         import math
