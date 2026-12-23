@@ -319,3 +319,22 @@ Five naturally occurring successful Gateway Issue Inbox Preview runs were create
 For this exact request-only-independent, idempotency-enabled Preview variant, GraphQL elapsed p50/p95 is **701 / 3,864 ms**, runner wait p50/p95 is **30 / 31 s**, and Preview job duration p50/p95 is **14 / 22 s**. Each artifact is a separate successful run and has its own generated timestamp. Provider remaining-unit snapshots are cumulative and must not be subtracted across runs.
 
 These five samples satisfy the minimum count for the **job-token GraphQL Points** cost bucket of this exact Preview variant only. The artifacts contain only sanitized route-family aggregates and provider resource snapshots; no GraphQL document, variables, request body, issue number, or repository identifier is persisted in the telemetry JSON. They do not measure App-installation GraphQL Points, REST Search as a separate resource bucket, or end-to-end queue wake / Apply execution. Keep credential and operation boundaries separate.
+
+
+### Preview-triggered queue drain — five successful scan samples (2026-12-23)
+
+Five successful `gateway.queue.scan/default` runs processed the durable request markers created by the five Preview requests #13791–#13795. The first was the direct Preview wake; the next four were serialized queue-continuation scans. All five completed their `discover` job successfully.
+
+| Queue scan run | API usage artifact | Installation REST Core calls | Job-token Search calls | Operation elapsed (ms) | Runner wait (s) | Discover job (s) |
+|---:|---:|---:|---:|---:|---:|---:|
+| 51375807814 | 17679932988 | 3 | 7 | 8,274 | 8 | 25 |
+| 51375942309 | 17679908567 | 3 | 7 | 7,923 | 6 | 31 |
+| 51376085808 | 17679314618 | 3 | 7 | 9,126 | 8 | 33 |
+| 51376233322 | 17681331145 | 7 | 7 | 13,444 | 19 | 41 |
+| 51376449285 | 17679763614 | 7 | 7 | 15,230 | 20 | 44 |
+
+For this five-run queue-scan population, operation elapsed p50/p95 is **9,126 / 15,230 ms**, runner wait p50/p95 is **8 / 20 s**, and discover-job duration p50/p95 is **33 / 44 s**. The installation-credential REST Core cost sample values are **3, 3, 3, 7, 7** (p50/p95 **3 / 7**). The seven Search calls in each artifact use `job_token`, not the App installation credential; they are not installation Search evidence. Other job-token REST Core operations and 4xx lookups remain separately visible in the raw artifacts.
+
+### Direct Preview wake cancellation outcome
+
+The five Preview runs each attempted a direct `gateway-inbox-queue.yml` dispatch. Direct queue runs were #51375807814 (success), #51375805469 (cancelled), #51375887929 (cancelled), #51375900466 (cancelled), and #51375882970 (cancelled). The four cancelled runs had no discover job. The durable markers were subsequently processed by the successful continuation scans listed above. Thus this sample set qualifies the queue-drain scan population and demonstrates cancellation/coalescing recovery; it does **not** provide five successful direct Preview wake executions or five direct wake-to-start latency measurements.
