@@ -1,8 +1,32 @@
 name: Gateway batch branch cleanup
 
 on:
-  issue_comment:
-    types: [created]
+  workflow_dispatch:
+    inputs:
+      authorization_issue_number:
+        description: Closed owner-authored GH-005 batch authorization Issue
+        required: true
+        type: string
+      authorization_sha256:
+        description: Exact SHA-256 digest of the complete authorization Issue body
+        required: true
+        type: string
+      gateway_request_id:
+        description: Injected by the protected Gateway workflow dispatcher
+        required: false
+        type: string
+      source_issue_number:
+        description: Injected Gateway workflow.dispatch request Issue number
+        required: false
+        type: string
+      actor_id:
+        description: Injected trusted human actor ID
+        required: false
+        type: string
+      actor_login:
+        description: Injected trusted human actor login
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -11,7 +35,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: gateway-branch-cleanup-${{ github.event.issue.number }}
+  group: gateway-branch-cleanup-${{ inputs.authorization_issue_number }}
   cancel-in-progress: false
 
 jobs:
@@ -19,79 +43,51 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Gate exact owner batch command before checkout or token mint
-        id: command
-        env:
-          CLEANUP_COMMENT_BODY: ${{ github.event.comment.body }}
-          CLEANUP_COMMENT_AUTHOR_ID: ${{ github.event.comment.user.id }}
-        run: |
-          if [ "$CLEANUP_COMMENT_AUTHOR_ID" = "6056661" ] && [[ "$CLEANUP_COMMENT_BODY" == "gateway-branch-cleanup-batch:v1"* ]]; then
-            echo "authorized=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "authorized=false" >> "$GITHUB_OUTPUT"
-          fi
       - name: Check out protected Gateway source
-        if: steps.command.outputs.authorized == 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: main
 
       - name: Set up Python
-        if: steps.command.outputs.authorized == 'true'
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: "3.12"
 
-      - name: Validate closed batch authorization and resolve target repository
-        if: steps.command.outputs.authorized == 'true'
+      - name: Validate Gateway dispatch and closed batch authorization before token mint
         id: target
         env:
-          AUTH_ISSUE_BODY: ${{ github.event.issue.body }}
-          AUTH_ISSUE_AUTHOR_ID: ${{ github.event.issue.user.id }}
-          AUTH_ISSUE_STATE: ${{ github.event.issue.state }}
-          AUTH_ISSUE_PULL_REQUEST_URL: ${{ github.event.issue.pull_request.url || '' }}
-          CLEANUP_COMMENT_BODY: ${{ github.event.comment.body }}
-          CLEANUP_COMMENT_AUTHOR_ID: ${{ github.event.comment.user.id }}
+          AUTH_ISSUE_NUMBER: ${{ inputs.authorization_issue_number }}
+          AUTH_ISSUE_SHA256: ${{ inputs.authorization_sha256 }}
+          GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id }}
+          GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.source_issue_number }}
+          GATEWAY_ACTOR_ID: ${{ inputs.actor_id }}
+          GATEWAY_ACTOR_LOGIN: ${{ inputs.actor_login }}
+          GATEWAY_DISPATCH_ACTOR_ID: ${{ github.actor_id }}
           GATEWAY_OWNER: ${{ github.repository_owner }}
           GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           python - <<'PY'
-          import json
           import os
+          from scripts.cleanup_branch_batch import validate_dispatch_context
 
-          from scripts.cleanup_branch_batch import _run_gh, body_digest, parse_authorization, parse_comment_digest
-
-          body = os.environ.get("AUTH_ISSUE_BODY") or ""
-          comment = os.environ.get("CLEANUP_COMMENT_BODY") or ""
-          if os.environ.get("CLEANUP_COMMENT_AUTHOR_ID") != "6056661":
-              raise SystemExit("batch command comment must be authored by the trusted owner")
-          if os.environ.get("AUTH_ISSUE_PULL_REQUEST_URL"):
-              raise SystemExit("authorization source must be an Issue, not a pull request")
-          if os.environ.get("AUTH_ISSUE_STATE") != "closed" or os.environ.get("AUTH_ISSUE_AUTHOR_ID") != "6056661":
-              raise SystemExit("authorization issue must be closed and authored by the owner")
-          lines = body.splitlines()
-          if not lines or lines[0].strip() != "gateway-authorization:v1":
-              raise SystemExit("authorization marker is invalid")
-          digest = parse_comment_digest(comment)
-          if body_digest(body) != digest:
-              raise SystemExit("owner batch digest does not match the authorization body")
-          try:
-              envelope = json.loads("\n".join(lines[1:]))
-              target = envelope.get("target_repository")
-          except (json.JSONDecodeError, AttributeError, IndexError) as exc:
-              raise SystemExit("authorization target repository could not be resolved") from exc
-          record = parse_authorization(body, target)
-          owner, name = target.split("/", 1)
-          if owner.casefold() != os.environ["GATEWAY_OWNER"].casefold():
-              raise SystemExit("batch target must belong to the Gateway repository owner")
-          target_metadata = _run_gh(os.environ["GITHUB_TOKEN"], f"repos/{target}")
-          if target_metadata.get("private") is not False:
-              raise SystemExit("public Gateway batch inbox only supports public targets; use a private Gateway for private repositories")
+          context = validate_dispatch_context(
+              github_token=os.environ["GITHUB_TOKEN"],
+              gateway_repo=os.environ["GITHUB_REPOSITORY"],
+              auth_issue_number=os.environ["AUTH_ISSUE_NUMBER"],
+              auth_sha256=os.environ["AUTH_ISSUE_SHA256"],
+              gateway_request_id=os.environ.get("GATEWAY_REQUEST_ID") or "",
+              source_issue_number=os.environ.get("GATEWAY_SOURCE_ISSUE_NUMBER") or "",
+              actor_id=os.environ.get("GATEWAY_ACTOR_ID") or "",
+              actor_login=os.environ.get("GATEWAY_ACTOR_LOGIN") or "",
+              dispatch_actor_id=os.environ.get("GATEWAY_DISPATCH_ACTOR_ID") or "",
+          )
+          _, repository_name = context["target_repository"].split("/", 1)
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"repository_name={name}\n")
+              output.write(f"repository_name={repository_name}\\n")
           PY
+
       - name: Mint least-privilege Gateway App token for target repository mutation
-        if: steps.command.outputs.authorized == 'true'
         id: gateway-app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
@@ -106,11 +102,15 @@ jobs:
           permission-actions: read
 
       - name: Preflight and delete the authorized branch batch
-        if: steps.command.outputs.authorized == 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GATEWAY_APP_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
-          AUTH_ISSUE_NUMBER: ${{ github.event.issue.number }}
-          CLEANUP_COMMENT_BODY: ${{ github.event.comment.body }}
+          AUTH_ISSUE_NUMBER: ${{ inputs.authorization_issue_number }}
+          AUTH_ISSUE_SHA256: ${{ inputs.authorization_sha256 }}
+          GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id }}
+          GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.source_issue_number }}
+          GATEWAY_ACTOR_ID: ${{ inputs.actor_id }}
+          GATEWAY_ACTOR_LOGIN: ${{ inputs.actor_login }}
+          GATEWAY_DISPATCH_ACTOR_ID: ${{ github.actor_id }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: python scripts/cleanup_branch_batch.py
