@@ -862,9 +862,7 @@ jobs:
           owner=repository.split("/",1)[0]
           subprocess.run(["gh","api","--method","PATCH",f"repos/{repository}/issues/{issue}",
               "-f",f"assignees[]={owner}"],check=True,stdout=subprocess.DEVNULL)
-          due=subprocess.check_output(["python","-c","from datetime import datetime,timezone,timedelta; print((datetime.now(timezone.utc)+timedelta(minutes=60)).replace(microsecond=0).isoformat().replace('+00:00','Z'))"],text=True).strip()
-          subprocess.run(["gh","api","--method","POST",f"repos/{repository}/issues/{issue}/comments",
-              "-f",f"body=Read-only reconciliation owner: @{owner}. Due: {due} (UTC). Automatic replay is disabled; only exact target-side read-back is permitted."],check=True,stdout=subprocess.DEVNULL)
+          # The queue's typed reconciliation index publishes one request-keyed notice.
           try:
               subprocess.run(["gh","api","--method","DELETE",f"repos/{repository}/issues/{issue}/labels/gateway-request"],
                   check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
