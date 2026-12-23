@@ -150,6 +150,41 @@ def build_reconciliation_case(
     }
 
 
+NO_REACHABLE_CHANGE_VERIFIERS: dict[str, frozenset[str]] = {
+    "bootstrap.adoption": frozenset({"gh021-blob-only-v1"}),
+    "rest.request": frozenset({"rest-git-objects-unreachable-v1"}),
+    "workflow.dispatch": frozenset({"gateway-pre-dispatch-claim-v1"}),
+}
+
+
+def is_verified_no_reachable_change(operation: object, data: object) -> bool:
+    """Accept no-reachable-change only from a registered operation-specific verifier."""
+    if not isinstance(operation, str) or not isinstance(data, dict):
+        return False
+    proof = data.get("reconciliation")
+    if not isinstance(proof, dict):
+        return False
+    verifier_id = proof.get("verifier_id")
+    allowed = NO_REACHABLE_CHANGE_VERIFIERS.get(operation)
+    evidence_sha = proof.get("evidence_sha256")
+    target_sha = proof.get("target_state_sha256")
+    return bool(
+        allowed
+        and verifier_id in allowed
+        and proof.get("verified") is True
+        and proof.get("no_reachable_change") is True
+        and proof.get("automatic_replay_allowed") is False
+        and type(proof.get("reachable_mutations")) is int
+        and proof.get("reachable_mutations") == 0
+        and type(proof.get("readback_count")) is int
+        and proof.get("readback_count") >= 1
+        and isinstance(evidence_sha, str)
+        and SHA256_RE.fullmatch(evidence_sha)
+        and isinstance(target_sha, str)
+        and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", target_sha)
+    )
+
+
 def reconciliation_comment_marker(case_id: str) -> str:
     if not re.fullmatch(r"[0-9a-f]{32}", case_id):
         raise ValueError("reconciliation case ID is invalid")
@@ -189,4 +224,5 @@ __all__ = [
     "reconciliation_comment_marker",
     "record_reconciliation_case_metrics",
     "record_reconciliation_resolution_metrics",
+    "is_verified_no_reachable_change",
 ]
