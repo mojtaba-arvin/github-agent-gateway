@@ -1,0 +1,89 @@
+from __future__ import annotations
+
+import json
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import reconcile_bootstrap_compatibility as reconciler
+
+
+class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
+    def test_semver_is_stable_and_numeric(self):
+        self.assertEqual(reconciler.semver("0.2.20"), (0, 2, 20))
+        self.assertGreater(reconciler.semver("0.2.21"), reconciler.semver("0.2.9"))
+        for invalid in ("v0.2.20", "0.2", "0.2.20-rc.1", "01.2.3"):
+            with self.subTest(version=invalid), self.assertRaises(reconciler.ReconcileError):
+                reconciler.semver(invalid)
+
+    def test_checksum_parser_requires_one_exact_entry(self):
+        sums = "a" * 64 + "  archive.zip\n" + "b" * 64 + "  manifest.json\n"
+        self.assertEqual(reconciler.checksum_entry(sums, "archive.zip"), "a" * 64)
+        with self.assertRaises(reconciler.ReconcileError):
+            reconciler.checksum_entry(sums, "missing.zip")
+        with self.assertRaises(reconciler.ReconcileError):
+            reconciler.checksum_entry(sums + "c" * 64 + "  archive.zip\n", "archive.zip")
+
+    def test_new_descriptor_updates_only_template_update_contract_and_preserves_history(self):
+        paths = [
+            "gateway/api_contract.py",
+            "schemas/gateway-request-v1.schema.json",
+            "docs/reference/gateway/github-app-capabilities.json",
+            "skills/github-agent-gateway/SKILL.md",
+            ".github/agent-capabilities.md",
+            "tests/test_bootstrap_adoption_contract.py",
+            "tests/test_gateway_api_contract.py",
+            "VERSION",
+            "templates/target-agent-skill.json",
+            "CHANGELOG.md",
+        ]
+        files = {path: (ROOT / path).read_text(encoding="utf-8") for path in paths}
+        before_schema = json.loads(files["schemas/gateway-request-v1.schema.json"])
+        adoption = next(item for item in before_schema["allOf"] if item.get("if", {}).get("properties", {}).get("operation", {}).get("const") == "bootstrap.adoption")
+        initial_adoption_preview = next(item for item in adoption["then"]["properties"]["params"]["oneOf"] if item.get("properties", {}).get("operation", {}).get("const") == "preview")
+        initial_pin = initial_adoption_preview["properties"]["source_commit"]["const"]
+        old_primary = "c8778886fda3d490cb95e9d02bfe25fad79b6031"
+        release = {
+            "version": "0.2.21",
+            "tag": "v0.2.21",
+            "release_commit": "a" * 40,
+            "functional_source_commit": "b" * 40,
+            "descriptor_sha256": "c" * 64,
+            "manifest_schema_versions": [2],
+        }
+
+        rendered = reconciler.render_updates(files, [release])
+        self.assertEqual(rendered["VERSION"], "0.3.4\n")
+        catalog = json.loads(rendered["docs/reference/gateway/github-app-capabilities.json"])
+        capability = next(item for item in catalog["capabilities"] if item["id"] == "GH-021")
+        template = capability["parameters"]["template_update"]
+        self.assertEqual(template["release_version"], "0.2.21")
+        self.assertEqual(template["release_commit"], "a" * 40)
+        self.assertEqual(template["functional_source_commit"], "b" * 40)
+        self.assertEqual(template["preview"]["values"]["source_commit"], "a" * 40)
+        self.assertEqual(template["apply"]["values"]["source_commit"], "a" * 40)
+        self.assertIn(old_primary, template["accepted_source_commits"])
+
+        after_schema = json.loads(rendered["schemas/gateway-request-v1.schema.json"])
+        after_adoption = next(item for item in after_schema["allOf"] if item.get("if", {}).get("properties", {}).get("operation", {}).get("const") == "bootstrap.adoption")
+        after_variants = after_adoption["then"]["properties"]["params"]["oneOf"]
+        after_initial = next(item for item in after_variants if item.get("properties", {}).get("operation", {}).get("const") == "preview")
+        self.assertEqual(after_initial["properties"]["source_commit"]["const"], initial_pin)
+        for operation in ("template_update_preview", "template_update_apply"):
+            variant = next(item for item in after_variants if item.get("properties", {}).get("operation", {}).get("const") == operation)
+            self.assertEqual(variant["properties"]["source_commit"]["default"], "a" * 40)
+            self.assertIn(old_primary, variant["properties"]["source_commit"]["enum"])
+
+        code = rendered["gateway/api_contract.py"]
+        self.assertIn('BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "' + "a" * 40 + '"', code)
+        self.assertIn('"' + old_primary + '"', code)
+        self.assertIn('"0.3.4"', rendered["templates/target-agent-skill.json"])
+        self.assertIn("Bootstrap 0.2.21", rendered["skills/github-agent-gateway/SKILL.md"])
+        self.assertIn("Bootstrap v0.2.20", rendered[".github/agent-capabilities.md"])
+        self.assertIn("0.3.4", rendered["CHANGELOG.md"])
+
+
+if __name__ == "__main__":
+    unittest.main()
