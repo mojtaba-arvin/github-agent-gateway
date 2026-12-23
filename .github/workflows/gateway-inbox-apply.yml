@@ -714,6 +714,7 @@ jobs:
           QUEUE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ inputs.queue_run_id }}
           GATEWAY_APP_SLUG: ${{ steps.gateway-app-token.outputs.app-slug || steps.release-app-token.outputs.app-slug || steps.installation-token.outputs.app-slug || steps.app-token.outputs.app-slug }}
           RESULT_FILE: gateway-result.json
+          REQUEST_FILE: gateway-request.txt
           RESULT_ARTIFACT_URL: ${{ steps.upload-result-artifact.outputs.artifact-url || '' }}
           RESULT_ARTIFACT_SHA256: ${{ steps.result-size.outputs.sha256 || '' }}
           RESULT_ARTIFACT_SIZE_BYTES: ${{ steps.result-size.outputs.size_bytes || '0' }}
@@ -1068,10 +1069,12 @@ jobs:
           from pathlib import Path
           from gateway.result_rendering import render_result_json, render_result_summary
           from gateway.issue_lifecycle import close_reason_for_result
+          from gateway.api_contract import request_digest
 
           result=json.loads(Path(os.environ['RESULT_FILE']).read_text(encoding='utf-8'))
+          source_body=Path(os.environ['REQUEST_FILE']).read_text(encoding='utf-8')
           if (result.get('request_id') != os.environ['REQUEST_ID']
-              or result.get('request_digest') != os.environ['REQUEST_DIGEST']
+              or request_digest(source_body) != os.environ['REQUEST_DIGEST']
               or result.get('repository') != os.environ['TARGET_REPOSITORY']):
               raise SystemExit('preserved executor result does not match the exact immutable source request')
           status=result.get('status')
