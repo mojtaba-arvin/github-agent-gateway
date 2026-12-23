@@ -84,6 +84,7 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
 
     def test_verified_blob_only_bootstrap_failure_closes_without_reconciliation(self):
         result = {
+            "capability_id": "GH-021",
             "operation": "bootstrap.adoption",
             "data": {
                 "adoption_status": "FAILED_NO_REACHABLE_CHANGE",
