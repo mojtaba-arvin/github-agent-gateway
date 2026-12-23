@@ -268,7 +268,7 @@ class ArtifactInventoryTests(unittest.TestCase):
                         "ref": "v1.2.3",
                         "inputs": {
                             "gateway_request_id": "release-workflow-test-0001",
-                            "release_tag": "v1.2.3",
+                            "tag": "v1.2.3",
                         },
                     }
                 )

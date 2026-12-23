@@ -1918,7 +1918,7 @@ def _release_workflow_artifact_inventory(
             "ref": tag_name,
             "inputs": {
                 "gateway_request_id": request.request_id,
-                "release_tag": tag_name,
+                "tag": tag_name,
             },
         })
         dispatched = True
