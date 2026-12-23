@@ -33,7 +33,7 @@ def gh_json(*args: str) -> Any:
 
 def request_payload(body: str) -> dict[str, Any]:
     marker = "gateway-request:v1"
-    if not isinstance(body, str) or not body.startswith(marker + "\\n"):
+    if not isinstance(body, str) or not body.startswith(marker + "\n"):
         raise RecoveryJournalError("source Issue does not contain the canonical Gateway request marker")
     try:
         payload = json.loads(body[len(marker):].strip())
@@ -169,24 +169,24 @@ def main() -> int:
         "automatic_replay_authorized": False,
     }
     report_path = Path("gateway-operation-recovery-report.json")
-    report_path.write_text(json.dumps(report, ensure_ascii=False, sort_keys=True, indent=2) + "\\n", encoding="utf-8")
+    report_path.write_text(json.dumps(report, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     marker = f"<!-- gateway-operation-recovery:{request_id}:{run_id} -->"
     body = (
-        "gateway-operation-recovery:v1\\n\\n"
-        f"Request: {request_id}\\nRequest digest: {digest}\\n"
-        f"Apply run: {run_url}\\nArtifact ID: {artifact.get('id')}\\n"
-        f"Artifact SHA-256: {report['artifact_sha256']}\\n"
-        f"Mutation steps: {report['mutation_count']}\\n"
-        f"All steps semantically verified: {str(recovered['recovery']['all_verified']).lower()}\\n"
-        f"Automatic replay authorized: false\\n\\n"
-        "Recovery decisions:\\n"
-        + "\\n".join(
+        "gateway-operation-recovery:v1\n\n"
+        f"Request: {request_id}\nRequest digest: {digest}\n"
+        f"Apply run: {run_url}\nArtifact ID: {artifact.get('id')}\n"
+        f"Artifact SHA-256: {report['artifact_sha256']}\n"
+        f"Mutation steps: {report['mutation_count']}\n"
+        f"All steps semantically verified: {str(recovered['recovery']['all_verified']).lower()}\n"
+        f"Automatic replay authorized: false\n\n"
+        "Recovery decisions:\n"
+        + "\n".join(
             f"- {item['step_key']}: {item['action']}"
             for item in recovered["recovery"]["decisions"]
         )
-        + "\\n\\nOnly operation-specific semantic verification evidence is accepted as a completed checkpoint. "
+        + "\n\nOnly operation-specific semantic verification evidence is accepted as a completed checkpoint. "
         "Started or ambiguous mutations remain verify-before-continue; rejected mutations stop for owner reconciliation. "
-        "This recovery scan performs no target mutations.\\n\\n"
+        "This recovery scan performs no target mutations.\n\n"
         + marker
     )
     existing = [item for item in flattened if marker in str(item.get("body", ""))]
