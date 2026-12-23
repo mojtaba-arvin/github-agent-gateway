@@ -76,7 +76,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
     def test_release_archive_requires_gateway_child_skill_lock_to_match_pinned_version(self):
         archive, ref = self.make_bootstrap_archive()
         with patch("reconcile_bootstrap_compatibility.read_pinned_gateway_version", return_value="0.3.2"):
-            result = reconciler.verify_gateway_child_pin(object(), archive, "0.2.22")
+            result = reconciler.verify_gateway_child_pin(archive, "0.2.22")
         self.assertEqual(result["gateway_ref"], ref)
         self.assertEqual(result["gateway_version"], "0.3.2")
 
