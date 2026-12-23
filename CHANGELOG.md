@@ -7,6 +7,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Documentation
+- Document the opt-in GH-008 workflow/source SHA binding and its provenance/manifest verification requirements in the canonical Gateway Skill.
+
 ### Added
 - Allow GH-008 release bundles to bind a protected-default-branch workflow SHA separately from an immutable source-tag SHA, but only after exact workflow identity, default-branch reachability, artifact SHA-256, provenance, manifest, repository, version, and versionCode verification.
 
