@@ -389,7 +389,7 @@ class BatchWorkflowContractTests(unittest.TestCase):
         self.assertIn("public Gateway batch inbox only supports public targets", workflow)
 
     def _dispatch_fixtures(self):
-        auth_body = "gateway-authorization:v1\\n" + json.dumps(make_record())
+        auth_body = "gateway-authorization:v1\n" + json.dumps(make_record())
         digest = body_digest(auth_body)
         request_id = "gateway-batch-dispatch-test-01"
         source_record = {
@@ -414,7 +414,7 @@ class BatchWorkflowContractTests(unittest.TestCase):
             "number": 123,
             "state": "open",
             "user": {"id": 6056661},
-            "body": "gateway-request:v1\\n" + json.dumps(source_record),
+            "body": "gateway-request:v1\n" + json.dumps(source_record),
         }
         auth_issue = {
             "number": 456,
