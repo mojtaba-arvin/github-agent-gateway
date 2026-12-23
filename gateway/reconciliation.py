@@ -47,7 +47,7 @@ _CODE_TO_REASON = {
 }
 
 _REQUIRED_EVIDENCE: dict[ReconciliationReason, tuple[str, ...]] = {
-    ReconciliationReason.UNKNOWN_MUTATION_OUTCOME: ("request_id", "request_digest", "repository", "workflow_run", "mutation_count"),
+    ReconciliationReason.UNKNOWN_MUTATION_OUTCOME: ("request_id", "request_digest", "repository", "workflow_run", "mutation_count", "mutation_evidence_sha256"),
     ReconciliationReason.REACHABLE_PARTIAL_WRITE: ("request_id", "request_digest", "repository", "workflow_run", "mutation_count", "mutation_evidence_sha256"),
     ReconciliationReason.SOURCE_IDENTITY_MISMATCH: ("source_issue_number", "expected_actor_id", "observed_actor_id", "request_digest"),
     ReconciliationReason.REQUEST_IDENTITY_MISMATCH: ("request_id", "request_digest", "repository", "mismatch_fields"),
