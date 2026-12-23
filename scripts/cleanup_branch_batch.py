@@ -541,12 +541,18 @@ def validate_dispatch_context(
         source_record = json.loads("\n".join(source_lines[1:]))
     except json.JSONDecodeError as exc:
         raise CleanupError("Gateway dispatch source Issue body is invalid JSON") from exc
+    if not isinstance(source_record, dict):
+        raise CleanupError("Gateway dispatch source Issue must contain a JSON object")
     if source_record.get("request_id") != gateway_request_id or source_record.get("operation") != "workflow.dispatch":
         raise CleanupError("Gateway dispatch source Issue does not match the injected request ID and operation")
     if (source_record.get("target") or {}).get("repository") != gateway_repo:
         raise CleanupError("Gateway dispatch source Issue targets a different repository")
     params = source_record.get("params") or {}
+    if not isinstance(params, dict):
+        raise CleanupError("Gateway dispatch params must be an object")
     inputs = params.get("inputs") or {}
+    if not isinstance(inputs, dict):
+        raise CleanupError("Gateway dispatch inputs must be an object")
     if params.get("workflow") != ".github/workflows/gateway-branch-cleanup-batch.yml" or params.get("ref") != "main":
         raise CleanupError("Gateway dispatch source Issue does not target the protected batch workflow on main")
     if str(inputs.get("authorization_issue_number")) != auth_issue_number or inputs.get("authorization_sha256") != auth_sha256:
@@ -661,6 +667,9 @@ def main() -> int:
         result = {
             "batch_id": record["batch_id"],
             "authorization_issue": issue_number,
+            "gateway_request_id": os.environ["GATEWAY_REQUEST_ID"],
+            "source_issue_number": int(os.environ["GATEWAY_SOURCE_ISSUE_NUMBER"]),
+            "gateway_app_actor_id": int(os.environ["GATEWAY_DISPATCH_ACTOR_ID"]),
             "default_branch_sha": record["expected_default_branch_sha"],
             "status": "completed" if not rejected and not outcome["remaining_refs"] else "partial",
             "deleted_refs": deleted,
