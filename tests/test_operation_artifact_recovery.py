@@ -65,6 +65,19 @@ class OperationArtifactRecoveryTests(unittest.TestCase):
             self.assertFalse(semantic_readback_matches("token", REPOSITORY, semantic))
             urlopen.assert_not_called()
 
+    def test_semantic_readback_rejects_changed_current_projection(self):
+        observed = {"name": "different", "color": "ff0000"}
+        response = BytesIO(json.dumps(observed).encode())
+        response.status = 200
+        response.geturl = lambda: "https://api.github.com/repos/owner/target/labels/release"
+        semantic = {
+            "readback_path": "/repos/owner/target/labels/release",
+            "fields": ["name", "color"],
+            "projection_sha256": "a" * 64,
+        }
+        with patch("scripts.recover_operation_artifact.urllib.request.urlopen", return_value=response):
+            self.assertFalse(semantic_readback_matches("token", REPOSITORY, semantic))
+
     def test_delete_semantic_readback_accepts_only_exact_404(self):
         semantic = {
             "readback_path": "/repos/owner/target/git/ref/heads/old-branch",
