@@ -28,6 +28,18 @@ An HTTP 2xx response proves transport acceptance, not necessarily operation comp
 
 If delivery or read-back is ambiguous, do not replay a non-idempotent write. Keep the durable claim, publish RESULT_UNCONFIRMED, remove the request from automatic queue admission, and quarantine it under gateway-manual-review. The request remains open until operation-specific read-only reconciliation against the exact target and resource identity produces a verified terminal observation. For workflow.run.cancel, the target observer scans authenticated RESULT_UNCONFIRMED records, revalidates the original request digest and exact run identity, and closes the request only after the target run is observed as completed/cancelled. A queued or still-running run, an unavailable run, or a terminal conclusion other than cancelled remains in manual review. Unmatched workflow.dispatch results are never replayed; they remain quarantined for operator review until a unique correlated run is independently established.
 
+
+### Typed manual-review reasons
+
+The manual-review index assigns one stable reason code; free-form text is explanatory only:
+
+- `SOURCE_ADMISSION_IDENTITY_MISMATCH`: the source Issue, immutable admission record, request digest, actor, Gateway revision, or target repository identity disagrees. Preserve the exact request identity and expected/observed identity evidence.
+- `REACHABLE_PARTIAL_WRITE`: at least one accepted mutation can change a reachable repository resource (for example a tree, commit, ref, Issue, pull request, release, or contents path). Preserve the complete mutation journal and exact target-state read-back.
+- `NO_REACHABLE_CHANGE`: the complete accepted mutation evidence contains only Git blob-object creation and no reachable tree, commit, or ref write. Preserve the full journal and proof that no reachable write occurred; never replay automatically.
+- `UNKNOWN_MUTATION_OUTCOME`: the available evidence cannot prove either the requested postcondition or the absence of a reachable change. Require an operation-specific semantic read-back; HTTP status or a successful GET transport alone is insufficient.
+
+Every reconciliation notice records `reason_code`, `required_evidence`, and `evidence_missing`. Missing evidence keeps the request in manual review. The scheduled summary reports the current scan's issue counts by reason code; these are not lifetime or resolution-rate metrics. No reason code grants mutation or retry authority.
+
 ## Security
 
 Evidence must never contain tokens, authorization headers, raw request/response payloads, private keys, or unbounded error bodies. Existing actor authorization, target installation scoping, expected-SHA preconditions, per-target serialization, and branch/ruleset protections remain mandatory.
