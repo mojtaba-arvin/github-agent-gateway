@@ -209,20 +209,34 @@ This qualifies five observations for the `workflow.dispatch/default` App-install
 
 ### `rest.refs.delete/default` — GH-005
 
-Seven completed attempts were captured. All seven have an App-installation REST Core group; four also have a Search group, which is only **n=4** and remains below the five-sample threshold. REST Core attempts/cost units per artifact were 4, 27, 29, 29, 31, 31, and 4 (nearest-rank p50/p95 **27 / 31**). Operation elapsed p50/p95 was **9,273 / 11,033 ms**; REST Core group elapsed p50/p95 was **8,469 / 10,294 ms**. Runner wait p50/p95 was **7 / 9 s** and execute-job duration p50/p95 was **29 / 41 s**.
+Fourteen completed attempts were read back, with six successful mutations and eight fail-closed rejections (seven `STALE_DEFAULT_BRANCH_SHA`, one `GITHUB_NOT_FOUND`). All 14 have App-installation REST Core telemetry; the six successful runs also have Search telemetry (n=6). Capacity statistics below use the **six successful mutations only**, so early precondition rejects do not dilute the mutation-path cost:
 
-| Run ID | Artifact ID | Operation elapsed (ms) | REST Core attempts / cost units | Search attempts | Runner wait (s) | Execute duration (s) | Outcome |
+- Operation elapsed p50/p95: **10,682 / 11,078 ms**.
+- REST Core attempts and known cost units p50/p95: **29 / 31**.
+- REST Core group elapsed p50/p95: **9,906 / 10,428 ms**.
+- Search attempts and known cost units p50/p95: **2 / 2**; Search group elapsed p50/p95: **739 / 850 ms**.
+- Successful-run Runner wait p50/p95: **7 / 9 s**; execute-job duration p50/p95: **30 / 41 s**.
+
+The rejected attempts remain in the ledger because they consumed real API and runner capacity. They are not successful write executions. One stale-SHA rejection waited 1,219 seconds for a runner; this is a real outlier and is not mixed into the successful-mutation runner percentile above.
+
+| Run ID | Artifact ID | Operation elapsed (ms) | REST Core attempts | Search attempts | Runner wait (s) | Execute duration (s) | Outcome |
 |---:|---:|---:|---:|---:|---:|---:|---|
-| 51366882498 | 17676862056 | 2,168 | 4 / 4 | 0 | 7 | 26 | rejected: stale default-branch SHA |
-| 51367328669 | 17677386594 | 1,425 | 4 / 4 | 0 | 7 | 25 | rejected: stale default-branch SHA |
-| 51369938393 | 17678651877 | 2,243 | 4 / 4 | 0 | 8 | 28 | rejected: stale default-branch SHA |
-| 51370352473 | 17677313594 | 10,898 | 27 / 27 | 2 | 6 | 34 | success |
-| 51370990472 | 17678616684 | 11,033 | 31 / 31 | 2 | 9 | 29 | success |
-| 51371107039 | 17678623246 | 9,273 | 29 / 29 | 2 | 8 | 30 | success |
-| 51371287233 | 17679585769 | 10,682 | 29 / 29 | 2 | 7 | 41 | success |
+| 51351335078 | 17671565753 | 1,040 | 3 | 0 | 22 | 22 | rejected: GitHub 404 / not found |
+| 51345969167 | 17670685456 | 1,759 | 4 | 0 | 1,219 | 27 | rejected: stale default-branch SHA |
+| 51352106635 | 17671185730 | 2,747 | 4 | 0 | 7 | 28 | rejected: stale default-branch SHA |
+| 51352540779 | 17670399205 | 1,566 | 4 | 0 | 16 | 31 | rejected: stale default-branch SHA |
+| 51352640886 | 17670833250 | 1,190 | 4 | 0 | 7 | 22 | rejected: stale default-branch SHA |
+| 51366882498 | 17676862056 | 2,168 | 4 | 0 | 7 | 26 | rejected: stale default-branch SHA |
+| 51367328669 | 17677386594 | 1,425 | 4 | 0 | 7 | 25 | rejected: stale default-branch SHA |
+| 51369938393 | 17678651877 | 2,243 | 4 | 0 | 8 | 28 | rejected: stale default-branch SHA |
+| 51352270125 | 17670842950 | 9,041 | 29 | 2 | 7 | 30 | success |
+| 51352116242 | 17671216650 | 11,078 | 29 | 2 | 7 | 32 | success |
+| 51370352473 | 17677313594 | 10,898 | 27 | 2 | 6 | 34 | success |
+| 51370990472 | 17678616684 | 11,033 | 31 | 2 | 9 | 29 | success |
+| 51371107039 | 17678623246 | 9,273 | 29 | 2 | 8 | 30 | success |
+| 51371287233 | 17679585769 | 10,682 | 29 | 2 | 7 | 41 | success |
 
-The three rejected attempts were explicitly fail-closed at `branch_ref_precondition` with `STALE_DEFAULT_BRANCH_SHA`; they did not perform the requested ref mutation and must not be counted as successful mutation executions. Thus this set has seven cost-bearing attempts but only four successful mutations, still one short of five successful write executions. The bimodal 4-call versus 27–31-call pattern also warrants keeping the per-run cost distribution visible; do not infer a single fixed mutation cost from the median.
-
+The eight rejected runs did not perform the requested ref mutation. Seven were rejected at `branch_ref_precondition` with `STALE_DEFAULT_BRANCH_SHA`; one failed at `branch_ref_lookup` with `GITHUB_NOT_FOUND`. The 14-run overall population is strongly bimodal because fail-closed precondition checks are much cheaper than the full mutation path. Do not combine the two modes to derive a single mutation cost. The six successful samples meet the five-observation threshold for this narrow GH-005 operation bucket, but do not by themselves establish a representative cross-capability write-heavy baseline or sustained 100/min throughput.
 ### `rest.pull_requests.update_branch/default` — GH-020
 
 Six completed attempts are available, five successful and one fail-closed rejection. All six have App-installation REST Core telemetry. The five successful executions satisfy the five-run minimum for this operation bucket. Across all six attempts, nearest-rank p50/p95 operation elapsed was **4,705 / 6,421 ms**; runner wait p50/p95 was **7 / 22 s** and execute-job duration p50/p95 was **30 / 36 s**. The failed attempt was rejected because the PR was already closed/merged; it did not perform a branch update.
@@ -238,3 +252,18 @@ Six completed attempts are available, five successful and one fail-closed reject
 
 The rejected attempt failed at execution with `EXECUTION_FAILED`: the target PR was not open and unmerged. It remains a valid API-attempt cost observation but not a successful branch-update execution.
 These operation-level observations improve GH-001/GH-005 cost and runner evidence. They do not replace the required five-sample populations for Preview, Bootstrap Apply, scheduled recovery, mixed independent targets, or target CI. In particular, they do not justify enabling production admission or selecting concurrency/reserve defaults.
+
+
+### Preview duplicate-validation telemetry — request-only variant (2026-12-23)
+
+After PR #13756 merged (commit `3ec953e1785a88e1aa3f3624ba69f3b60803db5e`), five naturally occurring successful Preview runs produced the new schema-v4 duplicate-validation artifact. All five are the same `gateway.inbox.preview.duplicate_validation/duplicate_validation_request_only` operation variant, one `job_token` GraphQL request each, resource class `graphql_points`, observed cost **1 point** each. The request elapsed values are the measured GraphQL HTTP durations, not total Preview job duration. For this five-sample request-only population, GraphQL request elapsed p50/p95 is **930 / 2,083 ms**, runner wait p50/p95 is **7 / 8 s**, and Preview job duration p50/p95 is **12 / 13 s**.
+
+| Preview run | Artifact ID | GraphQL request elapsed (ms) | Cost units | Runner wait (s) | Preview job duration (s) | Outcome |
+|---:|---:|---:|---:|---:|---:|---|
+| 51372296747 | 17679810989 | 930 | 1 | 8 | 10 | success |
+| 51372313400 | 17679950808 | 999 | 1 | 7 | 12 | success |
+| 51372673724 | 17680130475 | 531 | 1 | 7 | 11 | success |
+| 51372731449 | 17680265204 | 674 | 1 | 6 | 13 | success |
+| 51373109821 | 17680441056 | 2,083 | 1 | 6 | 12 | success |
+
+This meets the five-observation threshold **only** for the request-only Preview duplicate-validation variant and its job-token GraphQL Points bucket. All five artifacts contain a single job-token GraphQL attempt, and their rate-limit remaining values are cumulative provider snapshots with reset timestamps; do not subtract them across runs. These samples do not cover the idempotency-enabled Preview variant, App-installation traffic, Preview-to-queue wake, or Apply target execution. Do not combine them with installation-token operation costs or claim a complete Preview/Bootstrap capacity baseline.
