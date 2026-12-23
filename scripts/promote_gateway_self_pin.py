@@ -59,9 +59,13 @@ def promote_self_pin(root: Path, target_sha: str, version: str, repository: str)
     config["gateway_skill_version"] = version
     source["ref"] = target_sha
     lock["version"] = version
-    config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
-    lock_path.write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
-    return True
+    new_config = json.dumps(config, indent=2) + "\n"
+    new_lock = json.dumps(lock, indent=2) + "\n"
+    changed = config_path.read_text(encoding="utf-8") != new_config or lock_path.read_text(encoding="utf-8") != new_lock
+    if changed:
+        config_path.write_text(new_config, encoding="utf-8")
+        lock_path.write_text(new_lock, encoding="utf-8")
+    return changed
 
 
 def main() -> int:
