@@ -33,7 +33,7 @@ The live GitHub Rulesets API inventory contains three active rulesets:
 | --- | ---: | --- |
 | Agent-friendly default branch protection | `28862906` | `refs/heads/main` |
 | Protect Gateway atomic claim tags | `29367433` | Gateway atomic-claim tags |
-| Protect product release tag immutability | `29347833` | Product release tags |
+| Protect product release tag immutability | `29347833` | Product release tag immutability |
 
 The main-branch ruleset is active and has no bypass actors. It:
 
