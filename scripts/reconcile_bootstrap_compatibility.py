@@ -362,6 +362,19 @@ def find_capability(catalog: dict[str, Any]) -> dict[str, Any]:
     raise ReconcileError("GH-021 is missing from the capability catalog")
 
 
+def update_compatibility_discriminator(node: Any, primary_source: str) -> None:
+    """Keep the schema's existing-PR requirement aligned with the current primary source."""
+    if isinstance(node, dict):
+        not_policy = node.get("not")
+        if isinstance(not_policy, dict) and "const" in not_policy:
+            not_policy["const"] = primary_source
+        for value in node.values():
+            update_compatibility_discriminator(value, primary_source)
+    elif isinstance(node, list):
+        for value in node:
+            update_compatibility_discriminator(value, primary_source)
+
+
 def render_updates(files: dict[str, str], releases: list[dict[str, Any]]) -> dict[str, str]:
     if not releases:
         return {}
@@ -398,11 +411,7 @@ def render_updates(files: dict[str, str], releases: list[dict[str, Any]]) -> dic
             if sha not in enum:
                 enum.insert(0, sha)
         source["default"] = newest["release_commit"]
-        for rule in variant.get("allOf", []):
-            source_policy = rule.get("if", {}).get("properties", {}).get("source_commit", {})
-            not_policy = source_policy.get("not", {})
-            if isinstance(not_policy, dict) and "const" in not_policy:
-                not_policy["const"] = newest["release_commit"]
+        update_compatibility_discriminator(variant, newest["release_commit"])
         source["description"] = (
             f"Exact approved immutable Bootstrap {newest['version']} release commit {newest['release_commit']} for new existing-consumer Template Update requests; "
             f"the release manifest binds functional source commit {newest['functional_source_commit']}. "
@@ -447,7 +456,7 @@ def update_api_contract(content: str, newest: dict[str, Any], compatibility: lis
 
 
 def update_skill(content: str, newest: dict[str, Any], old_sha: str, old_version: str) -> str:
-    pattern = r"The primary source is the immutable Bootstrap v[0-9.]+ release commit [0-9a-f]{40}; its release manifest pins component version [0-9.]+ to functional source commit [0-9a-f]{40}\."
+    pattern = r"The primary source is the immutable Bootstrap v?[0-9.]+ release commit [0-9a-f]{40}; its release manifest pins component version [0-9.]+ to functional source commit [0-9a-f]{40}\."
     replacement = (
         f"The primary source is the immutable Bootstrap {newest['version']} release commit {newest['release_commit']}; "
         f"its release manifest pins component version {newest['version']} to functional source commit {newest['functional_source_commit']}. "
