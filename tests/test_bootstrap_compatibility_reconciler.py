@@ -182,6 +182,24 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         with self.assertRaisesRegex(reconciler.ReconcileError, "does not match SHA256SUMS"):
             reconciler.verify_release_checksums(found, payloads, names, payloads["checksums"].decode("utf-8"))
 
+    def test_changed_files_compares_rendered_content_to_original_snapshot(self):
+        original = {
+            "VERSION": "0.3.4\n",
+            "docs/catalog.json": "{\n  \"release_version\": \"0.2.20\"\n}\n",
+            "unchanged.md": "same\n",
+        }
+        rendered = {
+            "VERSION": "0.3.5\n",
+            "docs/catalog.json": "{\n  \"release_version\": \"0.2.23\"\n}\n",
+            "unchanged.md": "same\n",
+        }
+        expected = {
+            "VERSION": rendered["VERSION"],
+            "docs/catalog.json": rendered["docs/catalog.json"],
+        }
+        self.assertEqual(reconciler.changed_files(original, rendered), expected)
+        self.assertEqual(reconciler.changed_files(rendered, rendered), {})
+
     def test_new_descriptor_updates_only_template_update_contract_and_preserves_history(self):
         paths = [
             "gateway/api_contract.py",

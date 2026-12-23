@@ -537,6 +537,15 @@ def create_or_reuse_branch(gh: GitHub, branch: str):
     })
 
 
+def changed_files(original: dict[str, str], rendered: dict[str, str]) -> dict[str, str]:
+    """Return generated files that differ from the immutable pre-render snapshot."""
+    return {
+        path: content
+        for path, content in rendered.items()
+        if content != original[path]
+    }
+
+
 def reconcile(gh: GitHub, release: dict[str, Any]) -> str:
     issue = create_or_reuse_issue(gh, release)
     issue_number = issue["number"]
@@ -567,15 +576,17 @@ def reconcile(gh: GitHub, release: dict[str, Any]) -> str:
     main_shas = {}
     for path in paths:
         files[path], main_shas[path] = gh.get_file(path, "main")
+    original_files = dict(files)
     rendered = render_updates(files, discover(gh))
     if not rendered:
         return ""
-    for path in paths:
-        if rendered[path] == files[path]:
-            continue
+    changed = changed_files(original_files, rendered)
+    if not changed:
+        return ""
+    for path, content in changed.items():
         branch_content, branch_sha = gh.get_file(path, branch)
-        if branch_content != rendered[path]:
-            gh.put_file(path, branch, rendered[path], branch_sha, "fix(bootstrap): reconcile verified template update source")
+        if branch_content != content:
+            gh.put_file(path, branch, content, branch_sha, "fix(bootstrap): reconcile verified template update source")
     pr = gh.api("POST", f"/repos/{GATEWAY_REPOSITORY}/pulls", {
         "title": f"fix(bootstrap): reconcile Template Update source {release['tag']}",
         "head": branch,
