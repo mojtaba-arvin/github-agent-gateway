@@ -76,3 +76,40 @@ The bounded artifact inventory pagination fix was merged in PR #10234. The subse
 The latest fresh installation REST Core budget reported 5,201 remaining units, observed at epoch 1,797,769,385 with reset at epoch 1,797,770,457. There were 89 stale rate-limit snapshots; only one fresh resource-budget snapshot remained eligible. No fresh GraphQL Points, Search, Upload, or secondary-limit budget was available in this observation.
 
 The policy remains unconfigured (policy_configured=false, shadow_decisions_enabled=false). No numeric global in-flight limit or recovery reservation is inferred from this report. The artifact scan reached its configured selection bound, the latest queued rest.rulesets.get candidate lacks five cost samples, and the fresh capacity evidence covers only REST Core. This run validates the expanded cost-sample coverage but does not yet satisfy controlled shadow/live acceptance.
+
+
+## Controlled workload matrix — execution contract for #9898
+
+The existing five-run queue-scan sample is one workload class only. It must not be reused as evidence for preview wake, scheduled recovery, Apply, Bootstrap, or instance qualification. Collect each class independently and retain the exact workflow run and artifact identifiers.
+
+| Workload class | Representative operation | Credential population to report separately | Minimum comparable observations | Required outcome fields |
+|---|---|---|---:|---|
+| Read-heavy | ruleset / repository qualification reads | App installation; workflow GITHUB_TOKEN | 5 | API attempts, normalized route family, resource bucket, elapsed time, status class |
+| Write-heavy | bounded PR/ref mutation fixture | App installation | 5 | Above plus mutation accepted/read-back/ambiguous classification |
+| Bootstrap | Preview and Apply, separated by mode | App installation and target workflow token | 5 per mode | Above plus selected/deferred count and terminal result |
+| Instance qualification | qualification read sequence | App installation | 5 | Above plus operation-level resource cost map |
+| Mixed independent targets | bounded requests across distinct targets | App installation | 5 | Above plus active count, target-hash count, admission/defer reason |
+| Preview wake | preview-triggered queue continuation | App installation vs workflow token | 5 | Preview-to-wake delay, runner wait, API elapsed, queue age |
+| Scheduled recovery | scheduled queue scan / recovery | App installation vs workflow token | 5 | Due, selected, deferred, oldest age, continuation delay |
+| Apply execution | target Apply workflow | App installation vs target workflow token | 5 | Dispatch-to-start, runner wait, execution duration, reconciliation outcome |
+
+### Capture and comparison rules
+
+1. A sample is one completed logical workflow run for the named class and mode. Retries within a run remain attempts of that sample; they are not independent samples.
+2. Keep App installation-token API calls separate from Gateway GITHUB_TOKEN control-plane calls and target workflow execution. Never combine their rate-limit budgets.
+3. For each API sample retain only sanitized fields: operation and variant, credential class, API family, normalized route family, resource bucket, attempt count, elapsed milliseconds, status class, and timestamped allowlisted rate-limit snapshot. Do not retain raw URLs, repository names, refs, request/response bodies, authorization material, or unapproved headers.
+4. Calculate runner wait only from the exact job's started_at - created_at when a runner is assigned and timestamps are valid. Record queued jobs without a runner as censored age at observation time; do not include them in completed-wait percentiles. Keep job execution duration separate.
+5. Publish nearest-rank p50/p95 only at n>=5 within the same class, mode, credential population, and resource bucket. Do not pool unlike workloads to reach five samples.
+6. A rate-limit remaining value is a cumulative provider snapshot. Do not subtract snapshots or attribute a quota delta to an operation unless installation identity and reset window are demonstrably identical.
+7. Exercise 403 permission denial, explicit rate-limit deferral, cancellation, runner queueing, and ambiguous post-mutation read-back with fixtures or naturally occurring bounded events. Never deliberately exhaust production quota or blindly replay an ambiguous mutation.
+8. Record missing populations as gaps, not zero-cost observations. Do not configure GATEWAY_ADMISSION_POLICY_JSON, production concurrency, reserve, or retry defaults from incomplete evidence.
+
+### Evidence ledger template
+
+For every sample, append a row to the report or link a machine-readable sanitized artifact:
+
+| Class / mode | Run ID | Artifact ID | Credential class | Resource bucket | Sample timestamp (UTC) | API attempts | Runner wait (s) | Execution (s) | Status / censoring |
+|---|---:|---:|---|---|---|---:|---:|---:|---|
+| pending | — | — | — | — | — | — | — | — | No new observation recorded |
+
+The ledger is intentionally empty until an exact live run and artifact have been read back. Existing historical samples remain scoped to their original workload class.
