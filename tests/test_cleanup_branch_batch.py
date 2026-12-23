@@ -380,6 +380,8 @@ class BatchWorkflowContractTests(unittest.TestCase):
         self.assertIn("permission-actions: read", workflow)
         self.assertIn("AUTH_ISSUE_STATE", workflow)
         self.assertIn("GATEWAY_OWNER", workflow)
+        self.assertIn("target_metadata.get(\"private\") is not False", workflow)
+        self.assertIn("public Gateway batch inbox only supports public targets", workflow)
 
     def test_batch_request_budget_scales_by_ten_ref_chunks(self):
         import math
