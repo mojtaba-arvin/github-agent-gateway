@@ -465,7 +465,7 @@ class BundleArtifactDownloadBindingTests(unittest.TestCase):
             (root / "release-manifest.json").write_bytes(MANIFEST_BYTES)
 
         with patch("gateway.api_executor.subprocess.run", side_effect=write_artifact):
-            with self.assertRaisesRegex(TaskError, "SHA-256 mismatch"):
+            with self.assertRaisesRegex(TaskError, "SHA-256 does not match"):
                 _release_bundle_artifact_files(client, request, "token")
 
 
