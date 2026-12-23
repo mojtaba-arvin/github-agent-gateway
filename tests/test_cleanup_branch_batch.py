@@ -432,7 +432,7 @@ class BatchWorkflowContractTests(unittest.TestCase):
             run_gh.assert_not_called()
         with patch("scripts.cleanup_branch_batch._run_gh") as run_gh:
             with self.assertRaisesRegex(CleanupError, "trusted repository owner"):
-                validate_dispatch_context("token", REPO, "456", digest, request_id, "123", "999", "other", "3656661")
+                validate_dispatch_context("token", REPO, "456", digest, request_id, "123", "999", "other", "365439602")
             run_gh.assert_not_called()
 
     def test_dispatch_context_validates_source_and_closed_authorization_before_target(self):
