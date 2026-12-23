@@ -3094,8 +3094,9 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     readback_path += "?" + urllib.parse.urlencode({"ref": branch_name})
             readback = client.get(readback_path)
         else:
+            readback_path = repo + p["path"]
             try:
-                client.get(repo + p["path"])
+                client.get(readback_path)
             except GitHubAPIError as exc:
                 if exc.status == 404:
                     readback = {"deleted": True}
