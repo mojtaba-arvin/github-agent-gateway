@@ -33,15 +33,56 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Mint least-privilege Gateway App token for GraphQL ref mutation
+      - name: Validate closed batch authorization and resolve target repository
+        id: target
+        env:
+          AUTH_ISSUE_BODY: ${{ github.event.issue.body }}
+          AUTH_ISSUE_AUTHOR_ID: ${{ github.event.issue.user.id }}
+          AUTH_ISSUE_STATE: ${{ github.event.issue.state }}
+          CLEANUP_COMMENT_BODY: ${{ github.event.comment.body }}
+          GATEWAY_OWNER: ${{ github.repository_owner }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+
+          from scripts.cleanup_branch_batch import body_digest, parse_authorization, parse_comment_digest
+
+          body = os.environ.get("AUTH_ISSUE_BODY") or ""
+          comment = os.environ.get("CLEANUP_COMMENT_BODY") or ""
+          if os.environ.get("AUTH_ISSUE_STATE") != "closed" or os.environ.get("AUTH_ISSUE_AUTHOR_ID") != "6056661":
+              raise SystemExit("authorization issue must be closed and authored by the owner")
+          lines = body.splitlines()
+          if not lines or lines[0].strip() != "gateway-authorization:v1":
+              raise SystemExit("authorization marker is invalid")
+          digest = parse_comment_digest(comment)
+          if body_digest(body) != digest:
+              raise SystemExit("owner batch digest does not match the authorization body")
+          try:
+              envelope = json.loads("\n".join(lines[1:]))
+              target = envelope.get("target_repository")
+          except (json.JSONDecodeError, AttributeError, IndexError) as exc:
+              raise SystemExit("authorization target repository could not be resolved") from exc
+          record = parse_authorization(body, target)
+          owner, name = target.split("/", 1)
+          if owner.casefold() != os.environ["GATEWAY_OWNER"].casefold():
+              raise SystemExit("batch target must belong to the Gateway repository owner")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"repository_name={name}\n")
+          PY
+      - name: Mint least-privilege Gateway App token for target repository mutation
         id: gateway-app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
           client-id: ${{ vars.GATEWAY_APP_ID }}
           private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
+          repositories: ${{ steps.target.outputs.repository_name }}
           permission-contents: write
+          permission-administration: read
+          permission-pull-requests: read
+          permission-issues: read
+          permission-actions: read
 
       - name: Preflight and delete the authorized branch batch
         env:
