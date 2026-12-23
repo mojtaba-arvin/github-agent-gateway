@@ -41,7 +41,7 @@ Repository metadata reports `main.protected=false`. This is the classic branch-p
 - Fork PR workflows receive no write permissions or secrets.
 - The commit validator needs only read access to PR metadata and commit objects.
 - Never expose PATs, App private keys, installation tokens, or authorization headers.
-- No per-repository PAT or App private-key secret is required.
+- Target repositories do not need a PAT or copied App private key. The Gateway App private key remains confined to this Gateway deployment's protected Actions secrets.
 
 ## Merge and history safety
 
