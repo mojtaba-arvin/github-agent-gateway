@@ -143,6 +143,48 @@ class DurableOperationRecoveryTests(unittest.TestCase):
         self.assertEqual(result["recovery"]["decisions"][0]["action"], "verify_before_continue")
         self.assertFalse(result["recovery"]["automatic_replay_authorized"])
 
+    def test_semantic_verified_mutation_journal_becomes_verified_checkpoint(self):
+        base = {
+            "sequence": 1,
+            "request_sha256": "7" * 64,
+            "method": "POST",
+            "path": "/repos/owner/target/labels",
+            "outcome": "in_flight",
+            "readbacks": [],
+        }
+        readback_path = "/repos/owner/target/labels/release"
+        started = dict(base)
+        finished = dict(base, outcome="accepted", accepted=True)
+        observed = dict(
+            base, outcome="accepted", accepted=True,
+            readbacks=[{
+                "method": "GET", "path": readback_path, "http_status": 200,
+                "observation": "read", "response_sha256": "6" * 64,
+            }],
+        )
+        verified = dict(
+            observed,
+            semantic_verification={
+                "readback_path": readback_path,
+                "fields": ["name", "color"],
+                "projection_sha256": "5" * 64,
+            },
+        )
+        def record(event, mutation):
+            return {"schema_version": 1, "event": event, **IDENTITY, "mutation": mutation}
+        result = build_recovery_from_mutation_journal(
+            IDENTITY,
+            [
+                record("mutation_started", started),
+                record("mutation_finished", finished),
+                record("readback_recorded", observed),
+                record("semantic_verified", verified),
+            ],
+        )
+        self.assertEqual(result["recovery"]["decisions"][0]["action"], "already_verified")
+        self.assertTrue(result["recovery"]["decisions"][0]["step_key"].startswith("mutation-01-"))
+        self.assertFalse(result["recovery"]["automatic_replay_authorized"])
+
     def test_rejected_mutation_stops_and_empty_or_mismatched_journals_fail_closed(self):
         def event(name, outcome="in_flight", identity=IDENTITY):
             mutation = {
