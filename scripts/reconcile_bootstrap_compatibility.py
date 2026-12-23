@@ -19,7 +19,7 @@ GATEWAY_REPOSITORY = "mojtaba-arvin/github-agent-gateway"
 API = "https://api.github.com"
 DESCRIPTOR_NAME = "bootstrap-compatibility.json"
 MARKER_PREFIX = "<!-- bootstrap-gateway-compatibility:v1 "
-VERSION_RE = re.compile(r"^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$")
+VERSION_RE = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 
 
