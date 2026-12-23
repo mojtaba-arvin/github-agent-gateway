@@ -714,6 +714,7 @@ jobs:
           QUEUE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ inputs.queue_run_id }}
           GATEWAY_APP_SLUG: ${{ steps.gateway-app-token.outputs.app-slug || steps.release-app-token.outputs.app-slug || steps.installation-token.outputs.app-slug || steps.app-token.outputs.app-slug }}
           RESULT_FILE: gateway-result.json
+          REQUEST_FILE: gateway-request.txt
           RESULT_ARTIFACT_URL: ${{ steps.upload-result-artifact.outputs.artifact-url || '' }}
           RESULT_ARTIFACT_SHA256: ${{ steps.result-size.outputs.sha256 || '' }}
           RESULT_ARTIFACT_SIZE_BYTES: ${{ steps.result-size.outputs.size_bytes || '0' }}
@@ -1041,6 +1042,82 @@ jobs:
           PY
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-failure-comment.txt)"
 
+      - name: Recover and publish the preserved executor result after primary publication failure
+        id: recover-result-publication
+        if: >-
+          always() &&
+          steps.execute.outcome == 'success' &&
+          steps.publish-result.outcome == 'failure' &&
+          steps.publish-failure.outcome == 'success' &&
+          steps.target-visibility.outputs.private_target != 'true' &&
+          hashFiles('gateway-result.json') != ''
+        env:
+          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token || github.token }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          REQUEST_DIGEST: ${{ inputs.request_digest }}
+          TARGET_REPOSITORY: ${{ inputs.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULT_FILE: gateway-result.json
+          REQUEST_FILE: gateway-request.txt
+          RESULT_ARTIFACT_URL: ${{ steps.upload-result-artifact.outputs.artifact-url || '' }}
+          RESULT_ARTIFACT_SHA256: ${{ steps.result-size.outputs.sha256 || '' }}
+          RESULT_ARTIFACT_SIZE_BYTES: ${{ steps.result-size.outputs.size_bytes || '0' }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+          from gateway.result_rendering import render_result_json, render_result_summary
+          from gateway.issue_lifecycle import close_reason_for_result
+          from gateway.api_contract import request_digest
+
+          result=json.loads(Path(os.environ['RESULT_FILE']).read_text(encoding='utf-8'))
+          source_body=Path(os.environ['REQUEST_FILE']).read_text(encoding='utf-8')
+          if (result.get('request_id') != os.environ['REQUEST_ID']
+              or request_digest(source_body) != os.environ['REQUEST_DIGEST']
+              or result.get('repository') != os.environ['TARGET_REPOSITORY']):
+              raise SystemExit('preserved executor result does not match the exact immutable source request')
+          status=result.get('status')
+          try:
+              rendered=render_result_json(result)
+          except ValueError:
+              artifact_url=os.environ.get('RESULT_ARTIFACT_URL','')
+              if not artifact_url:
+                  raise SystemExit('preserved oversized result has no uploaded artifact; refusing partial publication')
+              rendered=render_result_summary(result, artifact_url=artifact_url,
+                  artifact_sha256=os.environ.get('RESULT_ARTIFACT_SHA256',''),
+                  artifact_size_bytes=int(os.environ.get('RESULT_ARTIFACT_SIZE_BYTES','0')))
+          marker='<!-- gateway-result-publication-recovery:'+os.environ['REQUEST_ID']+' -->'
+          comments=subprocess.run(['gh','api','--paginate','--slurp',
+              'repos/'+os.environ['GITHUB_REPOSITORY']+'/issues/'+os.environ['ISSUE_NUMBER']+'/comments?per_page=100'],
+              check=True,capture_output=True,text=True)
+          pages=json.loads(comments.stdout)
+          existing=[item for page in pages for item in page] if pages and isinstance(pages[0],list) else pages
+          matches=[item for item in existing if marker in str(item.get('body',''))]
+          body=('gateway-result-recovered:v1\n\n'
+              +'Request: '+os.environ['REQUEST_ID']+'\n'
+              +'Request digest: '+os.environ['REQUEST_DIGEST']+'\n'
+              +'Target repository: '+os.environ['TARGET_REPOSITORY']+'\n'
+              +'Status: '+str(status)+'\n'
+              +'Workflow run: '+os.environ['RUN_URL']+'\n\n'
+              +'The primary result publisher failed after the executor completed. This comment republishes the exact preserved, sanitized executor result; the target executor was not rerun.\n\n'
+              +'JSON result:\n```json\n'+rendered+'\n```\n\n'+marker)
+          if len(matches)>1:
+              raise SystemExit('multiple recovery markers exist for this request; refusing to infer an authoritative publication')
+          if matches:
+              if matches[0].get('body') != body:
+                  raise SystemExit('existing recovery marker does not match the exact preserved executor result')
+          else:
+              subprocess.run(['gh','api','--method','POST',
+                  'repos/'+os.environ['GITHUB_REPOSITORY']+'/issues/'+os.environ['ISSUE_NUMBER']+'/comments',
+                  '-F','body='+body],check=True,stdout=subprocess.DEVNULL)
+          reason=close_reason_for_result(status,result)
+          if reason:
+              subprocess.run(['gh','api','--method','PATCH',
+                  'repos/'+os.environ['GITHUB_REPOSITORY']+'/issues/'+os.environ['ISSUE_NUMBER'],
+                  '-f','state=closed','-f','state_reason='+reason],check=True,stdout=subprocess.DEVNULL)
+          PY
       - name: Check out the current protected lifecycle policy
         id: lifecycle-policy
         if: always() && steps.publish-failure.outcome == 'success' && (steps.execute.outcome == 'failure' || steps.atomic-claim.outcome == 'failure' || steps.execute.outcome == 'skipped')

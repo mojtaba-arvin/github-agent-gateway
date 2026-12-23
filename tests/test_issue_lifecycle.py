@@ -311,5 +311,20 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
         self.assertIn("must never implicitly close a linked engineering Bug", adr)
         self.assertIn("canonical [Bug Issue Lifecycle]", adr)
 
+    def test_executor_success_with_primary_result_publication_failure_recovers_exact_result_and_applies_normal_lifecycle(self):
+        workflow = (Path(__file__).resolve().parents[1] / '.github/workflows/gateway-inbox-apply.yml').read_text(encoding='utf-8')
+        self.assertIn('id: recover-result-publication', workflow)
+        self.assertIn("steps.execute.outcome == 'success'", workflow)
+        self.assertIn("steps.publish-result.outcome == 'failure'", workflow)
+        self.assertIn("steps.publish-failure.outcome == 'success'", workflow)
+        self.assertIn('gateway-result-publication-recovery:', workflow)
+        self.assertIn('close_reason_for_result(status,result)', workflow)
+        self.assertIn('the target executor was not rerun', workflow)
+        self.assertEqual(close_reason_for_result('ok', {'operation': 'rest.tags.list'}), 'completed')
+
+    def test_recovered_result_uses_normal_policy_and_keeps_ambiguous_results_open(self):
+        self.assertIsNone(close_reason_for_result('result_unconfirmed', {'operation': 'rest.tags.list'}))
+        self.assertIsNone(close_reason_for_result('partial', {'operation': 'rest.tags.list'}))
+
 if __name__ == "__main__":
     unittest.main()
