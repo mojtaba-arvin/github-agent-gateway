@@ -2393,9 +2393,9 @@ class P1RestCapabilityTests(unittest.TestCase):
             result = execute(request("rest.labels.delete", {"name": "bug"}), "app-token")
         self.assertTrue(result["data"]["deleted"])
 
-    def test_nested_tag_delete_uses_tag_namespace_and_encodes_slashes(self):
+    def test_nested_tag_delete_preserves_ref_path_separators(self):
         tag = "release/0.1.1-rc.5"
-        encoded = "release%2F0.1.1-rc.5"
+        encoded = "release/0.1.1-rc.5"
 
         class NestedTagClient(FakeClient):
             def __init__(self):
@@ -2500,6 +2500,52 @@ class P1RestCapabilityTests(unittest.TestCase):
         self.assertNotIsInstance(tag_payload["object"],dict)
         self.assertTrue(any(path.endswith("/git/refs") and method == "POST"
                             for method, path, _, _ in client.calls))
+
+    def test_nested_tag_create_reads_back_hierarchical_ref_without_encoding_slashes(self):
+        tag = "archive/feature/nested-tag-proof"
+        tag_object_sha = "b" * 40
+
+        class NestedTagCreateClient(FakeClient):
+            def __init__(self):
+                super().__init__()
+                self.tag_ref_created = False
+
+            def get(self, path):
+                self.get_calls.append(path)
+                if path.endswith("/commits/" + SHA):
+                    return {"sha": SHA}
+                if path.endswith("/git/ref/tags/" + tag):
+                    if not self.tag_ref_created:
+                        raise GitHubAPIError(404, "not found")
+                    return {"ref": "refs/tags/" + tag,
+                            "object": {"sha": tag_object_sha, "type": "tag"}}
+                if path.endswith("/git/tags/" + tag_object_sha):
+                    return {"object": {"sha": SHA, "type": "commit"}}
+                return super().get(path)
+
+            def request(self, method, path, payload=None, **kwargs):
+                self.calls.append((method, path, payload, kwargs))
+                if method == "POST" and path.endswith("/git/tags"):
+                    return {"sha": tag_object_sha}, {}
+                if method == "POST" and path.endswith("/git/refs"):
+                    self.tag_ref_created = True
+                    return {"ref": "refs/tags/" + tag,
+                            "object": {"sha": tag_object_sha, "type": "tag"}}, {}
+                return super().request(method, path, payload, **kwargs)
+
+        client = NestedTagCreateClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.tags.create", {
+                "tag": tag, "target_sha": SHA, "message": "archive only",
+                "idempotency_key": "nested-tag-create-20261223-01",
+            }), "app-token")
+
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["data"]["verified"])
+        self.assertEqual(result["data"]["tag_object_sha"], tag_object_sha)
+        self.assertEqual(result["data"]["target_sha"], SHA)
+        self.assertTrue(any(path.endswith("/git/ref/tags/" + tag) for path in client.get_calls))
+        self.assertFalse(any("%2F" in path for path in client.get_calls))
 
 
     def test_version_tag_rejects_version_marker_mismatch_before_any_write(self):
