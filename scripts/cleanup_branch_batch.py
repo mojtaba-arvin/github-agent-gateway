@@ -532,6 +532,9 @@ def main() -> int:
         target_owner, _ = target_repo.split("/", 1)
         if target_owner.casefold() != gateway_owner.casefold():
             raise CleanupError("batch target must belong to the Gateway repository owner")
+        target_metadata = _run_gh(github_token, f"repos/{target_repo}")
+        if target_metadata.get("private") is not False:
+            raise CleanupError("public Gateway batch inbox only supports public targets; use a private Gateway for private repositories")
         record = parse_authorization(body, target_repo)
         inventory = _get_inventory(target_repo, app_token, app_token, record)
         plan, rejected = validate_inventory_partial(record, inventory)
