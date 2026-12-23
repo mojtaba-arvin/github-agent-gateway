@@ -375,6 +375,7 @@ class BatchWorkflowContractTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         workflow = (root / ".github/workflows/gateway-branch-cleanup-batch.yml").read_text(encoding="utf-8")
         self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn("run-name: Gateway batch cleanup ${{ inputs.gateway_request_id || github.run_number }}", workflow)
         self.assertNotIn("issue_comment:", workflow)
         self.assertIn("authorization_issue_number", workflow)
         self.assertIn("authorization_sha256", workflow)
