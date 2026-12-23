@@ -61,6 +61,7 @@ jobs:
           python-version: "3.12"
 
       - name: Validate immutable self-consumer pin
+        id: self-pin
         env:
           RELEASE_TAG: ${{ inputs.tag }}
           RELEASE_SHA: ${{ steps.source.outputs.sha }}
@@ -83,6 +84,8 @@ jobs:
             --repository "$GITHUB_REPOSITORY" \
             --expected-pin-sha "$expected_pin_sha" \
             --expected-pin-version "$expected_pin_version"
+          echo "previous_release_tag=$previous_tag" >> "$GITHUB_OUTPUT"
+          echo "previous_release_target_sha=$expected_pin_sha" >> "$GITHUB_OUTPUT"
 
       - name: Validate release metadata
         env:
@@ -131,6 +134,8 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.tag }}
           RELEASE_SHA: ${{ steps.source.outputs.sha }}
+          GATEWAY_PREVIOUS_RELEASE_TAG: ${{ steps.self-pin.outputs.previous_release_tag }}
+          GATEWAY_PREVIOUS_RELEASE_SHA: ${{ steps.self-pin.outputs.previous_release_target_sha }}
         run: |
           set -euo pipefail
           GITHUB_REF="refs/tags/$RELEASE_TAG" \
