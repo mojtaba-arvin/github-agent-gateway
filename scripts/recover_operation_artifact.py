@@ -100,9 +100,18 @@ def semantic_readback_matches(token: str, target_repository: str, semantic: dict
         return False
     if not isinstance(observed, dict):
         return False
-    projection = {field: observed[field] for field in fields if field in observed}
-    if set(projection) != set(fields):
-        return False
+    projection: dict[str, Any] = {}
+    missing = object()
+    for field in fields:
+        value: Any = observed
+        for component in field.split("."):
+            if not isinstance(value, dict) or component not in value:
+                value = missing
+                break
+            value = value[component]
+        if value is missing:
+            return False
+        projection[field] = value
     encoded = json.dumps(projection, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest() == expected_digest
 
