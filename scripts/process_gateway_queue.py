@@ -13,6 +13,7 @@ from gateway.rate_limit import is_rate_limit_response
 from gateway.api_usage import ApiUsageCollector, capture_api_usage, operation_variant_for_request, record_api_request
 from gateway.api_cli import write_usage_artifact
 from gateway.issue_lifecycle import close_reason_for_result
+from gateway.reconciliation import reconciliation_reason_metadata
 from gateway.mutation_lifecycle import (
     begin_mutation, finish_mutation, mutation_evidence_scope,
     mutation_evidence_summary, record_readback,
@@ -47,26 +48,32 @@ METRICS={"api_calls":0,"api_reads":0,"api_writes":0,"api_errors":0,"http_error_r
     "active_queue_issues_scanned":0,"manual_review_issues_scanned":0,"other_issues_scanned":0,
     "active_queue_comments_pages":0,"manual_review_comments_pages":0,"other_comments_pages":0,
     "active_queue_comments_elapsed_ms":0,"manual_review_comments_elapsed_ms":0,"other_comments_elapsed_ms":0,
-    "graphql_comment_batches":0,"graphql_comment_cost":0,"graphql_comment_remaining":-1,"graphql_comment_fallback_issues":0,"graphql_comment_marker_fallback_issues":0,"graphql_comment_errors":0}
+    "graphql_comment_batches":0,"graphql_comment_cost":0,"graphql_comment_remaining":-1,"graphql_comment_fallback_issues":0,"graphql_comment_marker_fallback_issues":0,"graphql_comment_errors":0,"reconciliation_reason_counts":{}}
 def has_reconciliation_label(labels:set[str])->bool:
     return bool({MANUAL_REVIEW_LABEL,LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL}&labels)
 
 def add_manual_review(items:list[dict[str,Any]],issue:dict[str,Any],record:dict[str,Any])->None:
     number=issue.get("number")
     if type(number) is not int or any(item.get("issue_number")==number for item in items): return
+    metadata=reconciliation_reason_metadata(record)
+    reason_code=str(record.get("reconciliation_reason_code") or metadata["reason_code"])
     reason=" ".join(str(record.get("reason") or "reconciliation required").split()).replace("|","/")[:180]
     due=str(record.get("reconciliation_due_at") or "")
     owner=str(record.get("reconciliation_owner") or "")
     items.append({"issue_number":number,"request_id":str(record.get("request_id") or "")[:128],
-        "owner":owner,"due_at":due,"reason":reason,
+        "owner":owner,"due_at":due,"reason_code":reason_code,"reason":reason,
+        "evidence_missing":list(metadata["evidence_missing"]),
         "issue_url":f"https://github.com/{os.environ.get('GITHUB_REPOSITORY','')}/issues/{number}"})
+    counts=METRICS.setdefault("reconciliation_reason_counts",{})
+    counts[reason_code]=int(counts.get(reason_code,0))+1
 
 def manual_review_report(items:list[dict[str,Any]])->list[str]:
     if not items: return ["No requests currently require bounded reconciliation."]
-    lines=["| Issue | Owner | Due (UTC) | Request ID | Reason |","|---|---|---|---|---|"]
+    lines=["| Issue | Owner | Due (UTC) | Request ID | Reason code | Reason |","|---|---|---|---|---|---|"]
     for item in sorted(items,key=lambda x:x["issue_number"]):
         reason=" ".join(str(item.get("reason") or "").split()).replace("|","/")[:180]
-        lines.append(f"| [#{item['issue_number']}]({item['issue_url']}) | @{item.get('owner') or 'unassigned'} | {item.get('due_at') or 'not recorded'} | {item['request_id']} | {reason} |")
+        code=str(item.get("reason_code") or "UNKNOWN_MUTATION_OUTCOME")[:64]
+        lines.append(f"| [#{item['issue_number']}]({item['issue_url']}) | @{item.get('owner') or 'unassigned'} | {item.get('due_at') or 'not recorded'} | {item['request_id']} | {code} | {reason} |")
     return lines
 
 def index_manual_review(token:str,owner:str,name:str,repository:str,repository_id:str,
@@ -98,11 +105,18 @@ def index_manual_review(token:str,owner:str,name:str,repository:str,repository_i
     if owner not in assignees:
         api(token,"PATCH",f"/repos/{owner}/{name}/issues/{number}",{"assignees":sorted(assignees|{owner})})
     record["reconciliation_owner"]=owner
+    metadata=reconciliation_reason_metadata(record)
+    record["reconciliation_reason_code"]=str(record.get("reconciliation_reason_code") or metadata["reason_code"])
+    record["reconciliation_required_evidence"]=metadata["required_evidence"]
+    record["reconciliation_evidence_missing"]=metadata["evidence_missing"]
     if first_notice:
         due=(datetime.now(timezone.utc)+timedelta(minutes=60)).replace(microsecond=0).isoformat().replace("+00:00","Z")
         record["reconciliation_due_at"]=due
         notice={"schema_version":1,"issue_number":number,
             "request_id":str(record.get("request_id") or f"issue-{number}"),
+            "reason_code":record["reconciliation_reason_code"],
+            "required_evidence":record["reconciliation_required_evidence"],
+            "evidence_missing":record["reconciliation_evidence_missing"],
             "owner":owner,"due_at":due,"policy":"read-only reconciliation only; no automatic replay"}
         api(token,"POST",f"/repos/{owner}/{name}/issues/{number}/comments",
             {"body":"gateway-reconciliation:v1\n"+json.dumps(notice,ensure_ascii=False,sort_keys=True,indent=2)})
@@ -1103,6 +1117,9 @@ def render_inbox_diagnosis(issue_number:int,request_id:str,diagnosis:dict[str,An
         "request_id":request_id,
         "status":diagnosis["status"],
         "failure_code":diagnosis.get("failure_code",""),
+        "reason_code":diagnosis.get("reason_code","UNKNOWN_MUTATION_OUTCOME"),
+        "required_evidence":diagnosis.get("required_evidence",[]),
+        "evidence_missing":diagnosis.get("evidence_missing",[]),
         "reason":diagnosis["reason"],
         "workflow_run":diagnosis.get("workflow_run",""),
         "retry_authorized":False,
@@ -1121,7 +1138,12 @@ def quarantine_request(token:str,owner:str,name:str,repository:str,repository_id
     """Remove an invalid record from active admission and retain a deduplicated manual-review audit."""
     request_id=str(record.get("request_id") or f"issue-{issue['number']}")
     record["status"]="manual_review"
+    record["failure_code"]=code
     record["reason"]=" ".join(reason.split())[:500]
+    metadata=reconciliation_reason_metadata(record)
+    record["reconciliation_reason_code"]=metadata["reason_code"]
+    record["reconciliation_required_evidence"]=metadata["required_evidence"]
+    record["reconciliation_evidence_missing"]=metadata["evidence_missing"]
     if comment and isinstance(comment.get("id"),int):
         api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
     index_manual_review(token,owner,name,repository,repository_id,issue,record,items)
@@ -1138,8 +1160,11 @@ def quarantine_request(token:str,owner:str,name:str,repository:str,repository_id
                 break
     if not already_recorded:
         observed_at=datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00","Z")
-        diagnosis={"status":"MANUAL_REVIEW_REQUIRED","failure_code":code,"reason":record["reason"],
-            "workflow_run":"","retry_authorized":False}
+        diagnosis={"status":"MANUAL_REVIEW_REQUIRED","failure_code":code,
+            "reason_code":record["reconciliation_reason_code"],
+            "required_evidence":record["reconciliation_required_evidence"],
+            "evidence_missing":record["reconciliation_evidence_missing"],
+            "reason":record["reason"],"workflow_run":"","retry_authorized":False}
         api(token,"POST",f"/repos/{owner}/{name}/issues/{issue['number']}/comments",
             {"body":render_inbox_diagnosis(issue["number"],request_id,diagnosis,observed_at)})
 
