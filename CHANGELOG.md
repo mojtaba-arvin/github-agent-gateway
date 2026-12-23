@@ -7,6 +7,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Fixed
+- Preserve `/` separators in nested Git reference names while escaping individual path segments, so annotated tag creation, resolution, and deletion read back hierarchical refs correctly.
+
 ## [0.3.2] - 2026-12-23
 
 ### Added

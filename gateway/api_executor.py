@@ -543,6 +543,24 @@ def _segment(value: Any, label: str) -> str:
         raise TaskError(f"invalid {label}")
     return urllib.parse.quote(value, safe="")
 
+def _git_reference_path(repo: str, namespace: str, name: str, *, plural: bool = False) -> str:
+    """Build a Git References API path without encoding ref-name separators.
+
+    GitHub routes nested refs as path segments (for example archive/topic/name).
+    Escape each segment independently so '/' remains a separator while reserved
+    characters inside a segment cannot alter the request path.
+    """
+    if namespace not in {"heads", "tags"}:
+        raise TaskError("invalid Git reference namespace")
+    if not isinstance(name, str) or not name or len(name) > 255:
+        raise TaskError("invalid Git reference name")
+    segments = name.split("/")
+    if any(not segment or segment in {".", ".."} for segment in segments):
+        raise TaskError("invalid Git reference path segments")
+    endpoint = "refs" if plural else "ref"
+    encoded_name = "/".join(urllib.parse.quote(segment, safe="") for segment in segments)
+    return f"{repo}/git/{endpoint}/{namespace}/{encoded_name}"
+
 def _check_bool(params: dict[str, Any], key: str, default: bool) -> bool:
     value = params.get(key, default)
     if type(value) is not bool:
@@ -1634,7 +1652,7 @@ def _version_marker_at_commit(client: GitHubClient, repo: str, commit_sha: str, 
 
 
 def _resolve_tag_commit(client: GitHubClient, repo: str, tag_name: str) -> str:
-    ref_path = repo + "/git/ref/tags/" + urllib.parse.quote(tag_name, safe="")
+    ref_path = _git_reference_path(repo, "tags", tag_name)
     tag_ref = client.get(ref_path)
     obj = tag_ref.get("object") if isinstance(tag_ref, dict) else None
     if not isinstance(obj, dict) or not isinstance(obj.get("sha"), str):
@@ -3810,9 +3828,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
     if op.startswith("rest.tags."):
         if op.endswith(".list"):
             return _result(op, "ok", client.paginate(repo + "/tags"))
-        tag = _segment(p["tag"], "tag")
-        ref = "tags/" + p["tag"]
-        ref_path = repo + "/git/ref/tags/" + urllib.parse.quote(p["tag"], safe="")
+        ref_path = _git_reference_path(repo, "tags", p["tag"])
         if op.endswith(".create"):
             try:
                 client.get(ref_path)
@@ -3848,7 +3864,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         releases = client.paginate(repo + "/releases")
         if any(item.get("tag_name") == p["tag"] for item in releases):
             raise TaskError("tag is referenced by a GitHub Release and cannot be deleted")
-        client.request("DELETE", repo + "/git/refs/tags/" + tag)
+        client.request("DELETE", _git_reference_path(repo, "tags", p["tag"], plural=True))
         _verify_ref_absent(client, ref_path, "tag ref")
         return _result(op, "ok", {"deleted_tag":p["tag"],"previous_sha":p["expected_sha"]})
 
