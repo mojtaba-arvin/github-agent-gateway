@@ -74,7 +74,7 @@ def _persist_journal_event(event: str, entry: dict[str, Any]) -> None:
     try:
         encoded = json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
         with open(path, "a", encoding="utf-8") as journal:
-            journal.write(encoded + "\\n")
+            journal.write(encoded + "\n")
             journal.flush()
     except (OSError, TypeError, ValueError) as error:
         # The in-memory evidence remains authoritative for this invocation. Do not
