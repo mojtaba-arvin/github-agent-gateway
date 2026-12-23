@@ -14,8 +14,6 @@ class DuplicateValidationMetricsTests(unittest.TestCase):
         self.assertIn("monotonic_ms()",step)
         self.assertNotIn("date +%s%3N",step)
         self.assertIn("gh api graphql",step)
-        self.assertIn("monotonic_ms()",step)
-        self.assertNotIn("date +%s%3N",step)
         self.assertIn("requestMatches:search",step)
         self.assertIn("idempotencyMatches:search",step)
         self.assertIn("issueCount",step)
@@ -41,6 +39,8 @@ class DuplicateValidationMetricsTests(unittest.TestCase):
         end=workflow.index("Persist the validated request in the shared durable Apply queue",start)
         step=workflow[start:end]
         self.assertIn("gh api graphql",step)
+        self.assertIn("monotonic_ms()",step)
+        self.assertNotIn("date +%s%3N",step)
         self.assertIn("requestMatches:search",step)
         self.assertIn("idempotencyMatches:search",step)
         self.assertIn("scripts/check_duplicate_request.py",step)
