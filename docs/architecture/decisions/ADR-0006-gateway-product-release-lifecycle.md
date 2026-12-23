@@ -22,6 +22,7 @@ The repository already has a root `VERSION`, a human-readable capability catalog
 5. **Treat contracts as part of the product.** Release notes link to the capability catalog, machine-readable contract, protocol, and relevant operator/agent documentation. Code presence must not be described as generally available when the capability evidence status says acceptance is pending.
 6. **Automate repeatable checks with GitHub-native infrastructure.** An explicitly dispatched workflow validates the selected existing tag, `VERSION`, changelog entry, full repository test suite, capability catalog, and workflow templates before creating the GitHub Release. It requires an active `v*` tag ruleset that blocks tag updates and deletion, verifies the tag exists, and never creates or moves a tag. It uses the repository-scoped `GITHUB_TOKEN` with the minimum `contents: write` permission needed to create a Release. No PAT, App private key, external service, or new credential is introduced.
 7. **Separate software completion from publication.** Merging release-policy implementation does not publish a version. A maintainer deliberately selects and dispatches a candidate tag after its source revision and release notes are ready. Historical tags are not retroactively converted into Releases by automation.
+8. **Treat the self-consumer pin as a release invariant.** The locator, Skill lock, and bootstrap desired-state manifest must carry the same immutable SHA and version; the referenced commit's VERSION must equal the lock version, and the pin must be an ancestor of (but not equal to) the release target. A release commit cannot pin itself because the pin update changes the commit SHA. Each release therefore validates the prior published pin before publication, then promotes both fields to the new tag target in a deterministic post-publication PR. The PR uses a narrowly scoped App token, normal branch governance, and idempotent retry/reopen behavior. The next release is blocked until the promotion is merged. The release manifest records the validated prior pin.
 
 ## Compatibility and change classification
 
@@ -46,6 +47,7 @@ A capability's evidence status remains authoritative. A Release does not upgrade
 
 - Maintainers must keep `VERSION` and `CHANGELOG.md` accurate for a release candidate.
 - A release workflow can verify repository evidence, but it cannot prove that every consumer fork has correctly configured its own App, permissions, installation, or target access.
+- The self-consumer pin promotion is a separate PR after publication; it must not write directly to the default branch or mutate an immutable tag.
 - Actual publication remains an explicit maintainer action.
 
 ## Non-goals
@@ -58,4 +60,4 @@ A capability's evidence status remains authoritative. A Release does not upgrade
 
 ## Verification
 
-The policy is enforced by the release validator, focused unit tests, the repository test suite, and the manual-dispatch release workflow. The workflow must validate the exact selected tag revision and create no Release when any validation fails.
+The policy is enforced by the release validator, immutable self-pin validator, promotion CLI, focused unit tests, the repository test suite, and the manual-dispatch release workflow. The workflow must validate the exact selected tag revision and prior self-pin, create no Release when pre-publication validation fails, and create/reuse a normal self-pin promotion PR after publication.
