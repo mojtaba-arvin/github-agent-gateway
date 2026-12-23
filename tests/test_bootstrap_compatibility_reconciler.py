@@ -78,7 +78,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         class FakeGitHub:
             def get_file(self, path, pinned_ref):
                 self.assertion = (path, pinned_ref)
-                return "0.3.2\\n", "blob-sha"
+                return "0.3.2\n", "blob-sha"
 
         fake = FakeGitHub()
         result = reconciler.verify_gateway_child_pin(fake, archive, "0.2.22")
@@ -91,7 +91,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
 
         class FakeGitHub:
             def get_file(self, path, pinned_ref):
-                return "0.3.2\\n", "blob-sha"
+                return "0.3.2\n", "blob-sha"
 
         with self.assertRaisesRegex(reconciler.ReconcileError, "pinned Gateway VERSION"):
             reconciler.verify_gateway_child_pin(FakeGitHub(), archive, "0.2.22")
@@ -101,7 +101,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
 
         class FakeGitHub:
             def get_file(self, path, pinned_ref):
-                return "0.3.2\\n", "blob-sha"
+                return "0.3.2\n", "blob-sha"
 
         with self.assertRaisesRegex(reconciler.ReconcileError, "locator and Skill lock disagree"):
             reconciler.verify_gateway_child_pin(FakeGitHub(), archive, "0.2.22")
