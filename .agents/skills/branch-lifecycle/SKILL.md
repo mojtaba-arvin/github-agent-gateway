@@ -122,6 +122,15 @@ Decide whether it is active work needing a PR, reusable work needing a new PR, s
 
 ## Safe execution and deletion
 
+### GH-005 batch retirement
+
+- For a reviewed set of terminal refs in one public target repository, prefer the dedicated [single-run GH-005 batch workflow](../../../docs/reference/gateway/branch-cleanup-batch.md) over creating one `rest.refs.delete` Issue per ref.
+- One closed, digest-pinned owner authorization Issue covers 1–100 unique refs in one public repository owned by the Gateway owner; one owner command comment starts one workflow run. Shared inventories are read once, exact refs are revalidated, merged-PR proofs and mutations use GraphQL chunks of 10, and every ref receives its own postflight outcome.
+- The public Gateway Inbox must reject private targets before minting the target App token. Private repository identifiers and payloads belong only in a private Gateway deployment/inbox.
+- The batch route is intentionally fail-closed and non-atomic. A stale shared default branch aborts the batch; unsafe individual refs are rejected while independent safe refs may proceed. Never replay a partial batch blindly.
+- Use the ordinary single-ref `rest.refs.delete` path when an open replacement PR transfer proof is required or when work must be scheduled independently. The batch workflow currently requires exact merged-PR proof for `DELETE` or explicit `confirm_unique_content_discard: true` for `DISCARD`.
+- Owner standing authorization does not replace the per-request `confirm_unique_content_discard: true` attestation when unique tree paths would be lost.
+
 ### Create and reuse
 
 1. Read target naming conventions and choose a unique, descriptive name consistent with them.
