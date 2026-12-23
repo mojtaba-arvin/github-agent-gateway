@@ -8,6 +8,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ## [Unreleased]
 
 ### Fixed
+- Accept `result_unconfirmed` as a supported nonterminal protocol result so accepted-but-unverified mutations can be safely published and reconciled without being misclassified as executor errors or replayed.
+
+### Fixed
 - Verify the release descriptor, manifest, and source archive against SHA256SUMS without requiring SHA256SUMS to contain a self-referential entry; validate the checksum asset through its GitHub asset digest when available.
 - Use separate least-privilege GitHub App tokens for public Bootstrap release reads and Gateway compatibility writes, avoiding repository-token PR creation restrictions.
 
