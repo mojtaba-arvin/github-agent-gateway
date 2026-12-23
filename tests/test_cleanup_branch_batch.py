@@ -379,6 +379,8 @@ class BatchWorkflowContractTests(unittest.TestCase):
         self.assertIn("permission-issues: read", workflow)
         self.assertIn("permission-actions: read", workflow)
         self.assertIn("AUTH_ISSUE_STATE", workflow)
+        self.assertIn("github.event.comment.user.id == 6056661", workflow)
+        self.assertNotIn("github.actor_id == '6056661'", workflow)
         self.assertIn("GATEWAY_OWNER", workflow)
         self.assertIn("target_metadata.get(\"private\") is not False", workflow)
         self.assertIn("public Gateway batch inbox only supports public targets", workflow)
