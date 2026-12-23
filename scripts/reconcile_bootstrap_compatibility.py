@@ -235,6 +235,15 @@ def verify_gateway_child_pin(archive_payload: bytes, version: str) -> dict[str, 
     return {"gateway_repository": repository, "gateway_ref": ref, "gateway_version": remote_version}
 
 
+def qualify_gateway_child_for_release(archive_payload: bytes, version: str) -> dict[str, Any] | None:
+    """Skip releases with invalid Gateway child pins while continuing to inspect newer releases."""
+    try:
+        return verify_gateway_child_pin(archive_payload, version)
+    except ReconcileError as error:
+        print(f"Skipping Bootstrap v{version}: {error}", file=sys.stderr)
+        return None
+
+
 def verify_release(gh: GitHub, release: dict[str, Any]) -> dict[str, Any] | None:
     if release.get("draft") or release.get("prerelease") or not release.get("published_at"):
         return None
@@ -265,7 +274,9 @@ def verify_release(gh: GitHub, release: dict[str, Any]) -> dict[str, Any] | None
     for key, item in found.items():
         if sha256(payloads[key]) != checksum_entry(checksums, names[key]):
             raise ReconcileError(f"{tag} {names[key]} does not match SHA256SUMS")
-    gateway_child = verify_gateway_child_pin(payloads["archive"], version)
+    gateway_child = qualify_gateway_child_for_release(payloads["archive"], version)
+    if gateway_child is None:
+        return None
     descriptor = json.loads(payloads["descriptor"].decode("utf-8"))
     manifest = json.loads(payloads["manifest"].decode("utf-8"))
     tag_commit = resolve_tag_commit(gh, tag)
