@@ -288,3 +288,20 @@ Five completed, successful schema-v4 artifacts qualify the narrow GH-022 `gatewa
 | 51368949830 | 17677891649 | 2,859 | 9 / 9 | 8 | 24 | success |
 
 This meets the five-observation threshold for this narrow instance-qualification operation and REST Core resource bucket. It does not establish a general read-heavy baseline for every repository/ruleset read operation, nor does it cover Bootstrap Preview/Apply, scheduled recovery, or target execution. The cumulative remaining-unit snapshots in these artifacts are not per-operation quota deltas.
+
+
+### Idempotency-enabled Preview duplicate-validation — five live samples (2026-12-23)
+
+Five naturally occurring successful Gateway Issue Inbox Preview runs were created by five distinct authenticated Gateway `workflow.dispatch` requests, each with a unique request ID and unique idempotency key. All five artifacts explicitly identify `gateway.inbox.preview.duplicate_validation/duplicate_validation_with_idempotency`, one successful job-token GraphQL request, resource class `graphql_points`, and one observed Point. The operation variant proves the idempotency search branch was included; these are not request-only samples.
+
+| Source Issue | Preview run | Artifact ID | GraphQL elapsed (ms) | Cost (points) | Runner wait (s) | Preview job (s) | Outcome |
+|---:|---:|---:|---:|---:|---:|---:|---|
+| 13791 | 51375703550 | 17680247763 | 690 | 1 | 17 | 14 | success |
+| 13792 | 51375707025 | 17680109590 | 138 | 1 | 17 | 12 | success |
+| 13793 | 51375712323 | 17679992764 | 2,417 | 1 | 30 | 21 | success |
+| 13794 | 51375718447 | 17681231187 | 3,864 | 1 | 30 | 22 | success |
+| 13795 | 51375724295 | 17681305743 | 701 | 1 | 31 | 13 | success |
+
+For this exact request-only-independent, idempotency-enabled Preview variant, GraphQL elapsed p50/p95 is **701 / 3,864 ms**, runner wait p50/p95 is **30 / 31 s**, and Preview job duration p50/p95 is **14 / 22 s**. Each artifact is a separate successful run and has its own generated timestamp. Provider remaining-unit snapshots are cumulative and must not be subtracted across runs.
+
+These five samples satisfy the minimum count for the **job-token GraphQL Points** cost bucket of this exact Preview variant only. They do not measure App-installation GraphQL Points, REST Search as a separate resource bucket, or end-to-end queue wake / Apply execution. Keep credential and operation boundaries separate.
