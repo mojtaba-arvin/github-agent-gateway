@@ -13,6 +13,10 @@ from gateway.rate_limit import is_rate_limit_response
 from gateway.api_usage import ApiUsageCollector, capture_api_usage, operation_variant_for_request, record_api_request
 from gateway.api_cli import write_usage_artifact
 from gateway.issue_lifecycle import close_reason_for_result
+from gateway.reconciliation import (
+    build_reconciliation_case, reconciliation_comment_marker,
+    record_reconciliation_case_metrics, record_reconciliation_resolution_metrics,
+)
 from gateway.mutation_lifecycle import (
     begin_mutation, finish_mutation, mutation_evidence_scope,
     mutation_evidence_summary, record_readback,
@@ -47,7 +51,11 @@ METRICS={"api_calls":0,"api_reads":0,"api_writes":0,"api_errors":0,"http_error_r
     "active_queue_issues_scanned":0,"manual_review_issues_scanned":0,"other_issues_scanned":0,
     "active_queue_comments_pages":0,"manual_review_comments_pages":0,"other_comments_pages":0,
     "active_queue_comments_elapsed_ms":0,"manual_review_comments_elapsed_ms":0,"other_comments_elapsed_ms":0,
-    "graphql_comment_batches":0,"graphql_comment_cost":0,"graphql_comment_remaining":-1,"graphql_comment_fallback_issues":0,"graphql_comment_marker_fallback_issues":0,"graphql_comment_errors":0}
+    "graphql_comment_batches":0,"graphql_comment_cost":0,"graphql_comment_remaining":-1,"graphql_comment_fallback_issues":0,"graphql_comment_marker_fallback_issues":0,"graphql_comment_errors":0,
+    "reconciliation_cases_created":0,"reconciliation_cases_by_reason":{},
+    "reconciliation_owner_notifications":0,"reconciliation_duplicate_events_suppressed":0,
+    "reconciliation_resolutions_by_outcome":{},"reconciliation_resolutions_by_reason":{},
+    "reconciliation_false_positive_count":0}
 def has_reconciliation_label(labels:set[str])->bool:
     return bool({MANUAL_REVIEW_LABEL,LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL}&labels)
 
@@ -57,21 +65,24 @@ def add_manual_review(items:list[dict[str,Any]],issue:dict[str,Any],record:dict[
     reason=" ".join(str(record.get("reason") or "reconciliation required").split()).replace("|","/")[:180]
     due=str(record.get("reconciliation_due_at") or "")
     owner=str(record.get("reconciliation_owner") or "")
+    case=record.get("reconciliation_case") if isinstance(record.get("reconciliation_case"),dict) else {}
     items.append({"issue_number":number,"request_id":str(record.get("request_id") or "")[:128],
-        "owner":owner,"due_at":due,"reason":reason,
-        "issue_url":f"https://github.com/{os.environ.get('GITHUB_REPOSITORY','')}/issues/{number}"})
+        "owner":owner,"due_at":due,"reason_code":str(case.get("reason_code") or "operational_state_uncertain"),
+        "case_id":str(case.get("case_id") or ""),"created_at":str(case.get("created_at") or ""),
+        "reason":reason,"issue_url":f"https://github.com/{os.environ.get('GITHUB_REPOSITORY','')}/issues/{number}"})
 
 def manual_review_report(items:list[dict[str,Any]])->list[str]:
     if not items: return ["No requests currently require bounded reconciliation."]
-    lines=["| Issue | Owner | Due (UTC) | Request ID | Reason |","|---|---|---|---|---|"]
+    lines=["| Issue | Owner | Due (UTC) | Request ID | Reason code | Reason |","|---|---|---|---|---|---|"]
     for item in sorted(items,key=lambda x:x["issue_number"]):
         reason=" ".join(str(item.get("reason") or "").split()).replace("|","/")[:180]
-        lines.append(f"| [#{item['issue_number']}]({item['issue_url']}) | @{item.get('owner') or 'unassigned'} | {item.get('due_at') or 'not recorded'} | {item['request_id']} | {reason} |")
+        lines.append(f"| [#{item['issue_number']}]({item['issue_url']}) | @{item.get('owner') or 'unassigned'} | {item.get('due_at') or 'not recorded'} | {item['request_id']} | {item.get('reason_code','operational_state_uncertain')} | {reason} |")
     return lines
 
 def index_manual_review(token:str,owner:str,name:str,repository:str,repository_id:str,
-        issue:dict[str,Any],record:dict[str,Any],items:list[dict[str,Any]])->None:
-    """Quarantine ambiguous writes without replay, with an explicit owner and deadline."""
+        issue:dict[str,Any],record:dict[str,Any],items:list[dict[str,Any]],
+        comments:list[dict[str,Any]]|None=None)->None:
+    """Index the source request as one stable reconciliation case; never create duplicate Issues or notices."""
     global MANUAL_REVIEW_LABEL_READY
     if not MANUAL_REVIEW_LABEL_READY:
         try:
@@ -85,8 +96,7 @@ def index_manual_review(token:str,owner:str,name:str,repository:str,repository_i
     number=issue.get("number")
     if type(number) is not int: raise ValueError("reconciliation Issue number is invalid")
     labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
-    first_notice=MANUAL_REVIEW_LABEL not in labels
-    if first_notice:
+    if MANUAL_REVIEW_LABEL not in labels:
         api(token,"POST",f"/repos/{owner}/{name}/issues/{number}/labels",{"labels":[MANUAL_REVIEW_LABEL]})
     for stale in (LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL,"gateway-request"):
         if stale in labels:
@@ -98,14 +108,38 @@ def index_manual_review(token:str,owner:str,name:str,repository:str,repository_i
     if owner not in assignees:
         api(token,"PATCH",f"/repos/{owner}/{name}/issues/{number}",{"assignees":sorted(assignees|{owner})})
     record["reconciliation_owner"]=owner
-    if first_notice:
-        due=(datetime.now(timezone.utc)+timedelta(minutes=60)).replace(microsecond=0).isoformat().replace("+00:00","Z")
+    case=build_reconciliation_case(repository,issue,record)
+    marker=reconciliation_comment_marker(case["case_id"])
+    if comments is None:
+        comments,_=api(token,"GET",f"/repos/{owner}/{name}/issues/{number}/comments?per_page=100")
+    existing=next((item for item in comments if marker in str(item.get("body") or "")),None)
+    if existing is None:
+        due=str(record.get("reconciliation_due_at") or (
+            datetime.now(timezone.utc)+timedelta(minutes=60)
+        ).replace(microsecond=0).isoformat().replace("+00:00","Z"))
+        case["due_at"]=due
+        case["owner"]=owner
         record["reconciliation_due_at"]=due
-        notice={"schema_version":1,"issue_number":number,
-            "request_id":str(record.get("request_id") or f"issue-{number}"),
-            "owner":owner,"due_at":due,"policy":"read-only reconciliation only; no automatic replay"}
-        api(token,"POST",f"/repos/{owner}/{name}/issues/{number}/comments",
-            {"body":"gateway-reconciliation:v1\n"+json.dumps(notice,ensure_ascii=False,sort_keys=True,indent=2)})
+        record["reconciliation_case"]=case
+        notice={"schema_version":1,**case,"due_at":due,"owner":owner}
+        body="gateway-reconciliation:v1\\n"+json.dumps(notice,ensure_ascii=False,sort_keys=True,indent=2)+"\\n"+marker
+        api(token,"POST",f"/repos/{owner}/{name}/issues/{number}/comments",{"body":body})
+        record_reconciliation_case_metrics(METRICS,case,created=True)
+    else:
+        existing_body=str(existing.get("body") or "")
+        marker_index=existing_body.find(marker)
+        payload_text=existing_body[len("gateway-reconciliation:v1"):marker_index].strip() if existing_body.startswith("gateway-reconciliation:v1") and marker_index>=0 else ""
+        try: existing_case=json.loads(payload_text) if payload_text else {}
+        except (ValueError,TypeError): existing_case={}
+        if isinstance(existing_case,dict):
+            case["created_at"]=str(existing_case.get("created_at") or case["created_at"])
+            case["due_at"]=str(existing_case.get("due_at") or record.get("reconciliation_due_at") or "")
+        record["reconciliation_case"]=case
+        if existing.get("id") and existing_case.get("evidence_sha256")!=case.get("evidence_sha256"):
+            notice={"schema_version":1,**case,"due_at":case.get("due_at") or record.get("reconciliation_due_at",""),"owner":owner}
+            body="gateway-reconciliation:v1\\n"+json.dumps(notice,ensure_ascii=False,sort_keys=True,indent=2)+"\\n"+marker
+            api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{existing['id']}",{"body":body})
+        record_reconciliation_case_metrics(METRICS,case,created=False,duplicate_suppressed=True)
     add_manual_review(items,issue,record)
 
 class QueueAPIError(RuntimeError):
