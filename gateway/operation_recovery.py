@@ -190,7 +190,7 @@ def build_recovery_from_mutation_journal(
     """
     operation = normalize_identity(identity)
     grouped: dict[int, dict[str, Any]] = {}
-    allowed_events = {"mutation_started", "mutation_finished", "readback_recorded", "graphql_errors"}
+    allowed_events = {"mutation_started", "mutation_finished", "readback_recorded", "graphql_errors", "semantic_verified"}
     for record in journal_records:
         if not isinstance(record, dict) or record.get("schema_version") != SCHEMA_VERSION:
             raise RecoveryJournalError("unsupported mutation journal record")
@@ -251,6 +251,8 @@ def build_recovery_from_mutation_journal(
         checkpoints.append(checkpoint_record(plan, key, "step_started"))
         terminal_state = ""
         finished = False
+        semantic_digest = ""
+        semantic_seen = False
         for event, mutation in events[1:]:
             if event == "mutation_started":
                 raise RecoveryJournalError(f"mutation {sequence} restarted within one journal")
@@ -278,7 +280,37 @@ def build_recovery_from_mutation_journal(
                     raise RecoveryJournalError(f"mutation {sequence} has out-of-order read-back evidence")
                 # Generic resource visibility is not the operation's semantic postcondition.
                 continue
-        if terminal_state:
+            elif event == "semantic_verified":
+                if not finished or terminal_state == "step_rejected" or semantic_seen:
+                    raise RecoveryJournalError(f"mutation {sequence} has invalid semantic verification ordering")
+                semantic = mutation.get("semantic_verification")
+                if not isinstance(semantic, dict):
+                    raise RecoveryJournalError(f"mutation {sequence} omitted semantic verification metadata")
+                readback_path = semantic.get("readback_path")
+                fields = semantic.get("fields")
+                digest = semantic.get("projection_sha256")
+                observations = mutation.get("readbacks")
+                if (
+                    not isinstance(readback_path, str) or not readback_path.startswith("/repos/")
+                    or not isinstance(fields, list) or not fields
+                    or any(not isinstance(field, str) or not field for field in fields)
+                    or len(set(fields)) != len(fields)
+                    or not isinstance(digest, str) or not SHA256_RE.fullmatch(digest)
+                    or not isinstance(observations, list)
+                    or not any(
+                        isinstance(item, dict) and item.get("method") == "GET"
+                        and item.get("path") == readback_path and item.get("http_status") == 200
+                        and item.get("observation") == "read"
+                        for item in observations
+                    )
+                ):
+                    raise RecoveryJournalError(f"mutation {sequence} semantic verification evidence is invalid")
+                semantic_seen = True
+                semantic_digest = digest
+                terminal_state = "step_verified"
+        if terminal_state == "step_verified":
+            checkpoints.append(checkpoint_record(plan, key, terminal_state, evidence_sha256=semantic_digest))
+        elif terminal_state:
             checkpoints.append(checkpoint_record(plan, key, terminal_state))
     return {
         "plan": plan,
