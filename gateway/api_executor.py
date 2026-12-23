@@ -329,6 +329,7 @@ class GitHubClient:
         entry["accepted"] = None
         entry["error_code"] = error_code[:80]
         entry["error_count"] = max(0, min(int(error_count), 100))
+        self._persist_journal_event("graphql_errors", entry)
 
     def _record_readback(self, method: str, path: str, error: Exception | None) -> None:
         if self._pending_mutation_index is None:
