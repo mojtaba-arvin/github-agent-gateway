@@ -7,6 +7,11 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-23
+
+### Fixed
+- Align existing-consumer Template Update Preview/Apply with Bootstrap v0.2.20 while retaining v0.2.19 only for already-bound compatibility; keep initial-adoption source pins independent.
+
 ### Fixed
 - Recover the exact sanitized executor result when primary Issue publication fails after successful execution; publish it idempotently without rerunning the target operation, then apply the normal terminal lifecycle policy while leaving partial and unconfirmed results open.
 
