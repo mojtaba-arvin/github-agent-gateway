@@ -4,7 +4,7 @@ import json
 import unittest
 from pathlib import Path
 
-from gateway.result_rendering import render_result_json, render_result_summary
+from gateway.result_rendering import extract_result_json, render_result_json, render_result_summary
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -75,6 +75,23 @@ class ResultRenderingTests(unittest.TestCase):
         self.assertIn('if os.environ.get("TARGET_PRIVATE") != "true":', workflow)
         self.assertIn("Oversized public Gateway result artifact was not uploaded", workflow)
         self.assertIn("steps.target-visibility.outputs.private_target != 'true'", workflow)
+
+    def test_result_json_is_safe_in_markdown_fenced_block(self):
+        payload = self.result()
+        payload["data"]["run_url"] = "https://github.com/example/repo/actions/runs/123"
+        payload["data"]["markdown_like"] = "[GH-001](https://example.test/a_(b))"
+        rendered = render_result_json(payload)
+        comment = "gateway-result:v1\n\nJSON result:\n```json\n" + rendered + "\n```"
+        self.assertEqual(extract_result_json(comment), payload)
+        self.assertIn('"run_url":"https://github.com/example/repo/actions/runs/123"', rendered)
+        self.assertIn('"markdown_like":"[GH-001](https://example.test/a_(b))"', rendered)
+
+    def test_result_json_extractor_accepts_legacy_and_rejects_malformed_fences(self):
+        payload = {"status": "ok", "data": {"items": [1, 2], "quote": 'a"b\\c'}}
+        raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        self.assertEqual(extract_result_json("gateway-result:v1\nJSON result:\n" + raw), payload)
+        self.assertIsNone(extract_result_json("gateway-result:v1\nJSON result:\n```json\n" + raw))
+        self.assertIsNone(extract_result_json("gateway-result:v1\nJSON result:\n```python\n" + raw + "\n```"))
 
     def test_oversized_full_result_still_fails_closed(self):
         with self.assertRaisesRegex(ValueError, "comment budget"):
