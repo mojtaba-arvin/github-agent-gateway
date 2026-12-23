@@ -307,6 +307,52 @@ class QueueReconciliationIntegrationTests(unittest.TestCase):
         finally:
             queue.MANUAL_REVIEW_LABEL_READY = previous
 
+    def test_new_reconciliation_notice_counts_case_and_owner_notification_once(self):
+        from scripts import process_gateway_queue as queue
+        record = {
+            "request_id": "r-new-notice",
+            "request_digest": "c" * 64,
+            "repository": "mojtaba-arvin/github-agent-gateway",
+            "operation": "rest.request",
+            "reconciliation_reason_code": ReasonCode.UNKNOWN_MUTATION_OUTCOME.value,
+            "reconciliation_due_at": "2026-12-23T17:00:00Z",
+            "reconciliation_owner": "mojtaba-arvin",
+        }
+        issue = {
+            "number": 13768,
+            "labels": [{"name": queue.MANUAL_REVIEW_LABEL}],
+            "assignees": [{"login": "mojtaba-arvin"}],
+            "created_at": "2026-12-23T16:00:00Z",
+        }
+        previous = queue.MANUAL_REVIEW_LABEL_READY
+        metric_keys = (
+            "reconciliation_cases_created",
+            "reconciliation_owner_notifications",
+            "reconciliation_duplicate_events_suppressed",
+        )
+        saved = {key: queue.METRICS.get(key) for key in metric_keys}
+        try:
+            queue.MANUAL_REVIEW_LABEL_READY = True
+            for key in metric_keys:
+                queue.METRICS[key] = 0
+            with patch("scripts.process_gateway_queue.api") as api_mock:
+                queue.index_manual_review(
+                    "token", "mojtaba-arvin", "github-agent-gateway",
+                    "mojtaba-arvin/github-agent-gateway", "repo-id",
+                    issue, record, [], comments=[],
+                )
+                self.assertEqual(api_mock.call_count, 1)
+            self.assertEqual(queue.METRICS["reconciliation_cases_created"], 1)
+            self.assertEqual(queue.METRICS["reconciliation_owner_notifications"], 1)
+            self.assertEqual(queue.METRICS["reconciliation_duplicate_events_suppressed"], 0)
+        finally:
+            queue.MANUAL_REVIEW_LABEL_READY = previous
+            for key, value in saved.items():
+                if value is None:
+                    queue.METRICS.pop(key, None)
+                else:
+                    queue.METRICS[key] = value
+
     def test_manual_review_uses_bounded_complete_comment_history_before_creating_notice(self):
         from scripts import process_gateway_queue as queue
         record = {
