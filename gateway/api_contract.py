@@ -1496,8 +1496,8 @@ def parse_request(body: str) -> GatewayRequest:
             if "version_code_file" not in params:
                 raise TaskError("workflow_binding requires version_code_file so the manifest versionCode can be verified")
             version_code_file = params["version_code_file"]
-            if (not isinstance(version_code_file, str) or not version_code_file or len(version_code_file) > 512
-                    or version_code_file.startswith("/") or "\\" in version_code_file
+            if (not isinstance(version_code_file, str) or len(version_code_file) > 512
+                    or not re.fullmatch(r"[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*", version_code_file)
                     or any(part in {"", ".", ".."} for part in version_code_file.split("/"))):
                 raise TaskError("version_code_file must be a safe relative POSIX path when workflow_binding is used")
         expected_key = release_bundle_idempotency_key(repository, params)
