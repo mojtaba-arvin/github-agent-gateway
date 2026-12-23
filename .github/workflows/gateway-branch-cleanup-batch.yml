@@ -16,26 +16,40 @@ concurrency:
 
 jobs:
   cleanup-reviewed-branch-batch:
-    if: startsWith(github.event.comment.body, 'gateway-branch-cleanup-batch:v1')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Gate exact owner batch command before checkout or token mint
+        id: command
+        env:
+          CLEANUP_COMMENT_BODY: ${{ github.event.comment.body }}
+          CLEANUP_COMMENT_AUTHOR_ID: ${{ github.event.comment.user.id }}
+        run: |
+          if [ "$CLEANUP_COMMENT_AUTHOR_ID" = "6056661" ] && [[ "$CLEANUP_COMMENT_BODY" == "gateway-branch-cleanup-batch:v1"* ]]; then
+            echo "authorized=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "authorized=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Check out protected Gateway source
+        if: steps.command.outputs.authorized == 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: main
 
       - name: Set up Python
+        if: steps.command.outputs.authorized == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
       - name: Validate closed batch authorization and resolve target repository
+        if: steps.command.outputs.authorized == 'true'
         id: target
         env:
           AUTH_ISSUE_BODY: ${{ github.event.issue.body }}
           AUTH_ISSUE_AUTHOR_ID: ${{ github.event.issue.user.id }}
           AUTH_ISSUE_STATE: ${{ github.event.issue.state }}
+          AUTH_ISSUE_PULL_REQUEST_URL: ${{ github.event.issue.pull_request.url || '' }}
           CLEANUP_COMMENT_BODY: ${{ github.event.comment.body }}
           CLEANUP_COMMENT_AUTHOR_ID: ${{ github.event.comment.user.id }}
           GATEWAY_OWNER: ${{ github.repository_owner }}
@@ -51,6 +65,8 @@ jobs:
           comment = os.environ.get("CLEANUP_COMMENT_BODY") or ""
           if os.environ.get("CLEANUP_COMMENT_AUTHOR_ID") != "6056661":
               raise SystemExit("batch command comment must be authored by the trusted owner")
+          if os.environ.get("AUTH_ISSUE_PULL_REQUEST_URL"):
+              raise SystemExit("authorization source must be an Issue, not a pull request")
           if os.environ.get("AUTH_ISSUE_STATE") != "closed" or os.environ.get("AUTH_ISSUE_AUTHOR_ID") != "6056661":
               raise SystemExit("authorization issue must be closed and authored by the owner")
           lines = body.splitlines()
@@ -75,6 +91,7 @@ jobs:
               output.write(f"repository_name={name}\n")
           PY
       - name: Mint least-privilege Gateway App token for target repository mutation
+        if: steps.command.outputs.authorized == 'true'
         id: gateway-app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
@@ -89,6 +106,7 @@ jobs:
           permission-actions: read
 
       - name: Preflight and delete the authorized branch batch
+        if: steps.command.outputs.authorized == 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GATEWAY_APP_TOKEN: ${{ steps.gateway-app-token.outputs.token }}
