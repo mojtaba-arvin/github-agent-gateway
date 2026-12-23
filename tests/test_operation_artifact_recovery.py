@@ -93,6 +93,19 @@ class OperationArtifactRecoveryTests(unittest.TestCase):
         with patch("scripts.recover_operation_artifact.urllib.request.urlopen", return_value=response):
             self.assertFalse(semantic_readback_matches("token", REPOSITORY, semantic))
 
+    def test_delete_semantic_readback_rejects_404_from_untrusted_host(self):
+        semantic = {
+            "readback_path": "/repos/owner/target/git/ref/heads/old-branch",
+            "fields": ["deleted"],
+            "projection_sha256": hashlib.sha256(b'{"deleted":true}').hexdigest(),
+        }
+        error = HTTPError(
+            "https://evil.invalid/repos/owner/target/git/ref/heads/old-branch",
+            404, "Not Found", {}, BytesIO(b"{}"),
+        )
+        with patch("scripts.recover_operation_artifact.urllib.request.urlopen", side_effect=error):
+            self.assertFalse(semantic_readback_matches("token", REPOSITORY, semantic))
+
     def test_delete_semantic_readback_accepts_only_exact_404(self):
         semantic = {
             "readback_path": "/repos/owner/target/git/ref/heads/old-branch",
