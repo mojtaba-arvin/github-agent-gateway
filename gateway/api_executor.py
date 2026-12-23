@@ -1843,9 +1843,7 @@ def _release_bundle_artifact_files(client: GitHubClient, request: GatewayRequest
         "artifact_name": artifact.get("name"),
         "workflow_run_id": run_id,
         "source_sha": p["target_sha"],
-        "workflow_sha": run.get("head_sha"),
-        "workflow_path": run.get("path"),
-        "workflow_branch": run.get("head_branch"),
+        **workflow_evidence,
         "asset_count": len(files),
         "total_size": total_size,
     }
