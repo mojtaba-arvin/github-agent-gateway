@@ -77,6 +77,9 @@ class GatewaySelfPinTests(unittest.TestCase):
         result = validate_self_pin(self.root, self.commit("release tag target"), REPOSITORY)
         self.assertEqual(result["gateway_ref"], self.target_sha)
         self.assertEqual(result["version"], "1.2.0")
+        validate_self_pin(self.root, self.commit("next release"), REPOSITORY, self.target_sha)
+        with self.assertRaisesRegex(SelfPinValidationError, "latest published release"):
+            validate_self_pin(self.root, self.commit("stale pin candidate"), REPOSITORY, "2" * 40)
 
     def test_rejects_mismatched_ref_fields(self):
         self.prepare_promoted_commit()
@@ -119,6 +122,16 @@ class GatewaySelfPinTests(unittest.TestCase):
         subprocess.run(["git", "-C", str(self.root), "checkout", "--orphan", "unrelated"], check=True, capture_output=True)
         (self.root / "VERSION").write_text("1.2.0\\n", encoding="utf-8")
         (self.root / SKILL_PATH).write_text("# Skill v1.2.0\\n", encoding="utf-8")
+        config = {"schema_version": 1, "gateway_repository": REPOSITORY,
+                  "gateway_ref": self.target_sha, "gateway_skill_version": "1.2.0"}
+        lock = {"schema_version": 1, "document_type": "gateway_agent_skill_lock",
+                "skill": "github-agent-gateway",
+                "source": {"repository_config": CONFIG_PATH, "repository_field": "gateway_repository",
+                           "ref_field": "gateway_ref", "ref": self.target_sha, "path": SKILL_PATH,
+                           "version_file": "VERSION"},
+                "version": "1.2.0"}
+        (self.root / CONFIG_PATH).write_text(json.dumps(config), encoding="utf-8")
+        (self.root / LOCK_PATH).write_text(json.dumps(lock), encoding="utf-8")
         target = self.commit("unrelated release target")
         with self.assertRaisesRegex(SelfPinValidationError, "ancestor"):
             validate_self_pin(self.root, target, REPOSITORY)
