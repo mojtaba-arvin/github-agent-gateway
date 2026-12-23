@@ -60,10 +60,26 @@ This version describes the Gateway product/control-plane contract as a whole. In
 4. Merge the reviewed release-candidate changes through the normal PR process.
 5. Verify an active tag ruleset covers `v*` and blocks tag updates and deletion. Then create or verify the `vVERSION` tag at the exact intended commit; never move or overwrite an existing tag. The workflow requires an existing tag and does not create or move one.
 6. From the default branch, explicitly dispatch the **Gateway Product Release** workflow with that tag.
-7. The workflow checks out the selected tag, verifies tag/version/changelog consistency, runs the full unit suite, and creates the GitHub Release only after every check passes.
-8. Verify the Release URL, tag target, prerelease flag, and published notes.
+7. The workflow checks out the selected tag, verifies tag/version/changelog consistency, validates the immutable self-consumer pin against the exact release target, runs the full unit suite, and creates the GitHub Release only after every check passes.
+8. After publication, the workflow creates or reuses a deterministic normal PR that advances both self-consumer pin fields to the exact published tag target SHA and version. It never writes directly to the default branch. Auto-merge is requested through GitHub's normal PR governance; if it cannot be enabled or the PR remains open, the next release preflight blocks until the pin promotion is merged.
+9. Verify the Release URL, tag target, prerelease flag, published notes, provenance manifest, and self-consumer promotion PR/merge state.
 
 The workflow is not a tag-push trigger. Existing tags do not cause retroactive publication. A failed validation creates no Release.
+
+## Immutable self-consumer pin lifecycle
+
+The Gateway consumes its own Skill through .github/agent-gateway.json and .github/agent-gateway-skill.json. These files form one atomic version tuple:
+
+- gateway_ref and source.ref must be the same full 40-character commit SHA.
+- gateway_skill_version and the Skill lock version must be identical.
+- The referenced commit's root VERSION must equal the lock version, and the canonical Skill must exist at that commit.
+- For a release candidate, the pinned source commit must be an ancestor of the release target and must not equal the release target.
+
+A release commit cannot contain its own SHA: changing gateway_ref changes the commit SHA again. Therefore, a release candidate intentionally carries the previously published immutable source pin. The tag-bound workflow validates that prior pin and records it in the provenance manifest. After the new Release is published, the workflow promotes both pin fields to the exact tag target SHA and new version through a deterministic PR. This is a separate post-publication commit and avoids self-reference.
+
+The promotion is idempotent by release version: retries reuse the same branch/PR, already-merged promotions are recognized, and closed-unmerged promotions are reopened rather than silently ignored. The promotion token is limited to repository Contents and Pull Requests writes. Branch protection and required checks remain authoritative; no direct default-branch write, tag movement, PAT, or new credential is used. A later release cannot pass its self-pin preflight while the previous promotion remains stale or incomplete.
+
+The distributed target templates retain their generated placeholders. Bootstrap's child installation contract fills target-specific immutable pins; the product self-consumer promotion does not rewrite those templates.
 
 ## Consumer upgrade guidance
 
