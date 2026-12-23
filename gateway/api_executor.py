@@ -299,6 +299,7 @@ class GitHubClient:
             entry["outcome"] = "accepted"
             entry["accepted"] = True
             self.mutation_succeeded = True
+            self._persist_journal_event("mutation_finished", entry)
             return
         entry["error_type"] = type(error).__name__
         entry["retry_safe"] = bool(getattr(error, "retry_safe", False)) or (entry["method"] in {"PUT", "DELETE"} and not self.mutation_succeeded)
