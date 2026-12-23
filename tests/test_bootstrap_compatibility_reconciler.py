@@ -123,6 +123,31 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         with self.assertRaises(reconciler.ReconcileError):
             reconciler.checksum_entry(sums + "c" * 64 + "  archive.zip\n", "archive.zip")
 
+    def test_release_checksums_do_not_require_sha256sums_to_self_reference(self):
+        payloads = {
+            "descriptor": b"descriptor",
+            "manifest": b"release manifest",
+            "archive": b"source archive",
+            "checksums": b"",
+        }
+        names = {
+            "descriptor": "bootstrap-compatibility.json",
+            "manifest": "release-manifest.json",
+            "archive": "source.zip",
+            "checksums": "SHA256SUMS",
+        }
+        found = {key: {} for key in payloads}
+        payloads["checksums"] = (
+            f"{reconciler.sha256(payloads['descriptor'])}  {names['descriptor']}\\n"
+            f"{reconciler.sha256(payloads['manifest'])}  {names['manifest']}\\n"
+            f"{reconciler.sha256(payloads['archive'])}  {names['archive']}\\n"
+        ).encode("utf-8")
+        reconciler.verify_release_checksums(found, payloads, names, payloads["checksums"].decode("utf-8"))
+
+        payloads["archive"] = b"tampered archive"
+        with self.assertRaisesRegex(reconciler.ReconcileError, "does not match SHA256SUMS"):
+            reconciler.verify_release_checksums(found, payloads, names, payloads["checksums"].decode("utf-8"))
+
     def test_new_descriptor_updates_only_template_update_contract_and_preserves_history(self):
         paths = [
             "gateway/api_contract.py",
