@@ -211,8 +211,9 @@ jobs:
         run: |
           set -euo pipefail
           version="${RELEASE_TAG#v}"
+          version_slug="${version//./-}"
           marker="<!-- gateway-self-pin-promotion:v1 tag=${RELEASE_TAG} -->"
-          issue_json="$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --limit 1000 --json number,title,body,state | jq --arg marker "$marker" '[.[] | select((.body // "") | contains($marker))] | sort_by(.number) | last // empty')"
+          issue_json="$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --search "in:title \"gateway self-pin $version_slug\"" --limit 100 --json number,title,body,state | jq --arg marker "$marker" '[.[] | select((.body // "") | contains($marker))] | sort_by(.number) | last // empty')"
           issue_number=""
           issue_state=""
           if [[ -n "$issue_json" ]]; then
@@ -221,14 +222,13 @@ jobs:
           fi
           if [[ -z "$issue_number" ]]; then
             issue_url="$(gh issue create --repo "$GITHUB_REPOSITORY" \
-              --title "chore(release): promote gateway self-pin" \
+              --title "chore(release): promote gateway self-pin $version_slug" \
               --body "$marker
 
           Tracks the automatic post-publication update of the Gateway locator, Skill lock, and bootstrap desired-state manifest to $RELEASE_SHA ($version).")"
             issue_number="${issue_url##*/}"
             issue_state="OPEN"
           fi
-          version_slug="${version//./-}"
           branch="chore/issue-${issue_number}-gateway-self-pin-${version_slug}"
           cd .gateway-release-tools
           git config user.name "github-actions[bot]"
