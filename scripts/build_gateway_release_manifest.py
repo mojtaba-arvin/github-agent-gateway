@@ -59,6 +59,30 @@ def build_manifest(
         if actual is not None and actual != expected:
             raise ManifestValidationError(f"{key} does not match the requested release context")
 
+    try:
+        gateway_config = json.loads((root / ".github/agent-gateway.json").read_text(encoding="utf-8"))
+        skill_lock = json.loads((root / ".github/agent-gateway-skill.json").read_text(encoding="utf-8"))
+        bootstrap_manifest = json.loads((root / "bootstrap-manifest.json").read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ManifestValidationError("self-consumer pin metadata is unreadable: " + str(exc)) from exc
+    if gateway_config.get("gateway_ref") != skill_lock.get("source", {}).get("ref"):
+        raise ManifestValidationError("gateway_ref and Skill lock source.ref must be identical")
+    if gateway_config.get("gateway_skill_version") != skill_lock.get("version"):
+        raise ManifestValidationError("gateway_skill_version and Skill lock version must be identical")
+    desired_gateway = bootstrap_manifest.get("desired_state", {}).get("components", {}).get("github-agent-gateway", {})
+    if bootstrap_manifest.get("gateway", {}).get("commit") != gateway_config.get("gateway_ref") or desired_gateway.get("commit") != gateway_config.get("gateway_ref"):
+        raise ManifestValidationError("bootstrap manifest commits must match the immutable self-consumer pin")
+    if bootstrap_manifest.get("gateway", {}).get("skill_version") != skill_lock.get("version") or desired_gateway.get("version") != skill_lock.get("version"):
+        raise ManifestValidationError("bootstrap manifest versions must match the Skill lock version")
+    previous_tag = env.get("GATEWAY_PREVIOUS_RELEASE_TAG")
+    previous_sha = env.get("GATEWAY_PREVIOUS_RELEASE_SHA")
+    if bool(previous_tag) != bool(previous_sha):
+        raise ManifestValidationError("previous Release tag and target SHA must be supplied together")
+    if previous_sha and gateway_config.get("gateway_ref") != previous_sha:
+        raise ManifestValidationError("self-pin does not match the previous Release target recorded in provenance")
+    if previous_tag and skill_lock.get("version") != previous_tag.removeprefix("v"):
+        raise ManifestValidationError("self-pin version does not match the previous Release tag recorded in provenance")
+
     changelog_bytes = (root / "CHANGELOG.md").read_bytes()
     notes_bytes = release_notes_path.read_bytes()
     changelog_text = changelog_bytes.decode("utf-8")
@@ -84,7 +108,13 @@ def build_manifest(
         "tag": tag,
         "target_sha": target_sha,
         "validation_status": "passed",
-        "validation_steps": ["tag-target", "version-changelog", "full-test-suite"],
+        "validation_steps": ["tag-target", "version-changelog", "self-pin-consistency", "full-test-suite"],
+        "self_pin": {
+            "gateway_ref": gateway_config["gateway_ref"],
+            "version": skill_lock["version"],
+            "previous_release_tag": previous_tag,
+            "previous_release_target_sha": previous_sha,
+        },
         "version": version,
         "workflow_path": WORKFLOW_PATH,
         "workflow_run_attempt": workflow_run_attempt,
