@@ -8,7 +8,7 @@ Batch authorization is scoped to one public target repository and does not repla
 
 ## Authorization record
 
-Create the record as an Issue in the Gateway repository. Its author must be the same trusted actor who creates the child GH-005 request Issues. Close the authorization Issue before submitting child requests.
+Create the authorization record as an Issue in the Gateway repository, authored by the trusted owner, and close it before dispatch. Then create one owner-authored `workflow.dispatch` Gateway request targeting `.github/workflows/gateway-branch-cleanup-batch.yml` on `main`, with `authorization_issue_number` and `authorization_sha256` inputs. Set `request_id_input`, `source_issue_number_input`, `actor_id_input`, and `actor_login_input` so the protected dispatcher injects the source request and trusted human identity.
 
 The complete Issue body must use this exact marker followed by one JSON object:
 
@@ -48,7 +48,7 @@ Contract:
 
 ## Execution modes
 
-For large reviewed cleanups, use the canonical [single-run GH-005 batch workflow](../reference/gateway/branch-cleanup-batch.md). It accepts one closed authorization Issue for up to 100 refs in one public target repository, mints one target-repository-scoped App token, performs shared inventory once, and returns a per-ref terminal result from one workflow run. This is the preferred path for bulk retirement; do not create N child Issues for N branches.
+For large reviewed cleanups, use the canonical [single-run GH-005 batch workflow](../reference/gateway/branch-cleanup-batch.md). One owner-authored `workflow.dispatch` request admits one batch of up to 100 refs in one public target repository, mints one target-repository-scoped App token after verifying the injected Gateway App and owner identities, performs shared inventory once, and returns a per-ref terminal result from one workflow run. This is the preferred path for bulk retirement; do not create N child Issues for N branches.
 
 ### Per-ref Issue Inbox compatibility mode
 
