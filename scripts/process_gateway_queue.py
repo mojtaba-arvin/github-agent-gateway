@@ -446,27 +446,6 @@ def queue_lag_summary_lines(warning:str|None)->list[str]:
 
 def write_queue_step_summary(report_lines:list[str])->None:
     """Write the completed queue report once, after all summary sections are assembled."""
-    manual_review_ages=METRICS["manual_review_age_seconds"]
-    preventable_false_positives=(
-        METRICS["reconciliation_resolution_counts"].get("no_reachable_change",0)
-        +METRICS["reconciliation_resolution_counts"].get("no_target_mutation",0)
-        +METRICS["reconciliation_resolution_counts"].get("semantic_postcondition_verified",0)
-    )
-    legitimate_unresolved=sum(METRICS["reconciliation_unresolved_reason_counts"].values())
-    reconciliation_metrics={
-        "manual_review_by_reason":dict(METRICS["reconciliation_reason_counts"]),
-        "unresolved_manual_review_by_reason":dict(METRICS["reconciliation_unresolved_reason_counts"]),
-        "resolution_outcomes":dict(METRICS["reconciliation_resolution_counts"]),
-        "manual_review_count":len(manual_reviews),
-        "oldest_manual_review_age_seconds":max(manual_review_ages,default=0),
-        "average_manual_review_age_seconds":round(sum(manual_review_ages)/len(manual_review_ages),2) if manual_review_ages else 0,
-        "preventable_false_positive_count":preventable_false_positives,
-        "legitimate_unresolved_count":legitimate_unresolved,
-        "preventable_manual_review_false_positive_rate":(
-            round(preventable_false_positives/(preventable_false_positives+legitimate_unresolved),4)
-            if preventable_false_positives+legitimate_unresolved else 0
-        ),
-    }
     target=os.environ.get("GITHUB_STEP_SUMMARY")
     if target:
         Path(target).write_text("\n".join(report_lines)+"\n",encoding="utf-8")
@@ -2685,6 +2664,27 @@ def main()->int:
         "recovery_inventory_complete":recovery_inventory_complete if scan_mode=="recovery_only" else None,
         "recovery_dispatching_records_seen":recovery_dispatching_seen if scan_mode=="recovery_only" else 0,
         "recovery_dispatching_records_deferred":recovery_dispatching_deferred if scan_mode=="recovery_only" else 0}
+    manual_review_ages=METRICS["manual_review_age_seconds"]
+    preventable_false_positives=(
+        METRICS["reconciliation_resolution_counts"].get("no_reachable_change",0)
+        +METRICS["reconciliation_resolution_counts"].get("no_target_mutation",0)
+        +METRICS["reconciliation_resolution_counts"].get("semantic_postcondition_verified",0)
+    )
+    legitimate_unresolved=sum(METRICS["reconciliation_unresolved_reason_counts"].values())
+    reconciliation_metrics={
+        "manual_review_by_reason":dict(METRICS["reconciliation_reason_counts"]),
+        "unresolved_manual_review_by_reason":dict(METRICS["reconciliation_unresolved_reason_counts"]),
+        "resolution_outcomes":dict(METRICS["reconciliation_resolution_counts"]),
+        "manual_review_count":len(manual_reviews),
+        "oldest_manual_review_age_seconds":max(manual_review_ages,default=0),
+        "average_manual_review_age_seconds":round(sum(manual_review_ages)/len(manual_review_ages),2) if manual_review_ages else 0,
+        "preventable_false_positive_count":preventable_false_positives,
+        "legitimate_unresolved_count":legitimate_unresolved,
+        "preventable_manual_review_false_positive_rate":(
+            round(preventable_false_positives/(preventable_false_positives+legitimate_unresolved),4)
+            if preventable_false_positives+legitimate_unresolved else 0
+        ),
+    }
     target=os.environ.get("GITHUB_STEP_SUMMARY")
     if target and scan_mode=="inventory_only":
         report=["# Gateway queue read-only inventory","",
